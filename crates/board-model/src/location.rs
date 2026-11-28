@@ -175,7 +175,70 @@ fn addressed(path: &str, file: bool) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    /// The allocating decoder `from_hex` had before it decoded in place
+    /// (617d6235), kept to judge the one that replaced it.
+    fn reference_from_hex(hex: &str) -> Option<ObjectId> {
+        if !hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return None;
+        }
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok())
+            .collect::<Option<_>>()?;
+        if let Ok(sha1) = <[u8; 20]>::try_from(bytes.as_slice()) {
+            Some(ObjectId::Sha1(sha1))
+        } else {
+            <[u8; 32]>::try_from(bytes.as_slice())
+                .ok()
+                .map(ObjectId::Sha256)
+        }
+    }
+
+    /// A string of about the length of an id, mostly of lowercase hex
+    /// digits, with about one in forty characters one an id never holds: an
+    /// uppercase hex letter, a byte just outside either range of digits
+    /// (`/`, `:`, `` ` ``, `g`, `@`, `G`), `+` or a two-byte character. So
+    /// most strings hold one or two characters the decoder must refuse.
+    fn near_hex() -> impl Strategy<Value = String> {
+        let hex = prop::sample::select("0123456789abcdef".chars().collect::<Vec<_>>());
+        let other = prop::sample::select("ABCDEFG/:`g@+\u{e9}".chars().collect::<Vec<_>>());
+        let character = prop_oneof![39 => hex, 1 => other];
+        prop::sample::select(vec![39usize, 40, 41, 63, 64, 65]).prop_flat_map(move |length| {
+            prop::collection::vec(character.clone(), length)
+                .prop_map(|chars| chars.into_iter().collect())
+        })
+    }
+
+    fn object_id() -> impl Strategy<Value = ObjectId> {
+        prop_oneof![
+            any::<[u8; 20]>().prop_map(ObjectId::Sha1),
+            any::<[u8; 32]>().prop_map(ObjectId::Sha256),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn an_object_id_decodes_any_string_as_the_allocating_decoder_did(hex in any::<String>()) {
+            prop_assert_eq!(ObjectId::from_hex(&hex), reference_from_hex(&hex));
+        }
+
+        #[test]
+        fn an_object_id_decodes_a_near_hex_string_as_the_allocating_decoder_did(hex in near_hex()) {
+            prop_assert_eq!(ObjectId::from_hex(&hex), reference_from_hex(&hex));
+        }
+
+        #[test]
+        fn an_object_id_parses_from_the_hex_it_displays_as(id in object_id()) {
+            prop_assert_eq!(ObjectId::from_hex(&id.to_string()), Some(id));
+        }
+    }
 
     #[test]
     fn an_object_id_displays_as_lowercase_hex() {
