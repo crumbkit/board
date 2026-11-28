@@ -14,12 +14,30 @@
   `--apply` rewrites them at the same paths in one commit per type. A v1
   record in a mounted board is listed with the command to run in that
   board.
-- Upgrading: run `board github migrate --apply` in each board that holds
-  v1 records. Until it runs, `github merge`, `changes sync`, the land
-  gate and `changes attach` treat every v1 pull record as unreadable.
-  The first three name the migrate command. An older Board reads a v2
-  record as an unknown type, so every machine that reads a board should
-  upgrade before that board is migrated.
+- Upgrading: upgrade every machine that reads a board first. The github
+  plugin ships the new v2 schemas, and this release changes
+  `changes/change/v1`, `changes/change/v2`, `rules/rule/v1` and
+  `controls/control/v1` in place, so a board refuses github calls with
+  `board::plugin::schema_missing`, and changes and rules calls with
+  `board::plugin::schema_differs`, until `board plugin enable github`,
+  `board plugin enable changes` and `board plugin enable rules` write the
+  new schemas. Once one machine has done that, an older Board on any other
+  machine that reads the same board refuses every changes and rules call
+  with `board::plugin::schema_differs`. Then run the three
+  `board plugin enable` commands, and after them
+  `board github migrate --apply`, in each board that holds v1 records.
+  Until the migration runs:
+  - `github ref` refuses a v1 record at the path it would write with
+    `github::record::old_version`, whose hint is
+    `board github migrate --apply`.
+  - `github merge`, `changes sync` and the land gate's `pull-request`
+    check cannot read a v1 pull record, and each names the migrate
+    command.
+  - `changes attach --pull` refuses a `github/pull/v1` record, and
+    `changes attach --ticket` a `github/issue/v1` record, with
+    `changes::ref::wrong_type`, which names the types it accepts.
+  - `rules report` warns with `rules::report::owed_by_unreadable` for a
+    rule whose `owed_by` names a v1 pull record.
 
 ## 0.1.7 (2026-11-28)
 
