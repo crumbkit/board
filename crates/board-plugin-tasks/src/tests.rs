@@ -281,6 +281,20 @@ fn every_output_property_is_required_so_a_null_is_never_left_out() {
     );
 }
 
+#[test]
+fn only_dones_output_declares_outcome_and_line() {
+    let manifest = super::manifest();
+    for capability in manifest["capabilities"].as_array().unwrap() {
+        let name = capability["name"].as_str().unwrap();
+        let properties = &capability["outputSchema"]["properties"];
+        let declared: Vec<bool> = (["outcome", "line"].iter())
+            .map(|field| properties.get(*field).is_some())
+            .collect();
+        let expected = name == "done";
+        assert_eq!(declared, [expected, expected], "{name}");
+    }
+}
+
 /// A host that reaches nothing of the board: the unknown capability is
 /// refused before any read.
 struct Nowhere;

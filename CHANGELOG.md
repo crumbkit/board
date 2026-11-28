@@ -21,6 +21,134 @@
   record. Of two concurrent starts of one flow version, the second is now
   refused as stale.
 
+- Only `tasks done` declares `outcome` and `line` in its output schema;
+  `tasks add`, `claim`, `defer`, `drop` and `reviewed` never returned them
+  and no longer declare them. A repeated `tasks done` reports the code of
+  its own sync in `unsynced`, so on the board's own tree it reports
+  `tasks::repo::not_synced` as the first call did, where it reported null.
+
+- A warm board run reads what the index knows about the working tree in
+  one pass, and no longer opens a record beside its directory whose blob
+  the index already knows holds no pointer. Every command that reads the
+  board, such as `search`, `query`, `check` and each plugin call, spends
+  less time on its snapshot. On a copy of a board of about 36,000 files,
+  a warm search's snapshot took a median of 132 ms, against 221 ms before.
+  Output is unchanged.
+
+- `board changes next` and `board changes advance` record the HEAD of the
+  caller's checkout as the head of a change that has none, when the
+  checkout is of the change's mount, on a branch other than the one the
+  mount follows, and holds a commit that branch lacks, and when the
+  change's plan has paths that the commits since that branch touch. When
+  the plan has no paths or they are untouched, or another open change on
+  the mount records that commit or one on its line of work, or another
+  open change in build, review or land with no head plans paths those
+  commits touch, or the checkout's branch has another open change's name,
+  they only suggest it. A change with no route takes the route its mount's
+  CODEOWNERS gives, as `changes start` derives it, and `unowned` when
+  CODEOWNERS names no owners. Each prints what it recorded or suggests in `filled`, and each
+  refusal of `advance` after a fill carries `filled` too; `changes attach`
+  sets another value. A change with no task is not filled, but when
+  exactly one open task has the change's title, the `task` check's remedy
+  in `next` and `advance` names the `changes attach --task` command for
+  it. `changes attach --head` accepts a unique abbreviation of 7 or more
+  hex digits and stores the full commit from the mount's clone; an
+  abbreviation that names several commits is refused with
+  `changes::attach::head_ambiguous` and the matches, and one that names
+  none with `changes::attach::head_unknown`. `github ci` reads a short
+  head as the one commit it names in the checkout, and records that full
+  commit on the change only with the run it writes.
+
+- A plugin call refused with `board::plugin::not_enabled` in a board's own
+  tree, such as a linked worktree of a repository that holds its own board,
+  now names in its hint each known board that mounts that repository and
+  enables the plugin, as `board --board <dir> call <plugin>.<capability>`
+  to run with the same input, in place of suggesting `board plugin enable`.
+  When a plugin word such as `board plans open --limit 5` was given flags,
+  the hint gives that input as the JSON object to send on stdin. A board
+  path that a shell would split is quoted.
+  This happens only when no `-C`, `--personal` or `--board` chose the
+  board. The refusal's code, message, fields and exit code are unchanged,
+  and the call does not run through the other board.
+
+- Three commands that refused a repeat of something already done now
+  succeed and write nothing, so an agent that retries after a timeout, or
+  two sessions acting on one message, no longer need a second call to learn
+  whether the first one took. Each success has an `outcome` field and a
+  `line` field holding one sentence such as
+  `already done: /changes/x is done (merged as 5d8fcd9c)`.
+  - `board plans answer` on a question already answered with exactly the
+    same option and words returns the stored answer with
+    `outcome: already_answered`. A different option or different words are
+    still refused with `plans::answer::already_answered`.
+  - `board tasks done` on a task already done returns the task as stored
+    with `outcome: already_done`. `done` on a dropped task, and `drop` on a
+    done task, are still refused with `tasks::task::finished`.
+  - `board changes advance` on a change already done returns
+    `outcome: already_done`, `from` and `to` both `done`, and the
+    `merge_commit_url` the change records. `advance` on a dropped change,
+    and `reopen`, `plan`, `lifecycle`, `reflow` and `run` on any done or
+    dropped change, are still refused with `changes::phase::final`.
+
+- A reference that Board cannot follow because a mounted repository or its
+  pinned commit could not be read is now `board::ref::unreadable`, a new
+  code, where it was `board::ref::dangling`. Board does not know whether
+  such a target exists. `board::ref::dangling` now means Board read where
+  the target would be and found nothing there. `put` and `check` give the
+  same code. The detail's `at` names the path Board could not read, and
+  the hint says the record is not known to be broken, names
+  `board check` on that path, and says not to delete the record. A record
+  with an unreadable reference and a dangling one is coded dangling, with
+  both counted. A script that looks for `board::ref::dangling` to find
+  broken records no longer sees failed reads. A UI binding's view or slot
+  that Board cannot read through such a mount is coded the same way.
+
+- `rules.check` no longer fails with `rules::rule::degraded` for a rule
+  whose only fault is an unreadable reference. It checks the rule as a
+  live rule, names it in `warnings` with code `board::ref::unreadable` and
+  each reference it could not read, and sets `passed` to false. A rule
+  degraded for any other reason still fails the call. Plugins that read a
+  record degraded only by a reference, such as `tasks` and `boundary`,
+  read one degraded by `board::ref::unreadable` the same way. The warning
+  names the mount Board could not read on the way to each reference, and
+  says to run `board check` on that mount. When Board now reads every
+  reference, the warning says the index is behind. When Board now reads
+  where a reference would be and finds nothing, the warning says the index
+  is behind and the reference dangles, names `board check` on the rule,
+  and no longer says not to delete the rule. The rules mod prints these
+  warnings in its session-start block and in the row it adds when a fresh
+  check answers, under "Board warns about rules it could not fully check:"
+  when it lists no rules.
+
+- `board changes next` takes `--through <phase>`, a phase of the change's
+  flow such as `land`. Its output then adds `ahead`, which lists each phase
+  after the current one up to that phase, with each check's id, whether it
+  blocks, and whether it applies under the plan's answers. A check that
+  reads only the plan or the change record, such as `test-sections`, is
+  judged now as `pass` or `missing` with its remedy. A check that needs
+  later work, such as a suite run, a review, the head or the pull request,
+  is `later`, with its remedy, and a value not known yet, such as the head,
+  appears there as `<head>`. A check whose `when` reads an answer the plan
+  leaves out is `missing`, as the gate in its phase would report it.
+  A `--through` that names no phase of the flow is refused with
+  `changes::next::bad_through`, which names the flow's phases. Without
+  `--through`, `next` prints what it printed before. The changes skill says
+  to run `changes next --through land` once when the plan is written.
+
+- A query that a Board command runs for itself may take 5 seconds before
+  it is stopped. That covers every query a plugin runs through the host,
+  so a slow query inside a command such as `board changes next` or
+  `board tasks available` finishes where it used to fail the whole
+  command, and the query `board enable` runs to find the records that use
+  a removed type. A statement an agent types with `board query`, and a
+  `board search`, keep their 1-second limit. The `board::query::timeout`
+  refusal names the limit that applied, as in "the query ran longer than
+  5s". Its hint no longer names a fixed time. When the query was one a
+  Board command ran for itself, the hint says there is no SQL to change
+  and to run the command again or report it. The timing log records a
+  plugin's query through the host that finished after more than 1 second
+  as the phase `query.slow`.
+
 - `board get` of an open `plans/question/v1` prints one line on stderr, in
   text and in `--json`, that names the answer at the question's id under
   `answers/` with its time, choice and first 80 characters of words. When

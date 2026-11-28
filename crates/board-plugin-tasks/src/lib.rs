@@ -68,7 +68,8 @@ const CAPABILITIES: [(&str, &str); 11] = [
     ),
     (
         "done",
-        "Mark a task done, or defer a repeating one to its next occurrence. It syncs the task's \
+        "Mark a task done, or defer a repeating one to its next occurrence; a task done already \
+         is left as it is, with outcome already_done. It syncs the task's \
          repo first and pushes after, unless --push false makes it commit in the clone alone, and \
          sets reviewed.",
     ),
@@ -235,7 +236,10 @@ fn manifest() -> Value {
             schema_of::<write::Added>(output()),
         ),
         (schema_of::<claim::ClaimInput>(input()), written()),
-        (schema_of::<write::DoneInput>(input()), written()),
+        (
+            schema_of::<write::DoneInput>(input()),
+            schema_of::<write::Done>(output()),
+        ),
         (schema_of::<write::DeferInput>(input()), written()),
         (schema_of::<write::TaskPath>(input()), written()),
         (schema_of::<write::TaskPath>(input()), written()),

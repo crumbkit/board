@@ -1,6 +1,6 @@
 //! The write calls: `add`, `done`, `defer`, `drop`, `reviewed`
-//! and `move` (plugins/tasks/README.md, Writing tasks). `ref` and
-//! `migrate` write through the same edit.
+//! and `move` (plugins/tasks/README.md, Writing tasks). `done` is in
+//! [`mod@done`]; `ref` and `migrate` write through the same edit.
 //!
 //! Each call syncs a mounted repo before it writes and pushes after, as
 //! notes `add` does, and each but `move` sets `reviewed` to the person's
@@ -24,16 +24,17 @@ use crate::lines::with_fields;
 use crate::listing::{grown, held_by, listing, read, resolve};
 use crate::records::{TaskRecord, V2_TYPE};
 use crate::refs::{local_refs, no_v3_schema, not_v3, v3_held};
-use crate::repeat::completed;
 use crate::task::model;
 use crate::tree::{Forest, descendants};
 use crate::{PLUGIN, caller_origin, hinted, refusal, writer};
 
 mod added;
+mod done;
 mod inputs;
 
 pub(crate) use added::Added;
 use added::Route;
+pub(crate) use done::{Done, done};
 pub(crate) use inputs::{
     AddInput, DeferInput, DoneInput, MigrateInput, MoveInput, RefInput, TaskPath,
 };
@@ -41,6 +42,9 @@ pub(crate) use inputs::{
 /// The refusal of a write that found the task busy: edited in its clone
 /// and not committed, or changing.
 const BUSY: &str = "tasks::task::busy";
+/// The refusal of a call that changes an open task, given a done or
+/// dropped one.
+const FINISHED: &str = "tasks::task::finished";
 /// How many names a new task tries, `<slug>.md`, then `<slug>-2.md` and on.
 const NAMES: usize = 10;
 
@@ -52,8 +56,9 @@ const NAMES: usize = 10;
 /// failed, or `tasks::repo::not_pushed` when `done --push false` skipped
 /// it; both are `tasks::repo::not_synced` for the board's own tree, which
 /// is never synced. `conflicts` lists the paths of the `board/conflict/v1`
-/// records, from the sync after the write, that name the task: its merge kept one side's text of it,
-/// which may not be this call's.
+/// records that name the task, from the sync after the write, or from the
+/// sync before the read for a repeated `done`, which writes nothing: their
+/// merge kept one side's text of it, which may not be this call's.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct Written {
@@ -239,20 +244,6 @@ fn json_values(values: Vec<(&'static str, Option<String>)>) -> Values {
     (values.into_iter())
         .map(|(key, value)| (key, value.map(Value::from)))
         .collect()
-}
-
-/// Marks the task done, or defers a repeating one to its next occurrence.
-pub(crate) fn done(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
-    let given: DoneInput = PluginError::read_input(PLUGIN, "done", input)?;
-    stamped(
-        host,
-        &given.path,
-        &|record, day| Ok(json_values(completed(record, day))),
-        Landing {
-            finished: false,
-            push: given.push != Some(false),
-        },
-    )
 }
 
 /// Defers the task until a date, writing a horizon as the date it ends on.
@@ -624,18 +615,23 @@ fn checked(
     }
     let status = record.get("status").cloned().unwrap_or(Value::Null);
     if !finished && status != "open" {
-        let shown = status.as_str().unwrap_or("not open");
-        let why = format!(
-            "{logical} is {shown}, so it is left as it is; set `status: open` in it to reopen it \
-             first"
-        );
-        return Err(refusal(
-            "tasks::task::finished",
-            why,
-            [("path", json!(logical)), ("status", status)],
-        ));
+        return Err(not_open(logical, status));
     }
     Ok(record)
+}
+
+/// The refusal of a call that changes an open task, given the task at
+/// `logical` whose status is `status`.
+fn not_open(logical: &str, status: Value) -> PluginError {
+    let shown = status.as_str().unwrap_or("not open");
+    let why = format!(
+        "{logical} is {shown}, so it is left as it is; set `status: open` in it to reopen it first"
+    );
+    refusal(
+        FINISHED,
+        why,
+        [("path", json!(logical)), ("status", status)],
+    )
 }
 
 /// The repo a new task goes to: the one named; else the one covering the

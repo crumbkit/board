@@ -48,6 +48,35 @@ alter, and the states of each.
   directory is listed.
 - A warm walk of an unchanged board lists no directory.
 
+## The working tree's facts
+
+- Before the walk, the load scans the stored working-tree rows, the blobs
+  table and the links table once each, in key order. It sorts the rows'
+  blobs and matches them against the blobs table in that order, so it
+  hashes no key and seeks no blob. It keeps the fact of each row's blob in
+  the role its path gives it, and that blob's links.
+- The load copies only what it must out of each row. A row's paths share
+  one string, and a logical path that the file's own path gives is not
+  copied. The walk and the sync find a row by its path in path order.
+- The walk reads a record beside its directory, to learn whether it hides
+  the directory, only when its blob has no fact or its fact says it may
+  hold a pointer. A file whose stat changed is hashed first, so the blob
+  checked is the file's current one.
+- A blob the load did not find is looked up on its own. A warm run of an
+  unchanged board looks up no blob and reads no record.
+- The load's cost grows with the rows of the blobs and links tables, and not
+  only with the working tree. Those tables also hold the blobs of mounted
+  sources and of HEAD's trees, and those rows survive every prune, because a
+  prune keeps every blob that a current source tree or working-tree file
+  reaches. A prune, which runs once the index has doubled in pages since the
+  last one, deletes only the blobs nothing reaches any more. In the bench index
+  of the live board, the blobs table held 54,257 rows and the links table
+  6,439, while the 35,738 working-tree rows wanted 30,749 blob and role
+  pairs. The blobs scan read about 1.8 rows for each one it kept, and the
+  links scan read 6,439 rows to keep the 184 that belong to working-tree
+  blobs. A board with large mounts scans more rows for the same working
+  tree.
+
 ## Mount probes
 
 - A mounted repository's stamp holds:

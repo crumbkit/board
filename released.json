@@ -3766,9 +3766,37 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
+        ]
+      },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.merge_commit_url": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_done"
         ]
       },
       "output.path": {
@@ -4915,6 +4943,11 @@
           "string"
         ]
       },
+      "input.through": {
+        "type": [
+          "string"
+        ]
+      },
       "output": {
         "type": [
           "object"
@@ -4929,6 +4962,79 @@
             "route",
             "sync"
           ]
+        ]
+      },
+      "output.ahead": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.ahead[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "checks",
+            "phase"
+          ]
+        ]
+      },
+      "output.ahead[].checks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.ahead[].checks[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "applies",
+            "blocks",
+            "check"
+          ]
+        ]
+      },
+      "output.ahead[].checks[].applies": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.ahead[].checks[].blocks": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.ahead[].checks[].check": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].detail": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].remedy": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "pass",
+          "missing",
+          "later"
+        ]
+      },
+      "output.ahead[].phase": {
+        "type": [
+          "string"
         ]
       },
       "output.amended": {
@@ -4973,6 +5079,16 @@
         ]
       },
       "output.ask": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
         "type": [
           "string"
         ]
@@ -5621,6 +5737,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -6866,6 +6992,16 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
@@ -7028,6 +7164,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -11015,6 +11161,19 @@
       "output.choice": {
         "type": [
           "string"
+        ]
+      },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_answered"
         ]
       },
       "output.question": {
@@ -17493,6 +17652,19 @@
           "string"
         ]
       },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_done"
+        ]
+      },
       "output.owner": {
         "type": [
           "null",
@@ -18613,6 +18785,7 @@
     "board::ref::dangling",
     "board::ref::malformed",
     "board::ref::through_mount",
+    "board::ref::unreadable",
     "board::ref::wrong_type",
     "board::refs::target_changed",
     "board::repo::duplicate_remote",
@@ -18690,6 +18863,8 @@
     "changes::amend::section_held",
     "changes::approve::not_chosen",
     "changes::ask::no_plan",
+    "changes::attach::head_ambiguous",
+    "changes::attach::head_unknown",
     "changes::attach::no_plan",
     "changes::board::over_budget",
     "changes::board::refused",
@@ -18731,6 +18906,7 @@
     "changes::migrate::unread",
     "changes::mount::needs_repository",
     "changes::mount::not_found",
+    "changes::next::bad_through",
     "changes::owed::rechecks",
     "changes::paths::outside_plan",
     "changes::pause::not_building",
