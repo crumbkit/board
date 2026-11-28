@@ -8,6 +8,14 @@
   its own sync in `unsynced`, so on the board's own tree it reports
   `tasks::repo::not_synced` as the first call did, where it reported null.
 
+- A warm board run reads what the index knows about the working tree in
+  one pass, and no longer opens a record beside its directory whose blob
+  the index already knows holds no pointer. Every command that reads the
+  board, such as `search`, `query`, `check` and each plugin call, spends
+  less time on its snapshot. On a copy of a board of about 36,000 files,
+  a warm search's snapshot took a median of 132 ms, against 221 ms before.
+  Output is unchanged.
+
 - `board changes next` and `board changes advance` record the HEAD of the
   caller's checkout as the head of a change that has none, when the
   checkout is of the change's mount, on a branch other than the one the
