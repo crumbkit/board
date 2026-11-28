@@ -3766,6 +3766,16 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
@@ -5073,6 +5083,16 @@
           "string"
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.flow": {
         "type": [
           "null",
@@ -5717,6 +5737,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -6962,6 +6992,16 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
@@ -7124,6 +7164,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -18813,6 +18863,8 @@
     "changes::amend::section_held",
     "changes::approve::not_chosen",
     "changes::ask::no_plan",
+    "changes::attach::head_ambiguous",
+    "changes::attach::head_unknown",
     "changes::attach::no_plan",
     "changes::board::over_budget",
     "changes::board::refused",
