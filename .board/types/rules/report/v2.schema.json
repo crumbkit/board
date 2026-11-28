@@ -140,7 +140,7 @@
           "type": "integer"
         },
         "unmeasured": {
-          "description": "The repository's own rules.",
+          "description": "Rules found `unmeasured`, which this Board never writes, so 0.",
           "minimum": 0,
           "type": "integer"
         },
@@ -300,7 +300,7 @@
       "properties": {
         "counts": {
           "$ref": "#/$defs/Counts",
-          "description": "How many of the group's members that reach the repository found\neach result."
+          "description": "How many of the group's member rules that reach the repository\nfound each result."
         },
         "id": {
           "description": "The group's path.",
@@ -308,15 +308,20 @@
           "type": "string"
         },
         "state": {
-          "description": "`failing` when a member fails, `unreadable` when one is unreadable\nand none fails, `passing` when every measured member passes,\n`written` when no member is measured, and `not_reached` when no\nmember reaches the repository.",
+          "description": "`failing` when a member rule fails or a member suite's newest run\nfailed; else `stale` when a member suite has no qualifying run;\nelse `unreadable` when a member rule is unreadable, `passing` when\nevery measured member passes, `written` when no member is measured,\nand `not_reached` when no member rule reaches the repository and no\nmember suite names it.",
           "enum": [
             "failing",
+            "stale",
             "unreadable",
             "passing",
             "written",
             "not_reached"
           ],
           "type": "string"
+        },
+        "suites": {
+          "$ref": "#/$defs/SuiteCounts",
+          "description": "How many of the group's member suites had each outcome in their\nnewest qualifying run."
         },
         "title": {
           "description": "The group's name for people.",
@@ -328,7 +333,8 @@
         "id",
         "title",
         "state",
-        "counts"
+        "counts",
+        "suites"
       ],
       "type": "object"
     },
@@ -799,7 +805,7 @@
           "description": "What the files must do, as the rule holds it; null when the rule\ncannot be read."
         },
         "result": {
-          "description": "What the rule found: `within` or `over` a budget, a pin `behind`, a\nzero rule's state, `written` for a rule this command does not\nmeasure, `unmeasured` for the repository's own rule, or\n`unreadable` with `code`.",
+          "description": "What the rule found: `within` or `over` a budget, a pin `behind`, a\nzero rule's state, `written` for a rule this command does not\nmeasure, or `unreadable` with `code`. The repository's own rule is\nmeasured as an imposed one is. `unmeasured`, which Board 0.1.6 and\nearlier gave the repository's own rule, is never written now.",
           "enum": [
             "within",
             "over",
@@ -833,7 +839,7 @@
           "type": "string"
         },
         "targets": {
-          "description": "What the rule applies to: `file` when it reaches a file of the\nrepository through `paths` or `applies_to`, and `body` when a\nboundary in the rules board that reaches the repository names it,\nso it applies to text such as a pull request body; both when both\nhold. An unreadable rule and the repository's own rule, whose reach\nis not measured, have `file` when they name any `paths` or\n`applies_to`.",
+          "description": "What the rule applies to: `file` when it reaches a file of the\nrepository through `paths` or `applies_to`, and `body` when a\nboundary in the rules board that reaches the repository names it,\nso it applies to text such as a pull request body; both when both\nhold. An unreadable rule and the repository's own rule have `file`\nwhen they name any `paths` or `applies_to`.",
           "items": {
             "enum": [
               "file",
@@ -922,6 +928,33 @@
       ],
       "type": "object"
     },
+    "SuiteCounts": {
+      "additionalProperties": false,
+      "description": "How many of a group's member suites had each outcome in their newest\nqualifying run.",
+      "properties": {
+        "fail": {
+          "description": "Suites whose newest run failed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "no_run": {
+          "description": "Suites with no qualifying run, or whose `runs.latest` refused.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pass": {
+          "description": "Suites whose newest run passed.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pass",
+        "fail",
+        "no_run"
+      ],
+      "type": "object"
+    },
     "SuiteRow": {
       "additionalProperties": false,
       "description": "A compliance suite and its newest full run of a clean revision.",
@@ -947,6 +980,14 @@
           ],
           "description": "Why `runs.latest` refused; null when it answered."
         },
+        "groups": {
+          "description": "The paths of the groups whose member patterns match the suite,\nsorted.",
+          "items": {
+            "pattern": "^/[^\\s{}]*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "description": "The suite, by its logical path.",
           "pattern": "^/[^\\s{}]*$",
@@ -968,7 +1009,8 @@
         "id",
         "cases",
         "run",
-        "code"
+        "code",
+        "groups"
       ],
       "type": "object"
     },

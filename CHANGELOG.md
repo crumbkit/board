@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `board rules report` measures each rule a mounted repository holds
+  itself over the repository's files, as it measures an imposed rule, so
+  its row reads `within`, `over`, `behind`, a zero rule's state, `written`
+  or `unreadable` with its code, where it read `unmeasured`. A group's
+  member pattern may match a compliance suite, such as `/suites/*-review`:
+  each `suites[]` row lists its `groups`, and each `groups[]` row counts
+  its member suites' newest runs in `suites` as `pass`, `fail` and
+  `no_run`. A group is `failing` when a member suite's newest run failed,
+  and otherwise `stale`, a new group state, while a member suite has no
+  qualifying run. The fields are in `rules/report/v2`, which no release
+  has carried yet.
+
 - `board rules for-stage --path <repository> --stage <stage> --agent <kind>`
   prints the skills and context that rules under `/rules/imposed/` register
   for one kind of agent at one workflow stage, in at most 150 words. A

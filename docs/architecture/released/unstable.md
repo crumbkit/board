@@ -61,8 +61,11 @@ After 0.1.5, `rules/rule/v1` gained an optional `judged_by` in place,
 because the release had few users, and released.json's entry for it is
 rewritten for the new shape. The `rules.report` capability prints
 `rules/report/v2` in place of `rules/report/v1`, so its released entry is
-rewritten too. Board still ships the `rules/report/v1` schema, unchanged,
-for readers that hold a report an earlier Board printed, and released.json
+rewritten too. Before any release carried it, `rules/report/v2` also
+gained `suites[].groups`, `groups[].suites` and the group state `stale`,
+and its entry was rewritten again. Board still ships the
+`rules/report/v1` schema, unchanged, for readers that hold a report an
+earlier Board printed, and released.json
 keeps listing it. A board whose `.board/types/` holds the older copies
 refuses rules calls with `board::plugin::schema_differs` until `board
 plugin enable rules` replaces them. A Board older than this change refuses
