@@ -16,8 +16,9 @@ use crate::{PLUGIN, writer};
 /// The task as `done` left it. `outcome` is `already_done` and `line`
 /// says so when `done` found the task done already and wrote nothing; both
 /// are left out when the call wrote. The other fields are as in `Written`;
-/// a repeat's `unsynced` is the code of its own sync, its `commit` and
-/// `unpushed` are null, and nothing is pushed.
+/// a repeat's `unsynced` is the code of the sync before its read, which
+/// pushes any commits the clone already held. A repeat makes no commit and
+/// runs no sync after the edit, so its `commit` and `unpushed` are null.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct Done {

@@ -261,8 +261,10 @@ ends, counted from today. `drop` sets `status: dropped`. `claim`, `done`,
 `done` on a task already done, as when an agent retries after a timeout: it
 succeeds, writes nothing, and returns the task as stored with
 `outcome: already_done` and a `line` that says so. Its `unsynced` is the
-code of the sync that call ran, as the first call's was, and its `commit`
-and `unpushed` are null, since it pushes nothing. Only `done` declares
+code of the sync before its read, as the first call's was; that sync
+pushes any commits the clone already held. It makes no commit and runs no
+sync after the edit, so its `commit` and `unpushed` are null, and its
+`conflicts` come from the sync before the read. Only `done` declares
 `outcome` and `line` in its output. `done` on a dropped task is still
 refused. `claim` with `--session`,
 `--program`, `--person` or `--agent` sets `owner` to the actor they name,
