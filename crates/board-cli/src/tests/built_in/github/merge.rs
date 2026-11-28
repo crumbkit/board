@@ -625,8 +625,8 @@ fn a_change_with_no_pull_or_two_pulls_in_the_repository_needs_number_and_with_it
         ),
         (
             vec![other],
-            "the change records no readable github/pull/v2 record of octo/widgets; pass \
-             --number <n>",
+            "the change records no readable github/pull/v2 record of octo/widgets; migrate a \
+             github/pull/v1 record with `board github migrate --apply`, or pass --number <n>",
             json!([]),
         ),
     ] {

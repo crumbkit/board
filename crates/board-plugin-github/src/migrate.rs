@@ -6,9 +6,11 @@
 //! it, each type is one `Board-Bulk:` commit, whose lines expect the blobs
 //! the listing read, so a record changed since is `board::put::stale` and
 //! that type is left as it was. A type with a record migrate cannot read is
-//! not written. A v1 record in a mounted board is listed with the command
-//! to run in that board, since a record never holds a path into another
-//! board and migrate writes only in its own.
+//! not written. The mounted boards are read before anything is written, so
+//! a failure there leaves the board as it was. A v1 record in a mounted
+//! board is listed with the command to run in that board, since a record
+//! never holds a path into another board and migrate writes only in its
+//! own.
 
 use std::collections::BTreeSet;
 
@@ -40,10 +42,10 @@ pub(crate) struct Input {
 /// it gets, at most 100, with `total` and `truncated`. `repositories` lists
 /// each repository record written, or that would be. `refused` lists each
 /// v1 type left as it is because `unread` names one of its records or the
-/// record of a repository it names. `elsewhere` lists each mounted board
-/// that holds v1 records, with the command that migrates it. `command` is
-/// the command that writes the listing, when there is anything to write
-/// and `applied` is false.
+/// record of a repository it names, including a type none of whose records
+/// reads. `elsewhere` lists each mounted board that holds v1 records, with
+/// the command that migrates it. `command` is the command that writes the
+/// listing, when there is anything to write and `applied` is false.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "MigrateOutput")]
@@ -107,10 +109,11 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     } = listed(host)?;
     let repositories = ensure_repositories(host, &mut planned, &mut unread);
     let refused: Vec<String> = (Kind::ALL.iter().zip(&planned))
-        .filter(|(_, plan)| plan.unread && !plan.rewritten.is_empty())
+        .filter(|(_, plan)| plan.unread)
         .map(|(kind, _)| kind.old_type().to_owned())
         .collect();
     let any = planned.iter().any(Planned::writable);
+    let elsewhere = elsewhere(host, &mounted)?;
     if apply {
         write(host, &planned)?;
     }
@@ -128,7 +131,7 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         repositories,
         refused,
         unread,
-        elsewhere: elsewhere(host, &mounted)?,
+        elsewhere,
         command: (!apply && any).then(|| "board github migrate --apply".to_owned()),
     };
     Ok(serde_json::to_value(output).expect("the output is strings, numbers and booleans"))

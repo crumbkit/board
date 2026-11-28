@@ -60,7 +60,7 @@
       "checks": [
         {"id": "test-sections", "kind": "sections",
          "sections": ["What the tests prove", "What the tests do not prove"]},
-        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v1"]}
+        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v2"]}
       ]
     }
   ]

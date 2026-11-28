@@ -452,8 +452,8 @@ fn only_pull(
                  --number <n>"
             .to_owned(),
         Some(_) if numbers.is_empty() => format!(
-            "the change records no readable github/pull/v2 record of {owner}/{repo}; pass \
-             --number <n>"
+            "the change records no readable github/pull/v2 record of {owner}/{repo}; migrate a \
+             github/pull/v1 record with `board github migrate --apply`, or pass --number <n>"
         ),
         Some(_) => {
             let list: Vec<String> = numbers.iter().map(|number| format!("#{number}")).collect();

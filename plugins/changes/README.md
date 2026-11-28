@@ -566,7 +566,7 @@ of `changes` still fails `review`.
   | `open` | It is open | Leaves it | none |
   | `not_found` | GitHub answers 404, which it also answers when gh's account cannot see the repository | Leaves it; `detail` says to check `gh auth status`, and `command` drops it | `changes::sync::pull_not_found` |
   | `unread` | Board cannot read something the change depends on, such as a task beneath a mount that cannot be read | Leaves it; `detail` names what and the fix, and it has no `command`. Git or the index failing still refuses the whole sync | `changes::sync::unread` |
-  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v2` record Board reads | Leaves it; `command` attaches another | `changes::sync::pull_unreadable` |
+  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v2` record Board reads | Leaves it; `detail` says to migrate a `github/pull/v1` record with `board github migrate --apply`, and `command` attaches another | `changes::sync::pull_unreadable` |
   | `no_pull_request` | The change records no pull request | Leaves it; `command` resumes it when it has a `head`, else drops it | `changes::sync::no_pull_request` |
 
   Every move is written in one commit, and today's day goes to the cache. With `--dry_run true` nothing is written. When gh fails in any

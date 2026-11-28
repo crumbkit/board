@@ -251,8 +251,8 @@ fn pulls_missing(observed: &Observed, each: &flow::Check, min: usize) -> Option<
     (each.types.is_some() && !observed.pull_read).then(|| {
         format!(
             "the change's newest pull request {newest} does not read as a github/pull/v2 record; \
-             run `board check {newest}`, or record the pull request with `board github ref` \
-             and attach it with --pull"
+             migrate a github/pull/v1 record with `board github migrate --apply`, or record the \
+             pull request with `board github ref` and attach it with --pull"
         )
     })
 }

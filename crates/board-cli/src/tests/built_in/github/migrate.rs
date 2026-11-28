@@ -208,3 +208,75 @@ fn a_v1_record_in_a_mounted_board_is_listed_with_the_command_for_that_board_and_
     assert_eq!(output["total"], 3);
     assert!(!board.exists("team/gh"));
 }
+
+#[test]
+fn a_repository_both_types_name_is_written_once_in_the_first_type_s_commit() {
+    let board = held();
+    board.board.write(
+        "gh/octo/widgets/issues/5.json",
+        &v1("issue", "octo", "widgets", 5),
+    );
+    let commits = board.board.board.history().len();
+    let output = board.board.call("github.migrate", &["--apply", "true"]);
+    assert_eq!(
+        (
+            &output["total"],
+            &output["refused"],
+            &output["repositories"]
+        ),
+        (
+            &json!(4),
+            &json!([]),
+            &json!(["/repositories/octo/widgets", "/repositories/octo/gadgets"])
+        ),
+        "{output}"
+    );
+    assert_eq!(board.board.board.history().len(), commits + 2);
+    for path in [
+        "gh/octo/widgets/pulls/1.json",
+        "gh/octo/widgets/issues/5.json",
+        "gh/octo/gadgets/issues/3.json",
+    ] {
+        assert!(
+            board.read(path)["$type"]
+                .as_str()
+                .is_some_and(|found| found.ends_with("/v2")),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        board.read("gh/octo/widgets/issues/5.json")["repository"],
+        "/repositories/octo/widgets"
+    );
+}
+
+#[test]
+fn a_type_none_of_whose_records_reads_is_refused() {
+    let board = held();
+    board.board.write(
+        "gh/octo/gadgets/issues/3.json",
+        &v1("issue", "octo", "gadgets", 7),
+    );
+    let output = board.board.call("github.migrate", &["--apply", "true"]);
+    assert_eq!(
+        (
+            &output["refused"],
+            &output["unread"][0]["path"],
+            &output["total"]
+        ),
+        (
+            &json!(["github/issue/v1"]),
+            &json!("/gh/octo/gadgets/issues/3"),
+            &json!(2)
+        ),
+        "{output}"
+    );
+    assert_eq!(
+        board.read("gh/octo/gadgets/issues/3.json")["$type"],
+        "github/issue/v1"
+    );
+    assert_eq!(
+        board.read("gh/octo/widgets/pulls/1.json")["$type"],
+        "github/pull/v2"
+    );
+}
