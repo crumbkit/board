@@ -8,7 +8,7 @@ use board_plugin::Manifest;
 use board_scenario::Item;
 use serde_json::{Value, json};
 
-use super::{Asked, Beside, GetNote, held, lines};
+use super::{Asked, Beside, GetNote, lines};
 use crate::read::ReadError;
 use crate::tests::{board, open, task};
 use crate::{Host, Plugin, PluginError};
@@ -210,14 +210,4 @@ fn every_path_beside_the_records_is_read_in_one_read_and_none_when_nothing_is_be
         panic!("nothing is beside a quiet project")
     });
     assert_eq!(none, Vec::<String>::new());
-}
-
-#[test]
-fn a_held_path_is_the_file_s_path_in_its_tree_as_a_logical_path_and_none_when_it_does_not_parse() {
-    assert_eq!(
-        held("projects/p/questions/q.json"),
-        Some(path("/projects/p/questions/q"))
-    );
-    assert_eq!(held("notes.md"), Some(path("/notes.md")));
-    assert_eq!(held("projects//q.json"), None);
 }

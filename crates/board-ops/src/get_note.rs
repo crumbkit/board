@@ -74,7 +74,7 @@ impl Board {
         Some(Asked {
             path: path.clone(),
             display: report.display.clone(),
-            held: held(&report.location.path)?,
+            held: LogicalPath::of_physical(&report.location.path).ok()?,
             record: record.clone(),
         })
     }
@@ -91,14 +91,6 @@ impl Board {
             Ok(each)
         })
     }
-}
-
-/// `path`, inside the tree that holds a file, as a logical path: with a
-/// leading `/` and without `.json`; `None` when that does not parse.
-fn held(path: &str) -> Option<LogicalPath> {
-    format!("/{}", path.strip_suffix(".json").unwrap_or(path))
-        .parse()
-        .ok()
 }
 
 /// One read's answers: one for each path, in order, or the one error that
