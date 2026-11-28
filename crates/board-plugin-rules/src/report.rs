@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{LogicalPath, parse_json};
-use board_ops::{Host, PluginError, literal};
+use board_ops::{Host, PluginError};
 use board_plugin::shape::Tag;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::check::{self, under};
 use crate::glob::glob;
 use crate::index::{self, Control};
-use crate::records::{Checker, GroupRecord, Kind, RULE_TYPES, ShowAt};
+use crate::records::{Checker, GroupRecord, Kind, ShowAt};
 use crate::version;
 use crate::zero;
 
@@ -82,12 +82,12 @@ pub(crate) fn report(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         bodies: &bodies,
     };
     let (mut rules, imposed_set) = imposed_rows(host, &reading, &mut refused)?;
-    let own = own_rows(host, &place)?;
+    let own = own_rows(host, &place, &mut refused)?;
     let drift = drift(&imposed_set, &imposed, &own);
     rules.extend(own.into_iter().map(|(row, _)| row));
     links::linked(host, &place, &mut rules, &mut refused)?;
-    let groups = groups(host, &mut rules, &imposed_set, &mut refused)?;
-    let suites = suites(host, &place, &repository, &mut refused)?;
+    let mut suites = suites(host, &place, &repository, &mut refused)?;
+    let groups = groups(host, &mut rules, &mut suites, &imposed_set, &mut refused)?;
     let report = ReportRecord {
         tag: Tag::default(),
         generated: board_model::utc_seconds(host.settings().now),
@@ -259,18 +259,28 @@ fn imposed_rows(
     )?;
     let mut rows = Vec::new();
     for budget in budgets {
-        rows.push(budget_row(place, &measured[&budget.rule], &budget, refused));
+        let control = &measured[&budget.rule];
+        rows.push(budget_row(
+            place,
+            control,
+            &budget,
+            Source::Imposed,
+            refused,
+        ));
     }
     for pinned in versions {
+        let control = &measured[&pinned.rule];
         rows.push(version_row(
             place,
-            &measured[&pinned.rule],
+            control,
             &pinned,
+            Source::Imposed,
             refused,
         ));
     }
     for zeroed in zero::zeroed(host, &applying, &measured) {
-        rows.push(zero_row(&measured[&zeroed.rule], zeroed, refused));
+        let control = &measured[&zeroed.rule];
+        rows.push(zero_row(place, control, zeroed, Source::Imposed, refused));
     }
     let shown: BTreeSet<String> = rows.iter().map(|row| row.id.clone()).collect();
     let bodied = (measured.keys()).filter(|logical| checked_by_a_boundary(logical));
@@ -383,9 +393,10 @@ fn budget_row(
     place: &Place,
     control: &Control,
     budget: &check::Checked,
+    source: Source,
     refused: &mut Vec<Refused>,
 ) -> Row {
-    let mut row = Row::of(&budget.rule, Source::Imposed, Some(control));
+    let mut row = Row::of(&place.id(&budget.rule, source), source, Some(control));
     row.used = Some(budget.used);
     row.max = Some(budget.max);
     row.result = if budget.used > budget.max {
@@ -412,9 +423,10 @@ fn version_row(
     place: &Place,
     control: &Control,
     pinned: &check::Pinned,
+    source: Source,
     refused: &mut Vec<Refused>,
 ) -> Row {
-    let mut row = Row::of(&pinned.rule, Source::Imposed, Some(control));
+    let mut row = Row::of(&place.id(&pinned.rule, source), source, Some(control));
     row.result = if pinned.behind.is_empty() {
         Outcome::Within
     } else {
@@ -433,8 +445,15 @@ fn version_row(
 }
 
 /// A zero rule's row: its state, and what its suite's latest run reported.
-fn zero_row(control: &Control, zeroed: zero::Zeroed, refused: &mut Vec<Refused>) -> Row {
-    let mut row = Row::of(&zeroed.rule, Source::Imposed, Some(control));
+fn zero_row(
+    place: &Place,
+    control: &Control,
+    zeroed: zero::Zeroed,
+    source: Source,
+    refused: &mut Vec<Refused>,
+) -> Row {
+    let id = place.id(&zeroed.rule, source);
+    let mut row = Row::of(&id, source, Some(control));
     row.result = match zeroed.state {
         zero::State::Zero => Outcome::Zero,
         zero::State::NotZero => Outcome::NotZero,
@@ -448,10 +467,10 @@ fn zero_row(control: &Control, zeroed: zero::Zeroed, refused: &mut Vec<Refused>)
         refused.push(Refused {
             code: code.clone(),
             severity: Severity::Refusal,
-            rules: vec![zeroed.rule.clone()],
+            rules: vec![id.clone()],
             message: format!(
-                "the zero rule {} could not read the latest run of {}",
-                zeroed.rule, zeroed.suite
+                "the zero rule {id} could not read the latest run of {}",
+                zeroed.suite
             ),
         });
     }
@@ -546,45 +565,9 @@ impl Row {
     }
 }
 
-/// The rules the mounted repository holds itself, each `unmeasured`, or
-/// `unreadable` when Board marks it degraded, with the fields drift
-/// compares.
-fn own_rows(host: &dyn Host, place: &Place) -> Result<Vec<(Row, Option<Compared>)>, PluginError> {
-    let Some((mount, _)) = &place.mount else {
-        return Ok(Vec::new());
-    };
-    let beneath = literal(&format!("{}/", mount.as_str()));
-    let sql = format!(
-        "SELECT logical, body, status, code FROM records WHERE type IN {RULE_TYPES} \
-         AND source != 'worktree' AND substr(logical, 1, length({beneath})) = {beneath} \
-         ORDER BY logical"
-    );
-    let mut rows = Vec::new();
-    for row in index::rows(host, &sql)?.rows {
-        let [Value::String(logical), body, status, code] = &row[..] else {
-            continue;
-        };
-        let control = (body.as_str())
-            .and_then(|body| parse_json(body.as_bytes()).ok())
-            .and_then(|record| Control::deserialize(&record).ok());
-        let id = place.relative(logical);
-        let mut out = Row::of(&id, Source::Repository, control.as_ref());
-        if control.as_ref().is_some_and(names_files) {
-            out.targets.push(Target::File);
-        }
-        out.result = Outcome::Unmeasured;
-        if status != "ok" {
-            out.result = Outcome::Unreadable;
-            out.code = Some(code.as_str().unwrap_or("rules::rule::degraded").to_owned());
-        }
-        rows.push((out, control.as_ref().map(Compared::of)));
-    }
-    Ok(rows)
-}
-
 /// Whether `control` names files through `paths` or `applies_to`, which
 /// stands for reaching a file where the report does not measure reach.
-fn names_files(control: &Control) -> bool {
+pub(crate) fn names_files(control: &Control) -> bool {
     let named = |list: &Option<Vec<String>>| list.as_ref().is_some_and(|list| !list.is_empty());
     named(&control.paths) || named(&control.applies_to)
 }
@@ -643,9 +626,10 @@ fn group_unreadable(logical: String, code: &str) -> Refused {
     }
 }
 
-/// Each group's rolled-up state, with each row given the groups it is in.
-/// A member pattern that matches no rule the report knows, reaching or
-/// not, is a `rules::report::member_unmatched` warning, and a group that
+/// Each group's rolled-up state, with each row and each suite given the
+/// groups it is in. A member pattern that matches no rule the report
+/// knows, reaching or not, and no suite is a
+/// `rules::report::member_unmatched` warning, and a group that
 /// Board marks invalid is a `rules::report::group_unreadable` refusal.
 /// Board marks a group ok only once its body passes the group schema,
 /// which [`GroupRecord`] derives, so every group `GROUPS` gives reads
@@ -653,11 +637,13 @@ fn group_unreadable(logical: String, code: &str) -> Refused {
 fn groups(
     host: &dyn Host,
     rows: &mut [Row],
+    suites: &mut [SuiteRow],
     set: &BTreeMap<String, ImposedRule>,
     refused: &mut Vec<Refused>,
 ) -> Result<Vec<GroupRow>, PluginError> {
     let known: BTreeSet<&str> = (set.values().map(|rule| rule.id.as_str()))
         .chain(rows.iter().map(|row| row.id.as_str()))
+        .chain(suites.iter().map(|suite| suite.id.as_str()))
         .collect();
     let known: Vec<String> = known.into_iter().map(str::to_owned).collect();
     let mut out = Vec::new();
@@ -677,39 +663,54 @@ fn groups(
                     severity: Severity::Warning,
                     rules: vec![logical.clone()],
                     message: format!(
-                        "the group {logical}'s member pattern {pattern} matches no rule"
+                        "the group {logical}'s member pattern {pattern} matches no rule and no \
+                         suite"
                     ),
                 });
             }
         }
+        let member = |id: &str| group.members.iter().any(|pattern| glob(pattern, id));
         let mut counts = Counts::default();
         let mut results = Vec::new();
         for row in rows.iter_mut() {
-            if group.members.iter().any(|pattern| glob(pattern, &row.id)) {
+            if member(&row.id) {
                 row.groups.push(logical.clone());
                 counts.add(row.result);
                 results.push(row.result);
             }
         }
+        let mut ran = SuiteCounts::default();
+        for suite in suites.iter_mut() {
+            if member(&suite.id) {
+                suite.groups.push(logical.clone());
+                ran.add(suite.run.as_ref().map(|run| run.outcome));
+            }
+        }
         out.push(GroupRow {
             id: logical,
             title: group.title,
-            state: rolled_up(&results),
+            state: rolled_up(&results, &ran),
             counts,
+            suites: ran,
         });
     }
     Ok(out)
 }
 
-/// The state `results`, a group's members' results, roll up to.
-pub(crate) fn rolled_up(results: &[Outcome]) -> GroupState {
-    if results.is_empty() {
+/// The state a group's members roll up to, from `results`, its member
+/// rules' results, and `suites`, its member suites' newest runs: failing
+/// when a rule fails or a suite's run failed, then stale when a suite has
+/// no run, then as the rules give.
+pub(crate) fn rolled_up(results: &[Outcome], suites: &SuiteCounts) -> GroupState {
+    if results.is_empty() && suites.is_empty() {
         GroupState::NotReached
-    } else if results.iter().any(|result| result.fails()) {
+    } else if results.iter().any(|result| result.fails()) || suites.fail > 0 {
         GroupState::Failing
+    } else if suites.no_run > 0 {
+        GroupState::Stale
     } else if results.contains(&Outcome::Unreadable) {
         GroupState::Unreadable
-    } else if results.iter().any(|result| result.passes()) {
+    } else if results.iter().any(|result| result.passes()) || suites.pass > 0 {
         GroupState::Passing
     } else {
         GroupState::Written
@@ -718,10 +719,12 @@ pub(crate) fn rolled_up(results: &[Outcome]) -> GroupState {
 
 mod document;
 mod links;
+mod own;
 mod place;
 mod suites;
 
 pub(crate) use document::*;
+use own::own_rows;
 use place::Place;
 #[cfg(test)]
 use suites::run_commit;

@@ -386,7 +386,10 @@ of the rename deletes them.
   - `rules`: each rule of the imposed set, the rules under `--imposed`,
     `/rules` when left out, that reaches a file in the repository, measured
     as `check` measures it, then each rule the mounted repository holds
-    itself, with `result` `unmeasured`. A budget is `within` or `over`, a
+    itself, measured the same way over the repository's files, with its
+    `paths` read from the repository's root; every one of them is listed,
+    so a budget or version rule that reaches no file is `within`. A
+    budget is `within` or `over`, a
     version rule `within` or `behind`, a zero rule takes its state, a rule
     this command does not measure is `written`, and a degraded rule, an
     invalid capture or an unreadable file is `unreadable` with its `code`.
@@ -413,10 +416,18 @@ of the rename deletes them.
     The repository's own rule names `judged_by` and `owed_by` paths in the
     repository, and the report looks them up below its mount.
   - `groups`: each `rules/group/v1` record and the state its members roll
-    up to: `failing` when one fails, `unreadable` when one is unreadable
-    and none fails, `passing` when every measured member passes, `written`
-    when none is measured, and `not_reached` when none reaches the
-    repository.
+    up to. A member pattern matches rule ids and suite paths, such as
+    `/suites/*-review`. `counts` counts the member rules by result, and
+    `suites` counts the member suites by their newest qualifying run:
+    `pass`, `fail`, and `no_run` when none qualifies or `runs.latest`
+    refused. The state is `failing` when a member rule fails or a member
+    suite's run failed; else `stale` when a member suite has no run; else
+    `unreadable` when a member rule is unreadable, `passing` when every
+    measured member passes, `written` when none is measured, and
+    `not_reached` when no member rule reaches the repository and no member
+    suite names it. The report no longer writes the result `unmeasured`,
+    which Board 0.1.6 and earlier gave the repository's own rules; the
+    schema keeps it.
   - `suites`: each suite of kind `compliance` whose `subjects` name the
     repository, its newest full run of a clean revision, when it finished
     (null when the run records no time), the commit its `versions.commit`
@@ -429,6 +440,8 @@ of the rename deletes them.
     `rules::report::run_commit_missing` when the clone lacks the run's
     commit, as a shallow CI checkout does (set `fetch-depth: 0`),
     `rules::report::run_commit_not_ancestor`, or `rules::report::no_git`.
+    `groups` lists the paths of the groups whose member patterns match
+    the suite, sorted.
   - `drift`: the repository's own rules with no imposed rule of the same
     path below the imposed root in `extra`, those whose fields differ in
     `differs`, and the imposed rules that reach no file in `not_reached`.
@@ -437,7 +450,7 @@ of the rename deletes them.
     or `refusal`. A warning leaves every row as it is but for the field it
     names:
     - `rules::report::member_unmatched`: a group member pattern matches no
-      rule.
+      rule and no suite.
     - `rules::report::ci_env_invalid`: `GITHUB_RUN_ID` is set but is not
       a whole number, or another CI variable is missing or malformed, so
       `source_run` is null.

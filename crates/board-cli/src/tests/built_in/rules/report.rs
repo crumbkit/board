@@ -103,12 +103,12 @@ fn the_report_lists_imposed_and_own_rules_rolls_up_the_group_and_names_the_drift
             (
                 &json!("/rules/extra"),
                 &json!("repository"),
-                &json!("unmeasured")
+                &json!("written")
             ),
             (
                 &json!("/rules/rust/shared"),
                 &json!("repository"),
-                &json!("unmeasured")
+                &json!("written")
             ),
         ],
         "{report}"
@@ -129,8 +129,9 @@ fn the_report_lists_imposed_and_own_rules_rolls_up_the_group_and_names_the_drift
             "state": "failing",
             "counts": {
                 "within": 0, "over": 1, "behind": 0, "zero": 0, "not_zero": 0, "no_run": 0,
-                "stale": 0, "missing_measure": 0, "written": 1, "unmeasured": 1, "unreadable": 0,
+                "stale": 0, "missing_measure": 0, "written": 2, "unmeasured": 0, "unreadable": 0,
             },
+            "suites": {"pass": 0, "fail": 0, "no_run": 0},
         }])
     );
     assert_eq!(
@@ -459,7 +460,7 @@ fn a_repository_s_own_rule_looks_up_its_judging_suite_and_owing_pull_request_bel
         (
             &json!("/rules/own"),
             &json!("repository"),
-            &json!("unmeasured"),
+            &json!("written"),
             &json!(["file"])
         )
     );
@@ -474,5 +475,117 @@ fn a_repository_s_own_rule_looks_up_its_judging_suite_and_owing_pull_request_bel
         })
     );
     assert_eq!(report["refused"], json!([]), "{report}");
+    shown(&board, "rules/report/v2").validate(&report).unwrap();
+}
+
+/// A board that enables rules and runs, mounting at /repos/app a
+/// repository that holds its own rules: a budget its Rust file is within
+/// and its twin it is over, a version rule its toolchain pin is behind, a
+/// rule with no checker, one Board marks degraded, and two budgets on one
+/// file each, of which `forget` can take one's blob away.
+fn own_rules() -> (Fixture, Scenario) {
+    let board = Fixture::enabling(&["rules", "runs"]);
+    let rule = |paths: &[&str], fields: &Value| imposed("Own.", paths, fields);
+    let words = |max: u64| json!({"checker": {"check": "budget", "unit": "words", "max": max}});
+    let behind = json!({"checker": {"check": "version", "at_least": "1.99", "capture": "channel = \"([0-9.]+)\""}});
+    let (repository, commit) = repository(
+        &["rules"],
+        &[
+            ("src/main.rs", "fn main() { run(); }".to_owned()),
+            ("rust-toolchain.toml", "channel = \"1.90\"\n".to_owned()),
+            ("docs/gone.md", "a gone file".to_owned()),
+            ("docs/kept.md", "a kept file".to_owned()),
+            ("rules/budget/within.json", rule(&["src/*"], &words(99))),
+            ("rules/budget/over.json", rule(&["src/*"], &words(1))),
+            (
+                "rules/version/behind.json",
+                rule(&["rust-toolchain.toml"], &behind),
+            ),
+            ("rules/written.json", rule(&["src/*"], &json!({}))),
+            (
+                "rules/degraded.json",
+                rule(&["src/*"], &json!({"applies_to": ["/nothing/here"]})),
+            ),
+            ("rules/docs/gone.json", rule(&["docs/gone.md"], &words(99))),
+            ("rules/docs/kept.json", rule(&["docs/kept.md"], &words(99))),
+        ],
+    );
+    mount(&board, "repos/app.json", &repository, commit);
+    (board, repository)
+}
+
+#[test]
+fn a_repository_s_own_rules_are_measured_over_its_files_as_imposed_rules_are() {
+    let (board, _repository) = own_rules();
+    let report = reported(&board);
+    let rows: Vec<(&Value, &Value, &Value)> = (report["rules"].as_array().unwrap().iter())
+        .map(|row| (&row["id"], &row["source"], &row["result"]))
+        .collect();
+    let own = |id: &str, result: &str| (json!(id), json!("repository"), json!(result));
+    let expected = [
+        own("/rules/budget/over", "over"),
+        own("/rules/budget/within", "within"),
+        own("/rules/degraded", "unreadable"),
+        own("/rules/docs/gone", "within"),
+        own("/rules/docs/kept", "within"),
+        own("/rules/version/behind", "behind"),
+        own("/rules/written", "written"),
+    ];
+    let expected: Vec<(&Value, &Value, &Value)> = expected
+        .iter()
+        .map(|(id, source, result)| (id, source, result))
+        .collect();
+    assert_eq!(rows, expected, "{report}");
+    let row = |id: &str| {
+        (report["rules"].as_array().unwrap().iter())
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    let over = row("/rules/budget/over");
+    assert_eq!((&over["used"], &over["max"]), (&json!(5), &json!(1)));
+    assert_eq!(over["files"], json!(["/src/main.rs"]));
+    assert_eq!(row("/rules/budget/within")["used"], 5);
+    let behind = row("/rules/version/behind");
+    assert_eq!(
+        behind["behind"],
+        json!([{"file": "/rust-toolchain.toml", "line": 1, "found": "1.90"}])
+    );
+    assert_eq!(behind["pins"], behind["behind"]);
+    assert_eq!(row("/rules/degraded")["code"], "board::ref::dangling");
+    assert_eq!(row("/rules/written")["code"], Value::Null);
+    assert!(
+        !report.to_string().contains("\"unmeasured\""),
+        "the report no longer writes unmeasured: {report}"
+    );
+    shown(&board, "rules/report/v2").validate(&report).unwrap();
+}
+
+#[test]
+fn a_repository_s_own_rule_whose_file_cannot_be_read_is_unreadable_with_one_refusal_beside_its_readable_twin()
+ {
+    let (board, repository) = own_rules();
+    super::scope::forget(&repository, "a gone file");
+    let report = reported(&board);
+    let row = |id: &str| {
+        (report["rules"].as_array().unwrap().iter())
+            .find(|row| row["id"] == id)
+            .unwrap()
+    };
+    let gone = row("/rules/docs/gone");
+    assert_eq!(gone["result"], "unreadable", "{report}");
+    assert!(gone["code"].is_string(), "{gone}");
+    assert_eq!(row("/rules/docs/kept")["result"], "within", "{report}");
+    let refused: Vec<&Value> = (report["refused"].as_array().unwrap().iter())
+        .filter(|refusal| refusal["rules"] == json!(["/rules/docs/gone"]))
+        .collect();
+    assert_eq!(refused.len(), 1, "{report}");
+    assert_eq!(refused[0]["severity"], "refusal");
+    assert!(
+        refused[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("docs/gone.md"),
+        "{report}"
+    );
     shown(&board, "rules/report/v2").validate(&report).unwrap();
 }

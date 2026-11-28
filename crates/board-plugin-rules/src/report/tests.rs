@@ -308,20 +308,32 @@ fn a_rule_in_two_groups_counts_in_both_and_each_group_rolls_up_to_its_state() {
 #[test]
 fn a_group_rolls_up_failing_over_unreadable_over_passing_over_written() {
     assert_eq!(
-        rolled_up(&[Outcome::Written, Outcome::Unmeasured]),
+        rolled_up(
+            &[Outcome::Written, Outcome::Written],
+            &SuiteCounts::default()
+        ),
         GroupState::Written
     );
-    assert_eq!(rolled_up(&[]), GroupState::NotReached);
     assert_eq!(
-        rolled_up(&[Outcome::Written, Outcome::Zero]),
+        rolled_up(&[], &SuiteCounts::default()),
+        GroupState::NotReached
+    );
+    assert_eq!(
+        rolled_up(&[Outcome::Written, Outcome::Zero], &SuiteCounts::default()),
         GroupState::Passing
     );
     assert_eq!(
-        rolled_up(&[Outcome::Unreadable, Outcome::Within]),
+        rolled_up(
+            &[Outcome::Unreadable, Outcome::Within],
+            &SuiteCounts::default()
+        ),
         GroupState::Unreadable
     );
     assert_eq!(
-        rolled_up(&[Outcome::Unreadable, Outcome::Stale]),
+        rolled_up(
+            &[Outcome::Unreadable, Outcome::Stale],
+            &SuiteCounts::default()
+        ),
         GroupState::Failing
     );
 }
@@ -1111,4 +1123,146 @@ fn the_v2_schema_says_refused_rules_can_name_a_suite_and_run_commit_unnamed_cove
         Some(include_str!("../../types/rules/report/v1.schema.json")),
         "Board keeps shipping rules/report/v1 as it was released"
     );
+}
+
+/// A compliance suite at `/suites/<name>` naming `owner/app`, and with
+/// `outcome` one full clean run whose one case had that outcome.
+fn review(name: &str, outcome: Option<&str>) -> Vec<(String, String)> {
+    let suite = json!({
+        "$type": "runs/suite/v1",
+        "subjects": ["owner/app"],
+        "kind": "compliance",
+        "method": "Review the repository.",
+        "cases": [{"id": "read"}],
+    });
+    let mut files = vec![(format!("suites/{name}.json"), suite.to_string())];
+    if let Some(outcome) = outcome {
+        let run = json!({
+            "$type": "runs/run/v1",
+            "suite": format!("/suites/{name}"),
+            "by": {"program": "claude-code", "person": RUNNER},
+            "started": "1970-01-01T00:00:00Z",
+            "finished": "1970-01-01T01:00:00Z",
+            "scope": "full",
+            "dirty": false,
+            "versions": {},
+            "results": [{"case": "read", "outcome": outcome, "note": "Read it."}],
+        });
+        files.push((format!("suites/{name}/runs/1.json"), run.to_string()));
+    }
+    files
+}
+
+#[test]
+fn a_group_of_suites_counts_each_suite_s_newest_run_and_is_stale_while_one_has_none() {
+    let groups = [
+        ("all", group("All reviews", &["/suites/*-review"])),
+        (
+            "passing",
+            group("Passing", &["/suites/a-review", "/suites/d-review"]),
+        ),
+        (
+            "stale",
+            group("Stale", &["/suites/a-review", "/suites/c-review"]),
+        ),
+        ("failing", group("Failing", &["/suites/b-review"])),
+        (
+            "failing-never",
+            group("Failing", &["/suites/b-review", "/suites/c-review"]),
+        ),
+    ];
+    let mut files: Vec<(String, String)> = [
+        review("a-review", Some("pass")),
+        review("b-review", Some("fail")),
+        review("c-review", None),
+        review("d-review", Some("pass")),
+    ]
+    .concat();
+    for (name, body) in &groups {
+        files.push((format!("rules/groups/{name}.json"), body.clone()));
+    }
+    let files: Vec<(&str, &str)> = (files.iter())
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let (_scenario, host) = board(&files, &[]);
+    let report = report_of(&host);
+    let states: Vec<(&Value, &Value, &Value)> = (report["groups"].as_array().unwrap().iter())
+        .map(|group| (&group["id"], &group["state"], &group["suites"]))
+        .collect();
+    let counts =
+        |pass: u64, fail: u64, no_run: u64| json!({"pass": pass, "fail": fail, "no_run": no_run});
+    assert_eq!(
+        states,
+        [
+            (
+                &json!("/rules/groups/all"),
+                &json!("failing"),
+                &counts(2, 1, 1)
+            ),
+            (
+                &json!("/rules/groups/failing"),
+                &json!("failing"),
+                &counts(0, 1, 0)
+            ),
+            (
+                &json!("/rules/groups/failing-never"),
+                &json!("failing"),
+                &counts(0, 1, 1)
+            ),
+            (
+                &json!("/rules/groups/passing"),
+                &json!("passing"),
+                &counts(2, 0, 0)
+            ),
+            (
+                &json!("/rules/groups/stale"),
+                &json!("stale"),
+                &counts(1, 0, 1)
+            ),
+        ],
+        "{report}"
+    );
+    let suites: Vec<(&Value, &Value)> = (report["suites"].as_array().unwrap().iter())
+        .map(|suite| (&suite["id"], &suite["groups"]))
+        .collect();
+    assert_eq!(
+        suites,
+        [
+            (
+                &json!("/suites/a-review"),
+                &json!([
+                    "/rules/groups/all",
+                    "/rules/groups/passing",
+                    "/rules/groups/stale"
+                ])
+            ),
+            (
+                &json!("/suites/b-review"),
+                &json!([
+                    "/rules/groups/all",
+                    "/rules/groups/failing",
+                    "/rules/groups/failing-never"
+                ])
+            ),
+            (
+                &json!("/suites/c-review"),
+                &json!([
+                    "/rules/groups/all",
+                    "/rules/groups/failing-never",
+                    "/rules/groups/stale"
+                ])
+            ),
+            (
+                &json!("/suites/d-review"),
+                &json!(["/rules/groups/all", "/rules/groups/passing"])
+            ),
+        ],
+        "{report}"
+    );
+    assert_eq!(
+        refusals(&report),
+        [],
+        "a pattern that matches a suite warns nothing: {report}"
+    );
+    shipped(REPORT).validate(&report).unwrap();
 }

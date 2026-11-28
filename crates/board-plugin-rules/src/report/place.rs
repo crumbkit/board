@@ -176,6 +176,16 @@ impl Place {
         paths.iter().map(|path| self.relative(path)).collect()
     }
 
+    /// The id of the row for the rule at `logical` from `source`: its path
+    /// in the board for an imposed rule, and from the repository's root
+    /// for one of its own.
+    pub(crate) fn id(&self, logical: &str, source: super::Source) -> String {
+        match source {
+            super::Source::Imposed => logical.to_owned(),
+            super::Source::Repository => self.relative(logical),
+        }
+    }
+
     /// `path`, a display path in the board, from the repository's root.
     pub(crate) fn relative(&self, path: &str) -> String {
         let Some((mount, _)) = &self.mount else {

@@ -60,6 +60,7 @@ pub(crate) fn suites(
             cases,
             run,
             code,
+            groups: Vec::new(),
         });
     }
     Ok(rows)
