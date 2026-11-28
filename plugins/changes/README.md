@@ -441,12 +441,14 @@ of `changes` still fails `review`.
   The checkout's branch has the name of another open change on the mount,
   such as a branch `a` while `/changes/a` is open. Another open change in
   build, review or land that records no head plans paths those commits
-  touch; a change in plan or paused does not count, because its work is
-  not on a branch yet. Board can still fill the wrong head in two cases,
-  and the `review` check, which judges the head, is where they are caught.
-  The first is commits of another change that records no head and whose
-  plan has no paths yet. The second is commits of work that has no change.
-  Board never fills a task.
+  touch. A change in plan does not count, because its work is not on a
+  branch yet. A paused change does not count either, because `next` and
+  `advance` never fill a paused change. Board can still fill the wrong
+  head in three cases, and the `review` check, which judges the head, is
+  where they are caught. The first is commits of another change that
+  records no head and whose plan has no paths yet. The second is commits
+  of a paused change that records no head. The third is commits of work
+  that has no change. Board never fills a task.
 - `attach --path /changes/<name> [--ref <path>] [--ticket <path>] [--pull <path>] [--task <path>] [--route <route>] [--head <sha>] [--suite <path>]`
   adds a reference once or sets the fields. `--head` takes a full commit as
   given, and stores the full commit that 7 or more hex digits name in the
