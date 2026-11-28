@@ -77,7 +77,8 @@ github migrate --apply`.
     `repositories`, the repository records it writes; `unread`, each record
     it leaves as it is with a code and why; `refused`, each v1 type it
     leaves unwritten because `unread` names one of its records or the
-    record of a repository it names; `elsewhere`, each mounted board that
+    record of a repository it names, including a type none of whose
+    records reads; `elsewhere`, each mounted board that
     holds v1 records, with the command that migrates it there; and
     `command`, the command that writes the listing, or null.
   - With `--apply`, each type is one commit with the trailer
@@ -85,6 +86,10 @@ github migrate --apply`.
     Each line expects the blob the listing read, so a record changed since
     makes that type `board::put::stale` and writes nothing for it; run it
     again. A repository both types name is written with the pull records.
+    The pull records commit first, so when the issue batch is stale the
+    pulls stay migrated and a second run finds only the issues. Migrate
+    reads the mounted boards before it writes, so a failure there writes
+    nothing.
   - A degraded v1 record, one that is not at the path its owner, repo and
     number give (`github::record::path_mismatch`), or a file at a
     repository's path that is not its record (`board::repo::invalid` or
