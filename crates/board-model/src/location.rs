@@ -202,12 +202,13 @@ mod tests {
     }
 
     /// A string of about the length of an id, mostly of lowercase hex
-    /// digits, with about one in forty characters an uppercase hex letter or
-    /// one of three characters no id holds, so most strings hold one or two
-    /// characters the decoder must refuse.
+    /// digits, with about one in forty characters one an id never holds: an
+    /// uppercase hex letter, a byte just outside either range of digits
+    /// (`/`, `:`, `` ` ``, `g`, `@`, `G`), `+` or a two-byte character. So
+    /// most strings hold one or two characters the decoder must refuse.
     fn near_hex() -> impl Strategy<Value = String> {
         let hex = prop::sample::select("0123456789abcdef".chars().collect::<Vec<_>>());
-        let other = prop::sample::select("ABCDEFg+\u{e9}".chars().collect::<Vec<_>>());
+        let other = prop::sample::select("ABCDEFG/:`g@+\u{e9}".chars().collect::<Vec<_>>());
         let character = prop_oneof![39 => hex, 1 => other];
         prop::sample::select(vec![39usize, 40, 41, 63, 64, 65]).prop_flat_map(move |length| {
             prop::collection::vec(character.clone(), length)

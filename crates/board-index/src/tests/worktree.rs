@@ -382,7 +382,8 @@ fn the_working_tree_load_gives_one_blob_the_fact_of_each_role_its_paths_have() {
 }
 
 /// The load's merge and its lookups order roles by `rank`, and SQLite
-/// orders them by their spelling, so the two orders must agree. The match
+/// orders them by their spelling, so the two orders must agree, and no two
+/// roles may share a rank. The match
 /// lists every role, so a new one does not compile until it is listed here.
 #[test]
 fn the_working_tree_load_ranks_roles_in_the_order_their_spellings_sort() {
@@ -401,6 +402,11 @@ fn the_working_tree_load_ranks_roles_in_the_order_their_spellings_sort() {
     let mut by_spelling = roles;
     by_spelling.sort_by_key(|role| role.as_str());
     assert_eq!(by_rank, by_spelling);
+    let ranks = by_spelling.map(rank);
+    assert!(
+        ranks.is_sorted_by(|before, after| before < after),
+        "two roles share a rank: {ranks:?}"
+    );
 }
 
 /// A blobs row whose blob is not an object id, which only a foreign writer

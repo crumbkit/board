@@ -66,8 +66,10 @@ alter, and the states of each.
   unchanged board looks up no blob and reads no record.
 - The load's cost grows with the rows of the blobs and links tables, and not
   only with the working tree. Those tables also hold the blobs of mounted
-  sources and of HEAD's trees, and they keep them until a prune, which runs
-  once the index has doubled in pages since the last one. In the bench index
+  sources and of HEAD's trees, and those rows survive every prune, because a
+  prune keeps every blob that a current source tree or working-tree file
+  reaches. A prune, which runs once the index has doubled in pages since the
+  last one, deletes only the blobs nothing reaches any more. In the bench index
   of the live board, the blobs table held 54,257 rows and the links table
   6,439, while the 35,738 working-tree rows wanted 30,749 blob and role
   pairs. The blobs scan read about 1.8 rows for each one it kept, and the
