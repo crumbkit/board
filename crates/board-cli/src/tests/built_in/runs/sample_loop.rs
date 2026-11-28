@@ -215,6 +215,7 @@ fn week(board: &Fixture, suite: &str, id: &str, cases: &[&str], outcomes: Outcom
     for (case, task) in &before {
         let outcome = (outcomes.iter()).find(|(given, _)| given == case);
         if !cases.contains(&case.as_str()) {
+            board.call("tasks.ref", &["--path", task, "--add", &run]);
             board.call("tasks.drop", &["--path", task]);
             week.dropped.push(task.clone());
         } else if outcome.is_some_and(|(_, outcome)| *outcome == "pass") {
@@ -350,7 +351,7 @@ fn a_task_closes_only_when_its_case_passes_and_a_run_without_the_case_leaves_it_
 }
 
 #[test]
-fn a_case_the_suite_no_longer_lists_has_its_task_dropped() {
+fn a_case_the_suite_no_longer_lists_has_its_task_dropped_naming_the_run_that_left_it_out() {
     let board = board();
     let first = week(
         &board,
@@ -364,6 +365,9 @@ fn a_case_the_suite_no_longer_lists_has_its_task_dropped() {
     let later = week(&board, SUITE, "2", &["signup"], &[("signup", "pass")]);
     assert_eq!(later.dropped, [task.as_str()]);
     assert_eq!(status(&board, &task), "dropped");
+    let refs = format!("refs:[\"{SUITE}\",\"{}\",\"{}\"]", first.run, later.run);
+    let text = board.read(task.trim_start_matches('/')).replace(' ', "");
+    assert!(text.contains(&refs), "{text}");
     assert_eq!(tracked(&board, SUITE), Vec::<(String, String)>::new());
 }
 

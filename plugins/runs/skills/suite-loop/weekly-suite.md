@@ -109,8 +109,10 @@ refs: ["<suite path>", "<run path>"]
 8. For each tracked task whose case has outcome `pass` in this run, close it
    with `board -C {{board}} tasks done --path <task>`.
 9. For each tracked task whose case the suite no longer lists in `cases`,
-   drop it with `board -C {{board}} tasks drop --path <task>`. Dropped says
-   the case went away; done says it was fixed.
+   add this run to its refs with
+   `board -C {{board}} tasks ref --path <task> --add {{suite}}/runs/<run id>`,
+   then drop it with `board -C {{board}} tasks drop --path <task>`. Dropped
+   says the case went away; done says it was fixed.
 10. Leave every other tracked task open, including one whose case was
     `skipped` or has no result in this run. When `tasks done` or
     `tasks drop` refuses, leave the task as it is; the next run tries again.

@@ -69,7 +69,7 @@ weekly-suite.md, beside this file, is the scheduled task's prompt.
   no open task tracks. The run's result for the case names the task in
   `task`, and the task names the suite and the run in `refs`.
 - A task whose case passed is done. A task whose case the suite no longer
-  lists is dropped. A task whose case was skipped or has no result stays
+  lists is dropped, and its refs name the run that left the case out. A task whose case was skipped or has no result stays
   open.
 
 The loop finds a case's task only through a run result's `task`. Renaming a
