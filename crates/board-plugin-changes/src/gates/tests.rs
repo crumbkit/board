@@ -776,7 +776,7 @@ fn the_land_gate_needs_the_test_sections_and_a_pull_request_record_and_done_has_
     unread.pull_read = false;
     assert_eq!(
         unread.check("pull-request").1,
-        "the change's newest pull request /runs/1 does not read as a github/pull/v1 record; run \
+        "the change's newest pull request /runs/1 does not read as a github/pull/v2 record; run \
          `board check /runs/1`, or record the pull request with `board github ref` and \
          attach it with --pull"
     );

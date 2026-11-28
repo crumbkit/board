@@ -10,6 +10,7 @@ mod gh;
 mod git;
 mod hook;
 mod merge;
+mod migrate;
 mod objects;
 mod parts;
 pub mod records;
@@ -28,7 +29,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use records::{IssueRecord, PullRecord};
+use records::{IssueRecord, IssueRecordV1, PullRecord, PullRecordV1};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Github;
@@ -42,19 +43,16 @@ impl Plugin for Github {
 
     fn schemas(&self) -> Vec<(RecordType, Value)> {
         let settings = SchemaSettings::draft2020_12;
+        let typed = |record_type: &str, schema: Value| {
+            let record_type = (record_type.parse())
+                .expect("each record struct's TYPE is a record type; a test parses it");
+            (record_type, schema)
+        };
         vec![
-            (
-                PullRecord::TYPE
-                    .parse()
-                    .expect("PullRecord's TYPE is a record type; a test parses it"),
-                schema_of::<PullRecord>(settings()),
-            ),
-            (
-                IssueRecord::TYPE
-                    .parse()
-                    .expect("IssueRecord's TYPE is a record type; a test parses it"),
-                schema_of::<IssueRecord>(settings()),
-            ),
+            typed(PullRecord::TYPE, schema_of::<PullRecord>(settings())),
+            typed(IssueRecord::TYPE, schema_of::<IssueRecord>(settings())),
+            typed(PullRecordV1::TYPE, schema_of::<PullRecordV1>(settings())),
+            typed(IssueRecordV1::TYPE, schema_of::<IssueRecordV1>(settings())),
         ]
     }
 
@@ -173,7 +171,7 @@ fn output<T: JsonSchema>() -> Value {
 }
 
 /// Every capability, in the order the manifest lists them.
-const CAPABILITIES: [Capability; 13] = [
+const CAPABILITIES: [Capability; 14] = [
     Capability {
         name: "ref",
         description: "Write the record of a pull request or issue, asking gh which it is and its \
@@ -324,6 +322,19 @@ const CAPABILITIES: [Capability; 13] = [
         timeout: Some(SEND_TIMEOUT),
     },
     Capability {
+        name: "migrate",
+        description: "List each github/pull/v1 and github/issue/v1 record and the v2 record and \
+            repository record that replace it; with --apply, rewrite them at the same paths and \
+            write the missing repository records, one commit per type.",
+        run: migrate::migrate,
+        input: input::<migrate::Input>,
+        output: output::<migrate::Output>,
+        effect: Effect::AddsOnce,
+        open_world: false,
+        env: &[],
+        timeout: None,
+    },
+    Capability {
         name: "covers",
         description: "Name the boundaries that cover a git push or gh write from the checkout, and \
             where it goes, checking nothing and writing nothing.",
@@ -366,7 +377,7 @@ fn manifest() -> Value {
             comments, issues, tags, releases and merges once their gates pass. Use it in place of \
             git push and gh for sending.",
         "metadata": {"area": "delivery"},
-        "types": [PullRecord::TYPE, IssueRecord::TYPE],
+        "types": [PullRecord::TYPE, IssueRecord::TYPE, PullRecordV1::TYPE, IssueRecordV1::TYPE],
         "capabilities": capabilities,
     })
 }

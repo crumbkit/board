@@ -72,13 +72,15 @@ fn pr_create_pushes_opens_the_pull_request_and_writes_its_record() {
     assert_eq!(
         desk.record("/gh/octo/widgets/pulls/12").unwrap(),
         json!({
-            "$type": "github/pull/v1",
-            "owner": "octo",
-            "repo": "widgets",
+            "$type": "github/pull/v2",
+            "repository": "/repositories/octo/widgets",
             "number": 12,
-            "url": PULL_URL,
             "title": "Add a lever",
         })
+    );
+    assert_eq!(
+        desk.record("/repositories/octo/widgets").unwrap(),
+        json!({"$type": "board/repo/v2", "remote": "octo/widgets"})
     );
     let crossing = desk.record(result["crossing"].as_str().unwrap()).unwrap();
     assert_eq!(
@@ -212,11 +214,9 @@ fn issue_create_opens_the_issue_and_writes_its_record_and_a_private_title_is_ref
     assert_eq!(
         record,
         json!({
-            "$type": "github/issue/v1",
-            "owner": "octo",
-            "repo": "widgets",
+            "$type": "github/issue/v2",
+            "repository": "/repositories/octo/widgets",
             "number": 7,
-            "url": ISSUE_URL,
             "title": "Widgets wobble",
         })
     );

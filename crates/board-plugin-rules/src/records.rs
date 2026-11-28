@@ -99,9 +99,18 @@ impl Accepts for OwedBy {
     const TYPES: &'static [&'static str] = &OWED_BY_TYPES;
 }
 
-/// The record types an obligation's `owed_by` may name.
-pub(crate) const OWED_BY_TYPES: [&str; 3] =
-    ["github/pull/v1", "review/report/v1", "plans/decision/v1"];
+/// The record types an obligation's `owed_by` may name. A github/pull/v1
+/// is still accepted, since a rule written before `github migrate` names
+/// one; Board reads only the github/pull/v2 that replaces it.
+pub(crate) const OWED_BY_TYPES: [&str; 4] = [
+    "github/pull/v1",
+    "review/report/v1",
+    "plans/decision/v1",
+    PULL_TYPE,
+];
+
+/// The pull request type Board reads.
+pub(crate) const PULL_TYPE: &str = board_plugin_github::records::PullRecord::TYPE;
 
 impl Record for RuleRecord {
     const TYPE: &'static str = "rules/rule/v1";

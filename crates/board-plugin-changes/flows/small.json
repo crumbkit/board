@@ -39,7 +39,7 @@
       "agent": "lead",
       "instruction": "Draft and open the pull request with `board changes pr --path {change}`, record it with `board github ref` and attach it with --pull.",
       "checks": [
-        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v1"]},
+        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v2"]},
         {"id": "lifecycle-paths-at-land", "kind": "rule-paths",
          "rules": ["/rules/{repo}/lifecycle-paths"],
          "when": {"absent": {"path": "/changes/{name}/lifecycle", "type": "changes/lifecycle/v1"}},

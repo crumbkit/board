@@ -1429,6 +1429,35 @@ fn a_shared_record_brings_the_repository_record_it_names_and_one_the_team_holds_
 }
 
 #[test]
+fn a_shared_github_pull_record_brings_the_repository_record_it_names() {
+    let boards = boards();
+    let (schema, text) = (shipped("github").into_iter())
+        .find(|(path, _)| path.ends_with("github/pull/v2.schema.json"))
+        .unwrap();
+    let pull = json!({
+        "$type": "github/pull/v2",
+        "repository": "/repositories/crumbkit/board",
+        "number": 274,
+    });
+    boards
+        .personal
+        .write(&schema, &text)
+        .write("repositories/crumbkit/board.json", REPOSITORY)
+        .write("gh/crumbkit/board/pulls/274.json", &pull.to_string());
+    let output = boards.share(&["--path", "/gh/crumbkit/board/pulls/274"]);
+    assert_eq!(
+        (&output["copied"], &output["types"]),
+        (
+            &json!([
+                "/gh/crumbkit/board/pulls/274",
+                "/repositories/crumbkit/board"
+            ]),
+            &json!(["github/pull/v2"])
+        )
+    );
+}
+
+#[test]
 fn a_shared_task_leaves_out_the_priorities_record_that_covers_it_and_brings_a_decision_naming_it() {
     let boards = tasks_boards();
     boards.reading_list();

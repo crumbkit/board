@@ -8,14 +8,13 @@ use std::path::PathBuf;
 use board_model::LogicalPath;
 use board_ops::{Elsewhere, Host, PluginError};
 use board_plugin::Target;
-use board_plugin::shape::Record;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::gh;
 use crate::parts::Parts;
-use crate::records::PullRecord;
+use crate::records::Named;
 use crate::repin::{Mount, Moved, Warning, repin};
 use crate::send::{Delivered, after_sent, origin, output};
 
@@ -417,7 +416,7 @@ fn gate(host: &dyn Host, personal: &dyn Host, path: &str) -> Result<(), PluginEr
 }
 
 /// The number of the one pull request of `owner`/`repo` among the
-/// `github/pull/v1` records `pulls` names in `host`, or
+/// `github/pull/v2` records `pulls` names in `host`, or
 /// `github::merge::number` saying why there is none: no change was named
 /// (`pulls` is `None`), the change records no readable one of this
 /// repository, or several. The land gate already refuses a change with no
@@ -436,13 +435,12 @@ fn only_pull(
     let records = (host.get_each(&paths))
         .map_err(|error| PluginError::board_refused("github", "get", &error.refusal("get")))?
         .into_iter();
-    let ours = |record: &Value, key: &str, name: &str| {
-        (record.get(key).and_then(Value::as_str)).is_some_and(|its| its.eq_ignore_ascii_case(name))
-    };
     let mut numbers: Vec<u64> = (records.filter_map(|answer| answer.ok()?.record.ok()))
-        .filter(|record| record.get("$type").and_then(Value::as_str) == Some(PullRecord::TYPE))
-        .filter(|record| ours(record, "owner", owner) && ours(record, "repo", repo))
-        .filter_map(|record| record.get("number")?.as_u64())
+        .filter_map(|record| Named::of(&record).ok())
+        .filter(|named| named.pull)
+        .filter(|named| named.owner.eq_ignore_ascii_case(owner))
+        .filter(|named| named.repo.eq_ignore_ascii_case(repo))
+        .map(|named| named.number)
         .collect();
     numbers.sort_unstable();
     numbers.dedup();
@@ -454,7 +452,7 @@ fn only_pull(
                  --number <n>"
             .to_owned(),
         Some(_) if numbers.is_empty() => format!(
-            "the change records no readable github/pull/v1 record of {owner}/{repo}; pass \
+            "the change records no readable github/pull/v2 record of {owner}/{repo}; pass \
              --number <n>"
         ),
         Some(_) => {

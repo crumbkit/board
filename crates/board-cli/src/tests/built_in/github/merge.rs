@@ -56,13 +56,13 @@ fn lever(board: &Scenario, record: &Value, plan: &str) {
     });
     write("changes/lever/plans/1.json", &planned.to_string());
     let pull = json!({
-        "$type": "github/pull/v1",
-        "owner": "octo",
-        "repo": "widgets",
+        "$type": "github/pull/v2",
+        "repository": "/repositories/octo/widgets",
         "number": 12,
-        "url": PULL_URL,
     });
     write("gh/octo/widgets/pulls/12.json", &pull.to_string());
+    let repository = json!({"$type": "board/repo/v2", "remote": "octo/widgets"});
+    write("repositories/octo/widgets.json", &repository.to_string());
     write("changes/lever.json", &record.to_string());
 }
 
@@ -625,7 +625,7 @@ fn a_change_with_no_pull_or_two_pulls_in_the_repository_needs_number_and_with_it
         ),
         (
             vec![other],
-            "the change records no readable github/pull/v1 record of octo/widgets; pass \
+            "the change records no readable github/pull/v2 record of octo/widgets; pass \
              --number <n>",
             json!([]),
         ),
@@ -633,15 +633,15 @@ fn a_change_with_no_pull_or_two_pulls_in_the_repository_needs_number_and_with_it
         let desk = Desk::new();
         change(&desk, "land", HEAD, TESTED);
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": "widgets", "number": 13,
-            "url": "https://github.com/octo/widgets/pull/13",
+            "$type": "github/pull/v2", "repository": "/repositories/octo/widgets", "number": 13,
         });
         desk.write("gh/octo/widgets/pulls/13.json", &pull.to_string());
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": "other", "number": 3,
-            "url": "https://github.com/octo/other/pull/3",
+            "$type": "github/pull/v2", "repository": "/repositories/octo/other", "number": 3,
         });
         desk.write("gh/octo/other/pulls/3.json", &pull.to_string());
+        let repository = json!({"$type": "board/repo/v2", "remote": "octo/other"});
+        desk.write("repositories/octo/other.json", &repository.to_string());
         pulling(&desk, &recorded);
         pulls(&desk, true);
         desk.gh_answers(&json!(""), 0, "");
@@ -682,11 +682,15 @@ fn a_pull_the_change_records_through_a_mount_gives_the_number_and_one_of_another
     change(&desk, "land", HEAD, TESTED);
     for (repo, number) in [("widgets", 12), ("other", 3)] {
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": repo, "number": number,
-            "url": format!("https://github.com/octo/{repo}/pull/{number}"),
+            "$type": "github/pull/v2",
+            "repository": format!("/repositories/octo/{repo}"),
+            "number": number,
         });
         let path = format!("gh/octo/{repo}/pulls/{number}.json");
         team.write(&path, Item::File(&pull.to_string()));
+        let repository = json!({"$type": "board/repo/v2", "remote": format!("octo/{repo}")});
+        let path = format!("repositories/octo/{repo}.json");
+        team.write(&path, Item::File(&repository.to_string()));
     }
     desk.pin(&team);
     pulls(&desk, true);

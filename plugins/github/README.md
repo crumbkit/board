@@ -6,23 +6,46 @@ the boundary plugin passes it. SKILL.md holds the procedure.
 
 ## Records
 
-`github/pull/v1` at `/gh/<owner>/<repo>/pulls/<number>.json` and
-`github/issue/v1` at `/gh/<owner>/<repo>/issues/<number>.json`.
+`github/pull/v2` at `/gh/<owner>/<repo>/pulls/<number>.json` and
+`github/issue/v2` at `/gh/<owner>/<repo>/issues/<number>.json`.
 
 ```json
 {
-  "$type": "github/pull/v1",
-  "owner": "octo",
-  "repo": "widgets",
+  "$type": "github/pull/v2",
+  "repository": "/repositories/octo/widgets",
   "number": 12,
-  "url": "https://github.com/octo/widgets/pull/12",
   "title": "Add a widget"
 }
 ```
 
-- `owner`, `repo`, `number` and `url` are required.
+- `repository` and `number` are required. `repository` is a reference to
+  the repository's `board/repo/v2` record (docs/architecture/paths/repos.md),
+  so `board refs`, `board check` and `share.to` follow it.
 - `title` is the title when the record was written. The plugin keeps no other
   GitHub state and never updates the title.
+- The page, such as `https://github.com/octo/widgets/pull/12`, follows from
+  `repository` and `number`. Every reader derives it with
+  `board_plugin_github::records::Named`, so the record holds no URL that
+  could disagree with them.
+- Each command that writes a pull or issue record writes the repository's
+  record in the same batch when the board lacks it, through
+  `board_ops::repo::ensure_through`. A writer that got there first makes
+  the batch `board::put::stale`, and nothing is written; run it again. A
+  file at the repository record's path that is not that record is
+  `github::repo::occupied`, with `board::repo::invalid` or
+  `board::repo::path_mismatch` in `fields.code`; remove it with `board rm`
+  and run the command again.
+- A record already at the path that names another repository or number is
+  `github::record::path_mismatch`, and one whose `repository` is not the
+  record of a GitHub repository is `github::record::not_github`. `board
+  check` does not give these codes; the github plugin gives them when it
+  reads the record.
+
+`github/pull/v1` and `github/issue/v1` held `owner`, `repo` and `url` in
+place of `repository`. Their schemas stay, so a board that holds them still
+checks them, but the plugins read only v2. `ref` refuses a v1 record at the
+path it would write as `github::record::old_version`, whose hint is `board
+github migrate --apply`.
 
 ## Capabilities
 
@@ -31,18 +54,44 @@ the boundary plugin passes it. SKILL.md holds the procedure.
   else. Otherwise it runs `gh api repos/<owner>/<repo>/issues/<number>` once.
   GitHub answers that for pull requests too, and the answer's `pull_request`
   field says which it is. It then writes the record with an expect-none put.
-  It returns `path`, `type`, `written`, `url` and `title`, which is null when
-  the record holds none.
+  It returns `path`, `type`, `written`, `url`, the page the record derives,
+  and `title`, which is null when the record holds none.
   - A reference that is not `owner/repo#number` is refused by Board with
     `board::plugin::bad_input`.
   - GitHub's 404 is `github::ref::not_found`.
-  - gh missing, failing, running past 20 seconds, printing more than 16 MiB
-    or answering without an `html_url` is `github::gh::failed`, with gh's error or the command that
-    shows the answer in the message.
+  - gh missing, failing, running past 20 seconds or printing more than 16
+    MiB is `github::gh::failed`, with gh's error in the message.
   - A record already there that Board marks degraded, such as one with
     capitals in `owner`, is `github::record::degraded`, with Board's code in
     `fields.code`. A record whose body does not read as a JSON object is the
     same code with `github::record::unreadable` in `fields.code`.
+  - A v1 record already there is `github::record::old_version`, and a v2
+    one that names another pull request or issue is
+    `github::record::path_mismatch`.
+- `migrate [--apply true]` rewrites each `github/pull/v1` and
+  `github/issue/v1` record in this board's own tree as v2, at the same
+  path, and writes the record of each repository they name that the board
+  lacks. Without `--apply` it writes nothing.
+  - It returns `rewritten`, each record with `from`, `to` and the
+    `repository` it names, at most 100 with `total` and `truncated`;
+    `repositories`, the repository records it writes; `unread`, each record
+    it leaves as it is with a code and why; `refused`, each v1 type it
+    leaves unwritten because `unread` names one of its records or the
+    record of a repository it names; `elsewhere`, each mounted board that
+    holds v1 records, with the command that migrates it there; and
+    `command`, the command that writes the listing, or null.
+  - With `--apply`, each type is one commit with the trailer
+    `Board-Bulk: migrate github/pull/v1 to github/pull/v2` or the issue's.
+    Each line expects the blob the listing read, so a record changed since
+    makes that type `board::put::stale` and writes nothing for it; run it
+    again. A repository both types name is written with the pull records.
+  - A degraded v1 record, one that is not at the path its owner, repo and
+    number give (`github::record::path_mismatch`), or a file at a
+    repository's path that is not its record (`board::repo::invalid` or
+    `board::repo::path_mismatch`) is listed in `unread`, and its type is
+    not written. Remove or fix it and run migrate again.
+  - A second run finds no v1 record and writes nothing. It never writes in
+    a mounted board.
 - `ci --change <path>` records CI on a change's head as a run of the
   change's suite. It reads the change's `head`, a full 40-hex commit, and
   `suite` in the board the command runs in, and the repository from the
@@ -114,7 +163,8 @@ result it recorded.
   pushes as `push` does, then runs `gh pr create`. One check covers the
   commits, title and body. It records git's line on the crossing as soon as
   the push lands, so a gh failure after it still leaves the push recorded.
-  It writes the `github/pull/v1` record and returns `number` and `path`;
+  It writes the `github/pull/v2` record, and the repository's record when
+  the board lacks it, and returns `number` and `path`;
   `sent` is the pull request's URL, which replaces git's line on the
   crossing. It then attaches the record to a change in the board the command
   runs in, as `board changes attach --pull` does. With `--change`, it
@@ -131,7 +181,8 @@ result it recorded.
   `board::plugin::bad_input`.
 - `comment --number <n> --body <b>` comments on a pull request or issue.
 - `issue-create --title <t> --body <b>` opens an issue, writes its
-  `github/issue/v1` record and returns `number` and `path`.
+  `github/issue/v2` record, and the repository's record when the board
+  lacks it, and returns `number` and `path`.
 - `tag --name <name> --target <sha> --message <text>` creates a new
   annotated tag through GitHub's git data API. It runs no `git push`, so
   the pre-push hook does not run, and it reads no history.
@@ -171,7 +222,7 @@ result it recorded.
   head has moved. A left-out `--subject` is the pull request's title and
   ` (#<n>)`, a left-out `--body` its body, read with `gh api`. A left-out
   `--number` is the one pull request of the checkout's repository among
-  the `github/pull/v1` records that `--change` names, read from the
+  the `github/pull/v2` records that `--change` names, read from the
   change's board, through a mount too. With `--change`, it first runs
   `changes.next` in the board the command runs in, which `-C <board>` or
   `--personal` names, and refuses unless the change is in its land phase
@@ -405,10 +456,11 @@ plugin's own, it reuses the check the action passed, as below.
 
 The sending actions may run for 2,400 seconds, since the check alone may take 1,800. `release-create` may run for 3,600.
 
-Owner and repository are stored in lower case, in the path and the fields,
-because GitHub matches them without case; `url` keeps GitHub's own case. The
-record keeps the path it was asked under, and `url` is where GitHub answered
-from, which differs after a repository is renamed or an issue transferred.
+Owner and repository are stored in lower case, in the path and in
+`repository`, because GitHub matches them without case. The record keeps
+the path it was asked under, which differs from where GitHub answers after
+a repository is renamed or an issue transferred; GitHub redirects the
+derived page there.
 
 `ref` declares `GH_TOKEN`, `GITHUB_TOKEN` and `GH_CONFIG_DIR` as its `env`,
 so gh sees them when Board has them, with the variables any plugin's process

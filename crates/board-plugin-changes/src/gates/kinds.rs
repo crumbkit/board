@@ -216,7 +216,7 @@ pub(super) fn field_missing(observed: &Observed, each: &flow::Check) -> Option<S
             }
             let wanted = each.types.as_ref()?;
             let typed = (observed.ticket_types.iter())
-                .filter(|found| wanted.contains(found))
+                .filter(|found| crate::change::counts_as(found, wanted))
                 .count();
             (typed < min).then(|| {
                 format!(
@@ -234,7 +234,7 @@ fn pulls_missing(observed: &Observed, each: &flow::Check, min: usize) -> Option<
     let pulls = observed.change.pulls();
     if pulls.is_empty() {
         return Some(
-            "the change references no github/pull/v1 record; record the pull request with `board \
+            "the change references no github/pull/v2 record; record the pull request with `board \
              github ref` and attach it with --pull"
                 .to_owned(),
         );
@@ -250,7 +250,7 @@ fn pulls_missing(observed: &Observed, each: &flow::Check, min: usize) -> Option<
     let newest = pulls.last().map_or("", String::as_str);
     (each.types.is_some() && !observed.pull_read).then(|| {
         format!(
-            "the change's newest pull request {newest} does not read as a github/pull/v1 record; \
+            "the change's newest pull request {newest} does not read as a github/pull/v2 record; \
              run `board check {newest}`, or record the pull request with `board github ref` \
              and attach it with --pull"
         )

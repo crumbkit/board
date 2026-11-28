@@ -79,6 +79,17 @@ change, an older Board on every other machine that reads the board refuses
 every rules call, whether or not any rule registers against a stage. Every
 machine should upgrade before any machine re-enables the rules plugin.
 
+After 0.1.6, the `owed_by` of `rules/rule/v1` and of `controls/control/v1`
+gained `github/pull/v2` in place, beside `github/pull/v1`, when github's
+pull and issue records gained v2 types that name their repository record.
+docs/architecture/released.md lets a reference's `x-board-type` list gain a
+type in place, but the released test freezes that list in each schema's
+shape, so released.json's entries for both are rewritten. Every existing
+rule stays valid. A board whose `.board/types/` holds the older copies
+reports an `owed_by` that names a v2 pull record as `board::ref::wrong_type`
+until `board plugin enable rules` replaces them. `github.ref` still lists
+the v1 types in its output's `type` enum, which it no longer reports.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The

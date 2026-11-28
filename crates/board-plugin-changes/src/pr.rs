@@ -15,7 +15,9 @@ use crate::gates::{
     Observed, REPORT_TYPE, RUN_TYPE, objects, ran_on, reviewed_head, same_commit, sections,
 };
 use crate::phases::{PathInput, after_review, fixes, plan_file, plan_text, reviewed};
+use crate::records::ISSUE_TYPE;
 use crate::{PLUGIN, to_value};
+use board_plugin_github::records::Named;
 
 /// Severities in the order a report's findings are counted.
 const SEVERITIES: [&str; 4] = ["critical", "high", "medium", "low"];
@@ -35,8 +37,6 @@ const ADDED_SHOWN: usize = 50;
 /// Cases a run lists as failed, errored or skipped before the rest are only
 /// counted.
 const CASES: usize = 20;
-/// The record type of a GitHub issue, whose page the body closes.
-const GITHUB_ISSUE: &str = "github/issue/v1";
 
 /// The pull request drafted for a change.
 ///
@@ -432,9 +432,10 @@ fn evidence(observed: &Observed) -> Vec<String> {
 /// The pages of the GitHub issues among `tickets`, which the body closes.
 fn issue_urls(host: &dyn Host, tickets: &[String]) -> Result<Vec<String>, PluginError> {
     let found = referenced(host, tickets)?;
-    Ok((found.of_type(GITHUB_ISSUE))
-        .filter_map(|(_, body)| body.get("url").and_then(Value::as_str).map(str::to_owned))
-        .filter(|url| !url.is_empty() && !url.chars().any(char::is_whitespace))
+    Ok((found.records.iter())
+        .filter(|(_, (found, _))| found == ISSUE_TYPE)
+        .filter_map(|(_, (_, body))| Named::of(&Value::Object(body.clone())).ok())
+        .map(|named| named.url())
         .collect())
 }
 

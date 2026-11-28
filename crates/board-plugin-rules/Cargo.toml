@@ -11,6 +11,8 @@ rust-version.workspace = true
 board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
+# A pull request's record, which an obligation's owed_by names.
+board-plugin-github.workspace = true
 board-validate.workspace = true
 regex.workspace = true
 regex-syntax.workspace = true
@@ -29,7 +31,6 @@ board-plugin-runs.workspace = true
 # The report tests read boundaries, pull requests, decisions and review
 # reports, whose schemas these ship.
 board-plugin-boundary.workspace = true
-board-plugin-github.workspace = true
 board-plugin-plans.workspace = true
 board-plugin-review.workspace = true
 board-scenario.workspace = true

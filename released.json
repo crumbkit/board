@@ -61,8 +61,14 @@
     "crates/board-plugin-github/types/github/issue/v1.schema.json": {
       "shape": "003c663a2c606f147d2ac6ebf3c0671f3b6de232"
     },
+    "crates/board-plugin-github/types/github/issue/v2.schema.json": {
+      "shape": "2eb087b49bf8d3b97825945aa69e32c253fbfbe3"
+    },
     "crates/board-plugin-github/types/github/pull/v1.schema.json": {
       "shape": "3b692f63266731d3e3628f038d90a95c51eb9261"
+    },
+    "crates/board-plugin-github/types/github/pull/v2.schema.json": {
+      "shape": "7024d78b1d8099defd0051804951f524ceda077a"
     },
     "crates/board-plugin-jira/types/jira/issue/v1.schema.json": {
       "shape": "000c951adec609ffde35d5108b90c4c37a73ff0d"
@@ -139,7 +145,7 @@
       }
     },
     "crates/board-plugin-rules/types/controls/control/v1.schema.json": {
-      "shape": "6d15a0ff67d90e2694c422309a7d30117a602630",
+      "shape": "e3b7fd7688e852ad6106e518fbe658aa9657708f",
       "enums": {
         "/$defs/BudgetRule/properties/per/enum": [
           "total",
@@ -324,7 +330,7 @@
       }
     },
     "crates/board-plugin-rules/types/rules/rule/v1.schema.json": {
-      "shape": "62cdc9fad9da5c2b6b8519470a2b527fbc631f39",
+      "shape": "3cc2002d2718382dfc7b4fcabc42ca03a920c4bb",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
@@ -9309,6 +9315,179 @@
         ]
       }
     },
+    "github.migrate": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.apply": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "applied",
+            "command",
+            "elsewhere",
+            "refused",
+            "repositories",
+            "rewritten",
+            "total",
+            "truncated",
+            "unread"
+          ]
+        ]
+      },
+      "output.applied": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.command": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.elsewhere": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.elsewhere[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "command",
+            "path",
+            "records"
+          ]
+        ]
+      },
+      "output.elsewhere[].command": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.elsewhere[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.elsewhere[].records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.refused": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.refused[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rewritten[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "from",
+            "path",
+            "repository",
+            "to"
+          ]
+        ]
+      },
+      "output.rewritten[].from": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].repository": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].to": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.total": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.truncated": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.unread": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.unread[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path",
+            "why"
+          ]
+        ]
+      },
+      "output.unread[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].why": {
+        "type": [
+          "string"
+        ]
+      }
+    },
     "github.pr-create": {
       "input": {
         "type": [
@@ -9731,6 +9910,8 @@
           "string"
         ],
         "enum": [
+          "github/pull/v2",
+          "github/issue/v2",
           "github/pull/v1",
           "github/issue/v1"
         ]
@@ -19226,11 +19407,15 @@
     "github::merge::number",
     "github::merge::pull",
     "github::merge::unreadable",
+    "github::migrate::over_budget",
     "github::push::binary_skipped",
     "github::push::failed",
     "github::push::lfs",
     "github::push::not_commit",
     "github::record::degraded",
+    "github::record::not_github",
+    "github::record::old_version",
+    "github::record::path_mismatch",
     "github::record::unreadable",
     "github::ref::not_found",
     "github::release::asset_refused",
@@ -19240,6 +19425,8 @@
     "github::remote::not_github",
     "github::remote::split",
     "github::remote::unknown",
+    "github::repo::occupied",
+    "github::repo::unnamed",
     "github::tag::exists",
     "github::tag::no_tagger",
     "github::tag::target_not_found",

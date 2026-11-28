@@ -92,7 +92,7 @@
         {"id": "test-sections", "kind": "sections",
          "sections": ["What the tests prove", "What the tests do not prove"],
          "remedy": "Add the missing sections with `board changes plan-amend --path {change} --proves <text> --does-not-prove <text>`, giving only the flags for the headings the detail names; it adds only those sections and keeps the rest of the plan."},
-        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v1"]},
+        {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v2"]},
         {"id": "rechecks", "kind": "understood", "actor": "owner", "subject": "data", "rechecks": 2,
          "blocks": false,
          "when": {"answers": {"data": "stored"}}},

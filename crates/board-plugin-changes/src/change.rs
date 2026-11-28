@@ -8,6 +8,7 @@ use std::time::Duration;
 use board_model::parse_json;
 use board_ops::{Host, PluginError, literal};
 use board_plugin::shape::Record;
+use board_plugin_github::records::Named;
 use board_repos::Date;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 use crate::board::{self, body, readable, rows, text, tree_codes};
 use crate::gates::Revision;
 use crate::records::{
-    AttemptRecord, ChangeRecord, ChangeV1, DONE, DROPPED, Kind, PULL_TYPES, PlanRecord,
+    AttemptRecord, ChangeRecord, ChangeV1, DONE, DROPPED, Kind, PULL_TYPE, PlanRecord,
     PrototypeRecord, RUN_V1, State, TASK_TYPES, is_final,
 };
 use crate::refusal;
@@ -45,13 +46,23 @@ pub(crate) struct Referenced {
     pub(crate) unreadable_types: BTreeMap<String, String>,
 }
 
-/// Whether `a` and `b` are the two types an attempt has had, or two
-/// versions of a task.
-fn same_kind(a: &str, b: &str) -> bool {
-    [a, b]
+/// Whether `found`, a referenced record's type, counts as `wanted`, a type
+/// a stored flow names: the two types an attempt has had, two versions of
+/// a task, or a github type and the v2 that replaced it, so a stored flow
+/// that names github/pull/v1 or github/issue/v1 reads the v2 records
+/// `github migrate` writes.
+fn same_kind(found: &str, wanted: &str) -> bool {
+    [found, wanted]
         .iter()
         .all(|each| [AttemptRecord::TYPE, RUN_V1].contains(each))
-        || [a, b].iter().all(|each| TASK_TYPES.contains(each))
+        || [found, wanted].iter().all(|each| TASK_TYPES.contains(each))
+        || board_plugin_github::records::REPLACED.contains(&(wanted, found))
+}
+
+/// Whether a record of type `found` counts as one of `wanted`, the types a
+/// stored flow's check names.
+pub(crate) fn counts_as(found: &str, wanted: &[String]) -> bool {
+    (wanted.iter()).any(|each| found == each || same_kind(found, each))
 }
 
 impl Referenced {
@@ -421,33 +432,31 @@ pub(crate) fn plans_at(
         .collect())
 }
 
-/// A pull request as its github/pull/v1 record names it: owner, repository,
-/// number and page.
+/// A pull request as its github/pull/v2 record names it: owner, repository,
+/// number and the page they give.
 pub(crate) struct Pull {
     pub(crate) owner: String,
     pub(crate) repo: String,
     pub(crate) number: u64,
     pub(crate) url: String,
 }
-/// The github/pull/v1 record at `reference`, or none when Board reads no
-/// such record there.
+/// The github/pull/v2 record at `reference`, or none when Board reads no
+/// such record there. A github/pull/v1 record is none, since Board reads it
+/// only once `github migrate --apply` rewrites it as v2.
 pub(crate) fn pull_of(host: &dyn Host, reference: &str) -> Result<Option<Pull>, PluginError> {
     if reference.is_empty() {
         return Ok(None);
     }
     let found = referenced(host, &[reference.to_owned()])?;
-    let Some((_, body)) = (found.of_type(PULL_TYPES[0])).next() else {
-        return Ok(None);
-    };
-    let field = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_owned);
-    Ok((|| {
-        Some(Pull {
-            owner: field("owner")?,
-            repo: field("repo")?,
-            number: body.get("number").and_then(Value::as_u64)?,
-            url: field("url")?,
-        })
-    })())
+    let named = (found.records.iter())
+        .filter(|(_, (found, _))| found == PULL_TYPE)
+        .find_map(|(_, (_, body))| Named::of(&Value::Object(body.clone())).ok());
+    Ok(named.filter(|named| named.pull).map(|named| Pull {
+        url: named.url(),
+        owner: named.owner,
+        repo: named.repo,
+        number: named.number,
+    }))
 }
 
 /// Today's UTC day.
