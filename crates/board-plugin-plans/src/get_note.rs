@@ -72,7 +72,12 @@ fn answers(record: &Value, asked: &Asked) -> bool {
     let named = |field: &str| record.get(field).and_then(Value::as_str);
     named("$type") == Some(AnswerRecord::TYPE)
         && named("question").is_some_and(|question| {
-            [asked.path.as_str(), asked.display.as_str(), &asked.held].contains(&question)
+            [
+                asked.path.as_str(),
+                asked.display.as_str(),
+                asked.held.as_str(),
+            ]
+            .contains(&question)
         })
 }
 

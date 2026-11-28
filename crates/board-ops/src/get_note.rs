@@ -33,7 +33,7 @@ pub struct Asked {
     /// Its path in the board or repository that holds the file, such as
     /// `/projects/p/questions/q` for a question read through a mount,
     /// without `.json`.
-    pub held: String,
+    pub held: LogicalPath,
     /// The record's fields.
     pub record: Map<String, Value>,
 }
@@ -61,20 +61,22 @@ impl Board {
     }
 
     /// `report`, read at `path`, as a record a built-in [`GetNote`] names;
-    /// `None` when it is not a record or no note names its type.
+    /// `None` when it is not a record, no note names its type or its path
+    /// in the tree that holds it is not a logical path.
     pub fn asked(&self, path: &LogicalPath, report: &GetReport) -> Option<Asked> {
         let Ok(Value::Object(record)) = &report.record else {
             return None;
         };
         let record_type = record.get("$type").and_then(Value::as_str)?;
-        (self.get_notes().iter())
-            .any(|note| note.record_type == record_type)
-            .then(|| Asked {
-                path: path.clone(),
-                display: report.display.clone(),
-                held: held(&report.location.path),
-                record: record.clone(),
-            })
+        if !(self.get_notes().iter()).any(|note| note.record_type == record_type) {
+            return None;
+        }
+        Some(Asked {
+            path: path.clone(),
+            display: report.display.clone(),
+            held: held(&report.location.path)?,
+            record: record.clone(),
+        })
     }
 
     /// The lines beside each of `asked`, in order, reading every path
@@ -92,9 +94,11 @@ impl Board {
 }
 
 /// `path`, inside the tree that holds a file, as a logical path: with a
-/// leading `/` and without `.json`.
-fn held(path: &str) -> String {
+/// leading `/` and without `.json`; `None` when that does not parse.
+fn held(path: &str) -> Option<LogicalPath> {
     format!("/{}", path.strip_suffix(".json").unwrap_or(path))
+        .parse()
+        .ok()
 }
 
 /// One read's answers: one for each path, in order, or the one error that
