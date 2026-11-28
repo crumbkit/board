@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use board_model::LogicalPath;
+use board_model::{Fields, LogicalPath, Refusal};
 use board_ops::{
     Board, GetReport, Limit, Plugin, QueryError, QueryReport, ReadError, RefsError, RefsReport,
     Settings,
@@ -1214,11 +1214,85 @@ fn an_unreadable_rule_whose_references_all_read_now_says_the_index_is_behind_and
     let named = unread_detail(
         "/rules/owed",
         &[
-            ("/vendor/x".to_owned(), None),
-            ("/other/y".to_owned(), Some("/other".to_owned())),
+            ("/vendor/x".to_owned(), TargetState::Unknown),
+            (
+                "/other/y".to_owned(),
+                TargetState::Mount("/other".to_owned()),
+            ),
         ],
     );
     assert!(named.contains("/vendor/x, /other/y"), "{named}");
     assert!(named.contains("the mount at /other"), "{named}");
     assert!(!named.contains("the mount at /vendor"), "{named}");
+}
+
+#[test]
+fn an_unreadable_rule_whose_reference_now_dangles_says_the_index_is_behind_without_do_not_delete() {
+    let detail = unread_detail(
+        "/rules/owed",
+        &[("/vendor/x".to_owned(), TargetState::Gone)],
+    );
+    assert_eq!(
+        detail,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x would be and finds nothing, so the index is behind and the \
+         reference dangles; run `board check /rules/owed`, which names the dangling reference, \
+         then run the check again"
+    );
+    let mixed = unread_detail(
+        "/rules/owed",
+        &[
+            ("/vendor/x".to_owned(), TargetState::Gone),
+            (
+                "/other/y".to_owned(),
+                TargetState::Mount("/other".to_owned()),
+            ),
+        ],
+    );
+    assert!(
+        mixed.contains("reads where /vendor/x would be and finds nothing"),
+        "{mixed}"
+    );
+    assert!(mixed.contains("dangles"), "{mixed}");
+    assert!(
+        mixed.contains("names /other/y through a mount Board could not read"),
+        "{mixed}"
+    );
+    assert!(mixed.contains("the mount at /other"), "{mixed}");
+    assert!(!mixed.contains("do not delete"), "{mixed}");
+}
+
+#[test]
+fn a_target_s_refusal_says_whether_it_is_gone_behind_a_mount_or_unknown() {
+    let refusal = |code: Code, path: Option<&str>| {
+        let mut refusal = Refusal::new(code, "refused", &Fields::default());
+        if let Some(path) = path {
+            refusal.fields.insert("path".to_owned(), json!(path));
+        }
+        refusal
+    };
+    assert_eq!(
+        target_state(&refusal(Code::PathNotFound, Some("/vendor/x"))),
+        TargetState::Gone
+    );
+    assert_eq!(
+        target_state(&refusal(Code::RefDangling, None)),
+        TargetState::Gone
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountRepoMissing, Some("/vendor"))),
+        TargetState::Mount("/vendor".to_owned())
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountCommitMissing, Some("/other"))),
+        TargetState::Mount("/other".to_owned())
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountRepoMissing, None)),
+        TargetState::Unknown
+    );
+    assert_eq!(
+        target_state(&refusal(Code::RefUnreadable, Some("/vendor"))),
+        TargetState::Unknown
+    );
 }
