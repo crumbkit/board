@@ -1249,17 +1249,31 @@ fn an_unreadable_rule_whose_reference_now_dangles_says_the_index_is_behind_witho
             ),
         ],
     );
-    assert!(
-        mixed.contains("reads where /vendor/x would be and finds nothing"),
-        "{mixed}"
+    assert_eq!(
+        mixed,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x would be and finds nothing, so the index is behind and the \
+         reference dangles; run `board check /rules/owed`, which names the dangling reference, \
+         then run the check again; the control also names /other/y through a mount Board \
+         could not read, which is not known to be broken, so the control is still owed for \
+         it; keep that reference, and if the check still fails, run `board check /other` for \
+         the mount at /other, whose hint says how to repair it"
     );
-    assert!(mixed.contains("dangles"), "{mixed}");
-    assert!(
-        mixed.contains("names /other/y through a mount Board could not read"),
-        "{mixed}"
-    );
-    assert!(mixed.contains("the mount at /other"), "{mixed}");
     assert!(!mixed.contains("do not delete"), "{mixed}");
+    let two = unread_detail(
+        "/rules/owed",
+        &[
+            ("/vendor/x".to_owned(), TargetState::Gone),
+            ("/vendor/z".to_owned(), TargetState::Gone),
+        ],
+    );
+    assert_eq!(
+        two,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x, /vendor/z would be and finds nothing, so the index is behind \
+         and the references dangle; run `board check /rules/owed`, which names the dangling \
+         references, then run the check again"
+    );
 }
 
 #[test]

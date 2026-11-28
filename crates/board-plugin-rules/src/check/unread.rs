@@ -1,6 +1,8 @@
-//! The warning `check` gives for a control Board marks
+//! The warning `check` gives for a control Board's index marks
 //! `board::ref::unreadable`: a control that is still owed though Board
-//! could not read a file it names through a mount.
+//! could not read a file it names through a mount, or one whose index is
+//! behind because Board now reads where a reference would be and finds
+//! nothing there, so that reference dangles.
 
 use board_model::{Code, LogicalPath, Refusal};
 use board_ops::{Absent, Host, PluginError, RefsError};
@@ -12,8 +14,8 @@ use crate::logical;
 /// A warning for each control in `unread`, naming each reference Board
 /// could not read and the mount it could not read, when Board names one,
 /// or that the reference now dangles, when Board reads where it would be.
-/// Board codes a control `board::ref::unreadable` only when each of its
-/// failing references is one, so each that resolves nowhere now is.
+/// Board's index codes a control `board::ref::unreadable` only when each of
+/// its failing references was unreadable when the index was built.
 pub(super) fn unreadable_controls(
     host: &dyn Host,
     unread: &[(String, Value)],
@@ -121,16 +123,22 @@ pub(crate) fn unread_detail(control: &str, targets: &[(String, TargetState)]) ->
             repair(control, &others)
         );
     }
-    let dangles = if gone.len() == 1 {
-        "the reference dangles"
+    let (dangles, dangling) = if gone.len() == 1 {
+        ("the reference dangles", "the dangling reference")
     } else {
-        "the references dangle"
+        ("the references dangle", "the dangling references")
     };
     let also = if others.is_empty() {
         String::new()
     } else {
+        let (it, keep) = if others.len() == 1 {
+            ("it", "keep that reference")
+        } else {
+            ("them", "keep those references")
+        };
         format!(
-            "; the control also names {} through a mount Board could not read, and if the \
+            "; the control also names {} through a mount Board could not read, which is not \
+             known to be broken, so the control is still owed for {it}; {keep}, and if the \
              check still fails, {}",
             names(&others),
             repair(control, &others)
@@ -139,7 +147,7 @@ pub(crate) fn unread_detail(control: &str, targets: &[(String, TargetState)]) ->
     format!(
         "Board's index marks the control {control} board::ref::unreadable, but Board now reads \
          where {} would be and finds nothing, so the index is behind and {dangles}; run `board \
-         check {control}`, which names the dangling reference, then run the check again{also}",
+         check {control}`, which names {dangling}, then run the check again{also}",
         names(&gone)
     )
 }
