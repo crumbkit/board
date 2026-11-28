@@ -47,7 +47,36 @@
     }
   },
   "additionalProperties": false,
-  "description": "`runs/suite/v1`: what gets run, how, and what a run of it measures.\n\nA suite's name is its path: the suite at `/suites/<name>.json` is\n`<name>`, and its runs sit in `/suites/<name>/runs/`. `subjects`, when\npresent, name what is tested: a repository as `owner/name`, or a board path. `cases` lists the cases inline, or `cases_file`\nreferences a file that does; a suite whose cases are found when it runs,\nsuch as a test suite, has neither. `kind` says what the suite is: a\ncompliance check, a benchmark, an eval or a test; a suite that tests\nnothing has none.",
+  "anyOf": [
+    {
+      "not": {
+        "required": [
+          "runner"
+        ]
+      }
+    },
+    {
+      "properties": {
+        "runner": {
+          "const": "command"
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    {
+      "properties": {
+        "runner": {
+          "const": "apply-standard"
+        }
+      },
+      "required": [
+        "standard"
+      ]
+    }
+  ],
+  "description": "`runs/suite/v1`: what gets run, how, and what a run of it measures.\n\nA suite's name is its path: the suite at `/suites/<name>.json` is\n`<name>`, and its runs sit in `/suites/<name>/runs/`. `subjects`, when\npresent, name what is tested: a repository as `owner/name`, or a board path. `cases` lists the cases inline, or `cases_file`\nreferences a file that does; a suite whose cases are found when it runs,\nsuch as a test suite, has neither. `kind` says what the suite is: a\ncompliance check, a benchmark, an eval or a test; a suite that tests\nnothing has none. `runner` says how a program such as the weekly loop\nruns the suite: `command` runs `command` in the checkout, and\n`apply-standard` audits the checkout with the apply-standard skill against\n`standard`, the standard file in the board.",
   "not": {
     "required": [
       "cases",
@@ -95,6 +124,19 @@
     },
     "method": {
       "title": "Method",
+      "type": "string"
+    },
+    "runner": {
+      "enum": [
+        "command",
+        "apply-standard"
+      ],
+      "title": "Runner",
+      "type": "string"
+    },
+    "standard": {
+      "format": "board-ref",
+      "title": "Standard",
       "type": "string"
     },
     "subjects": {

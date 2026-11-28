@@ -8,7 +8,8 @@ use std::path::Path;
 
 use board_model::{Code, canonical_json};
 use board_types::{
-    Actor, CaseResult, Host, Measure, MeasureValue, Outcome, Run, Scope, Suite, SuiteKind, Tag,
+    Actor, CaseResult, Host, Measure, MeasureValue, Outcome, Run, Runner, Scope, Suite, SuiteKind,
+    Tag,
 };
 use serde_json::json;
 
@@ -26,6 +27,7 @@ fn full_run() -> Value {
         note: Some("timed out".to_owned()),
         trial: Some(1),
         evidence: Some(vec!["/suites/a/runs/1.log".to_owned()]),
+        task: Some("/tasks/a-fails.md".to_owned()),
     };
     serde_json::to_value(Run {
         tag: Tag::new(),
@@ -73,6 +75,8 @@ fn full_suite() -> Value {
             description: Some("The median.".to_owned()),
         }]),
         kind: Some(SuiteKind::Benchmark),
+        runner: Some(Runner::Command),
+        standard: Some("/standards/team.md".to_owned()),
     })
     .unwrap()
 }

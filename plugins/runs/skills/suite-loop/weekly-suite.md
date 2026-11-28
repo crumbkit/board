@@ -1,0 +1,121 @@
+# Run {{suite}} for this week
+
+You are a scheduled session. Run the suite {{suite}} in the checkout
+{{checkout}}, record the run in the board {{board}}, and keep one task open
+for each case that fails. Do the steps in order. Nobody is watching, so
+never ask a question: when a step says stop, stop and say why in one line.
+
+Decide only from typed fields: the suite's `runner`, `standard`, `command`
+and `cases`, a result's `case`, `outcome` and `task`, and a task's `status`.
+Never read the suite's `method`, a note or a task's title to decide what to
+do.
+
+## Steps
+
+1. Run `board -C {{board}} runs latest --suite {{suite}}`. When `run` is not
+   null and its `age_s` is below 518400, the last run finished less than six
+   days ago. Stop and say so. When Board refuses with
+   `runs::suite::not_found`, stop and name the suite.
+2. Run `git -C {{checkout}} rev-parse HEAD` for the commit, and
+   `git -C {{checkout}} status --porcelain` to learn whether the checkout is
+   dirty. When the folder is not a git checkout, stop. Change nothing in the
+   checkout.
+3. Read the suite with `board -C {{board}} get {{suite}}`.
+   - When it has no `runner`, stop and say that the suite-loop skill sets
+     the runner with the person.
+   - When `runner` is `command` and the suite has no `command`, or `runner`
+     is `apply-standard` and it has no `standard`, stop and say which field
+     is missing.
+   - Read the tracked cases with the query below: each case of {{suite}},
+     and the open task that a result of one of its runs names in `task`.
+     Save the query in a file outside the checkout, such as
+     `$TMPDIR/tracked.sql`, and run
+     `board -C {{board}} query --json --all "$(cat "$TMPDIR/tracked.sql")"`.
+     Each row of `data` is `[case, task]`. When Board refuses with
+     `board::query::timeout`, run it again, up to three times.
+
+```sql
+SELECT DISTINCT json_extract(result.value, '$.case'), task.logical
+FROM records AS run
+JOIN json_each(run.body, '$.results') AS result
+JOIN records AS task ON task.logical = json_extract(result.value, '$.task')
+WHERE run.type = 'runs/run/v1'
+  AND json_extract(run.body, '$.suite') = '{{suite}}'
+  AND json_extract(task.body, '$.status') = 'open'
+ORDER BY 1, 2
+```
+
+4. Run the suite. When `runner` is `command`, run the suite's `command` in
+   {{checkout}}. When `runner` is `apply-standard`, follow the
+   apply-standard skill against the standard file at the suite's
+   `standard`, read with `board -C {{board}} get <standard>`, as far as its
+   step 5, and write the run in step 7 here in place of its step 6. Keep the
+   raw output outside the board. When the command cannot start or runs past
+   an hour, stop and write nothing.
+5. Build the results, one `{case, outcome, note, task}` for each case:
+   - When the suite lists `cases`, give one result for every listed case,
+     passes included. A case you cannot judge from the output gets outcome
+     `skipped` and a note that says why.
+   - When the suite lists no cases, give a result for each failed or erred
+     case, and one for each tracked case: `pass` when the output shows it
+     passed, and `skipped` with a note when the output does not name it.
+   - A `fail`, `error` or `skipped` result has a `note` that says what
+     failed, in one or two sentences. Never copy a secret into a note.
+   - A result for a tracked case names the case's task in `task`.
+6. For each `fail` or `error` result whose case no open task tracks, open a
+   task.
+   - Its path is `/tasks/<suite name>-<case>-<run id>.md`. `<suite name>`
+     is the last part of {{suite}}. `<case>` is the case in lower case, with
+     each run of characters other than letters, digits and `-` replaced by
+     one `-`. `<run id>` is the run's start time in UTC, such as
+     `20261130T090000Z`.
+   - Put the path in the result's `task`.
+   - Its text is this template, with `<suite path>` as {{suite}},
+     `<run path>` as `{{suite}}/runs/<run id>`, `<today>` as today's date in
+     UTC, such as `2026-11-30`, and `<note>` as the result's note:
+
+```markdown
+---
+$type: "tasks/task/v3"
+title: "<suite path>: <case> fails"
+status: "open"
+reviewed: "<today>"
+refs: ["<suite path>", "<run path>"]
+---
+
+<note>
+```
+
+7. Write the run and every new task in one
+   `board -C {{board}} put --batch`, so that either all of them are written
+   or none. Give one JSON line per write on stdin:
+   - the run: `{"path": "{{suite}}/runs/<run id>", "expect": "none", "record": <run>}`;
+   - each task: `{"path": "<task path>", "expect": "none", "text": "<task text>"}`.
+
+   The run is a `runs/run/v1` with `suite` {{suite}},
+   `by` `{"program": "claude-code", "session": "<your local_ id>"}`,
+   `started` and `finished` as UTC times, `scope` `full`, `dirty` from
+   step 2, `versions` `{"<owner>/<name>": "<commit>"}`, `measures`
+   `{"cases": <results>, "failures": <fail and error results>}`, the
+   results of step 5, and `setup`
+   `"Weekly scheduled task in Claude Code Desktop."`. Leave `session` out
+   when you do not know it.
+
+   When Board refuses the batch, nothing was written. Stop and report
+   Board's code and hint. When the code is `board::record::invalid` and the
+   hint names `task` or `runner`, the board's copy of the runs schema is
+   older than the loop; say that `board -C {{board}} plugin enable runs`
+   fixes it.
+8. For each tracked task whose case has outcome `pass` in this run, close it
+   with `board -C {{board}} tasks done --path <task>`.
+9. For each tracked task whose case the suite no longer lists in `cases`,
+   drop it with `board -C {{board}} tasks drop --path <task>`. Dropped says
+   the case went away; done says it was fixed.
+10. Leave every other tracked task open, including one whose case was
+    `skipped` or has no result in this run. When `tasks done` or
+    `tasks drop` refuses, leave the task as it is; the next run tries again.
+11. When `git -C {{board}} remote` prints a remote, run
+    `board -C {{board}} sync`. When it fails, the run and the tasks stay
+    committed in the board, and the next sync pushes them.
+12. End with one line: the run's path, how many cases failed, and how many
+    tasks were added, closed, dropped and left open without a verdict.
