@@ -1,6 +1,6 @@
 //! The write calls: `add`, `done`, `defer`, `drop`, `reviewed`
 //! and `move` (plugins/tasks/README.md, Writing tasks). `done` is in
-//! [`done`]; `ref` and `migrate` write through the same edit.
+//! [`mod@done`]; `ref` and `migrate` write through the same edit.
 //!
 //! Each call syncs a mounted repo before it writes and pushes after, as
 //! notes `add` does, and each but `move` sets `reviewed` to the person's
