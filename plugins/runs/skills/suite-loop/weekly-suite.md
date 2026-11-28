@@ -1,9 +1,12 @@
 # Run {{suite}} for this week
 
-You are a scheduled session. Run the suite {{suite}} in the checkout
-{{checkout}}, record the run in the board {{board}}, and keep one task open
-for each case that fails. Do the steps in order. Nobody is watching, so
-never ask a question: when a step says stop, stop and say why in one line.
+Run the suite {{suite}} in the checkout {{checkout}}, record the run in the
+board {{board}}, and keep one task open for each case that fails. Do the
+steps in order. Never ask a question, because nobody may be watching: when a
+step says stop, stop and say why in one line.
+
+The schedule starts this session with this prompt alone. A person who
+starts a run by hand puts the line `Started by hand.` above the prompt.
 
 Decide only from typed fields: the suite's `runner`, `standard`, `command`
 and `cases`, a result's `case`, `outcome` and `task`, and a task's `status`.
@@ -12,10 +15,13 @@ do.
 
 ## Steps
 
-1. Run `board -C {{board}} runs latest --suite {{suite}}`. When `run` is not
-   null and its `age_s` is below 518400, the last run finished less than six
-   days ago. Stop and say so. When Board refuses with
-   `runs::suite::not_found`, stop and name the suite.
+1. Run `board -C {{board}} runs latest --suite {{suite}}`. When Board
+   refuses with `runs::suite::not_found`, stop and name the suite. When the
+   message that started this session begins with `Started by hand.`, go on
+   to step 2 whatever the latest run is: a run started by hand always
+   records. Otherwise the schedule started it. When `run` is not null and
+   its `age_s` is below 518400, a run was recorded less than six days ago,
+   so stop and say so.
 2. Run `git -C {{checkout}} rev-parse HEAD` for the commit, and
    `git -C {{checkout}} status --porcelain` to learn whether the checkout is
    dirty. When the folder is not a git checkout, stop. Change nothing in the

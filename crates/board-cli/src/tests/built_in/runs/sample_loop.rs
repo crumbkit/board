@@ -137,6 +137,13 @@ fn task_text(suite: &str, case: &str, run: &str, note: &str) -> String {
         + "\n"
 }
 
+/// The time `minutes` ago in UTC, as RFC 3339.
+fn minutes_ago(minutes: i64) -> String {
+    let now = jiff::Timestamp::now();
+    let then = now.checked_sub(jiff::Span::new().minutes(minutes)).unwrap();
+    then.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
 /// Today in UTC, as `YYYY-MM-DD`.
 fn day_text() -> String {
     (jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC))
@@ -200,8 +207,8 @@ fn week(board: &Fixture, suite: &str, id: &str, cases: &[&str], outcomes: Outcom
         "$type": "runs/run/v1",
         "suite": suite,
         "by": {"program": "claude-code"},
-        "started": "2026-11-30T09:00:00Z",
-        "finished": "2026-11-30T09:05:00Z",
+        "started": minutes_ago(10),
+        "finished": minutes_ago(5),
         "scope": "full",
         "dirty": false,
         "versions": {"example/app": "38a3b7e0c2d14f5a6b7c8d9e0f1a2b3c4d5e6f70"},
@@ -403,4 +410,94 @@ fn a_batch_whose_run_is_invalid_writes_neither_the_run_nor_the_task() {
             .join("tasks/app-tests-login-1.md")
             .exists()
     );
+}
+
+/// How a session of the weekly prompt was started.
+#[derive(Clone, Copy, Debug)]
+enum Start {
+    /// The scheduled task started it with the prompt alone.
+    Schedule,
+    /// A person started it, with the prompt's hand-start line above it.
+    Hand,
+}
+
+/// The line a person puts above the prompt to start a run by hand.
+const BY_HAND: &str = "Started by hand.";
+
+/// Whether the prompt's step 1 stops a session started by `start`: the
+/// scheduled start stops while `runs latest` gives a run younger than the
+/// prompt's limit, and a hand start never stops there.
+fn stops(board: &Fixture, start: Start) -> bool {
+    let prompt = shipped_file("weekly-suite.md");
+    let step = (prompt.lines())
+        .skip_while(|line| !line.starts_with("1. "))
+        .take_while(|line| !line.starts_with("2. "))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (_, after) = step
+        .split_once("`age_s` is below ")
+        .expect("step 1 gives a limit");
+    let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+    let limit: u64 = digits.parse().unwrap();
+    assert_eq!(limit, 6 * 24 * 60 * 60);
+    assert!(step.contains(&format!("`{BY_HAND}`")), "{step}");
+    match start {
+        Start::Hand => false,
+        Start::Schedule => {
+            let latest = board.call("runs.latest", &["--suite", SUITE]);
+            (latest["run"]["age_s"].as_u64()).is_some_and(|age| age < limit)
+        }
+    }
+}
+
+/// The paths of `suite`'s runs in the board.
+fn runs(board: &Fixture, suite: &str) -> Vec<String> {
+    let sql = format!(
+        "SELECT logical FROM records WHERE type = 'runs/run/v1' \
+         AND json_extract(body, '$.suite') = '{suite}' ORDER BY logical"
+    );
+    let report = board.json(&["query", &sql]);
+    (report["data"].as_array().unwrap().iter())
+        .map(|row| row[0].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_scheduled_start_within_six_days_of_a_run_stops_and_a_hand_start_records() {
+    let board = board();
+    assert!(!stops(&board, Start::Schedule), "no run yet");
+    let first = week(&board, SUITE, "1", &["login"], &[("login", "fail")]);
+    assert!(stops(&board, Start::Schedule));
+    assert!(!stops(&board, Start::Hand));
+    let by_hand = week(&board, SUITE, "2", &["login"], &[("login", "pass")]);
+    assert_eq!(
+        runs(&board, SUITE),
+        [first.run.as_str(), by_hand.run.as_str()]
+    );
+    assert_eq!(by_hand.closed, first.added);
+    let latest = board.call("runs.latest", &["--suite", SUITE]);
+    assert_eq!(latest["run"]["path"], json!(by_hand.run));
+    assert!(
+        stops(&board, Start::Schedule),
+        "a hand run counts as recorded"
+    );
+}
+
+#[test]
+fn a_scheduled_start_after_six_days_records_as_a_hand_start_does() {
+    let board = board();
+    let old = json!({
+        "$type": "runs/run/v1", "suite": SUITE, "by": {"program": "claude-code"},
+        "started": minutes_ago(7 * 24 * 60), "finished": minutes_ago(7 * 24 * 60 - 5),
+        "scope": "full", "dirty": false, "results": [],
+    });
+    board.write("suites/app-tests/runs/0.json", &old.to_string());
+    assert!(!stops(&board, Start::Schedule));
+    assert!(!stops(&board, Start::Hand));
+}
+
+#[test]
+fn the_skill_says_how_to_start_a_run_by_hand() {
+    let skill = shipped_file("SKILL.md");
+    assert!(skill.contains(&format!("`{BY_HAND}`")), "{skill}");
 }

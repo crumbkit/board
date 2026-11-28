@@ -61,6 +61,23 @@ weekly-suite.md, beside this file, is the scheduled task's prompt.
    test commands the session asks for, choosing always allow. A later run
    that waits on a permission prompt nobody answers stalls.
 
+## Running it by hand
+
+A run started by hand always records, even when the last run is less than
+six days old. Only a scheduled start stops then. The prompt tells the two
+apart by its first line: a hand start begins with the line
+`Started by hand.`, followed by the filled prompt.
+
+- When the person asks you to run the loop now, start the run in this
+  session: read the filled prompt and follow it as a session that begins
+  with `Started by hand.`.
+- Run now in Claude Code Desktop sends the prompt alone, so it counts as a
+  scheduled start and stops within six days of the last run. To record a
+  run then, the person starts a session in the checkout whose first
+  message is `Started by hand.` and the filled prompt.
+- A hand run counts as the week's run: the next scheduled start within six
+  days of it stops.
+
 ## What each run leaves
 
 - A run of the suite at `<suite>/runs/<id>`. For a suite that lists its
