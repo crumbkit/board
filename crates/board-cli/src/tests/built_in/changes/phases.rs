@@ -2414,10 +2414,43 @@ fn next_suggests_the_head_while_another_headless_change_plans_paths_its_commits_
     }
     assert_eq!(board.read("changes/t.json").get("head"), None);
     assert_eq!(board.read("changes/a.json").get("head"), None);
+    for phase in ["review", "land"] {
+        board.change_at("changes/a.json", phase, &json!({"route": "owner"}));
+        let said = filled(&board.call_from(&checkout, "next", &path()));
+        let expected = "head not filled: /changes/a, which records no head, plans paths";
+        assert!(
+            said.iter().any(|line| line.starts_with(expected)),
+            "{phase}: {said:?}"
+        );
+        assert_eq!(board.read("changes/t.json").get("head"), None);
+    }
 
     board.call_stdin("plan", &plan_input("/changes/a", &["/repos/x/docs/**"]));
     board.call_from(&checkout, "next", &path());
     assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn a_headless_sibling_in_plan_or_paused_that_plans_the_touched_paths_does_not_block_the_fill() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    for (name, phase) in [("a", "plan"), ("p", "paused")] {
+        board.change_at(
+            &format!("changes/{name}.json"),
+            phase,
+            &json!({"route": "owner"}),
+        );
+        let sibling = format!("/changes/{name}");
+        board.call_stdin("plan", &plan_input(&sibling, &["/repos/x/src/**"]));
+    }
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(
+        board.read("changes/t.json")["head"],
+        json!(head),
+        "{said:?}"
+    );
 }
 
 #[test]
@@ -2449,29 +2482,6 @@ fn a_change_whose_head_is_on_the_followed_branch_blocks_no_fill_and_one_whose_he
         said.iter().any(|line| line.starts_with(&format!(
             "head not filled: /changes/a records {later}, on the same line of work as {head}"
         ))),
-        "{said:?}"
-    );
-}
-
-#[test]
-fn a_headless_sibling_in_plan_or_paused_that_plans_the_touched_paths_does_not_block_the_fill() {
-    let board = Changes::new();
-    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
-    for (name, phase) in [("a", "plan"), ("p", "paused")] {
-        board.change_at(
-            &format!("changes/{name}.json"),
-            phase,
-            &json!({"route": "owner"}),
-        );
-        let sibling = format!("/changes/{name}");
-        board.call_stdin("plan", &plan_input(&sibling, &["/repos/x/src/**"]));
-    }
-    building_planned(&board);
-    let checkout = checkout_of_x(&board);
-    let said = filled(&board.call_from(&checkout, "next", &path()));
-    assert_eq!(
-        board.read("changes/t.json")["head"],
-        json!(head),
         "{said:?}"
     );
 }
