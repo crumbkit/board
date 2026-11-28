@@ -153,6 +153,11 @@ pub(crate) enum Outcome {
     Stale,
     MissingMeasure,
     Written,
+    // Board 0.1.6 and earlier gave the repository's own rule this result.
+    #[expect(
+        dead_code,
+        reason = "the schema keeps the value so a reader of an older report still validates it"
+    )]
     Unmeasured,
     Unreadable,
 }
@@ -212,9 +217,8 @@ pub(crate) struct Row {
     /// repository through `paths` or `applies_to`, and `body` when a
     /// boundary in the rules board that reaches the repository names it,
     /// so it applies to text such as a pull request body; both when both
-    /// hold. An unreadable rule and the repository's own rule, whose reach
-    /// is not measured, have `file` when they name any `paths` or
-    /// `applies_to`.
+    /// hold. An unreadable rule and the repository's own rule have `file`
+    /// when they name any `paths` or `applies_to`.
     pub(crate) targets: Vec<Target>,
     /// The suite whose audit judges the rule, as the rule's `judged_by`
     /// names it; null when it names none.
@@ -225,8 +229,9 @@ pub(crate) struct Row {
     pub(crate) owed_by: Option<OwedByRead>,
     /// What the rule found: `within` or `over` a budget, a pin `behind`, a
     /// zero rule's state, `written` for a rule this command does not
-    /// measure, `unmeasured` for the repository's own rule, or
-    /// `unreadable` with `code`.
+    /// measure, or `unreadable` with `code`. The repository's own rule is
+    /// measured as an imposed one is. `unmeasured`, which Board 0.1.6 and
+    /// earlier gave the repository's own rule, is never written now.
     pub(crate) result: Outcome,
     /// Why the result is `unreadable`; null otherwise.
     #[schemars(schema_with = "or_null::<CodeName>")]
@@ -350,14 +355,49 @@ pub(crate) struct GroupRow {
     /// The group's name for people.
     #[schemars(with = "Summary")]
     pub(crate) title: String,
-    /// `failing` when a member fails, `unreadable` when one is unreadable
-    /// and none fails, `passing` when every measured member passes,
-    /// `written` when no member is measured, and `not_reached` when no
-    /// member reaches the repository.
+    /// `failing` when a member rule fails or a member suite's newest run
+    /// failed; else `stale` when a member suite has no qualifying run;
+    /// else `unreadable` when a member rule is unreadable, `passing` when
+    /// every measured member passes, `written` when no member is measured,
+    /// and `not_reached` when no member rule reaches the repository and no
+    /// member suite names it.
     pub(crate) state: GroupState,
-    /// How many of the group's members that reach the repository found
-    /// each result.
+    /// How many of the group's member rules that reach the repository
+    /// found each result.
     pub(crate) counts: Counts,
+    /// How many of the group's member suites had each outcome in their
+    /// newest qualifying run.
+    pub(crate) suites: SuiteCounts,
+}
+
+/// How many of a group's member suites had each outcome in their newest
+/// qualifying run.
+#[derive(Default, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SuiteCounts {
+    /// Suites whose newest run passed.
+    pub(crate) pass: u64,
+    /// Suites whose newest run failed.
+    pub(crate) fail: u64,
+    /// Suites with no qualifying run, or whose `runs.latest` refused.
+    pub(crate) no_run: u64,
+}
+
+impl SuiteCounts {
+    /// Counts a suite whose newest run had `outcome`, none with no run.
+    pub(crate) fn add(&mut self, outcome: Option<Verdict>) {
+        let count = match outcome {
+            Some(Verdict::Pass) => &mut self.pass,
+            Some(Verdict::Fail) => &mut self.fail,
+            None => &mut self.no_run,
+        };
+        *count += 1;
+    }
+
+    /// Whether no suite was counted.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pass + self.fail + self.no_run == 0
+    }
 }
 
 // A group's rolled-up state. No doc comment, which would describe the
@@ -367,6 +407,7 @@ pub(crate) struct GroupRow {
 #[schemars(inline)]
 pub(crate) enum GroupState {
     Failing,
+    Stale,
     Unreadable,
     Passing,
     Written,
@@ -395,7 +436,7 @@ pub(crate) struct Counts {
     pub(crate) missing_measure: u64,
     /// Rules this command does not measure.
     pub(crate) written: u64,
-    /// The repository's own rules.
+    /// Rules found `unmeasured`, which this Board never writes, so 0.
     pub(crate) unmeasured: u64,
     /// Rules that cannot be read.
     pub(crate) unreadable: u64,
@@ -435,6 +476,10 @@ pub(crate) struct SuiteRow {
     /// Why `runs.latest` refused; null when it answered.
     #[schemars(schema_with = "or_null::<CodeName>")]
     pub(crate) code: Option<String>,
+    /// The paths of the groups whose member patterns match the suite,
+    /// sorted.
+    #[schemars(with = "Vec<PathKey>")]
+    pub(crate) groups: Vec<String>,
 }
 
 /// A suite's newest qualifying run.

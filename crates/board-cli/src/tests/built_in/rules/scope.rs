@@ -105,7 +105,7 @@ fn a_breach_is_reported_as_data_and_the_call_exits_zero_as_a_passing_one_does() 
     clippy::disallowed_methods,
     reason = "the test removes a loose object to stand in for a partial clone"
 )]
-fn forget(repository: &Scenario, text: &str) {
+pub(super) fn forget(repository: &Scenario, text: &str) {
     // Writing a blob that is already stored changes nothing, and gives its id.
     let id = repository.blob(text);
     let hex = id.to_string();

@@ -246,7 +246,7 @@
       }
     },
     "crates/board-plugin-rules/types/rules/report/v2.schema.json": {
-      "shape": "e6a43088b0cdffde42645c69aecb2e1246583639",
+      "shape": "26e54b734f00ac0354dbf904a8bd92e1615c1be9",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
@@ -266,6 +266,7 @@
         ],
         "/$defs/GroupRow/properties/state/enum": [
           "failing",
+          "stale",
           "unreadable",
           "passing",
           "written",
@@ -15013,6 +15014,7 @@
             "counts",
             "id",
             "state",
+            "suites",
             "title"
           ]
         ]
@@ -15103,10 +15105,38 @@
         ],
         "enum": [
           "failing",
+          "stale",
           "unreadable",
           "passing",
           "written",
           "not_reached"
+        ]
+      },
+      "output.groups[].suites": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "fail",
+            "no_run",
+            "pass"
+          ]
+        ]
+      },
+      "output.groups[].suites.fail": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].suites.no_run": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].suites.pass": {
+        "type": [
+          "integer"
         ]
       },
       "output.groups[].title": {
@@ -15713,6 +15743,7 @@
           [
             "cases",
             "code",
+            "groups",
             "id",
             "run"
           ]
@@ -15727,6 +15758,16 @@
       "output.suites[].code": {
         "type": [
           "null",
+          "string"
+        ]
+      },
+      "output.suites[].groups": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.suites[].groups[]": {
+        "type": [
           "string"
         ]
       },
