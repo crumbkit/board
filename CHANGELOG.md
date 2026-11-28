@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.7 (2026-11-28)
+
 - `board rules report` measures each rule a mounted repository holds
   itself over the repository's files, as it measures an imposed rule, so
   its row reads `within`, `over`, `behind`, a zero rule's state, `written`
@@ -11,8 +13,7 @@
   its member suites' newest runs in `suites` as `pass`, `fail` and
   `no_run`. A group is `failing` when a member suite's newest run failed,
   and otherwise `stale`, a new group state, while a member suite has no
-  qualifying run. The fields are in `rules/report/v2`, which no release
-  has carried yet.
+  qualifying run. The fields are new in `rules/report/v2`.
 
 - `board rules for-stage --path <repository> --stage <stage> --agent <kind>`
   prints the skills and context that rules under `/rules/imposed/` register
@@ -234,6 +235,18 @@
   test fails when a shipped skill's description passes 200 characters,
   naming the skill and its length. Run `board skills install` to update
   the installed copies.
+- Under `--checkout`, a clone of a board's own repository is read through
+  the known board that mounts that repository, at the clone's HEAD, where
+  it was refused with `board::cli::usage`. A new root flag, `--board
+  <DIR>`, names the board to read through, so a clone that two known
+  boards mount is no longer refused as ambiguous. `--board` must name a
+  board's root, and a board that does not mount the repository is refused
+  with `board::config::not_found`. Without `--checkout`, `--board` reads
+  the chosen board's mounts at their pinned commits. A relative `--board`
+  path is read from the directory Board started in. It conflicts with
+  `--personal`. The
+  `board::config::ambiguous` hint for two boards now names `board --board
+  <dir> <command>`.
 
 ## 0.1.6 (2026-11-28)
 
