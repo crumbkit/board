@@ -466,8 +466,10 @@ field.
     - `owed_by`: for an obligation, the record its `owed_by` names, with
       its `ref`, its `type` (null when Board finds no record there), and
       for a `github/pull/v1` its `number` and `url`; null otherwise.
-    The repository's own rule names `judged_by` and `owed_by` paths in the
-    repository, and the report looks them up below its mount.
+    The repository's own rule names `judged_by`, `owed_by` and a zero
+    rule's `suite` as paths in the repository, and the report looks them
+    up below its mount; the row's `zero.suite` and `zero.run` are from the
+    repository's root.
   - `groups`: each `rules/group/v1` record and the state its members roll
     up to. A member pattern matches rule ids and suite paths, such as
     `/suites/*-review`. `counts` counts the member rules by result, and

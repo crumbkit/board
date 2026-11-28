@@ -306,7 +306,7 @@ fn a_rule_in_two_groups_counts_in_both_and_each_group_rolls_up_to_its_state() {
 }
 
 #[test]
-fn a_group_rolls_up_failing_over_unreadable_over_passing_over_written() {
+fn a_group_rolls_up_failing_over_stale_over_unreadable_over_passing_over_written() {
     assert_eq!(
         rolled_up(
             &[Outcome::Written, Outcome::Written],
@@ -335,6 +335,30 @@ fn a_group_rolls_up_failing_over_unreadable_over_passing_over_written() {
             &SuiteCounts::default()
         ),
         GroupState::Failing
+    );
+    let suites = |pass, fail, no_run| SuiteCounts { pass, fail, no_run };
+    assert_eq!(rolled_up(&[], &suites(1, 0, 0)), GroupState::Passing);
+    assert_eq!(rolled_up(&[], &suites(0, 0, 1)), GroupState::Stale);
+    assert_eq!(
+        rolled_up(&[Outcome::Unreadable], &suites(1, 0, 1)),
+        GroupState::Stale,
+        "stale wins over unreadable"
+    );
+    assert_eq!(
+        rolled_up(&[Outcome::Unreadable], &suites(1, 0, 0)),
+        GroupState::Unreadable
+    );
+    assert_eq!(
+        rolled_up(&[Outcome::Within], &suites(0, 1, 1)),
+        GroupState::Failing
+    );
+    assert_eq!(
+        rolled_up(&[Outcome::Over], &suites(1, 0, 1)),
+        GroupState::Failing
+    );
+    assert_eq!(
+        rolled_up(&[Outcome::Written], &suites(0, 0, 1)),
+        GroupState::Stale
     );
 }
 
@@ -1264,5 +1288,83 @@ fn a_group_of_suites_counts_each_suite_s_newest_run_and_is_stale_while_one_has_n
         [],
         "a pattern that matches a suite warns nothing: {report}"
     );
+    shipped(REPORT).validate(&report).unwrap();
+}
+
+/// Each group's id, state and suite counts.
+fn group_states(report: &Value) -> Vec<(&Value, &Value, &Value)> {
+    (report["groups"].as_array().unwrap().iter())
+        .map(|group| (&group["id"], &group["state"], &group["suites"]))
+        .collect()
+}
+
+fn suite_counts(pass: u64, fail: u64, no_run: u64) -> Value {
+    json!({"pass": pass, "fail": fail, "no_run": no_run})
+}
+
+#[test]
+fn a_group_of_rules_and_suites_rolls_up_failing_then_stale_then_unreadable_then_passing() {
+    let over = rule(&["src/*"], &words(1));
+    let within = rule(&["src/*"], &words(99));
+    let dangling = rule(&["src/*"], &json!({"applies_to": ["/nothing/here"]}));
+    let groups = [
+        (
+            "over-pass",
+            group("G", &["/rules/over", "/suites/a-review"]),
+        ),
+        (
+            "within-fail",
+            group("G", &["/rules/within", "/suites/b-review"]),
+        ),
+        (
+            "within-pass",
+            group("G", &["/rules/within", "/suites/a-review"]),
+        ),
+        (
+            "broken-never",
+            group("G", &["/rules/broken", "/suites/c-review"]),
+        ),
+        (
+            "broken-pass",
+            group("G", &["/rules/broken", "/suites/a-review"]),
+        ),
+    ];
+    let mut files: Vec<(String, String)> = [
+        review("a-review", Some("pass")),
+        review("b-review", Some("fail")),
+        review("c-review", None),
+    ]
+    .concat();
+    files.extend([
+        ("src/main.rs".to_owned(), "fn main() { run(); }".to_owned()),
+        ("rules/over.json".to_owned(), over),
+        ("rules/within.json".to_owned(), within),
+        ("rules/broken.json".to_owned(), dangling),
+    ]);
+    for (name, body) in &groups {
+        files.push((format!("rules/groups/{name}.json"), body.clone()));
+    }
+    let files: Vec<(&str, &str)> = (files.iter())
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let (_scenario, host) = board(&files, &[]);
+    let report = report_of(&host);
+    let states: Vec<(&Value, &Value)> = (group_states(&report).into_iter())
+        .map(|(id, state, _)| (id, state))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (&json!("/rules/groups/broken-never"), &json!("stale")),
+            (&json!("/rules/groups/broken-pass"), &json!("unreadable")),
+            (&json!("/rules/groups/over-pass"), &json!("failing")),
+            (&json!("/rules/groups/within-fail"), &json!("failing")),
+            (&json!("/rules/groups/within-pass"), &json!("passing")),
+        ],
+        "{report}"
+    );
+    let counts = &report["groups"][2]["counts"];
+    assert_eq!(counts["over"], 1, "{report}");
+    assert_eq!(report["groups"][2]["suites"], suite_counts(1, 0, 0));
     shipped(REPORT).validate(&report).unwrap();
 }

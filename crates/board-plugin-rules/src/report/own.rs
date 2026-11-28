@@ -100,7 +100,7 @@ pub(crate) fn own_rows(
     }
     for zeroed in zero::zeroed(host, &applying, &measured) {
         let (rule, control) = (zeroed.rule.clone(), &measured[&zeroed.rule]);
-        let row = zero_row(place, control, zeroed, source, refused);
+        let row = zero_row(place, control, &zeroed, source, refused);
         rows.insert(rule, (row, names_files(control)));
     }
     for (logical, control) in &measured {
@@ -120,11 +120,16 @@ pub(crate) fn own_rows(
 }
 
 /// `control`, a rule the repository mounted at `mount` holds, with each of
-/// its `paths`, which run from the repository's root, run from the board's.
+/// its `paths` and a zero rule's `suite`, which run from the repository's
+/// root, run from the board's, so a zero rule reads the repository's own
+/// suite as its `judged_by` does.
 fn from_mount(mut control: Control, mount: &LogicalPath) -> Control {
     let root = mount.as_str().trim_start_matches('/');
     for pattern in control.paths.iter_mut().flatten() {
         *pattern = format!("{root}/{pattern}");
+    }
+    if let Some(Checker::Zero(rule)) = &mut control.checker {
+        rule.suite = format!("{}{}", mount.as_str().trim_end_matches('/'), rule.suite);
     }
     control
 }

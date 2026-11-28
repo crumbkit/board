@@ -589,3 +589,173 @@ fn a_repository_s_own_rule_whose_file_cannot_be_read_is_unreadable_with_one_refu
     );
     shown(&board, "rules/report/v2").validate(&report).unwrap();
 }
+
+/// A run of the suite `suite` that recorded `count`.
+fn counted_run(suite: &str, count: u64) -> String {
+    json!({
+        "$type": "runs/run/v1",
+        "suite": suite,
+        "by": {"program": "claude-code"},
+        "started": "1970-01-01T00:00:00Z",
+        "scope": "full",
+        "dirty": false,
+        "results": [],
+        "measures": {"count": count},
+    })
+    .to_string()
+}
+
+/// A board mounting at /repos/app a repository whose own zero rule names
+/// its own `/suites/count`, whose one run counted 0; with `shadow`, the
+/// mounting board also holds a `/suites/count`, whose run counted 3.
+fn own_zero(shadow: bool) -> Value {
+    let board = Fixture::enabling(&["rules", "runs"]);
+    let suite = json!({"$type": "runs/suite/v1", "method": "Count it."}).to_string();
+    if shadow {
+        board
+            .write("suites/count.json", &suite)
+            .write("suites/count/runs/1.json", &counted_run("/suites/count", 3));
+    }
+    let zero =
+        json!({"checker": {"check": "zero", "suite": "/suites/count", "measures": ["count"]}});
+    let (repository, commit) = repository(
+        &["rules", "runs"],
+        &[
+            ("src/main.rs", "fn main() {}".to_owned()),
+            ("rules/zero.json", imposed("Own.", &["src/*"], &zero)),
+            ("suites/count.json", suite.clone()),
+            ("suites/count/runs/1.json", counted_run("/suites/count", 0)),
+        ],
+    );
+    mount(&board, "repos/app.json", &repository, commit);
+    let report = reported(&board);
+    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    report
+}
+
+#[test]
+fn a_repository_s_own_zero_rule_reads_its_suite_below_the_mount_and_never_the_mounting_board_s() {
+    for shadow in [false, true] {
+        let report = own_zero(shadow);
+        let [row] = report["rules"].as_array().unwrap().as_slice() else {
+            panic!("one row: {report}")
+        };
+        assert_eq!(
+            (&row["id"], &row["result"]),
+            (&json!("/rules/zero"), &json!("zero")),
+            "with the mounting board's suite {shadow}: {report}"
+        );
+        assert_eq!(row["zero"]["suite"], "/suites/count", "{report}");
+        assert_eq!(row["zero"]["measures"], json!({"count": 0}), "{report}");
+        assert_eq!(report["refused"], json!([]), "{report}");
+    }
+}
+
+#[test]
+fn a_repository_s_own_version_rule_with_an_invalid_capture_is_unreadable_with_one_refusal_beside_its_valid_twin()
+ {
+    let board = Fixture::enabling(&["rules", "runs"]);
+    let capture = |capture: &str| json!({"checker": {"check": "version", "at_least": "1", "capture": capture}});
+    let (repository, commit) = repository(
+        &["rules"],
+        &[
+            ("rust-toolchain.toml", "channel = \"1.90\"\n".to_owned()),
+            (
+                "rules/invalid.json",
+                imposed("Own.", &["rust-toolchain.toml"], &capture("no group")),
+            ),
+            (
+                "rules/valid.json",
+                imposed(
+                    "Own.",
+                    &["rust-toolchain.toml"],
+                    &capture("channel = \"([0-9.]+)\""),
+                ),
+            ),
+        ],
+    );
+    mount(&board, "repos/app.json", &repository, commit);
+    let report = reported(&board);
+    let results: Vec<(&Value, &Value, &Value)> = (report["rules"].as_array().unwrap().iter())
+        .map(|row| (&row["id"], &row["result"], &row["code"]))
+        .collect();
+    assert_eq!(
+        results,
+        [
+            (
+                &json!("/rules/invalid"),
+                &json!("unreadable"),
+                &json!("rules::capture::invalid")
+            ),
+            (&json!("/rules/valid"), &json!("within"), &Value::Null),
+        ],
+        "{report}"
+    );
+    let refused: Vec<(&Value, &Value, &Value)> = (report["refused"].as_array().unwrap().iter())
+        .map(|refusal| (&refusal["code"], &refusal["severity"], &refusal["rules"]))
+        .collect();
+    assert_eq!(
+        refused,
+        [(
+            &json!("rules::capture::invalid"),
+            &json!("refusal"),
+            &json!(["/rules/invalid"])
+        )],
+        "{report}"
+    );
+    shown(&board, "rules/report/v2").validate(&report).unwrap();
+}
+
+#[test]
+fn a_suite_whose_runs_latest_refuses_counts_no_run_and_makes_its_group_stale_beside_a_passing_rule()
+{
+    // Without the runs plugin, runs.latest refuses every suite.
+    let board = Fixture::enabling(&["rules"]);
+    let words = json!({"checker": {"check": "budget", "unit": "words", "max": 99}});
+    let suite = json!({
+        "$type": "runs/suite/v1",
+        "subjects": ["owner/app"],
+        "kind": "compliance",
+        "method": "Review the repository.",
+    });
+    board
+        .write(
+            "rules/within.json",
+            &imposed("Short.", &["repos/app/src/*"], &words),
+        )
+        .write("suites/a-review.json", &suite.to_string())
+        .write(
+            "rules/groups/mixed.json",
+            &group("Mixed", &["/rules/within", "/suites/a-review"]),
+        )
+        .write("rules/groups/rule.json", &group("Rule", &["/rules/within"]));
+    let (repository, commit) =
+        repository(&["rules"], &[("src/main.rs", "fn main() {}".to_owned())]);
+    mount(&board, "repos/app.json", &repository, commit);
+    let report = reported(&board);
+    let [suite] = report["suites"].as_array().unwrap().as_slice() else {
+        panic!("one suite: {report}")
+    };
+    assert!(suite["code"].is_string(), "{report}");
+    assert_eq!(suite["run"], Value::Null, "{report}");
+    let states: Vec<(&Value, &Value, &Value)> = (report["groups"].as_array().unwrap().iter())
+        .map(|group| (&group["id"], &group["state"], &group["suites"]))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (
+                &json!("/rules/groups/mixed"),
+                &json!("stale"),
+                &json!({"pass": 0, "fail": 0, "no_run": 1})
+            ),
+            (
+                &json!("/rules/groups/rule"),
+                &json!("passing"),
+                &json!({"pass": 0, "fail": 0, "no_run": 0})
+            ),
+        ],
+        "{report}"
+    );
+    shown(&board, "rules/report/v2").validate(&report).unwrap();
+}

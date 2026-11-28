@@ -280,7 +280,7 @@ fn imposed_rows(
     }
     for zeroed in zero::zeroed(host, &applying, &measured) {
         let control = &measured[&zeroed.rule];
-        rows.push(zero_row(place, control, zeroed, Source::Imposed, refused));
+        rows.push(zero_row(place, control, &zeroed, Source::Imposed, refused));
     }
     let shown: BTreeSet<String> = rows.iter().map(|row| row.id.clone()).collect();
     let bodied = (measured.keys()).filter(|logical| checked_by_a_boundary(logical));
@@ -448,7 +448,7 @@ fn version_row(
 fn zero_row(
     place: &Place,
     control: &Control,
-    zeroed: zero::Zeroed,
+    zeroed: &zero::Zeroed,
     source: Source,
     refused: &mut Vec<Refused>,
 ) -> Row {
@@ -483,8 +483,8 @@ fn zero_row(
                 )
             })
             .collect(),
-        suite: zeroed.suite,
-        run: zeroed.run,
+        suite: place.id(&zeroed.suite, source),
+        run: (zeroed.run.as_deref()).map(|run| place.id(run, source)),
         age_s: zeroed.age_s,
     });
     row
