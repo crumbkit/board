@@ -179,8 +179,11 @@ fn beyond_followed(host: &dyn Host, at: &Mounted, top: &Path, head: &str) -> boo
 
 /// Another open change on the same mount: its path, its head when it
 /// records one, its plan's paths, and whether it is in build, review or
-/// land, where its work may be on a branch now. A phase that a board's own
-/// flow names otherwise does not count as working.
+/// land, where its work may be on a branch now. A change in any other
+/// phase does not count as working: plan, because its work is not on a
+/// branch yet; paused, because `next` and `advance` never fill it; and a
+/// phase that only a board's own flow defines, because this list names
+/// only the built-in flow's phases.
 struct Other {
     path: String,
     head: Option<String>,
