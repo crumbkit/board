@@ -32,12 +32,12 @@ single entry, so an approval written before it lapses and is asked again.
 A board whose `.board/types/` holds the 0.1.5 copy refuses a decision that
 carries `decides` until `board plugin enable` replaces it.
 
-After 0.1.6, `runs/suite/v1` gained an optional `runner` and `standard`,
+After 0.1.7, `runs/suite/v1` gained an optional `runner` and `standard`,
 and each result of `runs/run/v1` an optional `task`, in place, because the
 release had few users. The suite-loop skill's weekly run reads them. A
 suite without `runner` is run by hand, and a result without `task` names
 no task, so every stored record still validates. A board whose
-`.board/types/` holds the 0.1.6 copies refuses a suite or a run that
+`.board/types/` holds the 0.1.7 copies refuses a suite or a run that
 carries them until `board plugin enable runs` replaces them.
 
 After 0.1.1, the `blocks` of `plans/question/v1` and the `subject` of
