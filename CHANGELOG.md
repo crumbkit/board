@@ -14,6 +14,47 @@
   qualifying run. The fields are in `rules/report/v2`, which no release
   has carried yet.
 
+- `board rules for-stage --path <repository> --stage <stage> --agent <kind>`
+  prints the skills and context that rules under `/rules/imposed/` register
+  for one kind of agent at one workflow stage, in at most 150 words. A
+  `rules/rule/v1` registers by setting `show` to
+  `{"stage": ..., "agent": ...}` and `provides` to a skill's `SKILL.md` or a
+  context file. The stages are `orient`, `plan`, `mockup`, `build`,
+  `review`, `land` and `handoff`, and the kinds are `lead`, `ux`, `builder`
+  and `reviewer`. A rule whose `show` is an object must set `provides`. A
+  registration whose file is missing is one `refused` row with
+  `rules::stage::file_missing`, one that Board marks degraded for another
+  reason is one with `rules::stage::degraded`, and the others are still
+  given. `rules check`, `rules for-path` and the rules mod never list a
+  registration; `rules check` still fails on a degraded one, except an
+  imposed one whose file is missing. A board refuses rules calls with
+  `board::plugin::schema_differs` until `board plugin enable rules` writes
+  the new schema. Once one machine has done that, an older Board on any
+  other machine that reads the same board refuses every rules call,
+  including the rules mod's at session start, whether or not a
+  registration exists, so upgrade every machine before any machine
+  re-enables the rules plugin. A program that reads the schema finds
+  `show`'s values at `/properties/show/anyOf/0/enum`, no longer at
+  `/properties/show/enum`.
+- A built-in plugin call keeps the board snapshots it took across other
+  sessions' commits, until a refresh of the shared index or its own effects
+  move them, so a plan-phase `changes next` no longer takes a new snapshot
+  after each foreign commit. Its two snapshots always show one board. It
+  still takes new ones after its own
+  put, sync, mount update or decide, a nested call that may write, a process
+  in the board's tree, and a process or read-only installed plugin during
+  which HEAD moved, and before it takes its second snapshot when HEAD
+  moved since the first. A host a call opens on the same board shares its
+  snapshots. Each record a plugin call writes after reading it now carries
+  the blob it read as its expect: the flow version that `changes start`,
+  `reflow`, `migrate` and `changes run --sandbox` write, a boundary
+  crossing, which expects whatever its path holds, valid or not, and the
+  task autosync rewrites. When another writer stores that path first, the
+  call fails with
+  `board::put::stale` and writes nothing, and a rerun reads the newer
+  record. Of two concurrent starts of one flow version, the second is now
+  refused as stale.
+
 - Only `tasks done` declares `outcome` and `line` in its output schema;
   `tasks add`, `claim`, `defer`, `drop` and `reviewed` never returned them
   and no longer declare them. A repeated `tasks done` reports the code of
@@ -39,18 +80,18 @@
   commits touch, or the checkout's branch has another open change's name,
   they only suggest it. A change with no route takes the route its mount's
   CODEOWNERS gives, as `changes start` derives it, and `unowned` when
-  CODEOWNERS names no owners. Each prints what it recorded or suggests in `filled`, and each
-  refusal of `advance` after a fill carries `filled` too; `changes attach`
-  sets another value. A change with no task is not filled, but when
-  exactly one open task has the change's title, the `task` check's remedy
-  in `next` and `advance` names the `changes attach --task` command for
-  it. `changes attach --head` accepts a unique abbreviation of 7 or more
-  hex digits and stores the full commit from the mount's clone; an
-  abbreviation that names several commits is refused with
-  `changes::attach::head_ambiguous` and the matches, and one that names
-  none with `changes::attach::head_unknown`. `github ci` reads a short
-  head as the one commit it names in the checkout, and records that full
-  commit on the change only with the run it writes.
+  CODEOWNERS names no owners. Each prints what it recorded or suggests in
+  `filled`, and each refusal of `advance` after a fill carries `filled`
+  too; `changes attach` sets another value. A change with no task is not
+  filled, but when exactly one open task has the change's title, the
+  `task` check's remedy in `next` and `advance` names the `changes attach
+  --task` command for it. `changes attach --head` accepts a unique
+  abbreviation of 7 or more hex digits and stores the full commit from the
+  mount's clone; an abbreviation that names several commits is refused
+  with `changes::attach::head_ambiguous` and the matches, and one that
+  names none with `changes::attach::head_unknown`. `github ci` reads a
+  short head as the one commit it names in the checkout, and records that
+  full commit on the change only with the run it writes.
 
 - A plugin call refused with `board::plugin::not_enabled` in a board's own
   tree, such as a linked worktree of a repository that holds its own board,
