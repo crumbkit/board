@@ -214,12 +214,21 @@ test('the context block prints each rules.check warning with its code, even besi
       `- board::ref::unreadable: ${warning.detail}`,
   )
   const alone = parseCheck(ROOT, 0, report({ passed: false, measured: [], stated: [], warnings: [warning] }), '')
-  expect(alone === null ? null : contextText(alone)).toContain(`- board::ref::unreadable: ${warning.detail}`)
+  expect(alone === null ? null : contextText(alone)).toBe(
+    `The board's rules state requirements on files in ${ROOT}. Follow each one that applies to a ` +
+      'file you change. `board get <rule>` shows which files a rule names.\n\n' +
+      'Board warns about rules it could not fully check:\n' +
+      `- board::ref::unreadable: ${warning.detail}`,
+  )
   const plain = parseCheck(ROOT, 0, report({ measured: [], stated: [README] }), '')
   expect(plain === null ? null : contextText(plain)).not.toContain('Board warns')
   expect(sameRules(checked, plain)).toBe(false)
   expect(freshText(checked, ROOT)).toContain(`Board warns about these rules:\n- board::ref::unreadable: ${warning.detail}`)
-  expect(freshText(alone, ROOT)).toContain(`- board::ref::unreadable: ${warning.detail}`)
+  expect(freshText(alone, ROOT)).toBe(
+    `The rules check for ${ROOT} has answered since this session started: no rules apply to its files.\n\n` +
+      'Board warns about rules it could not fully check:\n' +
+      `- board::ref::unreadable: ${warning.detail}`,
+  )
 })
 
 test('parseCheck shows a zero rule with its measures and run age', () => {
