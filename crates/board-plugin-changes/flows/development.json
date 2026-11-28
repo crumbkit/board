@@ -43,7 +43,7 @@
       "checks": [
         {"id": "head", "kind": "field", "field": "head"},
         {"id": "suite-run", "kind": "run", "scope": "full", "waivable": true,
-         "remedy": "When {suite} is empty, the repository names no check suite: name one with `board changes attach --path {change} --suite /suites/<name>`, define one with `board runs define`, or ask the owner to waive this check. Otherwise run {suite} on {head} with `board runs run` and attach the run."},
+         "remedy": "When {suite} is empty, the repository names no check suite: name one with `board changes attach --path {change} --suite /suites/<name>`; or write a new runs/suite/v1 with `board put /suites/<name>` and then name it with that same `board changes attach --suite` command; or ask the owner to waive this check. Otherwise, once CI has passed on {head}, record its check runs as a run of {suite} with `board github ci --change {change}`, which also attaches the run. Or run the repository's gates on {head}, write the run as a runs/run/v1 with `board put --new --var suite=<name>`, where <name> is the last segment of {suite}, such as board-gates for /suites/board-gates, and attach it with `board changes attach --path {change} --ref <run>`."},
         {"id": "tasks", "kind": "tasks"}
       ]
     },
@@ -87,10 +87,11 @@
     {
       "name": "land",
       "agent": "lead",
-      "instruction": "Add What the tests prove and What the tests do not prove to the plan. Draft the pull request with `board changes pr --path {change}`, read pr.md and fix what is wrong, fix each path in `unreadable` and draft again or say why in the body, then run the command it returns in a POSIX shell from a checkout on {head}. Record the pull request with `board github ref --ref <owner>/<repo>#<number>` and attach it with --pull. Merging happens outside Board; advancing from land ends the change in done. Rechecks do not block the merge: after it, ask the owner two of each data understanding check's predict or edge questions again, worded differently, and add them to its rechecks; `board changes owed` lists each done change that still owes them, with the questions to ask.",
+      "instruction": "Add What the tests prove and What the tests do not prove to the plan with `board changes plan-amend --path {change}`, giving their text with --proves and --does-not-prove; it adds only those two sections and keeps the rest of the plan. Draft the pull request with `board changes pr --path {change}`, read pr.md and fix what is wrong, fix each path in `unreadable` and draft again or say why in the body, then run the command it returns in a POSIX shell from a checkout on {head}. Record the pull request with `board github ref --ref <owner>/<repo>#<number>` and attach it with --pull. Merging happens outside Board; advancing from land ends the change in done. Rechecks do not block the merge: after it, ask the owner two of each data understanding check's predict or edge questions again, worded differently, and add them to its rechecks; `board changes owed` lists each done change that still owes them, with the questions to ask.",
       "checks": [
         {"id": "test-sections", "kind": "sections",
-         "sections": ["What the tests prove", "What the tests do not prove"]},
+         "sections": ["What the tests prove", "What the tests do not prove"],
+         "remedy": "Add the missing sections with `board changes plan-amend --path {change} --proves <text> --does-not-prove <text>`, giving only the flags for the headings the detail names; it adds only those sections and keeps the rest of the plan."},
         {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v1"]},
         {"id": "rechecks", "kind": "understood", "actor": "owner", "subject": "data", "rechecks": 2,
          "blocks": false,

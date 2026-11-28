@@ -164,7 +164,7 @@ fn advance_refuses_an_unmet_gate_naming_what_is_missing_and_moves_on_once_it_is_
         remedies[1]
             .as_str()
             .unwrap()
-            .starts_with("Ask the owner with /ask, with /changes/t in the text"),
+            .starts_with("Ask the owner with the question `board changes ask` files"),
         "{remedies:?}"
     );
     board.change_at(
@@ -211,7 +211,7 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
     let board = Changes::new();
     board.write(
         "decisions/owner.json",
-        &decision(&json!({"refs": [CHANGE]})),
+        &decision(&json!({"refs": [CHANGE], "decides": "/changes/t/plans/1"})),
     );
     let data = signed_data(&board);
     board.change_at(
@@ -1618,6 +1618,33 @@ fn next_names_the_plan_input_where_its_instruction_asks_for_a_plan_and_nowhere_e
     move_to(&board, "build");
     let said = board.call("next", &path())["instruction"].clone();
     assert!(!said.as_str().unwrap().contains("changes.plan"), "{said}");
+}
+
+/// `changes plan-amend` adds the test sections without replacing the plan,
+/// so the land instruction that names it carries no whole-plan resend.
+#[test]
+fn next_at_land_names_plan_amend_and_not_the_whole_plan_resend_that_review_names() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "land", &json!({}));
+    board.call_stdin("plan", &planning(&["/repos/x/src/**"]));
+    let said = board.call("next", &path())["instruction"].clone();
+    let said = said.as_str().unwrap();
+    assert!(
+        said.contains("`board changes plan-amend --path /changes/t`"),
+        "{said}"
+    );
+    assert!(
+        !said.contains(&revised_plan_usage(CHANGE, "/repos/x")),
+        "{said}"
+    );
+    board.change_at("changes/t.json", "review", &json!({}));
+    let said = board.call("next", &path())["instruction"].clone();
+    assert!(
+        said.as_str()
+            .unwrap()
+            .contains(&revised_plan_usage(CHANGE, "/repos/x")),
+        "{said}"
+    );
 }
 
 #[test]

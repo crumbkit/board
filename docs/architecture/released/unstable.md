@@ -26,6 +26,12 @@ released test skips, are not listed. The index may change freely.
 After 0.1.1, `runs/suite/v1` gained an optional `kind` in place, because
 the release had few users. `runs.migrate` adds it to existing suites.
 
+After 0.1.5, `plans/decision/v1` gained an optional `decides` in place,
+because the release had few users. A decision without it decides no
+single entry, so an approval written before it lapses and is asked again.
+A board whose `.board/types/` holds the 0.1.5 copy refuses a decision that
+carries `decides` until `board plugin enable` replaces it.
+
 After 0.1.1, the `blocks` of `plans/question/v1` and the `subject` of
 `artifacts/artifact/v1` gained `tasks/task/v3` in place, beside
 `tasks/task/v2`, because `tasks add` writes v3 tasks and the release had few
@@ -42,6 +48,19 @@ crates/board-cli/src/tests/released.rs, as it skips the changes plugin's
 types. The change that lands increment 4 removes that entry and lists the
 type. `map.check` and the `map::` codes are listed as released, because the
 increments only add capabilities and codes beside them.
+
+After 0.1.5, `rules/rule/v1` gained an optional `judged_by` in place,
+because the release had few users, and released.json's entry for it is
+rewritten for the new shape. The `rules.report` capability prints
+`rules/report/v2` in place of `rules/report/v1`, so its released entry is
+rewritten too. Board still ships the `rules/report/v1` schema, unchanged,
+for readers that hold a report an earlier Board printed, and released.json
+keeps listing it. A board whose `.board/types/` holds the older copies
+refuses rules calls with `board::plugin::schema_differs` until `board
+plugin enable rules` replaces them. A Board older than this change refuses
+a rule that names `judged_by`, because `rules/rule/v1` admits no field it
+does not list, so no rule should name `judged_by` until every machine that
+reads the board runs a Board with this change.
 
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first

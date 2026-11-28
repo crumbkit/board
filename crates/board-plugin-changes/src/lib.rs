@@ -5,6 +5,7 @@
 //! request closes. Tasks are written through the tasks plugin and rules read
 //! through the rules plugin, each by a nested call.
 
+mod amend;
 mod approve;
 mod ask;
 mod board;
@@ -21,6 +22,7 @@ mod phases;
 mod plan;
 mod pr;
 mod prototype;
+mod ready;
 mod records;
 mod repo;
 mod rules;
@@ -112,7 +114,7 @@ fn output<T: JsonSchema>() -> Value {
 /// Every capability, in the order the manifest lists them. A capability
 /// that rewrites a field of a change, or ends it, is destructive; one that
 /// adds a task or reads GitHub reaches the open world.
-const CAPABILITIES: [Capability; 23] = [
+const CAPABILITIES: [Capability; 25] = [
     Capability {
         name: "start",
         description: "Create a change in the first phase of its flow, its plan to fill in and, \
@@ -192,6 +194,22 @@ const CAPABILITIES: [Capability; 23] = [
         timeout: None,
     },
     Capability {
+        name: "ready",
+        description: "The changes ready to land that wait only on the owner: each in its flow's \
+            last phase with no missing check that blocks but the owner's, and a missing check of \
+            the owner's or an open question whose blocks names it, and each done change that \
+            `owed` lists with a check of the owner's; each with its pull request, the kind of \
+            check it waits on, its open questions, the days since it was touched and why it is \
+            failing: its newest CI run at its head failed, its head conflicts with the branch its \
+            mount follows, or no attached review covers its head.",
+        run: ready::ready,
+        input: input::<ready::Input>,
+        output: output::<ready::Output>,
+        hints: [true, false, true, false],
+        env: &[],
+        timeout: None,
+    },
+    Capability {
         name: "ask",
         description: "File one question through plans.ask asking the owner to approve the change's \
             plan, its data understanding checks and its mockups, whose approving option names each, \
@@ -223,10 +241,12 @@ const CAPABILITIES: [Capability; 23] = [
             edit, given as flags with uses and paths repeated once for each item, or as JSON on \
             stdin, which considered, owed and answers need, with considered the surfaced records \
             it does not build on and owed the obligations it leaves owed, refusing a build \
-            change's plan without paths, a path outside the change's mount, a reference that \
-            reaches nothing, a plan over 3,000 words and used documents over 3,000 words in all; \
-            the new plan becomes the change's plan, and a plan equal to the change's current one \
-            writes nothing and says unchanged.",
+            change's plan without paths, a path outside the change's mount, a directory in uses, \
+            a plan headed by another change's title and a plan over 6,000 words; it writes the \
+            plan and warns of a plan over 3,000 words, used documents over 3,000 words in all, \
+            a section a sections check of the flow requires and the text lacks, and a reference \
+            that reaches nothing, which it leaves out; the new plan becomes the change's plan, \
+            and a plan equal to the change's current one writes nothing and says unchanged.",
         run: plan::plan,
         input: input::<plan::Input>,
         output: output::<plan::Output>,
@@ -423,6 +443,23 @@ const CAPABILITIES: [Capability; 23] = [
         env: &[],
         timeout: None,
     },
+    Capability {
+        name: "plan-amend",
+        description: "Write a new plan version that only adds text under the headings What the \
+            tests prove and What the tests do not prove of the change's current plan. It takes no \
+            paths and no owed entries, which still need the owner's resend with plan. It copies \
+            the plan's other text, uses, paths, considered, owed, answers, lifecycle and records \
+            unchanged, writes a changes/amendment/v1 naming the headings it filled, which next \
+            and the pull request body list, and refuses an input that fills no heading, a heading \
+            that already holds text and a text over 3,000 words.",
+        run: amend::plan_amend,
+        input: input::<amend::Input>,
+        output: output::<amend::Output>,
+        // Each amendment is a new plan record, and earlier plans stay.
+        hints: [false, false, false, false],
+        env: &[],
+        timeout: None,
+    },
 ];
 
 impl Plugin for Changes {
@@ -466,6 +503,10 @@ impl Plugin for Changes {
             typed(AttemptRecord::TYPE, schema_of::<AttemptRecord>(settings())),
             typed(StopRecord::TYPE, schema_of::<StopRecord>(settings())),
             typed(ReopenRecord::TYPE, schema_of::<ReopenRecord>(settings())),
+            typed(
+                amend::AmendmentRecord::TYPE,
+                schema_of::<amend::AmendmentRecord>(settings()),
+            ),
         ]
     }
 
@@ -522,15 +563,12 @@ fn manifest() -> Value {
         "name": PLUGIN,
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
-        "description": "Walk one change to a repository from its plan to its pull request, and \
-            gather every record it produces. Use it to start, resume or list work on a \
-            repository the board mounts. Start a change with `board -C <board> \
-            changes start --mount /repos/<name> --title '<title>'`, then run `board changes \
-            next --path /changes/<name>` for the next step. `board changes open` lists the \
-            changes in progress. SKILL.md and README.md in the plugin's \
-            directory say more.",
+        "description": "Walks one change to a repository from its plan to its pull request and \
+            gathers every record it produces. Use it to start, resume or list work on a \
+            repository the board mounts.",
         "metadata": {"area": "delivery"},
         "types": [
+            amend::AmendmentRecord::TYPE,
             AttemptRecord::TYPE,
             ChangeV1::TYPE,
             ChangeRecord::TYPE,

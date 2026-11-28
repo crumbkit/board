@@ -84,9 +84,14 @@ pub(crate) struct Cli {
     personal: bool,
     /// Read the mount holding this directory at its checkout's HEAD commit, not the commit it pins.
     ///
-    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. Refused from the board's own tree, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
     #[arg(long, conflicts_with = "personal", hide_short_help = true)]
     checkout: bool,
+    /// Read through the board whose root is this directory, when more than one known board mounts the repository.
+    ///
+    /// Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init and answer.
+    #[arg(long = "board", value_name = "DIR", conflicts_with = "personal", hide_short_help = true, value_hint = clap::ValueHint::DirPath, value_parser = clap::builder::OsStringValueParser::new())]
+    through: Option<OsString>,
     #[command(flatten)]
     view: crumbkit::ViewFlags,
     /// Fail instead of asking. Only `answer approve` asks, for Touch ID.
@@ -97,9 +102,9 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
-    /// Whether `-C` or `--personal` chose a board, which `skills` refuses.
+    /// Whether `-C`, `--personal` or `--board` chose a board, which `skills` refuses.
     fn chooses_board(&self) -> bool {
-        self.personal || !self.directories.is_empty()
+        self.personal || self.through.is_some() || !self.directories.is_empty()
     }
 }
 
@@ -375,9 +380,31 @@ pub(crate) fn run(
     stdin: &mut dyn Stdin,
     ran: &mut Ran,
 ) -> Output {
+    run_typed(arguments, None, context, stdin, ran)
+}
+
+/// [`run`] for a `board call` line that `typed`, a plugin's name or alias
+/// given as the first word, stands for, when there is one, so a note on a
+/// guessed word names the line as given.
+pub(super) fn run_typed(
+    arguments: impl IntoIterator<Item = OsString>,
+    typed: Option<&str>,
+    context: &Context,
+    stdin: &mut dyn Stdin,
+    ran: &mut Ran,
+) -> Output {
     // Every exit prints the warnings for the undated writes it made.
     board_ops::take_undated_gate_notes();
-    run_command(arguments, context, stdin, ran).warned()
+    let arguments: Vec<OsString> = arguments.into_iter().collect();
+    let plugins = context.plugins.as_deref();
+    let output = match crate::guessed::called(&arguments, context.built_in, plugins) {
+        Some(called) => {
+            let note = called.note(typed);
+            crate::guessed::noted(run_command(called.line, context, stdin, ran), &note)
+        }
+        None => run_command(arguments, context, stdin, ran),
+    };
+    output.warned()
 }
 
 fn run_command(
@@ -455,7 +482,8 @@ fn run_command(
         return effects::answer(context, printer, answering, no_input, stdin);
     }
     let opening = Instant::now();
-    let opened = context.open(&start, at);
+    let through = (cli.through.as_ref()).map(|root| context.start.join(root));
+    let opened = context.open_through(&start, at, through.as_deref());
     ran.trace.add("open", opening);
     let (mut board, prefix) = match opened {
         Ok(opened) => opened,
