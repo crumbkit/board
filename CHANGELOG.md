@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Only `tasks done` declares `outcome` and `line` in its output schema;
+  `tasks add`, `claim`, `defer`, `drop` and `reviewed` never returned them
+  and no longer declare them. A repeated `tasks done` reports the code of
+  its own sync in `unsynced`, so on the board's own tree it reports
+  `tasks::repo::not_synced` as the first call did, where it reported null.
+
 - `board changes next` and `board changes advance` record the HEAD of the
   caller's checkout as the head of a change that has none, when the
   checkout is of the change's mount, on a branch other than the one the

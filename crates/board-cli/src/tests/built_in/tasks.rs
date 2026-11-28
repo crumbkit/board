@@ -499,3 +499,40 @@ fn done_twice_succeeds_both_times_with_one_commit_and_done_on_a_dropped_task_is_
         (&json!("tasks::task::finished"), &json!("dropped"))
     );
 }
+
+/// A repeat `done` answers from its own sync, so on the board's own tree,
+/// which is never synced, it reports `tasks::repo::not_synced` as the first
+/// call did, and writes nothing.
+#[test]
+fn done_twice_in_the_boards_own_tree_reports_the_sync_code_both_times() {
+    let tasks = Tasks::new();
+    tasks.write("tasks/call.md", &task("Call", "open", &json!({}), ""));
+    let first = tasks.call("done", &["--path", "/tasks/call.md"]).unwrap();
+    let written = tasks.read("tasks/call.md");
+    let again = tasks.call("done", &["--path", "/tasks/call.md"]).unwrap();
+    let synced = |output: &Value| {
+        (
+            output.get("outcome").cloned(),
+            output["unsynced"].clone(),
+            output["unpushed"].clone(),
+            output["commit"].clone(),
+        )
+    };
+    let not_synced = json!("tasks::repo::not_synced");
+    assert_eq!(
+        synced(&first),
+        (None, not_synced.clone(), not_synced.clone(), Value::Null),
+        "{first}"
+    );
+    assert_eq!(
+        synced(&again),
+        (
+            Some(json!("already_done")),
+            not_synced,
+            Value::Null,
+            Value::Null
+        ),
+        "{again}"
+    );
+    assert_eq!(tasks.read("tasks/call.md"), written);
+}

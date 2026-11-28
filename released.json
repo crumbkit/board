@@ -16361,19 +16361,6 @@
           "boolean"
         ]
       },
-      "output.line": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.outcome": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "already_done"
-        ]
-      },
       "output.owner": {
         "type": [
           "null",
@@ -17372,19 +17359,6 @@
           "string"
         ]
       },
-      "output.line": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.outcome": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "already_done"
-        ]
-      },
       "output.owner": {
         "type": [
           "null",
@@ -17505,19 +17479,6 @@
         "type": [
           "null",
           "string"
-        ]
-      },
-      "output.line": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.outcome": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "already_done"
         ]
       },
       "output.owner": {
@@ -17768,19 +17729,6 @@
         "type": [
           "null",
           "string"
-        ]
-      },
-      "output.line": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.outcome": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "already_done"
         ]
       },
       "output.owner": {
@@ -18254,19 +18202,6 @@
         "type": [
           "null",
           "string"
-        ]
-      },
-      "output.line": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.outcome": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "already_done"
         ]
       },
       "output.owner": {

@@ -260,8 +260,11 @@ ends, counted from today. `drop` sets `status: dropped`. `claim`, `done`,
 `tasks::task::finished`; `reviewed` marks any task. The one exception is
 `done` on a task already done, as when an agent retries after a timeout: it
 succeeds, writes nothing, and returns the task as stored with
-`outcome: already_done` and a `line` that says so. `done` on a dropped task
-is still refused. `claim` with `--session`,
+`outcome: already_done` and a `line` that says so. Its `unsynced` is the
+code of the sync that call ran, as the first call's was, and its `commit`
+and `unpushed` are null, since it pushes nothing. Only `done` declares
+`outcome` and `line` in its output. `done` on a dropped task is still
+refused. `claim` with `--session`,
 `--program`, `--person` or `--agent` sets `owner` to the actor they name,
 refusing `tasks::claim::no_owner` when they name nobody. `--owner`, the
 one flag a released Board took, names the owner in a single text, read as
