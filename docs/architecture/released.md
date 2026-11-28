@@ -36,5 +36,5 @@ capability.
 
 A release writes the file with that test under `SNAPSHOTS=overwrite`,
 then checks it under `RELEASED=all`, which fails unless the file lists
-everything the checkout ships. It lists 0.1.6 and main's additions,
+everything the checkout ships. It lists 0.1.7 and main's additions,
 except the [unstable interfaces](released/unstable.md).
