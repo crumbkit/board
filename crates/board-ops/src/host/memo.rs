@@ -10,6 +10,10 @@
 //! with the held Report dropped beside it. A write is safe because each
 //! record a plugin call writes after reading it carries the blob it read
 //! as its expect, so Board refuses a write over a newer record as stale.
+//! A write whose decision rests on records the call read but does not
+//! write, such as the gate inputs and attached records of `changes next`
+//! and `advance`, is not checked; /rules/board/read-only-dependency-gap
+//! records that gap.
 //! A schema line takes no expect; Board writes a schema only where the
 //! board lacks it.
 //! Both are dropped before anything the call does that may change what

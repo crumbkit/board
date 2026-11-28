@@ -44,7 +44,10 @@ rewrites the slot the View reads, so the View is retaken at the newest
 `HEAD` and the held Report is dropped with it. Keeping them is safe because
 every record a plugin call writes after reading it carries the blob it
 read as its `expect`, so Board refuses a write over a newer record as
-`board::put::stale`. A schema line takes no
+`board::put::stale`. A write whose decision rests on records the call
+read but does not write, such as the gate inputs and attached records of
+`changes next` and `advance`, is not checked;
+`/rules/board/read-only-dependency-gap` records that gap. A schema line takes no
 `expect`, because a batch writes a schema only where the board lacks it.
 The call drops both before it puts, syncs, updates a mount, decides, calls
 a capability without `readOnlyHint: true`, or runs a process in the

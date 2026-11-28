@@ -231,23 +231,24 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
                 "reason": "a failing sync of a board on this Mac belongs with that Mac's board",
             }),
         ),
-        (true, Some(path)) => {
+        (true, Some((path, blob))) => {
             let changed = before.is_none_or(|before| {
                 before.outcome != entry.outcome || before.found != entry.found
             });
             changed
-                .then(|| rewrite(host, &path, &body(entry)))
+                .then(|| rewrite(host, &path, &blob, &body(entry)))
                 .flatten()
         }
-        (false, Some(path)) => called("done", json!({"path": path, "push": false})),
+        (false, Some((path, _))) => called("done", json!({"path": path, "push": false})),
         (false, None) => None,
     }
 }
 
-/// The path of the open task titled for `name`'s board, if there is one.
-fn open_task(host: &dyn Host, name: &str) -> Result<Option<String>, String> {
+/// The path and blob of the open task titled for `name`'s board, if there
+/// is one, as the query that found it open read them.
+fn open_task(host: &dyn Host, name: &str) -> Result<Option<(String, String)>, String> {
     let sql = format!(
-        "SELECT logical FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
+        "SELECT logical, blob FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
          AND logical LIKE '/tasks/%' \
          AND json_extract(body, '$.title') = {} AND json_extract(body, '$.status') = 'open' \
          ORDER BY logical LIMIT 1",
@@ -256,18 +257,20 @@ fn open_task(host: &dyn Host, name: &str) -> Result<Option<String>, String> {
     let report = host
         .query(&sql, Limit::ALL)
         .map_err(|error| error.refusal().message)?;
-    Ok((report.rows.first())
-        .and_then(|row| row.first())
-        .and_then(Value::as_str)
-        .map(str::to_owned))
+    Ok(report.rows.first().and_then(|row| match row.as_slice() {
+        [Value::String(path), Value::String(blob), ..] => Some((path.clone(), blob.clone())),
+        _ => None,
+    }))
 }
 
 /// Puts `body` after the task's frontmatter, keeping the frontmatter, only
-/// if the task is still the one read.
-fn rewrite(host: &dyn Host, path: &str, body: &str) -> Option<String> {
+/// if the task still holds `expect`, the blob the query that found it open
+/// read, so a task another session closed or edited since is refused as
+/// stale.
+fn rewrite(host: &dyn Host, path: &str, expect: &str, body: &str) -> Option<String> {
     let logical = path.parse().ok()?;
     let read = host.get_each(&[logical]).ok()?.into_iter().next()?.ok()?;
-    let Object::Blob(blob) = read.location.object else {
+    let Object::Blob(_) = read.location.object else {
         return Some(format!(
             "{path} is not a file, so its task text cannot be rewritten"
         ));
@@ -275,7 +278,7 @@ fn rewrite(host: &dyn Host, path: &str, body: &str) -> Option<String> {
     let text = String::from_utf8(read.bytes).ok()?;
     let end = text.get(4..)?.find("\n---\n")? + 4 + 5;
     let new = format!("{}\n{body}\n", &text[..end]);
-    let line = json!({"path": path, "expect": blob.to_string(), "text": new});
+    let line = json!({"path": path, "expect": expect, "text": new});
     (host.put(&[line]).err()).map(|error| error.refusal().message)
 }
 
@@ -305,7 +308,8 @@ mod tests {
         assert!(text.lines().count() <= 20);
     }
 
-    /// The blob the task holds when `rewrite` reads it.
+    /// The blob the task holds in the call's snapshot, and live unless a
+    /// test changes it.
     const READ: &str = "1111111111111111111111111111111111111111";
 
     /// A personal board holding one task, as `READ`, whose puts apply each
@@ -339,12 +343,24 @@ mod tests {
     }
 
     impl Host for Holding {
+        /// The open-task query, answered from the call's snapshot, which
+        /// holds the task as `READ`.
         fn query(
             &self,
-            _: &str,
+            sql: &str,
             _: Limit,
         ) -> Result<board_ops::QueryReport, board_ops::QueryError> {
-            unreachable!("rewrite runs no query")
+            assert!(
+                sql.starts_with("SELECT logical, blob FROM records"),
+                "{sql}"
+            );
+            Ok(board_ops::QueryReport {
+                columns: vec!["logical".into(), "blob".into()],
+                rows: vec![vec![json!("/tasks/t.md"), json!(READ)]],
+                truncated: false,
+                over_budget: false,
+                memory: None,
+            })
         }
 
         fn refs(
@@ -448,7 +464,7 @@ mod tests {
     #[test]
     fn a_rewrite_expects_the_blob_it_read_and_keeps_the_frontmatter() {
         let host = Holding::new(false);
-        assert_eq!(rewrite(&host, "/tasks/t.md", "New."), None);
+        assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
         let landed = host.landed.borrow();
         assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
         let text = landed[0][0]["text"].as_str().unwrap();
@@ -459,7 +475,7 @@ mod tests {
     #[test]
     fn a_task_another_writer_changes_first_makes_the_rewrite_stale_and_writes_nothing() {
         let host = Holding::new(true);
-        let refused = rewrite(&host, "/tasks/t.md", "New.").expect("the rewrite is refused");
+        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
         assert!(refused.contains("is not what --expect says"), "{refused}");
         assert!(host.landed.borrow().is_empty(), "nothing is written");
     }
@@ -468,8 +484,26 @@ mod tests {
     fn a_task_path_that_is_no_file_is_refused_with_a_message_and_nothing_is_written() {
         let host = Holding::new(false);
         *host.blob.borrow_mut() = String::new();
-        let refused = rewrite(&host, "/tasks/t.md", "New.").expect("the rewrite is refused");
+        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
         assert!(refused.contains("/tasks/t.md"), "{refused}");
+        assert!(host.landed.borrow().is_empty(), "nothing is written");
+    }
+
+    #[test]
+    fn an_open_task_the_snapshot_shows_unchanged_is_rewritten_expecting_its_blob() {
+        let host = Holding::new(false);
+        assert_eq!(task(&host, &entry(Outcome::Findings, 2), None), None);
+        let landed = host.landed.borrow();
+        assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
+    }
+
+    #[test]
+    fn a_task_another_session_closed_after_the_snapshot_makes_the_rewrite_refuse() {
+        let host = Holding::new(false);
+        *host.blob.borrow_mut() = "4444444444444444444444444444444444444444".to_owned();
+        let refused =
+            task(&host, &entry(Outcome::Findings, 2), None).expect("the rewrite is refused");
+        assert!(refused.contains("is not what --expect says"), "{refused}");
         assert!(host.landed.borrow().is_empty(), "nothing is written");
     }
 
