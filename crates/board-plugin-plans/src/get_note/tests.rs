@@ -23,7 +23,7 @@ fn question(asked: &str, held: &str, status: &str) -> Asked {
     Asked {
         path: path(asked),
         display: path(asked),
-        held: held.to_owned(),
+        held: path(held),
         record,
     }
 }

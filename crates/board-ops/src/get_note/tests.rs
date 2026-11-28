@@ -170,7 +170,7 @@ fn asked(text: &str, record_type: &str, quiet: bool) -> Asked {
     Asked {
         path: path(text),
         display: path(text),
-        held: text.to_owned(),
+        held: path(text),
         record,
     }
 }

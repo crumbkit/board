@@ -547,24 +547,32 @@ fn tree(root: &std::path::Path, under: &std::path::Path, files: &mut Vec<(String
 #[test]
 fn get_at_a_commit_reads_the_answer_beside_a_question_at_that_commit() {
     let scenario = asked(Some(Item::File(ANSWER)));
-    let mut files = Vec::new();
-    tree(scenario.workdir(), scenario.workdir(), &mut files);
-    let borrowed: Vec<(&str, &str)> = (files.iter())
-        .map(|(path, text)| (path.as_str(), text.as_str()))
-        .collect();
-    let commit = scenario.commit(&borrowed).to_string();
+    let commit_tree = || {
+        let mut files = Vec::new();
+        tree(scenario.workdir(), scenario.workdir(), &mut files);
+        let borrowed: Vec<(&str, &str)> = (files.iter())
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        scenario.commit(&borrowed).to_string()
+    };
+    let answered = commit_tree();
     scenario.write("projects/a/answers/q.json", Item::Deleted);
-    let now = planned(&scenario, &["get", "/projects/a/questions/q"]);
-    assert!(
-        text(&now.stderr).contains(": no answer at "),
-        "{}",
-        text(&now.stderr)
+    let head = commit_tree();
+    assert_ne!(answered, head, "HEAD no longer holds the answer");
+    let get = |arguments: &[&str]| {
+        let shown = planned(&scenario, arguments);
+        assert_eq!((shown.code, shown.error.as_deref()), (0, None));
+        assert_eq!(text(&shown.stdout), QUESTION);
+        text(&shown.stderr)
+    };
+    let unanswered = "/projects/a/questions/q: no answer at /projects/a/answers/q; run board refs /projects/a/questions/q to find an answer at another path\n";
+    assert_eq!(get(&["get", "/projects/a/questions/q"]), unanswered);
+    assert_eq!(
+        get(&["get", "--at", &head, "/projects/a/questions/q"]),
+        unanswered
     );
-    let then = planned(
-        &scenario,
-        &["get", "--at", &commit, "/projects/a/questions/q"],
+    assert_eq!(
+        get(&["get", "--at", &answered, "/projects/a/questions/q"]),
+        ANSWERED
     );
-    assert_eq!((then.code, then.error.as_deref()), (0, None));
-    assert_eq!(text(&then.stdout), QUESTION);
-    assert_eq!(text(&then.stderr), ANSWERED);
 }
