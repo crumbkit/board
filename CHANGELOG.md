@@ -13,8 +13,7 @@
   its member suites' newest runs in `suites` as `pass`, `fail` and
   `no_run`. A group is `failing` when a member suite's newest run failed,
   and otherwise `stale`, a new group state, while a member suite has no
-  qualifying run. The fields are in `rules/report/v2`, which no release
-  has carried yet.
+  qualifying run. The fields are new in `rules/report/v2`.
 
 - `board rules for-stage --path <repository> --stage <stage> --agent <kind>`
   prints the skills and context that rules under `/rules/imposed/` register
@@ -242,7 +241,10 @@
   <DIR>`, names the board to read through, so a clone that two known
   boards mount is no longer refused as ambiguous. `--board` must name a
   board's root, and a board that does not mount the repository is refused
-  with `board::config::not_found`. It conflicts with `--personal`. The
+  with `board::config::not_found`. Without `--checkout`, `--board` reads
+  the chosen board's mounts at their pinned commits. A relative `--board`
+  path is read from the directory Board started in. It conflicts with
+  `--personal`. The
   `board::config::ambiguous` hint for two boards now names `board --board
   <dir> <command>`.
 
