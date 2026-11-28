@@ -36,7 +36,9 @@ records asked for in one more read, in the working tree or at the same
 commit for `--at`, and prints each line on stderr in text and in `--json`.
 stdout keeps the file's bytes, and `board/get-report/v2` gains no field. A
 read beside a record that fails other than by finding nothing gives a line
-that names its code, and the file and exit code are kept.
+that names its code, and the file and exit code are kept. Board collects
+notes from every compiled-in plugin, whether or not the board enables it, as
+it does fills.
 
 The plans plugin declares one for `plans/question/v1`. Beside an open
 question at `/…/questions/<id>` it reads `/…/answers/<id>`, under the same
