@@ -236,7 +236,10 @@ fn manifest() -> Value {
             schema_of::<write::Added>(output()),
         ),
         (schema_of::<claim::ClaimInput>(input()), written()),
-        (schema_of::<write::DoneInput>(input()), written()),
+        (
+            schema_of::<write::DoneInput>(input()),
+            schema_of::<write::Done>(output()),
+        ),
         (schema_of::<write::DeferInput>(input()), written()),
         (schema_of::<write::TaskPath>(input()), written()),
         (schema_of::<write::TaskPath>(input()), written()),

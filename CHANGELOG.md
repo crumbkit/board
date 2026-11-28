@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Only `tasks done` declares `outcome` and `line` in its output schema;
+  `tasks add`, `claim`, `defer`, `drop` and `reviewed` never returned them
+  and no longer declare them. A repeated `tasks done` reports the code of
+  its own sync in `unsynced`, so on the board's own tree it reports
+  `tasks::repo::not_synced` as the first call did, where it reported null.
+
 - A warm board run reads what the index knows about the working tree in
   one pass, and no longer opens a record beside its directory whose blob
   the index already knows holds no pointer. Every command that reads the
