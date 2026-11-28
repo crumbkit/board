@@ -75,7 +75,8 @@
   `board check` on that path, and says not to delete the record. A record
   with an unreadable reference and a dangling one is coded dangling, with
   both counted. A script that looks for `board::ref::dangling` to find
-  broken records no longer sees failed reads.
+  broken records no longer sees failed reads. A UI binding's view or slot
+  that Board cannot read through such a mount is coded the same way.
 
 - `rules.check` no longer fails with `rules::rule::degraded` for a rule
   whose only fault is an unreadable reference. It checks the rule as a
@@ -83,7 +84,16 @@
   each reference it could not read, and sets `passed` to false. A rule
   degraded for any other reason still fails the call. Plugins that read a
   record degraded only by a reference, such as `tasks` and `boundary`,
-  read one degraded by `board::ref::unreadable` the same way.
+  read one degraded by `board::ref::unreadable` the same way. The warning
+  names the mount Board could not read on the way to each reference, and
+  says to run `board check` on that mount. When Board now reads every
+  reference, the warning says the index is behind. When Board now reads
+  where a reference would be and finds nothing, the warning says the index
+  is behind and the reference dangles, names `board check` on the rule,
+  and no longer says not to delete the rule. The rules mod prints these
+  warnings in its session-start block and in the row it adds when a fresh
+  check answers, under "Board warns about rules it could not fully check:"
+  when it lists no rules.
 
 - `board changes next` takes `--through <phase>`, a phase of the change's
   flow such as `land`. Its output then adds `ahead`, which lists each phase

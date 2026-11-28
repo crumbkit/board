@@ -759,9 +759,9 @@ mod reach;
 mod unread;
 
 pub(crate) use reach::{Reached, reach};
-#[cfg(test)]
-pub(crate) use unread::unread_detail;
 use unread::unreadable_controls;
+#[cfg(test)]
+pub(crate) use unread::{TargetState, target_state, unread_detail};
 
 #[cfg(test)]
 pub(crate) mod tests;

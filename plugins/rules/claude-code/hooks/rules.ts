@@ -182,10 +182,20 @@ export function parseForPath(exitCode: number, stdout: string): Rule[] | null {
 /** A remembered check's time, such as `2026-11-25 01:56 UTC`. */
 export const checkedAt = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 
-/** Each warning `rules.check` gave, one line each after a blank line, or nothing. */
-function warnings(checked: { warnings?: Warning[] }): string {
+/**
+ * Each warning `rules.check` gave, under a heading and one line each, or
+ * nothing. With no rules listed, the heading names no rules above it.
+ */
+function warnings(checked: { rules: Rule[]; warnings?: Warning[] }): string {
   const warned = (checked.warnings ?? []).map(w => `- ${w.code}: ${w.detail}`)
-  return warned.length === 0 ? '' : `\n\nBoard warns about these rules:\n${warned.join('\n')}`
+  if (warned.length === 0) return ''
+  const heading = checked.rules.length === 0 ? 'Board warns about rules it could not fully check:' : 'Board warns about these rules:'
+  return `${heading}\n${warned.join('\n')}`
+}
+
+/** `parts` that say something, one blank line apart. */
+function paragraphs(...parts: string[]): string {
+  return parts.filter(part => part !== '').join('\n\n')
 }
 
 /** The context block's text, or `null` when there is nothing to say. */
@@ -212,10 +222,10 @@ export function contextText(checked: Checked): string | null {
       : checked.stale !== undefined
         ? ` ${staleText(checked.root, checked.at, checked.stale)}`
         : ` These are from the check at ${checkedAt(checked.at)}. A fresh check runs now, and this session is told if it finds other rules.`
-  return (
+  const intro =
     `The board's rules state requirements on files in ${checked.root}. Follow each one that applies to a ` +
-    `file you change. \`board get <rule>\` shows which files a rule names.${from}\n\n${lines.join('\n')}${warns}`
-  )
+    `file you change. \`board get <rule>\` shows which files a rule names.${from}`
+  return paragraphs(intro, lines.join('\n'), warns)
 }
 
 /** What the session is told when the fresh check after a remembered start fails. */
@@ -244,13 +254,15 @@ export function freshText(checked: Checked | null, root: string): string {
     )
   }
   if (checked.rules.length === 0) {
-    return `The rules check for ${root} has answered since this session started: no rules apply to its files.${warnings(checked)}`
+    return paragraphs(`The rules check for ${root} has answered since this session started: no rules apply to its files.`, warnings(checked))
   }
   return (
     `The rules check for ${root} has answered since this session started, and these rules replace any listed before. ` +
-    `Follow each one that applies to a file you change. \`board get <rule>\` shows which files a rule names.\n\n` +
-    checked.rules.map(line).join('\n') +
-    warnings(checked)
+    paragraphs(
+      'Follow each one that applies to a file you change. `board get <rule>` shows which files a rule names.',
+      checked.rules.map(line).join('\n'),
+      warnings(checked),
+    )
   )
 }
 
