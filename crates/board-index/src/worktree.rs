@@ -143,7 +143,7 @@ fn order((blob, role): (&ObjectId, Role), (other, other_role): (&ObjectId, Role)
 }
 
 /// Where `role` sorts among the roles by its spelling.
-const fn rank(role: Role) -> u8 {
+pub(crate) const fn rank(role: Role) -> u8 {
     match role {
         Role::Json => 0,
         Role::Markdown => 1,

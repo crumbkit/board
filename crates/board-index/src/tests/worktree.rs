@@ -5,7 +5,7 @@ use board_tree::{Entry, Status};
 use proptest::prelude::*;
 
 use super::*;
-use crate::worktree::trusted;
+use crate::worktree::{rank, trusted};
 
 const SECOND: i64 = 1_000_000_000;
 
@@ -379,6 +379,28 @@ fn the_working_tree_load_gives_one_blob_the_fact_of_each_role_its_paths_have() {
     assert_eq!(loaded.get(blob(2), Role::Markdown), Some(&markdown()));
     assert_eq!(loaded.get(blob(1), Role::Markdown), None);
     assert_eq!(loaded.get(blob(3), Role::Json), None);
+}
+
+/// The load's merge and its lookups order roles by `rank`, and SQLite
+/// orders them by their spelling, so the two orders must agree. The match
+/// lists every role, so a new one does not compile until it is listed here.
+#[test]
+fn the_working_tree_load_ranks_roles_in_the_order_their_spellings_sort() {
+    let listed = |role: Role| match role {
+        Role::Json | Role::Schema | Role::ReservedSchema | Role::Markdown => role,
+    };
+    let roles = [
+        Role::Json,
+        Role::Schema,
+        Role::ReservedSchema,
+        Role::Markdown,
+    ]
+    .map(listed);
+    let mut by_rank = roles;
+    by_rank.sort_by_key(|role| rank(*role));
+    let mut by_spelling = roles;
+    by_spelling.sort_by_key(|role| role.as_str());
+    assert_eq!(by_rank, by_spelling);
 }
 
 /// A blobs row whose blob is not an object id, which only a foreign writer
