@@ -612,6 +612,10 @@ of `changes` still fails `review`.
   to `/changes/<name>/pr.md`, replacing an earlier one, and returns `path`,
   `command`, `pull_request` and `unreadable`. It never opens the pull request, never runs
   `gh` or git, and makes no model calls. See "The pull request body".
+  When the change's newest pull request or one of its tickets is a
+  `github/pull/v1` or `github/issue/v1` record, it refuses with
+  `changes::pr::not_migrated`, listing them in `fields.records`, and
+  writes nothing; run `board github migrate --apply` and try again.
 
 - `plan` takes `{path, text, uses, paths, answers}` as JSON on stdin:
   `board changes plan` with the JSON piped in. It also takes `path`, `text`,

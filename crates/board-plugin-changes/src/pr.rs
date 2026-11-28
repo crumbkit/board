@@ -16,8 +16,8 @@ use crate::gates::{
 };
 use crate::phases::{PathInput, after_review, fixes, plan_file, plan_text, reviewed};
 use crate::records::ISSUE_TYPE;
-use crate::{PLUGIN, to_value};
-use board_plugin_github::records::Named;
+use crate::{PLUGIN, refusal, to_value};
+use board_plugin_github::records::{Named, REPLACED};
 
 /// Severities in the order a report's findings are counted.
 const SEVERITIES: [&str; 4] = ["critical", "high", "medium", "low"];
@@ -429,6 +429,48 @@ fn evidence(observed: &Observed) -> Vec<String> {
     lines
 }
 
+/// Refuses with `changes::pr::not_migrated` when `newest`, the change's
+/// newest pull request, or one of its `tickets` is a github/pull/v1 or
+/// github/issue/v1 record. Board reads neither until `github migrate
+/// --apply` rewrites it as v2, so without this the body would offer `gh pr
+/// create` for a pull request that is open, or leave out the issue it
+/// closes.
+fn not_migrated(
+    host: &dyn Host,
+    path: &str,
+    newest: Option<&String>,
+    tickets: &[String],
+) -> Result<(), PluginError> {
+    let asked: Vec<String> = newest.into_iter().chain(tickets).cloned().collect();
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let found = referenced(host, &asked)?;
+    let old: Vec<&str> = (found.records.iter())
+        .filter(|(_, (found, _))| REPLACED.iter().any(|(v1, _)| v1 == found))
+        .map(|(each, _)| each.as_str())
+        .collect();
+    if old.is_empty() {
+        return Ok(());
+    }
+    let mut error = refusal(
+        "changes::pr::not_migrated",
+        format!(
+            "the change at {path} names {}, which Board reads only as github/pull/v2 or \
+             github/issue/v2 records, so the body cannot say whether a pull request is open or \
+             which issues it closes",
+            old.join(", ")
+        ),
+        [("path", json!(path)), ("records", json!(old))],
+    );
+    error.hint = Some(
+        "run `board github migrate --apply` to rewrite them as v2, then run `board changes pr` \
+         again"
+            .to_owned(),
+    );
+    Err(error)
+}
+
 /// The pages of the GitHub issues among `tickets`, which the body closes.
 fn issue_urls(host: &dyn Host, tickets: &[String]) -> Result<Vec<String>, PluginError> {
     let found = referenced(host, tickets)?;
@@ -462,7 +504,9 @@ pub(crate) fn pr(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
             unreadable: left,
         }));
     }
-    let closes = issue_urls(host, change.tickets.as_deref().unwrap_or_default())?;
+    let tickets = change.tickets.as_deref().unwrap_or_default();
+    not_migrated(host, &path, change.pulls().last(), tickets)?;
+    let closes = issue_urls(host, tickets)?;
     let plan = plan_text(host, &change)?;
     let plan_file = plan_file(host, &change)?;
     let title = one_line(Some(&Value::from(change.title.as_str())));

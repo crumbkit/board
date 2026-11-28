@@ -19338,6 +19338,7 @@
     "changes::plan::title_differs",
     "changes::plan::too_long",
     "changes::plan::uses_too_long",
+    "changes::pr::not_migrated",
     "changes::prototype::never_lands",
     "changes::prototype::not_prototype",
     "changes::ready::merge_unread",

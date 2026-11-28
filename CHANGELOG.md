@@ -38,6 +38,11 @@
     `changes::ref::wrong_type`, which names the types it accepts.
   - `rules report` warns with `rules::report::owed_by_unreadable` for a
     rule whose `owed_by` names a v1 pull record.
+  - `changes pr` refuses with `changes::pr::not_migrated` when the
+    change's newest pull request or one of its tickets is a v1 record,
+    names those records, and points to the migrate command, so it never
+    offers `gh pr create` for a pull request that is already open or
+    drops the issue a body closes.
 
 ## 0.1.7 (2026-11-28)
 
