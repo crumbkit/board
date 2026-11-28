@@ -46,18 +46,18 @@
   commits touch, or the checkout's branch has another open change's name,
   they only suggest it. A change with no route takes the route its mount's
   CODEOWNERS gives, as `changes start` derives it, and `unowned` when
-  CODEOWNERS names no owners. Each prints what it recorded or suggests in `filled`, and each
-  refusal of `advance` after a fill carries `filled` too; `changes attach`
-  sets another value. A change with no task is not filled, but when
-  exactly one open task has the change's title, the `task` check's remedy
-  in `next` and `advance` names the `changes attach --task` command for
-  it. `changes attach --head` accepts a unique abbreviation of 7 or more
-  hex digits and stores the full commit from the mount's clone; an
-  abbreviation that names several commits is refused with
-  `changes::attach::head_ambiguous` and the matches, and one that names
-  none with `changes::attach::head_unknown`. `github ci` reads a short
-  head as the one commit it names in the checkout, and records that full
-  commit on the change only with the run it writes.
+  CODEOWNERS names no owners. Each prints what it recorded or suggests in
+  `filled`, and each refusal of `advance` after a fill carries `filled`
+  too; `changes attach` sets another value. A change with no task is not
+  filled, but when exactly one open task has the change's title, the
+  `task` check's remedy in `next` and `advance` names the `changes attach
+  --task` command for it. `changes attach --head` accepts a unique
+  abbreviation of 7 or more hex digits and stores the full commit from the
+  mount's clone; an abbreviation that names several commits is refused
+  with `changes::attach::head_ambiguous` and the matches, and one that
+  names none with `changes::attach::head_unknown`. `github ci` reads a
+  short head as the one commit it names in the checkout, and records that
+  full commit on the change only with the run it writes.
 
 - A plugin call refused with `board::plugin::not_enabled` in a board's own
   tree, such as a linked worktree of a repository that holds its own board,

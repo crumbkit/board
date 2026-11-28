@@ -23,7 +23,7 @@ use crate::change::{change_types, name_in, plan_at, read, touch, write};
 use crate::diff::{Mounted, exited, git, mounted, outside};
 use crate::flow::{Field, Kind};
 use crate::gates::{Check, Observed, Status};
-use crate::records::{ChangeRecord, PAUSED, Route, TASK_TYPES, is_final};
+use crate::records::{ChangeRecord, DONE, DROPPED, PAUSED, Phase, Route, TASK_TYPES, is_final};
 use crate::refusal;
 use crate::repo::{CODEOWNERS, ask_first, files, owners, route};
 use crate::wip::followed;
@@ -179,7 +179,11 @@ fn beyond_followed(host: &dyn Host, at: &Mounted, top: &Path, head: &str) -> boo
 
 /// Another open change on the same mount: its path, its head when it
 /// records one, its plan's paths, and whether it is in build, review or
-/// land, where its work may be on a branch now.
+/// land, where its work may be on a branch now. A change in any other
+/// phase does not count as working: plan, because its work is not on a
+/// branch yet; paused, because `next` and `advance` never fill it; and a
+/// phase that only a board's own flow defines, because this list names
+/// only the built-in flow's phases.
 struct Other {
     path: String,
     head: Option<String>,
@@ -206,10 +210,10 @@ impl Tie<'_> {
     /// branch touch none of them. The checkout's branch has the name of
     /// another open change. Another open change in build, review or land
     /// with no head plans paths those commits touch. Or another open
-    /// change records a commit
-    /// beyond the followed branch that `head` builds on, or that builds on
-    /// `head`. Strings are compared before git runs, and the ancestry of
-    /// every recorded head takes two git processes in all.
+    /// change records a commit beyond the followed branch that `head`
+    /// builds on, or that builds on `head`. Strings are compared before git
+    /// runs, and the ancestry of every recorded head takes two git
+    /// processes in all.
     fn unproven(&self, path: &str, change: &ChangeRecord) -> Result<Option<String>, PluginError> {
         let others = self.others(path, &change.mount)?;
         let head = self.head;
@@ -268,15 +272,21 @@ impl Tie<'_> {
     /// The other open changes on `mount` than the one at `path`, each
     /// with its head and its plan's paths, read in one query.
     fn others(&self, path: &str, mount: &str) -> Result<Vec<Other>, PluginError> {
+        let working =
+            [Phase::Build, Phase::Review, Phase::Land].map(|phase| literal(phase.as_str()));
+        let ended = [DONE, DROPPED].map(literal);
         let sql = format!(
             "SELECT c.logical, json_extract(c.body, '$.head'), json_extract(p.body, '$.paths'), \
-             coalesce(json_extract(c.body, '$.phase'), '') IN ('build', 'review', 'land') FROM records AS c LEFT JOIN records AS p ON p.logical = json_extract(c.body, \
-             '$.plan') WHERE c.type IN ({}) AND c.code IS NULL AND json_extract(c.body, \
-             '$.mount') = {} AND c.logical <> {} AND coalesce(json_extract(c.body, '$.phase'), \
-             '') NOT IN ('done', 'dropped') ORDER BY c.logical",
+             coalesce(json_extract(c.body, '$.phase'), '') IN ({}) FROM records AS c \
+             LEFT JOIN records AS p ON p.logical = json_extract(c.body, '$.plan') \
+             WHERE c.type IN ({}) AND c.code IS NULL AND json_extract(c.body, '$.mount') = {} \
+             AND c.logical <> {} AND coalesce(json_extract(c.body, '$.phase'), '') NOT IN ({}) \
+             ORDER BY c.logical",
+            working.join(", "),
             change_types(),
             literal(mount),
-            literal(path)
+            literal(path),
+            ended.join(", ")
         );
         Ok((rows(self.host, &sql)?.iter())
             .filter_map(|row| {
