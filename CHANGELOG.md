@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- GitHub pull request and issue records have new types, `github/pull/v2`
+  and `github/issue/v2`, which name their repository through a
+  `repository` reference to its `board/repo/v2` record in place of the
+  `owner`, `repo` and `url` strings, so `board refs`, `board check` and
+  `share.to` follow it. The records stay at their paths. `github ref`,
+  `github pr-create` and `github issue-create` write v2 and, in the same
+  commit, the repository record when the board lacks it.
+- `board github migrate` lists each `github/pull/v1` and `github/issue/v1`
+  record with the v2 record and repository record that replace it, and
+  `--apply` rewrites them at the same paths in one commit per type. A v1
+  record in a mounted board is listed with the command to run in that
+  board.
+- Upgrading: run `board github migrate --apply` in each board that holds
+  v1 records. Until it runs, `github merge`, `changes sync`, the land
+  gate and `changes attach` treat every v1 pull record as unreadable.
+  The first three name the migrate command. An older Board reads a v2
+  record as an unknown type, so every machine that reads a board should
+  upgrade before that board is migrated.
+
 ## 0.1.7 (2026-11-28)
 
 - `board rules report` measures each rule a mounted repository holds

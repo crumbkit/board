@@ -79,7 +79,7 @@ change, an older Board on every other machine that reads the board refuses
 every rules call, whether or not any rule registers against a stage. Every
 machine should upgrade before any machine re-enables the rules plugin.
 
-After 0.1.6, the `owed_by` of `rules/rule/v1` and of `controls/control/v1`
+After 0.1.7, the `owed_by` of `rules/rule/v1` and of `controls/control/v1`
 gained `github/pull/v2` in place, beside `github/pull/v1`, when github's
 pull and issue records gained v2 types that name their repository record.
 docs/architecture/released.md lets a reference's `x-board-type` list gain a
