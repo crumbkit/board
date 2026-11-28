@@ -203,7 +203,10 @@ fn read(scenario: &Scenario, cache: &std::path::Path, sql: &str) -> Vec<Value> {
     let view = board
         .view(board.snapshot(index, None, Need::View).unwrap().decided)
         .unwrap();
-    let rows = view.query(sql, 10_000, None).unwrap().rows;
+    let rows = view
+        .query(sql, 10_000, None, crate::query::TYPED_QUERY_TIME)
+        .unwrap()
+        .rows;
     rows.into_iter().map(Value::from).collect()
 }
 
@@ -547,7 +550,11 @@ fn unkept(board: &crate::Board) -> Result<Vec<board_tree::Entry>, board_tree::Gi
     board
         .repository()
         .walk_working_tree(
-            (&mut |_, _| None, &board_tree::Directories::new()),
+            (
+                &mut |_, _| None,
+                &board_tree::Directories::new(),
+                &std::collections::HashSet::new(),
+            ),
             &|_, _| {},
             &mut |()| Ok(()),
         )

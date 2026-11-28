@@ -4,6 +4,7 @@ mod answer;
 mod ask;
 mod decide;
 mod fill;
+mod get_note;
 mod migrate;
 mod open;
 mod question;
@@ -46,6 +47,10 @@ impl Plugin for Plans {
 
     fn fills(&self) -> &'static [board_ops::Fill] {
         &fill::FILLS
+    }
+
+    fn get_notes(&self) -> &'static [board_ops::GetNote] {
+        &get_note::GET_NOTES
     }
 
     fn call(
@@ -146,7 +151,8 @@ fn manifest() -> Value {
             capability::<answer::Input, answer::Output>(
                 "answer",
                 "Record the owner's answer to an open question. The answer is what marks the \
-                 question answered; the question's content is left unchanged.",
+                 question answered; the question's content is left unchanged. The same option \
+                 and words again succeed with outcome already_answered and write nothing.",
                 Effect::AddsOnce,
             ),
             capability::<withdraw::Input, withdraw::Output>(

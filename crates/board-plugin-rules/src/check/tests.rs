@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use board_model::LogicalPath;
+use board_model::{Fields, LogicalPath, Refusal};
 use board_ops::{
     Board, GetReport, Limit, Plugin, QueryError, QueryReport, ReadError, RefsError, RefsReport,
     Settings,
@@ -1153,4 +1153,160 @@ fn check_at_the_root_of_a_board_with_thousands_of_files_and_patterns_answers_wit
         .map(|(rule, count)| (rule.as_str(), *count))
         .collect();
     assert_eq!(used, expected);
+}
+
+#[test]
+fn a_rule_degraded_only_by_an_unreadable_reference_stays_live_and_fails_passed_not_the_call() {
+    let library = Scenario::new();
+    library.commit(&[("x.md", "one")]);
+    let unpinned = format!(
+        r#"{{"$type": "board/mount/v1", "repo": "{}", "follow": "main", "commit": "{}"}}"#,
+        library.path(),
+        "09".repeat(20)
+    );
+    let rule = |target: &str| {
+        control(&json!({"paths": ["docs/*"], "applies_to": [target]}))
+            .replace("controls/control/v1", "rules/rule/v1")
+    };
+    let (_scenario, host) = recording(&[
+        ("docs/a.md", "one"),
+        ("vendor.json", &unpinned),
+        ("rules/owed.json", &rule("/vendor/x")),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    assert_eq!(output["stated"][0]["rule"], "/rules/owed", "{output}");
+    let warnings = output["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{output}");
+    assert_eq!(warnings[0]["code"], "board::ref::unreadable");
+    let detail = warnings[0]["detail"].as_str().unwrap();
+    for named in [
+        "/rules/owed",
+        "/vendor/x",
+        "the mount at /vendor",
+        "`board check /vendor`",
+        "again",
+        "do not delete",
+    ] {
+        assert!(detail.contains(named), "{named}: {detail}");
+    }
+    let (_scenario, host) = recording(&[
+        ("docs/a.md", "one"),
+        ("vendor.json", &unpinned),
+        ("rules/owed.json", &rule("/nowhere")),
+    ]);
+    let refused = check(&host, &json!({})).unwrap_err();
+    assert_eq!(
+        refused.code, "rules::rule::degraded",
+        "a dangling rule still fails"
+    );
+}
+
+#[test]
+fn an_unreadable_rule_whose_references_all_read_now_says_the_index_is_behind_and_to_check_it() {
+    let detail = unread_detail("/rules/owed", &[]);
+    assert_eq!(
+        detail,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but each \
+         reference it names reads now, so it is still owed; do not delete it; run `board \
+         check /rules/owed`, then run the check again"
+    );
+    let named = unread_detail(
+        "/rules/owed",
+        &[
+            ("/vendor/x".to_owned(), TargetState::Unknown),
+            (
+                "/other/y".to_owned(),
+                TargetState::Mount("/other".to_owned()),
+            ),
+        ],
+    );
+    assert!(named.contains("/vendor/x, /other/y"), "{named}");
+    assert!(named.contains("the mount at /other"), "{named}");
+    assert!(!named.contains("the mount at /vendor"), "{named}");
+}
+
+#[test]
+fn an_unreadable_rule_whose_reference_now_dangles_says_the_index_is_behind_without_do_not_delete() {
+    let detail = unread_detail(
+        "/rules/owed",
+        &[("/vendor/x".to_owned(), TargetState::Gone)],
+    );
+    assert_eq!(
+        detail,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x would be and finds nothing, so the index is behind and the \
+         reference dangles; run `board check /rules/owed`, which names the dangling reference, \
+         then run the check again"
+    );
+    let mixed = unread_detail(
+        "/rules/owed",
+        &[
+            ("/vendor/x".to_owned(), TargetState::Gone),
+            (
+                "/other/y".to_owned(),
+                TargetState::Mount("/other".to_owned()),
+            ),
+        ],
+    );
+    assert_eq!(
+        mixed,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x would be and finds nothing, so the index is behind and the \
+         reference dangles; run `board check /rules/owed`, which names the dangling reference, \
+         then run the check again; the control also names /other/y through a mount Board \
+         could not read, which is not known to be broken, so the control is still owed for \
+         it; keep that reference, and if the check still fails, run `board check /other` for \
+         the mount at /other, whose hint says how to repair it"
+    );
+    assert!(!mixed.contains("do not delete"), "{mixed}");
+    let two = unread_detail(
+        "/rules/owed",
+        &[
+            ("/vendor/x".to_owned(), TargetState::Gone),
+            ("/vendor/z".to_owned(), TargetState::Gone),
+        ],
+    );
+    assert_eq!(
+        two,
+        "Board's index marks the control /rules/owed board::ref::unreadable, but Board now \
+         reads where /vendor/x, /vendor/z would be and finds nothing, so the index is behind \
+         and the references dangle; run `board check /rules/owed`, which names the dangling \
+         references, then run the check again"
+    );
+}
+
+#[test]
+fn a_target_s_refusal_says_whether_it_is_gone_behind_a_mount_or_unknown() {
+    let refusal = |code: Code, path: Option<&str>| {
+        let mut refusal = Refusal::new(code, "refused", &Fields::default());
+        if let Some(path) = path {
+            refusal.fields.insert("path".to_owned(), json!(path));
+        }
+        refusal
+    };
+    assert_eq!(
+        target_state(&refusal(Code::PathNotFound, Some("/vendor/x"))),
+        TargetState::Gone
+    );
+    assert_eq!(
+        target_state(&refusal(Code::RefDangling, None)),
+        TargetState::Gone
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountRepoMissing, Some("/vendor"))),
+        TargetState::Mount("/vendor".to_owned())
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountCommitMissing, Some("/other"))),
+        TargetState::Mount("/other".to_owned())
+    );
+    assert_eq!(
+        target_state(&refusal(Code::MountRepoMissing, None)),
+        TargetState::Unknown
+    );
+    assert_eq!(
+        target_state(&refusal(Code::RefUnreadable, Some("/vendor"))),
+        TargetState::Unknown
+    );
 }

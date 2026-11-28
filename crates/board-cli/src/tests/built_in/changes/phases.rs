@@ -230,20 +230,6 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
 }
 
 #[test]
-fn a_plan_with_no_route_blocks_the_plan_gate_and_setting_one_clears_it() {
-    let board = Changes::new();
-    board.change_at(
-        "changes/t.json",
-        "plan",
-        &json!({"plan": "/changes/t/plan.md", "records": [board.approved()]}),
-    );
-    board.write("changes/t/plan.md", PLAN);
-    assert_eq!(missing(&board), json!(["route"]));
-    board.call("attach", &at(&json!({"route": "unowned"})));
-    assert_eq!(advanced(&board), "build");
-}
-
-#[test]
 fn a_degraded_referenced_record_satisfies_nothing_and_a_valid_one_does() {
     let board = Changes::new();
     let (base, head) = reviewing(&board, &["/r/1"]);
@@ -489,13 +475,6 @@ fn advance_from_land_is_refused_while_the_pull_request_is_open_and_moves_to_done
         format!("https://github.com/o/r/commit/{MERGED}")
     );
     assert_eq!(board.gh_calls(), ["api repos/o/r/pulls/1"; 2]);
-    let refused = board.refusal("advance", &path());
-    assert_eq!(
-        (&refused["code"], &refused["fields"]["phase"]),
-        (&json!("changes::phase::final"), &json!("done"))
-    );
-    let message = refused["message"].as_str().unwrap();
-    assert!(message.contains("`board changes open`"), "{message}");
 }
 
 #[test]
@@ -2003,5 +1982,739 @@ fn a_fix_record_naming_a_finding_the_review_lacks_counts_for_nothing() {
             .unwrap()
             .contains("/changes/t/fixes/1 names finding 2, which /r/1 does not have"),
         "{review}"
+    );
+}
+
+/// A clone beside the board of the repository /repos/x mounts, its origin
+/// that repository, on the branch the repository has checked out.
+fn checkout_of_x(board: &Changes) -> PathBuf {
+    let from = board.repo_root("repos/x");
+    git(
+        &board.beside,
+        &["clone", "-q", from.to_str().unwrap(), "checkout"],
+    );
+    board.beside.join("checkout")
+}
+
+/// What `next` said it filled.
+fn filled(next: &Value) -> Vec<String> {
+    (next["filled"].as_array().into_iter().flatten())
+        .map(|line| line.as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The status of the check `id` in what `next` said.
+fn status_of(next: &Value, id: &str) -> Value {
+    (next["gate"].as_array().unwrap().iter())
+        .find(|each| each["check"] == id)
+        .map_or(Value::Null, |each| each["status"].clone())
+}
+
+/// /changes/t in build, routed, with a plan whose paths cover the files
+/// [`Changes::edited`] and the tests' checkouts commit under `src/`.
+fn building_planned(board: &Changes) {
+    board.change_at("changes/t.json", "build", &json!({"route": "owner"}));
+    board.call_stdin("plan", &planning(&["/repos/x/src/**"]));
+}
+
+#[test]
+fn next_from_a_feature_branch_checkout_of_the_mount_fills_the_head_and_from_the_default_branch_or_a_branch_with_no_commit_of_its_own_does_not()
+ {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    git(&checkout, &["checkout", "-q", "main"]);
+    let next = board.call_from(&checkout, "next", &path());
+    assert_eq!(filled(&next), Vec::<String>::new());
+    assert_eq!(status_of(&next, "head"), "missing");
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    git(&checkout, &["checkout", "-qb", "fresh", "main"]);
+    let next = board.call_from(&checkout, "next", &path());
+    assert_eq!(filled(&next), Vec::<String>::new());
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+
+    git(&checkout, &["checkout", "-q", "work"]);
+    let next = board.call_from(&checkout, "next", &path());
+    assert_eq!(
+        filled(&next),
+        [format!(
+            "head filled from {} at {head}; set another with `board changes attach --path \
+             /changes/t --head <sha>`",
+            checkout.display()
+        )]
+    );
+    assert_eq!(status_of(&next, "head"), "pass");
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn next_from_a_directory_that_is_no_checkout_of_the_mount_fills_no_head_and_from_a_checkout_does() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    let other = board.beside.join("other");
+    make_dir(&other);
+    git(&other, &["init", "-q"]);
+    write_file(&other.join("a"), "a\n");
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-qm", "other"]);
+    git(&other, &["checkout", "-qb", "work"]);
+    assert_eq!(
+        filled(&board.call_from(&other, "next", &path())),
+        Vec::<String>::new()
+    );
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    let checkout = checkout_of_x(&board);
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn advance_from_a_feature_branch_checkout_fills_the_head_and_names_it() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    let target = "changes.advance";
+    let (output, _) = board.run_called(
+        &checkout,
+        &["--json", "call", target, "--path", CHANGE],
+        "",
+        &[],
+    );
+    let document = json(&output);
+    let fields = &document["fields"];
+    assert_eq!(
+        fields["filled"],
+        json!([format!(
+            "head filled from {} at {head}; set another with `board changes attach --path \
+             /changes/t --head <sha>`",
+            checkout.display()
+        )]),
+        "{document}"
+    );
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn a_change_with_no_route_takes_unowned_and_next_says_so_while_one_with_a_route_keeps_it() {
+    let board = Changes::new();
+    board.change_at(
+        "changes/t.json",
+        "plan",
+        &json!({"plan": "/changes/t/plan.md", "records": [board.approved()], "route": "owner"}),
+    );
+    board.write("changes/t/plan.md", PLAN);
+    assert_eq!(filled(&board.call("next", &path())), Vec::<String>::new());
+    assert_eq!(board.read("changes/t.json")["route"], "owner");
+
+    board.change_at(
+        "changes/t.json",
+        "plan",
+        &json!({"plan": "/changes/t/plan.md", "records": [board.approved()]}),
+    );
+    let next = board.call("next", &path());
+    assert_eq!(
+        filled(&next),
+        [
+            "route filled as unowned; set another with `board changes attach --path /changes/t \
+          --route <route>`"
+        ]
+    );
+    assert_eq!(
+        (&next["route"], status_of(&next, "route")),
+        (&json!("unowned"), json!("pass"))
+    );
+    assert_eq!(board.read("changes/t.json")["route"], "unowned");
+    assert_eq!(advanced(&board), "build");
+}
+
+/// Commits that share their first 7 hex digits, made in `repository` on
+/// the branch `many`: fast-import writes the same 7,157 commits every
+/// run, so the pair is always there.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "fast-import reads its stream on stdin, which the fixture's git does not pass"
+)]
+fn colliding(repository: &Path) -> (String, String) {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    let mut stream = String::new();
+    for number in 1..=7157 {
+        let message = format!("c{number}\n");
+        let from = if number > 1 {
+            format!("from :{}\n", number - 1)
+        } else {
+            String::new()
+        };
+        write!(
+            stream,
+            "commit refs/heads/many\nmark :{number}\ncommitter t <t@t> 0 +0000\ndata {}\n\
+             {message}{from}deleteall\n\n",
+            message.len()
+        )
+        .unwrap();
+    }
+    let mut child = std::process::Command::new("git")
+        .args(["fast-import", "--quiet"])
+        .current_dir(repository)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    let listed = git(repository, &["rev-list", "many"]);
+    let mut seen = BTreeMap::new();
+    for commit in listed.lines() {
+        if let Some(other) = seen.insert(&commit[..7], commit) {
+            let mut pair = [other.to_owned(), commit.to_owned()];
+            pair.sort();
+            let [first, second] = pair;
+            return (first, second);
+        }
+    }
+    panic!("the 7,157 commits share no 7-digit prefix");
+}
+
+#[test]
+fn attach_stores_a_unique_short_head_in_full_and_refuses_an_ambiguous_one_with_the_matches() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    board.call("attach", &at(&json!({"head": &head[..7]})));
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+
+    let (first, second) = colliding(&board.repo_root("repos/x"));
+    let refused = board.refusal("attach", &at(&json!({"head": &first[..7]})));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["matches"]),
+        (
+            &json!("changes::attach::head_ambiguous"),
+            &json!([first, second])
+        ),
+        "{refused}"
+    );
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn attach_refuses_a_short_head_the_mounted_repository_lacks_and_stores_a_full_one_as_given() {
+    let board = Changes::new();
+    board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    let refused = board.refusal("attach", &at(&json!({"head": "eeeeeee"})));
+    assert_eq!(
+        refused["code"], "changes::attach::head_unknown",
+        "{refused}"
+    );
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    let missing = "e".repeat(40);
+    board.call("attach", &at(&json!({"head": missing})));
+    assert_eq!(board.read("changes/t.json")["head"], json!(missing));
+}
+
+#[test]
+fn the_task_remedy_names_the_one_open_task_titled_as_the_change_and_none_when_two_are() {
+    let board = Changes::new();
+    board.write(
+        "changes/t.json",
+        &typed(
+            "changes/change/v1",
+            &json!({"title": "T", "mount": "/repos/x", "phase": "plan", "route": "owner"}),
+        ),
+    );
+    let titled = "---\n$type: tasks/task/v2\ntitle: T\nstatus: open\n---\n";
+    board.write("tasks/one.md", titled);
+    board.write("tasks/done.md", &titled.replace("open", "done"));
+    let remedy = |next: &Value| {
+        (next["gate"].as_array().unwrap().iter())
+            .find(|each| each["check"] == "task")
+            .map(|each| each["remedy"].as_str().unwrap().to_owned())
+            .unwrap()
+    };
+    assert_eq!(
+        remedy(&board.call("next", &path())),
+        "Set the change's task with `board changes attach --path /changes/t --task /tasks/one.md`."
+    );
+    let refused = board.refusal("advance", &path());
+    assert!(
+        (refused["fields"]["remedies"].as_array().unwrap().iter()).any(|each| each
+            == "Set the change's task with `board changes attach --path /changes/t --task \
+                /tasks/one.md`."),
+        "{refused}"
+    );
+    board.write("tasks/two.md", titled);
+    assert!(remedy(&board.call("next", &path())).starts_with("Add a task with `board tasks add`"),);
+}
+
+#[test]
+fn next_fills_no_head_from_a_checkout_on_another_changes_line_of_work_and_suggests_it() {
+    let board = Changes::new();
+    let (_, theirs) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at(
+        "changes/a.json",
+        "build",
+        &json!({"route": "owner", "head": theirs}),
+    );
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    // The clone's own `main` judges a commit the mount's clone lacks.
+    git(&checkout, &["branch", "-q", "main", "origin/main"]);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with(&format!("head not filled: /changes/a records {theirs}")),
+        "{said:?}"
+    );
+    assert!(
+        said[0].ends_with(&format!(
+            "`board changes attach --path /changes/t --head {theirs}`"
+        )),
+        "{said:?}"
+    );
+
+    write_file(&checkout.join("src/b.rs"), "b\n");
+    git(&checkout, &["add", "."]);
+    git(&checkout, &["commit", "-qm", "more"]);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert!(
+        said[0].starts_with(&format!("head not filled: /changes/a records {theirs}")),
+        "{said:?}"
+    );
+
+    board.change_at(
+        "changes/a.json",
+        "done",
+        &json!({"route": "owner", "head": theirs}),
+    );
+    board.call_from(&checkout, "next", &path());
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn next_fills_the_head_only_when_the_plan_has_paths_and_the_branch_touches_one() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at("changes/t.json", "build", &json!({"route": "owner"}));
+    let checkout = checkout_of_x(&board);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert!(
+        said.iter().any(|line| line.starts_with("head not filled: ")
+            && line.contains("the change's plan names no paths")),
+        "{said:?}"
+    );
+    board.call_stdin("plan", &planning(&["/repos/x/docs/**"]));
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert!(
+        said.iter().any(|line| line.starts_with("head not filled: ")
+            && line.contains("touch none of the plan's paths")),
+        "{said:?}"
+    );
+    board.call_stdin("plan", &planning(&["/repos/x/src/**"]));
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn next_fills_a_commit_only_a_separate_clone_holds_and_not_a_newer_followed_commit_the_mount_lacks()
+{
+    let board = Changes::new();
+    board.edited(&[("src/a.rs", "a\n")]);
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    git(&checkout, &["checkout", "-q", "main"]);
+    write_file(&checkout.join("README.md"), "newer\n");
+    git(&checkout, &["commit", "-qam", "newer main"]);
+    git(&checkout, &["checkout", "-qb", "fresh"]);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(said, Vec::<String>::new());
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+
+    write_file(&checkout.join("src/b.rs"), "b\n");
+    git(&checkout, &["add", "."]);
+    git(&checkout, &["commit", "-qm", "mine"]);
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn advance_names_what_it_filled_in_a_refusal_that_is_not_the_gates_and_one_that_fills_nothing_does_not()
+ {
+    let board = Changes::new();
+    board.mount_x(&[("README.md", "x\n")]);
+    let fields = json!({"plan": "/changes/t/plan.md", "records": [board.approved()]});
+    board.change_at("changes/t.json", "plan", &fields);
+    board.write("changes/t/plan.md", PLAN);
+    board.call("migrate", &json!({"apply": true}));
+    let mut change = board.read("changes/t.json");
+    change["stop"] = json!({"through": "plan"});
+    board.write("changes/t.json", &change.to_string());
+    let refused = board.refusal("advance", &path());
+    assert_ne!(refused["code"], "changes::gate::unmet", "{refused}");
+    assert_eq!(
+        refused["fields"]["filled"],
+        json!([
+            "route filled as unowned; set another with `board changes attach --path \
+                /changes/t --route <route>`"
+        ]),
+        "{refused}"
+    );
+    let refused = board.refusal("advance", &path());
+    assert_eq!(refused["fields"].get("filled"), None, "{refused}");
+}
+
+#[test]
+fn a_change_with_no_route_takes_the_route_codeowners_gives_and_unowned_when_it_names_nobody() {
+    let board = Changes::new();
+    board.mount_repo(&[(".github/CODEOWNERS", "* @ana\n")], "repos/x", "main");
+    board.change_at("changes/t.json", "plan", &json!({}));
+    let next = board.call("next", &path());
+    assert_eq!(next["route"], "ask-first", "{next}");
+    assert_eq!(
+        filled(&next),
+        [
+            "route filled as ask-first; set another with `board changes attach --path /changes/t \
+          --route <route>`"
+        ]
+    );
+    let twin = Changes::new();
+    twin.mount_repo(&[(".github/CODEOWNERS", "# nobody\n")], "repos/x", "main");
+    twin.change_at("changes/t.json", "plan", &json!({}));
+    assert_eq!(twin.call("next", &path())["route"], "unowned");
+}
+
+#[test]
+fn next_suggests_the_head_while_another_headless_change_plans_paths_its_commits_touch_and_fills_once_none_does()
+ {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at("changes/a.json", "build", &json!({"route": "owner"}));
+    board.call_stdin("plan", &plan_input("/changes/a", &["/repos/x/src/**"]));
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    for (change, other) in [(CHANGE, "/changes/a"), ("/changes/a", CHANGE)] {
+        let said = filled(&board.call_from(&checkout, "next", &json!({"path": change})));
+        let expected = format!("head not filled: {other}, which records no head, plans paths");
+        assert!(
+            said.iter().any(|line| line.starts_with(&expected)),
+            "{change}: {said:?}"
+        );
+    }
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert_eq!(board.read("changes/a.json").get("head"), None);
+
+    board.call_stdin("plan", &plan_input("/changes/a", &["/repos/x/docs/**"]));
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn a_change_whose_head_is_on_the_followed_branch_blocks_no_fill_and_one_whose_head_builds_on_the_checkout_suggests()
+ {
+    let board = Changes::new();
+    let (base, head) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at(
+        "changes/a.json",
+        "land",
+        &json!({"route": "owner", "head": base}),
+    );
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+
+    building_planned(&board);
+    let later = board.commit(&[("src/c.rs", "c\n")], None);
+    git(&checkout, &["fetch", "-q", "origin"]);
+    board.change_at(
+        "changes/a.json",
+        "build",
+        &json!({"route": "owner", "head": later}),
+    );
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert!(
+        said.iter().any(|line| line.starts_with(&format!(
+            "head not filled: /changes/a records {later}, on the same line of work as {head}"
+        ))),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_headless_sibling_in_plan_or_paused_that_plans_the_touched_paths_does_not_block_the_fill() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    for (name, phase) in [("a", "plan"), ("p", "paused")] {
+        board.change_at(
+            &format!("changes/{name}.json"),
+            phase,
+            &json!({"route": "owner"}),
+        );
+        let sibling = format!("/changes/{name}");
+        board.call_stdin("plan", &plan_input(&sibling, &["/repos/x/src/**"]));
+    }
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(
+        board.read("changes/t.json")["head"],
+        json!(head),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn next_suggests_the_head_from_a_branch_named_for_another_open_change_and_fills_from_another_branch()
+ {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at("changes/a.json", "plan", &json!({"route": "owner"}));
+    building_planned(&board);
+    let checkout = checkout_of_x(&board);
+    git(&checkout, &["checkout", "-qb", "a"]);
+    let said = filled(&board.call_from(&checkout, "next", &path()));
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+    assert!(
+        said.iter().any(|line| line
+            .starts_with("head not filled: the checkout's branch a has the name of /changes/a")),
+        "{said:?}"
+    );
+    git(&checkout, &["checkout", "-qb", "t"]);
+    board.call_from(&checkout, "next", &path());
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+}
+
+#[test]
+fn next_through_land_judges_the_later_phases_after_the_fill_and_a_bad_through_fills_nothing() {
+    let board = Changes::new();
+    let (_, head) = board.edited(&[("src/a.rs", "a\n")]);
+    board.change_at("changes/t.json", "plan", &json!({"route": "owner"}));
+    board.call_stdin("plan", &planning(&["/repos/x/src/**"]));
+    let checkout = checkout_of_x(&board);
+    let (output, _) = board.run_called(
+        &checkout,
+        &[
+            "--json",
+            "call",
+            "changes.next",
+            "--path",
+            CHANGE,
+            "--through",
+            "nowhere",
+        ],
+        "",
+        &[],
+    );
+    let refused = json(&output);
+    assert_eq!(refused["code"], "changes::next::bad_through", "{refused}");
+    assert_eq!(board.read("changes/t.json").get("head"), None);
+
+    let next = board.call_from(&checkout, "next", &at(&json!({"through": "land"})));
+    assert_eq!(board.read("changes/t.json")["head"], json!(head));
+    assert_eq!(filled(&next).len(), 1, "{next}");
+    let build = (next["ahead"].as_array().unwrap().iter())
+        .find(|phase| phase["phase"] == "build")
+        .unwrap_or_else(|| panic!("no build ahead: {next}"));
+    let check = (build["checks"].as_array().unwrap().iter())
+        .find(|each| each["check"] == "head")
+        .unwrap_or_else(|| panic!("no head check in build: {next}"));
+    assert_eq!(check["status"], "pass", "{check}");
+}
+
+// `next --through <phase>`: the checks of each later phase, judged ahead
+// where the plan or the change record already settles them.
+
+/// A plan-phase /changes/t whose plan file holds `text`.
+fn planned_with(text: &str) -> Changes {
+    let board = Changes::new();
+    board.change_at(
+        "changes/t.json",
+        "plan",
+        &json!({"plan": "/changes/t/plan.md", "route": "owner", "records": [board.approved()]}),
+    );
+    board.write("changes/t/plan.md", text);
+    board
+}
+
+/// The check `id` that `next --through land` lists ahead for `board`.
+fn ahead_check(board: &Changes, id: &str) -> Value {
+    let next = board.call("next", &at(&json!({"through": "land"})));
+    (next["ahead"].as_array().unwrap().iter())
+        .flat_map(|phase| phase["checks"].as_array().unwrap().iter())
+        .find(|each| each["check"] == id)
+        .unwrap_or_else(|| panic!("no {id} ahead: {next}"))
+        .clone()
+}
+
+#[test]
+fn next_through_land_lists_each_later_phase_and_judges_what_the_plan_settles() {
+    let board = planned_with(PLAN);
+    let next = board.call("next", &at(&json!({"through": "land"})));
+    let phases: Vec<&str> = (next["ahead"].as_array().unwrap().iter())
+        .map(|phase| phase["phase"].as_str().unwrap())
+        .collect();
+    assert_eq!(phases, ["build", "review", "land"], "{next}");
+    let tests = ahead_check(&board, "test-sections");
+    assert_eq!(
+        (&tests["status"], &tests["blocks"], &tests["applies"]),
+        (&json!("missing"), &json!(true), &json!(true)),
+        "{tests}"
+    );
+    let remedy = tests["remedy"].as_str().unwrap();
+    assert!(
+        remedy.contains("board changes plan-amend --path /changes/t"),
+        "{remedy}"
+    );
+    let run = ahead_check(&board, "suite-run");
+    assert_eq!(run["status"], "later", "{run}");
+    // The head is not known yet, so the remedy names it as a placeholder.
+    let remedy = run["remedy"].as_str().unwrap();
+    assert!(remedy.contains("once CI has passed on <head>"), "{remedy}");
+    let review = ahead_check(&board, "review");
+    let remedy = review["remedy"].as_str().unwrap();
+    assert!(remedy.contains("a checkout of <head>,"), "{remedy}");
+    // A head, a pull request and a diff come only from later work, so the
+    // checks that read them wait for it.
+    for later in [
+        "head",
+        "pull-request",
+        "ui-paths",
+        "lifecycle-paths-at-land",
+    ] {
+        let each = ahead_check(&board, later);
+        assert_eq!(each["status"], "later", "{each}");
+    }
+    // The plan answers ux none, so the design-conformance check does not
+    // apply and is not judged.
+    let design = ahead_check(&board, "design-conformance");
+    assert_eq!(design["applies"], false, "{design}");
+    assert!(design.get("status").is_none(), "{design}");
+
+    let board = planned_with(&format!(
+        "{PLAN}\n## What the tests prove\n\nA suite stops.\n\n## What the tests do not prove\n\n\
+         That it stops in time.\n"
+    ));
+    let tests = ahead_check(&board, "test-sections");
+    assert_eq!(tests["status"], "pass", "{tests}");
+    assert!(tests.get("remedy").is_none(), "{tests}");
+}
+
+#[test]
+fn next_without_through_prints_what_it_printed_before() {
+    let board = planned_with(PLAN);
+    let plain = board.call("next", &path());
+    assert!(plain.get("ahead").is_none(), "{plain}");
+    let mut through = board.call("next", &at(&json!({"through": "land"})));
+    through.as_object_mut().unwrap().remove("ahead");
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        serde_json::to_string(&through).unwrap()
+    );
+}
+
+#[test]
+fn next_through_a_phase_the_flow_lacks_is_refused_naming_the_phases() {
+    let board = planned_with(PLAN);
+    let refused = board.refusal("next", &at(&json!({"through": "nowhere"})));
+    assert_eq!(refused["code"], "changes::next::bad_through", "{refused}");
+    let message = refused["message"].as_str().unwrap();
+    assert!(
+        message.contains("plan, build, review and land"),
+        "{message}"
+    );
+    assert_eq!(
+        refused["fields"]["phases"],
+        json!(["plan", "build", "review", "land"]),
+        "{refused}"
+    );
+    // Through the change's own phase there is nothing ahead.
+    let next = board.call("next", &at(&json!({"through": "plan"})));
+    assert_eq!(next["ahead"], json!([]), "{next}");
+}
+
+#[test]
+fn next_through_land_marks_a_later_check_missing_when_its_when_reads_an_answer_the_plan_lacks() {
+    let board = planned_with(PLAN);
+    let mut plan = board.read("changes/t/plans/1.json");
+    plan["answers"] = json!({"ux": "none", "lifecycle": "none"});
+    board.write("changes/t/plans/1.json", &plan.to_string());
+    let rechecks = ahead_check(&board, "rechecks");
+    assert_eq!(
+        (&rechecks["status"], &rechecks["applies"]),
+        (&json!("missing"), &json!(true)),
+        "{rechecks}"
+    );
+    let detail = rechecks["detail"].as_str().unwrap();
+    assert!(detail.contains("no typed answer for data"), "{detail}");
+    let remedy = rechecks["remedy"].as_str().unwrap();
+    assert!(
+        remedy.starts_with("Write the plan again with `board changes plan --path /changes/t`"),
+        "{remedy}"
+    );
+}
+
+/// `advance` on a change already done, as an agent sends it again after a
+/// timeout, succeeds with `already_done` and the merge commit, reads no
+/// pull request and writes nothing; one done with no merge commit says so
+/// without one. The twin is a dropped change, which is refused as final.
+#[test]
+fn advance_on_a_done_change_succeeds_with_already_done_and_on_a_dropped_change_is_refused() {
+    let board = landing(&json!({"pull_request": PULL}));
+    board.answers(
+        1,
+        &json!({"state": "closed", "merged": true, "merge_commit_sha": MERGED}),
+    );
+    assert_eq!(advanced(&board), "done");
+    let stored = board.read("changes/t.json");
+    let again = board.call("advance", &path());
+    assert_eq!(
+        again,
+        json!({
+            "outcome": "already_done",
+            "path": CHANGE,
+            "from": "done",
+            "to": "done",
+            "merge_commit_url": format!("https://github.com/o/r/commit/{MERGED}"),
+            "line": "already done: /changes/t is done (merged as 01234567)",
+        })
+    );
+    assert_eq!(
+        board.read("changes/t.json"),
+        stored,
+        "a repeat writes nothing"
+    );
+    assert_eq!(board.gh_calls(), ["api repos/o/r/pulls/1"]);
+    let board = migrated("done", &json!({}));
+    let again = board.call("advance", &path());
+    assert_eq!(
+        (
+            &again["outcome"],
+            &again["line"],
+            again.get("merge_commit_url")
+        ),
+        (
+            &json!("already_done"),
+            &json!("already done: /changes/t is done"),
+            None
+        )
+    );
+    move_to(&board, "dropped");
+    let refused = board.refusal("advance", &path());
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["phase"]),
+        (&json!("changes::phase::final"), &json!("dropped"))
     );
 }
