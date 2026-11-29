@@ -984,6 +984,8 @@ fn a_stale_conflict_record_holding_an_id_keeps_it_when_ids_are_drawn() {
     assert_eq!(corrected, record_with_id(Side::Local, "a", "b", &held));
 }
 
+/// A guard: it passes without the draw too, and fails if settling
+/// rewrites a record whose `kept` is already right.
 #[test]
 fn a_settled_conflict_record_without_an_id_gets_none_when_ids_are_drawn() {
     let mut fixture = Fixture::new();

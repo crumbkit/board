@@ -523,6 +523,8 @@ fn a_conflict_record_written_with_a_draw_holds_the_drawn_id_under_the_name_it_ha
     );
 }
 
+/// A guard: it passes without the draw too, and fails if a sync writes
+/// an id its draw did not give.
 #[test]
 fn a_conflict_record_written_with_a_draw_that_gives_none_holds_no_id() {
     let (_remote, _one, two) = conflicting();
@@ -536,6 +538,8 @@ fn a_conflict_record_written_with_a_draw_that_gives_none_holds_no_id() {
     );
 }
 
+/// A guard: it passes without the draw too, and fails if a sync replaces
+/// a conflict record already at its path.
 #[test]
 fn a_conflict_record_already_at_its_path_keeps_its_bytes_when_sync_draws_ids() {
     let (_remote, _one, plain) = conflicting();
