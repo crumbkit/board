@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
+  object on stdin to its end and sets each flag over it, so a flag replaces
+  stdin's field of the same name. stderr names the fields merged. Without
+  `--stdin`, a call given flags still never reads stdin, and when its flags
+  fail validation and stdin is not a terminal, the refusal's hint says to
+  add `--stdin`. `stdin` is now a reserved flag name.
+- `plans.ask` reads a question's fields given at the top level beside
+  `project`, reads `recommended` as `recommendation` unless
+  `recommendation` is also given, and drops a field a `plans/question/v1`
+  does not hold, with a warning naming each field moved or dropped. A
+  refused flat question names the fields dropped. A built-in capability may
+  reshape its input this way before its schema judges it.
+
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
 - `board about <subject>` prints, in one read of the index, what is open on

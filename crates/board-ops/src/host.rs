@@ -34,9 +34,10 @@ mod built_in;
 mod error;
 mod memo;
 mod settings;
-pub use built_in::BuiltIn;
+pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
+use settings::cache_place;
 pub use settings::{Settings, Variables};
 
 /// A plugin compiled into Board, which runs in Board's own process.
@@ -45,6 +46,11 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
+    /// `input` to `capability` in the shape it takes, before its input
+    /// schema judges it ([`Reshaped`]), or why it cannot take that shape.
+    fn reshape(&self, _: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        Ok(Reshaped::given(input))
+    }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
     fn call(
@@ -337,14 +343,6 @@ pub trait Host {
     ) -> Result<(), OwnerWriteError> {
         Err(OwnerWriteError::NotOffered)
     }
-}
-
-/// `place` under the settings' cache home, when there is one and `place`
-/// is relative names only, none of them `.` or `..`.
-fn cache_place(settings: &Settings, place: &str) -> Option<PathBuf> {
-    let plain = !place.is_empty()
-        && (place.split('/')).all(|name| !name.is_empty() && name != "." && name != "..");
-    plain.then(|| settings.cache_home.as_ref().map(|home| home.join(place)))?
 }
 
 /// A process a built-in plugin runs through [`Host::run`]: its program,

@@ -54,7 +54,8 @@ pub use crate::enable::{EnableError, EnableReport, Kept};
 pub use crate::get_note::{Asked, Beside, GetNote};
 pub use crate::history::{At, LogReport};
 pub use crate::host::{
-    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Run, Settings, Variables, literal,
+    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
+    Variables, literal,
 };
 pub use crate::id::{IDS_SINCE, IdRefused, Located};
 pub use crate::index::{RefreshError, Refreshed};

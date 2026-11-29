@@ -2,6 +2,7 @@
 //! refused one again, and asking the owner to admit what a command writes.
 
 use std::ffi::OsString;
+use std::io::Read;
 
 use board_model::Refusal;
 use board_ops::{Board, Bulk};
@@ -13,7 +14,6 @@ use crate::config::Context;
 use crate::effects;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::Stdin;
 use crate::timing::Ran;
 
 /// The output of a refused command line that Board reads again: one that
@@ -22,7 +22,7 @@ use crate::timing::Ran;
 pub(super) fn reread(
     arguments: &[OsString],
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
     refused: &crumbkit::Refused,
 ) -> Option<Output> {
