@@ -3,7 +3,7 @@ board                Board: a fast, validated view of a git tree.
 board init           Make this git repository a board
 board check          Check every entry, or those at or beneath a path; list and fail on the degraded ones
 board get            Print the file at each path, following pointers
-board ls             List the directory at a path, without following pointers inside it
+board ls             List the directory at each path, without following pointers inside it
 board log            List the commits that changed what a path names, newest first
 board refs           List the references each entry makes and the entries that reach it
 board uri            Print the board:// URI that names a record from any known board's clone

@@ -298,15 +298,15 @@ fn a_record_with_a_merge_conflict_hints_checking_its_path_and_a_resolved_one_is_
 #[test]
 fn a_directory_asked_for_as_a_record_hints_listing_it_and_a_record_is_read() {
     let scenario = board();
-    let refused = board_in(scenario.workdir(), &["get", "/projects"]);
+    let refused = board_in(scenario.workdir(), &["get", "/projects", "/projects/p"]);
     assert_eq!(
         hint_of(&refused),
-        "only a record is put without `--file`, and nothing is put beneath a file; `board ls /projects` shows what is there"
+        "/projects is a folder; `board ls /projects` lists what is in it"
     );
-    let error = super::get::got(&board_in(
+    let error = &super::answers(&board_in(
         scenario.workdir(),
-        &["get", "/projects", "--json"],
-    ));
+        &["get", "/projects", "/projects/p", "--json"],
+    ))[0];
     assert_eq!(error["code"], "board::record::not_a_record");
     assert_eq!(error["fields"], json!({"path": "/projects"}));
     assert_eq!(board_in(scenario.workdir(), &["ls", "/projects"]).code, 0);

@@ -11,7 +11,7 @@ Board: a fast, validated view of a git tree.
 - [`board init`](#board-init): Make this git repository a board
 - [`board check`](#board-check): Check every entry, or those at or beneath a path; list and fail on the degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
-- [`board ls`](#board-ls): List the directory at a path, without following pointers inside it
+- [`board ls`](#board-ls): List the directory at each path, without following pointers inside it
 - [`board log`](#board-log): List the commits that changed what a path names, newest first
 - [`board refs`](#board-refs): List the references each entry makes and the entries that reach it
 - [`board uri`](#board-uri): Print the board:// URI that names a record from any known board's clone
@@ -108,11 +108,11 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board ls`
 
-List the directory at a path, without following pointers inside it
+List the directory at each path, without following pointers inside it
 
 ### Arguments
 
-- `<PATH>`: The directory's logical path, such as /projects, or . for the current directory; the board's root when left out
+- `<PATH>`: Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out. Takes more than one value.
 - `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
 - `--all`: Print every row
 

@@ -576,3 +576,38 @@ fn get_at_a_commit_reads_the_answer_beside_a_question_at_that_commit() {
         ANSWERED
     );
 }
+
+#[test]
+fn get_of_one_folder_prints_its_listing_as_ls_does_with_a_note() {
+    let scenario = files();
+    let run = |arguments: &[&str]| board_with(scenario.workdir(), None, arguments, b"");
+    for json in [false, true] {
+        let flag: &[&str] = if json { &["--json"] } else { &[] };
+        let got = run(&[flag, &["get", "/projects"]].concat());
+        let listed = run(&[flag, &["ls", "/projects"]].concat());
+        assert_eq!(got.code, 0, "{}", text(&got.stderr));
+        assert_eq!(text(&got.stdout), text(&listed.stdout));
+        assert_eq!(
+            text(&got.stderr),
+            "note: /projects is a folder, so get lists it as ls does\n".to_owned()
+                + &text(&listed.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_folder_among_several_paths_is_refused_with_a_hint_to_ls_it() {
+    let scenario = files();
+    let output = board_with(
+        scenario.workdir(),
+        None,
+        &["--json", "get", "/projects/p", "/projects"],
+        b"",
+    );
+    let answers = answers(&output);
+    assert_eq!(answers[1]["code"], "board::record::not_a_record");
+    assert_eq!(
+        answers[1]["recovery"]["text"],
+        "/projects is a folder; `board ls /projects` lists what is in it"
+    );
+}

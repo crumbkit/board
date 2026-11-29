@@ -4,6 +4,16 @@
 
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
+- `board search` reads a short type's plural, such as `type:changes`, as
+  the type, with a note on stderr. A `type:` value that names no type, such
+  as `type:review`, is searched as a word with a warning, and the search
+  exits 0; before, both were refused with `board::cli::usage`. An excluded
+  `-type:` value that names no type is dropped with a warning.
+- `board ls` takes several paths and lists each in turn. With `--json` it
+  prints one `board/ls-report/v2` document per line.
+- `board get` of one folder prints its `ls` listing with a note on stderr.
+  A folder among several paths is still refused, and its hint now names
+  `board ls`.
 
 ## 0.1.8 (2026-11-29)
 

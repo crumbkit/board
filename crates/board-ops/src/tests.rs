@@ -1197,11 +1197,10 @@ fn a_missing_path_that_ends_json_is_refused_with_a_hint_naming_it_without_json()
         hint("get", "/projects/q"),
         Code::PathNotFound.hint(&missing("/projects/q"))
     );
-    // A refusal other than a missing path keeps its own hint.
-    let directory = Fields::at(&path("/d.json"));
+    // A folder is hinted to ls, whatever its name ends in.
     assert_eq!(
         hint("get", "/d.json"),
-        Code::RecordNotARecord.hint(&directory)
+        "/d.json is a folder; `board ls /d.json` lists what is in it"
     );
 }
 

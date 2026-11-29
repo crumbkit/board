@@ -16,6 +16,8 @@ use crate::report::Output;
 pub(crate) const GET_HELP: &str = "\
 One path prints the file's bytes. Several print each after a `==> <path> <==`
 line, in order. A refused path does not stop the others; the exit code is 1.
+One path that is a folder, without --at, prints what `board ls` of it prints,
+with a note on stderr; among several paths a folder is refused.
 
 --json prints board/get-report/v2: `data` holds each file read and `failures`
 each path refused, by `index`. A file has its location, blob, `text` (or

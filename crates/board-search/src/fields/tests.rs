@@ -1,4 +1,4 @@
-use super::{FIELDS, TYPES, check, short_type, unknown_person};
+use super::{FIELDS, Reading, TYPES, read, short_type, unknown_person};
 use crate::error::ErrorCode;
 use crate::parse::parse;
 use crate::query::{Field, Span, Value};
@@ -32,17 +32,68 @@ fn the_field_list_offers_every_short_type_and_me() {
     assert_eq!(FIELDS[1].values, &["me"]);
 }
 
+/// The canonical text of `text` once its `type:` values are read, and the
+/// lines that say how.
+fn read_text(text: &str) -> (String, Vec<String>) {
+    let (query, readings) = read(&parse(text).unwrap());
+    (
+        query.to_string(),
+        readings.iter().map(Reading::line).collect(),
+    )
+}
+
 #[test]
-fn an_unknown_type_is_an_error_at_its_value_listing_the_short_names() {
-    let query = parse("budget type:task,questoin -type:run").unwrap();
-    let errors = check(&query);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert_eq!(errors[0].code, ErrorCode::UnknownType);
-    assert_eq!(errors[0].span, Span::new(17, 25));
+fn a_short_types_plural_is_read_as_its_name_with_a_note() {
     assert_eq!(
-        errors[0].message,
-        "There is no type called questoin; use one of task, question, answer, decision, change, plan, eval, run, artifact, rule."
+        read_text("budget type:changes,Tasks -type:runs"),
+        (
+            "budget type:change,task -type:run".to_owned(),
+            vec![
+                "note: type:changes is read as type:change".to_owned(),
+                "note: type:Tasks is read as type:task".to_owned(),
+                "note: -type:runs is read as -type:run".to_owned(),
+            ]
+        )
     );
+}
+
+#[test]
+fn a_type_that_names_nothing_is_searched_as_its_word_with_a_warning() {
+    assert_eq!(
+        read_text("type:review budget"),
+        (
+            "review budget".to_owned(),
+            vec![
+                "warning: type:review names no type, so it is searched as the word review; board search --filters lists the types".to_owned()
+            ]
+        )
+    );
+    let (query, _) = read(&parse("type:task,review").unwrap());
+    assert_eq!(query.to_string(), "type:task review");
+    assert_eq!(query.parts()[1].span, Span::new(10, 16));
+    assert_eq!(read_text(r#"type:"a b""#).0, r#""a b""#);
+}
+
+#[test]
+fn an_excluded_type_that_names_nothing_is_dropped_with_a_warning() {
+    assert_eq!(
+        read_text("budget -type:quesiton,task"),
+        (
+            "budget -type:task".to_owned(),
+            vec![
+                "warning: -type:quesiton names no type, so it is dropped; board search --filters lists the types".to_owned()
+            ]
+        )
+    );
+    assert_eq!(read_text("-type:fix").0, "");
+}
+
+#[test]
+fn a_query_of_short_names_reads_unchanged_and_says_nothing() {
+    let text = "budget type:Question,run -from:me";
+    let (query, readings) = read(&parse(text).unwrap());
+    assert_eq!(query.to_string(), text);
+    assert!(readings.is_empty(), "{readings:?}");
 }
 
 #[test]
