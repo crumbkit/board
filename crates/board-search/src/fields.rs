@@ -1,7 +1,7 @@
-//! Board's filters: the list that `board search --fields` prints, the short
-//! type names that `type:` takes, and the reading of `type:` values against
-//! them, which takes a short name's plural as the name and searches a value
-//! that names no type as a word.
+//! Board's filters: the list that `board search --filters` prints, the
+//! short type names that `type:` takes, the reading of `type:` values
+//! against them, which takes a short name's plural as the name and searches
+//! a value that names no type as a word, and the check of `path:` values.
 
 use serde::Serialize;
 
@@ -17,6 +17,8 @@ pub enum FieldKind {
     Keyword,
     /// A person, an agent or a program, or `me` for the board's owner.
     Person,
+    /// The start of a logical path, such as `/tasks`.
+    Path,
 }
 
 /// One of Board's filters.
@@ -38,51 +40,56 @@ pub struct FieldInfo {
 pub struct ShortType {
     /// The name `type:` takes.
     pub name: &'static str,
-    /// The start of every `$type` it matches.
-    pub prefix: &'static str,
+    /// The start of every `$type` it matches, or `None` for `doc`, which
+    /// matches the entries with no `$type`.
+    pub prefix: Option<&'static str>,
 }
 
 /// The short type names, in the order a builder offers them.
 pub const TYPES: &[ShortType] = &[
     ShortType {
         name: "task",
-        prefix: "tasks/task/",
+        prefix: Some("tasks/task/"),
     },
     ShortType {
         name: "question",
-        prefix: "plans/question/",
+        prefix: Some("plans/question/"),
     },
     ShortType {
         name: "answer",
-        prefix: "plans/answer/",
+        prefix: Some("plans/answer/"),
     },
     ShortType {
         name: "decision",
-        prefix: "plans/decision/",
+        prefix: Some("plans/decision/"),
     },
     ShortType {
         name: "change",
-        prefix: "changes/change/",
+        prefix: Some("changes/change/"),
     },
     ShortType {
         name: "plan",
-        prefix: "changes/plan/",
+        prefix: Some("changes/plan/"),
     },
     ShortType {
         name: "eval",
-        prefix: "evals/eval/",
+        prefix: Some("evals/eval/"),
     },
     ShortType {
         name: "run",
-        prefix: "runs/run/",
+        prefix: Some("runs/run/"),
     },
     ShortType {
         name: "artifact",
-        prefix: "artifacts/artifact/",
+        prefix: Some("artifacts/artifact/"),
     },
     ShortType {
         name: "rule",
-        prefix: "rules/rule/",
+        prefix: Some("rules/rule/"),
+    },
+    ShortType {
+        name: "doc",
+        prefix: None,
     },
 ];
 
@@ -110,6 +117,12 @@ pub const FIELDS: &[FieldInfo] = &[
         kind: FieldKind::Person,
         values: &["me"],
         about: "Who wrote the record: the person, agent or program its `by` names, or me for the board's owner.",
+    },
+    FieldInfo {
+        field: Field::Path,
+        kind: FieldKind::Path,
+        values: &[],
+        about: "The start of the entry's logical path, such as /tasks; it must start with /.",
     },
 ];
 
@@ -287,6 +300,33 @@ fn reads_as_word(text: &str) -> bool {
         }
         _ => false,
     })
+}
+
+/// Every `path:` value of `query` that does not start with `/`, in the
+/// order of the text.
+#[must_use]
+pub fn check(query: &Query) -> Vec<QueryError> {
+    let mut errors = Vec::new();
+    for part in query.parts() {
+        let Term::Filter {
+            field: Field::Path,
+            values,
+        } = &part.term
+        else {
+            continue;
+        };
+        for value in values {
+            if !value.text.starts_with('/') {
+                errors.push(message(
+                    ErrorCode::RelativePath,
+                    value.span,
+                    None,
+                    &value.text,
+                ));
+            }
+        }
+    }
+    errors
 }
 
 #[cfg(test)]

@@ -142,6 +142,7 @@ fn examples() -> (Value, Value) {
     let fill = [
         ("<owner>/<name>", "example/app"),
         ("<standard file>", "standards/sample-standard.md"),
+        ("<standard path>", STANDARD),
         ("<repository>-<standard>", "app-sample-standard"),
         ("<session>", "local_0b5c1e2a-3f4d-4e6a-9b7c-1d2e3f4a5b6c"),
         ("<started>", "2026-11-21T09:00:00Z"),
@@ -155,7 +156,17 @@ fn examples() -> (Value, Value) {
 }
 
 const SUITE: &str = "/suites/app-sample-standard";
+/// The board path of the standard the example suite names.
+const STANDARD: &str = "/standards/sample-standard.md";
 const NEW_RUN: [&str; 4] = ["put", "--new", "--var", "suite=app-sample-standard"];
+
+/// A board that enables runs and holds the sample standard at the path
+/// the example suite's `standard` names.
+fn holding_the_standard() -> Fixture {
+    let board = Fixture::enabling(&["runs"]);
+    board.write(&STANDARD[1..], &shipped_file("sample-standard.md"));
+    board
+}
 
 /// Writes `record` with `arguments` and asserts that `board put` admits it.
 fn admitted(board: &Fixture, arguments: &[&str], record: &Value) {
@@ -175,8 +186,15 @@ fn cases(run: &Value, outcome: &str) -> Vec<Value> {
 fn the_skills_example_suite_and_run_are_admitted_and_latest_names_the_failed_rule() {
     let (suite, run) = examples();
     assert_eq!(suite["kind"], "compliance", "{suite}");
-    let board = Fixture::enabling(&["runs"]);
+    assert_eq!(
+        (&suite["runner"], &suite["standard"]),
+        (&json!("apply-standard"), &json!(STANDARD)),
+        "{suite}"
+    );
+    let board = holding_the_standard();
     admitted(&board, &["put", SUITE], &suite);
+    let checked = board.checked(SUITE);
+    assert_eq!(checked, codes(&[(SUITE, None)]));
     let failed = cases(&run, "fail");
     assert_eq!(failed.len(), 1, "{run}");
     let mut noteless = run.clone();
@@ -206,7 +224,7 @@ fn a_rule_that_passes_by_absence_is_a_passed_result_that_latest_does_not_count_a
         .collect();
     assert_eq!(absent.len(), 1, "{run}");
     assert_eq!(absent[0]["outcome"], json!("pass"));
-    let board = Fixture::enabling(&["runs"]);
+    let board = holding_the_standard();
     admitted(&board, &["put", SUITE], &suite);
     admitted(&board, &NEW_RUN, &run);
     let latest = board.call("runs.latest", &["--suite", SUITE]);
@@ -237,7 +255,7 @@ fn a_rule_that_passes_by_absence_is_a_passed_result_that_latest_does_not_count_a
 #[test]
 fn rewriting_the_suite_without_a_rule_keeps_the_earlier_runs_result_for_it() {
     let (suite, run) = examples();
-    let board = Fixture::enabling(&["runs"]);
+    let board = holding_the_standard();
     admitted(&board, &["put", SUITE], &suite);
     admitted(&board, &NEW_RUN, &run);
     let removed = cases(&run, "fail");

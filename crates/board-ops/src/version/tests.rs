@@ -230,10 +230,28 @@ fn an_object_may_name_only_one_count() {
     assert_eq!(put_as(&scenario, "1.1.0", Some(NOV_13)), REFUSED);
 }
 
+#[test]
+fn an_object_with_ids_refuses_a_build_dated_before_it_and_admits_one_at_or_after_it() {
+    for ids in ["true", "false"] {
+        let scenario = gated(Some(&format!(
+            r#"{{"built": "2026-11-13T00:00:00Z", "ids": {ids}}}"#
+        )));
+        assert_eq!(
+            put_as(&scenario, "0.0.0", Some(NOV_13 - 1)),
+            REFUSED,
+            "{ids}"
+        );
+        assert_eq!(put_as(&scenario, "0.0.0", Some(NOV_13)), Ok(()), "{ids}");
+    }
+}
+
 /// Every `min_board` this Board cannot read.
-const UNREADABLE: [&str; 8] = [
+const UNREADABLE: [&str; 11] = [
     r#""soon""#,
     "{}",
+    r#"{"ids": true}"#,
+    r#"{"built": "2026-11-13T00:00:00Z", "ids": "true"}"#,
+    r#"{"built": "2026-11-13T00:00:00Z", "ids": 1}"#,
     r#"{"version": "x"}"#,
     r#"{"version": "1.0"}"#,
     r#"{"built": "yesterday"}"#,

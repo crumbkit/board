@@ -40,10 +40,12 @@ pub use crate::flow::flow_version;
 pub use crate::frontmatter::{
     Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
 };
-pub use crate::id::{ID_CHARS, ID_KEY, IdError, RecordId, take_id, takes_id, with_id};
+pub use crate::id::{
+    ID_CHARS, ID_KEY, IdError, RecordId, record_without_id, take_id, takes_id, with_id,
+};
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
-pub use crate::markdown::{links, reached};
+pub use crate::markdown::{TEXT_BYTES, Text, links, reached, text};
 pub use crate::moved::{Moved, swapped};
 pub use crate::name::{CapabilityName, NameError, PluginCode, PluginCodeError, PluginName};
 pub use crate::path::{

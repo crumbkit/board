@@ -20,6 +20,75 @@
 - The rules mod's session-start block names each waiting upgrade step and
   each note this machine has not shown.
 - No manual step is needed for this release.
+- A board's record ids turn on only when its `min_board` is an object that
+  holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
+  true}`, which `board id backfill --apply` will write. A `min_board` that
+  names a date at or after 2026-12-02T00:00:00Z without the key no longer
+  turns ids on, so raising `min_board` for another reason gives no record
+  an id and adds no `board::id::missing` to `board check`. An `ids` that is
+  not true or false makes the `min_board` one Board cannot read, so writes
+  are refused with `board::config::min_board_unreadable` and reads still
+  work. Board 0.1.9 and older builds read any `min_board` that holds `ids`
+  that way too, so they cannot write a board whose ids are on, whatever
+  their build date.
+- A pending effect and an answer that Board writes into a personal board
+  whose ids are on refresh the index kept in the run's cache, as other
+  puts do, rather than building an index of the whole board in memory. An
+  effect or an answer that holds an `$id` reads as its type, so `board
+  answer` and a plugin's `board decide` work in such a board.
+- `board check` reports `board::repo::path_mismatch` and
+  `board::repo::duplicate_remote` for repo and repository records that
+  hold an `$id`, which it skipped before, and a clone finds its board
+  through a repo record that holds one.
+
+- Board ships a `suite-loop` skill, which `board skills install` installs.
+  It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
+  suite, records the run, opens one task for each failing case, closes the
+  task when the case passes and drops it when the suite no longer lists the
+  case. The scheduled firing stops when a run was recorded less than six
+  days ago. A session that starts more than 15 minutes after the scheduled
+  time, such as Run now or a catch-up run, counts as started by hand and
+  records even within six days, and so does a session whose prompt has no
+  scheduled day and time filled in. A `runs/suite/v1` gains the optional
+  `runner` and `standard` fields, which say how a program runs the suite,
+  and a `runs/run/v1` result gains the optional `task` reference to the
+  task that tracks its case. The apply-standard skill writes `runner` and
+  `standard` for a standard file stored in the board.
+- `board search` matches every entry of the board and its mounts, not only
+  typed records. A word matches a Markdown file's first heading and its
+  prose after any frontmatter, a Markdown record's prose, and the text of a
+  JSON file with no `$type`, up to 64 KiB of each; any other file matches by
+  its path. An untyped entry is titled by its first heading or its file
+  name, and the text output prints `doc` as its type. `type:doc` matches
+  entries with no `$type`, and `path:/notes` matches entries whose logical
+  path starts with the characters `/notes`; a value without a leading `/` is refused with
+  `relative_path`. Results of equal rank, and a query of filters alone,
+  come newest first. A `--after` cursor printed by an older build is
+  refused; run the search again. A word of three or more characters finds
+  its texts through `texts_fts`, a trigram index of the prose, and matches
+  a text in any Unicode case; a shorter word scans the prose. The index
+  directory is created with mode 0700, or set to 0700 when an older build
+  left it readable by others, and the index file and its journals with mode
+  0600, because the index keeps the board's prose. Every
+  connection to the index maps up to 1 GiB of the file into memory, so a
+  warm query reads its pages with no system call each. The index
+  format is 33, so the first run of this build builds a new index.
+- The new built-in `handoff` plugin keeps handoffs, research reports, retros
+  and role state as `handoff/doc/v1` Markdown records beside their subject,
+  each `current` or `superseded`. `board handoff write` writes one, fills
+  `$type`, `by`, `written` and `status`, prints its path, and marks the
+  current handoff or role state with the same kind, subject and role
+  superseded in the same commit; a research report or retro supersedes
+  another only when `--supersedes` names it. `board handoff show` prints the
+  current record with its body, `board handoff list` lists the current ones
+  and `--all` adds the superseded. `board handoff adopt` gives existing
+  Markdown files the frontmatter where they lie, keeping each body byte for
+  byte below the frontmatter fields it carries into it, and `--dry-run`
+  prints what it would write with notes for the owner to check. Two writes,
+  or an adopt and a write, for one subject and role at once leave one
+  current record. The plugin's skill is `handoff-records`, so it installs
+  beside a home's own `handoff` skill. The board-handoff mod's prompt names
+  `board handoff write` only for a board that enables the handoff plugin.
 
 ## 0.1.9 (2026-11-29)
 

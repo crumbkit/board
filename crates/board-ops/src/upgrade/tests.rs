@@ -256,13 +256,13 @@ fn a_source_build_writes_its_note_and_never_a_schema_or_min_board() {
 }
 
 #[test]
-fn raising_min_board_keeps_the_build_date_it_names() {
+fn raising_min_board_keeps_the_build_date_and_the_ids_key_it_names() {
     let (board, _data, plugins) =
-        behind(r#"{"version": "0.1.8", "built": "2026-11-13T10:00:00Z"}"#);
+        behind(r#"{"version": "0.1.8", "built": "2026-11-13T10:00:00Z", "ids": true}"#);
     apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!(
         config(&board)["min_board"],
-        serde_json::json!({"version": "0.1.10", "built": "2026-11-13T10:00:00Z"})
+        serde_json::json!({"version": "0.1.10", "built": "2026-11-13T10:00:00Z", "ids": true})
     );
 }
 
