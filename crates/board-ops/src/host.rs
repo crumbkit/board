@@ -33,7 +33,7 @@ mod built_in;
 mod error;
 mod memo;
 mod settings;
-pub use built_in::BuiltIn;
+pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
 pub use settings::{Settings, Variables};
@@ -44,6 +44,11 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
+    /// `input` to `capability` in the shape it takes, before its input
+    /// schema judges it ([`Reshaped`]), or why it cannot take that shape.
+    fn reshape(&self, _: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        Ok(Reshaped::given(input))
+    }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
     fn call(
