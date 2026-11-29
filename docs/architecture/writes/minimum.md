@@ -19,6 +19,14 @@ mount. A mounted board that sets none is therefore still gated by the root.
 - an object, `{"version": "0.4.0", "built": "2026-11-13T10:00:00Z"}`, with
   either key or both.
 
+## The `ids` key
+
+`"ids": true` turns record ids on, and nothing else does
+(docs/architecture/records/ids/on.md). A writer must keep `$id`. A raise of
+`min_board` must keep the key, or new records get no id. Board 0.1.9 and
+older cannot read the key, so they refuse every write and still read the
+board, as below.
+
 ## The build date
 
 Every build embeds the commit date of its source: the committer date of the

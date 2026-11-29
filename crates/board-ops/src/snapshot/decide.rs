@@ -9,7 +9,7 @@ use board_index::{IndexError, Reached, Resolved, ValidationFact, Writer};
 use board_model::{
     BINDING_TYPE, Board, Change, Classified, Code, Content, Digest, Kind, Location, LogicalPath,
     Object, ObjectId, REPO_TYPE, REPOSITORY_TYPE, RecordType, Repo, RepositoryRecord, Role, Source,
-    classify, parse_json,
+    classify,
 };
 use board_tree::{
     Contents, Entry, GitError, Mounted, Reader, Refused, Repositories, ResolveError, Status, latest,
@@ -389,7 +389,7 @@ impl Decide<'_> {
     }
 
     /// The JSON value the record `entry`, whose fact is `indexed`, holds,
-    /// read from the source being decided.
+    /// read from the source being decided, without its `$id`.
     fn value(&self, entry: &Entry, indexed: &Indexed) -> Option<serde_json::Value> {
         let board = match self.mounted {
             Some(mounted) => Board {
@@ -409,7 +409,7 @@ impl Decide<'_> {
             follow: None,
         };
         let contents = self.read(&location, indexed.blob).ok()??;
-        parse_json(&contents.bytes).ok()
+        board_model::record_without_id(&contents.bytes).ok()
     }
 
     /// Follows the links of a Markdown file, each from the file's own path,

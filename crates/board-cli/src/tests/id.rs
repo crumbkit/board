@@ -18,7 +18,7 @@ fn ids_board() -> Scenario {
     board_ops::declare_build("0.1.9+ids", Some(since.as_second()));
     let scenario = board();
     let config = format!(
-        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{}"}}}}"#,
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{}", "ids": true}}}}"#,
         board_ops::IDS_SINCE
     );
     scenario.write(".board/board.json", Item::File(&config));

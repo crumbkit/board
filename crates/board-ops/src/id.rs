@@ -18,16 +18,19 @@ use crate::index::{RefreshError, transact};
 use crate::put::{Failure, Prepared, PutError, Removal};
 use crate::query::{QueryError, QueryReport};
 
-/// The build date at or after which a board's `min_board` turns its ids on:
-/// from then on a put gives each new record an id, and `check` reports a
-/// record without one. `board id backfill --apply` sets `min_board` to it.
+/// The earliest build date that `board id backfill --apply` writes into
+/// `min_board`, beside `"ids": true`, when it turns a board's ids on. The
+/// `ids` key turns them on, and a date at or after this one alone does not
+/// (docs/architecture/records/ids.md).
 ///
 /// It is after the build date of every Board that cannot read `$id`: the
 /// v0.1.8 release, and every commit of main before the merge of the change
-/// that added ids, which lands before this date. A `min_board` at this date
+/// that added ids, which lands before this date. Such a `min_board`
 /// therefore refuses writes by each of those Boards, which would drop
-/// `$id` (docs/architecture/writes/minimum.md says what a date gate cannot
-/// catch: a build of an old branch made after the date).
+/// `$id`. The date cannot catch a build with no date or a build of an old
+/// branch made after it, but each of those Boards predates the `ids` key,
+/// reads the `min_board` as one it cannot read, and refuses to write
+/// (docs/architecture/writes/minimum.md).
 pub const IDS_SINCE: &str = "2026-12-02T00:00:00Z";
 
 /// How many more ids a put draws after the one it drew is held.
@@ -109,10 +112,11 @@ impl IdRefused {
 type Holders = HashMap<RecordId, Vec<(String, String)>>;
 
 impl Board {
-    /// Whether this board gives records ids: its `min_board` names a build
-    /// date at or after [`IDS_SINCE`].
+    /// Whether this board gives records ids: its `min_board` holds
+    /// `"ids": true`. A date alone, even one at or after [`IDS_SINCE`],
+    /// turns nothing on.
     pub fn ids_on(&self) -> bool {
-        (self.config().min_board.as_ref()).is_some_and(|minimum| minimum.built_since(IDS_SINCE))
+        (self.config().min_board.as_ref()).is_some_and(crate::version::MinBoard::ids)
     }
 
     /// Draws each fresh id with `draw` from now on, as a test does to make

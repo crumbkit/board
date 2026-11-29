@@ -17,6 +17,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_evals::Evals,
     #[cfg(feature = "github")]
     &board_plugin_github::Github,
+    #[cfg(feature = "handoff")]
+    &board_plugin_handoff::Handoff,
     #[cfg(feature = "jira")]
     &board_plugin_jira::Jira,
     #[cfg(feature = "map")]
