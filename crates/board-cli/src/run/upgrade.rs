@@ -41,7 +41,9 @@ under 7 days answers; otherwise the release is
 board::upgrade::release_unreachable and the rest still prints. Check names
 apply while the board's min_board is below a release build's version, and
 `board skills install` while a Board skill in ~/.claude/skills differs from
-this binary's. Check writes nothing to the board.
+this binary's (with --force past a folder not Board's). A note naming a
+newer release makes check name only the install step. Check writes
+nothing to the board.
 
 --json prints board/upgrade-check-report/v1.
 
@@ -58,7 +60,8 @@ migration refused. Last it writes /notes/<date>-board-<version>-on-<machine>.md
 unless that machine already has one for this release. A machine with no
 note for this release installs it before it writes the board again. Apply
 stamps a schema with its release only when the min_board it found is at or
-above 0.1.10.
+above 0.1.10. While a note in /notes/ names a newer release, it enables no
+plugin and lists each as refused. It never lowers min_board.
 A source build writes only its note.
 
 --json prints board/upgrade-apply-report/v1.
@@ -148,7 +151,9 @@ pub(super) fn run(
 /// directory differs from this binary's, as it does when an install step
 /// stopped after the new binary was in place and before the skills were
 /// written. A machine that is behind or too old already has the install
-/// step, which ends with `board skills install`.
+/// step, which ends with `board skills install`. When a folder that is not
+/// Board's sits at a shipped skill's name, plain install refuses with
+/// `board::skills::not_board`, so the step names `--force` and the folder.
 fn skills_step(context: &Context, checked: &mut UpgradeCheck) {
     if checked.state != MachineState::Current {
         return;
@@ -158,16 +163,29 @@ fn skills_step(context: &Context, checked: &mut UpgradeCheck) {
     };
     let dir = crate::skills::default_dir(home);
     let outdated = crate::skills::outdated(&dir);
-    if outdated.is_empty() {
+    if outdated.board.is_empty() {
         return;
     }
-    let step = Step {
-        command: "board skills install".to_owned(),
-        why: format!(
-            "{} in {} differ from this Board's skills; install replaces them",
-            outdated.join(", "),
-            dir.display()
-        ),
+    let differ = format!(
+        "{} in {} differ from this Board's skills",
+        outdated.board.join(", "),
+        dir.display()
+    );
+    let step = if outdated.not_board.is_empty() {
+        Step {
+            command: "board skills install".to_owned(),
+            why: format!("{differ}; install replaces them"),
+        }
+    } else {
+        Step {
+            command: "board skills install --force".to_owned(),
+            why: format!(
+                "{differ}, and {} there are not Board's, so plain install refuses with board::skills::not_board and writes nothing; move them out of {}, or let --force move them to {}/.board-backups",
+                outdated.not_board.join(", "),
+                dir.display(),
+                dir.display()
+            ),
+        }
     };
     checked.steps.insert(0, step);
 }

@@ -197,6 +197,55 @@ fn after_an_install_that_stopped_before_the_skills_check_names_the_skills_step()
 }
 
 #[test]
+fn with_a_folder_that_is_not_boards_at_a_skills_name_check_names_the_force_step_and_the_folder() {
+    let scenario = uncommitted();
+    let cache = cached("0.1.9");
+    let home = Scenario::new();
+    let stale = crate::skills::SKILLS[0].name;
+    let foreign = crate::skills::SKILLS[1].name;
+    home.write(
+        &format!(".claude/skills/{stale}/.board-skill"),
+        Item::File(&format!("board 0.1.8 {stale}\n")),
+    )
+    .write(
+        &format!(".claude/skills/{stale}/SKILL.md"),
+        Item::File("an older skill\n"),
+    )
+    .write(
+        &format!(".claude/skills/{foreign}/SKILL.md"),
+        Item::File("someone else's skill\n"),
+    );
+    let run = |arguments: &[&str]| at_home(home.workdir(), &cache, scenario.workdir(), arguments);
+    let checked = run(&["upgrade", "check", "--json"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
+    let commands = step_commands(&checked);
+    assert!(
+        !commands.contains(&"board skills install".to_owned()),
+        "{commands:?}"
+    );
+    let report = json(&checked);
+    let step = (report["data"]["steps"].as_array().unwrap().iter())
+        .find(|step| step["command"] == "board skills install --force");
+    let step = step.unwrap_or_else(|| panic!("{commands:?}"));
+    let why = step["why"].as_str().unwrap();
+    assert!(why.contains(foreign), "{why}");
+    assert!(why.contains("board::skills::not_board"), "{why}");
+    // Plain install refuses as the step says, and --force clears the step.
+    let refused = run(&["skills", "install"]);
+    assert_ne!(refused.code, 0);
+    let printed = text(&refused.stdout) + &text(&refused.stderr);
+    assert!(printed.contains("board::skills::not_board"), "{printed}");
+    let forced = run(&["skills", "install", "--force"]);
+    assert_eq!(forced.code, 0, "{}", text(&forced.stderr));
+    let checked = run(&["upgrade", "check", "--json"]);
+    let commands = step_commands(&checked);
+    assert!(
+        (commands.iter()).all(|command| !command.starts_with("board skills install")),
+        "{commands:?}"
+    );
+}
+
+#[test]
 fn check_names_no_skills_step_for_a_home_with_no_board_skills() {
     let scenario = uncommitted();
     let cache = cached("0.1.9");

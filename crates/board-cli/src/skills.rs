@@ -340,20 +340,36 @@ pub(crate) fn default_dir(home: &Path) -> PathBuf {
     home.join(DEFAULT)
 }
 
-/// Each Board folder in `dir` that `board skills install` would replace or
-/// remove: a stale one, whose files differ from this binary's, and a
-/// retired one. A folder that is not Board's, a missing skill and a
+/// The skill folders in a skills directory that `upgrade check` names a
+/// step for.
+#[derive(Debug, Default)]
+pub(crate) struct Outdated {
+    /// Each Board folder that `board skills install` would replace or
+    /// remove: a stale one, whose files differ from this binary's, and a
+    /// retired one.
+    pub(crate) board: Vec<String>,
+    /// Each folder at a shipped skill's name that is not Board's, for which
+    /// install refuses with `board::skills::not_board` unless `--force`.
+    pub(crate) not_board: Vec<String>,
+}
+
+/// The folders in `dir` that [`Outdated`] lists. A missing skill and a
 /// directory that cannot be read give none, because `upgrade check` only
 /// names a step for skills this machine installed before.
-pub(crate) fn outdated(dir: &Path) -> Vec<String> {
+pub(crate) fn outdated(dir: &Path) -> Outdated {
     let Ok(held) = read(dir) else {
-        return Vec::new();
+        return Outdated::default();
     };
     let held = keyed(held, SKILLS);
-    (listed(SKILLS, &held, None).into_iter())
-        .filter(|(_, state)| matches!(state, Listed::Stale | Listed::Retired))
-        .map(|(name, _)| name)
-        .collect()
+    let mut outdated = Outdated::default();
+    for (name, state) in listed(SKILLS, &held, None) {
+        match state {
+            Listed::Stale | Listed::Retired => outdated.board.push(name),
+            Listed::NotBoard => outdated.not_board.push(name),
+            Listed::Current | Listed::Missing | Listed::Copy => {}
+        }
+    }
+    outdated
 }
 
 /// The plugins `names` lists, once each, when each is one of the plugins
