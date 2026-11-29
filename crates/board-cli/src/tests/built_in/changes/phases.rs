@@ -959,7 +959,7 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
 }
 
 #[test]
-fn advance_moves_on_from_a_differing_build_once_the_owners_answer_each_difference_names_is_read() {
+fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_question_is_read() {
     let board = Changes::new();
     let (base, head) = reviewing(&board, &[]);
     let plan = ux_plan(
@@ -1008,6 +1008,22 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_each_differenc
         r#"{"type": "object"}"#,
     );
     board.write("projects/x/answers/a1.json", &answer.to_string());
+    let unrelated = board.refusal("advance", &path());
+    assert!(
+        unrelated
+            .to_string()
+            .contains("changes::ux::acceptance_unrelated"),
+        "{unrelated}"
+    );
+    board.write(
+        ".board/types/plans/question/v1.schema.json",
+        r#"{"type": "object"}"#,
+    );
+    let question = json!({
+        "$type": "plans/question/v1", "question": "Accept the title?", "blocks": CHANGE,
+        "options": [{"id": "accept", "text": "Accept it"}],
+    });
+    board.write("projects/x/questions/a1.json", &question.to_string());
     assert_eq!(advanced(&board), "land");
 }
 

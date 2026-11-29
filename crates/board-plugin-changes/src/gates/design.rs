@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::kinds::{ANSWER_TYPE, names_whole, owner_choices};
+use super::kinds::{ANSWER_TYPE, QUESTION_TYPE, names_whole, owner_choices};
 use super::{
     NO_HEAD, Observed, objects, owner_answered, pattern, same_commit, signed_decisions, strings,
 };
@@ -356,9 +356,10 @@ fn cleared(observed: &Observed, each: &Map<String, Value>) -> bool {
 
 /// Why the answer a difference names as `accepted` does not settle it: the
 /// code, and what it means. An acceptance settles a difference when Board
-/// reads a `plans/answer/v1` at the path, attached or not, whose
-/// `by.person` names someone, under the change's own folder or under the
-/// project of the change's repository, `/projects/<repo>/`.
+/// reads a `plans/answer/v1` at the path, attached or not, that the owner
+/// gave as the question route counts one, under the change's own folder or
+/// under the project of the change's repository, `/projects/<repo>/`, to a
+/// `plans/question/v1` whose `blocks` names the change.
 fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)> {
     let found = (observed.accepted.get(path)).or_else(|| observed.records.get(path));
     let Some((kind, body)) = found else {
@@ -376,11 +377,12 @@ fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)>
             format!("the record there is a {kind}, not a {ANSWER_TYPE}"),
         ));
     }
-    let person = (body.get("by").and_then(|by| by.get("person"))).and_then(Value::as_str);
-    if person.is_none_or(str::is_empty) {
+    if !owner_answered(body) {
         return Some((
             "changes::ux::acceptance_not_owner",
-            "the answer names no person in by.person, so the owner did not give it".to_owned(),
+            "the answer names no person in by.person and no surface of the owner's in \
+             written_by, so the owner did not give it"
+                .to_owned(),
         ));
     }
     let repo = name_in(&observed.change.mount);
@@ -390,6 +392,20 @@ fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)>
         return Some((
             "changes::ux::acceptance_elsewhere",
             format!("the answer is under neither {own} nor {project}"),
+        ));
+    }
+    let question = body.get("question").and_then(Value::as_str).unwrap_or("?");
+    let asked = (observed.accepted.get(question)).or_else(|| observed.records.get(question));
+    let blocks = asked
+        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .and_then(|(_, body)| body.get("blocks").and_then(Value::as_str));
+    if blocks != Some(observed.path.as_str()) {
+        return Some((
+            "changes::ux::acceptance_unrelated",
+            format!(
+                "the answer's question {question} is not a {QUESTION_TYPE} whose blocks names {}",
+                observed.path
+            ),
         ));
     }
     None

@@ -1288,14 +1288,17 @@ difference's `question`; the owner's `plans/answer/v1` to it clears that
 difference. When the owner has already accepted a difference, the critic
 names the answer in the difference's `accepted`. The gate reads that path,
 attached or not, and the difference stops blocking when Board reads a
-`plans/answer/v1` there whose `by.person` names someone, under the change's
-own folder or under `/projects/<repo>/` for the change's repository. A record
-whose differences are all settled this way passes whatever its `verdict`
-says. Otherwise the detail names the difference and one code:
-`changes::ux::acceptance_dangling` when Board reads nothing there,
-`changes::ux::acceptance_not_answer` for another type,
-`changes::ux::acceptance_not_owner` with no `by.person`, and
-`changes::ux::acceptance_elsewhere` outside the change and its project. The newest record at the head, by its `at`, decides each
+`plans/answer/v1` there that the owner gave, counted as the question route
+counts it, under the change's own folder or under `/projects/<repo>/` for
+the change's repository, answering a `plans/question/v1` whose `blocks`
+names the change. A record whose differences are all settled this way
+passes whatever its `verdict` says. Otherwise the detail names the
+difference and one code: `changes::ux::acceptance_dangling` when Board
+reads nothing there, `changes::ux::acceptance_not_answer` for another type,
+`changes::ux::acceptance_not_owner` when the owner did not give it,
+`changes::ux::acceptance_elsewhere` outside the change and its project, and
+`changes::ux::acceptance_unrelated` when its question blocks another change.
+The newest record at the head, by its `at`, decides each
 mockup version. `design-conformance` is waivable, so an owner's decision
 or answer naming `<change>#design-conformance` passes a partial build or a page
 Playwright cannot screenshot, such as an iOS or terminal screen. An attached understanding
