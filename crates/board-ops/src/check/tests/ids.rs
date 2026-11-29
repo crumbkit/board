@@ -16,8 +16,9 @@ fn with_id(id: &str) -> String {
 }
 
 fn ids_on(scenario: &Scenario) -> &Scenario {
-    let config =
-        format!(r#"{{"$type": "board/config/v1", "min_board": {{"built": "{IDS_SINCE}"}}}}"#);
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "min_board": {{"built": "{IDS_SINCE}", "ids": true}}}}"#
+    );
     scenario.write(".board/board.json", Item::File(&config))
 }
 
@@ -63,6 +64,27 @@ fn a_record_without_an_id_is_ok_in_a_board_whose_ids_are_off() {
     let scenario = board();
     scenario.write("tasks/a.json", Item::File(&task("")));
     assert_eq!(status(&scenario, "tasks/a.json"), Status::Ok);
+}
+
+/// A board whose `min_board` names a build date at or after `IDS_SINCE`
+/// but not `ids`, as a raise of `min_board` for an unrelated fix does.
+fn dated_without_ids(scenario: &Scenario) -> &Scenario {
+    let config =
+        format!(r#"{{"$type": "board/config/v1", "min_board": {{"built": "{IDS_SINCE}"}}}}"#);
+    scenario.write(".board/board.json", Item::File(&config))
+}
+
+#[test]
+fn a_record_without_an_id_is_ok_when_min_board_names_a_late_date_without_ids_and_its_twin_with_ids_is_missing_one()
+ {
+    let scenario = board();
+    dated_without_ids(&scenario).write("tasks/a.json", Item::File(&task("")));
+    assert_eq!(status(&scenario, "tasks/a.json"), Status::Ok);
+    ids_on(&scenario);
+    assert_eq!(
+        status(&scenario, "tasks/a.json"),
+        Status::Degraded(Code::IdMissing)
+    );
 }
 
 #[test]

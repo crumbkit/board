@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use board_model::{
-    Answer, Code, EFFECT_TYPE, EFFECT_TYPES, Effect, Fields, LogicalPath, MAX_DECIDE_BYTES,
+    Answer, Code, EFFECT_TYPE, EFFECT_TYPES, Effect, Fields, ID_KEY, LogicalPath, MAX_DECIDE_BYTES,
     MAX_RECORD_BYTES, ObjectId, PUT_OP, PathError, PluginName, RM_OP, Refusal, SEEN_TYPE, Seen,
     canonical_json, parse_json,
 };
@@ -49,7 +49,9 @@ pub struct Signing {
     /// against when Board's own file does not admit its key, for one more
     /// release.
     pub attention_allowed: Option<PathBuf>,
-    /// The cache, where the statement file is written.
+    /// The run's cache directory, where the statement file is written and
+    /// where the personal board's index is kept, as the run's other boards
+    /// keep theirs.
     pub cache: Option<PathBuf>,
     /// All the signer sees of the environment.
     pub environment: Vec<(&'static str, OsString)>,
@@ -198,7 +200,9 @@ fn read_record(
     Ok(read_held(board, relative, record_type)?.map(|(value, _)| value))
 }
 
-/// [`read_record`], with the blob the file holds.
+/// [`read_record`], with the blob the file holds. The record's `$id`, which
+/// a board whose ids are on gives it, is left out, as a get leaves it out,
+/// so that an effect or an answer reads as its type.
 fn read_held(
     board: &Board,
     relative: &str,
@@ -213,7 +217,10 @@ fn read_held(
         Working::Read(contents) => parse_json(&contents.bytes)
             .ok()
             .filter(|value| value.get("$type").and_then(Value::as_str) == Some(record_type))
-            .map(|value| (value, contents.blob)),
+            .map(|mut value| {
+                (value.as_object_mut()).map(|object| object.remove(ID_KEY));
+                (value, contents.blob)
+            }),
         Working::Missing => None,
         Working::TooLarge => {
             return Err(EffectError::TooLarge {
@@ -224,11 +231,17 @@ fn read_held(
 }
 
 impl Asker {
-    /// The personal board, opened, which `what` needs.
+    /// The personal board, opened, which `what` needs. Its puts read the
+    /// index kept under the run's cache, as the run's other boards do, so
+    /// that writing an effect or an answer into a board whose ids are on
+    /// refreshes a warm index rather than building one in memory.
     pub(crate) fn personal(&self, what: impl FnOnce() -> String) -> Result<Board, EffectError> {
         let root =
             (self.personal.as_ref()).ok_or_else(|| EffectError::NoPersonal { what: what() })?;
-        Board::open(root, self.home.clone()).map_err(|source| EffectError::Open { source })
+        let mut board =
+            Board::open(root, self.home.clone()).map_err(|source| EffectError::Open { source })?;
+        board.index_in(self.signing.cache.clone());
+        Ok(board)
     }
 }
 

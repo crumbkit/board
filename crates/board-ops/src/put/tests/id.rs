@@ -20,7 +20,7 @@ const TWO: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
 fn ids_board() -> Scenario {
     let scenario = crate::tests::board();
     let config = format!(
-        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{IDS_SINCE}"}}}}"#
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{IDS_SINCE}", "ids": true}}}}"#
     );
     scenario.write(".board/board.json", Item::File(&config));
     scenario
@@ -73,6 +73,21 @@ fn a_new_record_in_an_id_board_gets_an_id_and_one_in_a_board_without_ids_gets_no
     let plain = plain_board();
     put(&plain, "/tasks/a", Expect::Absent, &task("")).unwrap();
     assert_eq!(id_at(&plain, "tasks/a.json"), None);
+}
+
+#[test]
+fn a_new_record_gets_no_id_when_min_board_names_a_late_date_without_ids_and_one_with_ids_gets_one()
+{
+    let scenario = crate::tests::board();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{IDS_SINCE}"}}}}"#
+    );
+    scenario.write(".board/board.json", Item::File(&config));
+    put(&scenario, "/tasks/a", Expect::Absent, &task("")).unwrap();
+    assert_eq!(id_at(&scenario, "tasks/a.json"), None);
+    let twin = ids_board();
+    put(&twin, "/tasks/a", Expect::Absent, &task("")).unwrap();
+    assert!(id_at(&twin, "tasks/a.json").is_some());
 }
 
 #[test]
@@ -245,7 +260,7 @@ fn a_markdown_record_gets_its_id_in_its_frontmatter_and_keeps_it_on_a_rewrite() 
 fn the_config_gets_no_id() {
     let scenario = ids_board();
     let config = format!(
-        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{IDS_SINCE}"}}}}"#
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{IDS_SINCE}", "ids": true}}}}"#
     );
     put(&scenario, "/.board/board", Expect::Any, &config).unwrap();
     assert_eq!(id_at(&scenario, ".board/board.json"), None);
