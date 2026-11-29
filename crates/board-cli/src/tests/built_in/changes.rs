@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod advance_sync;
 mod amend;
 mod approve;
 mod authoring;
