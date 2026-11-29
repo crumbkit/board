@@ -248,6 +248,10 @@ fn on_the_seed(starts: &mut Starts) {
     writing(starts, &fixture);
 }
 
+/// Degraded entries whose hints lead to a command that writes: `mount
+/// update` for the first two, and `rm` for the ids two paths hold.
+const OWN_BOARD: [&str; 4] = ["/mount/commit", "/ref/unreadable", "/id/one", "/id/two"];
+
 /// `check`, `get`, `ls` and `refs` of each degraded entry of the seed, read
 /// in `dir`, read through the index in `cache`.
 fn degraded(starts: &mut Starts, fixture: &RuntimePlace, dir: &Path, cache: &Path) {
@@ -263,7 +267,7 @@ fn degraded(starts: &mut Starts, fixture: &RuntimePlace, dir: &Path, cache: &Pat
         // has a board of its own. A reference into `/mount/commit` cannot be
         // read, and its hint leads there.
         let place = |starts: &mut Starts| {
-            if ["/mount/commit", "/ref/unreadable"].contains(&path) && !starts.twins {
+            if OWN_BOARD.contains(&path) && !starts.twins {
                 starts.seed()
             } else {
                 fixture.clone()
@@ -305,7 +309,7 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
         (Code::PathNotFound, "ls /projects/p/x/y"),
         (Code::PathNotFound, "refs /taks/t1"),
         (Code::PathNotFound, "get /projects/p.json"),
-        (Code::RecordNotARecord, "get /projects"),
+        (Code::RecordNotARecord, "get /projects /projects/p"),
         (Code::RefDangling, "get /links/gone"),
         (Code::RepoUnreadable, "get /mount/m/gone"),
         (Code::ResolveCycle, "get /cycle/a"),
@@ -327,7 +331,11 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
     let pairs: [(Code, &str, &str); 6] = [
         (Code::CliUsage, "ls --limit 0", "ls --limit 1"),
         (Code::PathNotFound, "get /nowhere", "get /projects/p"),
-        (Code::RecordNotARecord, "get /projects", "get /projects/p"),
+        (
+            Code::RecordNotARecord,
+            "get /projects /projects/p",
+            "get /projects/p",
+        ),
         (Code::QueryInvalid, "query 'SELEC 1'", "query 'SELECT 1'"),
         (Code::QueryTimeout, unbounded, "query 'SELECT 1'"),
         (Code::OutputOverBudget, zeroes, "query 'SELECT 1'"),
@@ -1138,7 +1146,51 @@ fn starts(twins: bool) -> Starts {
     syncing(&mut starts);
     installing_skills(&mut starts);
     adding_repositories(&mut starts);
+    ids(&mut starts);
     starts
+}
+
+/// An id a put refuses to change or give a second path, and a record with
+/// none in a board whose ids are on, each on a board of its own because the
+/// admitted twins and the hints write.
+fn ids(starts: &mut Starts) {
+    // The seed's own exhibits hold another id.
+    const ONE: &str = "03h8xgjwbwbkphmq0aqfj1kzy6";
+    const TWO: &str = "04h8xgjwbwbkphmq0aqfj1kzy6";
+    let project = |id: &str| format!(r#"{{"$id": "{id}", "$type": "lr/project/v1"}}"#);
+    let holding = |starts: &mut Starts, stdin: &str| {
+        let board = starts.seed_board();
+        board.write("projects/i.json", Item::File(&project(ONE)));
+        starts.keep(board).stdin(stdin)
+    };
+    let changed = holding(starts, &project(TWO));
+    starts.add(&changed, Code::IdChanged, "put /projects/i");
+    starts.pair(
+        &changed,
+        Code::IdChanged,
+        "put /projects/i",
+        "put /projects/j",
+    );
+    let taken = holding(starts, &project(ONE));
+    starts.add(&taken, Code::IdTaken, "put /projects/j");
+    starts.pair(&taken, Code::IdTaken, "put /projects/j", "put /projects/i");
+    let missing = {
+        let board = starts.seed_board();
+        let config = format!(
+            r#"{{"$type": "board/config/v1", "min_board": {{"built": "{}"}}}}"#,
+            board_ops::IDS_SINCE
+        );
+        board.write(".board/board.json", Item::File(&config));
+        board.write("projects/i.json", Item::File(&project(ONE)));
+        starts.keep(board)
+    };
+    starts.add(&missing, Code::IdMissing, "check /projects/p");
+    starts.pair(
+        &missing,
+        Code::IdMissing,
+        "check /projects/p",
+        "check /projects/i",
+    );
 }
 
 /// `repo add` of a local path, of a name too long for a record's path, and

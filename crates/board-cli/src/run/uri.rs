@@ -72,12 +72,12 @@ pub(super) fn chosen(cli: &mut Cli, context: &Context) -> Result<Option<PathBuf>
 /// The paths `command` reads, each of which may be a `board://` URI.
 fn read_paths(command: &mut Command) -> Vec<&mut Given> {
     match command {
-        Command::Check { path, .. }
-        | Command::Ls { path, .. }
-        | Command::Log(Logging { path, .. }) => path.iter_mut().collect(),
-        Command::Get { paths, .. } | Command::Refs(Refs { paths, .. }) => {
-            paths.iter_mut().collect()
+        Command::Check { path, .. } | Command::Log(Logging { path, .. }) => {
+            path.iter_mut().collect()
         }
+        Command::Get { paths, .. }
+        | Command::Ls { paths, .. }
+        | Command::Refs(Refs { paths, .. }) => paths.iter_mut().collect(),
         Command::Uri { path } => vec![path],
         _ => Vec::new(),
     }

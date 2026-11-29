@@ -14,7 +14,7 @@ mod sign;
 
 pub use crate::call::{
     CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH, PLUGIN_VARIABLE, Target,
-    TargetError, input, invoke, output, passed,
+    TargetError, admit, input, invoke, output, parsed, passed,
 };
 pub use crate::choose::{Chosen, choose};
 pub use crate::installed::{
@@ -22,7 +22,7 @@ pub use crate::installed::{
 };
 pub use crate::manifest::{
     Alias, AliasError, Annotations, Capability, MANIFEST_TYPE, Manifest, ManifestError, MetaFilter,
-    MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError,
+    MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };
 pub use crate::process::{Limits, Spawned};
 #[cfg(unix)]

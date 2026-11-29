@@ -320,10 +320,10 @@ fn the_schema_refuses_a_change_holding_a_kind_or_a_prototype_holding_a_state_and
 }
 
 #[test]
-fn prototype_refuses_when_three_prototypes_explore_and_starts_once_one_is_settled() {
+fn prototype_refuses_when_five_prototypes_explore_and_starts_once_one_is_settled() {
     let board = Changes::with_tasks();
     let given = proposing(&board);
-    for number in 0..3 {
+    for number in 0..5 {
         exploring(&board, &format!("changes/p{number}.json"));
     }
     let refused = board.refusal("prototype", &given);
@@ -346,7 +346,7 @@ fn prototype_refuses_when_three_prototypes_explore_and_starts_once_one_is_settle
 fn prototype_past_the_limit_with_a_reason_starts_and_warns() {
     let board = Changes::with_tasks();
     let given = proposing(&board);
-    for number in 0..3 {
+    for number in 0..5 {
         exploring(&board, &format!("changes/p{number}.json"));
     }
     let output = board.call(
@@ -395,21 +395,21 @@ fn prototype_refuses_a_parent_outside_a_tasks_directory_and_admits_one_inside() 
 fn build_changes_in_build_do_not_fill_the_prototype_cap() {
     let board = Changes::with_tasks();
     let given = proposing(&board);
-    for number in 0..3 {
+    for number in 0..5 {
         board.change_at(&format!("changes/b{number}.json"), "build", &json!({}));
     }
     assert_eq!(board.call("prototype", &given)["path"], CHANGE);
 }
 
 #[test]
-fn a_paused_prototype_resumes_only_while_fewer_than_three_others_explore() {
+fn a_paused_prototype_resumes_only_while_fewer_than_five_others_explore() {
     let board = Changes::new();
     exploring(&board, "changes/step-list.json");
     assert_eq!(
         board.call("pause", &json!({"path": CHANGE}))["to"],
         "paused"
     );
-    for number in 0..3 {
+    for number in 0..5 {
         exploring(&board, &format!("changes/p{number}.json"));
     }
     let refused = board.refusal("resume", &json!({"path": CHANGE}));

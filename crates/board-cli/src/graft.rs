@@ -2,6 +2,7 @@
 //! (docs/plugins.md, Calling a capability).
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::path::Path;
 
 use board_model::{Code, LogicalPath};
@@ -17,7 +18,7 @@ use serde_json::{Map, Value};
 
 use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
-use crate::stdin::{Input, Stdin};
+use crate::stdin::Input;
 
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
@@ -39,18 +40,39 @@ pub(crate) const RESERVED_FLAGS: &[&str] = &[
     "json",
     "long",
     "no-input",
+    "stdin",
 ];
 
+/// The id of the flag that reads stdin beside the other flags.
+const STDIN_FLAG: &str = "stdin";
+
+/// The id of the lone `-` that reads stdin as [`STDIN_FLAG`] does.
+const STDIN_DASH: &str = "-";
+
 /// How a grafted command takes stdin, as its help says.
-const STDIN: &str =
-    "Without a flag, Board reads the input as JSON on stdin; with one, it ignores stdin.";
+const STDIN: &str = "Without a flag, Board reads the input as JSON on stdin. With one, Board \
+                     reads stdin only when --stdin or - is given, and then each flag replaces \
+                     the field of the same name in the JSON object on stdin.";
 
 /// How a grafted command whose input properties are all flags takes stdin.
-const NO_STDIN: &str = "Every input property is a flag, so Board does not read stdin.";
+const NO_STDIN: &str = "Every input property is a flag. Board reads stdin only when --stdin or - \
+                        is given, and then each flag replaces the field of the same name in the \
+                        JSON object on stdin.";
+
+/// The help of `--stdin`.
+const STDIN_HELP: &str = "Read a JSON object on stdin, to its end, and set each flag over it; a \
+                          lone - does the same.";
 
 /// The format that marks a string input property as a logical path, which
 /// a flag gives relative to the run's prefix.
 const PATH_FORMAT: &str = "board-path";
+
+/// How a `bad_input` refusal's help starts when a call given flags left
+/// stdin unread because it was given no `--stdin`.
+const UNREAD: &str = "Board did not read stdin, because";
+
+/// How a `bad_input` refusal's help ends when a call left stdin unread.
+const ADD_STDIN: &str = "add --stdin to merge a JSON object on stdin with the flags";
 
 /// What a path flag's help adds, after its own text without a final `.`.
 const RELATIVE: &str = "; a path without a leading / is read from the current directory.";
@@ -92,10 +114,14 @@ struct Flag {
 #[derive(Clone)]
 struct Element(Option<Value>);
 
+/// A grafted command's target, its flags, and whether `--stdin` or `-`
+/// asked it to read stdin beside them.
+pub(crate) type Called = (Target, Map<String, Value>, bool);
+
 /// A parsed command line, with the target and flags of a grafted command.
 pub(crate) struct Parsed {
     pub(crate) cli: Cli,
-    pub(crate) grafted: Option<(Target, Map<String, Value>)>,
+    pub(crate) grafted: Option<Called>,
 }
 
 impl FromArgMatches for Parsed {
@@ -103,7 +129,7 @@ impl FromArgMatches for Parsed {
         let call = matches.subcommand_matches("call");
         let grafted = match call.and_then(ArgMatches::subcommand) {
             Some((name, flags)) => match name.parse() {
-                Ok(target) => Some((target, given(flags)?)),
+                Ok(target) => Some((target, given(flags)?, reads(flags))),
                 Err(_) => None,
             },
             None => None,
@@ -120,13 +146,23 @@ impl FromArgMatches for Parsed {
     }
 }
 
+/// Whether `flags` hold `--stdin` or a lone `-`.
+fn reads(flags: &ArgMatches) -> bool {
+    let given = |id| matches!(flags.try_get_one::<bool>(id), Ok(Some(true)));
+    given(STDIN_FLAG) || matches!(flags.try_contains_id(STDIN_DASH), Ok(true))
+}
+
 /// The value of each flag given in `flags`: a scalar flag's one value, or
 /// an array flag's values in the order given, with `none` alone as an
-/// empty array. `none` beside another value is a usage error.
+/// empty array. `none` beside another value is a usage error. `--stdin`
+/// and `-` give no value.
 fn given(flags: &ArgMatches) -> Result<Map<String, Value>, clap::Error> {
     let mut given = Map::new();
     for id in flags.ids() {
         let id = id.as_str();
+        if id == STDIN_FLAG || id == STDIN_DASH {
+            continue;
+        }
         if let Ok(Some(value)) = flags.try_get_one::<Value>(id) {
             given.insert(id.to_owned(), value.clone());
         } else if let Ok(Some(elements)) = flags.try_get_many::<Element>(id) {
@@ -300,59 +336,53 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
 }
 
 /// Where the call `found` names with `flags` takes its input: from `stdin`
-/// when no flag is given and it names no target, or a capability whose
-/// schema admits a property that is not a flag. Otherwise Board leaves
-/// `stdin` unread.
+/// alone when no flag is given and it names no target, or a capability
+/// whose schema admits a property that is not a flag. Otherwise, from the
+/// flags over a JSON object on `stdin` when `read`, which `--stdin` or `-`
+/// asks for, and from the flags alone when not, with stdin unread. Board
+/// leaves `stdin` unread for a target nobody offers.
 pub(crate) fn input<'a>(
     found: Option<&Grafted>,
     flags: &Map<String, Value>,
-    stdin: &'a mut dyn Stdin,
+    read: bool,
+    stdin: &'a mut dyn Read,
 ) -> Input<'a> {
     if flags.is_empty() && found.is_none_or(|found| found.stdin) {
-        Input::Stdin(stdin)
-    } else {
-        Input::Ignored(stdin, ignored(found, flags))
+        return Input::Stdin(stdin);
     }
+    if read && found.is_some_and(|found| found.offered.is_some()) {
+        return Input::Beside(stdin);
+    }
+    Input::Flags(unread(found))
 }
 
-/// Why Board leaves stdin unread for the call `found` names with `flags`,
-/// or `None` when it reads stdin. A `bad_input` refusal adds it to its help
-/// when stdin held data.
-fn ignored(found: Option<&Grafted>, flags: &Map<String, Value>) -> Option<String> {
+/// Why Board left stdin unread for the call `found` names, given without
+/// `--stdin`, which a `bad_input` refusal adds to its help when stdin is no
+/// terminal, or `None` when the call takes no input that stdin could give.
+fn unread(found: Option<&Grafted>) -> Option<String> {
     let found = found?;
-    found.offered.as_ref()?;
-    if !found.stdin {
-        let names = (found.offered.iter())
-            .flat_map(|(_, flags, ..)| flags)
-            .map(|flag| format!("--{}", flag.name))
-            .collect::<Vec<_>>();
-        let names = match names.as_slice() {
-            // A capability without flags takes no input that stdin could give.
-            [] => return None,
-            [.., last] if names.len() > 1 => {
-                format!("{} and {last}", names[..names.len() - 1].join(", "))
-            }
-            _ => names.join(""),
-        };
-        return Some(format!(
-            "Board ignored stdin because {} takes every input as a flag; give the input as {names}",
-            found.name
-        ));
-    }
-    let given = flags
-        .keys()
-        .map(|name| format!("--{name}"))
+    let (_, flags, ..) = found.offered.as_ref()?;
+    let names = flags
+        .iter()
+        .map(|flag| format!("--{}", flag.name))
         .collect::<Vec<_>>();
-    let (noun, given, was) = match given.as_slice() {
+    let names = match names.as_slice() {
+        // A capability without flags takes no input beside them.
         [] => return None,
-        [one] => ("the flag", one.clone(), "was"),
-        _ => ("the flags", given.join(", "), "were"),
+        [.., last] if names.len() > 1 => {
+            format!("{} and {last}", names[..names.len() - 1].join(", "))
+        }
+        _ => names.join(""),
     };
-    Some(format!(
-        "Board ignored stdin because {noun} {given} {was} given, and a call with a flag takes \
-         its whole input from flags; give every input as a flag, or give no flag and put the \
-         whole input on stdin"
-    ))
+    Some(if found.stdin {
+        format!("{UNREAD} a call given flags reads stdin only with --stdin or -; {ADD_STDIN}")
+    } else {
+        format!(
+            "{UNREAD} {} takes every input as a flag and reads stdin only with --stdin or -; \
+             give the input as {names}, or {ADD_STDIN}",
+            found.name
+        )
+    })
 }
 
 /// Each top-level string, integer, number or boolean input property, and
@@ -526,7 +556,7 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
         match &grafted.offered {
             Some((about, flags, stdin, _)) => {
                 let leaf = leaf.about(about.clone()).after_help(stdin.clone());
-                flags.iter().fold(leaf, |leaf, flag| {
+                let leaf = flags.iter().fold(leaf, |leaf, flag| {
                     let arg = Arg::new(flag.name.clone())
                         .long(flag.name.clone())
                         .value_parser(flag.parser.clone())
@@ -543,7 +573,19 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         arg
                     };
                     leaf.arg(arg)
-                })
+                });
+                leaf.arg(
+                    Arg::new(STDIN_FLAG)
+                        .long(STDIN_FLAG)
+                        .action(ArgAction::SetTrue)
+                        .help(STDIN_HELP),
+                )
+                .arg(
+                    Arg::new(STDIN_DASH)
+                        .value_parser([STDIN_DASH])
+                        .value_name(STDIN_DASH)
+                        .hide(true),
+                )
             }
             // Its words are values; Board refuses the target whatever they are.
             None => leaf.disable_help_flag(true).arg(

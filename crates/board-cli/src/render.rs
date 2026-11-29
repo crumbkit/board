@@ -66,6 +66,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["mount", "add"]).document(PUT).effects(ADDS),
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
+    Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
@@ -73,6 +74,8 @@ pub(crate) const LEAVES: &[Leaf] = &[
     plugins::CALL.effects(CHANGES.open_world()),
     Leaf::new(&["query"]).document(QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
+    (Leaf::new(&["about"]).document(crate::run::ABOUT)).effects(READS),
+    (Leaf::new(&["where"]).document(crate::run::WHERE)).effects(READS),
     Leaf::new(&["decide"])
         .document(effects::DECIDE)
         .effects(ADDS.idempotent()),
@@ -104,8 +107,8 @@ pub(crate) const LEAVES: &[Leaf] = &[
 pub(crate) const QUERY_EXAMPLES: &str = "\
 Tables and views:
   entries   one row per entry: source, path, logical, blob, size, kind, type,
-            status, code, change, role, schema
-  records   entries of kind record, with body, the record as JSON
+            status, code, change, role, schema, id
+  records   entries of kind record, with body, the record as JSON, and id
   refs, links, validations, blobs, trees, worktree, mounts, sources,
   state
 
@@ -136,7 +139,9 @@ pub(crate) const GOALS: Group = Group::new(
         ),
         Goal::new(
             "These commands read files and records",
-            &["get", "ls", "log", "refs", "search", "query", "uri"],
+            &[
+                "get", "ls", "log", "refs", "search", "about", "where", "query", "uri", "id",
+            ],
         ),
         Goal::new(
             "These commands write files, records and types",
@@ -190,6 +195,10 @@ const REPO_ADD: Document<Answer> = prose(
     "The repository record's path and remote, whether it was written, and its commit.",
 );
 const URI: Document<Answer> = prose("uri-report", "A record's board:// URI and its path.");
+const ID_FIND: Document<Answer> = prose(
+    "id-find-report",
+    "Each record id asked for, with the paths that hold it.",
+);
 pub(crate) const TIMING_CHECK: Document<Answer> = prose(
     "timing-check-report",
     "Each hot command's p50 and p90 against its budgets and its mode, the commands live, the speed run recorded, if any, and any warnings.",
@@ -468,6 +477,24 @@ Examples:
 pub(crate) fn uri(printer: Printer, uri: &str, path: &LogicalPath) -> Output {
     let value = json!({"uri": uri, "path": path.to_string()});
     printer.print(URI, Ok(said(value, format!("{uri}\n"))))
+}
+
+/// `id find`: as text, a line per path that holds each id, or that none
+/// does.
+pub(crate) fn id_find(printer: Printer, located: &[board_ops::Located]) -> Output {
+    let mut text = String::new();
+    for found in located {
+        if found.paths.is_empty() {
+            let _ = writeln!(text, "{} not found", found.id);
+        }
+        for path in &found.paths {
+            let _ = writeln!(text, "{} {path}", found.id);
+        }
+    }
+    let found: Vec<Value> = (located.iter())
+        .map(|found| json!({"id": found.id.as_str(), "paths": found.paths}))
+        .collect();
+    printer.print(ID_FIND, Ok(said(json!({"found": found}), text)))
 }
 
 /// `mount update`: as text, what the mount moved from and to, or that it

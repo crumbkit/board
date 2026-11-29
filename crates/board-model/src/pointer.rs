@@ -82,7 +82,10 @@ pub fn pointer(bytes: &[u8]) -> Result<Option<Pointer>, PointerError> {
         Ok(RawTag { tag: Some(tag) }) if tag == POINTER_TYPE || tag == REPO_TYPE => {}
         _ => return Ok(None),
     }
-    let value = parse_json(bytes).map_err(|source| PointerError::Json { source })?;
+    let mut value = parse_json(bytes).map_err(|source| PointerError::Json { source })?;
+    // A pointer's id says nothing about where it leads, and a malformed one
+    // degrades the record without stopping resolution.
+    let _ = crate::id::take_id(&mut value);
     pointer_from_value(&value)
 }
 

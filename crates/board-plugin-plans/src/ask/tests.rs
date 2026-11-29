@@ -398,3 +398,128 @@ fn a_session_that_asked_one_of_two_repeats_is_not_added_to_the_other() {
     assert_eq!(output["path"], json!("/projects/a/questions/first"));
     assert_eq!(also_asked(&board), [json!(["local_cc"]), json!([])]);
 }
+
+/// The record `plans.ask` filed at `path` in `scenario`, without `asked`.
+fn filed(scenario: &board_scenario::Scenario, path: &str) -> Value {
+    let file = scenario.workdir().join(format!("{}.json", &path[1..]));
+    let mut record: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("asked");
+    record
+}
+
+/// A question's fields given at the top level, beside `project`, file the
+/// record the nested shape files. `recommended` is read as
+/// `recommendation`, a field plans/question/v1 does not hold is dropped,
+/// and the call's warnings name each.
+#[test]
+fn a_flat_question_files_the_record_its_nested_twin_files_and_warns_of_each_moved_field() {
+    let (nested_scenario, nested) = plans_board(&[]);
+    let mut asked = asking("Ship it?", "local_aa");
+    asked["question"]["recommendation"] = json!("y");
+    let output = ask(&nested, &asked);
+    let expected = filed(&nested_scenario, output["path"].as_str().unwrap());
+    let (flat_scenario, flat) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({
+        "project": "a",
+        "question": "Ship it?",
+        "by": {"session": "local_aa"},
+        "options": [{"id": "y", "text": "Yes."}, {"id": "n", "text": "No."}],
+        "recommended": "y",
+        "priority": "high",
+    });
+    let report = flat
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap();
+    assert_eq!(report.output["outcome"], json!("filed"));
+    let path = report.output["path"].as_str().unwrap();
+    assert_eq!(filed(&flat_scenario, path), expected);
+    assert_eq!(
+        report.warnings,
+        [
+            "plans.ask read the top-level fields by, options, question and recommended as \
+             the question's fields",
+            "plans.ask read recommended as recommendation",
+            "plans.ask dropped priority, which plans/question/v1 does not hold",
+        ]
+    );
+}
+
+/// A flat question with no `by` is refused as bad input naming `by`, and
+/// nothing is filed.
+#[test]
+fn a_flat_question_without_by_is_refused_as_bad_input_naming_by() {
+    let (_scenario, board) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({"project": "a", "question": "Ship it?"});
+    let refused = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert_eq!(refused.code.as_str(), "board::plugin::bad_input");
+    assert!(refused.message.contains("`by`"), "{}", refused.message);
+    assert_eq!(open(&board), Vec::<Value>::new());
+}
+
+/// A flat question that gives both `recommended` and `recommendation`
+/// keeps `recommendation`, and the warning says `recommended` was dropped
+/// because `recommendation` was also given.
+#[test]
+fn a_flat_question_with_both_recommended_and_recommendation_keeps_recommendation_and_says_why() {
+    let (scenario, board) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({
+        "project": "a",
+        "question": "Ship it?",
+        "by": {"session": "local_aa"},
+        "options": [{"id": "a", "text": "Yes."}, {"id": "b", "text": "No."}],
+        "recommended": "b",
+        "recommendation": "a",
+    });
+    let report = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap();
+    let path = report.output["path"].as_str().unwrap();
+    assert_eq!(filed(&scenario, path)["recommendation"], json!("a"));
+    assert_eq!(
+        report.warnings,
+        [
+            "plans.ask read the top-level fields by, options, question and recommendation as \
+             the question's fields",
+            "plans.ask dropped recommended, because recommendation was also given",
+        ]
+    );
+}
+
+/// A refused flat question names each field reshape dropped, so a
+/// misspelt `question` shows in the refusal.
+#[test]
+fn a_refused_flat_question_names_the_fields_reshape_dropped() {
+    let (_scenario, board) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({"project": "a", "quesiton": {"question": "x"}});
+    let refused = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert_eq!(refused.code.as_str(), "board::plugin::bad_input");
+    assert!(
+        refused
+            .message
+            .contains("plans.ask dropped quesiton, which plans/question/v1 does not hold"),
+        "{}",
+        refused.message
+    );
+    let input = json!({"project": "a", "question": "x", "priorty": "high"});
+    let refused = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert!(refused.message.contains("`by`"), "{}", refused.message);
+    assert!(
+        refused.message.contains("dropped priorty"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(open(&board), Vec::<Value>::new());
+}

@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+- A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
+  object on stdin to its end and sets each flag over it, so a flag replaces
+  stdin's field of the same name. stderr names the fields merged. Without
+  `--stdin`, a call given flags still never reads stdin, and when its flags
+  fail validation and stdin is not a terminal, the refusal's hint says to
+  add `--stdin`. `stdin` is now a reserved flag name.
+- `plans.ask` reads a question's fields given at the top level beside
+  `project`, reads `recommended` as `recommendation` unless
+  `recommendation` is also given, and drops a field a `plans/question/v1`
+  does not hold, with a warning naming each field moved or dropped. A
+  refused flat question names the fields dropped. A built-in capability may
+  reshape its input this way before its schema judges it.
+- `board changes open`, `changes next` and `changes sync` read and write
+  the day of the last sync without resolving `/`, so a `changes open` with
+  no recent done change that owes a check takes one snapshot of the board
+  where it took two. The day stays in the cache under the same key, so a
+  day recorded before the upgrade still reads.
+- Up to five active changes of a kind per repository may be in build at
+  once, up from three; the sixth is refused with `changes::wip::full`.
+- `changes attach` checks a target the board's index holds, and counts
+  the attached records, from the snapshot it reads the change through, so
+  it takes one snapshot in place of three. A target the index does not
+  hold, such as a path beneath a link, is still checked through `refs`.
+- `board about <subject>` prints, in one read of the index, what is open on
+  a subject: the open changes, each with the `board changes next --path`
+  command for its next step, the questions no answer names, the five newest
+  decisions, the open tasks, and the handoff and research files. The subject
+  is a path, a mount name such as `board`, a pull request as `owner/repo#n`,
+  a topic's title or alias, or words. Each section prints five rows, then
+  how many more there are and the command that prints them all. A path or
+  pull request the board does not hold prints the three nearest paths.
+  `--json` prints `board/about-report/v1`, which is not frozen yet.
+- `board where <kind>` prints the folder a kind of record goes in, such as
+  `/projects/board/decisions/` for `decision`, and the one command that
+  writes it in this board. `--project` fills `{project}`, or the checkout
+  the run started in does. A plugin capability names the types it writes in
+  a `writes` list in its `_meta`; the plans, tasks, review and changes
+  plugins declare theirs. A manifest whose `writes` is not a list of types
+  it ships is refused with `board::plugin::bad_manifest`. `--json` prints `board/where-report/v1`, which is
+  not frozen yet.
+- A record can carry a stable id, `$id`: 26 lowercase Crockford base32
+  characters that spell 128 random bits, beside `$type` in a JSON record and
+  quoted on the first line of a Markdown record's frontmatter. Board reads
+  the id apart from the record's value, so no schema names it, a schema
+  with `additionalProperties: false` admits it, and a command-line put
+  never drops it. A put keeps the id a record holds when the body leaves
+  `$id` out, and a `put --batch` that removes a record and writes the same
+  body at another path moves the id with it. A put that gives another id is
+  refused with `board::id::changed`, an id another path holds with
+  `board::id::taken`, an id that is not 26 such characters with
+  `board::id::malformed`, and a record its id takes past 16 MiB with
+  `board::json::too_large`; each writes nothing.
+- A board whose `min_board` names a build date at or after
+  2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
+  reports a record there without one as `board::id::missing`. Board 0.1.8
+  and every build of main before this release are dated before that, so
+  such a board refuses their writes with `board::config::board_too_old`
+  rather than letting them drop ids. Two paths of a board that hold one id
+  are `board::id::duplicate` in any board. No board has its ids on yet:
+  `board id backfill`, which gives every record an id and sets `min_board`,
+  comes in the next release, so this release writes no id that a put was
+  not given.
+- `board id find <id>...` prints the paths that hold each id, through the
+  index, so a renamed record is found at its new path. `board get --json`
+  prints a record's `id` beside its `record`, which leaves `$id` out, so a
+  get, an edit and a put keep it. The index's `entries` and `records` views
+  gain `id`, and the index rebuilds once for its new format. A built-in
+  plugin finds records by id with `Host::locate`.
+- `board search` reads a short type's plural, such as `type:changes`, as
+  the type, with a note on stderr. A `type:` value that names no type, such
+  as `type:review`, is searched as a word with a warning, and the search
+  exits 0; before, both were refused with `board::cli::usage`. Beside other
+  values, as in `type:task,quesiton`, such a value is dropped with a
+  warning, and so is an excluded `-type:` value that names no type.
+- `board ls` takes several paths and lists each in turn. With `--json` it
+  prints one `board/ls-report/v2` document per line.
+- `board get` of one folder prints its `ls` listing with a note on stderr.
+  When the listing is cut off, the note says to run `board ls <folder>
+  --all`. A folder among several paths is still refused, and its hint now
+  names `board ls`.
+
 ## 0.1.8 (2026-11-29)
 
 - GitHub pull request and issue records have new types, `github/pull/v2`

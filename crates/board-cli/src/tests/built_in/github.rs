@@ -536,3 +536,24 @@ mod push;
 mod release;
 mod repin;
 mod send;
+
+#[test]
+fn ref_reads_an_issue_and_its_repository_record_alike_when_they_hold_ids() {
+    let board = board();
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
+    alike_with_ids(
+        &[
+            "repositories/octo/widgets.json",
+            "gh/octo/widgets/issues/7.json",
+        ],
+        |file| board.board.read(file),
+        |file, text| {
+            board.board.write(file, text);
+        },
+        || board.call("octo/widgets#7"),
+    );
+    assert_eq!(board.gh_calls(), 0);
+}

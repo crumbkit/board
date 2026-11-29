@@ -654,3 +654,34 @@ fn a_query_after_a_foreign_commit_and_the_refs_after_it_read_the_same_board() {
         "the query drops the Report taken before the commit"
     );
 }
+
+#[test]
+fn the_board_root_is_the_repository_refs_gives_the_root_and_takes_no_snapshot() {
+    let (scenario, cache) = twin_board();
+    let named = answering(
+        "fixture",
+        Box::new(|host| {
+            let root = host.board_root().map(|root| root.display().to_string());
+            Ok(json!({"count": 0, "root": root}))
+        }),
+    );
+    let (output, taken) = called(&scenario, cache.path(), vec![named]);
+    assert_eq!(taken, 0, "naming the root takes no snapshot");
+    let resolving = answering(
+        "fixture",
+        Box::new(|host| {
+            let root: LogicalPath = "/".parse().unwrap();
+            let answer = (host.refs(std::slice::from_ref(&root), Absent::Refuse, &[]))
+                .unwrap()
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap();
+            let repository = answer.location.board.repository.display().to_string();
+            Ok(json!({"count": 0, "repository": repository}))
+        }),
+    );
+    let (resolved, _) = called(&scenario, cache.path(), vec![resolving]);
+    assert_eq!(output["root"], resolved["repository"]);
+    assert!(output["root"].is_string(), "{output}");
+}

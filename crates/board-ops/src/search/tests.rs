@@ -149,8 +149,11 @@ fn open(scenario: &Scenario) -> Board {
     crate::tests::open(scenario)
 }
 
+/// The statement for `text`, with its `type:` values read as
+/// `board search` reads them.
 fn statement(text: &str) -> Statement {
-    compile(&parse(text).unwrap(), OWNER).unwrap()
+    let (query, _) = board_search::fields::read(&parse(text).unwrap());
+    compile(&query, OWNER).unwrap()
 }
 
 fn search(board: &Board, text: &str, limit: usize, after: Option<&Cursor>) -> SearchReport {
@@ -276,20 +279,14 @@ fn from_me_without_an_owner_is_an_error_at_its_value_and_nothing_runs() {
 }
 
 #[test]
-fn an_unknown_type_is_an_error_before_any_statement() {
-    let query = parse("type:questoin -from:me").unwrap();
-    let errors = compile(&query, None).unwrap_err();
-    let found: Vec<(ErrorCode, Span)> = errors
-        .iter()
-        .map(|error| (error.code, error.span))
-        .collect();
-    assert_eq!(
-        found,
-        [
-            (ErrorCode::UnknownType, Span::new(5, 13)),
-            (ErrorCode::UnknownPerson, Span::new(20, 22)),
-        ]
-    );
+fn a_plural_type_finds_what_its_name_finds_and_an_unknown_type_finds_its_word() {
+    let scenario = fixture();
+    let board = open(&scenario);
+    let found = |text: &str| paths(&search(&board, text, 50, None).results).join(" ");
+    assert_eq!(found("budget type:changes"), found("budget type:change"));
+    assert_ne!(found("type:changes"), "");
+    assert_eq!(found("type:budget"), found("budget"));
+    assert_eq!(found("budget -type:budget"), found("budget"));
 }
 
 #[test]

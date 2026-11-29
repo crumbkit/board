@@ -1,6 +1,7 @@
 //! The command line and what each command does with it.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use board_model::{
@@ -11,10 +12,13 @@ pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
+mod about;
 mod checkout;
 mod history;
+mod id;
 mod lookup;
 mod mount;
+mod placing;
 mod putting;
 mod remove;
 mod repo;
@@ -42,10 +46,11 @@ use crumbkit::{Sink, Unparsed};
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::{Input, Stdin, TypeCommand, call, put};
+use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
+use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -117,7 +122,11 @@ impl Cli {
 /// How many entries a listing shows (STANDARDS.md 23).
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
+pub(crate) use about::ABOUT;
+#[cfg(test)]
+pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
+pub(crate) use placing::WHERE;
 pub(crate) use putting::Putting;
 pub(crate) use search::SEARCH;
 #[cfg(test)]
@@ -147,7 +156,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; list and fail on the degraded ones.
+    /// Check every entry, or those at or beneath a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -179,30 +188,36 @@ Examples:
         #[arg(long, value_name = "COMMIT", value_parser = crate::values::commit)]
         at: Option<board_ops::At>,
     },
-    /// List the directory at a path, without following pointers inside it.
+    /// List the directory at each path.
     #[command(after_help = "\
+Several paths are listed in turn, each under its own heading, and --json
+prints one board/ls-report/v2 document per line. --limit applies to each
+path. A path that cannot be listed is refused after the listings before it.
+
 Examples:
   board ls
-  board ls /projects --limit 20")]
+  board ls /projects --limit 20
+  board ls /projects /tasks")]
     Ls {
-        /// The directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
-        path: Option<Given>,
+        /// Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
+        #[arg(value_name = "PATH", num_args = 0..=MAX_LIMIT)]
+        paths: Vec<Given>,
         #[command(flatten)]
         page: Page,
     },
-    /// List the commits that changed what a path names, newest first.
+    /// List the commits that changed what a path names.
     #[command(after_help = render::LOG_HELP)]
     Log(history::Logging),
-    /// List the references each entry makes and the entries that reach it.
+    /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record from any known board's clone.
+    /// Print the board:// URI that names a record.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
     },
-    /// Write the record on stdin at a path or --new name, or a .md file or one with --file.
+    /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
 The record must satisfy .board/types/<namespace>/<kind>/v<n>.schema.json, the
 schema its `$type` names. Each put is committed unless .board/board.json sets
@@ -231,7 +246,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Fetch the remote branch, merge it into this board, and push.
+    /// Merge the remote branch into this board and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -251,6 +266,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Find records by id.
+    #[command(subcommand, after_help = id::HELP)]
+    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -267,15 +285,16 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags, or else JSON on stdin.
+    /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
-Board reads stdin only when no flag is given and the capability admits an
-input property that is not a flag; `-h` on the capability says which. With
---capability, the input goes on stdin. An enabled plugin's name, or its
-alias, runs a capability too: `board tasks available` is
-`board call tasks.available`.
+With no flag, Board reads the input as JSON on stdin when the capability
+admits an input property that is not a flag; `-h` on the capability says
+which. With flags, Board reads stdin only when --stdin or - is given, and
+sets the flags over the JSON object there. With --capability, the input
+goes on stdin. An enabled plugin's name, or its alias, runs a capability
+too: `board tasks available` is `board call tasks.available`.
 
 Examples:
   board call tasks.available
@@ -331,7 +350,13 @@ Examples:
     /// Find the records a query matches.
     #[command(after_help = search::SEARCH_HELP)]
     Search(search::Searching),
-    /// Serve this board's pages on 127.0.0.1 until it is idle.
+    /// Print what is open on a subject.
+    #[command(after_help = about::ABOUT_HELP)]
+    About(about::Abouting),
+    /// Print where a kind of record goes and what writes it.
+    #[command(after_help = placing::WHERE_HELP)]
+    Where(placing::Placing),
+    /// Serve this board's pages on 127.0.0.1.
     #[command(after_help = crate::ui::SERVE_HELP)]
     Serve {
         /// How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h.
@@ -383,7 +408,7 @@ impl Command {
 pub(crate) fn run(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     run_typed(arguments, None, context, stdin, ran)
@@ -396,7 +421,7 @@ pub(super) fn run_typed(
     arguments: impl IntoIterator<Item = OsString>,
     typed: Option<&str>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // Every exit prints the warnings for the undated writes it made.
@@ -416,7 +441,7 @@ pub(super) fn run_typed(
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // The one place the binary names its build: every board opened after
@@ -507,9 +532,9 @@ fn run_command(
     let prefix = prefix.as_ref();
     let from = (clone.as_deref(), cli.unchosen(&start));
     let output = match grafted {
-        Some((target, mut flags)) => {
+        Some((target, mut flags, read)) => {
             graft::resolve(found.as_ref(), &mut flags, prefix);
-            let input = graft::input(found.as_ref(), &flags, stdin);
+            let input = graft::input(found.as_ref(), &flags, read, stdin);
             let calling = (&target, from.1);
             call(&board, context, printer, calling, Some(flags), input)
         }
@@ -578,7 +603,7 @@ fn command(
     printer: Printer,
     prefix: Option<&Prefix>,
     from: (Option<&std::path::Path>, Option<&std::path::Path>),
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
 ) -> Output {
     let (clone, unchosen) = from;
     let behind = |refusal| uri::behind(refusal, clone);
@@ -623,7 +648,7 @@ fn command(
             at: commit,
         } => {
             let paths = or_refuse!(at(&paths, "get"));
-            lookup::get(board, printer, (&paths, commit), fetch, &behind)
+            lookup::get(board, printer, cache, (&paths, commit), fetch, &behind)
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
@@ -631,6 +656,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Id(asked) => id::run(board, printer, cache, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
@@ -651,6 +677,8 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
+        Command::About(asked) => about::about(board, context, printer, &asked),
+        Command::Where(asked) => placing::place(board, context, printer, &asked),
         Command::Type(command) => crate::stdin::type_add(command, board, printer, stdin),
         Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
         Command::Call { target, capability } => {
@@ -664,13 +692,12 @@ fn command(
         }
         Command::Serve { idle } => crate::ui::serve(board, context, printer, idle),
         Command::Ui(command) => crate::ui::ui(command, board, context, printer, prefix),
-        Command::Ls { path, page } => {
-            let path =
-                or_refuse!(path.map_or(Ok(LogicalPath::root()), |path| read(prefix, &path, "ls")));
-            match board.ls(&path, cache) {
-                Ok(report) => render::ls(printer, &report, &page),
-                Err(error) => render::refused(printer, behind(error.refusal("ls"))),
+        Command::Ls { paths, page } => {
+            let mut paths = or_refuse!(at(&paths, "ls"));
+            if paths.is_empty() {
+                paths.push(LogicalPath::root());
             }
+            lookup::ls(board, &printer, cache, &paths, &page, &behind)
         }
     }
 }

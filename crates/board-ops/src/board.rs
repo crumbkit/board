@@ -94,6 +94,11 @@ pub struct Board {
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
     /// production; a test uses it to move HEAD at that moment.
     pub(crate) between: Between,
+    /// What draws each fresh record id: see [`Board::draw_ids`].
+    pub(crate) draw: crate::id::Draw,
+    /// Where a put reads the index to learn which ids the board holds:
+    /// see [`Board::index_in`].
+    pub(crate) cache: Option<PathBuf>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -175,6 +180,8 @@ impl Board {
             bulk: None,
             mend: None,
             between: Between::default(),
+            draw: crate::id::Draw::default(),
+            cache: None,
         };
         board.gate_writes();
         Ok(board)
@@ -199,6 +206,7 @@ impl Board {
         let home = self.repositories().home().map(Into::into);
         let mut board = Self::open(start, home)?;
         board.running_as(self.running.clone());
+        board.cache.clone_from(&self.cache);
         Ok(board)
     }
 
@@ -321,7 +329,9 @@ pub(crate) fn config_file(
     let contents = contents.ok().flatten().ok_or(None)?;
     match classify(&location.path, Some(&contents.bytes)) {
         Classified {
-            content: Content::Record { record_type, value },
+            content: Content::Record {
+                record_type, value, ..
+            },
             code: None,
         } if record_type.as_str() == CONFIG_TYPE => Config::from_value(&value)
             .map(|config| (contents.blob, value, config))

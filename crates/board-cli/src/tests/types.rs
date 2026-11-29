@@ -207,6 +207,7 @@ fn each_document_board_types_writes_is_admitted_by_its_schema_and_one_lacking_a_
         blob: Some("350ab0b8b289baeaf217fc2914e660f59ee25faf".to_owned()),
         content,
         record,
+        id: Some("01h8xgjwbwbkphmq0aqfj1kzy6".to_owned()),
         code: code.map(str::to_owned),
     };
     let get = Report {
@@ -315,6 +316,7 @@ fn board_types_covers_every_property_and_recovery_kind_the_report_schemas_name()
         blob: None,
         content,
         record: Some(json!({"$type": "lr/task/v1"})),
+        id: Some("01h8xgjwbwbkphmq0aqfj1kzy6".to_owned()),
         code: Some("board::record::invalid".to_owned()),
     };
     let get = Report {

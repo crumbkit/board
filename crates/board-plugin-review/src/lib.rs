@@ -172,6 +172,10 @@ fn manifest() -> Value {
             if let Some(timeout) = offered.timeout {
                 tool["timeout"] = json!(timeout);
             }
+            // `run` writes the report; a brief is written with `board put`.
+            if offered.name == "run" {
+                tool["_meta"][board_plugin::WRITES] = json!([ReportRecord::TYPE]);
+            }
             tool
         })
         .collect();

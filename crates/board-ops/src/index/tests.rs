@@ -512,6 +512,7 @@ fn retried(interfere: bool) -> (usize, bool, bool) {
     let fact = BlobFact {
         kind: Kind::Json,
         record_type: None,
+        id: None,
         code: None,
         reason: None,
         links: Vec::new(),

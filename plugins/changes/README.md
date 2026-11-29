@@ -748,8 +748,8 @@ of `changes` still fails `review`.
   plugin is not enabled.
 
 The WIP limit counts, for each repository, the active build changes in
-`build`, at most three, and apart from them the active prototypes in
-`build`, at most three. A change's repository is the clone Board says its
+`build`, at most five, and apart from them the active prototypes in
+`build`, at most five. A change's repository is the clone Board says its
 `mount` reads, keyed by that clone's `origin` as git gives it without the
 user's config, in its stored form: `owner/name` for GitHub, in any case,
 scheme (`git+ssh://` too), scp form, `www.` or ssh port, and the URL in
@@ -781,7 +781,7 @@ N is 3, or `BOARD_CHANGES_ACTIVE_DAYS` when that is set. A value that is
 not a whole number of at least 1 is refused with
 `changes::wip::bad_active_days`. A change with none of those days is idle.
 
-When three other active changes of the kind hold places for the repository,
+When five other active changes of the kind hold places for the repository,
 `advance` into `build`, `resume`, `reopen` and `prototype` refuse with
 `changes::wip::full`, unless `--over_limit '<why>'` is given. The refusal's
 fields, and with `--over_limit` the output's `warning`, hold `mount`,

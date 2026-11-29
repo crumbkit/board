@@ -97,3 +97,29 @@ fn an_invalid_boundary_refuses_covers_as_it_refuses_check() {
     std::fs::remove_file(personal.board.workdir().join("boundaries/broken.json")).unwrap();
     assert_eq!(covered(&personal, &input), json!([]));
 }
+
+#[test]
+fn covers_and_check_read_a_boundary_and_its_control_alike_when_they_hold_ids() {
+    let personal = Personal::new();
+    private_names(&personal);
+    names_boundary(&personal, &json!({}));
+    let answer = || {
+        let asked = json!({"action": "github.pr-create", "to": "github:octo/board"});
+        let (ran, document) = personal.call("check", &pr(&json!({"pr.body": "Fine."})));
+        assert_eq!(ran.code, 0, "{}", printed(&ran));
+        let checked = output(&document);
+        json!([
+            covered(&personal, &asked),
+            checked["boundaries"],
+            checked["verdicts"]
+        ])
+    };
+    alike_with_ids(
+        &["boundaries/octo.json", "controls/names.json"],
+        |file| std::fs::read_to_string(personal.board.workdir().join(file)).unwrap(),
+        |file, text| {
+            personal.write(file, text);
+        },
+        answer,
+    );
+}

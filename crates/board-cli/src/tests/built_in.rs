@@ -317,6 +317,30 @@ fn call_requests_thread_answers_from_a_warm_index_as_from_a_cold_one_after_a_new
     assert_eq!(warm, answer(None));
 }
 
+#[test]
+fn call_requests_thread_and_threads_read_an_effect_and_its_reply_alike_when_they_hold_ids() {
+    let board = Fixture::enabling(&["requests"]);
+    let first = request(&board.board, "one\n", "2026-10-30T09:00:00.000000Z");
+    let reply = json!({"$type": "requests/reply/v1", "effect": format!("sha256:{first}"), "text": "Shorter."});
+    let replied = format!("requests/replies/{first}/20261030T093000Z.json");
+    board.write(&replied, &reply.to_string());
+    let effect = format!("effects/pending/{first}.json");
+    let answer = || {
+        json!([
+            board.call("requests.thread", &["--effect", &first]),
+            board.call("requests.threads", &[]),
+        ])
+    };
+    alike_with_ids(
+        &[&effect, &replied],
+        |file| board.read(file),
+        |file, text| {
+            board.write(file, text);
+        },
+        answer,
+    );
+}
+
 /// An eval about gix in `status`, as its schema admits it.
 fn eval(status: &str) -> String {
     let eval = json!({
@@ -660,6 +684,53 @@ impl Fixture {
             })
             .collect()
     }
+
+    /// Asserts that `board call <target>` with `flags` answers the same
+    /// after each record at `files`, by physical path, gains an `$id` as a
+    /// board whose ids are on gives one: at the top of a JSON record, and
+    /// first in a Markdown record's frontmatter.
+    fn reads_alike_with_ids(&self, files: &[&str], target: &str, flags: &[&str]) {
+        alike_with_ids(
+            files,
+            |file| self.read(file),
+            |file, text| {
+                self.write(file, text);
+            },
+            || self.call(target, flags),
+        );
+    }
+}
+
+/// Asserts that `answer` gives the same after each record at `files`, by
+/// physical path, gains an `$id` as a board whose ids are on gives one: at
+/// the top of a JSON record, and first in a Markdown record's frontmatter.
+/// `read` and `write` read and write a file of the board.
+fn alike_with_ids(
+    files: &[&str],
+    read: impl Fn(&str) -> String,
+    write: impl Fn(&str, &str),
+    answer: impl Fn() -> Value,
+) {
+    let before = answer();
+    for (at, file) in files.iter().enumerate() {
+        let id = format!("{at:026}");
+        let text = read(file);
+        let held = if Path::new(file).extension() == Some("md".as_ref()) {
+            text.replacen("---\n", &format!("---\n$id: \"{id}\"\n"), 1)
+        } else {
+            let mut record: Value = serde_json::from_str(&text).unwrap();
+            record["$id"] = json!(id);
+            record.to_string()
+        };
+        let classified = board_model::classify(file, Some(held.as_bytes()));
+        assert_eq!(
+            classified.id().map(board_model::RecordId::as_str),
+            Some(id.as_str()),
+            "{file} holds the id"
+        );
+        write(file, &held);
+    }
+    assert_eq!(answer(), before, "{files:?}");
 }
 
 /// `base` with each of `fields` added or replacing its own, as JSON text.

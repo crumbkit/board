@@ -417,6 +417,7 @@ impl Kept {
                 }
                 _ => None,
             },
+            id: classified.id().cloned(),
             code: judged.as_ref().err().map(Fault::code),
             reason: match &judged {
                 Ok(_) => None,
