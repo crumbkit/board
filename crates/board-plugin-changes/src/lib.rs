@@ -48,7 +48,7 @@ use serde_json::{Map, Value, json};
 use lifecycle::LifecycleRecord;
 use records::{
     AttemptRecord, ChangeRecord, ChangeV1, ConformanceRecord, FixRecord, PlanRecord,
-    PrototypeRecord, ReopenRecord, StopRecord, UnderstandingRecord,
+    PrototypeRecord, ReopenRecord, SettingsRecord, StopRecord, UnderstandingRecord,
 };
 
 /// The plugin's name, which its codes start with.
@@ -162,15 +162,20 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "advance",
-        description: "Move the change to the next phase of its flow when every check of its gate \
-            that blocks passes; otherwise refuse and say what is missing and the remedy. Into build, refuse while five active changes of its kind \
-            are in build for its mount, unless over_limit gives a reason, which the change \
+        description: concat!(
+            "Move the change to the next phase of its flow when every check of its gate that \
+            blocks passes; otherwise refuse and say what is missing and the remedy. Into build, \
+            refuse when the active changes of its kind in build for its mount reach the WIP \
+            limit, ",
+            wip::default_wip_limit!(),
+            " or the wip_limit of /settings/changes, unless over_limit gives a reason, which the change \
             records and the output warns about. Into done, a change that records a pull request \
             moves only once GitHub reports it merged, read with gh, and records its merge \
             commit. A change already done is left as it is and the call succeeds with outcome \
             already_done. When the last sync was before today, it first runs the sync for at \
             most 30 seconds, lists the changes that sync ended in synced, and warns when the \
-            sync fails.",
+            sync fails."
+        ),
         run: phases::advance,
         input: input::<phases::AdvanceInput>,
         output: output::<phases::Advanced>,
@@ -292,10 +297,14 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "prototype",
-        description: "Start a prototype that answers one question: add its task under a parent, \
+        description: concat!(
+            "Start a prototype that answers one question: add its task under a parent, \
             write its change in build on branch proto/<name>, and return its brief. It never \
-            lands. Refused while five active prototypes explore for its mount, unless \
-            over_limit gives a reason.",
+            lands. Refused when the active prototypes exploring for its mount reach the WIP \
+            limit, ",
+            wip::default_wip_limit!(),
+            " or the wip_limit of /settings/changes, unless over_limit gives a reason."
+        ),
         run: prototype::prototype,
         input: input::<prototype::Input>,
         output: output::<prototype::Output>,
@@ -327,8 +336,12 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "resume",
-        description: "Move a paused change back to build, refused while five active changes of \
-            its kind are in build for its mount, unless over_limit gives a reason.",
+        description: concat!(
+            "Move a paused change back to build, refused when the active changes of its kind in \
+            build for its mount reach the WIP limit, ",
+            wip::default_wip_limit!(),
+            " or the wip_limit of /settings/changes, unless over_limit gives a reason."
+        ),
         run: phases::resume,
         input: input::<phases::AdvanceInput>,
         output: output::<phases::Moved>,
@@ -338,10 +351,14 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "reopen",
-        description: "Move a change back to the build phase of its flow for a fix round, such as \
+        description: concat!(
+            "Move a change back to the build phase of its flow for a fix round, such as \
             from review, and record why. Refused when its flow has no build phase before where \
-            it stands, and while five active changes of its kind are in build for its mount, \
-            unless over_limit gives a reason.",
+            it stands, and when the active changes of its kind in build for its mount reach the \
+            WIP limit, ",
+            wip::default_wip_limit!(),
+            " or the wip_limit of /settings/changes, unless over_limit gives a reason."
+        ),
         run: phases::reopen,
         input: input::<phases::ReopenInput>,
         output: output::<phases::Moved>,
@@ -514,6 +531,10 @@ impl Plugin for Changes {
             typed(flow::Flow::TYPE, schema_of::<flow::Flow>(settings())),
             typed(AttemptRecord::TYPE, schema_of::<AttemptRecord>(settings())),
             typed(StopRecord::TYPE, schema_of::<StopRecord>(settings())),
+            typed(
+                SettingsRecord::TYPE,
+                schema_of::<SettingsRecord>(settings()),
+            ),
             typed(ReopenRecord::TYPE, schema_of::<ReopenRecord>(settings())),
             typed(
                 amend::AmendmentRecord::TYPE,
@@ -600,6 +621,7 @@ fn manifest() -> Value {
             PlanRecord::TYPE,
             PrototypeRecord::TYPE,
             ReopenRecord::TYPE,
+            SettingsRecord::TYPE,
             StopRecord::TYPE,
             UnderstandingRecord::TYPE,
         ],

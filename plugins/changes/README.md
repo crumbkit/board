@@ -840,25 +840,39 @@ of `changes` still fails `review`.
   plugin is not enabled.
 
 The WIP limit counts, for each repository, the active build changes in
-`build`, at most five, and apart from them the active prototypes in
-`build`, at most five. A change's repository is the clone Board says its
-`mount` reads, keyed by that clone's `origin` as git gives it without the
-user's config, in its stored form: `owner/name` for GitHub, in any case,
-scheme (`git+ssh://` too), scp form, `www.` or ssh port, and the URL in
-lower case otherwise. An origin that is another local clone, by absolute
-path or `file://` URL, is followed to that clone's origin, through at most
-three clones. Two mounts of one repository count together, even from two
-clones. A clone whose origin git cannot read is keyed by its path, a chain
-of local clones that runs out by its last clone, and a mount Board cannot
-resolve by the mount. Origins are read from each clone's git config, and
-never from a repository around a directory that is not one. Each `git log`
-has 10 s, and all of them 20 s; past that the move is refused with
+`build`, and apart from them the active prototypes in `build`. The limit,
+for each, is the `wip_limit` of the board's `/settings/changes`, a
+`changes/settings/v1`, or five when the board has no record there:
+
+```json
+{"$type": "changes/settings/v1", "wip_limit": 5}
+```
+
+`wip_limit` is a whole number from 1 to 4,294,967,295; 5.0 reads as 5. A
+file there that does not parse or has no `$type`, a record of another
+type, one Board marks degraded, or one whose `wip_limit` is missing or not
+such a number makes every move into `build` refuse with
+`changes::wip::bad_limit`, whose fields hold `path`, `kind`, `type`,
+`code` and `value`; a bad file never stands for the default.
+
+A change's repository is the clone Board says its `mount` reads, keyed by
+that clone's `origin` as git gives it without the user's config, in its
+stored form: `owner/name` for GitHub, in any case, scheme (`git+ssh://`
+too), scp form, `www.` or ssh port, and the URL in lower case otherwise.
+An origin that is another local clone, by absolute path or `file://` URL,
+is followed to that clone's origin, through at most three clones. Two
+mounts of one repository count together, even from two clones. A clone
+whose origin git cannot read is keyed by its path, a chain of local clones
+that runs out by its last clone, and a mount Board cannot resolve by the
+mount. Origins are read from each clone's git config, and never from a
+repository around a directory that is not one. Each `git log` has 10 s,
+and all of them 20 s; past that the move is refused with
 `changes::wip::timeout`. A prototype in `build` is always `exploring`,
 because `verdict` moves it out of `build` in the same write that sets its
 state. A paused change holds no place. Only the board's own changes, under
 `/changes/`, count. A change is active when the newest of these days is
-one of the last N days, in UTC, today included; with N at 3 on
-2026-11-04, that is 2026-11-02 to 2026-11-04:
+one of the last N days, in UTC, today included; with N at 3 on 2026-11-04,
+that is 2026-11-02 to 2026-11-04:
 
 - `touched`;
 - the day its `head` was committed, by `git log -1` on that head in the
@@ -873,17 +887,17 @@ N is 3, or `BOARD_CHANGES_ACTIVE_DAYS` when that is set. A value that is
 not a whole number of at least 1 is refused with
 `changes::wip::bad_active_days`. A change with none of those days is idle.
 
-When five other active changes of the kind hold places for the repository,
-`advance` into `build`, `resume`, `reopen` and `prototype` refuse with
-`changes::wip::full`, unless `--over_limit '<why>'` is given. The refusal's
-fields, and with `--over_limit` the output's `warning`, hold `mount`,
-`repository`, the key counted, `unread`, each mount whose origin git
-could not read, or whose chain of local clones ran out, with the reason,
-`kind`, `limit`, `active_days`, `active`, the changes holding places,
-`idle`, each idle change of the kind in `build` for the repository with its
-`action` and `command`, and `override`, the command with `--over_limit`.
-The action is `sync` for a change with a pull request, `resume`
-(`changes.next`) for one with a head, and `drop` otherwise. With
+When as many other active changes of the kind as the limit hold places for
+the repository, `advance` into `build`, `resume`, `reopen` and `prototype`
+refuse with `changes::wip::full`, unless `--over_limit '<why>'` is given.
+The refusal's fields, and with `--over_limit` the output's `warning`, hold
+`mount`, `repository`, the key counted, `unread`, each mount whose origin
+git could not read, or whose chain of local clones ran out, with the
+reason, `kind`, `limit`, `active_days`, `active`, the changes holding
+places, `idle`, each idle change of the kind in `build` for the repository
+with its `action` and `command`, and `override`, the command with
+`--over_limit`. The action is `sync` for a change with a pull request,
+`resume` (`changes.next`) for one with a head, and `drop` otherwise. With
 `--over_limit` the call goes ahead, the change records the reason in
 `over_limit`, and `warning.code` is `changes::wip::over_limit`. A call
 without it is refused, so an agent reads the idle list and records why it

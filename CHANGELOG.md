@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A board sets its WIP limit in a `changes/settings/v1` record at
+  `/settings/changes`, whose `wip_limit` replaces the default of five; a
+  bad record refuses moves into build with `changes::wip::bad_limit`.
 - `board upgrade check` prints the running Board, the newest release, the
   board's `min_board`, each enabled plugin whose stored schemas differ, the
   steps a session may take, and the notes in `/notes/` from the last 14

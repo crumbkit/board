@@ -132,7 +132,8 @@ in full what each word reads, writes and refuses, under "Capabilities".
    then passes it while open, and the merge closes it through `tasks.done`.
    Never close such a task yourself before the merge.
 9. At most five active changes per repository are in `build`, and apart
-   from them five active prototypes. A change is active when it was touched
+   from them five active prototypes, unless the board's `/settings/changes`
+   sets another `wip_limit`. A change is active when it was touched
    on one of the last three days; the README's paragraph that starts "The
    WIP limit counts" says what counts. When a call refuses with
    `changes::wip::full`, first run the `command` of each change in `idle`,
