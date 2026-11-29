@@ -170,11 +170,21 @@ build when all of these are true:
 - it names a release newer than the running one;
 - the board's `min_board` is below 0.1.10 or unset, because at or above
   0.1.10 stamps mark a newer release's schemas;
-- it is dated within the last 90 days;
+- it is dated today or within the 90 days before, so a note dated after
+  today, from a clock that runs ahead or written by hand, holds no guard;
 - it names a release at or below the newest tag check found, or it is
   dated on or after the day of that check, since a release tagged after the
   check can reach another machine first. Apply reads the newest release
-  from check's cache and asks no network.
+  from check's cache and asks no network. When apply finds no cached check,
+  because there is no cache or it is more than 7 days old, it knows no
+  newest release, so every note that meets the first three conditions holds
+  the guard, even one naming a release that was never tagged. This errs
+  toward guarding: the refusal names the note, and running
+  `board upgrade check` online refreshes the cache for the next apply.
+
+Every date the guard compares is a UTC day. Apply names its note by the UTC
+day, and the day of the check is the UTC day of its timestamp, so machines
+in different time zones compare the same days.
 
 While a note holds the guard, an older Board's apply leaves the schemas of
 each plugin the note planned to enable, runs no migration and leaves
@@ -183,8 +193,8 @@ install step. A note without the `- Plugins to enable:` line holds the guard
 for every plugin. Each refusal the guard causes names the install step and
 the note: when that release was rolled back on every machine, the person
 removes the note, and apply then goes ahead. A note above every real
-release, or one more than 90 days old, holds no guard, so neither can stop
-applies for good. A newer apply that stopped after writing its note and
+release, one dated after today, or one more than 90 days old holds no
+guard, so none of them can stop applies for good. A newer apply that stopped after writing its note and
 before its first enable leaves the guard holding for schemas that are still
 older; its rerun enables them. Once `min_board` is 0.1.10, every writer
 runs 0.1.10 or newer, and the first newer release's apply stamps its

@@ -504,6 +504,57 @@ fn below_0_1_10_a_note_older_than_ninety_days_naming_a_newer_release_is_ignored(
 }
 
 #[test]
+fn below_0_1_10_a_note_dated_after_today_naming_a_newer_release_is_ignored() {
+    let (board, _data, plugins) = noted();
+    // The review's probe: a clock-skewed machine or a hand-written note.
+    note(
+        &board,
+        "2099-01-01-board-9.0.0-on-ghost.md",
+        "# Board 9.0.0 is installed on ghost\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Older);
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let newest = Some(release_today("0.1.10"));
+    let applied = apply_knowing(
+        &running(&board, "0.1.10"),
+        &plugins,
+        "laptop",
+        RELEASE_ROWS,
+        newest,
+    )
+    .unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(required(&board), serde_json::json!(["title"]));
+}
+
+#[test]
+fn below_0_1_10_a_note_dated_yesterday_naming_a_tagged_newer_release_guards_the_board() {
+    let (board, _data, plugins) = noted();
+    note(
+        &board,
+        "2026-11-28-board-0.1.11-on-studio.md",
+        "# Board 0.1.11 is installed on studio\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.11");
+    assert_eq!(checked.schemas, SchemaState::Newer);
+    let newest = Some(release_today("0.1.11"));
+    let applied = apply_knowing(
+        &running(&board, "0.1.10"),
+        &plugins,
+        "laptop",
+        RELEASE_ROWS,
+        newest,
+    )
+    .unwrap();
+    assert_eq!(applied.enabled, Vec::<String>::new());
+    assert_eq!(applied.raised, None);
+    assert_eq!(read(&board, SCHEMA_AT), r#"{"type": "object"}"#);
+}
+
+#[test]
 fn a_newer_note_guards_only_the_plugins_it_planned_to_enable() {
     let (board, _data, plugins) = noted();
     note(

@@ -67,10 +67,14 @@ impl Guard {
 /// whose `min_board` names `floor`, on `today`, when `newest` is the newest
 /// release check found. A note holds it when it names a newer release, the
 /// floor is below 0.1.10, so no stamp marks that release's schemas, it is
-/// at most 90 days old, and it names a release at or below the newest tag,
-/// or it is dated on or after the day of that check, since a release
-/// tagged after the check can reach another machine first. A source build
-/// enables nothing, so no note holds the guard for it.
+/// dated today or within the 90 days before, and it names a release at or
+/// below the newest tag, or it is dated on or after the day of that check,
+/// since a release tagged after the check can reach another machine first.
+/// A note dated after today, from a clock that runs ahead or a hand, holds
+/// no guard. Every date here is a UTC day. With no newest release, as when
+/// apply finds no cached check, every such note naming a newer release
+/// holds it, which errs toward guarding. A source build enables nothing,
+/// so no note holds the guard for it.
 pub(super) fn holds(
     note: &Named,
     running: Version,
@@ -87,7 +91,7 @@ pub(super) fn holds(
     };
     note.version > running
         && floor.is_none_or(|floor| floor < STAMPS_FROM)
-        && days_between(note.date, today) <= MACHINE_DAYS
+        && days_between(note.date, today).is_some_and(|days| days <= MACHINE_DAYS)
         && newest.is_none_or(tagged)
 }
 

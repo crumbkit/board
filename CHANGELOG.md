@@ -30,7 +30,8 @@
   while a recent note names a newer release, apply leaves the plugins that
   note planned to enable, runs no migration and leaves `min_board`, and
   check names the install step, so an older Board never replaces a newer
-  release's unstamped schemas. Apply never lowers a `min_board` that
+  release's unstamped schemas. A note dated after today holds no such
+  guard, and apply dates its note by the UTC day. Apply never lowers a `min_board` that
   another machine raised after the board was opened, and refuses with
   `board::put::stale` when it finds one it cannot read.
 - `plugin enable` stamps each schema with `x-board-release` once

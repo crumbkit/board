@@ -95,12 +95,12 @@ fn settings(context: &Context) -> Settings {
     }
 }
 
-/// Today in the run's time zone.
-fn today(context: &Context) -> jiff::civil::Date {
-    let offset = jiff::tz::Offset::from_seconds(context.environment.utc_offset)
-        .unwrap_or(jiff::tz::Offset::UTC);
+/// Today as a UTC day, whatever the machine's time zone, so a note's date
+/// and the day of the newest-release check, which is also a UTC day,
+/// compare the same on every machine.
+fn today() -> jiff::civil::Date {
     jiff::Timestamp::now()
-        .to_zoned(offset.to_time_zone())
+        .to_zoned(jiff::tz::TimeZone::UTC)
         .date()
 }
 
@@ -117,7 +117,7 @@ pub(super) fn run(
             let ask = || board_tree::remote_tags(RELEASES_URL, ASK);
             let newest = newest_release(context.cache.as_deref(), jiff::Timestamp::now(), &ask);
             let plugins = context.plugins.as_deref();
-            match board.upgrade_check(plugins, newest, machine, today(context)) {
+            match board.upgrade_check(plugins, newest, machine, today()) {
                 Ok(mut checked) => {
                     skills_step(context, &mut checked);
                     check(printer, &checked)
@@ -142,7 +142,7 @@ pub(super) fn run(
                 cache: context.cache.as_deref(),
                 commands: &commands,
                 machine,
-                today: today(context),
+                today: today(),
                 rows: board_ops::RELEASE_ROWS,
                 newest: newest.ok(),
             };

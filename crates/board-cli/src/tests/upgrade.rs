@@ -50,7 +50,9 @@ fn uncommitted() -> Scenario {
 #[test]
 fn check_prints_the_machine_the_newest_release_and_each_recent_note_and_writes_nothing() {
     let scenario = uncommitted();
-    let today = jiff::Zoned::now().date();
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date();
     let note = format!("notes/{today}-board-0.1.9-on-mini.md");
     scenario.write(&note, Item::File("# Board 0.1.9 is installed on mini\n"));
     let cache = cached("0.1.9");
@@ -269,4 +271,38 @@ fn apply_names_its_note_after_the_machine_board_machine_names() {
         let printed = text(&applied.stdout);
         assert!(printed.contains(&format!("-on-{machine}.md")), "{printed}");
     }
+}
+
+#[test]
+fn apply_dates_its_note_by_the_utc_day_whatever_the_machines_time_zone() {
+    let scenario = uncommitted();
+    let cache = cached("0.1.9");
+    let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    // Before 12:00 UTC the day 12 hours west of UTC is the day before;
+    // from 10:00 UTC the day 14 hours east is the day after. So the local
+    // day this offset gives always differs from the UTC day.
+    let offset = if now.hour() < 12 { -12 } else { 14 } * 3600;
+    let environment = board_plugin::Environment {
+        path: Some("/usr/bin:/bin".into()),
+        inherited: [(OsString::from("BOARD_MACHINE"), OsString::from("studio"))]
+            .into_iter()
+            .collect(),
+        utc_offset: offset,
+        ..board_plugin::Environment::default()
+    };
+    let arguments = ["upgrade", "apply", "--json"];
+    let directory = scenario.workdir();
+    let applied = board_environment(
+        directory,
+        Some(cache.workdir()),
+        None,
+        environment,
+        &arguments,
+        b"",
+    );
+    assert_eq!(applied.code, 0, "{}", text(&applied.stderr));
+    let report = json(&applied);
+    let note = report["data"]["note"].as_str().unwrap().to_owned();
+    let utc_day = format!("/notes/{}-board-", now.date());
+    assert!(note.starts_with(&utc_day), "{note} for offset {offset}");
 }

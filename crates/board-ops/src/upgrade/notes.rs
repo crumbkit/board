@@ -42,8 +42,12 @@ impl Machines {
     /// Each machine, other than `this`, that left a note within 90 days of
     /// `today` or has a join, and has no note for `release` or a newer one.
     pub(super) fn lacking(&self, this: &str, release: &Version, today: Date) -> Vec<String> {
+        // A note dated after today still names a machine that exists, so it
+        // counts here, though it holds no guard.
         let recent = (self.newest.iter())
-            .filter(|(_, (_, date))| days_between(*date, today) <= MACHINE_DAYS)
+            .filter(|(_, (_, date))| {
+                days_between(*date, today).is_none_or(|days| days <= MACHINE_DAYS)
+            })
             .map(|(machine, _)| machine.clone());
         let machines: BTreeSet<String> = recent.chain(self.joined.iter().cloned()).collect();
         (machines.into_iter())
@@ -55,10 +59,15 @@ impl Machines {
     }
 }
 
-/// The days from `from` to `to`.
-pub(super) fn days_between(from: Date, to: Date) -> i64 {
-    from.until(to)
-        .map_or(i64::MAX, |span| i64::from(span.get_days()))
+/// The whole days from `from` to `to`, or none when `from` is after `to`,
+/// such as a note dated after today. Both are UTC days: apply names its
+/// note by the UTC day, and the guard compares it with the UTC day of the
+/// newest-release check.
+pub(super) fn days_between(from: Date, to: Date) -> Option<i64> {
+    (from <= to).then(|| {
+        from.until(to)
+            .map_or(i64::MAX, |span| i64::from(span.get_days()))
+    })
 }
 
 /// The date, version and machine a note's file name `name` gives, when it
@@ -264,8 +273,11 @@ impl Board {
                         .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
             })
             .map(|name| name.segment)
+            // A note dated after today is still shown, so the person sees it.
             .filter(|name| {
-                note_date(name).is_some_and(|date| days_between(date, today) <= NOTE_DAYS)
+                note_date(name).is_some_and(|date| {
+                    days_between(date, today).is_none_or(|days| days <= NOTE_DAYS)
+                })
             })
             .collect();
         names.sort_unstable_by(|a, b| b.cmp(a));
