@@ -1,6 +1,7 @@
-//! The gitleaks scan of exactly the commits a push sends, and the checks
-//! around it: that gitleaks is new enough, that the board holds no gitleaks
-//! file that could let a secret through, and the Mac's fingerprints file.
+//! The gitleaks scan of exactly the commits a push sends, their messages
+//! and the paths they touch, and the checks around it: that gitleaks is new
+//! enough, that the board holds no gitleaks file that could let a secret
+//! through, and the Mac's fingerprints file.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -80,7 +81,9 @@ pub(crate) struct Finding {
     pub(crate) file: String,
     pub(crate) line: u64,
     /// `<commit>:<file>:<rule>:<line>`, the line that makes gitleaks ignore
-    /// this finding when it is added to the fingerprints file.
+    /// this finding when it is added to the fingerprints file; empty for a
+    /// finding in a commit message or a file name, which no fingerprint
+    /// lets through.
     pub(crate) fingerprint: String,
 }
 
@@ -134,7 +137,9 @@ pub(crate) const SCRATCH: &str = board_ops::gitleaks::SCRATCH;
 impl Scan {
     /// Scans exactly the commits `pushing` sends from `board` with gitleaks
     /// at nice 10, both run from fixed paths, gitleaks from the one the
-    /// host names, then deletes the report.
+    /// host names, then deletes the report. `gitleaks git` reads only what
+    /// the commits change in files, so a second gitleaks reads each
+    /// commit's message and the paths it touches ([`Scan::names`]).
     pub(crate) fn run(&self, host: &dyn Host, board: &Path, pushing: &Pushing) -> Scanned {
         let Some(program) = host.gitleaks() else {
             return Scanned::Failed(ScanFailure::NotStarted);
@@ -201,9 +206,140 @@ impl Scan {
             },
             Ok(exited) => Scanned::Failed(ScanFailure::Exited(exited.code)),
         };
+        let scanned = match scanned {
+            Scanned::Failed(failure) => Scanned::Failed(failure),
+            files => match self.names(host, &program, board, &range, scratch.path()) {
+                Err(failure) => Scanned::Failed(failure),
+                Ok(named) if named.is_empty() => files,
+                Ok(mut named) => {
+                    if let Scanned::Found(found) = files {
+                        named.splice(0..0, found);
+                    }
+                    Scanned::Found(named)
+                }
+            },
+        };
         drop(scratch);
         scanned
     }
+
+    /// The findings in the messages of the commits `range` names in
+    /// `board`, and in the paths each touches, from `gitleaks stdin` at nice
+    /// 10 with its report in `scratch`. A finding names its commit, `commit
+    /// message` or `file name` for its file, and its line among that
+    /// commit's message lines or paths; it holds neither text. A line
+    /// ending `gitleaks:allow` is not let through.
+    fn names(
+        &self,
+        host: &dyn Host,
+        program: &str,
+        board: &Path,
+        range: &str,
+        scratch: &Path,
+    ) -> Result<Vec<Finding>, ScanFailure> {
+        let listed = git(
+            host,
+            board,
+            &[
+                "-c",
+                "core.quotePath=false",
+                "log",
+                "--format=%x00%H%n%B%x01",
+                "--name-only",
+                "--diff-merges=first-parent",
+                range,
+            ],
+        );
+        let Some(listed) = listed.filter(crate::origin::Ran::ok) else {
+            return Err(ScanFailure::Unreadable);
+        };
+        let (input, lines) = named_lines(&listed.stdout);
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+        let report = scratch.join("names.json");
+        let arguments: Vec<String> = [
+            "-n",
+            "10",
+            program,
+            "stdin",
+            "--no-banner",
+            "--redact",
+            "--ignore-gitleaks-allow",
+            "--exit-code",
+            "3",
+            "--report-format",
+            "json",
+            "--report-path",
+            &report.display().to_string(),
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let ran = host.run_hiding(
+            &Run {
+                program: NICE,
+                arguments: &arguments,
+                directory: Some(&self.state),
+                input: input.as_bytes(),
+                deadline: self.deadline,
+                added: &[],
+            },
+            &HIDDEN,
+        );
+        let reported = match ran {
+            Err(ProcessError::NotStarted { .. }) => return Err(ScanFailure::NotStarted),
+            Err(_) => return Err(ScanFailure::TimedOut),
+            Ok(exited) if exited.code == Some(0) => return Ok(Vec::new()),
+            Ok(exited) if exited.code == Some(FOUND) => {
+                board_ops::gitleaks::read_report(&report).filter(|found| !found.is_empty())
+            }
+            Ok(exited) => return Err(ScanFailure::Exited(exited.code)),
+        };
+        let reported = reported.ok_or(ScanFailure::Unreadable)?;
+        (reported.into_iter())
+            .map(|found| {
+                let at = usize::try_from(found.line.max(1) - 1).ok();
+                let (commit, file, line) = at
+                    .and_then(|at| lines.get(at))
+                    .ok_or(ScanFailure::Unreadable)?;
+                Ok(Finding {
+                    rule: found.rule,
+                    commit: commit.clone(),
+                    file: (*file).to_owned(),
+                    line: *line,
+                    fingerprint: String::new(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// `git log --format=%x00%H%n%B%x01 --name-only` output as gitleaks's
+/// input, each commit's message lines then its paths, and for each input
+/// line its commit, whether it is in the `commit message` or a `file
+/// name`, and its line among those, from 1.
+fn named_lines(listed: &str) -> (String, Vec<(String, &'static str, u64)>) {
+    let mut input = String::new();
+    let mut lines = Vec::new();
+    for commit in listed
+        .split('\0')
+        .filter(|commit| !commit.trim().is_empty())
+    {
+        let (id, rest) = commit.split_once('\n').unwrap_or((commit, ""));
+        let (message, paths) = rest.split_once('\u{1}').unwrap_or((rest, ""));
+        let paths = paths.lines().filter(|path| !path.is_empty());
+        for (kind, texts) in [
+            ("commit message", message.lines().collect::<Vec<_>>()),
+            ("file name", paths.collect()),
+        ] {
+            for (number, text) in (1_u64..).zip(texts) {
+                input.push_str(text);
+                input.push('\n');
+                lines.push((id.trim().to_owned(), kind, number));
+            }
+        }
+    }
+    (input, lines)
 }
 
 /// The kept fields of each finding in gitleaks's JSON report, or `None`
