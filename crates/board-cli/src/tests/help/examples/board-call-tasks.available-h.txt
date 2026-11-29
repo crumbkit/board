@@ -11,9 +11,10 @@ Options:
       --remote <remote>    A git remote, or owner/name, to choose the repos by in place of the origin of the directory board was started in.
       --repo <repo>        One repo's tasks: / for the board's own tree, or a notes repo's mount path such as /repos/notes-personal; the caller's git remote chooses the repos when left out.
       --session <session>  With program, person and agent, the owner: only tasks it holds or nobody holds, and in held the ones it holds that are not available. The owner's session, by its local_ id.
+      --stdin              Read a JSON object on stdin, to its end, and set each flag over it; a lone - does the same.
   -h, --help               Print help (see more with '--help')
 
-Every input property is a flag. Board also reads a JSON object on stdin that arrives within 100 ms, and each flag replaces stdin's field of the same name.
+Every input property is a flag. Board reads stdin only when --stdin or - is given, and then each flag replaces the field of the same name in the JSON object on stdin.
 
 Examples:
   board call tasks.available

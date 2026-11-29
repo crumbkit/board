@@ -74,8 +74,9 @@ in. `<project>` names what the record concerns, such as the repository
 
        echo '{"project": "<project>", "question": {"question": "<what the owner is asked>", "options": [{"id": "a", "text": "<option a>"}, {"id": "b", "text": "<option b>"}], "recommendation": "a", "why": "<why you recommend it>", "blocked_work": "<what waits on it, in words>", "by": {"session": "<your local_ id>"}}}' | board -C <board> call plans.ask
 
-   `board -C <board> plans ask --project <project>` with the question
-   object, or its fields at the top level, on stdin files the same record.
+   `board -C <board> plans ask --project <project> --stdin` with the
+   question object, or its fields at the top level, on stdin files the same
+   record. Without `--stdin`, a call given flags does not read stdin.
 
    When `outcome` is `filed`, it wrote `/projects/<project>/questions/<id>`.
    When it is `merged`, an open question already asks the same words and

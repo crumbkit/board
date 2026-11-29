@@ -1,6 +1,7 @@
 //! The command line and what each command does with it.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use board_model::{
@@ -42,7 +43,7 @@ use crumbkit::{Sink, Unparsed};
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::{Input, Stdin, TypeCommand, call, put};
+use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
@@ -271,11 +272,12 @@ Examples:
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
-Board reads stdin only when no flag is given and the capability admits an
-input property that is not a flag; `-h` on the capability says which. With
---capability, the input goes on stdin. An enabled plugin's name, or its
-alias, runs a capability too: `board tasks available` is
-`board call tasks.available`.
+With no flag, Board reads the input as JSON on stdin when the capability
+admits an input property that is not a flag; `-h` on the capability says
+which. With flags, Board reads stdin only when --stdin or - is given, and
+sets the flags over the JSON object there. With --capability, the input
+goes on stdin. An enabled plugin's name, or its alias, runs a capability
+too: `board tasks available` is `board call tasks.available`.
 
 Examples:
   board call tasks.available
@@ -383,7 +385,7 @@ impl Command {
 pub(crate) fn run(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     run_typed(arguments, None, context, stdin, ran)
@@ -396,7 +398,7 @@ pub(super) fn run_typed(
     arguments: impl IntoIterator<Item = OsString>,
     typed: Option<&str>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // Every exit prints the warnings for the undated writes it made.
@@ -416,7 +418,7 @@ pub(super) fn run_typed(
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // The one place the binary names its build: every board opened after
@@ -507,9 +509,9 @@ fn run_command(
     let prefix = prefix.as_ref();
     let from = (clone.as_deref(), cli.unchosen(&start));
     let output = match grafted {
-        Some((target, mut flags)) => {
+        Some((target, mut flags, read)) => {
             graft::resolve(found.as_ref(), &mut flags, prefix);
-            let input = graft::input(found.as_ref(), &flags, stdin);
+            let input = graft::input(found.as_ref(), &flags, read, stdin);
             let calling = (&target, from.1);
             call(&board, context, printer, calling, Some(flags), input)
         }
@@ -578,7 +580,7 @@ fn command(
     printer: Printer,
     prefix: Option<&Prefix>,
     from: (Option<&std::path::Path>, Option<&std::path::Path>),
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
 ) -> Output {
     let (clone, unchosen) = from;
     let behind = |refusal| uri::behind(refusal, clone);

@@ -284,9 +284,10 @@ fn sent(data: &Scenario) -> Value {
 }
 
 /// What the real `board` printed when run with `arguments` and stdin a pipe
-/// nobody writes to or closes, as an agent's shell can leave it. It must
-/// exit within ten seconds, or it is killed and the test fails.
-fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str]) -> Output {
+/// that holds `written` and that nobody closes, as an agent's shell or
+/// `(echo x; sleep 4) |` can leave it. It must exit within ten seconds, or
+/// it is killed and the test fails.
+fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str], written: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_board"))
         .args(arguments)
         .current_dir(board.workdir())
@@ -300,7 +301,8 @@ fn left_open(board: &Scenario, data: &Scenario, arguments: &[&str]) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let _open = child.stdin.take();
+    let mut open = child.stdin.take().unwrap();
+    open.write_all(written.as_bytes()).unwrap();
     for _ in 0..1000 {
         if child.try_wait().unwrap().is_some() {
             return child.wait_with_output().unwrap();
@@ -318,7 +320,7 @@ fn a_capability_whose_inputs_are_all_flags_answers_with_stdin_left_open() {
         &data,
         &json!({"properties": {"limit": {"type": "integer"}}}),
     );
-    let output = left_open(&board, &data, &["call", "chores.due"]);
+    let output = left_open(&board, &data, &["call", "chores.due"], "");
     assert!(
         output.status.success(),
         "{}",
@@ -334,11 +336,11 @@ fn a_target_nobody_offers_is_refused_with_stdin_left_open_and_the_offered_one_an
         &data,
         &json!({"properties": {"limit": {"type": "integer"}}}),
     );
-    let typo = left_open(&board, &data, &["--json", "call", "chores.dew"]);
+    let typo = left_open(&board, &data, &["--json", "call", "chores.dew"], "");
     assert_eq!(typo.status.code(), Some(1));
     let refused: Value = serde_json::from_slice(&typo.stdout).unwrap();
     assert_eq!(refused["code"], "board::plugin::no_capability");
-    let offered = left_open(&board, &data, &["--json", "call", "chores.due"]);
+    let offered = left_open(&board, &data, &["--json", "call", "chores.due"], "");
     assert_eq!(offered.status.code(), Some(0));
 }
 
@@ -379,7 +381,7 @@ fn a_capability_whose_schema_admits_properties_by_pattern_reads_stdin() {
 }
 
 #[test]
-fn bad_input_with_stdin_left_open_is_refused_at_once_without_the_ignored_stdin_note_and_its_written_twin_has_it()
+fn bad_input_with_stdin_left_open_is_refused_at_once_with_the_stdin_flag_hint_and_its_stdin_flag_twin_merges()
  {
     let (board, data) = fixture(&["chores"]);
     let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
@@ -396,22 +398,107 @@ fn bad_input_with_stdin_left_open_is_refused_at_once_without_the_ignored_stdin_n
             .unwrap_or_default()
             .to_owned()
     };
-    let open = recovery(&left_open(&board, &data, &arguments));
-    assert!(!open.contains("ignored stdin"), "{open}");
-    let written = board_call(&board, &data, &arguments, r#"["2026-10-05"]"#);
-    assert!(
-        recovery(&written).starts_with(
-            "Board ignored stdin because it is not a JSON object, and chores.due takes every \
-             input as a flag; give the input as --before and --limit"
-        ),
-        "{}",
-        recovery(&written)
-    );
-    let merged = board_call(&board, &data, &arguments, r#"{"before": "2026-10-05"}"#);
+    let hint = "Board did not read stdin, because chores.due takes every input as a flag and \
+                reads stdin only with --stdin or -; give the input as --before and --limit, or \
+                add --stdin to merge a JSON object on stdin with the flags";
+    for written in ["", "x\n", r#"{"before": "2026-10-05"}"#] {
+        let open = recovery(&left_open(&board, &data, &arguments, written));
+        assert!(open.starts_with(hint), "{written:?}: {open}");
+    }
+    let read = [&arguments[..], &["--stdin"]].concat();
+    let merged = board_call(&board, &data, &read, r#"{"before": "2026-10-05"}"#);
     assert!(
         merged.status.success(),
         "{}",
         String::from_utf8_lossy(&merged.stderr)
     );
     assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
+}
+
+#[test]
+fn a_flagged_call_whose_stdin_holds_a_line_and_stays_open_answers_on_its_flags() {
+    let (board, data) = fixture(&["chores"]);
+    let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
+    install_due(&data, &json!({"properties": properties}));
+    let arguments = ["call", "chores.due", "--limit", "3"];
+    let output = left_open(&board, &data, &arguments, "x\n");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(sent(&data), json!({"limit": 3}));
+}
+
+#[test]
+fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merges_it() {
+    let (board, data) = fixture(&["chores"]);
+    let properties = json!({"before": {"type": "string"}, "limit": {"type": "integer"}});
+    install_due(&data, &json!({"properties": properties}));
+    let arguments = ["call", "chores.due", "--limit", "3", "--stdin"];
+    let binary = Path::new(env!("CARGO_BIN_EXE_board"));
+    let mut child = Command::new(binary)
+        .args(arguments)
+        .current_dir(board.workdir())
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("XDG_DATA_HOME", data.workdir())
+        .env("XDG_CACHE_HOME", data.workdir().join("cache"))
+        .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut late = child.stdin.take().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    late.write_all(br#"{"before": "2026-10-05", "limit": 9}"#)
+        .unwrap();
+    drop(late);
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
+    assert!(
+        stderr.contains(
+            "note: Board merged stdin's fields before and limit with the flag --limit; \
+             --limit replaced stdin's limit"
+        ),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_while_read_loop_that_calls_tasks_add_with_flags_writes_a_task_for_each_line() {
+    let (board, data) = fixture(&["tasks"]);
+    board.write("titles", Item::File("loop-a\nloop-b\nloop-c\n"));
+    let binary = Path::new(env!("CARGO_BIN_EXE_board"));
+    let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
+    let output = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(
+            r#"board plugin enable tasks > /dev/null || exit 1
+while read t; do board call tasks.add --repo / --reason r --title "$t" || exit 1; done < titles"#,
+        )
+        .current_dir(board.workdir())
+        .env_clear()
+        .env("PATH", path)
+        .env("XDG_DATA_HOME", data.workdir())
+        .env("XDG_CACHE_HOME", data.workdir().join("cache"))
+        .env("XDG_CONFIG_HOME", data.workdir().join("config"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for title in ["loop-a", "loop-b", "loop-c"] {
+        let task = board.workdir().join(format!("tasks/{title}.md"));
+        assert!(
+            task.exists(),
+            "{title}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }

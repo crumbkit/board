@@ -1212,15 +1212,15 @@ fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is
     assert_eq!(board.head(), head);
 }
 
-/// `board plans ask --project a` with the question on stdin, nested or
-/// flat, files it, and stderr names the stdin fields Board merged with the
-/// flag.
+/// `board plans ask --project a --stdin` with the question on stdin,
+/// nested or flat, files it, and stderr names the stdin fields Board merged
+/// with the flag.
 #[test]
-fn plans_ask_with_a_project_flag_reads_the_question_from_stdin_nested_or_flat() {
+fn plans_ask_with_a_project_flag_and_the_stdin_flag_reads_the_question_from_stdin_nested_or_flat() {
     let board = board();
     let nested = json!({"question": {"question": "Ship it?", "by": {"session": "local_0a1b"}}});
     let filed = board.run_with(
-        &["--json", "plans", "ask", "--project", "a"],
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
         &nested.to_string(),
     );
     assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
@@ -1233,7 +1233,7 @@ fn plans_ask_with_a_project_flag_reads_the_question_from_stdin_nested_or_flat() 
     );
     let flat = json!({"question": "Ship it now?", "by": {"session": "local_0a1b"}});
     let filed = board.run_with(
-        &["--json", "plans", "ask", "--project", "a"],
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
         &flat.to_string(),
     );
     assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
