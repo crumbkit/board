@@ -1,0 +1,61 @@
+//! The owner-approval checks of earlier phases that a later phase's gate
+//! carries, so an added path that is not a test, doc or CHANGELOG path
+//! brings the plan back to the owner after plan.
+
+use super::revision::{self, Standing};
+use super::{CheckKind, Observed, kinds};
+use crate::flow;
+
+/// The checks of the phases of `flow` before `phase` that count the
+/// owner's approval of the plan, such as the development flow's
+/// `owner-approval`. A later phase's gate carries them, and each stops the
+/// change only when an added path that is not a test, doc or CHANGELOG
+/// path lapsed the approval ([`owners_judged`]).
+pub(crate) fn carried(flow: Option<&flow::Flow>, phase: &str) -> Vec<flow::Check> {
+    let Some(flow) = flow else {
+        return Vec::new();
+    };
+    let Some(at) = flow.phases.iter().position(|each| each.name == phase) else {
+        return Vec::new();
+    };
+    (flow.phases[..at].iter())
+        .flat_map(|each| &each.checks)
+        .filter(|each| each.kind.known() == Some(&CheckKind::Records) && kinds::answers_count(each))
+        .cloned()
+        .collect()
+}
+
+/// Whether `each` is a check that [`carried`] carries into the change's
+/// phase, rather than one of the phase's own.
+fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
+    !observed.checks().iter().any(|own| own.id == each.id)
+        && (carried(observed.flow.as_ref(), &observed.change.phase).iter())
+            .any(|carried| carried.id == each.id)
+}
+
+/// What a check that counts the owner's answers says, as
+/// `kinds::owners_judged` judges it, or for a carried check: missing only
+/// when no approval counts and at least one lapsed through an added path
+/// that is not a test, doc or CHANGELOG path. After plan, any other lapse,
+/// and a refusal to list the revisions, is not judged.
+pub(super) fn owners_judged(
+    observed: &Observed,
+    each: &flow::Check,
+) -> Option<Result<String, String>> {
+    if !is_carried(observed, each) {
+        return kinds::owners_judged(observed, each);
+    }
+    if observed.revisions.is_err() {
+        return Some(Ok(String::new()));
+    }
+    let rules = each.conditions.as_ref().unwrap_or(&revision::NONE);
+    let judged = revision::approvals(observed, each, rules, None);
+    let counts = judged.iter().any(|(_, standing)| standing.counts());
+    let by_paths: Vec<(String, Standing)> = (judged.into_iter())
+        .filter(|(_, standing)| standing.lapsed_by_paths())
+        .collect();
+    Some(match revision::lapsed(observed, &by_paths) {
+        Some(lapsed) if !counts => Err(lapsed),
+        _ => Ok(String::new()),
+    })
+}

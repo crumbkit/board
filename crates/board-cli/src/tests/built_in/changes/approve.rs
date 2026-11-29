@@ -339,9 +339,10 @@ fn revise(personal: &Personal, text: &str, paths: &[&str]) {
 }
 
 #[test]
-fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_paths_and_loses_it_for_data() {
+fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_and_loses_it_for_a_source_path_or_data()
+ {
     let personal = signed();
-    revise(&personal, PLAN, &["/src/**"]);
+    revise(&personal, PLAN, &["/tests/**"]);
     let (status, detail) = approval(&personal);
     assert_eq!(status, "pass", "{detail}");
     assert_eq!(
@@ -349,8 +350,18 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_paths_and_l
         "the owner approved plans/1 with Touch ID, and the current plan changes only its `paths` \
          since, which needs no new approval"
     );
+    revise(&personal, PLAN, &["/tests/**", "/src/**"]);
+    let (status, detail) = approval(&personal);
+    assert_eq!(status, "missing");
+    assert!(
+        detail.starts_with(
+            "the owner approved plans/1 with Touch ID, and the current plan changes its `paths`, \
+             adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner again"
+        ),
+        "{detail}"
+    );
     let data = PLAN.replace("## Data\n\nNone.", "## Data\n\nOne row per run.");
-    revise(&personal, &data, &["/src/**"]);
+    revise(&personal, &data, &["/tests/**"]);
     let (status, detail) = approval(&personal);
     assert_eq!(status, "missing");
     assert!(
@@ -370,7 +381,7 @@ fn a_plan_revised_through_changes_plan_after_the_panes_answer_makes_owner_approv
     revise(
         &personal,
         &PLAN.replace("A suite stops.", "A suite stops and retries."),
-        &["/src/**"],
+        &["/tests/**"],
     );
     let (status, detail) = approval(&personal);
     assert_eq!(status, "missing");

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `board changes plan-amend --paths <path>` adds a path to the change's
+  plan without a rewrite. The flag repeats, takes a mounted path or one
+  inside the repository, and may stand alone or beside `--proves` and
+  `--does-not-prove`. A test, doc or CHANGELOG path keeps the owner's
+  approval of an earlier revision, with the warning
+  `changes::amend::paths_added`. Any other path lapses that approval, with
+  `changes::amend::approval_lapsed`. The plugin README defines which paths
+  count. An amendment that only adds paths writes no
+  `changes/amendment/v1`, so no record schema changes.
+- `owner-approval` treats a plan path added since the approved revision as
+  a change in substance unless it is a test, doc or CHANGELOG path, however
+  the path was added. Build, review and land carry the check from plan,
+  and `next` waits on the owner there only when such a path lapsed the
+  approval.
+
 ## 0.1.9 (2026-11-29)
 
 - A plugin call's string flag, and each item of a list flag, takes a value

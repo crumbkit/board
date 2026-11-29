@@ -48,3 +48,52 @@ fn a_heading_inside_a_code_fence_is_not_filled_and_the_section_is_appended() {
         Some(format!("{text}\n## What the tests prove\n\nIt stops.\n"))
     );
 }
+
+/// The owner's answer /projects/board/answers/20261129T0312Z-a922 keeps his
+/// approval for added test, doc and CHANGELOG paths; each line of that rule
+/// has a path on both sides.
+#[test]
+fn test_doc_and_changelog_paths_keep_the_approval_and_every_other_path_does_not() {
+    use super::kind::Kind::{self, Changelog, Doc, Other, Test};
+    let cases: [(&str, Kind); 28] = [
+        ("tests/a.rs", Test),
+        ("crates/x/tests/**", Test),
+        ("crates/x/src/amend/tests.rs", Test),
+        ("src/foo_test.go", Test),
+        ("src/test_foo.py", Test),
+        ("src/a.test.ts", Test),
+        ("spec/a.rb", Test),
+        ("docs/x.rs", Doc),
+        ("docs/*", Doc),
+        ("README.md", Doc),
+        ("plugins/changes/README.md", Doc),
+        ("CHANGELOG.md", Changelog),
+        ("crates/x/CHANGELOG", Changelog),
+        ("src/testing.rs", Other),
+        ("src/main.rs", Other),
+        ("src/contest.rs", Other),
+        ("Docs/x.rs", Other),
+        ("Tests/a.rs", Other),
+        ("plugins/changes/SKILL.md", Other),
+        ("AGENTS.md", Other),
+        ("skills/x/skill.MD", Other),
+        ("NOTES.MD", Doc),
+        ("CLAUDE.md", Other),
+        ("src/test_*", Other),
+        ("src/*_test.rs", Other),
+        ("src/*.md", Other),
+        ("tests/../src/main.rs", Other),
+        ("**", Other),
+    ];
+    for (path, kind) in cases {
+        assert_eq!(
+            Kind::of("/repos/x", &format!("/repos/x/{path}")),
+            kind,
+            "{path}"
+        );
+    }
+    assert_eq!(Kind::of("/repos/x", "/repos/y/tests/a.rs"), Other);
+    assert_eq!(Kind::of("/repos/x", "/repos/xy/tests/a.rs"), Other);
+    assert!(Test.keeps_approval() && Doc.keeps_approval() && Changelog.keeps_approval());
+    assert!(!Other.keeps_approval());
+}

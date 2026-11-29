@@ -170,7 +170,7 @@ fn routine_rewrites_keep_the_answer_and_the_detail_names_the_approved_revision()
     let cases = [
         (
             PLAN.to_owned(),
-            json!({"paths": ["/repos/x/src/**"]}),
+            json!({"paths": ["/repos/x/tests/**", "/repos/x/docs/a.md", "/repos/x/CHANGELOG.md"]}),
             "its `paths`",
         ),
         (
@@ -477,7 +477,7 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
         PLAN,
         PLAN,
         &stores(),
-        &json!({"paths": ["/x/**"]}),
+        &json!({"paths": ["/repos/x/tests/a.rs"]}),
     );
     let signed = || Approval::Signed(EARLIER.to_owned());
     assert_eq!(
@@ -593,4 +593,94 @@ fn a_mockup_agreement_naming_the_current_revision_does_not_approve_the_plan() {
     let text = super::planned(&ux, "None.");
     let given = revised(agreed, &[], &text, &text, &stores(), &json!({}));
     assert_eq!(given.statuses()["owner-approval"], "missing");
+}
+
+/// The owner's answer /projects/board/answers/20261129T0312Z-a922: a path
+/// added since the approved revision that is not a test, doc or CHANGELOG
+/// path lapses the approval, and the detail names it; a removed path does
+/// not.
+#[test]
+fn an_added_source_path_makes_the_answer_lapse_and_a_removed_path_does_not() {
+    let added = json!({"paths": ["/repos/x/tests/a.rs", "/repos/x/src/main.rs"]});
+    let (status, detail) = owner_approval(&answered_earlier(PLAN, &stores(), &added));
+    assert_eq!(status, Status::Missing);
+    assert_eq!(
+        detail,
+        "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, adding \
+         /repos/x/src/main.rs, which is not a test, doc or CHANGELOG path; ask the owner again \
+         with the question `board changes ask` files, or with `board changes approve` and \
+         Touch ID"
+    );
+    let mut earlier = record(EARLIER, &stores(), &json!({}), &["/q/1", "/a/1"]);
+    earlier["paths"] = json!(["/repos/x/src/main.rs", "/repos/x/src/lib.rs"]);
+    let removed = revised(
+        owners_answer(EARLIER),
+        &["/q/1", "/a/1"],
+        PLAN,
+        PLAN,
+        &stores(),
+        &json!({"paths": ["/repos/x/src/main.rs"]}),
+    )
+    .revisions(Ok(vec![
+        revision(EARLIER, &earlier, Some(PLAN)),
+        revision(
+            CURRENT,
+            &record(
+                CURRENT,
+                &stores(),
+                &json!({"paths": ["/repos/x/src/main.rs"]}),
+                &["/q/1", "/a/1"],
+            ),
+            Some(PLAN),
+        ),
+    ]));
+    assert_eq!(owner_approval(&removed).0, Status::Pass);
+}
+
+/// The owner-approval check of plan is carried into each later phase, and
+/// stops the change there only when an added source path lapsed the
+/// approval; an added test path, or an Outcome rewrite after plan, does
+/// not stop it.
+#[test]
+fn a_later_phase_waits_on_the_owner_when_an_added_source_path_lapses_the_approval() {
+    let in_build = |text: &str, paths: Value| {
+        let mut given = answered_earlier(text, &stores(), &json!({"paths": paths}));
+        given.phase = "build";
+        given
+    };
+    let lapsed = in_build(PLAN, json!(["/repos/x/src/main.rs"]));
+    let check = (gate(&lapsed.observed()).into_iter())
+        .find(|each| each.check == "owner-approval")
+        .expect("the carried owner-approval check");
+    assert_eq!(check.status, Status::Missing);
+    assert_eq!(check.actor, crate::flow::Actor::Owner);
+    assert!(
+        check.detail.contains("adding /repos/x/src/main.rs"),
+        "{}",
+        check.detail
+    );
+    let tested = in_build(PLAN, json!(["/repos/x/tests/a.rs"]));
+    assert!(
+        !tested.statuses().contains_key("owner-approval"),
+        "{:?}",
+        tested.statuses()
+    );
+    let outcome = PLAN.replace("A suite stops.", "A suite stops and retries.");
+    let rewritten = in_build(&outcome, json!([]));
+    assert!(
+        !rewritten.statuses().contains_key("owner-approval"),
+        "{:?}",
+        rewritten.statuses()
+    );
+    let mut none = answered_earlier(
+        PLAN,
+        &json!({"ux": "none", "data": "none", "lifecycle": "none"}),
+        &json!({"paths": ["/repos/x/src/main.rs"]}),
+    );
+    none.phase = "build";
+    assert!(
+        !none.statuses().contains_key("owner-approval"),
+        "{:?}",
+        none.statuses()
+    );
 }

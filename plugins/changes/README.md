@@ -395,8 +395,8 @@ of `changes` still fails `review`.
   every missing check that blocks is the owner's or a reviewer's,
   `waiting_on` names them and `ask` holds the question to put to them,
   built from those checks' details and remedies. `amended` lists the headings each
-  `plan-amend` since the last full plan filled, and is left out when there
-  is none. `filled` lists, one line each, what "Filling" recorded or only
+  `plan-amend` since the last full plan filled, stepping over an
+  amendment that only added paths, and is left out when there is none. `filled` lists, one line each, what "Filling" recorded or only
   suggests, and is left out when there is neither. When the change has no
   task and exactly one open task has its title, the `task` check's remedy
   names `board changes attach --path <change> --task <that task>`.
@@ -694,23 +694,58 @@ of `changes` still fails `review`.
   separated by whitespace. The `uses` limit comes from
   `/evals/board-standards-selection` in the owner's board: agents that chose
   standards from each directory's `index.md` stayed within it.
-- `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>]`
+- `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>] [--paths <path>]...`
   writes a new plan version that only adds text under the
   headings "What the tests prove" (`proves`) and "What the tests do not
-  prove" (`does_not_prove`) of the change's current plan. It takes no paths
-  and no owed entries: those widen the scope the owner approved, so they
-  still need the owner's resend with `plan`. Text goes under the heading
+  prove" (`does_not_prove`) of the change's current plan, paths to its
+  `paths`, or both. It takes no owed entries, which still need the owner's
+  resend with `plan`. `--paths` repeats, one path each time: a mounted
+  path or SQLite GLOB pattern, such as `/repos/board/crates/x/tests/a.rs`,
+  or a path inside the repository, such as `crates/x/tests/a.rs`, read
+  under the change's mount. A path the plan already lists is skipped, and
+  a path outside the mount is refused as `changes::plan::outside_mount`.
+  The output lists the paths added in `paths`, and its `warnings` name
+  them: `changes::amend::paths_added` when each is a test, doc or
+  CHANGELOG path, which keeps an owner approval of an earlier revision,
+  and `changes::amend::approval_lapsed`, naming the others, when any is
+  not, because such a path lapses that approval (Flows says how
+  `owner-approval` judges a revision). The owner chose this line in
+  `/projects/board/answers/20261129T0312Z-a922` in his board. Board reads
+  the path inside the repository, split on `/`:
+
+  - a CHANGELOG path's last segment is `CHANGELOG.md` or `CHANGELOG`;
+  - a test path has a directory named `tests`, `test`, `__tests__` or
+    `spec`, or a file name whose stem (the part before its first `.`) is
+    `test` or `tests`, starts with `test_` or ends with `_test`, `_tests`
+    or `_spec`, or that holds `.test.` or `.spec.`;
+  - a doc path has a directory named `docs` or `doc`, or a file name that
+    ends in `.md` in any case, other than `AGENTS.md`, `CLAUDE.md` and
+    `SKILL.md` in any case, which instruct agents;
+  - any other path, a path outside the mount and a path with an empty,
+    `.` or `..` segment are other paths. Directory names compare exactly,
+    so `Docs/a.md` is a doc path by its `.md` and `Docs/a.rs` is not. A file
+    name that holds a GLOB character (`*`, `?` or `[`) counts only through
+    its directories, because a GLOB `*` also matches `/`: `tests/**` and
+    `docs/*` count, and `src/*_test.rs` and `src/*.md` do not.
+
+  Text goes under the heading
   when the plan's text has it with nothing under it, or after the text
   under a new `##` heading when it has none; every other byte of the text
-  is kept. The new plan copies `uses`, `paths`, `considered`, `owed`,
-  `answers`, `lifecycle` and `records`, and becomes the change's plan. The
-  same write puts a `changes/amendment/v1` at
+  is kept. The new plan copies `uses`, `paths` with the added paths after
+  them, `considered`, `owed`, `answers`, `lifecycle` and `records`, and
+  becomes the change's plan. When it fills a heading, the same write puts
+  a `changes/amendment/v1` at
   `/changes/<name>/amendments/<stamp>`: `plan`, the version it wrote,
   `from`, the version it added to, and `sections`, the headings it filled.
+  An amendment that only adds paths writes no amendment record, so the
+  record's schema is unchanged, and the output's `amendment` names the
+  plan version it wrote;
+  `next` steps over its plan to the one before when it lists amendments,
+  since that plan differs from it only by having fewer paths.
   `next` lists, as `amended`, each amendment since the last plan `plan`
   wrote, oldest first, and the pull request body lists them under "Plan
   amendments", so the owner sees what was added after the plan was
-  approved. It refuses an input that fills no heading
+  approved. It refuses an input that fills no heading and adds no path
   (`changes::amend::nothing`), a heading that already holds text
   (`changes::amend::section_held`, whose `sections` names them), and a
   change with no plan record (`changes::amend::no_plan`). Like `plan`, it
@@ -1144,10 +1179,15 @@ it signed; `next` tries each revision, newest first.
 
 The approval counts while the current plan does not differ from that
 revision in substance. The plan differs in substance when its `answers`
-differ, or when the text of its Outcome, Out of scope, UX or Data section
-differs once runs of whitespace are collapsed. A missing section counts as
-empty text. Any other change, such as `paths`, `owed`, `uses`, `considered`,
-the Tests sections, Problem or a decision log, is routine. A passing check
+differ, when the text of its Outcome, Out of scope, UX or Data section
+differs once runs of whitespace are collapsed, or when its `paths` list a
+path the approved revision does not that is not a test, doc or CHANGELOG
+path, as `plan-amend` defines them; the detail names those paths. The
+rule compares the two revisions, so it holds whether `plan-amend` or a
+`plan` resend added the path. A missing section counts as empty text. Any
+other change, such as a removed path, an added test, doc or CHANGELOG
+path, `owed`, `uses`, `considered`, the Tests sections, Problem or a
+decision log, is routine. A passing check
 whose approval is of an earlier revision names that revision and the
 routine parts changed since, and the reviewer raises a finding when such a
 change alters what the owner approved. A missing check names the approved
@@ -1156,8 +1196,14 @@ Board no longer reads lapses too. When Board refuses to list the
 revisions, the check is missing and quotes the refusal.
 
 Two limits apply. `owner-approval` is a check of the plan phase, so the
-lapse applies only while the change is in plan; a plan rewritten in build,
-review or land is not judged against the owner's approval again. And an
+lapse applies in full only while the change is in plan. The gate of each
+later phase carries the flow's owner-approval checks of earlier phases,
+with their `when`, and lists one only when it is missing: when no
+approval counts and at least one lapsed through an added path that is
+not a test, doc or CHANGELOG path. `next` then waits on the owner, and an
+approval of the current revision passes it. A plan rewritten in build,
+review or land in its Outcome, Out of scope, UX or Data text, or its
+answers, is not judged against the owner's approval again. And an
 answer's approval is judged against the approved revision's record and
 text as Board holds them now, so it trusts that no one edits a revision's
 files in place; only the Touch ID approval's digest notices such an edit.
