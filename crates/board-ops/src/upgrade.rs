@@ -4,13 +4,12 @@
 //! that apply it, with a dated note in `/notes/` that tells the agents on
 //! other machines what changed.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use board_model::{Code, LogicalPath, ObjectId, PluginName, Refusal, Source, canonical_json};
+use board_model::{Code, LogicalPath, ObjectId, PluginName, Refusal, canonical_json};
 use board_plugin::Target;
-use board_tree::{Working, WriteGate};
+use board_tree::WriteGate;
 use jiff::civil::Date;
 use serde_json::Value;
 
@@ -21,9 +20,14 @@ use crate::put::{Expect, PutError};
 use crate::version::{MinBoard, Running, STAMPS_FROM, Version, install};
 use crate::{Board, CallFailed};
 
+mod guard;
+mod notes;
 mod release;
 #[cfg(test)]
 mod tests;
+
+use guard::Guard;
+use notes::note_text;
 
 pub use release::{RELEASES_URL, Release, newest_release};
 
@@ -33,6 +37,10 @@ pub(crate) const NOTE_DAYS: i64 = 14;
 /// How many days a machine's last note keeps it among the machines that
 /// must leave a note before `apply` raises `min_board`.
 pub(crate) const MACHINE_DAYS: i64 = 90;
+
+/// The line of a note that says its apply has not finished.
+pub(crate) const PENDING: &str =
+    "- This apply has not finished; the next apply on this machine rewrites this note.";
 
 /// The folder the notes are in.
 const NOTES: &str = "notes";
@@ -141,6 +149,8 @@ pub struct UpgradeCheck {
     /// Each machine that has left no note for the running release.
     pub waiting: Vec<String>,
     pub steps: Vec<Step>,
+    /// What only the person may settle, in words that name no command.
+    pub notices: Vec<String>,
     /// The notes dated within the last 14 days, newest first.
     pub notes: Vec<Note>,
 }
@@ -178,65 +188,8 @@ pub struct Applying<'a> {
     pub today: Date,
     /// The board-side steps of each release, `RELEASE_ROWS` but in tests.
     pub rows: &'a [ReleaseRow],
-}
-
-/// The notes' file names, read as `<date>-board-<version>-on-<machine>.md`.
-#[derive(Debug, Default)]
-struct Machines {
-    /// Each machine's newest release from its notes, and the newest date.
-    newest: BTreeMap<String, (Version, Date)>,
-    /// Machines with a places join.
-    joined: BTreeSet<String>,
-}
-
-impl Machines {
-    /// Each machine, other than `this`, that left a note within 90 days of
-    /// `today` or has a join, and has no note for `release` or a newer one.
-    fn lacking(&self, this: &str, release: &Version, today: Date) -> Vec<String> {
-        let recent = (self.newest.iter())
-            .filter(|(_, (_, date))| days_between(*date, today) <= MACHINE_DAYS)
-            .map(|(machine, _)| machine.clone());
-        let machines: BTreeSet<String> = recent.chain(self.joined.iter().cloned()).collect();
-        (machines.into_iter())
-            .filter(|machine| machine != this)
-            .filter(|machine| {
-                (self.newest.get(machine)).is_none_or(|(version, _)| version < release)
-            })
-            .collect()
-    }
-
-    /// The newest release any machine's note names, when it is newer than
-    /// `running`. A source build has none, since its apply enables nothing.
-    fn newer_than(&self, running: &Running) -> Option<Version> {
-        let newest = self.newest.values().map(|(version, _)| *version).max()?;
-        (!running.is_source() && newest > running.version).then_some(newest)
-    }
-}
-
-/// The days from `from` to `to`.
-fn days_between(from: Date, to: Date) -> i64 {
-    from.until(to)
-        .map_or(i64::MAX, |span| i64::from(span.get_days()))
-}
-
-/// The date, version and machine a note's file name `name` gives, when it
-/// is one `apply` writes.
-fn parse_note_name(name: &str) -> Option<(Date, Version, String)> {
-    let (date, rest) = (name.get(..10)?, name.get(10..)?);
-    let date: Date = date.parse().ok()?;
-    let rest = rest.strip_prefix("-board-")?.strip_suffix(".md")?;
-    let (version, machine) = rest.split_once("-on-")?;
-    Some((date, version.parse().ok()?, machine.to_owned()))
-}
-
-/// The date a note's file name starts with.
-fn note_date(name: &str) -> Option<Date> {
-    name.get(..10)?.parse().ok()
-}
-
-/// The file name of the note `apply` writes on `machine` for `release`.
-fn note_name(today: Date, release: &Version, machine: &str) -> String {
-    format!("{today}-board-{release}-on-{machine}.md")
+    /// The newest release `check` found, from its cache, if it found one.
+    pub newest: Option<Release>,
 }
 
 impl Board {
@@ -258,34 +211,43 @@ impl Board {
         let this = machine.as_deref().unwrap_or_default();
         let waiting = read.lacking(this, &running.version, today);
         let noted = (read.newest.get(this)).is_some_and(|(version, _)| *version >= running.version);
-        // A machine's note for a newer release means the board may hold that
-        // release's schemas unstamped, which apply here would replace.
-        let newer = read.newer_than(&running);
+        let floor = self.min_board_version();
+        // A note for a newer release on a board below 0.1.10 means the board
+        // may hold that release's schemas unstamped, which apply here leaves.
+        let guard = self.guard(&read, floor, newest.as_ref().ok(), today)?;
         let state = match (&gate, &newest) {
             (Some(WriteGate::TooOld { .. } | WriteGate::Unreadable { .. }), _) => {
                 MachineState::TooOld
             }
             (_, Ok(release)) if release_newer(release, &running) => MachineState::Behind,
-            _ if newer.is_some() => MachineState::Behind,
+            _ if guard.is_some() => MachineState::Behind,
             _ => MachineState::Current,
         };
-        let schemas = match (behind.is_empty(), newer) {
-            (true, _) => SchemaState::Current,
-            (false, Some(_)) => SchemaState::Newer,
-            (false, None) => SchemaState::Older,
+        let covered = |behind: &Behind| {
+            guard
+                .as_ref()
+                .is_some_and(|guard| guard.covers(&behind.plugin))
+        };
+        let schemas = if behind.is_empty() {
+            SchemaState::Current
+        } else if behind.iter().all(covered) {
+            SchemaState::Newer
+        } else {
+            SchemaState::Older
         };
         let mut steps = Vec::new();
         if state != MachineState::Current {
             let released = (newest.as_ref().ok()).and_then(|release| release.version.parse().ok());
+            let newer = guard.as_ref().map(|guard| guard.release);
             let version = released.max(newer).unwrap_or(running.version);
-            let why = match (state, newer) {
+            let why = match (state, &guard) {
                 (MachineState::TooOld, _) => format!(
                     "this Board is {}, below the board's min_board, so every write and sync is refused",
                     running.version
                 ),
-                (_, Some(newer)) => format!(
-                    "a note in /notes names Board {newer}, newer than this Board {}, so apply here would replace that release's schemas and leaves them",
-                    running.version
+                (_, Some(guard)) => format!(
+                    "{}. Until then apply here leaves the schemas that release planned to enable and runs no migration",
+                    guard.reason()
                 ),
                 (MachineState::Behind | MachineState::Current, None) => format!(
                     "Board {version} is released and this machine runs {}",
@@ -300,7 +262,6 @@ impl Board {
         // A release build's apply raises min_board to its release once every
         // enable and migration goes through, so while min_board is lower an
         // apply that refused has more to do, and a rerun retries it.
-        let floor = self.min_board_version();
         let unraised = !running.is_source() && floor.is_none_or(|floor| floor < running.version);
         let why = if schemas == SchemaState::Older {
             Some("the board holds older schemas, which apply replaces, and it writes this machine's note".to_owned())
@@ -318,7 +279,10 @@ impl Board {
         } else {
             None
         };
-        if let Some(why) = why.filter(|_| state != MachineState::TooOld && newer.is_none()) {
+        // While the guard holds, apply has work only for older schemas the
+        // guard does not cover; it runs no migration and raises nothing.
+        let applies = guard.is_none() || schemas == SchemaState::Older;
+        if let Some(why) = why.filter(|_| state != MachineState::TooOld && applies) {
             steps.push(Step {
                 command: "board upgrade apply".to_owned(),
                 why,
@@ -335,6 +299,7 @@ impl Board {
             plugins: behind,
             waiting,
             steps,
+            notices: Vec::new(),
             notes: self.recent_notes(today)?,
         })
     }
@@ -347,9 +312,14 @@ impl Board {
     /// machine's note, unless one for this release is there. Each machine
     /// that has left no note for this release is named in `waiting`; it
     /// installs this release before it writes the board again. A source
-    /// build writes only its note. While a note names a newer release than
-    /// this one, apply enables nothing and lists each plugin it would have
-    /// enabled as refused, since that release's schemas may be unstamped.
+    /// build writes only its note.
+    ///
+    /// Below 0.1.10 no stamp marks the schemas a release wrote, so there a
+    /// release build writes its note, naming the plugins it enables, before
+    /// its first enable, and rewrites it at the end. While such a note names
+    /// a newer release ([`guard::holds`]), apply lists each plugin that note
+    /// planned to enable as refused and leaves it, runs no migration, and
+    /// leaves `min_board`.
     pub fn upgrade_apply(&self, applying: &Applying<'_>) -> Result<Applied, UpgradeError> {
         match self.min_board_gate() {
             Some(WriteGate::TooOld {
@@ -377,39 +347,89 @@ impl Board {
             waiting: waiting.clone(),
             ..Applied::default()
         };
-        let before = (read.newest.get(&machine)).map(|(version, _)| *version);
+        let before = (read.notes.iter())
+            .filter(|note| note.machine == machine && note.version < running)
+            .map(|note| note.version)
+            .max();
         let floor = self.min_board_version();
         let release = !self.running.is_source();
         let raising = (release && floor.is_none_or(|floor| floor < running)).then_some(running);
+        let guard = self.guard(&read, floor, applying.newest.as_ref(), applying.today)?;
+        let own = self.own_note(&read, &machine)?;
+        let noted = (read.newest.get(&machine)).is_some_and(|(version, _)| *version >= running);
+        let mut planned = (own.as_ref())
+            .and_then(|own| guard::planned(&own.text))
+            .unwrap_or_default();
+        let mut pending = None;
         if release {
+            let names = self.enable_names(applying, floor)?;
+            let (held, enabling): (BTreeSet<String>, BTreeSet<String>) = (names.into_iter())
+                .partition(|name| guard.as_ref().is_some_and(|guard| guard.covers(name)));
             // The enables run before min_board is raised, so a schema is
             // stamped only when the min_board found admits only Boards that
             // tolerate a stamp. A first apply that raises min_board to 0.1.10
             // therefore writes unstamped schemas, and the next release's
             // apply stamps them.
             let stamps = floor.is_some_and(|floor| floor >= STAMPS_FROM);
-            // Below 0.1.10 no stamp tells this Board that a newer release
-            // wrote a schema, so a newer machine's note stands in for one.
-            let newer = read.newer_than(&self.running);
-            self.enable_all(applying, floor, stamps, newer, &mut applied)?;
-            self.migrate_all(applying, floor, &mut applied);
+            // Below 0.1.10 the note that names this release and the plugins
+            // it enables stands in for a stamp, so it is written before the
+            // first enable, and a crash after an enable leaves it in place.
+            let listed = (own.as_ref()).and_then(|own| guard::planned(&own.text));
+            let covered = listed.is_some_and(|listed| enabling.is_subset(&listed));
+            planned.extend(enabling.iter().cloned());
+            if !stamps && !enabling.is_empty() && !covered {
+                let text = note_text(
+                    &machine,
+                    before,
+                    running,
+                    &applied,
+                    &planned,
+                    &self.head_text(),
+                    true,
+                );
+                pending = self.note_first(own.as_ref(), applying.today, &machine, &text)?;
+            }
+            if let Some(guard) = &guard {
+                refuse_held(guard, &held, applying.rows, floor, &mut applied);
+            }
+            self.enable_all(applying, &enabling, stamps, &mut applied)?;
+            if guard.is_none() {
+                self.migrate_all(applying, floor, &mut applied);
+            }
         }
         // min_board is raised last, and only when every enable and migration
         // went through, so a rerun after a partial apply still reads the old
-        // floor and takes the same release rows.
-        if let Some(release) = raising.filter(|_| applied.refused.is_empty())
+        // floor and takes the same release rows. While the guard holds it
+        // stays below 0.1.10, where the guard still protects the schemas a
+        // newer release may have written unstamped.
+        let raise = raising.filter(|_| applied.refused.is_empty() && guard.is_none());
+        if let Some(release) = raise
             && self.raise_min_board(&release)?
         {
             applied.raised = Some(release.to_string());
         }
-        let noted = (read.newest.get(&machine)).is_some_and(|(version, _)| *version >= running);
-        if !noted {
-            let name = note_name(applying.today, &running, &machine);
-            let text = note_text(&machine, before, running, &applied, &self.head_text());
-            let path: LogicalPath = format!("/{NOTES}/{name}")
-                .parse()
-                .map_err(|_| UpgradeError::MachineUnnamed)?;
-            self.put_file(&path, Expect::Absent, text.as_bytes())?;
+        let target = match (pending, own) {
+            (Some((path, blob)), _) => Some((path, Expect::Blob(blob))),
+            (None, Some(own)) if own.text.contains(PENDING) => {
+                Some((own.path, Expect::Blob(own.blob)))
+            }
+            (None, _) if !noted => Some((
+                self.note_path(None, applying.today, &machine)?,
+                Expect::Absent,
+            )),
+            (None, _) => None,
+        };
+        if let Some((path, expect)) = target {
+            let text = note_text(
+                &machine,
+                before,
+                running,
+                &applied,
+                &planned,
+                &self.head_text(),
+                false,
+            );
+            self.put_file(&path, expect, text.as_bytes())?;
             applied.note = Some(path.to_string());
         }
         Ok(applied)
@@ -447,62 +467,6 @@ impl Board {
             .collect())
     }
 
-    /// The machines and releases the notes' file names give, and the
-    /// machines with a places join.
-    fn machines(&self) -> Result<Machines, UpgradeError> {
-        let repository = self.repository();
-        let mut machines = Machines::default();
-        for name in (repository.names(&Source::WorkingTree, NOTES)).map_err(read_error)? {
-            let Some((date, version, machine)) = parse_note_name(&name.segment) else {
-                continue;
-            };
-            let entry = machines.newest.entry(machine).or_insert((version, date));
-            *entry = (entry.0.max(version), entry.1.max(date));
-        }
-        for name in (repository.names(&Source::WorkingTree, PLACES)).map_err(read_error)? {
-            if name.directory {
-                machines.joined.insert(name.segment);
-            }
-        }
-        Ok(machines)
-    }
-
-    /// The notes dated within 14 days before `today`, newest first.
-    fn recent_notes(&self, today: Date) -> Result<Vec<Note>, UpgradeError> {
-        let repository = self.repository();
-        let mut names: Vec<String> = (repository.names(&Source::WorkingTree, NOTES))
-            .map_err(read_error)?
-            .into_iter()
-            .filter(|name| {
-                !name.directory
-                    && Path::new(&name.segment)
-                        .extension()
-                        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
-            })
-            .map(|name| name.segment)
-            .filter(|name| {
-                note_date(name).is_some_and(|date| days_between(date, today) <= NOTE_DAYS)
-            })
-            .collect();
-        names.sort_unstable_by(|a, b| b.cmp(a));
-        let reader = &mut repository.reader();
-        let mut notes = Vec::new();
-        for name in names {
-            let file = format!("{NOTES}/{name}");
-            let (Working::Read(contents), _) = reader.read_through(&file).map_err(read_error)?
-            else {
-                continue;
-            };
-            notes.push(Note {
-                path: format!("/{file}"),
-                blob: contents.blob,
-                date: name[..10].to_owned(),
-                text: String::from_utf8_lossy(&contents.bytes).into_owned(),
-            });
-        }
-        Ok(notes)
-    }
-
     /// Writes `min_board` as `release`, keeping a build date it names, and
     /// returns whether it wrote. It reads `min_board` again and writes
     /// nothing when that is already at or above `release`, as it is when
@@ -512,8 +476,15 @@ impl Board {
         let (blob, mut config, _) =
             config_file(self.repositories()).map_err(|_| UpgradeError::Changed)?;
         let fields = config.as_object_mut().ok_or(UpgradeError::Changed)?;
-        let fresh = (fields.get("min_board").cloned())
-            .and_then(|value| serde_json::from_value::<MinBoard>(value).ok());
+        let fresh = match fields.get("min_board").cloned() {
+            None => None,
+            // A min_board this Board cannot read may be a newer machine's, so
+            // apply refuses rather than overwrite it.
+            Some(value) => match serde_json::from_value::<MinBoard>(value) {
+                Ok(fresh) if fresh.readable() => Some(fresh),
+                _ => return Err(UpgradeError::Changed),
+            },
+        };
         if (fresh.as_ref().and_then(MinBoard::version)).is_some_and(|fresh| fresh >= *release) {
             return Ok(false);
         }
@@ -535,35 +506,34 @@ impl Board {
         Ok(true)
     }
 
-    /// Enables each plugin whose stored schemas are older and each that a
-    /// release above `floor` names, one commit each. While a note names
-    /// `newer`, a release above this one, it lists each as refused instead.
-    fn enable_all(
+    /// Each plugin whose stored schemas are older and each that a release
+    /// above `floor` names.
+    fn enable_names(
         &self,
         applying: &Applying<'_>,
         floor: Option<Version>,
-        stamps: bool,
-        newer: Option<Version>,
-        applied: &mut Applied,
-    ) -> Result<(), UpgradeError> {
+    ) -> Result<BTreeSet<String>, UpgradeError> {
         let mut names: BTreeSet<String> = (self.behind(applying.plugins.directory)?.into_iter())
             .map(|behind| behind.plugin)
             .collect();
         for row in rows_since(applying.rows, floor, self.running.version) {
             names.extend(row.enable.iter().map(|name| (*name).to_owned()));
         }
+        Ok(names)
+    }
+
+    /// Enables each plugin of `names`, one commit each.
+    fn enable_all(
+        &self,
+        applying: &Applying<'_>,
+        names: &BTreeSet<String>,
+        stamps: bool,
+        applied: &mut Applied,
+    ) -> Result<(), UpgradeError> {
         for name in names {
             let Ok(plugin) = name.parse::<PluginName>() else {
                 continue;
             };
-            if let Some(newer) = newer {
-                let code = Code::PluginSchemaNewer.as_str();
-                applied.refused.push(format!(
-                    "plugin {name}: {code}: a note in /notes names Board {newer}, newer than this Board {}, so apply leaves the schemas that release may have written; install Board {newer}",
-                    self.running.version
-                ));
-                continue;
-            }
             let enabled = self.plugin_enable_with(
                 applying.plugins.directory,
                 applying.cache,
@@ -584,7 +554,7 @@ impl Board {
                 enabled => enabled?,
             };
             if !report.put.writes.is_empty() || !report.removed.is_empty() {
-                applied.enabled.push(name);
+                applied.enabled.push(name.clone());
             }
         }
         Ok(())
@@ -641,6 +611,30 @@ impl Board {
     }
 }
 
+/// Lists as refused each plugin of `held`, whose schemas a newer release's
+/// note planned to enable, and each migration of the rows above `floor`,
+/// since that release may already have run it against what it wrote.
+fn refuse_held(
+    guard: &Guard,
+    held: &BTreeSet<String>,
+    rows: &[ReleaseRow],
+    floor: Option<Version>,
+    applied: &mut Applied,
+) {
+    let reason = guard.reason();
+    let code = Code::PluginSchemaNewer.as_str();
+    for name in held {
+        applied
+            .refused
+            .push(format!("plugin {name}: {code}: {reason}"));
+    }
+    for row in rows_since(rows, floor, guard.running) {
+        for (target, _) in row.migrate {
+            applied.refused.push(format!("{target}: not run: {reason}"));
+        }
+    }
+}
+
 /// Each row for a release above `floor` and at or below `running`.
 fn rows_since(
     rows: &[ReleaseRow],
@@ -677,52 +671,6 @@ fn install_step(running: &Running, version: Version) -> String {
     } else {
         BREW_STEP.to_owned()
     }
-}
-
-/// The note `apply` writes on `machine`: its heading states the fact, and
-/// its body says what changed, at which board commit, and what an agent on
-/// another machine runs.
-fn note_text(
-    machine: &str,
-    before: Option<Version>,
-    running: Version,
-    applied: &Applied,
-    head: &str,
-) -> String {
-    let from = before.map_or_else(
-        || "This machine left no earlier note.".to_owned(),
-        |before| format!("This machine's last note was for Board {before}."),
-    );
-    let list = |items: &[String]| {
-        if items.is_empty() {
-            "none".to_owned()
-        } else {
-            items.join(", ")
-        }
-    };
-    let mut text = format!(
-        "# Board {running} is installed on {machine}\n\n\
-         `board upgrade apply` ran on {machine} at board commit {head}. {from}\n\n\
-         - min_board raised to: {}\n\
-         - Plugins enabled: {}\n\
-         - Migrations run: {}\n\
-         - Refused: {}\n",
-        applied.raised.as_deref().unwrap_or("unchanged"),
-        list(&applied.enabled),
-        list(&applied.migrated),
-        list(&applied.refused),
-    );
-    if !applied.waiting.is_empty() {
-        let _ = writeln!(
-            text,
-            "- Machines with no note for Board {running}, each of which installs it before it writes the board again: {}",
-            applied.waiting.join(", ")
-        );
-    }
-    text.push_str(
-        "\nOn another machine, run `board upgrade check`, then the install step it prints and `board upgrade apply`.\n",
-    );
-    text
 }
 
 fn read_error(error: impl std::fmt::Display) -> UpgradeError {

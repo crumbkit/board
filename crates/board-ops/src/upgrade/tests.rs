@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use board_scenario::{Item, Scenario};
 use jiff::civil::date;
 
+use super::notes::parse_note_name;
 use super::*;
 use crate::tests::open;
 
@@ -114,6 +115,18 @@ fn apply_rows(
     machine: &str,
     rows: &[ReleaseRow],
 ) -> Result<Applied, UpgradeError> {
+    apply_knowing(board, plugins, machine, rows, None)
+}
+
+/// Applies with the release rows `rows`, knowing `newest` as the newest
+/// release check found.
+fn apply_knowing(
+    board: &Board,
+    plugins: &Path,
+    machine: &str,
+    rows: &[ReleaseRow],
+    newest: Option<Release>,
+) -> Result<Applied, UpgradeError> {
     let plugins = Plugins {
         directory: Some(plugins),
         ..Plugins::default()
@@ -125,7 +138,17 @@ fn apply_rows(
         machine: Some(machine.to_owned()),
         today: TODAY,
         rows,
+        newest,
     })
+}
+
+/// The newest release `version`, as a check at 10:00 UTC today found it.
+fn release_today(version: &str) -> Release {
+    Release {
+        version: version.to_owned(),
+        checked: "2026-11-29T10:00:00Z".to_owned(),
+        cached: false,
+    }
 }
 
 /// The board of `behind`, where mini has left a note for 0.1.10, so a
@@ -355,14 +378,18 @@ fn an_older_board_never_replaces_the_unstamped_schemas_a_newer_release_wrote_bel
     let install = (checked.steps.iter()).find(|step| step.command == BREW_STEP);
     let install = install.unwrap_or_else(|| panic!("{:?}", checked.steps));
     assert!(install.why.contains("0.1.11"), "{}", install.why);
-    // Its apply lists notes as refused and leaves the newer schema.
+    // The way out after a rollback names the note that holds the guard.
+    let note = "/notes/2026-11-29-board-0.1.11-on-studio.md";
+    assert!(install.why.contains(note), "{}", install.why);
+    // Its apply lists notes as refused, with the install step and the note,
+    // runs no migration, and leaves the newer schema.
     let older = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
     assert_eq!(older.enabled, Vec::<String>::new());
-    assert!(
-        (older.refused.iter())
-            .any(|line| line.starts_with("plugin notes: ") && line.contains("0.1.11")),
-        "{older:?}"
-    );
+    assert_eq!(older.migrated, Vec::<String>::new());
+    let line = (older.refused.iter()).find(|line| line.starts_with("plugin notes: "));
+    let line = line.unwrap_or_else(|| panic!("{older:?}"));
+    assert!(line.contains("0.1.11") && line.contains(note), "{line}");
+    assert!(line.contains(BREW_STEP), "{line}");
     assert_eq!(required(&board), serde_json::json!(["title", "body"]));
     // studio's next apply finds its own schemas and replaces nothing.
     let again = apply_rows(&running(&board, "0.1.11"), &newer_plugins, "studio", &rows);
@@ -384,6 +411,197 @@ fn a_note_for_an_older_release_leaves_apply_free_to_replace_older_schemas() {
     let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!(applied.enabled, ["notes"]);
     assert_eq!(required(&board), serde_json::json!(["title"]));
+}
+
+/// Writes the note `name` naming the release and machine its name gives.
+fn note(board: &Scenario, name: &str, text: &str) {
+    board.write(&format!("notes/{name}"), Item::File(text));
+}
+
+#[test]
+fn at_min_board_0_1_10_a_note_naming_a_newer_release_never_stops_apply() {
+    let (board, _data, plugins) = behind(r#""0.1.10""#);
+    // The review's probe: a far-future note, and a recent one as well.
+    note(
+        &board,
+        "2025-01-01-board-9.0.0-on-ghost.md",
+        "# Board 9.0.0 is installed on ghost\n",
+    );
+    note(
+        &board,
+        "2026-11-28-board-0.1.12-on-studio.md",
+        "# Board 0.1.12 is installed on studio\n",
+    );
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert_eq!(checked.state, MachineState::Current);
+    assert_eq!(checked.schemas, SchemaState::Older);
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    assert_eq!(required(&board), serde_json::json!(["title"]));
+}
+
+#[test]
+fn below_0_1_10_a_note_naming_a_release_above_the_newest_tag_from_before_the_check_is_ignored() {
+    let (board, _data, plugins) = noted();
+    note(
+        &board,
+        "2026-11-28-board-9.0.0-on-ghost.md",
+        "# Board 9.0.0 is installed on ghost\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.state, MachineState::Current);
+    assert_eq!(checked.schemas, SchemaState::Older);
+    let newest = Some(release_today("0.1.10"));
+    let applied = apply_knowing(
+        &running(&board, "0.1.10"),
+        &plugins,
+        "laptop",
+        RELEASE_ROWS,
+        newest,
+    );
+    assert_eq!(applied.unwrap().enabled, ["notes"]);
+    assert_eq!(required(&board), serde_json::json!(["title"]));
+}
+
+#[test]
+fn below_0_1_10_a_note_from_the_day_of_the_check_guards_though_it_is_above_the_newest_tag() {
+    let (board, _data, plugins) = noted();
+    // A release tagged after this machine's check reached studio today.
+    note(
+        &board,
+        "2026-11-29-board-0.1.11-on-studio.md",
+        "# Board 0.1.11 is installed on studio\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Newer);
+    let newest = Some(release_today("0.1.10"));
+    let applied = apply_knowing(
+        &running(&board, "0.1.10"),
+        &plugins,
+        "laptop",
+        RELEASE_ROWS,
+        newest,
+    );
+    assert_eq!(applied.unwrap().enabled, Vec::<String>::new());
+    assert_eq!(read(&board, SCHEMA_AT), r#"{"type": "object"}"#);
+}
+
+#[test]
+fn below_0_1_10_a_note_older_than_ninety_days_naming_a_newer_release_is_ignored() {
+    let (board, _data, plugins) = noted();
+    note(
+        &board,
+        "2026-08-01-board-0.1.11-on-studio.md",
+        "# Board 0.1.11 is installed on studio\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Older);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+}
+
+#[test]
+fn a_newer_note_guards_only_the_plugins_it_planned_to_enable() {
+    let (board, _data, plugins) = noted();
+    note(
+        &board,
+        "2026-11-28-board-0.1.11-on-studio.md",
+        "# Board 0.1.11 is installed on studio\n\n- Plugins to enable: rules\n",
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Older);
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(required(&board), serde_json::json!(["title"]));
+    // min_board stays below 0.1.10 while the note guards the board, so the
+    // guard still holds for the schemas studio may have written.
+    assert_eq!(applied.raised, None);
+    assert_eq!(config(&board)["min_board"], "0.1.8");
+}
+
+#[test]
+fn while_a_newer_note_guards_the_board_apply_runs_no_migration_and_lists_each_as_refused() {
+    let (board, _data, plugins) = noted();
+    note(
+        &board,
+        "2026-11-28-board-0.1.11-on-studio.md",
+        "# Board 0.1.11 is installed on studio\n\n- Plugins to enable: none\n",
+    );
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &[],
+        migrate: &[("notes.migrate", r#"{"apply": true}"#)],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert_eq!(applied.migrated, Vec::<String>::new());
+    let line = (applied.refused.iter()).find(|line| line.starts_with("notes.migrate: "));
+    let line = line.unwrap_or_else(|| panic!("{applied:?}"));
+    assert!(line.contains("0.1.11"), "{line}");
+    assert_eq!(applied.raised, None);
+}
+
+#[test]
+fn a_newer_apply_that_stops_after_an_enable_has_already_written_the_note_that_guards_it() {
+    let (board, _data, plugins) = noted();
+    let (newer, newer_plugins) = newer_plugins();
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &["zzz"],
+        migrate: &[],
+    }];
+    // studio runs 0.1.11. It enables notes and stops at zzz, which is not
+    // installed, as a crash between two enables would stop it.
+    let stopped = apply_rows(&running(&board, "0.1.11"), &newer_plugins, "studio", &rows);
+    assert_eq!(stopped.unwrap_err().code(), Code::PluginNotInstalled);
+    assert_eq!(required(&board), serde_json::json!(["title", "body"]));
+    let name = "notes/2026-11-29-board-0.1.11-on-studio.md";
+    assert!(
+        read(&board, name).contains(PENDING),
+        "{}",
+        read(&board, name)
+    );
+    // laptop runs 0.1.10 and leaves the schema studio wrote.
+    let older = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(older.enabled, Vec::<String>::new());
+    assert_eq!(required(&board), serde_json::json!(["title", "body"]));
+    // studio's rerun, once zzz is installed, finishes and rewrites its note.
+    let manifest = (MANIFEST.replace(r#""name": "notes""#, r#""name": "zzz""#))
+        .replace("notes/note/v1", "zzz/thing/v1");
+    newer
+        .write("plugins/zzz/plugin.json", Item::File(&manifest))
+        .write(
+            "plugins/zzz/types/zzz/thing/v1.schema.json",
+            Item::File(SHIPPED),
+        );
+    let again = apply_rows(&running(&board, "0.1.11"), &newer_plugins, "studio", &rows);
+    let again = again.unwrap();
+    assert_eq!(again.enabled, ["zzz"]);
+    assert_eq!(again.note.as_deref(), Some(&format!("/{name}")[..]));
+    assert!(
+        !read(&board, name).contains(PENDING),
+        "{}",
+        read(&board, name)
+    );
+}
+
+#[test]
+fn a_raise_that_finds_a_min_board_it_cannot_read_refuses_with_put_stale_and_leaves_it() {
+    let (board, _data, plugins) = noted();
+    let opened = running(&board, "0.1.10");
+    // A newer machine's min_board, in a form this Board cannot read, arrives
+    // between the open and the raise.
+    let unreadable = r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes"], "min_board": {"version": "0.1.12", "lanes": 2}}"#;
+    board.write(".board/board.json", Item::File(unreadable));
+    let refused = apply(&opened, &plugins, "laptop").unwrap_err();
+    assert_eq!(refused.code(), Code::PutStale, "{refused}");
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.12", "lanes": 2})
+    );
 }
 
 #[test]
@@ -656,6 +874,7 @@ fn apply_on_an_unnamed_machine_is_refused_before_any_write_and_a_named_one_write
         machine: None,
         today: TODAY,
         rows: RELEASE_ROWS,
+        newest: None,
     };
     let refused = opened.upgrade_apply(&applying).unwrap_err();
     assert_eq!(refused.code(), Code::UpgradeMachineUnnamed);

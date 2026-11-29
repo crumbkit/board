@@ -226,6 +226,11 @@ impl MinBoard {
         }
     }
 
+    /// Whether this Board can read this `min_board`.
+    pub(crate) fn readable(&self) -> bool {
+        matches!(self.0, Reading::Named { .. })
+    }
+
     /// Whether every Board this `min_board` admits as a writer tolerates a
     /// schema stamped by a newer release.
     pub(crate) fn admits_stamps(&self) -> bool {
