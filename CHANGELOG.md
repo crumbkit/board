@@ -18,7 +18,7 @@
   puts do, rather than building an index of the whole board in memory. An
   effect or an answer that holds an `$id` reads as its type, so `board
   answer` and a plugin's `board decide` work in such a board.
-||||||| 9f3702c8
+
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
   suite, records the run, opens one task for each failing case, closes the
