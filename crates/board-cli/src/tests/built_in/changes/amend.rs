@@ -149,10 +149,10 @@ fn an_amend_that_adds_a_path_or_an_owed_entry_is_refused_and_one_with_a_section_
     assert_eq!(amendments(&board), 1);
 }
 
-/// `plan-amend` takes every input as a flag, so Board never reads JSON on
-/// stdin for it: a `paths` or `owed` key there is refused as
-/// `board::plugin::bad_input` and nothing is written, and the same text
-/// as flags without the key is written.
+/// `plan-amend` takes every input as a flag, so Board reads no JSON on
+/// stdin for it without `--stdin`: a `paths` or `owed` key there is refused
+/// as `board::plugin::bad_input` with a hint at `--stdin`, and nothing is
+/// written, and the same text as flags without the key is written.
 #[test]
 fn an_amend_on_stdin_with_a_paths_or_owed_key_is_refused_as_bad_input_and_the_same_flags_without_it_are_written()
  {
@@ -172,7 +172,8 @@ fn an_amend_on_stdin_with_a_paths_or_owed_key_is_refused_as_bad_input_and_the_sa
         let hint = refused["recovery"]["text"].as_str().unwrap();
         assert!(
             hint.contains(
-                "Board ignored stdin because changes.plan-amend takes every input as a flag"
+                "Board did not read stdin, because changes.plan-amend takes every input as a \
+                 flag and reads stdin only with --stdin or -"
             ),
             "{key}: {hint}"
         );

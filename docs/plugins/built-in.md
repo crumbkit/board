@@ -54,10 +54,6 @@ plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `
     would see, its `env` among them, and `cache_home`, `XDG_CACHE_HOME` when
     it is absolute, else `~/.cache`. A built-in plugin reads no environment
     of its own.
-  - `board_root()` gives the repository path of the board the host acts
-    on, the path `board refs /` gives as `location.board.repository`,
-    without taking a snapshot. Only Board's own host names one; any other
-    gives none.
   - `caller_remote()` reads the `origin` of the git repository holding
     `caller`, as `git remote get-url origin` there gives it, from git's
     config through board-tree, so no process starts. It is `Outside`
@@ -68,9 +64,9 @@ plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `
     `verify_order(order, signature)` returns `owner` or why the signature
     does not verify. Only Board's own host offers them; any other
     refuses (docs/architecture/writes/signing.md).
-  - `run(process)` starts a program, such as git, gh or an agent;
-    `run_hiding`, which implementors override, starts one without some
-    variables; `places` names a directory's mounts; and `cached` and
+  - `run(process)` starts a program; `run_hiding`, which implementors
+    override, starts one without some variables; `places` names a
+    directory's mounts and `board_root` the board's own; and `cached` and
     `cache` keep a small value by content hash
     ([built-in/running.md](built-in/running.md)).
 - `board_ops::agent` starts a clean-context model agent, the argv a person

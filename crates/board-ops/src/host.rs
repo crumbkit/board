@@ -33,7 +33,7 @@ mod built_in;
 mod error;
 mod memo;
 mod settings;
-pub use built_in::BuiltIn;
+pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
 pub use settings::{Settings, Variables};
@@ -44,6 +44,11 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
+    /// `input` to `capability` in the shape it takes, before its input
+    /// schema judges it ([`Reshaped`]), or why it cannot take that shape.
+    fn reshape(&self, _: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        Ok(Reshaped::given(input))
+    }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
     fn call(
@@ -183,11 +188,10 @@ pub trait Host {
     /// follows no remote, which is `board::sync::no_remote`.
     fn sync_guarded(
         &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Duration,
+        _push: bool,
+        _guard: &mut Guard<'_>,
+        _deadline: Duration,
     ) -> Result<Synced, SyncError> {
-        let _ = (push, guard, deadline);
         Err(board_tree::SyncError::NoRemote { branch: None }.into())
     }
     /// Moves the mount at `path` to the commit its `follow` names, as
@@ -409,15 +413,6 @@ pub(crate) struct Hosted<'a> {
     pub(crate) memo: Rc<Memo>,
 }
 
-impl Hosted<'_> {
-    fn add_warning(&self, line: String) {
-        let mut warnings = self.warnings.borrow_mut();
-        if !warnings.contains(&line) {
-            warnings.push(line);
-        }
-    }
-}
-
 /// The board a host acts on: the called one, or one it opened.
 pub(crate) enum HostBoard<'a> {
     Called(&'a Board),
@@ -436,6 +431,13 @@ impl Deref for HostBoard<'_> {
 }
 
 impl Hosted<'_> {
+    fn add_warning(&self, line: String) {
+        let mut warnings = self.warnings.borrow_mut();
+        if !warnings.contains(&line) {
+            warnings.push(line);
+        }
+    }
+
     /// The board opened again, with the same built-in plugins and build,
     /// and the same mount read at a checkout, as the plugin's own `board`
     /// opens it. Its timings stay in the board it opens, outside the call's
