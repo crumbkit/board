@@ -25,7 +25,7 @@ part matches.
 | `type:doc` | An entry with no `$type`, such as a Markdown note or an image. |
 | `from:erin` | Who wrote the record: the `by.person`, `by.agent` or `by.program` of its body, in any ASCII case. |
 | `from:me` | The owner that `owner` names in `$XDG_CONFIG_HOME/board/config.json`. |
-| `path:/notes` | An entry whose logical path starts with `/notes`. The value must start with `/`. |
+| `path:/notes` | An entry whose logical path starts with the characters `/notes`, so it also matches `/notes-old`. The value must start with `/`. |
 | `type:decision,answer` | A comma inside a filter means any of the values. |
 | `-type:task` | A leading minus excludes what the part matches. It works before a word, a phrase or a filter. |
 
@@ -148,9 +148,11 @@ that added `board search` refuses a file that holds `owner`.
 
 ## How it runs
 
-Board compiles the query to one SQL statement over the `entries` view of the
-index, joined to the record bodies and the `texts` table, and runs it through
-the same snapshot as `board query`. A word or phrase of three or more
+Board compiles the query to one SQL statement over the `resolved` view of
+the index, the entries of the current tree. It joins each entry to the
+`main.blobs`, `main.bodies` and `main.texts` rows of its blob and to the
+`main.worktree` row of its working-tree path, and runs through the same
+snapshot as `board query`. A word or phrase of three or more
 characters finds its texts through `texts_fts`, a trigram index of the
 texts, so it reads no prose, and the ranking counts each word's texts from
 that index too. A shorter word, which a trigram index cannot answer, reads

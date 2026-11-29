@@ -18,13 +18,17 @@ stores.
 
 A query sees `texts` filtered to the current tree, as every fact table.
 `texts_fts` is not filtered, because `MATCH` needs the table itself. It
-holds every text the cache keeps, so a query joins its `rowid` to the `id`
-of the `texts` view to keep the current ones.
+holds every text the cache keeps, including those of files since edited or
+deleted, until a prune deletes them. `board search` therefore joins its
+`rowid` to the `id` of the `main.texts` row that it finds by the blob of
+each current entry, so a text that no current entry holds matches nothing.
 
 The index keeps the board's prose, so Board creates the board's cache
 directory, `<root-hash>/`, with mode 0700, and the index file with mode
 0600. SQLite gives the `-wal` and `-shm` journals the mode of the file. A
-directory that is already there keeps its mode.
+`<root-hash>/` directory that is already there, such as one an older build
+made with mode 0755, is set to 0700 when its mode lets anyone else read it.
+The other files and directories in the cache keep their modes.
 
 `board search` scans every entry but looks a text up only for a Markdown
 file or an untyped JSON file, and a body only for a record. A word of three
