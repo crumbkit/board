@@ -5,7 +5,9 @@
 //! argument is its path. Board reads them only after clap refused the line, so a line
 //! that parses never reaches them, and only where one command fits. A word
 //! after a plugin's name, such as `changes show`, that the plugin does not
-//! offer runs the one capability of that plugin it means, with a note.
+//! offer runs the one capability of that plugin it means, with a note, and
+//! a flag a capability names differently, such as `--path` given to
+//! `github pr-create`, runs as the capability's own flag, with a note.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -39,6 +41,13 @@ pub(crate) const CAPABILITIES: &[(&str, &str, &str)] = &[
     ("plans", "list", "open"),
     ("evals", "list", "open"),
 ];
+
+/// Each plugin, capability of that plugin, long flag given to it and long
+/// flag of the capability the given one means. A row runs only after clap
+/// refused the given flag, and only when the capability offers the flag
+/// meant and not the one given, so a capability that adds the given flag
+/// wins over the row.
+pub(crate) const FLAGS: &[(&str, &str, &str, &str)] = &[("github", "pr-create", "path", "change")];
 
 /// A `board call <plugin>.<word>` line read as the capability the word
 /// means.
@@ -82,20 +91,26 @@ pub(crate) fn called(
     built_in: BuiltIn,
     plugins: Option<&Path>,
 ) -> Option<Called> {
+    // Only a line holding `call` and a mapped word builds the command tree.
+    let mapped = |word: &OsString| {
+        word.to_str().is_some_and(|word| {
+            // A former name may stand for the plugin, so any plugin word fits.
+            (CAPABILITIES.iter()).any(|(_, guess, _)| {
+                (word.strip_suffix(guess))
+                    .and_then(|rest| rest.strip_suffix('.'))
+                    .is_some_and(|plugin| !plugin.is_empty())
+            })
+        })
+    };
+    if !arguments.iter().any(|word| word == "call") || !arguments.iter().any(mapped) {
+        return None;
+    }
     let (at, plugin, given) = target(arguments)?;
     // Only a word some row maps reads a manifest.
     if !(CAPABILITIES.iter()).any(|(_, word, _)| *word == given.as_str()) {
         return None;
     }
-    let answers =
-        |manifest: &Manifest| manifest.name == plugin || manifest.former_names.contains(&plugin);
-    let manifest = (built_in.0.iter().map(|built| built.manifest()))
-        .find(answers)
-        .or_else(|| {
-            (board_plugin::installed(plugins?).ok()?.into_iter())
-                .filter_map(|entry| entry.manifest.ok())
-                .find(answers)
-        })?;
+    let manifest = manifest(&plugin, built_in, plugins)?;
     let offers =
         |name: &str| (manifest.capabilities.iter()).any(|offered| offered.name.as_str() == name);
     let &(_, word, capability) = CAPABILITIES.iter().find(|(name, word, capability)| {
@@ -114,24 +129,24 @@ pub(crate) fn called(
     })
 }
 
+/// The manifest of `plugin`, by its name or a former name, among the
+/// plugins `built_in` or, after them, those installed in `plugins`.
+fn manifest(plugin: &PluginName, built_in: BuiltIn, plugins: Option<&Path>) -> Option<Manifest> {
+    let answers =
+        |manifest: &Manifest| manifest.name == *plugin || manifest.former_names.contains(plugin);
+    (built_in.0.iter().map(|built| built.manifest()))
+        .find(answers)
+        .or_else(|| {
+            (board_plugin::installed(plugins?).ok()?.into_iter())
+                .filter_map(|entry| entry.manifest.ok())
+                .find(answers)
+        })
+}
+
 /// Where the target of `call` sits in `arguments`, and its plugin and
 /// capability, when `call` is the command the line runs and its first
 /// positional word is `<plugin>.<capability>`.
 fn target(arguments: &[OsString]) -> Option<(usize, PluginName, CapabilityName)> {
-    // Only a line holding `call` and a mapped word builds the command tree.
-    let mapped = |word: &OsString| {
-        word.to_str().is_some_and(|word| {
-            // A former name may stand for the plugin, so any plugin word fits.
-            (CAPABILITIES.iter()).any(|(_, guess, _)| {
-                (word.strip_suffix(guess))
-                    .and_then(|rest| rest.strip_suffix('.'))
-                    .is_some_and(|plugin| !plugin.is_empty())
-            })
-        })
-    };
-    if !arguments.iter().any(|word| word == "call") || !arguments.iter().any(mapped) {
-        return None;
-    }
     let root = (Cli::command())
         .disable_help_flag(true)
         .disable_help_subcommand(true)
@@ -176,23 +191,105 @@ const PATH_READERS: &[&[&str]] = &[
     &["mount", "update"],
 ];
 
+/// A refused command line read as the one it means, and the note that
+/// says so on stderr, when the reading prints one.
+pub(crate) struct Meant {
+    pub(crate) line: Vec<OsString>,
+    pub(crate) note: Option<String>,
+}
+
+impl From<Vec<OsString>> for Meant {
+    fn from(line: Vec<OsString>) -> Self {
+        Self { line, note: None }
+    }
+}
+
 /// The command line `arguments` mean, which clap `refused`, or `None` when
 /// no reading fits and clap's refusal stands. Each reading ends: a word
 /// becomes a built-in command, a flag takes a spelling clap names as one
-/// of the command's flags, and a `--path` word is dropped.
-pub(crate) fn meant(arguments: &[OsString], refused: &crumbkit::Refused) -> Option<Vec<OsString>> {
+/// of the command's flags, a `--path` word is dropped, and a flag in
+/// [`FLAGS`] becomes the flag its capability, among the plugins `built_in`
+/// or those installed in `plugins`, names it.
+pub(crate) fn meant(
+    arguments: &[OsString],
+    refused: &crumbkit::Refused,
+    built_in: BuiltIn,
+    plugins: Option<&Path>,
+) -> Option<Meant> {
     let error = refused.error()?;
     match error.kind() {
-        ErrorKind::InvalidSubcommand if refused.path().is_empty() => word(arguments, error),
+        ErrorKind::InvalidSubcommand if refused.path().is_empty() => {
+            word(arguments, error).map(Meant::from)
+        }
         ErrorKind::UnknownArgument => {
             let ContextValue::String(given) = error.get(ContextKind::InvalidArg)? else {
                 return None;
             };
             let (at, flag) = flag_at(arguments, given)?;
-            spelled(arguments, error, flag, at).or_else(|| path(arguments, refused, flag, at))
+            (spelled(arguments, error, flag, at).or_else(|| path(arguments, refused, flag, at)))
+                .map(Meant::from)
+                .or_else(|| renamed(arguments, flag, built_in, plugins))
         }
         _ => None,
     }
+}
+
+/// `arguments` with the long flag `flag`, which clap refused, spelled as
+/// the flag of the `call` target's capability that a row of [`FLAGS`] says
+/// it means, and the note that names both. `None` when no row fits, when
+/// the line gives `flag` more than once or also gives the flag meant.
+fn renamed(
+    arguments: &[OsString],
+    flag: &str,
+    built_in: BuiltIn,
+    plugins: Option<&Path>,
+) -> Option<Meant> {
+    let name = flag.strip_prefix("--")?;
+    // Only a flag some row maps builds the command tree and reads a manifest.
+    if !(FLAGS.iter()).any(|(.., given, _)| *given == name) {
+        return None;
+    }
+    let (_, plugin, capability) = target(arguments)?;
+    let manifest = manifest(&plugin, built_in, plugins)?;
+    let offered = (manifest.capabilities.iter())
+        .find(|offered| offered.name.as_str() == capability.as_str())?;
+    let document = offered.input.document();
+    let properties = document.get("properties")?.as_object()?;
+    let &(plugin, capability, given, means) =
+        FLAGS.iter().find(|(plugin, capability, given, means)| {
+            *plugin == manifest.name.as_str()
+                && *capability == offered.name.as_str()
+                && *given == name
+                && properties.contains_key(*means)
+                && !properties.contains_key(*given)
+        })?;
+    let (given, means) = (format!("--{given}"), format!("--{means}"));
+    let spells = |word: &OsString, flag: &str| {
+        word.to_str().is_some_and(|word| {
+            word.strip_prefix(flag)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+        })
+    };
+    let words = || arguments.iter().take_while(|word| *word != "--");
+    let mut at = words()
+        .enumerate()
+        .filter(|(_, word)| spells(word, &given))
+        .map(|(at, _)| at);
+    let (Some(at), None) = (at.next(), at.next()) else {
+        return None;
+    };
+    if words().any(|word| spells(word, &means)) {
+        return None;
+    }
+    let mut line = arguments.to_vec();
+    let word = line.get(at)?.to_str()?.replacen(&given, &means, 1);
+    *line.get_mut(at)? = OsString::from(word);
+    Some(Meant {
+        line,
+        note: Some(format!(
+            "note: {plugin} {capability} reads {given} as {means}\n"
+        )),
+    })
 }
 
 /// `arguments` with a first word in [`WORDS`] replaced by the command it

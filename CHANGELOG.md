@@ -20,6 +20,15 @@
   connection to the index maps up to 1 GiB of the file into memory, so a
   warm query reads its pages with no system call each. The index
   format is 33, so the first run of this build builds a new index.
+- A plugin call's string flag, and each item of a list flag, takes a value
+  that starts with `-`, such as `board changes plan-amend --proves '- a
+  line'`, which clap refused before as an unexpected argument. When the
+  next word is `--` or one of the command's flags, as in `--title --json`
+  or `--title --open=false`, the line is still refused as
+  `board::cli::usage` naming `--title` as the flag without a value.
+- `board github pr-create --path /changes/<name>` runs as `--change
+  /changes/<name>`, with `note: github pr-create reads --path as --change`
+  on stderr. A line that gives both flags is still refused.
 - `board changes advance` runs `changes sync` first when the last sync
   was before today and some open change has a pull request to read, so
   pull request state no longer waits for someone to act on

@@ -27,6 +27,15 @@ none` alone sends an empty list. A list of objects, such as `considered` on
 `changes.plan`, has no flag. It goes on stdin, in place of the other flags
 or beside them with `--stdin`.
 
+A string flag, and each item of a list flag, takes a value that starts with
+`-`, such as `--proves '- a line'` or `--labels -x`. When the next word
+is `--`, or one of the command's flags, its own or a global one such as
+`--json`, alone or as `--open=false`, Board reads that word as a flag, so
+the text flag has no value and clap refuses the line as
+`board::cli::usage`, with `fields.argument` naming the text flag. A value
+given as `--title=--json` is sent as given. A number flag takes a negative
+number, and a boolean flag takes only `true` or `false`.
+
 ## Flags and stdin
 
 With no flag, Board reads the whole input as JSON on stdin when the schema
@@ -90,6 +99,18 @@ plugin's name, is read this way; the same words as a flag's value or after
 too, with a hint that a suite run is a `runs/run/v1` written with
 `board put --new --var suite=<name>` and attached with
 `board changes attach --ref`.
+
+A flag that clap refuses, given to a capability below, runs as the
+capability's own flag, when the capability offers that flag and not the
+one given:
+
+| Plugin | Capability | Flag | Runs as |
+| --- | --- | --- | --- |
+| github | `pr-create` | `--path` | `--change` |
+
+Each such run prints one line on stderr, such as
+`note: github pr-create reads --path as --change`. A line that gives the
+flag twice, or gives both flags, keeps clap's refusal.
 
 ## Renamed plugins
 
