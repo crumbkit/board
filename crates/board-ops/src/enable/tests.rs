@@ -12,8 +12,9 @@ const MANIFEST: &str = r#"{"$type": "board/plugin-manifest/v1", "name": "notes",
 
 const SCHEMA: &str = r#"{"type": "object", "required": ["title"]}"#;
 
-/// The schema as `enable` writes it: canonical.
-const WRITTEN: &[u8] = b"{\n  \"required\": [\n    \"title\"\n  ],\n  \"type\": \"object\"\n}\n";
+/// The schema as `enable` writes it: canonical, and stamped with the
+/// release of the Board that wrote it, which a test runs as 0.0.0.
+const WRITTEN: &[u8] = b"{\n  \"required\": [\n    \"title\"\n  ],\n  \"type\": \"object\",\n  \"x-board-release\": \"0.0.0\"\n}\n";
 
 /// A board with commits off, and a plugins directory holding notes, which
 /// ships the schema `schema`.
@@ -548,4 +549,47 @@ fn enabling_a_plugin_again_does_not_collide_with_its_own_alias() {
     open(&board)
         .plugin_enable(Some(&plugins), None, &notes(), &[])
         .unwrap();
+}
+
+#[test]
+fn enable_stamps_each_schema_it_writes_with_the_running_release() {
+    let (board, _data, plugins) = installed(SCHEMA);
+    let mut opened = open(&board);
+    opened.running("0.4.2", None);
+    opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    let written: Value =
+        serde_json::from_slice(&read(&board, ".board/types/notes/note/v1.schema.json")).unwrap();
+    assert_eq!(written["x-board-release"], "0.4.2");
+    // The stamped schema is the shipped one, so a Board of any release
+    // finds nothing to replace.
+    let again = open(&board)
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(again.put.writes, Vec::new());
+    assert_eq!(again.replaced, Vec::<String>::new());
+}
+
+#[test]
+fn enable_refuses_to_replace_a_schema_stamped_newer_and_replaces_one_stamped_older() {
+    let at = ".board/types/notes/note/v1.schema.json";
+    let (board, _data, plugins) = installed(SCHEMA);
+    let newer = r#"{"type": "object", "x-board-release": "0.5.0"}"#;
+    board.write(at, Item::File(newer));
+    let mut opened = open(&board);
+    opened.running("0.4.2", None);
+    let refused = opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PluginSchemaNewer);
+    assert!(refused.to_string().contains("0.5.0"), "{refused}");
+    assert_eq!(read(&board, at), newer.as_bytes(), "nothing is written");
+    assert_eq!(open(&board).config().plugins, Vec::<PluginName>::new());
+    let mut opened = open(&board);
+    opened.running("0.5.1", None);
+    let report = opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(report.replaced, [at]);
 }

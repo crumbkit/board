@@ -17,7 +17,7 @@ use crate::check::CheckError;
 use crate::put::{Expect, Failure, PutError, PutReport, Removal, Schemas};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
-use crate::types::{Held, schema_at};
+use crate::types::{Held, schema_at, stamp};
 
 /// What `plugin enable` wrote: each schema the board lacked or held
 /// otherwise, then `.board/board.json` when it did not name the plugin.
@@ -49,8 +49,11 @@ impl Board {
     /// Enables the plugin `name` installed in `plugins`: writes each schema
     /// it ships to `.board/types/`, removes each schema in its namespace that
     /// it no longer ships, then adds it to `plugins` in `.board/board.json`,
-    /// as one put. A schema the board already holds is left as it is; a
-    /// different one is replaced, since the plugin's copy is the source. A
+    /// as one put. Each schema written is stamped with this Board's release
+    /// in `x-board-release`. A schema the board already holds, stamped or
+    /// not, is left as it is; a different one is replaced, since the
+    /// plugin's copy is the source, unless a newer Board stamped it, which
+    /// refuses the enable. A
     /// schema to remove that a record in the working tree still names is
     /// kept, found through the index kept under `cache`, so the record stays
     /// valid until the plugin migrates it. The board is read under the lock
@@ -93,10 +96,20 @@ impl Board {
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
         let reader = &mut self.repository().reader();
+        let running = &self.running.version;
         for (record_type, shipped) in &found.schemas {
-            let expect = match Self::held(reader, record_type, shipped)? {
+            let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Same(_) | Held::Linked => continue,
                 Held::Absent => Expect::Absent,
+                // No Board replaces a newer Board's schema, so an older one
+                // cannot downgrade a board.
+                Held::Newer(release) => {
+                    return Err(EnableError::Newer {
+                        name: name.clone(),
+                        record_type: record_type.clone(),
+                        release: release.to_string(),
+                    });
+                }
                 Held::Annotated | Held::Other | Held::Unparsed(_) => {
                     replaced.push(record_type.schema_path());
                     Expect::Any
@@ -106,7 +119,8 @@ impl Board {
                 name: name.clone(),
                 record_type: record_type.clone(),
             })?;
-            prepared.push(Self::schema(&lock, &mut view, path, expect, shipped)?);
+            let stamped = stamp(shipped, running);
+            prepared.push(Self::schema(&lock, &mut view, path, expect, &stamped)?);
         }
         let (removed, kept) = self.unused(self.orphans(name, &found.schemas)?, cache)?;
         // The configuration is read again here, so a plugin another process
@@ -304,6 +318,16 @@ pub enum EnableError {
         record_type: RecordType,
     },
     #[error(
+        "the board holds the {name} plugin's {record_type} at {} as Board {release} wrote it, which is newer than this Board, so nothing was written; run `board upgrade check`, which prints the step that installs the newer Board",
+        record_type.schema_path()
+    )]
+    Newer {
+        name: PluginName,
+        record_type: RecordType,
+        /// The release of the Board that wrote the board's copy.
+        release: String,
+    },
+    #[error(
         "the board changed while the {name} plugin was being enabled, so nothing was written; run the enable again"
     )]
     Changed { name: PluginName },
@@ -329,6 +353,7 @@ impl EnableError {
             Self::Duplicate { .. } => Code::PluginDuplicate,
             Self::Manifest { source, .. } => source.code(),
             Self::Schema { .. } => Code::PluginBadManifest,
+            Self::Newer { .. } => Code::PluginSchemaNewer,
             Self::AliasConflict { .. } => Code::PluginAliasConflict,
             Self::Changed { .. } => Code::PutStale,
             Self::Records(error) => error.code(),

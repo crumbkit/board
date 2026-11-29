@@ -134,6 +134,7 @@ codes! {
     PluginNotEnabled => "board::plugin::not_enabled",
     PluginSchemaMissing => "board::plugin::schema_missing",
     PluginSchemaDiffers => "board::plugin::schema_differs",
+    PluginSchemaNewer => "board::plugin::schema_newer",
     PluginAmbiguous => "board::plugin::ambiguous",
     PluginDuplicate => "board::plugin::duplicate",
     PluginAliasConflict => "board::plugin::alias_conflict",

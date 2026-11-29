@@ -197,6 +197,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         Code::AttachmentMissing | Code::AttachmentMismatch => reattach(path?),
         Code::PluginNotEnabled
         | Code::PluginSchemaDiffers
+        | Code::PluginSchemaNewer
         | Code::PluginAmbiguous
         | Code::PluginDuplicate
         | Code::PluginNoCapability
@@ -242,7 +243,10 @@ fn plugin(code: Code, fields: &Fields) -> Option<String> {
             "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
         ),
         Code::PluginSchemaDiffers => format!(
-            "run `board plugin enable {plugin}`, which replaces the board's copy with the schema the plugin ships"
+            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable {plugin}` replaces this one plugin's copy"
+        ),
+        Code::PluginSchemaNewer => format!(
+            "a newer Board wrote the board's copy of the {plugin} plugin's schema; run `board upgrade check`, which prints the step that installs it"
         ),
         Code::PluginAmbiguous => format!(
             "name the plugin as well, as in `board call {plugin}.{0}`; `board plugin find --capability {0}` lists the plugins that offer it",
@@ -437,7 +441,7 @@ fn generic(code: Code) -> &'static str {
             "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with `version` and `built`), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
         }
         Code::ConfigBoardTooOld => {
-            "reads still work; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
+            "reads still work; `board upgrade check` prints the install step for this machine; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
         }
         Code::ConfigMinBoardUnreadable => {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
@@ -667,7 +671,10 @@ fn generic(code: Code) -> &'static str {
             "run `board plugin enable <name>`, which writes the schemas the plugin ships"
         }
         Code::PluginSchemaDiffers => {
-            "run `board plugin enable <name>`, which replaces the board's copy with the schema the plugin ships"
+            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable <name>` replaces one plugin's copy"
+        }
+        Code::PluginSchemaNewer => {
+            "a newer Board wrote the board's copy of the schema; run `board upgrade check`, which prints the step that installs it"
         }
         Code::PluginAmbiguous => {
             "name the plugin as well, as in `board call <plugin>.<capability>`; `board plugin find --capability <name>` lists the plugins that offer it"
