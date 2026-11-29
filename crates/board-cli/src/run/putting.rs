@@ -137,7 +137,7 @@ pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Crede
         gitleaks: Gitleaks::new(
             program,
             variables,
-            cache.join("gitleaks"),
+            cache.join("board").join("gitleaks"),
             Gitleaks::DEADLINE,
         ),
         allowed: allowed.to_vec(),

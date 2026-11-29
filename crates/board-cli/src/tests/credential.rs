@@ -265,3 +265,77 @@ fn a_plugins_decide_whose_text_holds_a_token_is_refused_and_files_no_pending_eff
     assert!(!personal.workdir().join("effects/pending").exists());
     assert!(!everything(personal.workdir()).contains(&token));
 }
+
+#[test]
+fn a_scanned_put_keeps_its_scratch_directories_in_boards_own_cache_folder() {
+    let scenario = uncommitted();
+    let held = tempfile::tempdir().unwrap();
+    let cache = held.path().join("cache");
+    let refused = task("a", &secret());
+    let plain = task("b", "plain");
+    for (at, record) in [("/tasks/a", &refused), ("/tasks/b", &plain)] {
+        let environment = board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            ..board_plugin::Environment::default()
+        };
+        let arguments = ["put", at];
+        let directory = scenario.workdir();
+        board_environment(
+            directory,
+            Some(&cache),
+            None,
+            environment,
+            &arguments,
+            record.as_bytes(),
+        );
+    }
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
+    assert!(scenario.workdir().join("tasks/b.json").exists());
+    assert!(cache.join("board/gitleaks").is_dir());
+    assert!(!cache.join("gitleaks").exists());
+}
+
+/// `board <arguments>` in `scenario` with the real gitleaks, its output.
+fn scanning_run(scenario: &Scenario, arguments: &[&str]) -> (u8, String) {
+    let ran = scanned(scenario.workdir(), gitleaks(), None, arguments, b"");
+    (
+        ran.code,
+        format!("{}{}", text(&ran.stdout), text(&ran.stderr)),
+    )
+}
+
+#[test]
+fn rm_with_a_token_in_its_message_is_refused_with_a_hint_that_names_the_message() {
+    let (scenario, token) = (uncommitted(), secret());
+    scenario.write("tasks/a.json", Item::File(&task("a", "plain")));
+    scenario.write("tasks/b.json", Item::File(&task("b", "plain")));
+    let message = format!("remove {token}");
+    let (code, shown) = scanning_run(&scenario, &["rm", "/tasks/a", "-m", &message]);
+    assert_ne!(code, 0, "{shown}");
+    assert!(shown.contains("board::put::credential"), "{shown}");
+    assert!(
+        shown.contains("the commit message (such as rm's -m)"),
+        "{shown}"
+    );
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(scenario.workdir().join("tasks/a.json").exists());
+    let (code, shown) = scanning_run(&scenario, &["rm", "/tasks/b", "-m", "remove b"]);
+    assert_eq!(code, 0, "{shown}");
+    assert!(!scenario.workdir().join("tasks/b.json").exists());
+}
+
+#[test]
+fn mount_add_at_a_path_holding_a_token_is_refused_with_a_hint_that_takes_no_allow_credential() {
+    let (scenario, token) = (uncommitted(), secret());
+    let library = Scenario::new();
+    library.commit(&[("a.md", "one")]);
+    let at = format!("/repos/{token}");
+    let (code, shown) = scanning_run(&scenario, &["mount", "add", &at, &library.path()]);
+    assert_ne!(code, 0, "{shown}");
+    assert!(shown.contains("board::put::credential"), "{shown}");
+    assert!(!shown.contains("--allow-credential <rule>"), "{shown}");
+    assert!(shown.contains("mount add"), "{shown}");
+    assert!(!shown.contains(&token), "{shown}");
+    let (code, shown) = scanning_run(&scenario, &["mount", "add", "/repos/lib", &library.path()]);
+    assert_eq!(code, 0, "{shown}");
+}
