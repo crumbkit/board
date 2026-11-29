@@ -142,6 +142,51 @@ pub(crate) fn applying(
     Ok(applying)
 }
 
+/// A file `refs` answered, as `for-paths` matches it with the files it
+/// listed: the records whose `applies_to` reaches it, and the source and
+/// path where it is or would be, with the display path a pattern matches
+/// when no file is there yet.
+pub(crate) struct Place {
+    pub(crate) referencing: Vec<String>,
+    pub(crate) source: String,
+    pub(crate) path: String,
+    pub(crate) display: String,
+}
+
+/// The file each of `paths` names, in order, from one `refs` call: none for
+/// a path beneath a file, where nothing can be. No call is made for no
+/// path.
+pub(crate) fn places(host: &dyn Host, paths: &[&str]) -> Result<Vec<Option<Place>>, PluginError> {
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked: Vec<_> = (paths.iter())
+        .map(|path| logical(path))
+        .collect::<Result<_, _>>()?;
+    let refused = |error: &board_ops::RefsError| {
+        PluginError::board_refused("rules", "refs", &error.refusal())
+    };
+    let answers = host
+        .refs(&asked, Absent::Locate, &[])
+        .map_err(|e| refused(&e))?;
+    (answers.into_iter())
+        .map(|answer| match answer {
+            Ok(report) => {
+                let (source, path, display) = placed(&report);
+                Ok(Some(Place {
+                    referencing: referencing(&report).collect(),
+                    path: path.to_owned(),
+                    source,
+                    display,
+                }))
+            }
+            // Only a path beneath a file names nothing, and nothing can be written there.
+            Err(error) if error.code() == Code::PathNotFound => Ok(None),
+            Err(error) => Err(refused(&error)),
+        })
+        .collect()
+}
+
 /// The controls of `controls` one of whose `paths` matches `full`, a
 /// display path without its leading `/`.
 pub(crate) fn matched_by(controls: &BTreeMap<String, Control>, full: &str) -> Vec<String> {
