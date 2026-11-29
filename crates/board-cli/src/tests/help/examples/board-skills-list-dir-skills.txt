@@ -20,5 +20,6 @@ missing  prompts              skills/prompts
 missing  review               skills/review
 missing  rules                skills/rules
 missing  share                skills/share
+missing  suite-loop           skills/suite-loop
 missing  tasks                skills/tasks
 missing  understanding-check  skills/understanding-check

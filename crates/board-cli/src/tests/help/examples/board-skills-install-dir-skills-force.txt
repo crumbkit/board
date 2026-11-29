@@ -20,5 +20,6 @@ written  prompts              skills/prompts
 written  review               skills/review
 written  rules                skills/rules
 written  share                skills/share
+written  suite-loop           skills/suite-loop
 written  tasks                skills/tasks
 written  understanding-check  skills/understanding-check
