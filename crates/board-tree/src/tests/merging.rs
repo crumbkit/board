@@ -457,6 +457,101 @@ fn a_later_conflict_at_an_already_conflicted_path_keeps_the_earlier_record() {
     assert!(found.contains_key(synced.conflicts[0].record.as_str()));
 }
 
+/// The id a fixed draw gives.
+const DRAWN: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// Syncs `clone` without pushing, giving each record it writes an id from
+/// `draw`.
+fn sync_drawing(clone: &Scenario, draw: Option<crate::IdDraw>) -> Synced {
+    let mut repository = clone.open();
+    repository.give_ids(draw);
+    repository
+        .sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap()
+}
+
+/// A draw that always gives `id`, or none when `id` is `None`.
+fn fixed(id: Option<&str>) -> crate::IdDraw {
+    let id: Option<board_model::RecordId> = id.map(|id| id.parse().unwrap());
+    crate::IdDraw::new(move || id.clone())
+}
+
+/// Two clones that edit `a.json`, the first pushed: the second is left
+/// unsynced, about to record one conflict.
+fn conflicting() -> (Scenario, Scenario, Scenario) {
+    let (remote, one, two) = pair(&[("a.json", "0")]);
+    commit_here(&one, &[("a.json", "1")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2")]);
+    (remote, one, two)
+}
+
+/// The one conflict record `clone`'s HEAD holds: its path and its bytes.
+fn only_record(clone: &Scenario) -> (String, String) {
+    let found = record_files(clone);
+    assert_eq!(found.len(), 1, "{:?}", found.keys());
+    found.into_iter().next().unwrap()
+}
+
+#[test]
+fn a_conflict_record_written_with_a_draw_holds_the_drawn_id_under_the_name_it_has_without_one() {
+    let (_remote, _one, plain) = conflicting();
+    sync_drawing(&plain, None);
+    let (plain_path, plain_bytes) = only_record(&plain);
+    assert!(!plain_bytes.contains("$id"), "{plain_bytes}");
+
+    let (_remote, _one, drawn) = conflicting();
+    let synced = sync_drawing(&drawn, Some(fixed(Some(DRAWN))));
+    let (path, bytes) = only_record(&drawn);
+    // The name hashes the path and blobs, never the record's bytes.
+    assert_eq!(path, plain_path);
+    assert_eq!(synced.conflicts[0].record, path);
+    let mut value = board_model::parse_json(bytes.as_bytes()).unwrap();
+    let held = value.as_object_mut().unwrap().remove(board_model::ID_KEY);
+    assert_eq!(held, Some(serde_json::json!(DRAWN)));
+    // Without its `$id` the record is the bytes sync writes without a
+    // draw, and with it, those bytes in canonical form.
+    let record = Conflict::from_value(&value).unwrap();
+    assert_eq!(
+        board_model::canonical_json(&value),
+        board_model::canonical_json(&record.to_value())
+    );
+    let id = DRAWN.parse().unwrap();
+    assert_eq!(
+        bytes,
+        board_model::canonical_json(&board_model::with_id(record.to_value(), Some(&id))).as_str()
+    );
+}
+
+#[test]
+fn a_conflict_record_written_with_a_draw_that_gives_none_holds_no_id() {
+    let (_remote, _one, two) = conflicting();
+    sync_drawing(&two, Some(fixed(None)));
+    let (_, bytes) = only_record(&two);
+    let value = board_model::parse_json(bytes.as_bytes()).unwrap();
+    let record = Conflict::from_value(&value).unwrap();
+    assert_eq!(
+        bytes,
+        board_model::canonical_json(&record.to_value()).as_str()
+    );
+}
+
+#[test]
+fn a_conflict_record_already_at_its_path_keeps_its_bytes_when_sync_draws_ids() {
+    let (_remote, _one, plain) = conflicting();
+    sync_drawing(&plain, None);
+    let (path, earlier) = only_record(&plain);
+
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    commit_here(&one, &[("a.json", "1")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2"), (path.as_str(), earlier.as_str())]);
+    let synced = sync_drawing(&two, Some(fixed(Some(DRAWN))));
+    assert_eq!(synced.conflicts.len(), 1);
+    assert_eq!(synced.conflicts[0].record, path);
+    assert_eq!(record_files(&two), [(path, earlier)].into_iter().collect());
+}
+
 #[test]
 fn two_clones_that_make_the_same_conflict_record_never_conflict_about_it() {
     let remote = Scenario::new();

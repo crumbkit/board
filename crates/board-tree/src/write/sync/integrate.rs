@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use board_model::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Mount, ObjectId, RecordType, Side,
-    Version, canonical_json, is_json_file, parse_json,
+    Version, canonical_json, is_json_file, parse_json, with_id,
 };
 use board_validate::Schema;
 use gix::object::tree::EntryKind;
@@ -169,9 +169,15 @@ impl Repository {
                 let record = self.conflict_record(found, local, remote, base)?;
                 let path = format!("{CONFLICTS_DIRECTORY}{}.json", self.name_of(&record));
                 // A record that is already there is about this same
-                // conflict, and is not replaced, so it keeps its commits.
+                // conflict, and is not replaced, so it keeps its commits
+                // and its `$id`, or its lack of one.
                 if self.entry_in(tree, &path)?.is_none() {
-                    let bytes = canonical_json(&record.to_value()).into_bytes();
+                    // The name ignores the record's bytes, so a drawn
+                    // `$id` leaves it as it is. A fresh id is not looked up:
+                    // one is held elsewhere about once in 2^64 draws, and
+                    // `board check` reports it as `board::id::duplicate`.
+                    let value = with_id(record.to_value(), self.fresh_id().as_ref());
+                    let bytes = canonical_json(&value).into_bytes();
                     let blob = git
                         .write_blob(&bytes)
                         .map_err(|source| self.unreadable(source))?

@@ -487,7 +487,9 @@ impl Merge<'_> {
     /// `root` with the `kept` of each conflict record under `conflicts/`
     /// set to the side whose blob `root` holds at the record's path. A
     /// record whose path holds neither side's blob is left as it is. A
-    /// record's `$id`, well-formed or not, is kept as it was.
+    /// record's `$id`, well-formed or not, is kept as it was; a record
+    /// without one is given a fresh one when the repository gives ids, as
+    /// a put of it would be.
     fn settle_kept(&self, root: gix::ObjectId) -> Result<gix::ObjectId, GitError> {
         let top = self.entries(Some(root))?;
         let name = CONFLICTS_DIRECTORY.trim_end_matches('/');
@@ -522,6 +524,7 @@ impl Merge<'_> {
             }
             record.kept = kept;
             let mut value = record.to_value();
+            let id = id.or_else(|| (self.repository.fresh_id()).map(|id| id.to_string().into()));
             if let (Some(id), Some(object)) = (id, value.as_object_mut()) {
                 object.insert(ID_KEY.to_owned(), id);
             }

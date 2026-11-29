@@ -31,6 +31,12 @@
   schema that denies unknown fields no longer lists every such record
   with an id in `failing`, and a guarded sync, such as autosync's, no
   longer names such a record among the paths it refuses on.
+- In a board whose ids are on, sync gives each conflict record it writes
+  under `conflicts/` a fresh `$id`, so `board check` no longer reports it as
+  `board::id::missing`, and a conflict record without an `$id` whose `kept`
+  sync corrects gets one too. The record keeps the name it had without an
+  `$id`, and a record already at its path is still kept as it is. In a board
+  whose ids are off, sync writes the same bytes as before.
 
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a

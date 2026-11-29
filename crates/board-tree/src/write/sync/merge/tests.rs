@@ -909,7 +909,14 @@ fn record_with_id(kept: Side, a: &str, b: &str, held: &serde_json::Value) -> Str
 /// The merged `conflicts/x.json` after merging a stale record that says the
 /// remote's `b` was kept, when only the local side changed the file to `a`.
 fn settled(stale: &str) -> String {
-    let fixture = Fixture::new();
+    settled_drawing(stale, None)
+}
+
+/// [`settled`], with the repository giving each record it writes an id
+/// from `draw`.
+fn settled_drawing(stale: &str, draw: Option<crate::IdDraw>) -> String {
+    let mut fixture = Fixture::new();
+    fixture.repository.give_ids(draw);
     let (_, files) = fixture.merge(
         &[("a.json", "b")],
         &[("a.json", "a"), ("conflicts/x.json", "other")],
@@ -943,6 +950,51 @@ fn a_stale_conflict_record_holding_a_malformed_id_is_corrected_and_keeps_that_va
             "{held}"
         );
     }
+}
+
+/// A draw that always gives `id`.
+fn fixed(id: &str) -> crate::IdDraw {
+    let id: board_model::RecordId = id.parse().unwrap();
+    crate::IdDraw::new(move || Some(id.clone()))
+}
+
+#[test]
+fn a_stale_conflict_record_without_an_id_is_corrected_and_given_a_fresh_one_when_ids_are_drawn() {
+    let drawn = "02h8xgjwbwbkphmq0aqfj1kzy6";
+    let corrected = settled_drawing(&record(Side::Remote, "a", "b"), Some(fixed(drawn)));
+    assert_eq!(
+        corrected,
+        record_with_id(Side::Local, "a", "b", &serde_json::json!(drawn))
+    );
+    // A draw that gives none corrects it as before ids.
+    let none = crate::IdDraw::new(|| None);
+    let plain = settled_drawing(&record(Side::Remote, "a", "b"), Some(none));
+    assert_eq!(plain, record(Side::Local, "a", "b"));
+}
+
+#[test]
+fn a_stale_conflict_record_holding_an_id_keeps_it_when_ids_are_drawn() {
+    let held = serde_json::json!("01h8xgjwbwbkphmq0aqfj1kzy6");
+    let corrected = settled_drawing(
+        &record_with_id(Side::Remote, "a", "b", &held),
+        Some(fixed("02h8xgjwbwbkphmq0aqfj1kzy6")),
+    );
+    assert_eq!(corrected, record_with_id(Side::Local, "a", "b", &held));
+}
+
+#[test]
+fn a_settled_conflict_record_without_an_id_gets_none_when_ids_are_drawn() {
+    let mut fixture = Fixture::new();
+    fixture
+        .repository
+        .give_ids(Some(fixed("02h8xgjwbwbkphmq0aqfj1kzy6")));
+    let right = record(Side::Remote, "a", "b");
+    let (_, files) = fixture.merge(
+        &[],
+        &[("a.json", "b")],
+        &[("a.json", "b"), ("conflicts/x.json", &right)],
+    );
+    assert_eq!(files[1], file("conflicts/x.json", &right));
 }
 
 #[test]
