@@ -1,0 +1,2 @@
+warning: board::rm::referenced_softly: /tasks/a is listed by /notes/plan.md at ../tasks/a.json
+warning: board::rm::referenced_softly: /tasks/b is listed by /notes/plan.md at /tasks/b#title

@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 29] = [
+pub const NOT_REPRODUCED: [(Code, &str); 31] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -124,6 +124,16 @@ pub const NOT_REPRODUCED: [(Code, &str); 29] = [
         "a run prints it as a warning and refuses nothing; board-cli/src/tests.rs \
          runs ls under an unwritable cache root and a writable one",
     ),
+    (
+        Code::RmReferencedSoftly,
+        "rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs \
+         removes a record a Markdown link names and one nothing names",
+    ),
+    (
+        Code::RmChanged,
+        "files must be added beneath an rm -r directory between each of its 3 searches and the lock; \
+         board-ops/src/put/tests/removing.rs adds one before every lock and one before the first",
+    ),
 ];
 
 /// Why the guarded sync's refusals are not provoked through `board sync`.
@@ -145,7 +155,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 99] = [
+pub const NOT_CHECKED: [(Code, &str); 102] = [
     (Code::IdChanged, PUT),
     (Code::IdTaken, PUT),
     (Code::IdExhausted, PUT),
@@ -265,6 +275,18 @@ pub const NOT_CHECKED: [(Code, &str); 99] = [
     (
         Code::RmDirectory,
         "rm refuses a directory with it; check removes nothing",
+    ),
+    (
+        Code::RmReferenced,
+        "rm refuses to remove a record that a typed reference names with it; check removes nothing",
+    ),
+    (
+        Code::RmReferencedSoftly,
+        "rm warns with it as it removes a record that a link or a surfaced list names; check removes nothing",
+    ),
+    (
+        Code::RmChanged,
+        "rm refuses with it when files keep changing while it searches for referrers; check removes nothing",
     ),
     (Code::SettingsAsked, SETTINGS),
     (Code::SettingsRefused, SETTINGS),

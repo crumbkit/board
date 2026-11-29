@@ -20,6 +20,7 @@ use board_validate::Schema;
 use crate::board::{Board, OpenError};
 use crate::check::{Detail, Failed, Tally, follow, unresolved};
 use crate::effects::{Change, EffectError, Shape};
+use crate::refs::RefsError;
 use crate::snapshot::read_type;
 use crate::types::TypeError;
 use crate::ui::fitted;
@@ -78,6 +79,9 @@ pub struct PutReport {
     /// What a command-line put filled and dropped in each record it wrote
     /// that it changed, in the order written.
     pub mended: Vec<Mended>,
+    /// Each path rm removed that only a change's `surfaced` list or a
+    /// Markdown link still names, with those referrers, which rm warns of.
+    pub referenced_softly: Vec<Named>,
 }
 
 impl PutReport {
@@ -89,6 +93,7 @@ impl PutReport {
             absent: Vec::new(),
             commit,
             mended: Vec::new(),
+            referenced_softly: Vec::new(),
         }
     }
 
@@ -552,6 +557,20 @@ pub enum PutError {
     Batch { code: Code, refusals: Vec<Lined> },
     #[error("{reason}")]
     Line { code: Code, reason: String },
+    /// A removal that would leave a typed reference field naming a path it
+    /// removes.
+    #[error("rm removed nothing: {}", remove::listed(named))]
+    Referenced { named: Vec<Named> },
+    /// A removal that, under the lock, found a file beneath `asked` that
+    /// no search for referrers saw, after rm searched 3 times.
+    #[error("rm removed nothing: {}", remove::changed(asked, path))]
+    Changed {
+        asked: LogicalPath,
+        path: LogicalPath,
+    },
+    /// The referrers of a removal could not be found.
+    #[error(transparent)]
+    Refs(Box<RefsError>),
     #[error("a batch holds more than {MAX_BATCH_LINES} lines")]
     TooManyLines,
     #[error("{path} cannot be written: {bytes} bytes is over {MAX_RECORD_BYTES}")]
@@ -624,6 +643,9 @@ impl PutError {
             Self::HeadMoved { .. } => Code::PutHeadMoved,
             Self::Record { refused, .. } | Self::Unplaced { refused } => refused.code(),
             Self::Batch { code, .. } | Self::Line { code, .. } => *code,
+            Self::Referenced { .. } => Code::RmReferenced,
+            Self::Changed { .. } => Code::RmChanged,
+            Self::Refs(error) => error.code(),
             Self::TooManyLines => Code::PutInvalid,
             Self::TooLarge { .. } => Code::JsonTooLarge,
             Self::Nul { .. } => Code::PutNul,
@@ -680,7 +702,9 @@ impl PutError {
                 refusals: refusals.clone(),
                 ..Fields::default()
             },
-            Self::TooLarge { path, .. } | Self::Upload { path, .. } => Fields::at(path),
+            Self::TooLarge { path, .. }
+            | Self::Upload { path, .. }
+            | Self::Changed { path, .. } => Fields::at(path),
             Self::NotAFolder { folder } | Self::NameTaken { folder, .. } => Fields::at(folder),
             Self::TooDeep { folder } => Fields {
                 directory: Some(folder.as_str().trim_start_matches('/').to_owned()),
@@ -690,6 +714,9 @@ impl PutError {
                 offset: Some(*offset),
                 ..Fields::at(path)
             },
+            Self::Referenced { named } => {
+                (named.first()).map_or_else(Fields::default, |named| Fields::at(&named.path))
+            }
             Self::Write(error) => error.fields(),
             Self::Mount(error) => error.fields(),
             Self::Type(error) => error.fields(),
@@ -702,6 +729,7 @@ impl PutError {
             | Self::Path(_)
             | Self::BadPlugin { .. }
             | Self::BulkReason { .. }
+            | Self::Refs(_)
             | Self::Input { .. } => Fields::default(),
         }
     }
@@ -709,6 +737,7 @@ impl PutError {
     pub fn refusal(&self) -> Refusal {
         match self {
             Self::Effect(error) => error.refusal(),
+            Self::Refs(error) => remove::unsearched(error),
             _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }
@@ -762,7 +791,7 @@ pub use folder::Vars;
 pub use new::folder_text;
 pub use refused::Refused;
 use refused::said;
-pub use remove::{Removing, Unmatched};
+pub use remove::{MAX_LISTED, Named, Referrer, Referrers, Removing, Unmatched};
 use through::{Crossing, Sent};
 
 #[cfg(test)]
