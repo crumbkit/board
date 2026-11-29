@@ -26,7 +26,7 @@ pub(super) const QUESTION_TYPE: &str = "plans/question/v1";
 /// Whether `each` also counts the owner's answer whose chosen option names
 /// the change: it counts decisions the owner signed, names no head, and
 /// has refs that name only the plan or the change.
-pub(super) fn answers_count(each: &flow::Check) -> bool {
+pub(crate) fn answers_count(each: &flow::Check) -> bool {
     let Some(rules) = &each.conditions else {
         return false;
     };

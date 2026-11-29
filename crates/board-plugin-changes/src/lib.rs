@@ -455,12 +455,15 @@ const CAPABILITIES: [Capability; 25] = [
     Capability {
         name: "plan-amend",
         description: "Write a new plan version that only adds text under the headings What the \
-            tests prove and What the tests do not prove of the change's current plan. It takes no \
-            paths and no owed entries, which still need the owner's resend with plan. It copies \
-            the plan's other text, uses, paths, considered, owed, answers, lifecycle and records \
-            unchanged, writes a changes/amendment/v1 naming the headings it filled, which next \
-            and the pull request body list, and refuses an input that fills no heading, a heading \
-            that already holds text and a text over 3,000 words.",
+            tests prove and What the tests do not prove of the change's current plan, paths to its \
+            paths, or both. An added test, doc or CHANGELOG path keeps the owner's approval of an \
+            earlier revision, and any other added path lapses it; the output's warnings name the \
+            paths added. It takes no owed entries, which still need the owner's resend with plan. \
+            It copies the plan's other text, uses, paths, considered, owed, answers, lifecycle and \
+            records unchanged, writes a changes/amendment/v1 naming the headings it filled, which \
+            next and the pull request body list, and refuses an input that adds nothing, a path \
+            outside the change's mount, a heading that already holds text and a text over 3,000 \
+            words.",
         run: amend::plan_amend,
         input: input::<amend::Input>,
         output: output::<amend::Output>,
