@@ -408,10 +408,8 @@ fn add_refuses_a_target_whose_remote_a_boundary_rule_forbids_and_writes_nothing(
 fn sharing_a_reference_copies_its_repository_record_and_never_the_far_title() {
     let boards = Boards::new();
     boards.call("add", &adding("Release", "/repos/notes/tasks/release.md"));
-    for plugin in ["share"] {
-        let enabled = boards.personal.run(&["plugin", "enable", plugin]);
-        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-    }
+    let enabled = boards.personal.run(&["plugin", "enable", "share"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
     let team = Scenario::new();
     let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
     team.write(".board/board.json", Item::File(config));
