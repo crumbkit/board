@@ -14,7 +14,7 @@ use board_scenario::{Item, Scenario};
 use super::{committing, path};
 use crate::Board;
 use crate::board::Between;
-use crate::put::{Expect, PutError, PutReport, Removing, Unmatched};
+use crate::put::{Expect, PutError, PutReport, Referrers, Removing, Unmatched};
 use crate::tests::{open, task};
 
 type Shared = Arc<Mutex<Scenario>>;
@@ -125,6 +125,7 @@ fn a_removal_is_staged_again_on_the_new_head() {
             &path("/tasks/a"),
             Removing::File(Expect::Any),
             Unmatched::Refuse,
+            Referrers::LeaveDangling,
             None,
             Duration::from_secs(5),
         )

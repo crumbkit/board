@@ -4,8 +4,8 @@
 
 use std::fmt::Write as _;
 
-use board_model::Mount;
-use board_ops::PutReport;
+use board_model::{Code, Mount};
+use board_ops::{MAX_LISTED, PutReport};
 use serde_json::json;
 
 use super::kit::{Note, Printer};
@@ -77,8 +77,29 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         dropped.chain(unfilled).map(Note::Always)
     });
     let answer = said(json!(put_data(report)), text);
-    let notes = (dropped.chain(notes).chain(temporary)).chain(note.map(Note::Text));
+    let notes = (dropped.chain(notes).chain(temporary))
+        .chain(softly(report).map(Note::Always))
+        .chain(note.map(Note::Text));
     printer.noted(PUT, answer, notes.collect())
+}
+
+/// One warning for each referrer that still names a path rm removed, up to
+/// [`MAX_LISTED`] for each path, then one that counts the rest.
+fn softly(report: &PutReport) -> impl Iterator<Item = String> + '_ {
+    let code = Code::RmReferencedSoftly;
+    (report.referenced_softly.iter()).flat_map(move |named| {
+        let listed = (named.by.iter().take(MAX_LISTED)).map(move |referrer| {
+            let at = referrer.at.join(" and ");
+            format!(
+                "warning: {code}: {} is listed by {} at {at}",
+                named.path, referrer.path
+            )
+        });
+        let more = named.by.len().saturating_sub(MAX_LISTED);
+        let counted =
+            (more > 0).then(|| format!("warning: {code}: {} is listed by {more} more", named.path));
+        listed.chain(counted)
+    })
 }
 
 pub(super) fn put_text(report: &PutReport) -> String {
@@ -138,6 +159,16 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
             .map(|removed| board_types::Removed {
                 blob: removed.blob.to_string(),
                 path: removed.path.to_string(),
+            })
+            .collect(),
+        warnings: (report.referenced_softly.iter())
+            .flat_map(|named| {
+                (named.by.iter()).map(|referrer| board_types::Warning {
+                    at: referrer.at.clone(),
+                    code: Code::RmReferencedSoftly.as_str().to_owned(),
+                    path: named.path.to_string(),
+                    referrer: referrer.path.clone(),
+                })
             })
             .collect(),
         writes: report.writes.iter().map(write).collect(),

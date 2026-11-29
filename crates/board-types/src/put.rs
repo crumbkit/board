@@ -25,6 +25,9 @@ pub struct PutReport {
     pub filled: Vec<Filled>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<Removed>,
+    /// Each referrer that still names a path rm removed, which rm warned of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Warning>,
     pub writes: Vec<Write>,
 }
 
@@ -79,6 +82,17 @@ pub struct Dropped {
     pub near: Option<String>,
     pub path: String,
     pub pointer: String,
+}
+
+/// A warning of a removal: its code, `board::rm::referenced_softly`, the
+/// logical path removed, the record or Markdown file that still names it,
+/// and each JSON pointer or link destination there that does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Warning {
+    pub at: Vec<String>,
+    pub code: String,
+    pub path: String,
+    pub referrer: String,
 }
 
 /// One file a put removed, and the blob it held.

@@ -2632,6 +2632,7 @@ mod refs;
 mod refused;
 mod relative;
 mod released;
+mod removing;
 mod repo;
 mod search;
 mod sync;
