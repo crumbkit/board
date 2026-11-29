@@ -22,7 +22,8 @@ use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
 use crate::rules::{
-    Found, current as current_rule, held_at, listed_by, names, obligations_in, on_plan, places,
+    Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
+    on_plan,
 };
 
 use super::plan_file;
@@ -400,7 +401,7 @@ fn allowed(
     for rule in rules {
         match listed_by(host, rule, mount, &files)? {
             Some(listed) => allowed.extend(listed),
-            None => absent.push(places(rule, mount).join(" or ")),
+            None => absent.push(either_place(std::slice::from_ref(rule), mount)),
         }
     }
     Ok((allowed, absent))

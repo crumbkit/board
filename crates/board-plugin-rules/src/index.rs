@@ -531,6 +531,32 @@ pub(crate) fn own(
     Ok(own)
 }
 
+/// The rules the mounts holding `scope` hold themselves, with those of
+/// each mount nested beneath `scope`. Under a path that lies in no mount,
+/// such as `/`, none, and no query is made for them.
+pub(crate) fn own_at(
+    host: &dyn Host,
+    scope: &LogicalPath,
+    board: &BTreeMap<String, Control>,
+) -> Result<Own, PluginError> {
+    if *scope == LogicalPath::root() {
+        return Ok(Own::default());
+    }
+    let asked = [scope.to_string()];
+    let beneath = [format!("{scope}/")];
+    let read = Mounts {
+        holding: &asked,
+        beneath: &beneath,
+        held: true,
+    };
+    own(host, &read, board)
+}
+
+/// Whether Board marks a rule degraded only by `board::ref::unreadable`.
+pub(crate) fn ref_unreadable((_, code): &(String, Value)) -> bool {
+    code.as_str() == Some(board_model::Code::RefUnreadable.as_str())
+}
+
 /// An SQL condition that `e.logical` starts with `prefix`, as a range an
 /// index can read when the prefix ends in an ASCII character.
 fn starting(prefix: &str) -> String {

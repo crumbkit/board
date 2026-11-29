@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_model::{Code, LogicalPath};
+use board_model::LogicalPath;
 use board_ops::{Absent, Host, PluginError, RefsError};
 use board_plugin::shape::{self, BoardPath, Prose};
 use schemars::JsonSchema;
@@ -307,22 +307,20 @@ fn path_or_null(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 /// however many controls reach it.
 pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { path } = PluginError::read_input("rules", "check", input)?;
-    let (unread, broken): (Vec<_>, Vec<_>) = (index::degraded(host)?.into_iter())
-        .partition(|(_, code)| code.as_str() == Some(Code::RefUnreadable.as_str()));
+    let (unread, broken): (Vec<_>, Vec<_>) =
+        (index::degraded(host)?.into_iter()).partition(index::ref_unreadable);
     if !broken.is_empty() {
         return Err(degraded(&broken));
     }
     let scope = scope(host, path.as_deref().unwrap_or("/"))?;
     let root = scope == LogicalPath::root();
     let mut controls = index::controls(host)?;
-    let mut mounted = own_under(host, &scope, &controls)?;
-    let (own_unread, own_broken): (Vec<_>, Vec<_>) = (std::mem::take(&mut mounted.degraded)
-        .into_iter())
-    .partition(|(_, code)| code.as_str() == Some(Code::RefUnreadable.as_str()));
+    let mut mounted = index::own_at(host, &scope, &controls)?;
+    let (own_unread, own_broken): (Vec<_>, Vec<_>) =
+        (mounted.degraded.drain(..)).partition(index::ref_unreadable);
     if !own_broken.is_empty() {
         return Err(degraded(&own_broken));
     }
-    let unread: Vec<_> = unread.into_iter().chain(own_unread).collect();
     mounted.merge_into(&mut controls);
     let Reached {
         files,
@@ -331,9 +329,9 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         applying,
     } = reach(host, &scope, &controls)?;
     let applying: Vec<&String> = applying.iter().collect();
-    let (measured_controls, versions) =
+    let (mut measured_controls, mut versions) =
         measure_files(host, &applying, &controls, &files, &unreadable)?;
-    let zeros = zero::zeroed(host, &applying, &controls);
+    let mut zeros = zero::zeroed(host, &applying, &controls);
     let own = root && (applying.iter()).any(|logical| unnamed.contains_key(*logical));
     let read = sources(
         host,
@@ -350,7 +348,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             ),
         })
         .collect();
-    let unread = unreadable_controls(host, &unread)?;
+    let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
     let all_read = unread.is_empty();
     warnings.extend(unread);
     let stated = (applying.into_iter())
@@ -366,7 +364,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 show: control.show(),
                 close: control.kind().close(logical),
                 owed_by: control.owed(),
-                shadows: None,
+                shadows: mounted.shadowed(logical),
                 paths: control.paths.clone().unwrap_or_default(),
                 files: files[logical].len()
                     + if root {
@@ -378,20 +376,13 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         })
         .collect();
     let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
-    let mut measured_controls = measured_controls;
-    let (mut versions, mut zeros, mut stated): (Vec<Pinned>, Vec<zero::Zeroed>, Vec<Stated>) =
-        (versions, zeros, stated);
-    for row in &mut measured_controls {
-        row.shadows = mounted.shadowed(&row.rule);
-    }
-    for row in &mut versions {
-        row.shadows = mounted.shadowed(&row.rule);
-    }
-    for row in &mut zeros {
-        row.shadows = mounted.shadowed(&row.rule);
-    }
-    for row in &mut stated {
-        row.shadows = mounted.shadowed(&row.rule);
+    let rows = (measured_controls
+        .iter_mut()
+        .map(|row| (&row.rule, &mut row.shadows)))
+    .chain(versions.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
+    .chain(zeros.iter_mut().map(|row| (&row.rule, &mut row.shadows)));
+    for (rule, shadows) in rows {
+        *shadows = mounted.shadowed(rule);
     }
     let output = Output {
         passed: all_read && passed(&measured_controls, &versions, &zeros),
@@ -404,27 +395,6 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         checkout,
     };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
-}
-
-/// The rules the mounts holding `scope` hold themselves, with those of
-/// each mount nested beneath `scope`. Under a path that lies in no mount,
-/// such as `/`, none, and no query is made for them.
-fn own_under(
-    host: &dyn Host,
-    scope: &LogicalPath,
-    board: &BTreeMap<String, Control>,
-) -> Result<index::Own, PluginError> {
-    if *scope == LogicalPath::root() {
-        return Ok(index::Own::default());
-    }
-    let asked = [scope.to_string()];
-    let beneath = [format!("{scope}/")];
-    let read = index::Mounts {
-        holding: &asked,
-        beneath: &beneath,
-        held: true,
-    };
-    index::own(host, &read, board)
 }
 
 /// Each budget control and each version control among `applying`,

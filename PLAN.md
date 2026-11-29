@@ -106,12 +106,9 @@ on main (`git show 226829b:PLAN.md`), as is the deleted HANDOFF.md.
   corrections and the mandate layer. A policy that makes a put ask or refuse
   is a rule (plan/rules.md). Design:
   `git show 5a34ac92:docs/architecture/writes/effects.md`.
-- **A repository's own rules.** `rules.check`, `for-path` and `for-paths`
-  read a mounted repository's own rules at the commit the mount reads, and
-  the changes gates find a named rule in the repository when the board
-  holds no copy. Still open: `check` without a path checks the caller's
-  repository, and takes a branch's files on stdin with `--limit`. Full
-  text: `git show c48b2856:plan/rules.md`.
+- **A repository's own rules.** Still open: `rules.check` without a path
+  checks the caller's repository, and takes a branch's files on stdin with
+  `--limit`. Full text: `git show c48b2856:plan/rules.md`.
 - **Docs as a tree.** Still open are how the review of each docs change runs
   and a tool check that each docs leaf is linked once.
 

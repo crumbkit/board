@@ -241,6 +241,13 @@ struct Resolved {
     from: Option<String>,
 }
 
+/// Every place each of `rules` may be held for a change on `mount`, joined
+/// by "or".
+pub(crate) fn either_place(rules: &[String], mount: &str) -> String {
+    let all: Vec<String> = rules.iter().flat_map(|rule| places(rule, mount)).collect();
+    all.join(" or ")
+}
+
 /// Where the rule named `rule` is held for a change on `mount`, in its
 /// `/rules/` form: the board's copy, else the repository's own, else none.
 pub(crate) fn held_at(

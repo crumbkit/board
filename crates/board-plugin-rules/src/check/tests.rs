@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use board_model::{Fields, LogicalPath, Refusal};
+use board_model::{Code, Fields, LogicalPath, Refusal};
 use board_ops::{
     Board, GetReport, Limit, Plugin, QueryError, QueryReport, ReadError, RefsError, RefsReport,
     Settings,
