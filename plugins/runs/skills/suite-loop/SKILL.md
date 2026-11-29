@@ -22,6 +22,11 @@ weekly-suite.md, beside this file, is the scheduled task's prompt.
   `board get` refuses with `board::record::unknown_type`, run
   `board -C <board> plugin enable runs` and
   `board -C <board> plugin enable tasks`.
+- The board's copy of the runs schema must know `runner`, `standard` and
+  `task`. When writing the suite in step 1 refuses with
+  `board::record::invalid` and the hint names `runner` or `standard`, the
+  copy is older than this skill: run `board -C <board> plugin enable runs`,
+  then write the suite again.
 - The person names the suite, such as `/suites/app-tests`. When the board
   holds no suite, write one with the person first.
 - The person names the repository checkout the suite runs in. It must be a
@@ -80,6 +85,10 @@ stops then.
   recorded less than six days ago. Every later start records.
 - Run now pressed in those 15 minutes counts as the scheduled firing. The
   session says so; Run now after them records.
+- The count reads the clock, so on the night daylight saving time starts
+  or ends it is off by an hour. A scheduled firing that night may record,
+  and Run now pressed in the repeated hour after the scheduled time may
+  stop; Run now an hour later records.
 - A catch-up run starts after those 15 minutes, so it records like Run now.
   It records a second run in one week only when Run now recorded a run since
   the last scheduled time and the Mac then slept through the next one.

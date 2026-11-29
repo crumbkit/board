@@ -33,7 +33,10 @@ do.
    - When the count is below 15, the schedule fired this session. When
      `run` is not null and its `age_s` is below 518400, a run was recorded
      less than six days ago, so stop. Say so, and say that Run now records
-     from 15 minutes after {{time}}.
+     from 15 minutes after {{time}}. Otherwise go on to step 2.
+   - The count reads the clock, so on the night daylight saving time starts
+     or ends it is off by an hour. A firing then may record, and Run now
+     pressed in the repeated hour may stop; Run now an hour later records.
 
 ```sh
 date '+%u %H %M' | awk -v day={{day}} -v time={{time}} '{ split(time, t, ":"); print (($1 - day) * 1440 + ($2 - t[1]) * 60 + $3 - t[2] + 10080) % 10080 }'
@@ -69,12 +72,16 @@ ORDER BY 1, 2
 ```
 
 4. Run the suite. When `runner` is `command`, run the suite's `command` in
-   {{checkout}}. When `runner` is `apply-standard`, follow the
-   apply-standard skill against the standard file at the suite's
-   `standard`, read with `board -C {{board}} get <standard>`, as far as its
-   step 5, and write the run in step 7 here in place of its step 6. Keep the
-   raw output outside the board. When the command cannot start or runs past
-   an hour, stop and write nothing.
+   {{checkout}}. When `runner` is `apply-standard`, read the standard file
+   at the suite's `standard` with `board -C {{board}} get <standard>`, and
+   follow only its step 1 and its step 5 of the apply-standard skill: list
+   the standard's rules, then judge each rule against {{checkout}}. Skip
+   its other steps, so never ask for a checkout, never name, read or write
+   a suite there, and never write its run; step 7 here writes the run. A
+   rule the suite's `cases` does not list, and a listed case the standard
+   no longer has, each get outcome `skipped` with a note that says so.
+   Keep the raw output outside the board. When the command cannot start or
+   runs past an hour, stop and write nothing.
 5. Build the results, one `{case, outcome, note, task}` for each case:
    - When the suite lists `cases`, give one result for every listed case,
      passes included. A case you cannot judge from the output gets outcome
@@ -92,6 +99,10 @@ ORDER BY 1, 2
      each run of characters other than letters, digits and `-` replaced by
      one `-`. `<run id>` is the run's start time in UTC, such as
      `20261130T090000Z`.
+   - When two new tasks in this run would share a path, as `A_1` and `a-1`
+     do, add `-2` to the second, `-3` to the third and so on, after
+     `<run id>` and in the order of the results, such as
+     `/tasks/app-tests-a-1-20261130T090000Z-2.md`.
    - Put the path in the result's `task`.
    - Its text is this template, with `<suite path>` as {{suite}},
      `<run path>` as `{{suite}}/runs/<run id>`, `<today>` as today's date in
@@ -131,14 +142,18 @@ refs: ["<suite path>", "<run path>"]
    fixes it.
 8. For each tracked task whose case has outcome `pass` in this run, close it
    with `board -C {{board}} tasks done --path <task>`.
-9. For each tracked task whose case the suite no longer lists in `cases`,
-   add this run to its refs with
+9. When the suite lists `cases`, then for each tracked task whose case it
+   no longer lists, add this run to its refs with
    `board -C {{board}} tasks ref --path <task> --add {{suite}}/runs/<run id>`,
    then drop it with `board -C {{board}} tasks drop --path <task>`. Dropped
-   says the case went away; done says it was fixed.
+   says the case went away; done says it was fixed. A suite that lists no
+   `cases` never drops a task here; its tracked cases have results from
+   step 5.
 10. Leave every other tracked task open, including one whose case was
     `skipped` or has no result in this run. When `tasks done` or
     `tasks drop` refuses, leave the task as it is; the next run tries again.
+    When `tasks ref` refuses, such as for an older `tasks/task/v2` task,
+    do not drop the task; leave it open, and name it in the last line.
 11. When `git -C {{board}} remote` prints a remote, run
     `board -C {{board}} sync`. When it fails, the run and the tasks stay
     committed in the board, and the next sync pushes them.

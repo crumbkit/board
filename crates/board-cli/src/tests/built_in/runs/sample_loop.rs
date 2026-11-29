@@ -108,6 +108,18 @@ fn suite(cases: &[&str]) -> String {
     .to_string()
 }
 
+/// A suite the loop runs by its command, whose cases are found when it runs.
+fn found_suite() -> String {
+    json!({
+        "$type": "runs/suite/v1",
+        "kind": "test",
+        "method": "Run bin/test.",
+        "runner": "command",
+        "command": "bin/test",
+    })
+    .to_string()
+}
+
 /// Each case of `suite` and the open task that tracks it, from the prompt's
 /// query.
 fn tracked(board: &Fixture, suite: &str) -> Vec<(String, String)> {
@@ -167,6 +179,40 @@ struct Week {
 /// Runs the prompt's steps 5 to 9 for `suite`, whose run `id` gave
 /// `outcomes`. `cases` is the suite's listed cases now.
 fn week(board: &Fixture, suite: &str, id: &str, cases: &[&str], outcomes: Outcomes) -> Week {
+    run_week(board, suite, id, Some(cases), outcomes)
+}
+
+/// The `<case>` part of a task path, as step 6 makes it: the case in lower
+/// case, with each run of characters other than letters, digits and `-`
+/// replaced by one `-`.
+fn slug(case: &str) -> String {
+    let mut slug = String::new();
+    for c in case.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() || c == '-' {
+            slug.push(c);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    slug
+}
+
+/// Runs the prompt's steps 5 to 9 as `week` does. `listed` is the suite's
+/// listed cases now, or `None` for a suite whose cases are found when it
+/// runs, which step 9 never drops a task for.
+///
+/// These steps are written here in Rust, because the prompt gives them in
+/// prose for a session to follow. The tests check the board commands, the
+/// query and the task template that the steps use, and the phrases of the
+/// prompt that name each branch; they do not check that a session follows
+/// the branches.
+fn run_week(
+    board: &Fixture,
+    suite: &str,
+    id: &str,
+    listed: Option<&[&str]>,
+    outcomes: Outcomes,
+) -> Week {
     let name = suite.rsplit('/').next().unwrap();
     let run = format!("{suite}/runs/{id}");
     let before = tracked(board, suite);
@@ -188,7 +234,15 @@ fn week(board: &Fixture, suite: &str, id: &str, cases: &[&str], outcomes: Outcom
         }
         let task = task_of(case).or_else(|| {
             (["fail", "error"].contains(outcome)).then(|| {
-                let path = format!("/tasks/{name}-{case}-{id}.md");
+                let base = format!("/tasks/{name}-{}-{id}", slug(case));
+                let taken = |path: &String| week.added.contains(path);
+                let path = (1..=outcomes.len())
+                    .map(|n| match n {
+                        1 => format!("{base}.md"),
+                        n => format!("{base}-{n}.md"),
+                    })
+                    .find(|path| !taken(path))
+                    .unwrap();
                 let note = result["note"].as_str().unwrap();
                 lines.push(json!({
                     "path": path, "expect": "none",
@@ -221,7 +275,7 @@ fn week(board: &Fixture, suite: &str, id: &str, cases: &[&str], outcomes: Outcom
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
     for (case, task) in &before {
         let outcome = (outcomes.iter()).find(|(given, _)| given == case);
-        if !cases.contains(&case.as_str()) {
+        if listed.is_some_and(|cases| !cases.contains(&case.as_str())) {
             board.call("tasks.ref", &["--path", task, "--add", &run]);
             board.call("tasks.drop", &["--path", task]);
             week.dropped.push(task.clone());
@@ -477,6 +531,13 @@ fn stops(board: &Fixture, start: Start) -> bool {
     assert_eq!(limit, 6 * 24 * 60 * 60);
     let window = limit_after(&step, "When the count is below ");
     assert_eq!(window, 15);
+    for branch in [
+        "When the count is 15 or more",
+        "When the count is below 15",
+        "Otherwise go on to step 2",
+    ] {
+        assert!(step.contains(branch), "step 1 never says {branch}: {step}");
+    }
     assert!(step.contains(&format!("`{BY_HAND}`")), "{step}");
     assert!(step.contains("Run now"), "{step}");
     match start {
@@ -567,4 +628,89 @@ fn the_skill_says_how_to_fill_the_schedule_and_that_run_now_records() {
             "SKILL.md never says {needle}:\n{skill}"
         );
     }
+}
+
+/// The prompt's numbered step `n`, as one line.
+fn step(n: usize) -> String {
+    let prompt = shipped_file("weekly-suite.md");
+    let start = format!("{n}. ");
+    let next = format!("{}. ", n + 1);
+    (prompt.lines())
+        .skip_while(|line| !line.starts_with(&start))
+        .take_while(|line| !line.starts_with(&next))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_suite_whose_cases_are_found_when_it_runs_keeps_a_failing_task_open() {
+    assert!(
+        step(9).starts_with("9. When the suite lists `cases`,"),
+        "{}",
+        step(9)
+    );
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    board.write(SUITE_FILE, &found_suite());
+    let first = run_week(&board, SUITE, "1", None, &[("login", "fail")]);
+    let task = first.added[0].clone();
+    let again = run_week(&board, SUITE, "2", None, &[("login", "fail")]);
+    assert!(
+        again.added.is_empty() && again.dropped.is_empty(),
+        "{again:?}"
+    );
+    let silent = run_week(&board, SUITE, "3", None, &[("login", "skipped")]);
+    assert!(silent.dropped.is_empty(), "{silent:?}");
+    assert_eq!(status(&board, &task), "open");
+    let passed = run_week(&board, SUITE, "4", None, &[("login", "pass")]);
+    assert_eq!(passed.closed, [task.as_str()]);
+}
+
+#[test]
+fn two_failed_cases_that_share_a_slug_get_two_tasks_in_one_run() {
+    assert!(step(6).contains("add `-2` to the second"), "{}", step(6));
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    board.write(SUITE_FILE, &suite(&["A_1", "a-1"]));
+    let first = week(
+        &board,
+        SUITE,
+        "1",
+        &["A_1", "a-1"],
+        &[("A_1", "fail"), ("a-1", "fail")],
+    );
+    assert_eq!(
+        first.added,
+        ["/tasks/app-tests-a-1-1.md", "/tasks/app-tests-a-1-1-2.md"]
+    );
+    assert_eq!(
+        tracked(&board, SUITE),
+        [
+            ("A_1".to_owned(), first.added[0].clone()),
+            ("a-1".to_owned(), first.added[1].clone()),
+        ]
+    );
+}
+
+#[test]
+fn the_prompt_runs_only_apply_standard_s_judging_steps_and_says_what_each_refusal_leaves() {
+    let four = step(4);
+    for needle in ["only its step 1", "and its step 5", "`skipped`"] {
+        assert!(four.contains(needle), "step 4 never says {needle}: {four}");
+    }
+    let ten = step(10);
+    assert!(ten.contains("When `tasks ref` refuses"), "{ten}");
+}
+
+#[test]
+fn the_skill_names_the_older_schema_recovery_and_the_clock_change() {
+    let skill = shipped_file("SKILL.md");
+    for needle in ["`board::record::invalid`", "daylight saving"] {
+        assert!(skill.contains(needle), "SKILL.md never says {needle}");
+    }
+    assert!(
+        shipped_file("weekly-suite.md").contains("daylight saving"),
+        "the prompt never names the clock change"
+    );
 }
