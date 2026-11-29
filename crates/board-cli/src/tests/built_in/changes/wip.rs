@@ -52,10 +52,111 @@ fn advance_into_build_refuses_when_the_cap_is_full_and_moves_on_below_it() {
     ready(&board);
     fill(&board, WIP_LIMIT, &json!({}));
     let refused = board.refusal("advance", &path());
-    assert_eq!(refused["code"], "changes::wip::full");
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["limit"]),
+        (&json!("changes::wip::full"), &json!(WIP_LIMIT))
+    );
     assert_eq!(refused["fields"]["active"], busy(WIP_LIMIT));
     board.call("pause", &json!({"path": "/changes/busy-0"}));
     assert_eq!(advanced(&board), "build");
+}
+
+/// The board's `/settings/changes`, setting the WIP limit to `limit`.
+fn limit_at(board: &Changes, limit: &Value) {
+    board.write(
+        "settings/changes.json",
+        &format!(r#"{{"$type": "changes/settings/v1", "wip_limit": {limit}}}"#),
+    );
+}
+
+#[test]
+fn a_settings_record_sets_the_limit_a_move_into_build_reads() {
+    for limit in [2, 5, 7] {
+        let board = Changes::new();
+        limit_at(&board, &json!(limit));
+        ready(&board);
+        fill(&board, limit - 1, &json!({}));
+        assert_eq!(advanced(&board), "build", "{limit}");
+        board.change_at(
+            "changes/t.json",
+            "plan",
+            &json!({"plan": "/changes/t/plan.md", "route": "owner", "records": [board.approved()]}),
+        );
+        fill(&board, limit, &json!({}));
+        let refused = board.refusal("advance", &path());
+        assert_eq!(
+            (&refused["code"], &refused["fields"]["limit"]),
+            (&json!("changes::wip::full"), &json!(limit))
+        );
+        let message = refused["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("the limit of {limit} (")),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn a_bad_settings_record_refuses_a_move_into_build_with_bad_limit_and_never_reads_as_the_default() {
+    for limit in [json!("five"), json!(0), json!(-2)] {
+        let board = Changes::new();
+        limit_at(&board, &limit);
+        ready(&board);
+        let refused = board.refusal("advance", &path());
+        assert_eq!(
+            (
+                &refused["code"],
+                &refused["fields"]["path"],
+                &refused["fields"]["value"]
+            ),
+            (
+                &json!("changes::wip::bad_limit"),
+                &json!("/settings/changes"),
+                &limit
+            ),
+            "{limit}"
+        );
+        assert_eq!(board.read("changes/t.json")["phase"], "plan");
+    }
+    let board = Changes::new();
+    board.write(
+        "settings/changes.json",
+        r#"{"$type": "changes/settings/v1"}"#,
+    );
+    ready(&board);
+    let refused = board.refusal("advance", &path());
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["value"]),
+        (&json!("changes::wip::bad_limit"), &Value::Null)
+    );
+}
+
+#[test]
+fn a_settings_file_that_does_not_parse_or_has_no_type_refuses_with_bad_limit_naming_its_kind() {
+    for (text, code) in [
+        (r#"{"wip_limit": 5"#, json!("board::json::parse")),
+        (r#"{"wip_limit": 5}"#, Value::Null),
+    ] {
+        let board = Changes::new();
+        board.write("settings/changes.json", text);
+        ready(&board);
+        let refused = board.refusal("advance", &path());
+        assert_eq!(
+            (
+                &refused["code"],
+                &refused["fields"]["path"],
+                &refused["fields"]["kind"]
+            ),
+            (
+                &json!("changes::wip::bad_limit"),
+                &json!("/settings/changes"),
+                &json!("json")
+            ),
+            "{text}: {refused}"
+        );
+        assert_eq!(refused["fields"]["code"], code, "{text}: {refused}");
+        assert_eq!(board.read("changes/t.json")["phase"], "plan");
+    }
 }
 
 #[test]
