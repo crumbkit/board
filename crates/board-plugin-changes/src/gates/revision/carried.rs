@@ -46,8 +46,8 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 /// What a check that counts the owner's answers says, as
 /// `kinds::owners_judged` judges it, or for a carried check: missing only
 /// when no approval counts and at least one lapsed through an added path
-/// that is not a test, doc or CHANGELOG path. After plan, any other lapse,
-/// and a refusal to list the revisions, is not judged.
+/// that is not a test, doc or CHANGELOG path, or when Board refused to list
+/// the plan's revisions. After plan, any other lapse is not judged.
 pub(crate) fn owners_judged(
     observed: &Observed,
     each: &flow::Check,
@@ -55,8 +55,10 @@ pub(crate) fn owners_judged(
     if !is_carried(observed, each) {
         return kinds::owners_judged(observed, each);
     }
-    if observed.revisions.is_err() {
-        return Some(Ok(String::new()));
+    // Board cannot tell whether an added path lapsed the approval, so the
+    // check fails closed and quotes the refusal.
+    if let Err(refusal) = &observed.revisions {
+        return Some(Err(revision::unlisted(observed, refusal)));
     }
     let rules = each.conditions.as_ref().unwrap_or(&revision::NONE);
     let judged = revision::approvals(observed, each, rules, None);

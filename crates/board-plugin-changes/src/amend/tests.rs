@@ -96,7 +96,27 @@ fn test_doc_and_changelog_paths_keep_the_approval_and_every_other_path_does_not(
         ("crates/x/tests/CLAUDE.md", Other),
         ("docs/CLAUDE.md", Other),
         ("docs/skills/x/SKILL.md", Other),
-        // A glob may reach any of those, so it is another path.
+        // Scripts and configuration, wherever they sit, and CI directories
+        // at the root.
+        ("ci/test.sh", Other),
+        ("tools/test.sh", Other),
+        ("test.sh", Other),
+        ("tests.yml", Other),
+        ("tests/run.sh", Other),
+        ("test.config.ts", Other),
+        (".forgejo/workflows/test.yml", Other),
+        (".gitea/workflows/test.yml", Other),
+        (".woodpecker/test.yml", Other),
+        (".woodpecker/tests.rs", Other),
+        ("src/test", Other),
+        ("src/test.txt", Other),
+        // A glob in any segment may reach any of those, so it is another
+        // path.
+        ("[s]kills/x/notes.md", Other),
+        (".claud?/commands/ship.md", Other),
+        ("*/notes.md", Other),
+        ("docs/**/guide.md", Other),
+        ("*/tests/a.rs", Other),
         ("docs/**", Other),
         ("docs/*", Other),
         ("crates/x/tests/**", Other),

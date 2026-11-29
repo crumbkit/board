@@ -25,9 +25,11 @@ const INSTRUCTIONS: [&str; 4] = ["AGENTS.md", "CLAUDE.md", "SKILL.md", "STANDARD
 /// agents, so every path under them is another path, whatever its name:
 /// `bin/test` runs the test gate, `.github/workflows/test.yml` is CI, and a
 /// skill package's or `.claude/`'s Markdown instructs agents.
-const CONTROLLING: [&str; 9] = [
+const CONTROLLING: [&str; 11] = [
     "bin",
     "scripts",
+    "ci",
+    "tools",
     ".github",
     ".gitlab",
     ".circleci",
@@ -36,18 +38,33 @@ const CONTROLLING: [&str; 9] = [
     ".claude",
     "skills",
 ];
-/// The characters a SQLite GLOB reads as a pattern. Its `*` matches `/`
-/// too, so a file name holding one can reach any file under its directory,
-/// such as `docs/**` reaching `docs/skills/x/SKILL.md`: such a path is
-/// another path.
+/// The characters a SQLite GLOB reads as a pattern. Plan paths match the
+/// whole logical path, and `*` also matches `/`, so a segment holding one
+/// can reach files the rules call other paths, such as `docs/**` reaching
+/// `docs/skills/x/SKILL.md` or `*/tests/a.rs` reaching `bin/tests/a.rs`:
+/// such a path is another path.
 const GLOB: [char; 3] = ['*', '?', '['];
+/// The extensions of scripts and configuration, which run or steer a gate
+/// wherever they sit, so a file with one is another path.
+const CONFIGURATION: [&str; 14] = [
+    "sh", "bash", "zsh", "fish", "ps1", "yml", "yaml", "toml", "json", "ini", "cfg", "conf", "env",
+    "lock",
+];
+/// The extensions of source-language files, the only files the test-name
+/// rule reads.
+const SOURCE: [&str; 21] = [
+    "rs", "py", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "rb", "swift", "kt", "java", "ex",
+    "exs", "c", "cc", "cpp", "h", "cs", "php",
+];
 
 impl Kind {
     /// What the mounted `path` is to a change whose repository is mounted
     /// at `mount`. A path outside the mount, with a `.` or `..` segment,
-    /// under a [`CONTROLLING`] directory, naming an [`INSTRUCTIONS`] file or
-    /// holding a GLOB character in its file name is another path, before
-    /// any test, doc or CHANGELOG rule is read.
+    /// under a [`CONTROLLING`] directory or a directory at the root whose
+    /// name starts with `.`, naming an [`INSTRUCTIONS`] file, with a
+    /// [`CONFIGURATION`] extension or a `.config.` in its name, or holding
+    /// a GLOB character in any segment is another path, before any test,
+    /// doc or CHANGELOG rule is read.
     pub(crate) fn of(mount: &str, path: &str) -> Self {
         let inside = format!("{}/", mount.trim_end_matches('/'));
         let Some(relative) = path.strip_prefix(&inside) else {
@@ -61,8 +78,16 @@ impl Kind {
             return Self::Other;
         };
         let instructs = (INSTRUCTIONS.iter()).any(|each| each.eq_ignore_ascii_case(name));
-        let controlling = (directories.iter()).any(|each| CONTROLLING.contains(each));
-        if instructs || controlling || name.contains(GLOB) {
+        let controlling = (directories.iter()).any(|each| CONTROLLING.contains(each))
+            || directories
+                .first()
+                .is_some_and(|each| each.starts_with('.'));
+        let globbed = segments.iter().any(|each| each.contains(GLOB));
+        let extension =
+            (name.rsplit_once('.')).map(|(_, extension)| extension.to_ascii_lowercase());
+        let configures = (extension.as_deref()).is_some_and(|each| CONFIGURATION.contains(&each))
+            || name.contains(".config.");
+        if instructs || controlling || globbed || configures {
             return Self::Other;
         }
         if ["CHANGELOG.md", "CHANGELOG"].contains(name) {
@@ -80,7 +105,8 @@ impl Kind {
         if markdown {
             return Self::Doc;
         }
-        if test_named(name) {
+        let source = (extension.as_deref()).is_some_and(|each| SOURCE.contains(&each));
+        if source && test_named(name) {
             return Self::Test;
         }
         Self::Other
@@ -93,7 +119,8 @@ impl Kind {
     }
 }
 
-/// Whether the file name `name` names a test: its stem, the part before
+/// Whether the file name `name`, of a source-language file, names a test:
+/// its stem, the part before
 /// its first `.`, is `test` or `tests`, starts with `test_`, or ends with
 /// `_test`, `_tests` or `_spec`; or the name holds `.test.` or `.spec.`.
 fn test_named(name: &str) -> bool {

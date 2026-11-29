@@ -716,27 +716,43 @@ of `changes` still fails `review`.
 
   - first, these are other paths whatever else they match: a path outside
     the mount or with an empty, `.` or `..` segment; a path under a
-    directory named `bin`, `scripts`, `.github`, `.gitlab`, `.circleci`,
-    `.buildkite` or `.config`, which run the gates or configure CI, such
-    as `bin/test` and `.github/workflows/test.yml`; a path under a
-    directory named `skills` or `.claude`, whose Markdown instructs
-    agents; a file named `AGENTS.md`, `CLAUDE.md`, `SKILL.md` or
-    `STANDARDS.md` in any case and any directory, such as
-    `docs/CLAUDE.md`; and a file name that holds a GLOB character (`*`,
-    `?` or `[`), because a GLOB `*` also matches `/` and so `docs/**` can
-    reach `docs/skills/x/SKILL.md`. Add each file by its own path;
+    directory named `bin`, `scripts`, `ci`, `tools`, `.github`, `.gitlab`,
+    `.circleci`, `.buildkite` or `.config`, or under any directory at the
+    root whose name starts with `.`, such as `.forgejo` or `.woodpecker`,
+    which run the gates or configure CI; a path under a directory named
+    `skills` or `.claude`, whose Markdown instructs agents; a file named
+    `AGENTS.md`, `CLAUDE.md`, `SKILL.md` or `STANDARDS.md` in any case and
+    any directory, such as `docs/CLAUDE.md`; a script or configuration file
+    wherever it sits, by its extension (`sh`, `bash`, `zsh`, `fish`, `ps1`,
+    `yml`, `yaml`, `toml`, `json`, `ini`, `cfg`, `conf`, `env` or `lock`) or
+    a `.config.` in its name, such as `tools/test.sh`, `tests.yml`,
+    `tests/fixtures/a.json` or `test.config.ts`; and a path with a GLOB
+    character (`*`, `?` or `[`) in any segment, because plan paths match the
+    whole path and a GLOB `*` also matches `/`, so `docs/**` can reach
+    `docs/skills/x/SKILL.md` and `*/tests/a.rs` can reach `bin/tests/a.rs`.
+    Add each file by its own path;
   - a CHANGELOG path's last segment is `CHANGELOG.md` or `CHANGELOG`;
   - a test path has a directory named `tests`, `test`, `__tests__` or
-    `spec`, or a file name whose stem (the part before its first `.`) is
-    `test` or `tests`, starts with `test_` or ends with `_test`, `_tests`
-    or `_spec`, or that holds `.test.` or `.spec.`;
+    `spec`, or is a source-language file (`rs`, `py`, `ts`, `tsx`, `js`,
+    `jsx`, `mjs`, `cjs`, `go`, `rb`, `swift`, `kt`, `java`, `ex`, `exs`,
+    `c`, `cc`, `cpp`, `h`, `cs` or `php`) whose stem (the part before its
+    first `.`) is `test` or `tests`, starts with `test_` or ends with
+    `_test`, `_tests` or `_spec`, or whose name holds `.test.` or `.spec.`;
   - a doc path has a directory named `docs` or `doc`, or a file name that
     ends in `.md` in any case;
   - any other path is another path. Directory names compare exactly, so
     `Docs/a.md` is a doc path by its `.md` and `Docs/a.rs` is not. Board
     does not read the checkout, so a Markdown file that instructs agents
-    under another name, outside those directories, still counts as a
-    doc.
+    under another name, outside those directories, still counts as a doc. So
+    does a doc that a gate reads, such as
+    `docs/architecture/performance/budgets.md`, whose budgets `xtask bench`
+    enforces, or `docs/architecture/errors.md`, which a board-model test
+    reads: the owner's answer covers doc files, so changing one keeps the
+    approval.
+
+  Paths compare as exact strings, so adding a file that a planned GLOB
+  already covers, such as `src/main.rs` to a plan that lists `src/**`, still
+  adds it, and when it is another path it lapses the approval.
 
   Text goes under the heading
   when the plan's text has it with nothing under it, or after the text
@@ -1212,13 +1228,15 @@ lapse applies in full only while the change is in plan. The gate of each
 later phase carries the flow's owner-approval checks of earlier phases,
 with their `when`, and lists one only when it is missing: when no approval
 counts and at least one lapsed through an added path that is not a test,
-doc or CHANGELOG path. `next` then waits on the owner, and an approval of
-the current revision passes it. A plan rewritten in build, review or land
-in its Outcome, Out of scope, UX or Data text, or its answers, is not
-judged against the owner's approval again. And an answer's approval is
-judged against the approved revision's record and text as Board holds them
-now, so it trusts that no one edits a revision's files in place; only the
-Touch ID approval's digest notices such an edit.
+doc or CHANGELOG path, or when Board cannot list the plan's revisions, so
+it cannot tell; the check then quotes Board's refusal. `next` then waits
+on the owner, and an approval of the current revision passes it. A plan
+rewritten in build, review or land in its Outcome, Out of scope, UX or
+Data text, or its answers, is not judged against the owner's approval
+again. And an answer's approval is judged against the approved revision's
+record and text as Board holds them now, so it trusts that no one edits a
+revision's files in place; only the Touch ID approval's digest notices
+such an edit.
 
 The `mockups` check compares versions too. An agreement names the
 mockup when its URL or board path is in the decision's `urls`, `refs` or

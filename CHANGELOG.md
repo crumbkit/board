@@ -41,8 +41,10 @@
   approval of an earlier revision, with the warning
   `changes::amend::paths_added`. Any other path lapses that approval, with
   `changes::amend::approval_lapsed`. The plugin README defines which paths
-  count: paths under `bin/`, `scripts/`, `.github/`, `skills/` or
-  `.claude/`, agent instruction files and globs are never among them. An
+  count: paths under `bin/`, `scripts/`, `.github/`, `skills/`,
+  `.claude/` or another root dot-directory, scripts and configuration
+  files, agent instruction files and any glob are never among them, and
+  the test-name rule reads only source-language files. An
   amendment that only adds paths writes no `changes/amendment/v1`, so no
   record schema changes, and its output's `amendment` field names the new
   plan version in place of an amendment record.
@@ -50,7 +52,7 @@
   a change in substance unless it is a test, doc or CHANGELOG path, however
   the path was added. Build, review and land carry the check from plan,
   and `next` waits on the owner there only when such a path lapsed the
-  approval.
+  approval, or when Board cannot list the plan's revisions to tell.
 
 ## 0.1.9 (2026-11-29)
 

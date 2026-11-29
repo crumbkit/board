@@ -684,3 +684,32 @@ fn a_later_phase_waits_on_the_owner_when_an_added_source_path_lapses_the_approva
         none.statuses()
     );
 }
+
+/// A later phase cannot tell whether an added path lapsed the approval
+/// when Board refuses to list the plan's revisions, so the carried check
+/// fails closed and quotes the refusal; listed revisions with only a test
+/// path added pass it.
+#[test]
+fn a_later_phase_waits_when_board_cannot_list_the_revisions_and_passes_when_it_can() {
+    let mut refused = answered_earlier(PLAN, &stores(), &json!({"paths": ["/repos/x/tests/a.rs"]}))
+        .revisions(Err(
+            "board::query::timeout the query ran longer than 5s".to_owned()
+        ));
+    refused.phase = "build";
+    let check = (gate(&refused.observed()).into_iter())
+        .find(|each| each.check == "owner-approval")
+        .expect("the carried owner-approval check");
+    assert_eq!(check.status, Status::Missing);
+    assert!(
+        check.detail.contains("board::query::timeout"),
+        "{}",
+        check.detail
+    );
+    let mut listed = answered_earlier(PLAN, &stores(), &json!({"paths": ["/repos/x/tests/a.rs"]}));
+    listed.phase = "build";
+    assert!(
+        !listed.statuses().contains_key("owner-approval"),
+        "{:?}",
+        listed.statuses()
+    );
+}
