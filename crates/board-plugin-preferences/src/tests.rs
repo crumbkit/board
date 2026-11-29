@@ -1,0 +1,460 @@
+//! The manifest parses, the committed schema is what its struct generates
+//! and admits a record while refusing its malformed twins, and the pure
+//! parts of each capability: matching, refinement, the block's budgets and
+//! cut, ranking, rendering and the migration of one file. The tests
+//! through the binary, in `board-cli`, cover the capabilities.
+
+use std::path::Path;
+
+use board_model::canonical_json;
+use serde_json::json;
+
+use super::*;
+use crate::find::{rank, tokens};
+use crate::load::{Applied, Found, block, cut, resolve};
+use crate::migrate::migrated;
+use crate::records::{Values, When};
+use crate::session::{Facets, board_name};
+use crate::store::Held;
+use crate::write::{holds_secret, render};
+
+#[test]
+fn the_manifest_parses_names_the_type_and_capabilities() {
+    let manifest = Preferences.manifest();
+    assert_eq!(manifest.name.as_str(), "preferences");
+    let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
+    assert_eq!(types, ["preferences/preference/v1"]);
+    let names: Vec<&str> = (manifest.capabilities.iter())
+        .map(|capability| capability.name.as_str())
+        .collect();
+    assert_eq!(names, ["load", "find", "write", "migrate"]);
+    assert_eq!(manifest.description, DESCRIPTION);
+}
+
+/// The committed schema file is the schema the struct generates.
+/// `SNAPSHOTS=overwrite` rewrites it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the schema files are goldens, selected and written as crumbkit-test's are"
+)]
+#[test]
+fn the_committed_schema_is_what_its_struct_generates() {
+    let types = Path::new(env!("CARGO_MANIFEST_DIR")).join("types");
+    let overwrite = std::env::var("SNAPSHOTS").as_deref() == Ok("overwrite");
+    for (record_type, schema) in Preferences.schemas() {
+        let file = types.join(format!("{}.schema.json", record_type.as_str()));
+        let generated = canonical_json(&schema);
+        if overwrite {
+            std::fs::write(&file, generated.as_bytes()).unwrap();
+        }
+        let committed = std::fs::read(&file).unwrap();
+        assert!(
+            committed == generated.as_bytes(),
+            "{} differs from what its struct generates; run this test with SNAPSHOTS=overwrite:\n{}",
+            file.display(),
+            String::from_utf8_lossy(generated.as_bytes())
+        );
+    }
+}
+
+fn record() -> Value {
+    json!({
+        "$type": "preferences/preference/v1",
+        "name": "no-drafts",
+        "description": "Never hand the owner a draft pull request.",
+        "date": "2026-11-29",
+    })
+}
+
+#[test]
+fn the_schema_admits_a_preference_and_refuses_each_malformed_twin() {
+    let compiled = board_validate::Schema::compile(Preferences.schemas().remove(0).1).unwrap();
+    compiled.validate(&record()).unwrap();
+    let mut full = record();
+    full["when"] = json!({"board": ["personal", "studio"], "repo": "crumbkit/board", "org": ["crumbkit"], "path": ["/repos/board"]});
+    full["refines"] = json!("/preferences/all-prs.md");
+    full["priority"] = json!("high");
+    full["roles"] = json!(["lead", "orchestrator"]);
+    compiled.validate(&full).unwrap();
+    for (key, value) in [
+        ("name", json!("No Drafts")),
+        ("description", json!("")),
+        ("description", json!("x".repeat(501))),
+        ("date", json!("29 November")),
+        ("when", json!({"board": ["Personal"]})),
+        ("when", json!({"board": []})),
+        ("when", json!({"repo": "board"})),
+        ("when", json!({"path": "repos/board"})),
+        ("when", json!({"language": "rust"})),
+        ("priority", json!("low")),
+        ("roles", json!(["lead", "lead"])),
+        ("refines", json!("preferences/x.md")),
+        ("scope", json!("all")),
+    ] {
+        let mut refused = full.clone();
+        refused[key] = value;
+        assert!(compiled.validate(&refused).is_err(), "{key}");
+    }
+}
+
+fn facets(board: &str, repo: Option<&str>, paths: &[&str]) -> Facets {
+    Facets {
+        board: board.to_owned(),
+        repo: repo.map(str::to_owned),
+        org: repo
+            .and_then(|repo| repo.split('/').next())
+            .map(str::to_lowercase),
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+    }
+}
+
+fn when(board: &[&str], repo: &[&str], path: &[&str]) -> When {
+    let of = |values: &[&str]| values.iter().map(|value| (*value).to_owned()).collect();
+    When {
+        board: Values::of(of(board)),
+        repo: Values::of(of(repo)),
+        org: Values::default(),
+        path: Values::of(of(path)),
+    }
+}
+
+#[test]
+fn a_condition_applies_only_when_every_facet_it_sets_matches() {
+    let session = facets("personal", Some("crumbkit/board"), &["/repos/board/crates"]);
+    assert!(When::default().applies(&session));
+    assert!(when(&["personal", "studio"], &[], &[]).applies(&session));
+    assert!(!when(&["studio"], &[], &[]).applies(&session));
+    assert!(when(&[], &["Crumbkit/Board"], &[]).applies(&session));
+    assert!(!when(&["personal"], &["crumbkit/other"], &[]).applies(&session));
+    assert!(when(&[], &[], &["/repos/board"]).applies(&session));
+    assert!(when(&[], &[], &["/"]).applies(&session));
+    assert!(!when(&[], &[], &["/repos/boa"]).applies(&session));
+    assert!(!when(&[], &["crumbkit/board"], &[]).applies(&facets("personal", None, &[])));
+    let org = When {
+        org: Values::of(vec!["crumbkit".to_owned()]),
+        ..When::default()
+    };
+    assert!(org.applies(&session));
+    assert!(!org.applies(&facets("personal", Some("other/board"), &[])));
+}
+
+#[test]
+fn a_refinement_narrows_only_when_it_keeps_every_facet_to_a_subset_and_narrows_one() {
+    let parent = when(&["personal", "studio"], &[], &["/repos"]);
+    assert_eq!(
+        when(&["personal"], &[], &["/repos"]).not_narrowing(&parent),
+        None
+    );
+    assert_eq!(
+        when(&["personal", "studio"], &[], &["/repos/board"]).not_narrowing(&parent),
+        None
+    );
+    assert_eq!(
+        when(&["personal", "studio"], &["crumbkit/board"], &["/repos"]).not_narrowing(&parent),
+        None
+    );
+    let same = when(&["studio", "personal"], &[], &["/repos"]).not_narrowing(&parent);
+    assert!(same.unwrap().contains("no facet more narrowly"));
+    let wider = when(&["personal", "garden"], &[], &["/repos"]).not_narrowing(&parent);
+    assert!(wider.unwrap().contains("board garden"));
+    let dropped = when(&["personal"], &[], &[]).not_narrowing(&parent);
+    assert!(dropped.unwrap().contains("leaves out path"));
+    let outside = when(&["personal"], &[], &["/notes"]).not_narrowing(&parent);
+    assert!(outside.unwrap().contains("path /notes"));
+    assert_eq!(
+        when(&["studio"], &[], &[]).not_narrowing(&When::default()),
+        None
+    );
+    assert!(When::default().not_narrowing(&When::default()).is_some());
+}
+
+fn held(name: &str, when: Option<When>, refines: Option<&str>) -> Held {
+    let mut record: PreferenceRecord = serde_json::from_value(record()).unwrap();
+    record.name = name.to_owned();
+    record.description = format!("Rule {name}.");
+    record.when = when;
+    record.refines = refines.map(|parent| format!("/preferences/{parent}.md"));
+    Held {
+        path: format!("/preferences/{name}.md"),
+        blob: "0".repeat(40),
+        record,
+    }
+}
+
+fn names(applied: &[Applied]) -> Vec<(String, Vec<String>)> {
+    (applied.iter())
+        .map(|row| (row.name.clone(), row.conflicts.clone()))
+        .collect()
+}
+
+#[test]
+fn a_refines_chain_shows_its_most_specific_member_and_siblings_are_both_shown_and_marked() {
+    let session = facets("personal", Some("crumbkit/board"), &["/repos/board"]);
+    let all = [
+        held("a-base", None, None),
+        held(
+            "b-personal",
+            Some(when(&["personal"], &[], &[])),
+            Some("a-base"),
+        ),
+        held(
+            "c-board",
+            Some(when(&["personal"], &["crumbkit/board"], &[])),
+            Some("b-personal"),
+        ),
+        held(
+            "d-studio",
+            Some(when(&["studio"], &[], &[])),
+            Some("a-base"),
+        ),
+        held(
+            "e-path",
+            Some(when(&[], &[], &["/repos/board"])),
+            Some("a-base"),
+        ),
+        held("f-alone", None, None),
+    ];
+    let found: Vec<Found<'_>> = all
+        .iter()
+        .map(|held| Found {
+            board: "personal",
+            held,
+        })
+        .collect();
+    let applied = resolve(&found, &session, None);
+    assert_eq!(
+        names(&applied),
+        [
+            ("c-board".to_owned(), vec!["e-path".to_owned()]),
+            ("e-path".to_owned(), vec!["c-board".to_owned()]),
+            ("f-alone".to_owned(), vec![]),
+        ]
+    );
+    let studio = resolve(&found, &facets("studio", None, &[]), None);
+    assert_eq!(
+        names(&studio),
+        [
+            ("d-studio".to_owned(), vec![]),
+            ("f-alone".to_owned(), vec![])
+        ]
+    );
+    let elsewhere = resolve(&found, &facets("garden", None, &[]), None);
+    assert_eq!(
+        names(&elsewhere),
+        [
+            ("a-base".to_owned(), vec![]),
+            ("f-alone".to_owned(), vec![])
+        ]
+    );
+}
+
+#[test]
+fn roles_and_priority_order_the_preferences_and_a_role_s_own_come_first() {
+    let mut lead = held("zzz-lead", None, None);
+    lead.record.roles = vec!["lead".to_owned()];
+    let mut high = held("mmm-high", None, None);
+    high.record.priority = Some(records::Priority::High);
+    let plain = held("aaa-plain", None, None);
+    let all = [plain, high, lead];
+    let found: Vec<Found<'_>> = all
+        .iter()
+        .map(|held| Found {
+            board: "personal",
+            held,
+        })
+        .collect();
+    let session = facets("personal", None, &[]);
+    let order = |role| {
+        resolve(&found, &session, role)
+            .into_iter()
+            .map(|row| row.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(None), ["mmm-high", "aaa-plain"]);
+    assert_eq!(order(Some("lead")), ["zzz-lead", "mmm-high", "aaa-plain"]);
+    assert_eq!(order(Some("orchestrator")), ["mmm-high", "aaa-plain"]);
+}
+
+fn applied(count: usize, description: &str) -> Vec<Applied> {
+    (0..count)
+        .map(|at| Applied {
+            board: "personal".to_owned(),
+            path: format!("/preferences/p{at:02}.md"),
+            name: format!("preference-number-{at:02}"),
+            description: description.to_owned(),
+            conflicts: Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
+    let session = facets("personal", None, &[]);
+    let (text, shown) = block(&session, None, &applied(5, "Rule."), false, 0, 3, 9_000);
+    assert_eq!((shown, text.matches("\n- ").count()), (3, 3));
+    assert!(text.contains("2 more preferences are not shown"), "{text}");
+    assert!(
+        text.contains("preference-number-03, preference-number-04\n"),
+        "{text}"
+    );
+    for limit in [1_000, 1_500, 2_500, 9_000] {
+        let (text, shown) = block(
+            &session,
+            None,
+            &applied(80, &"y".repeat(120)),
+            false,
+            3,
+            45,
+            limit,
+        );
+        assert!(text.len() <= limit, "{limit}: {}", text.len());
+        assert!(text.contains("more preferences are not shown"), "{limit}");
+        assert_eq!(shown == 45, limit == 9_000, "{limit}: {shown}");
+    }
+    let (text, shown) = block(&session, Some("lead"), &[], false, 2, 45, 9_000);
+    assert_eq!(shown, 0);
+    assert!(
+        text.starts_with("The owner's preferences for this session (board personal, role lead).")
+    );
+    assert!(text.contains("2 files are in /preferences without being a typed preference"));
+    assert!(text.contains("board preferences write") && text.contains("memory file"));
+}
+
+#[test]
+fn a_line_is_cut_at_150_characters_on_a_word_and_a_shorter_one_is_whole() {
+    let words = ["word"; 60].join(" ");
+    let line = cut(&format!("- long-rule: {words}."));
+    assert!(line.chars().count() <= 150, "{line}");
+    assert!(line.ends_with(" word\u{2026}"), "{line}");
+    let exact = format!("- exact: {}.", "a".repeat(150 - "- exact: ".len() - 1));
+    assert_eq!(cut(&exact), exact);
+    let mut rows = applied(1, "A short rule.");
+    rows[0].conflicts = vec!["other".to_owned()];
+    assert_eq!(
+        crate::load::line(&rows[0], true),
+        "- preference-number-00 (personal) [conflicts with other]: A short rule.\n"
+    );
+}
+
+#[test]
+fn ranking_shares_words_as_the_home_script_did() {
+    assert_eq!(
+        tokens(
+            "mark-prs-ready",
+            "Never hand the owner a draft pull request."
+        ),
+        [
+            "draft", "hand", "mark", "never", "owner", "prs", "pull", "ready", "request"
+        ]
+        .iter()
+        .map(|word| (*word).to_owned())
+        .collect()
+    );
+    let drafts = held("mark-prs-ready", None, None);
+    let mut jiff = held("jiff", None, None);
+    jiff.record.description = "Rust code uses jiff for dates.".to_owned();
+    let mut ready = drafts.clone();
+    ready.record.description = "Never hand the owner a draft pull request.".to_owned();
+    let ranked = rank("", "draft pull request", &[&jiff, &ready]);
+    assert_eq!(ranked.len(), 1);
+    assert_eq!(ranked[0].1.record.name, "mark-prs-ready");
+}
+
+#[test]
+fn a_rendered_preference_reads_back_as_the_record_it_renders() {
+    let mut preference: PreferenceRecord = serde_json::from_value(record()).unwrap();
+    preference.description = "Say this: always # and \"quote\" it.".to_owned();
+    preference.when = Some(when(&["personal"], &["crumbkit/board"], &["/repos/board"]));
+    preference.refines = Some("/preferences/all-prs.md".to_owned());
+    preference.priority = Some(records::Priority::High);
+    preference.roles = vec!["lead".to_owned()];
+    let text = render(&preference, "The rule.\n\n**Why:** because.\n");
+    let read = board_model::frontmatter(text.as_bytes()).unwrap().unwrap();
+    assert_eq!(read, serde_json::to_value(&preference).unwrap());
+    assert!(
+        text.ends_with("---\n\nThe rule.\n\n**Why:** because.\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_credential_is_found_and_ordinary_words_are_not() {
+    assert!(holds_secret(&format!("token ghp_{}", "a".repeat(36))));
+    assert!(holds_secret("Use password=hunter2hunter2 always."));
+    assert!(!holds_secret("Never print a password or a token."));
+}
+
+const LEGACY: &str = "---\nname: ask-once\ndescription: \"Ask: one question.\"\nscope: all\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n";
+
+#[test]
+fn migration_adds_the_type_and_turns_scope_into_a_condition_keeping_every_other_byte() {
+    let (text, scope, becomes) = migrated(LEGACY, "ask-once", "personal").unwrap();
+    assert_eq!((scope.as_str(), becomes.as_str()), ("all", "no when"));
+    assert_eq!(
+        text,
+        "---\n$type: preferences/preference/v1\nname: ask-once\ndescription: \"Ask: one question.\"\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n"
+    );
+    let personal = LEGACY.replace("scope: all", "scope: personal");
+    let (text, _, becomes) = migrated(&personal, "ask-once", "personal").unwrap();
+    assert_eq!(becomes, "when.board: [personal]");
+    assert!(
+        text.contains("\nwhen:\n  board: [personal]\npriority: high\n"),
+        "{text}"
+    );
+    let read = board_model::frontmatter(text.as_bytes()).unwrap().unwrap();
+    assert_eq!(read["when"], json!({"board": ["personal"]}));
+    let studio = LEGACY.replace("scope: all", "scope: studio");
+    assert_eq!(
+        migrated(&studio, "ask-once", "studio").unwrap().2,
+        "when.board: [studio]"
+    );
+}
+
+#[test]
+fn migration_refuses_each_file_a_record_cannot_hold() {
+    let refused = |text: &str, stem: &str| migrated(text, stem, "personal").unwrap_err();
+    assert!(
+        refused(&LEGACY.replace("scope: all", "scope: studio"), "ask-once")
+            .contains("scope studio")
+    );
+    assert!(refused(LEGACY, "ask-twice").contains("is not its file's name"));
+    assert!(refused(&LEGACY.replace("scope: all\n", ""), "ask-once").contains("no scope"));
+    assert!(refused(&LEGACY.replace("date: 2026-11-22\n", ""), "ask-once").contains("no date"));
+    assert!(
+        refused(
+            &LEGACY.replace("scope: all", "scope: all\nload: always"),
+            "ask-once"
+        )
+        .contains("load")
+    );
+    let multiline = LEGACY.replace("\"Ask: one question.\"", "|\n  Ask one.\n  Then wait.");
+    assert!(refused(&multiline, "ask-once").contains("more than one line"));
+    assert!(refused("No frontmatter.\n", "ask-once").contains("no frontmatter"));
+    assert!(refused("---\nname: x\n", "x").contains("no closing"));
+}
+
+#[test]
+fn a_board_other_than_the_personal_board_is_named_by_its_directory() {
+    assert_eq!(
+        board_name(Some(Path::new("/Users/ana/Code/board/studio"))),
+        "studio"
+    );
+    assert_eq!(board_name(Some(Path::new("/tmp/.tmpAb_C9"))), "tmpab-c9");
+    assert_eq!(board_name(None), "board");
+}
+
+/// lint.toml's `[mod_context]` budget, which the mod's tests measure on a
+/// copy of this header: at most 400 words of fixed text, and 60 a line.
+#[test]
+fn the_block_s_fixed_text_and_each_line_keep_the_mod_context_budget() {
+    let session = facets("personal", None, &[]);
+    let words = |text: &str| text.split_whitespace().count();
+    for (role, mark, skipped) in [(None, false, 0), (Some("orchestrator"), true, 2)] {
+        let (fixed, _) = block(&session, role, &[], mark, skipped, 45, 9_000);
+        assert!(words(&fixed) <= 400, "{fixed}");
+    }
+    let (with_rest, _) = block(&session, None, &applied(3, "Rule."), false, 0, 1, 9_000);
+    assert!(words(&with_rest) <= 400, "{with_rest}");
+    let longest = crate::load::line(&applied(1, &"a ".repeat(200))[0], true);
+    assert!(words(&longest) <= 60, "{longest}");
+}

@@ -2,7 +2,7 @@
 
 This file holds detail for docs/plugins.md. It says how Board calls a compiled-in
 plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
-`github`, [`handoff`](built-in/handoff.md), `jira`, [`map`](built-in/map.md), `notes`, `params`, `places`, [`priorities`](built-in/priorities.md), `prompts`, `review`, `rules`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), `changes` and
+`github`, [`handoff`](built-in/handoff.md), `jira`, [`map`](built-in/map.md), `notes`, `params`, `places`, [`preferences`](built-in/preferences.md), [`priorities`](built-in/priorities.md), `prompts`, `review`, `rules`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), `changes` and
 [`requests`](built-in/requests.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 

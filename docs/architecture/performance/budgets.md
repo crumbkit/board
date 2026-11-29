@@ -143,7 +143,9 @@ budget also holds their p50 to it. The owner set the first eleven on 23
 November 2026: 100 ms for queries, checks and the commands a session's
 start runs, and half the first proposal for the rest. On 26 November he
 added the medians and the `ls`, `changes.advance` and `changes.brief` rows
-(/projects/board/answers/20261125T0018Z-speed-check-live). A call is named
+(/projects/board/answers/20261125T0018Z-speed-check-live). The
+`preferences.load` row has the 100 ms of the other calls a session's start
+runs. A call is named
 by its capability. `tasks.available` is judged as it usually runs, syncing
 notes repositories; the bench rows time it with `--repo /`.
 
@@ -157,6 +159,7 @@ notes repositories; the bench rows time it with `--repo /`.
 | `plans.waiting` | 100 ms | - | yes |
 | `orders.pinned` | 100 ms | - | yes |
 | `rules.check` | 100 ms | - | yes |
+| `preferences.load` | 100 ms | - | yes |
 | `rules.for-path` | 500 ms | - | no |
 | `tasks.available` | 1,500 ms | - | no |
 | `changes.open` | 1,500 ms | - | no |
@@ -169,7 +172,7 @@ run is killed, counts as far too slow.
 
 `cargo xtask bench --hot` times each row of this table in process on the
 generated board, which for these rows also enables the plans, orders,
-rules, changes and runs plugins and holds 100 open changes in the plan phase of the shipped development flow.
+rules, changes, runs and preferences plugins and holds 100 open changes in the plan phase of the shipped development flow.
 Each row runs once unjudged, then 10 times, and reports its p50 and p90
 against the row's budgets. A generated change meets no gate, so
 `changes.advance` ends each run refused with `changes::gate::unmet` after

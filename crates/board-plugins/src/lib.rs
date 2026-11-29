@@ -33,6 +33,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_places::Places,
     #[cfg(feature = "plans")]
     &board_plugin_plans::Plans,
+    #[cfg(feature = "preferences")]
+    &board_plugin_preferences::Preferences,
     #[cfg(feature = "priorities")]
     &board_plugin_priorities::Priorities,
     #[cfg(feature = "prompts")]

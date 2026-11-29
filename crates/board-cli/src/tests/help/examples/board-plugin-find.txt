@@ -80,6 +80,10 @@ plans.sweep disabled Withdraw, with a reason, each open question whose blocked c
 plans.ask disabled File a question for the owner under /projects/<project>/questions/, unless an open question in the project asks the same words, which then takes the asker into its also_by, or a question answered in the project asked them, whose answer and decisions are returned instead.
 plans.stale disabled List the changes in plan with no owner, the evals planned or running with no verdict, and the open tasks with no owner that show no activity for more than days (7), or task_days (30) for a task. apply asks the owner about each with a drop-or-keep question through plans.ask, as session; without it nothing is written.
 plans.decide disabled Record a decision under /projects/<project>/decisions/, filling in its $type, decided as now, and by from session, person and program. A call that names neither a session nor a person is refused. A project that held nothing before is still written to, with a warning that names the three nearest projects. A repeat records a second decision.
+preferences.load disabled The preferences that apply to the calling session, from its board and the personal board, as the block a session starts with, and what the block left out.
+preferences.find disabled The preferences of the session's board and the personal board that share the most words with a subject.
+preferences.write disabled Add a preference to this board, or replace the one on the same subject. A refinement must narrow the preference it refines.
+preferences.migrate disabled List each untyped preference file of this board and the record it becomes; with yes, rewrite them all in one commit.
 priorities.list disabled Each entry in rank order with what it covers, and whether it is unconfirmed or stale.
 priorities.set disabled Add an entry or replace one by its id, at a rank or in its place. A new title or covers leaves it unconfirmed.
 priorities.move disabled Move an entry to another rank in its horizon.
@@ -94,7 +98,3 @@ review.post disabled Comment a report on a GitHub pull request with gh, once the
 review.covered disabled The reports in the board's own tree that cover every commit from the merge base of a base and a head to the head, each by a report's range or patch ids, after skipping commits that only add review records. With --change, the reports the change attaches, and the commits of the clone its mount reads. A report asking for changes never covers. Fails when a commit is uncovered.
 rules.for-path disabled The rules that apply to a path.
 rules.for-paths disabled The rules that apply to any of several files and SQLite GLOB patterns, each once with its summary and the paths that reached it.
-rules.check disabled Check the rules under a path, `/` when left out, measuring only the files under it. A rule with no checker is described. `passed` is false when a budget is over, a pin is behind, a file is unreadable or a zero rule's measures are not all 0 in its suite's latest run; fails when a rule is degraded or a version checker's capture is invalid.
-rules.evaluate disabled Check named parts of text against rules' budget, pattern, version and judged checkers, and return each rule's verdict on each part with its findings.
-rules.from-standards disabled The rules a standards repository's rule tables give a repository that adopts its profiles, as `board put --batch` lines that make a directory hold exactly them.
-rules.migrate disabled owed_by sets each obligation's owed_by from what its text and sources name; rename moves rules to /rules/ and rewrites every old name in the board's own unsigned records. apply writes in one bulk commit, a rename only with its dry run's digest; without apply nothing is written.

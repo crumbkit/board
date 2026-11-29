@@ -917,6 +917,7 @@ mod notes;
 mod params;
 mod places;
 mod plans;
+mod preferences;
 mod priorities;
 mod prompts;
 mod review;
