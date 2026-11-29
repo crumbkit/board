@@ -109,15 +109,13 @@ pub trait Host {
     /// Writes `lines` as [`Host::put`] does, with the trailer
     /// `Board-Bulk: <reason>` that `bulk` gives on its commit. A host that
     /// makes no commit, as a test's does, writes as [`Host::put`] does.
-    fn put_bulk(&self, lines: &[Value], bulk: &crate::Bulk) -> Result<PutReport, PutError> {
-        let _ = bulk;
+    fn put_bulk(&self, lines: &[Value], _bulk: &crate::Bulk) -> Result<PutReport, PutError> {
         self.put(lines)
     }
     /// Checks `lines` as [`Host::put`] would, against the schema of each
     /// record's type and the rest of its checks, and writes nothing. A host
     /// with no schemas, as a test's, finds nothing wrong.
-    fn check(&self, lines: &[Value]) -> Result<(), PutError> {
-        let _ = lines;
+    fn check(&self, _lines: &[Value]) -> Result<(), PutError> {
         Ok(())
     }
     /// Runs `target` with `input` as the plugin's own `board call` does:
@@ -190,11 +188,10 @@ pub trait Host {
     /// follows no remote, which is `board::sync::no_remote`.
     fn sync_guarded(
         &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Duration,
+        _push: bool,
+        _guard: &mut Guard<'_>,
+        _deadline: Duration,
     ) -> Result<Synced, SyncError> {
-        let _ = (push, guard, deadline);
         Err(board_tree::SyncError::NoRemote { branch: None }.into())
     }
     /// Moves the mount at `path` to the commit its `follow` names, as
@@ -207,13 +204,16 @@ pub trait Host {
         deadline: Duration,
     ) -> Result<MountUpdateReport, MountError>;
     fn settings(&self) -> &Settings;
+    /// The repository path of the board this host acts on, as `board refs /`
+    /// gives it, read without a snapshot. A test's host names none.
+    fn board_root(&self) -> Option<&Path> {
+        None
+    }
     /// Says that a walk passed over a path for what `refusal` names. Each
     /// distinct warning is printed once after the call, beside its output
     /// or its refusal.
     /// A host with nowhere to print it drops it.
-    fn warn(&self, refusal: &Refusal) {
-        let _ = refusal;
-    }
+    fn warn(&self, _refusal: &Refusal) {}
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`Board::started_in`] gives it. A host with no such checkout, such
@@ -413,15 +413,6 @@ pub(crate) struct Hosted<'a> {
     pub(crate) memo: Rc<Memo>,
 }
 
-impl Hosted<'_> {
-    fn add_warning(&self, line: String) {
-        let mut warnings = self.warnings.borrow_mut();
-        if !warnings.contains(&line) {
-            warnings.push(line);
-        }
-    }
-}
-
 /// The board a host acts on: the called one, or one it opened.
 pub(crate) enum HostBoard<'a> {
     Called(&'a Board),
@@ -440,6 +431,13 @@ impl Deref for HostBoard<'_> {
 }
 
 impl Hosted<'_> {
+    fn add_warning(&self, line: String) {
+        let mut warnings = self.warnings.borrow_mut();
+        if !warnings.contains(&line) {
+            warnings.push(line);
+        }
+    }
+
     /// The board opened again, with the same built-in plugins and build,
     /// and the same mount read at a checkout, as the plugin's own `board`
     /// opens it. Its timings stay in the board it opens, outside the call's
@@ -725,6 +723,10 @@ impl Host for Hosted<'_> {
 
     fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    fn board_root(&self) -> Option<&Path> {
+        Some(self.board.repository().path())
     }
 
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {

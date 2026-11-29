@@ -14,7 +14,11 @@
   does not hold, with a warning naming each field moved or dropped. A
   refused flat question names the fields dropped. A built-in capability may
   reshape its input this way before its schema judges it.
-
+- `board changes open`, `changes next` and `changes sync` read and write
+  the day of the last sync without resolving `/`, so a `changes open` with
+  no recent done change that owes a check takes one snapshot of the board
+  where it took two. The day stays in the cache under the same key, so a
+  day recorded before the upgrade still reads.
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
 - `changes attach` checks a target the board's index holds, and counts
