@@ -55,6 +55,22 @@
   connection to the index maps up to 1 GiB of the file into memory, so a
   warm query reads its pages with no system call each. The index
   format is 33, so the first run of this build builds a new index.
+- The new built-in `handoff` plugin keeps handoffs, research reports, retros
+  and role state as `handoff/doc/v1` Markdown records beside their subject,
+  each `current` or `superseded`. `board handoff write` writes one, fills
+  `$type`, `by`, `written` and `status`, prints its path, and marks the
+  current handoff or role state with the same kind, subject and role
+  superseded in the same commit; a research report or retro supersedes
+  another only when `--supersedes` names it. `board handoff show` prints the
+  current record with its body, `board handoff list` lists the current ones
+  and `--all` adds the superseded. `board handoff adopt` gives existing
+  Markdown files the frontmatter where they lie, keeping each body byte for
+  byte below the frontmatter fields it carries into it, and `--dry-run`
+  prints what it would write with notes for the owner to check. Two writes,
+  or an adopt and a write, for one subject and role at once leave one
+  current record. The plugin's skill is `handoff-records`, so it installs
+  beside a home's own `handoff` skill. The board-handoff mod's prompt names
+  `board handoff write` only for a board that enables the handoff plugin.
 
 ## 0.1.9 (2026-11-29)
 
