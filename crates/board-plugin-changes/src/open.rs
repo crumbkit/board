@@ -185,7 +185,7 @@ pub(crate) fn open(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         total,
         truncated: total > limit,
         unreadable,
-        sync: last_sync(host, reads)?,
+        sync: last_sync(host, reads),
         warnings: owed_warning(host)?.into_iter().collect(),
     }))
 }

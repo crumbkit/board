@@ -206,7 +206,30 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
             return effect(code, fields.effect.as_ref()?);
         }
         Code::UiSlotInvalid | Code::UiSlotMismatch => return ui(code, fields, pointer),
-        _ => return at_offset(code, fields),
+        _ => return identified(code, fields).or_else(|| at_offset(code, fields)),
+    })
+}
+
+/// The hint for an `id` code that names the path or the target at fault.
+fn identified(code: Code, fields: &Fields) -> Option<String> {
+    Some(match code {
+        Code::IdMissing => format!(
+            "`board get {} --json` prints the record; put its `record` back at that path, which gives it an id in this board",
+            fields.path.as_ref()?
+        ),
+        Code::IdDuplicate => format!(
+            "`board log {}` shows when this path took the id; keep the id at the path that held it first, and at each other path remove the copy and put its record again without `$id`, which gives it a new id",
+            fields.path.as_ref()?
+        ),
+        Code::IdChanged => format!(
+            "leave `$id` out, or send the id `board get {}` prints as `id`; a record's id never changes",
+            fields.path.as_ref()?
+        ),
+        Code::IdTaken => format!(
+            "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed",
+            fields.target.as_ref()?
+        ),
+        _ => return None,
     })
 }
 
@@ -391,6 +414,22 @@ fn generic(code: Code) -> &'static str {
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"
         }
+        Code::IdMalformed => {
+            "leave `$id` out, and Board keeps the record's stored id or gives a new record one; an id is 26 lowercase Crockford base32 characters, the first 0 to 7"
+        }
+        Code::IdMissing => {
+            "put the record again, without `$id`, which gives it an id in this board"
+        }
+        Code::IdDuplicate => {
+            "keep the id at the path that held it first, which board log shows; at each other path, remove the copy and put its record again without `$id`, which gives it a new id"
+        }
+        Code::IdChanged => {
+            "leave `$id` out, or send the id the record holds, which `board get <path>` prints as `id`; a record's id never changes"
+        }
+        Code::IdTaken => {
+            "leave `$id` out to give the record a new id, or remove the path that holds the id in the same `board put --batch`, which moves the record; board id find, given the id, names that path. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed"
+        }
+        Code::IdExhausted => "run the put again, which draws new ids",
         Code::ConfigNotFound => {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }

@@ -680,31 +680,35 @@ pub(crate) struct LastSync {
     command: &'static str,
 }
 
+impl LastSync {
+    /// Whether the last sync was before today, or never, while sync has a
+    /// change to read.
+    pub(crate) fn stale(&self) -> bool {
+        self.stale
+    }
+}
+
 /// The key Board's cache keeps this board's sync day under: the SHA-256 of
-/// the board's repository path, or none when Board names no root.
-fn sync_key(host: &dyn Host) -> Result<Option<Vec<u8>>, PluginError> {
-    Ok(board::resolve(host, "/")?.map(|report| {
-        let root = report.location.board.repository;
-        Sha256::digest(root.as_os_str().as_encoded_bytes()).to_vec()
-    }))
+/// the board's repository path, the one `board refs /` gives, or none when
+/// the host names no board. It reads the path without a snapshot.
+fn sync_key(host: &dyn Host) -> Option<Vec<u8>> {
+    let root = host.board_root()?;
+    Some(Sha256::digest(root.as_os_str().as_encoded_bytes()).to_vec())
 }
 
 /// Records `day` as the day of the last writing sync in Board's cache, or
 /// says why the cache did not take it. A lost day only makes `next` and
 /// `open` on this checkout warn that sync is stale until a sync records one.
-pub(crate) fn record_sync(host: &dyn Host, day: &str) -> Result<Option<String>, PluginError> {
-    let Some(key) = sync_key(host)? else {
-        return Ok(None);
-    };
-    Ok(host
-        .cache(SYNC_PLACE, &key, day.as_bytes())
+pub(crate) fn record_sync(host: &dyn Host, day: &str) -> Option<String> {
+    let key = sync_key(host)?;
+    host.cache(SYNC_PLACE, &key, day.as_bytes())
         .err()
         .map(|error| {
             format!(
                 "Board's cache did not take {day} as the day of this sync ({error}), so `next` and \
              `open` on this checkout warn that sync is stale until a sync records it"
             )
-        }))
+        })
 }
 
 /// Whether `sync` reads the pull request of the change at `path`: a change
@@ -720,18 +724,18 @@ pub(crate) fn sync_reads(path: &str, change: &ChangeRecord) -> bool {
 /// The day the last writing sync ran and whether that is before today, with
 /// the warning when it is. With `reads` false sync has nothing to read for
 /// the answer, so it is never stale.
-pub(crate) fn last_sync(host: &dyn Host, reads: bool) -> Result<LastSync, PluginError> {
-    let synced = (sync_key(host)?)
+pub(crate) fn last_sync(host: &dyn Host, reads: bool) -> LastSync {
+    let synced = sync_key(host)
         .and_then(|key| host.cached(SYNC_PLACE, &key))
         .and_then(|bytes| String::from_utf8(bytes).ok());
     let today = today(host).to_string();
     let stale = reads && synced.as_ref().is_none_or(|day| *day < today);
-    Ok(LastSync {
+    LastSync {
         synced,
         stale,
         code: stale.then_some("changes::sync::stale"),
         command: SYNC_COMMAND,
-    })
+    }
 }
 
 #[cfg(test)]

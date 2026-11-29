@@ -456,3 +456,26 @@ fn list_prints_every_machines_joins_with_other_machines_unknown_and_machine_narr
     assert_eq!(code, 1, "{refused}");
     assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
 }
+
+#[test]
+fn list_reads_a_join_and_its_change_alike_when_they_hold_ids() {
+    let board = board();
+    board.listing(Some(ID_A));
+    board.call("attach", &ATTACH);
+    let answer = || {
+        let (code, report) = board.run(&["call", "places.list"], None, false);
+        assert_eq!(code, 0, "{report}");
+        report["data"]["output"].clone()
+    };
+    alike_with_ids(
+        &[
+            &format!("{}.json", JOIN.trim_start_matches('/')),
+            "changes/fix-login.json",
+        ],
+        |file| board.board.read(file),
+        |file, text| {
+            board.board.write(file, text);
+        },
+        answer,
+    );
+}

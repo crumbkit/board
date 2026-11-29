@@ -676,3 +676,24 @@ fn pinned_leaves_out_an_order_past_32_kib_of_pinned_text_and_lists_both_orders_t
         }
     }
 }
+
+#[test]
+fn a_signed_order_verifies_and_is_pinned_alike_when_it_holds_an_id() {
+    let personal = personal();
+    draft(&personal, "push", &json!({"pinned": true}), CONTEXT);
+    signed(&personal, "push");
+    let answer = || {
+        json!([
+            admitted(&call(&personal, "verify", "/orders/push")),
+            pinned(&personal)
+        ])
+    };
+    alike_with_ids(
+        &["orders/push.json"],
+        |file| std::fs::read_to_string(personal.board.workdir().join(file)).unwrap(),
+        |file, text| {
+            personal.write(file, text);
+        },
+        answer,
+    );
+}

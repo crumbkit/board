@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod advance_sync;
 mod amend;
 mod approve;
 mod authoring;
@@ -933,6 +934,29 @@ fn open_lists_changes_that_are_not_done_or_dropped_by_path() {
 }
 
 #[test]
+fn open_and_next_read_a_change_its_plan_and_its_task_alike_when_they_hold_ids() {
+    let board = Changes::new();
+    board.change_at(
+        "changes/a.json",
+        "plan",
+        &json!({"records": [TASK], "route": "owner"}),
+    );
+    let files = ["changes/a.json", "changes/a/plans/1.json", "tasks/given.md"];
+    let answer = || {
+        json!([
+            board.call("open", &json!({})),
+            board.call("next", &json!({"path": "/changes/a"})),
+        ])
+    };
+    alike_with_ids(
+        &files,
+        |file| board.text(file),
+        |file, text| board.write(file, text),
+        answer,
+    );
+}
+
+#[test]
 fn open_returns_at_most_the_limit_and_says_how_many_it_left_out() {
     let board = Changes::new();
     for name in ["a", "b", "c"] {
@@ -947,6 +971,15 @@ fn open_returns_at_most_the_limit_and_says_how_many_it_left_out() {
         (&output["total"], &output["truncated"]),
         (&json!(3), &json!(true))
     );
+}
+
+#[test]
+fn open_reads_the_sync_day_through_the_one_snapshot_its_listing_takes() {
+    let board = Changes::new();
+    board.change_at("changes/a.json", "plan", &json!({}));
+    let pull = "https://github.com/octo/widgets/pull/3";
+    board.change_at("changes/b.json", "build", &json!({"pull_request": pull}));
+    assert_eq!(board.snapshots("open", &json!({})), 1);
 }
 
 #[test]

@@ -274,6 +274,7 @@ impl Board {
             work.pruned = writer.prune_if_doubled()?;
         }
         work.decided = decided.decided;
+        self.check_ids(&mut decided.checked, &facts);
         let report = CheckReport {
             entries: decided.checked,
             memory: None,

@@ -1509,3 +1509,53 @@ fn a_shared_task_leaves_out_the_priorities_record_that_covers_it_and_brings_a_de
         )
     );
 }
+
+/// The id a shared eval holds.
+const SHARED_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+impl Boards {
+    /// The standard set, with `/evals/x` holding [`SHARED_ID`].
+    fn identified(&self) -> &Self {
+        self.standard();
+        let mut eval: Value = serde_json::from_str(&self.personal.read("evals/x.json")).unwrap();
+        eval["$id"] = json!(SHARED_ID);
+        self.personal.write("evals/x.json", &eval.to_string());
+        self
+    }
+
+    /// The id the team board's file at `path` holds.
+    fn team_id(&self, path: &str) -> Option<String> {
+        let bytes = std::fs::read(self.team.workdir().join(path)).ok()?;
+        let classified = board_model::classify(path, Some(&bytes));
+        classified.id().map(ToString::to_string)
+    }
+}
+
+#[test]
+fn a_shared_record_keeps_its_id_in_the_team_board() {
+    let boards = boards();
+    boards.identified();
+    boards.share(&["--path", "/evals/x"]);
+    assert_eq!(boards.team_id("evals/x.json").as_deref(), Some(SHARED_ID));
+    let checked = board_in(Scenario::clone_of(&boards.team).workdir(), &["check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stdout));
+}
+
+#[test]
+fn a_share_onto_an_id_the_team_holds_at_another_path_is_taken_and_writes_nothing() {
+    let boards = boards();
+    boards.identified();
+    let held = format!(r#"{{"$id": "{SHARED_ID}", "$type": "evals/eval/v1"}}"#);
+    let before = boards.publish(&[("elsewhere.json", &held)]);
+    let refused = boards.refused(&["--path", "/evals/x"]);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["code"]),
+        (&json!("share::board::refused"), &json!("board::id::taken")),
+        "{refused}"
+    );
+    assert_eq!(boards.head().id, before);
+    assert!(!boards.exists("evals/x.json"), "nothing is written");
+    boards.publish(&[("elsewhere.json", r#"{"$type": "evals/eval/v1"}"#)]);
+    boards.share(&["--path", "/evals/x"]);
+    assert_eq!(boards.team_id("evals/x.json").as_deref(), Some(SHARED_ID));
+}

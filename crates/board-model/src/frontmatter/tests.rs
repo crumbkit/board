@@ -266,3 +266,74 @@ fn bolero_any_bytes_give_frontmatter_or_an_error_with_its_code() {
         }
     });
 }
+
+#[test]
+fn an_id_goes_first_in_frontmatter_that_claims_a_type_and_nowhere_else() {
+    let id: crate::RecordId = "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap();
+    let with = |text: &str| {
+        frontmatter_with_id(text.as_bytes(), &id).map(|b| String::from_utf8(b).unwrap())
+    };
+    assert_eq!(
+        with("---\n$type: lr/task/v1\n---\n# A\n").as_deref(),
+        Some("---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n$type: lr/task/v1\n---\n# A\n")
+    );
+    assert_eq!(
+        with("\u{feff}---\r\n$type: lr/task/v1\r\n---\r\n").as_deref(),
+        Some("\u{feff}---\r\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\r\n$type: lr/task/v1\r\n---\r\n")
+    );
+    let read = with("---\n$type: lr/task/v1\n---\n").unwrap();
+    assert_eq!(
+        crate::classify("a.md", Some(read.as_bytes())).id(),
+        Some(&id)
+    );
+    assert_eq!(with("---\ntitle: a\n---\n"), None);
+    assert_eq!(with("# A\n"), None);
+}
+
+/// Ids that YAML would read as a number if they were written unquoted: a
+/// hexadecimal integer, a float with an exponent, and a decimal integer.
+const NUMERIC_IDS: [&str; 3] = [
+    "0x0123456789abcdef01234567",
+    "1234567890123456789012e345",
+    "12345678901234567890123456",
+];
+
+#[test]
+fn every_written_id_reads_back_as_itself_even_one_that_spells_a_number() {
+    for text in NUMERIC_IDS {
+        let id: crate::RecordId = text.parse().unwrap();
+        let written = frontmatter_with_id(b"---\n$type: lr/task/v1\n---\n", &id).unwrap();
+        let classified = crate::classify("a.md", Some(&written));
+        assert_eq!(classified.id(), Some(&id), "{text}");
+        assert_eq!(classified.code, None, "{text}");
+        // Unquoted, the same id reads as a number or not at all, so the
+        // record holds no id and is degraded.
+        let bare = format!("---\n$id: {text}\n$type: lr/task/v1\n---\n");
+        let classified = crate::classify("a.md", Some(bare.as_bytes()));
+        assert_eq!(classified.id(), None, "{text}");
+        assert!(classified.code.is_some(), "{text}");
+    }
+}
+
+#[test]
+fn a_file_without_its_id_is_the_file_before_the_id_was_added() {
+    let id: crate::RecordId = "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap();
+    for text in [
+        "---\n$type: lr/task/v1\n---\n# A\n",
+        "\u{feff}---\r\n$type: lr/task/v1\r\ntitle: t\r\n---\r\nBody\r\n",
+    ] {
+        let with = frontmatter_with_id(text.as_bytes(), &id).unwrap();
+        assert_eq!(
+            frontmatter_without_id(&with).as_deref(),
+            Some(text.as_bytes())
+        );
+    }
+    // A `$id` line a person moved below `$type` is removed too, and a key
+    // that only starts with `$id` is kept.
+    let moved = "---\n$type: lr/task/v1\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n$idea: x\n---\n";
+    assert_eq!(
+        frontmatter_without_id(moved.as_bytes()).as_deref(),
+        Some("---\n$type: lr/task/v1\n$idea: x\n---\n".as_bytes())
+    );
+    assert_eq!(frontmatter_without_id(b"# A\n"), None);
+}

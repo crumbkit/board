@@ -433,10 +433,12 @@ const PULL: &str = "https://github.com/o/r/pull/1";
 /// The commit GitHub gives as pull request 1's merge.
 const MERGED: &str = "0123456789abcdef0123456789abcdef01234567";
 
-/// A board with the stub gh and /changes/t in land, with `fields`, whose
-/// plan holds the sections the land gate asks for.
+/// A board with the stub gh, synced today so `advance` runs no sync first,
+/// and /changes/t in land, with `fields`, whose plan holds the sections the
+/// land gate asks for.
 fn landing(fields: &Value) -> Changes {
     let board = gh();
+    board.synced_on(&today());
     let given = record(json!({"plan": "/changes/t/plan.md"}), fields);
     board.change_at(
         "changes/t.json",
@@ -1728,10 +1730,11 @@ fn an_open_task_beneath_a_mount_that_cannot_be_read_refuses_next_and_advance_nam
     }
 }
 
-/// `attach` reads the change and its plan, writes the reference and reads
-/// the plan back in one call. The fixture board does not commit on put, so
-/// HEAD stays where it was and only the put dropping the call's snapshots
-/// lets the read-back see the new reference.
+/// `attach` reads the change and its plan, writes the reference and counts
+/// it in one call, and a second attach in a later call reads the first one's
+/// reference. The fixture board does not commit on put, so HEAD stays where
+/// it was and only the put dropping the call's snapshots lets the second
+/// call see the new reference.
 #[test]
 fn attach_reads_back_each_reference_it_wrote_in_the_same_call() {
     let board = Changes::new();
@@ -1745,6 +1748,112 @@ fn attach_reads_back_each_reference_it_wrote_in_the_same_call() {
     assert_eq!(
         board.read("changes/t/plans/1.json")["records"],
         json!(["/tasks/a.md", "/tasks/b.md"])
+    );
+}
+
+/// An attach checks each target and counts what is attached from the View
+/// snapshot it read the change through, so it enters `snapshot` once,
+/// whether it attaches a task or a reference. It entered it three times
+/// when `refs` checked the target and a query after the put counted.
+#[test]
+fn attach_of_a_task_or_a_reference_reads_through_one_view_snapshot() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "plan", &json!({"records": []}));
+    board.write("tasks/a.md", &task("open"));
+    board.write("tasks/b.md", &task("open"));
+    let task = board.snapshots("attach", &at(&json!({"task": "/tasks/a.md"})));
+    let reference = board.snapshots("attach", &at(&json!({"ref": "/tasks/b.md"})));
+    assert_eq!((task, reference), (1, 1));
+    assert_eq!(board.read("changes/t.json")["task"], "/tasks/a.md");
+}
+
+/// A shadowed name, a `.json` record beside a file named as its logical
+/// path, has two index entries, so attach checks it through `refs`, which
+/// refuses it; once the file is gone the record is attached.
+#[test]
+fn attach_refuses_a_shadowed_path_and_attaches_it_once_the_shadow_is_gone() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "plan", &json!({"records": []}));
+    let fields = json!({"repository": "/repositories/o/r", "number": 1});
+    board.write("gh/o/r/pulls/1.json", &typed("github/pull/v2", &fields));
+    board.write("gh/o/r/pulls/1", "shadow\n");
+    for given in [
+        json!({"ref": "/gh/o/r/pulls/1"}),
+        json!({"pull": "/gh/o/r/pulls/1"}),
+    ] {
+        let refused = board.refusal("attach", &at(&given));
+        assert_eq!(refused["code"], "changes::board::refused", "{refused}");
+        assert_eq!(
+            refused["fields"]["code"], "board::path::shadowed",
+            "{refused}"
+        );
+    }
+    board.delete("gh/o/r/pulls/1");
+    board.call("attach", &at(&json!({"pull": "/gh/o/r/pulls/1"})));
+    assert_eq!(
+        board.read("changes/t.json")["pulls"],
+        json!(["/gh/o/r/pulls/1"])
+    );
+}
+
+/// A link whose target is missing has an index entry, the pointer, so
+/// attach checks it through `refs`, which refuses it; once its target
+/// exists the link is attached.
+#[test]
+fn attach_refuses_a_dangling_link_and_attaches_it_once_its_target_exists() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "plan", &json!({"records": []}));
+    board.write(
+        "links/gone.json",
+        &typed("board/mount/v1", &json!({"path": "/elsewhere"})),
+    );
+    let refused = board.refusal("attach", &at(&json!({"ref": "/links/gone"})));
+    assert_eq!(refused["code"], "changes::board::refused", "{refused}");
+    assert_eq!(
+        refused["fields"]["code"], "board::ref::dangling",
+        "{refused}"
+    );
+    board.write("elsewhere/x.md", "x\n");
+    assert_eq!(
+        board.call("attach", &at(&json!({"ref": "/links/gone"})))["records"],
+        1
+    );
+}
+
+/// `attach` counts only the records the change's plans under `plans/`
+/// list, as `attached` reads them, so a reference written to a plan
+/// elsewhere is kept on that plan and left out of `records`.
+#[test]
+fn attach_to_a_plan_outside_plans_counts_what_attached_reads() {
+    let board = Changes::new();
+    board.write("elsewhere/p.md", "# Plan\n");
+    let plan = json!({"text": "/elsewhere/p.md", "uses": [], "answers": answers(), "records": []});
+    board.write("elsewhere/p.json", &typed("changes/plan/v1", &plan));
+    board.change_at("changes/t.json", "plan", &json!({"plan": "/elsewhere/p"}));
+    board.write("tasks/a.md", &task("open"));
+    let attached = board.call("attach", &at(&json!({"ref": "/tasks/a.md"})))["records"].clone();
+    let counted = board.call("attach", &at(&json!({"route": "owner"})))["records"].clone();
+    assert_eq!((attached, counted), (json!(0), json!(0)));
+    assert_eq!(
+        board.read("elsewhere/p.json")["records"],
+        json!(["/tasks/a.md"])
+    );
+}
+
+/// A task in a mounted repository keeps its type check, whether the
+/// board's index or `refs` answers it.
+#[test]
+fn attach_checks_the_type_of_a_target_reached_through_a_mount() {
+    let board = attaching_a_mounted_task();
+    board.call("attach", &at(&json!({"task": "/repos/notes/tasks/t.md"})));
+    assert_eq!(
+        board.read("changes/t.json")["task"],
+        "/repos/notes/tasks/t.md"
+    );
+    let refused = board.refusal("attach", &at(&json!({"pull": "/repos/notes/tasks/t.md"})));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["type"]),
+        (&json!("changes::ref::wrong_type"), &json!("tasks/task/v2"))
     );
 }
 

@@ -181,12 +181,13 @@ blocks is missing.
    Never move its phase with `board put`.
 5. To drop a change, run
    `board -C <board> changes drop --path /changes/<name> --reason '<why>'`.
-6. When `open` or `next` reports `sync.stale`, run
-   `board -C <board> changes sync`. It ends each change whose pull
-   request closed: `done` when it merged, `dropped` when it closed without
-   merging. Add `--dry_run true` to see what it would do first. Close the
-   task of each change it ends. An entry with `changes::sync::owed` still
-   has open tasks; close them and sync again.
+6. `advance` first runs `board -C <board> changes sync` when the last
+   sync was before today, listing what it ended in `synced`. When `open`
+   or `next` reports `sync.stale`, run sync (`--dry_run true` previews it).
+   Sync ends each change whose pull request closed: `done` when merged,
+   else `dropped`. Close the task of each change it ends. A
+   `changes::sync::owed` entry or warning has open tasks; close them and
+   sync again.
    When a change does the work of a queued task, attach the task and list
    its board path in the plan under a `## Closes at merge` heading of its
    own. The build gate's `tasks` check then passes it while it is open, and
@@ -381,8 +382,9 @@ to replace the flow copies changes kept before versions.
   request merged, so the change stays out of `done`. Merge it with
   `board github merge --change /changes/<name>`, which moves the change to
   `done` after the merge; drop the change when the pull request closed.
-- `changes::land::gh_failed`: gh could not read the pull request, and
-  nothing was written. Check `gh auth status` and advance again.
+- `changes::land::gh_failed`, `changes::sync::gh_failed`: gh could not read
+  the pull request, and nothing was written; a sync warning in `advance`'s
+  output means the advance still ran. Check `gh auth status` and retry.
 - `changes::phase::final`: the change is done or dropped. Run `open`, or
   `start` a new change. To correct a done or dropped change's plan, send
   the plan again with `"correct": true`; the change keeps its phase.
