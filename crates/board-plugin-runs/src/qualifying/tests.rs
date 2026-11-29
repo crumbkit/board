@@ -21,6 +21,8 @@ pub(crate) struct Real {
     board: Board,
     pub(crate) settings: Settings,
     asked: RefCell<Vec<Limit>>,
+    /// The SQL of each query, in the order asked.
+    pub(crate) sql: RefCell<Vec<String>>,
     /// Whether each query names a table that does not exist, so Board refuses it.
     failing: bool,
     pub(crate) between: RefCell<Option<Box<dyn FnOnce()>>>,
@@ -29,6 +31,7 @@ pub(crate) struct Real {
 impl Host for Real {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         self.asked.borrow_mut().push(limit);
+        self.sql.borrow_mut().push(sql.to_owned());
         let sql = if self.failing {
             "SELECT logical FROM nowhere"
         } else {
@@ -212,6 +215,7 @@ pub(crate) fn board(files: &[(&str, String)]) -> (Scenario, Real) {
             cache_home: None,
         },
         asked: RefCell::default(),
+        sql: RefCell::default(),
         failing: false,
         between: RefCell::default(),
     };
@@ -375,6 +379,7 @@ fn a_suite_that_does_not_exist_is_refused_naming_it_and_one_that_does_is_answere
         board: Board::open(scenario.workdir(), None).unwrap(),
         settings: host.settings,
         asked: RefCell::default(),
+        sql: RefCell::default(),
         failing: false,
         between: RefCell::default(),
     };
@@ -446,4 +451,53 @@ fn a_query_board_refuses_is_refused_with_boards_code_and_the_same_query_answered
     assert_eq!(refused.fields["code"], json!("board::query::invalid"));
     host.failing = false;
     assert!(qualifying(&host, "/suites/a").is_ok());
+}
+
+#[test]
+fn a_suites_runs_leave_out_a_non_run_record_and_paths_beside_its_runs_directory() {
+    let (_scenario, host) = board(&[
+        ("suites/a.json", suite()),
+        (
+            "suites/a/runs/1.json",
+            run("2026-10-01T09:00:00Z", &json!({})),
+        ),
+        ("suites/a/runs/nested.json", suite()),
+        ("suites/a/runs/notes.md", "# Notes\n".to_owned()),
+        (
+            "suites/a/runs-old/1.json",
+            run("2026-10-02T09:00:00Z", &json!({})),
+        ),
+        (
+            "suites/a/runs0/1.json",
+            run("2026-10-02T09:00:00Z", &json!({})),
+        ),
+        (
+            "suites/a/runsx/1.json",
+            run("2026-10-02T09:00:00Z", &json!({})),
+        ),
+    ]);
+    let counted = qualifying(&host, "/suites/a").unwrap();
+    let paths: Vec<&str> = counted.runs.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["/suites/a/runs/1"]);
+    assert_eq!((counted.not_counted, counted.unreadable), (0, 0));
+}
+
+#[test]
+fn a_suites_runs_are_selected_by_a_range_of_paths_the_logical_index_answers() {
+    let (_scenario, host) = board(&[
+        ("suites/a.json", suite()),
+        (
+            "suites/a/runs/1.json",
+            run("2026-10-01T09:00:00Z", &json!({})),
+        ),
+    ]);
+    qualifying(&host, "/suites/a").unwrap();
+    let sql = host.sql.borrow();
+    let runs = sql.last().unwrap();
+    assert!(
+        runs.contains("logical >= '/suites/a/runs/' AND logical < '/suites/a/runs0'"),
+        "{runs}"
+    );
+    assert!(runs.contains("+type = 'runs/run/v1'"), "{runs}");
+    assert!(!runs.contains("substr"), "{runs}");
 }

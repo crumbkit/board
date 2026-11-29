@@ -1082,6 +1082,78 @@ fn a_zero_rule_is_unreadable_and_check_still_answers_when_the_suite_is_missing()
     );
 }
 
+/// The `runs.latest` calls among `calls`.
+fn latest_calls(calls: &[Call]) -> usize {
+    (calls.iter())
+        .filter(|call| **call == Call::Called("runs.latest".to_owned()))
+        .count()
+}
+
+/// Each zero entry of `output` as its run and its state.
+fn runs_and_states(output: &Value) -> Vec<(Value, Value)> {
+    (output["zeros"].as_array().unwrap().iter())
+        .map(|zero| (zero["run"].clone(), zero["state"].clone()))
+        .collect()
+}
+
+#[test]
+fn two_zero_rules_on_one_suite_make_one_runs_latest_call_and_both_read_its_run() {
+    let first = zero_rule(&["remaining"], &json!({}));
+    let second = zero_rule(&["users"], &json!({}));
+    let suite = suite();
+    let runs = run(
+        "1970-01-01T00:00:00Z",
+        &json!({"remaining": 0, "users": 3}),
+        &json!({}),
+    );
+    let files = [
+        ("src/old.rs", "fn old() {}"),
+        ("rules/old-path.json", first.as_str()),
+        ("rules/old-users.json", second.as_str()),
+        ("suites/old-path-users.json", suite.as_str()),
+        ("suites/old-path-users/runs/1.json", runs.as_str()),
+    ];
+    let (_scenario, host) = enabling(&["rules", "runs"], &files);
+    let output = check(&host, &json!({})).unwrap();
+    let path = json!("/suites/old-path-users/runs/1");
+    assert_eq!(
+        runs_and_states(&output),
+        [(path.clone(), json!("zero")), (path, json!("not_zero"))],
+        "{output}"
+    );
+    assert_eq!(latest_calls(&host.resolved()), 1, "one call for one suite");
+}
+
+#[test]
+fn two_zero_rules_on_two_suites_make_two_runs_latest_calls() {
+    let first = zero_rule(&["remaining"], &json!({}));
+    let second = zero_rule(&["remaining"], &json!({})).replace(SUITE, "/suites/other");
+    let suite = suite();
+    let runs = run("1970-01-01T00:00:00Z", &json!({"remaining": 0}), &json!({}));
+    let other = run("1970-01-01T00:00:00Z", &json!({"remaining": 2}), &json!({}))
+        .replace(SUITE, "/suites/other");
+    let files = [
+        ("src/old.rs", "fn old() {}"),
+        ("rules/old-path.json", first.as_str()),
+        ("rules/other.json", second.as_str()),
+        ("suites/old-path-users.json", suite.as_str()),
+        ("suites/other.json", suite.as_str()),
+        ("suites/old-path-users/runs/1.json", runs.as_str()),
+        ("suites/other/runs/1.json", other.as_str()),
+    ];
+    let (_scenario, host) = enabling(&["rules", "runs"], &files);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(
+        runs_and_states(&output),
+        [
+            (json!("/suites/old-path-users/runs/1"), json!("zero")),
+            (json!("/suites/other/runs/1"), json!("not_zero"))
+        ],
+        "{output}"
+    );
+    assert_eq!(latest_calls(&host.resolved()), 2, "one call for each suite");
+}
+
 #[test]
 fn check_at_the_root_of_a_board_with_thousands_of_files_and_patterns_answers_within_the_query_limit()
  {
