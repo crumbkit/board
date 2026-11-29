@@ -127,7 +127,7 @@ pub(crate) use about::ABOUT;
 pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
 pub(crate) use placing::WHERE;
-pub(crate) use putting::Putting;
+pub(crate) use putting::{Putting, credentials};
 pub(crate) use search::SEARCH;
 #[cfg(test)]
 pub(crate) use search::{TIMEOUT_HINT, unanswered};

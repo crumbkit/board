@@ -104,7 +104,6 @@ impl Host for Lacking {
             mended: Vec::new(),
             referenced_softly: Vec::new(),
             allowed: Vec::new(),
-            unscanned: false,
         })
     }
 

@@ -115,22 +115,31 @@ pub(super) fn mending(context: &Context) -> Mending {
     }
 }
 
-/// How this run's writes are scanned for credentials: with gitleaks on
-/// `PATH`, in scratch directories under the cache, allowing the rules
-/// `--allow-credential` names. With no cache directory nothing is scanned.
-pub(super) fn credentials(context: &Context, allowed: &[String]) -> Option<Credentials> {
+/// How this run's writes are scanned for credentials: with the gitleaks
+/// the environment names, which is `board_ops::gitleaks::TRUSTED` on the
+/// command line and never one found on `PATH`, in scratch directories
+/// under the cache, allowing the rules `--allow-credential` names. With no
+/// cache directory, or in a test that names no gitleaks, nothing is
+/// scanned.
+pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Credentials> {
     let cache = context.cache.as_ref()?;
     let environment = &context.environment;
+    let program = environment
+        .gitleaks
+        .as_ref()?
+        .to_string_lossy()
+        .into_owned();
     let passed = [("PATH", &environment.path), ("HOME", &environment.home)];
     let variables = (passed.into_iter())
         .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
         .collect();
     Some(Credentials {
-        gitleaks: Gitleaks {
-            environment: variables,
-            state: cache.join("gitleaks"),
-            deadline: Gitleaks::DEADLINE,
-        },
+        gitleaks: Gitleaks::new(
+            program,
+            variables,
+            cache.join("gitleaks"),
+            Gitleaks::DEADLINE,
+        ),
         allowed: allowed.to_vec(),
     })
 }

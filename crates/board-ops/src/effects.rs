@@ -32,6 +32,9 @@ pub struct Asker {
     /// signature (docs/architecture/writes/effects.md). `board put` sets
     /// it; Board's own writes of pending effects and answers do not.
     pub sign_owner_writes: bool,
+    /// How the personal board's writes are scanned for credentials, as the
+    /// board that asks scans its own, allowing no rule.
+    pub credentials: Option<crate::put::Credentials>,
 }
 
 /// How the owner signs an approval, and the keys a signature must verify
@@ -250,6 +253,9 @@ impl Asker {
         let mut board =
             Board::open(root, self.home.clone()).map_err(|source| EffectError::Open { source })?;
         board.index_in(self.signing.cache.clone());
+        if let Some(credentials) = &self.credentials {
+            board.scan_with(credentials.clone());
+        }
         Ok(board)
     }
 }
@@ -440,7 +446,13 @@ fn protected(file: &str, shape: Shape) -> Option<&'static str> {
 
 impl Board {
     /// Who asks, when a plugin does.
-    pub fn ask_as(&mut self, asker: Asker) {
+    pub fn ask_as(&mut self, mut asker: Asker) {
+        if asker.credentials.is_none() {
+            asker.credentials = self
+                .credentials
+                .as_ref()
+                .map(crate::put::Credentials::unallowed);
+        }
         self.asker = asker;
     }
 

@@ -77,12 +77,6 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         dropped.chain(unfilled).map(Note::Always)
     });
     let answer = said(json!(put_data(report)), text);
-    let unscanned = report.unscanned.then(|| {
-        Note::Always(format!(
-            "warning: {}: gitleaks is not on the PATH, so this write was not scanned for credentials; autosync still scans every push",
-            Code::PutUnscanned
-        ))
-    });
     let allowed = (report.allowed.iter()).map(|found| {
         Note::Always(match fingerprint(report, found) {
             Some(fingerprint) => format!(
@@ -96,7 +90,6 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         })
     });
     let notes = (dropped.chain(notes).chain(temporary))
-        .chain(unscanned)
         .chain(allowed)
         .chain(softly(report).map(Note::Always))
         .chain(note.map(Note::Text));
@@ -191,7 +184,6 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
     board_types::PutReport {
         absent: report.absent.iter().map(ToString::to_string).collect(),
         allowed: allowed.collect(),
-        unscanned: report.unscanned,
         commit: report.commit.map(|commit| commit.to_string()),
         dropped: dropped.collect(),
         filled: filled.collect(),

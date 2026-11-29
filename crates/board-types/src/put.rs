@@ -29,10 +29,6 @@ pub struct PutReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<Removed>,
     /// Each referrer that still names a path rm removed, which rm warned of.
-    /// True when the put needed a credential scan and gitleaks is not on
-    /// the PATH, so it wrote unscanned.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unscanned: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<Warning>,
     pub writes: Vec<Write>,

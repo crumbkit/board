@@ -10,8 +10,9 @@ finds as a credential.
 - When every finding's rule is allowed, Board builds a `board/effect/v1`
   naming the board root, plugin `board`, op `put` and the landed path. Its
   `text` says `writes sha256:<hex> (<n> bytes)`, the SHA-256 of the exact
-  bytes the put writes, then each finding's rule, line and pointer. It
-  never holds the credential. Its digest covers the text, so an approval
+  bytes the put writes, then each finding's rule, line and pointer, with
+  each key that could be a credential shown as `*`. It never holds the
+  credential. Its digest covers the text, so an approval
   admits only those bytes at that path.
 - With no answer, Board releases the write's lock, writes the effect at
   `/effects/pending/<id>` in the personal board, writes nothing else, and

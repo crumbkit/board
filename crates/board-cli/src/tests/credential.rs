@@ -1,5 +1,5 @@
 //! `board put`'s credential scan on the command line: a batch line holding
-//! a token is refused without printing it, the run warns when gitleaks is
+//! a token is refused without printing it, the run refuses when gitleaks is
 //! missing, and only the owner's put outside a batch takes
 //! `--allow-credential`. The approval itself is tested in board-ops.
 
@@ -22,27 +22,34 @@ fn secret() -> String {
     token
 }
 
-/// The PATH these tests run with, which holds the real gitleaks.
+/// The absolute path of the real gitleaks on the PATH these tests run
+/// with, which a test names because Board never searches `PATH` for it.
 #[expect(
     clippy::disallowed_methods,
     reason = "the test finds the gitleaks it runs, as a person's shell would"
 )]
-fn search_path() -> OsString {
-    std::env::var_os("PATH").unwrap_or_default()
+fn gitleaks() -> OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = std::env::split_paths(&path)
+        .map(|directory| directory.join("gitleaks"))
+        .find(|program| program.is_file())
+        .expect("the tests need gitleaks on PATH");
+    found.into_os_string()
 }
 
 /// `board <arguments>` in `directory` with a cache, so its writes are
-/// scanned, finding gitleaks on `path`, as `plugin` when one is named.
+/// scanned, running the gitleaks at `program`, as `plugin` when one is
+/// named. `PATH` holds no gitleaks.
 fn scanned(
     directory: &Path,
-    path: OsString,
+    program: OsString,
     plugin: Option<&str>,
     arguments: &[&str],
     stdin: &[u8],
 ) -> crate::report::Output {
     let cache = directory.join("../cache");
     let environment = board_plugin::Environment {
-        path: Some(path),
+        gitleaks: Some(program),
         plugin: plugin.map(OsString::from),
         ..board_plugin::Environment::default()
     };
@@ -64,7 +71,7 @@ fn a_batch_line_holding_a_token_refuses_the_batch_naming_the_line_and_never_the_
     let arguments = ["put", "--batch", "--json"];
     let ran = scanned(
         scenario.workdir(),
-        search_path(),
+        gitleaks(),
         None,
         &arguments,
         batch.as_bytes(),
@@ -81,16 +88,16 @@ fn a_batch_line_holding_a_token_refuses_the_batch_naming_the_line_and_never_the_
 }
 
 #[test]
-fn a_put_that_needs_a_scan_with_gitleaks_missing_writes_and_warns() {
+fn a_put_that_needs_a_scan_with_gitleaks_missing_is_refused_as_unscanned() {
     let scenario = board();
     // The put writes without committing, so it needs no git identity.
     scenario.write(
         ".board/board.json",
         board_scenario::Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
     );
-    // A directory that holds no gitleaks, for PATH.
+    // A scratch directory that holds no gitleaks.
     let empty = tempfile::tempdir().unwrap();
-    let empty = empty.path().to_path_buf();
+    let empty = empty.path().join("gitleaks");
     let record = task("a", &secret());
     let arguments = ["put", "/tasks/a"];
     let ran = scanned(
@@ -100,20 +107,20 @@ fn a_put_that_needs_a_scan_with_gitleaks_missing_writes_and_warns() {
         &arguments,
         record.as_bytes(),
     );
-    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_ne!(ran.code, 0);
     assert!(
-        text(&ran.stderr).contains("warning: board::put::unscanned"),
+        text(&ran.stderr).contains("board::put::unscanned"),
         "{}",
         text(&ran.stderr)
     );
-    assert!(scenario.workdir().join("tasks/a.json").exists());
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
 }
 
 #[test]
 fn allow_credential_is_refused_in_a_batch_and_under_a_plugin() {
     let scenario = board();
     let batch = ["put", "--batch", "--allow-credential", "github-pat"];
-    let ran = scanned(scenario.workdir(), search_path(), None, &batch, b"");
+    let ran = scanned(scenario.workdir(), gitleaks(), None, &batch, b"");
     assert_ne!(ran.code, 0);
     assert!(
         text(&ran.stderr).contains("--allow-credential"),
@@ -124,7 +131,7 @@ fn allow_credential_is_refused_in_a_batch_and_under_a_plugin() {
     let record = task("a", "plain");
     let ran = scanned(
         scenario.workdir(),
-        search_path(),
+        gitleaks(),
         Some("notes"),
         &put,
         record.as_bytes(),

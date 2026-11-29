@@ -638,6 +638,7 @@ impl Host for Hosted<'_> {
         board.build_in(self.board.built_in.0);
         board.built_by(self.board.build);
         board.running_as(self.board.running.clone());
+        board.scan_like(&self.board);
         let memo = Memo::opened(&self.memo, &self.board, &board);
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),

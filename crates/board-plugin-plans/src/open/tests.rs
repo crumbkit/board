@@ -90,7 +90,6 @@ impl Host for Answering {
                 mended: Vec::new(),
                 referenced_softly: Vec::new(),
                 allowed: Vec::new(),
-                unscanned: false,
             });
         };
         let text = (lines.iter().map(Value::to_string))

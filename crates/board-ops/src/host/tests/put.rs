@@ -286,3 +286,40 @@ fn a_built_ins_put_drops_no_field_its_type_does_not_name_though_the_command_line
     assert!(hosted_by_a_mending_board(&scenario, &[admitted]).is_ok());
     assert!(exists(&scenario, "notes/a.json"));
 }
+
+#[test]
+fn a_put_through_a_board_the_host_opens_elsewhere_is_scanned_for_credentials() {
+    use crate::put::tests::credential::{credentials, gitleaks, secret};
+    let (scenario, elsewhere) = (notes(), notes());
+    let directory = elsewhere.workdir().to_path_buf();
+    let line = note("/notes/a", Some(&format!("export GH={}", secret())));
+    let fixture = answering(
+        "fixture",
+        Box::new(move |host| {
+            let opened = host
+                .board(&Elsewhere::Directory(directory.clone()))
+                .unwrap();
+            match opened.put(std::slice::from_ref(&line)) {
+                Ok(_) => Ok(json!({"count": 1})),
+                Err(error) => Err(PluginError::board_refused(
+                    "fixture",
+                    "put --batch",
+                    &error.refusal(),
+                )),
+            }
+        }),
+    );
+    let mut board = open(&scenario);
+    board.build_in(built(vec![fixture]));
+    let scan = credentials(&scenario, gitleaks(), &[], Duration::from_secs(30));
+    board.scan_with(scan);
+    let refusal = call_base(&board, &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert_eq!(
+        line_codes(&refusal),
+        ["board::put::credential"],
+        "{refusal:?}"
+    );
+    assert!(!exists(&elsewhere, "notes/a.json"));
+}

@@ -211,7 +211,6 @@ fn a_note_left_on_the_thread_before_a_run_is_not_printed_by_it_and_the_runs_own_
 fn a_put_that_could_not_make_a_fill_warns_why_and_one_that_made_every_fill_does_not() {
     let mended = |unfilled: Vec<String>| board_ops::PutReport {
         allowed: Vec::new(),
-        unscanned: false,
         writes: Vec::new(),
         removed: Vec::new(),
         absent: Vec::new(),

@@ -988,7 +988,7 @@ codes that no start provokes:
   board::config::min_board_unreadable: the board's min_board must be a value this Board cannot read, which a newer Board wrote; board-ops/src/version/tests.rs reads a key and a form it does not know
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
-  board::put::unscanned: the scan must fail to finish, which needs an old or broken gitleaks, and the checks scan nothing; board-cli/src/tests/credential.rs runs a put with gitleaks missing
+  board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names
   board::refs::target_changed: a target must change between the check and the read of its fields; board-cli/src/tests/refs.rs changes one between two answers
   board::sync::timeout: the CLI's 60-second git limit is too slow for a test; board-tree/src/tests/syncing.rs uses a 5-second limit

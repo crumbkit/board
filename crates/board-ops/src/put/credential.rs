@@ -14,7 +14,7 @@ use board_tree::Lock;
 use super::{Failure, Prepared, PutError};
 use crate::board::Board;
 use crate::effects::Approval;
-use crate::gitleaks::{Gitleaks, Unscanned};
+use crate::gitleaks::Gitleaks;
 
 /// What a put's credential scan needs: gitleaks, and the rules
 /// `--allow-credential` names, which the owner's approval lets one write
@@ -40,18 +40,27 @@ pub struct Credential {
     pub pointer: Option<String>,
 }
 
+impl Credentials {
+    /// The same scan, allowing no rule.
+    #[must_use]
+    pub fn unallowed(&self) -> Self {
+        Self {
+            gitleaks: self.gitleaks.clone(),
+            allowed: Vec::new(),
+        }
+    }
+}
+
 /// What the scan of one write found.
 #[derive(Debug, Default)]
 pub(crate) struct Scan {
     /// Each finding, with the index of its prepared file.
     pub(crate) found: Vec<(usize, Credential)>,
-    /// gitleaks was needed and is not on the PATH, so the write goes on.
-    pub(crate) unscanned: bool,
 }
 
 /// The prefixes of tokens that gitleaks's rules name, which pass a line
 /// when a word starts with one.
-const PREFIXES: [&str; 21] = [
+const PREFIXES: [&str; 24] = [
     "ghp_",
     "gho_",
     "ghu_",
@@ -73,6 +82,9 @@ const PREFIXES: [&str; 21] = [
     "npm_",
     "hf_",
     "eyJ",
+    "dop_v1_",
+    "doo_v1_",
+    "dor_v1_",
 ];
 
 /// The shortest run of token characters that passes a line.
@@ -163,17 +175,30 @@ pub(crate) fn added<'a>(old: Option<&[u8]>, new: &'a str) -> Vec<(u64, &'a str)>
         .collect()
 }
 
+/// What a pointer shows in place of a key that could hold a secret.
+pub(crate) const REDACTED: &str = "*";
+
+/// A pointer segment as a refusal or an effect shows it: `*` when the key
+/// is long or passes the prefilter, since a credential can be a key.
+fn shown_segment(key: &str) -> String {
+    if key.len() >= RUN || could_hold(key) {
+        REDACTED.to_owned()
+    } else {
+        key.replace('~', "~0").replace('/', "~1")
+    }
+}
+
 /// The JSON pointer of the value on each line of `value`'s canonical JSON,
-/// in order: `canonical_json` writes each scalar and empty container on
-/// its own line, and a container's brackets on lines of their own.
+/// in order, with each key that could hold a secret shown as `*`:
+/// `canonical_json` writes each scalar and empty container on its own
+/// line, and a container's brackets on lines of their own.
 pub(crate) fn line_pointers(value: &Value) -> Vec<String> {
     fn walk(value: &Value, pointer: &str, out: &mut Vec<String>) {
         match value {
             Value::Object(members) if !members.is_empty() => {
                 out.push(pointer.to_owned());
                 for (key, member) in members {
-                    let key = key.replace('~', "~0").replace('/', "~1");
-                    walk(member, &format!("{pointer}/{key}"), out);
+                    walk(member, &format!("{pointer}/{}", shown_segment(key)), out);
                 }
                 out.push(pointer.to_owned());
             }
@@ -192,96 +217,121 @@ pub(crate) fn line_pointers(value: &Value) -> Vec<String> {
     out
 }
 
-/// One file the scan reads: its index among the prepared files, where it
-/// starts in gitleaks's input, and how many lines it has.
+/// What one part of gitleaks's input holds: a prepared file, by its index,
+/// or the write's new paths and its commit message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    File(usize),
+    Names,
+}
+
+/// One part of gitleaks's input: what it holds, where it starts, how many
+/// lines it has, and which of them the write adds.
 struct Part {
-    at: usize,
+    holds: Holds,
     start: u64,
     lines: u64,
     added: HashSet<u64>,
 }
 
+/// gitleaks's input, built a part at a time.
+#[derive(Default)]
+struct Input {
+    bytes: Vec<u8>,
+    parts: Vec<Part>,
+    next: u64,
+}
+
+impl Input {
+    /// Adds `text` as a part holding `holds`, when one of its `added` lines
+    /// passes the prefilter.
+    fn add(&mut self, holds: Holds, text: &str, added: &[(u64, &str)]) {
+        if !added.iter().any(|(_, line)| could_hold(line)) {
+            return;
+        }
+        let lines = u64::try_from(text.lines().count()).unwrap_or(u64::MAX);
+        self.bytes.extend_from_slice(text.as_bytes());
+        if !text.ends_with('\n') {
+            self.bytes.push(b'\n');
+        }
+        self.parts.push(Part {
+            holds,
+            start: self.next.max(1),
+            lines,
+            added: added.iter().map(|(line, _)| *line).collect(),
+        });
+        self.next = self.next.max(1) + lines.max(1);
+    }
+}
+
 impl Board {
-    /// Scans each prepared file that `written` holds for a credential on a
-    /// line it adds, when the prefilter passes one of those lines. One
-    /// gitleaks process reads every such file on stdin. A board with no
-    /// [`Credentials`] scans nothing.
+    /// Scans what each prepared file in `written` adds to the file HEAD
+    /// holds, and the write's new paths and commit `message`, for a
+    /// credential, when the prefilter passes an added line. Text that is
+    /// not UTF-8 is read with each invalid byte replaced. One gitleaks
+    /// process reads every part on stdin. A finding counts when any line it
+    /// spans is added, so a key whose BEGIN line HEAD already holds counts.
+    /// A board with no [`Credentials`] scans nothing.
     pub(crate) fn scan_credentials(
         &self,
         prepared: &[Prepared],
         written: &[Cow<'_, [u8]>],
+        message: &str,
     ) -> Result<Scan, PutError> {
         let Some(credentials) = &self.credentials else {
             return Ok(Scan::default());
         };
         let _timed = self.timed("put.credentials");
         let repository = self.repository();
-        let (mut input, mut parts) = (Vec::new(), Vec::new());
-        let mut start = 1;
+        let mut input = Input::default();
+        let mut names = String::new();
         for (at, (item, bytes)) in prepared.iter().zip(written).enumerate() {
-            let Ok(text) = std::str::from_utf8(bytes) else {
-                continue;
-            };
-            let old = match repository.read_working(&item.target.path) {
-                Ok(board_tree::Working::Read(contents)) => Some(contents.bytes),
-                _ => None,
-            };
-            let added = added(old.as_deref(), text);
-            if !added.iter().any(|(_, line)| could_hold(line)) {
-                continue;
+            let text = String::from_utf8_lossy(bytes);
+            let old = repository
+                .head_bytes(&item.target.path)
+                .map_err(|error| PutError::Write(error.into()))?;
+            if old.is_none() {
+                for name in [item.path.as_str(), item.target.path.as_str()] {
+                    names.push_str(name);
+                    names.push('\n');
+                }
             }
-            let lines = u64::try_from(text.lines().count()).unwrap_or(u64::MAX);
-            input.extend_from_slice(text.as_bytes());
-            if !text.ends_with('\n') {
-                input.push(b'\n');
-            }
-            let added = added.into_iter().map(|(line, _)| line).collect();
-            parts.push(Part {
-                at,
-                start,
-                lines,
-                added,
-            });
-            start += lines.max(1);
+            input.add(Holds::File(at), &text, &added(old.as_deref(), &text));
         }
-        if parts.is_empty() {
+        names.push_str(message);
+        input.add(Holds::Names, &names, &added(None, &names));
+        if input.parts.is_empty() {
             return Ok(Scan::default());
         }
-        let reported = match credentials.gitleaks.stdin(&input) {
-            Ok(reported) => reported,
-            Err(Unscanned::Missing) => {
-                return Ok(Scan {
-                    found: Vec::new(),
-                    unscanned: true,
-                });
-            }
-            Err(why) => {
-                return Err(PutError::Unscanned {
-                    why: why.describe(),
-                });
-            }
-        };
+        let reported =
+            (credentials.gitleaks.stdin(&input.bytes)).map_err(|why| PutError::Unscanned {
+                why: why.describe(),
+            })?;
         let mut found = Vec::new();
         for finding in reported {
-            let Some(part) = (parts.iter())
+            let Some(part) = (input.parts.iter())
                 .find(|part| (part.start..part.start + part.lines.max(1)).contains(&finding.line))
             else {
                 continue;
             };
             let line = finding.line - part.start + 1;
-            if !part.added.contains(&line) {
+            let last = finding.end_line.max(finding.line) - part.start + 1;
+            if !(line..=last).any(|spanned| part.added.contains(&spanned)) {
                 continue;
             }
-            let item = &prepared[part.at];
+            let Holds::File(at) = part.holds else {
+                return Err(PutError::NamedCredential { rule: finding.rule });
+            };
+            let item = &prepared[at];
             let pointer = (board_model::is_json_file(&item.target.path))
-                .then(|| parse_json(&written[part.at]).ok())
+                .then(|| parse_json(&written[at]).ok())
                 .flatten()
                 .and_then(|value| {
                     let pointers = line_pointers(&value);
                     pointers.get(usize::try_from(line).ok()? - 1).cloned()
                 });
             found.push((
-                part.at,
+                at,
                 Credential {
                     path: item.path.clone(),
                     file: item.target.path.clone(),
@@ -291,10 +341,7 @@ impl Board {
                 },
             ));
         }
-        Ok(Scan {
-            found,
-            unscanned: false,
-        })
+        Ok(Scan { found })
     }
 
     /// Refuses `scan`'s findings whose rule `--allow-credential` does not
@@ -341,8 +388,19 @@ impl Board {
         (self.credentials.as_ref()).map_or(&[], |credentials| &credentials.allowed)
     }
 
-    /// Scans this board's writes for credentials with `credentials`.
+    /// Scans this board's writes for credentials with `credentials`, and
+    /// the personal board's writes this board makes, such as a pending
+    /// effect, with the same scan and no rule allowed.
     pub fn scan_with(&mut self, credentials: Credentials) {
+        self.asker.credentials = Some(credentials.unallowed());
         self.credentials = Some(credentials);
+    }
+
+    /// Scans this board's writes as `other` scans its own, allowing no
+    /// rule, as a board a plugin's host opens elsewhere does.
+    pub(crate) fn scan_like(&mut self, other: &Self) {
+        if let Some(credentials) = &other.credentials {
+            self.scan_with(credentials.unallowed());
+        }
     }
 }

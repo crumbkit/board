@@ -305,7 +305,7 @@ impl Board {
         }
         let written = self.identified(prepared, removed)?;
         let scan = self
-            .scan_credentials(prepared, &written)
+            .scan_credentials(prepared, &written, &self.marked(message))
             .map_err(Failure::Error)?;
         let lock = self.approve_credentials(lock, prepared, &written, &scan)?;
         for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
@@ -361,7 +361,6 @@ impl Board {
             removed,
             mended,
             allowed: scan.found.into_iter().map(|(_, found)| found).collect(),
-            unscanned: scan.unscanned,
             ..PutReport::new(writes, commit)
         })
     }
@@ -578,6 +577,12 @@ pub enum PutError {
     /// A line the write adds holds what gitleaks finds as a credential.
     #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
     Credential(Box<Credential>),
+    /// A new path or the commit message holds what gitleaks finds as a
+    /// credential; the refusal names neither.
+    #[error(
+        "a new path or the commit message of this write holds a credential that gitleaks's {rule} rule finds, so nothing is written"
+    )]
+    NamedCredential { rule: String },
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
@@ -619,7 +624,7 @@ impl PutError {
             Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
-            Self::Credential(_) => Code::PutCredential,
+            Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
         }
     }
@@ -684,6 +689,7 @@ impl PutError {
             },
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
+            | Self::NamedCredential { .. }
             | Self::Line { .. }
             | Self::TooManyLines
             | Self::Path(_)
@@ -755,4 +761,4 @@ pub use remove::{MAX_LISTED, Named, Referrer, Referrers, Removing, Unmatched};
 use through::{Crossing, Sent};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

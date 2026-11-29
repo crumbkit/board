@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use board_plugin::child::{Process, ProcessError};
@@ -20,6 +21,16 @@ pub const MAX_REPORT: u64 = 8 * 1024 * 1024;
 
 /// The exit code gitleaks is told to give for a finding.
 pub const FOUND: i32 = 3;
+
+/// The gitleaks put trusts: the Homebrew binary at Homebrew's fixed
+/// prefix for this platform. Put never looks gitleaks up on `PATH`, so a
+/// program earlier on `PATH` that calls itself gitleaks is never run.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const TRUSTED: &str = "/opt/homebrew/bin/gitleaks";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+pub const TRUSTED: &str = "/usr/local/bin/gitleaks";
+#[cfg(not(target_os = "macos"))]
+pub const TRUSTED: &str = "/home/linuxbrew/.linuxbrew/bin/gitleaks";
 
 /// The directory name each scan's report directory starts with, which the
 /// next scan removes if a killed run left one.
@@ -45,6 +56,8 @@ pub struct Reported {
     pub file: String,
     /// From 1.
     pub line: u64,
+    /// The last line the finding spans, from 1: a private key's END line.
+    pub end_line: u64,
 }
 
 /// The kept fields of each finding in gitleaks's JSON report at `report`,
@@ -59,11 +72,16 @@ pub fn read_report(report: &Path) -> Option<Vec<Reported>> {
     (found.iter())
         .map(|finding| {
             let text = |key: &str| finding.get(key)?.as_str().map(str::to_owned);
+            let line = finding.get("StartLine")?.as_u64()?;
+            let end_line = (finding.get("EndLine").and_then(serde_json::Value::as_u64))
+                .unwrap_or(line)
+                .max(line);
             Some(Reported {
                 rule: text("RuleID")?,
                 commit: text("Commit").filter(|commit| !commit.is_empty()),
                 file: text("File")?,
-                line: finding.get("StartLine")?.as_u64()?,
+                line,
+                end_line,
             })
         })
         .collect()
@@ -72,8 +90,10 @@ pub fn read_report(report: &Path) -> Option<Vec<Reported>> {
 /// Why a scan said nothing about its input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unscanned {
-    /// gitleaks is not on the PATH.
-    Missing,
+    /// No gitleaks is at the program's path.
+    Missing {
+        program: String,
+    },
     TooOld {
         version: String,
     },
@@ -86,7 +106,7 @@ pub enum Unscanned {
 impl Unscanned {
     pub fn describe(&self) -> String {
         match self {
-            Self::Missing => "gitleaks is not on the PATH".to_owned(),
+            Self::Missing { program } => format!("no gitleaks is installed at {program}"),
             Self::TooOld { version } => format!(
                 "gitleaks {version} is older than {}.{}.{}",
                 OLDEST.0, OLDEST.1, OLDEST.2
@@ -100,20 +120,61 @@ impl Unscanned {
     }
 }
 
-/// How put runs gitleaks: the environment it finds gitleaks with, the
+/// How put runs gitleaks: the program, the environment it runs in, the
 /// directory its scratch directories go in, and how long a scan may take.
 #[derive(Clone, Debug)]
 pub struct Gitleaks {
-    /// The variables gitleaks sees, `PATH` among them; [`HIDDEN`] is dropped.
+    /// The absolute path of the gitleaks put runs: [`TRUSTED`] on the
+    /// command line, a scratch path in a test.
+    pub program: String,
+    /// The variables gitleaks sees; [`HIDDEN`] is dropped.
     pub environment: Vec<(String, OsString)>,
     /// Where each scan's `scan-` scratch directory goes.
     pub state: PathBuf,
     pub deadline: Duration,
+    /// Set when `gitleaks version` has passed. The scans that share this
+    /// value run the check until it passes once, so a run of Board pays
+    /// for it once.
+    checked: Arc<OnceLock<()>>,
 }
 
 impl Gitleaks {
     /// The deadline of one scan.
     pub const DEADLINE: Duration = Duration::from_secs(10);
+
+    /// Runs `program` with `environment`, scratch directories in `state`,
+    /// and `deadline` for each process.
+    pub fn new(
+        program: String,
+        environment: Vec<(String, OsString)>,
+        state: PathBuf,
+        deadline: Duration,
+    ) -> Self {
+        Self {
+            program,
+            environment,
+            state,
+            deadline,
+            checked: Arc::default(),
+        }
+    }
+
+    /// `gitleaks version`, against [`OLDEST`], run in `directory`.
+    fn check(&self, directory: &Path) -> Result<(), Unscanned> {
+        let printed = match self.run(&["version".to_owned()], directory, &[]) {
+            Err(ProcessError::NotStarted { .. }) => {
+                let program = self.program.clone();
+                return Err(Unscanned::Missing { program });
+            }
+            Err(_) => return Err(Unscanned::TimedOut),
+            Ok(exited) if exited.code != Some(0) => return Err(Unscanned::Exited(exited.code)),
+            Ok(exited) => String::from_utf8_lossy(&exited.stdout).trim().to_owned(),
+        };
+        if version(&printed).is_none_or(|found| found < OLDEST) {
+            return Err(Unscanned::TooOld { version: printed });
+        }
+        Ok(())
+    }
 
     fn run(
         &self,
@@ -126,7 +187,7 @@ impl Gitleaks {
             .cloned()
             .collect();
         let process = Process {
-            program: "gitleaks",
+            program: &self.program,
             arguments,
             directory,
             input,
@@ -137,7 +198,8 @@ impl Gitleaks {
 
     /// Scans `input` with `gitleaks stdin` and gitleaks's built-in rules,
     /// in an empty scratch directory, so no gitleaks file in a board can
-    /// widen what passes. The report is deleted with the directory.
+    /// widen what passes. It ignores `gitleaks:allow` comments, so only the
+    /// owner's approval lets a credential through. The report is deleted with the directory.
     pub fn stdin(&self, input: &[u8]) -> Result<Vec<Reported>, Unscanned> {
         // A directory a killed scan left goes first. One newer than ten
         // minutes may be another put's scan, so it stays; failing to remove
@@ -146,20 +208,16 @@ impl Gitleaks {
         let scratch = board_index::scratch_directory(&self.state, SCRATCH)
             .map_err(|_| Unscanned::Unreadable)?;
         let directory = scratch.path();
-        let printed = match self.run(&["version".to_owned()], directory, &[]) {
-            Err(ProcessError::NotStarted { .. }) => return Err(Unscanned::Missing),
-            Err(_) => return Err(Unscanned::TimedOut),
-            Ok(exited) if exited.code != Some(0) => return Err(Unscanned::Exited(exited.code)),
-            Ok(exited) => String::from_utf8_lossy(&exited.stdout).trim().to_owned(),
-        };
-        if version(&printed).is_none_or(|found| found < OLDEST) {
-            return Err(Unscanned::TooOld { version: printed });
+        if self.checked.get().is_none() {
+            self.check(directory)?;
+            let _ = self.checked.set(());
         }
         let report = directory.join("report.json");
         let arguments = [
             "stdin",
             "--no-banner",
             "--redact",
+            "--ignore-gitleaks-allow",
             "--exit-code",
             "3",
             "--report-format",

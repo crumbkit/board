@@ -597,10 +597,10 @@ fn generic(code: Code) -> &'static str {
         }
         Code::PutVarUnused => "drop each `--var` that names no placeholder of the folder",
         Code::PutCredential => {
-            "remove the value at the line the message names; for a test value, use a placeholder gitleaks allows, build it at run time, or end its line with `gitleaks:allow`; to store it anyway, run the same put with `--allow-credential <rule>`, which needs the owner's Touch ID approval"
+            "remove the value at the line the message names; for a test value, use a placeholder gitleaks allows or build it at run time; to store it anyway, run the same put with `--allow-credential <rule>`, which needs the owner's Touch ID approval"
         }
         Code::PutUnscanned => {
-            "install gitleaks 8.19.0 or later on the PATH, or run the put again; nothing was written"
+            "install gitleaks 8.19.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks, or run the put again; nothing was written"
         }
         Code::PutBulkReason => {
             "give --bulk one line of 1 to 80 characters that says why the commit touches many files, such as `--bulk 'migrate flows'`"

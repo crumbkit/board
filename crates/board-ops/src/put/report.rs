@@ -47,9 +47,6 @@ pub struct PutReport {
     /// The credentials the owner approved this write storing, each of
     /// which autosync refuses to push until its fingerprint is listed.
     pub allowed: Vec<Credential>,
-    /// The prefilter asked for a credential scan and gitleaks is not on
-    /// the PATH, so the write went on unscanned.
-    pub unscanned: bool,
 }
 
 impl PutReport {
@@ -63,7 +60,6 @@ impl PutReport {
             mended: Vec::new(),
             referenced_softly: Vec::new(),
             allowed: Vec::new(),
-            unscanned: false,
         }
     }
 

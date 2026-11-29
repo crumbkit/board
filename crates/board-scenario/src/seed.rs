@@ -70,8 +70,8 @@ pub const NOT_REPRODUCED: [(Code, &str); 33] = [
     ),
     (
         Code::PutUnscanned,
-        "the scan must fail to finish, which needs an old or broken gitleaks, and the checks scan nothing; \
-         board-cli/src/tests/credential.rs runs a put with gitleaks missing",
+        "the checks run board with no cache directory, so no write is scanned for credentials; \
+         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing",
     ),
     (
         Code::PutNameTaken,
