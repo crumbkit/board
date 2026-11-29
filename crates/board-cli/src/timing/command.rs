@@ -157,8 +157,7 @@ fn recorded(
     if recent {
         return Ok((Some(Recorded::Recent), shown_live(context, personal)));
     }
-    let (mut board, _) = context.open(personal, MountsAt::Pins)?;
-    board.ask_as(crate::effects::asker(context, false)?);
+    let board = recording(context, personal)?;
     let refused = |error: PutError| Box::new(error.refusal());
     let suite = logical(LOCAL_SUITE)?;
     match board.put(
@@ -215,6 +214,18 @@ fn recorded(
         )?);
     }
     Ok((Some(Recorded::Wrote(path)), live))
+}
+
+/// The personal board at `personal`, opened to record a check, whose
+/// writes are scanned for credentials as every command's are, since an
+/// imported CI run's bytes come from CI.
+pub(super) fn recording(context: &Context, personal: &Path) -> Result<Board, Box<Refusal>> {
+    let (mut board, _) = context.open(personal, MountsAt::Pins)?;
+    if let Some(credentials) = crate::run::credentials(context, &[]) {
+        board.scan_with(credentials);
+    }
+    board.ask_as(crate::effects::asker(context, false)?);
+    Ok(board)
 }
 
 /// Imports the newest CI run through gh, or says why it could not.
