@@ -74,6 +74,8 @@ pub(crate) const LEAVES: &[Leaf] = &[
     plugins::CALL.effects(CHANGES.open_world()),
     Leaf::new(&["query"]).document(QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
+    (Leaf::new(&["about"]).document(crate::run::ABOUT)).effects(READS),
+    (Leaf::new(&["where"]).document(crate::run::WHERE)).effects(READS),
     Leaf::new(&["decide"])
         .document(effects::DECIDE)
         .effects(ADDS.idempotent()),
@@ -137,7 +139,9 @@ pub(crate) const GOALS: Group = Group::new(
         ),
         Goal::new(
             "These commands read files and records",
-            &["get", "ls", "log", "refs", "search", "query", "uri", "id"],
+            &[
+                "get", "ls", "log", "refs", "search", "about", "where", "query", "uri", "id",
+            ],
         ),
         Goal::new(
             "These commands write files, records and types",

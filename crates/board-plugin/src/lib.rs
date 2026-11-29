@@ -22,7 +22,7 @@ pub use crate::installed::{
 };
 pub use crate::manifest::{
     Alias, AliasError, Annotations, Capability, MANIFEST_TYPE, Manifest, ManifestError, MetaFilter,
-    MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError,
+    MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };
 pub use crate::process::{Limits, Spawned};
 #[cfg(unix)]

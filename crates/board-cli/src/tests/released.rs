@@ -37,12 +37,15 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// gains optional fields in map increments 3 and 4, so it stays unfrozen
 /// until increment 4 lands. `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
-/// that week shows may change the report's fields.
+/// that week shows may change the report's fields. `about`'s and `where`'s
+/// reports stay unfrozen until agents have used them at the start of work.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
     "board/timing-check-report/v2",
+    "board/about-report/v1",
+    "board/where-report/v1",
 ];
 
 /// Whether `name`, a schema file's path or a report's `schema`, is one that

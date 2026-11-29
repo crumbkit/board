@@ -272,6 +272,7 @@ fn every_listing_command_takes_limit_and_all() {
         "plugin find",
         "query",
         "search",
+        "about",
         "ui kinds",
         "commands list",
         "schemas list",
@@ -281,6 +282,7 @@ fn every_listing_command_takes_limit_and_all() {
     let other = [
         "init",
         "get",
+        "where",
         "put",
         "rm",
         "mount add",

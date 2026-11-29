@@ -195,6 +195,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "strsim",
  "tempfile",
  "thiserror",
 ]

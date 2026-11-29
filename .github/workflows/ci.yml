@@ -89,7 +89,14 @@ jobs:
   # image's CARGO_HOME, which the cache restores. The container's own first
   # process never reaps an orphan, so a process a test killed would stay a
   # zombie that still counts as running; --init starts one that reaps them.
+  # The tests are split across three jobs by a hash of each test's name, as
+  # in test, so a test stays in the same job from run to run.
   git-floor:
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3]
+    name: git-floor (${{ matrix.partition }}/3)
     runs-on: ubuntu-24.04
     container:
       image: rust:1.100.0-bookworm
@@ -106,15 +113,16 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           shared-key: git-floor
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
       # cargo installs the components rust-toolchain.toml names, which the
       # unprivileged user could not.
       - run: |
           cargo --version
           useradd --create-home tester
           chown -R tester . "$CARGO_HOME"
-      - run: runuser -u tester -- env PATH="$PATH" bin/test rust -E "$TESTS"
+      - run: runuser -u tester -- env PATH="$PATH" bin/test rust -E "$TESTS" --partition "hash:${PARTITION}/3"
         env:
+          PARTITION: ${{ matrix.partition }}
           TESTS: package(board-plugin-github) | package(board-tree) | (package(board-cli) & test(/^tests::built_in::(github|changes|review)::/))
 
   # board-ui builds and its screenshots are compared in the pinned arm64

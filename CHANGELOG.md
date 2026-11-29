@@ -4,6 +4,23 @@
 
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
+- `board about <subject>` prints, in one read of the index, what is open on
+  a subject: the open changes, each with the `board changes next --path`
+  command for its next step, the questions no answer names, the five newest
+  decisions, the open tasks, and the handoff and research files. The subject
+  is a path, a mount name such as `board`, a pull request as `owner/repo#n`,
+  a topic's title or alias, or words. Each section prints five rows, then
+  how many more there are and the command that prints them all. A path or
+  pull request the board does not hold prints the three nearest paths.
+  `--json` prints `board/about-report/v1`, which is not frozen yet.
+- `board where <kind>` prints the folder a kind of record goes in, such as
+  `/projects/board/decisions/` for `decision`, and the one command that
+  writes it in this board. `--project` fills `{project}`, or the checkout
+  the run started in does. A plugin capability names the types it writes in
+  a `writes` list in its `_meta`; the plans, tasks, review and changes
+  plugins declare theirs. A manifest whose `writes` is not a list of types
+  it ships is refused with `board::plugin::bad_manifest`. `--json` prints `board/where-report/v1`, which is
+  not frozen yet.
 - A record can carry a stable id, `$id`: 26 lowercase Crockford base32
   characters that spell 128 random bits, beside `$type` in a JSON record and
   quoted on the first line of a Markdown record's frontmatter. Board reads
