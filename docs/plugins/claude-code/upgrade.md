@@ -20,7 +20,8 @@ title, so the questions deduplicate.
 
 The mod keeps the blob ids of the notes it showed in
 `$XDG_STATE_HOME/board/notes-shown.json`, up to 200 of them, so each note shows
-once per machine. A check that fails puts its code in the block, so the
+once per machine. A note the 1,500-word cap left out is not kept, so it shows
+in a later session. A check that fails puts its code in the block, so the
 session knows the upgrade state is unknown. `plugins/rules/claude-code/hooks/upgrade.ts`
 builds the block, and `docs/architecture/released/upgrading.md` says what
 check and apply do.

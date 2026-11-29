@@ -17,16 +17,22 @@ prints:
 - the newest release, or `board::upgrade::release_unreachable`;
 - the board's `min_board`;
 - the machine's state: `current`, `behind` when a newer release exists, or
-  `too-old` when the running Board is below `min_board`;
+  `too_old` when the running Board is below `min_board`;
 - the board's schema state: `current`, or `older` when apply replaces the
   stored schemas;
 - each machine that has left no note for the running release, which must
   install it before it writes the board again once apply raises `min_board`;
 - each enabled plugin whose stored schemas differ from the shipped ones;
-- the steps the session may take;
+- the steps the session may take: the install step, `board skills install`,
+  and `board upgrade apply`;
 - the notes in `/notes/` from the last 14 days, newest first.
 
-Check writes nothing to the board.
+Check names `board upgrade apply` while the board holds older schemas, while
+this machine has left no note for the running release, and, on a release
+build, while the board's `min_board` is below the running release. The last
+case is an apply that refused an enable or a migration, or stopped before it
+raised `min_board`; each later session's hook runs apply again until it goes
+through. Check writes nothing to the board.
 
 Board finds the newest release with
 `git ls-remote --tags --refs https://github.com/crumbkit/board`, which
@@ -49,6 +55,15 @@ whether it runs. When the harness refuses it, the agent files one question
 with `plans.ask`, titled "Install the newest Board on this machine", and goes
 on with its task. Every machine uses the same title, so the questions
 deduplicate.
+
+When the install step stops after the new binary is in place and before
+`board skills install` writes the skills, the machine runs the newest
+release and its skills are old. Check then names `board skills install`
+while a folder in `~/.claude/skills` that holds Board's `.board-skill`
+marker differs from the running Board's skill, or holds a skill it no
+longer ships (`crates/board-cli/src/run/upgrade.rs::skills_step`). A
+missing skill, a folder that is not Board's and any other skills directory
+are not checked.
 
 ## What apply does
 
@@ -84,6 +99,8 @@ failed reads the old `min_board` and takes the same rows again.
 
 The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The 0.1.8 row
 enables `rules`, `changes` and `github`, and runs `github migrate --apply`.
+A board with no `min_board` takes every row, so its first apply adds those
+three plugins to a board that left any of them out.
 Migrations run on the board opened again, so they read the configuration the
 enables wrote. A record a migration refuses is listed in the note.
 
@@ -96,7 +113,12 @@ build writes its note and never a schema or `min_board`.
 
 `plugin enable` stamps each schema it writes with `x-board-release`, the
 running release, once the board's `min_board` is at or above 0.1.10
-(`crates/board-ops/src/version.rs::STAMPS_FROM`). Below 0.1.10 it writes the
+(`crates/board-ops/src/version.rs::STAMPS_FROM`). Apply enables before it
+raises `min_board`, so it stamps only when the `min_board` it found is at
+or above 0.1.10. The first apply that raises `min_board` to 0.1.10 writes
+the schemas unstamped, and the next release's apply stamps them. At no
+moment does a board hold a stamped schema while its `min_board` admits a
+Board that refuses a stamp. Below 0.1.10 it writes the
 schema unstamped, because Board 0.1.9 and earlier compare the stamp as part
 of the schema and would refuse every call. `Board::held`
 (`crates/board-ops/src/types.rs`) ignores the stamp when it compares a stored
@@ -106,9 +128,11 @@ A Board that finds a differing schema stamped by a newer release runs the
 call against the stored schema and warns with `board::plugin::schema_newer`.
 `plugin enable` refuses to replace that schema with the same code, so an
 older Board cannot downgrade a board. That protection covers stamped schemas
-only, so it starts once `min_board` is at or above 0.1.10. Below that, an
-older Board's apply can replace a newer Board's unstamped schema until the
-newer machine applies again. A differing schema stamped by an older
+only, so it starts with the first apply that finds `min_board` at or above
+0.1.10. Before that, an older Board's apply can replace a newer Board's
+unstamped schema until the newer machine applies again. Once `min_board` is
+0.1.10, every writer runs 0.1.10 or newer, and the first newer release's
+apply stamps its schemas. A differing schema stamped by an older
 release, or unstamped, is still refused with `board::plugin::schema_differs`,
 whose hint names `board upgrade apply`.
 
