@@ -1135,6 +1135,7 @@ fn upgraded(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
         refused: vec!["github.migrate: /gh/a/b/pulls/1".to_owned()],
         note: Some("/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned()),
         waiting: vec!["studio".to_owned()],
+        held: true,
     };
     let words = ["upgrade", "check"];
     vec![

@@ -1,5 +1,5 @@
 //! `board upgrade check` and `board upgrade apply`
-//! (docs/architecture/upgrading.md): what this machine's Board and the
+//! (docs/architecture/released/upgrading.md): what this machine's Board and the
 //! board's plugin schemas need after a release, and the board-side steps
 //! that apply it, with a dated note in `/notes/` that tells the agents on
 //! other machines what changed.
@@ -18,21 +18,14 @@ use crate::board::config_file;
 use crate::enable::EnableError;
 use crate::plugins::{PluginState, Plugins, SchemaProblem};
 use crate::put::{Expect, PutError};
-use crate::version::{Running, Version, install};
+use crate::version::{MinBoard, Running, Version, install};
 use crate::{Board, CallFailed};
 
+mod release;
 #[cfg(test)]
 mod tests;
 
-/// The repository whose tags name Board's releases, which `check` asks
-/// with `git ls-remote --tags --refs`.
-pub const RELEASES_URL: &str = "https://github.com/crumbkit/board";
-
-/// How long a release `check` found answers without asking again.
-const FRESH_SECONDS: i64 = 24 * 60 * 60;
-
-/// How long a release `check` found answers when asking fails.
-const KEPT_SECONDS: i64 = 7 * 24 * 60 * 60;
+pub use release::{RELEASES_URL, Release, newest_release};
 
 /// How many days of notes `check` prints.
 pub(crate) const NOTE_DAYS: i64 = 14;
@@ -65,85 +58,6 @@ const ROWS: &[Row] = &[Row {
     enable: &["rules", "changes", "github"],
     migrate: &[("github.migrate", r#"{"apply": true}"#)],
 }];
-
-/// The newest release, and when Board last asked for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Release {
-    pub version: String,
-    /// When `git ls-remote` answered, as an RFC 3339 timestamp.
-    pub checked: String,
-    /// Whether the cache answered, without asking.
-    pub cached: bool,
-}
-
-/// The newest release: the cache in `cache_home` when it was checked less
-/// than 24 hours before `now`, otherwise the greatest `vX.Y.Z` tag that
-/// `ask` gives, cached for next time. When `ask` fails, a cache under 7
-/// days old answers, and an older or missing one is
-/// `board::upgrade::release_unreachable`.
-pub fn newest_release(
-    cache_home: Option<&Path>,
-    now: jiff::Timestamp,
-    ask: &dyn Fn() -> Result<Vec<String>, String>,
-) -> Result<Release, UpgradeError> {
-    let file = cache_home.map(|home| home.join("board/release.json"));
-    let cached = file.as_deref().and_then(read_cache);
-    let age = |release: &Release| {
-        (release.checked.parse::<jiff::Timestamp>())
-            .map_or(i64::MAX, |checked| now.as_second() - checked.as_second())
-    };
-    if let Some(release) = cached
-        .as_ref()
-        .filter(|release| age(release) < FRESH_SECONDS)
-    {
-        return Ok(release.clone());
-    }
-    match ask() {
-        Ok(tags) => {
-            let newest = (tags.iter())
-                .filter_map(|tag| tag.strip_prefix('v')?.parse::<Version>().ok())
-                .filter(Version::is_release)
-                .max()
-                .ok_or_else(|| UpgradeError::Unreachable {
-                    reason: format!("{RELEASES_URL} has no tag that names a release"),
-                })?;
-            let release = Release {
-                version: newest.to_string(),
-                checked: now.to_string(),
-                cached: false,
-            };
-            if let Some(file) = &file {
-                // A cache that cannot be written costs the next check one
-                // more ask.
-                let _ = write_cache(file, &release);
-            }
-            Ok(release)
-        }
-        Err(reason) => match cached.filter(|release| age(release) < KEPT_SECONDS) {
-            Some(release) => Ok(release),
-            None => Err(UpgradeError::Unreachable { reason }),
-        },
-    }
-}
-
-fn read_cache(file: &Path) -> Option<Release> {
-    let value: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    Some(Release {
-        version: value
-            .get("release")?
-            .as_str()?
-            .parse::<Version>()
-            .ok()?
-            .to_string(),
-        checked: value.get("checked")?.as_str()?.to_owned(),
-        cached: true,
-    })
-}
-
-fn write_cache(file: &Path, release: &Release) -> std::io::Result<()> {
-    let value = serde_json::json!({"release": release.version, "checked": release.checked});
-    board_index::write_state(file, &canonical_json(&value).into_bytes())
-}
 
 /// Whether this machine runs the newest release, a newer one exists, or
 /// the running Board is below the board's `min_board`.
@@ -244,9 +158,11 @@ pub struct Applied {
     pub refused: Vec<String>,
     /// The note apply wrote, or none when this machine already has one.
     pub note: Option<String>,
-    /// Each machine that has left no note for this release; while one has
-    /// not, apply writes no schema.
+    /// Each machine that has left no note for this release.
     pub waiting: Vec<String>,
+    /// Whether apply wrote no schema because a machine in `waiting` has no
+    /// note and `min_board` is below 0.1.10.
+    pub held: bool,
 }
 
 /// What `apply` reads besides the board: where plugins are installed and
@@ -398,8 +314,9 @@ impl Board {
     /// schemas the board holds older and each that a release since the old
     /// `min_board` names, and runs that release's migrations. Last, it
     /// writes this machine's note, unless one for this release is there.
-    /// While a machine has left no note, it writes the note alone and names
-    /// that machine in `waiting`.
+    /// While a machine has left no note, it names that machine in
+    /// `waiting`, and writes the note alone unless `min_board` is already
+    /// at or above 0.1.10, when it enables and migrates without raising.
     pub fn upgrade_apply(&self, applying: &Applying<'_>) -> Result<Applied, UpgradeError> {
         match self.min_board_gate() {
             Some(WriteGate::TooOld {
@@ -428,12 +345,13 @@ impl Board {
             ..Applied::default()
         };
         let before = (read.newest.get(&machine)).map(|(version, _)| *version);
-        if self.may_write_schemas(&waiting) {
-            let floor = self.min_board_version();
-            if floor.is_none_or(|floor| floor < running) {
-                self.raise_min_board(&running)?;
-                applied.raised = Some(running.to_string());
-            }
+        let floor = self.min_board_version();
+        if self.may_raise(&waiting) && floor.is_none_or(|floor| floor < running) {
+            self.raise_min_board(&running)?;
+            applied.raised = Some(running.to_string());
+        }
+        applied.held = !self.may_write_schemas(&waiting);
+        if !applied.held {
             self.enable_all(applying, floor, &mut applied)?;
             self.migrate_all(applying, floor, &mut applied);
         }
@@ -457,18 +375,22 @@ impl Board {
 
     /// The version the board's `min_board` names, if any.
     fn min_board_version(&self) -> Option<Version> {
-        self.config()
-            .min_board
-            .as_ref()
-            .and_then(crate::version::MinBoard::version)
+        self.config().min_board.as_ref().and_then(MinBoard::version)
     }
 
-    /// Whether `apply` may write stamped schemas: this is a release build,
-    /// and every machine that `waiting` does not name has a note for this
-    /// release, so raising `min_board` to it locks out every Board that
-    /// would refuse a stamped schema.
-    fn may_write_schemas(&self, waiting: &[String]) -> bool {
+    /// Whether `apply` may raise `min_board` to this release: this is a
+    /// release build, and every machine that `waiting` does not name has a
+    /// note for this release or a newer one.
+    fn may_raise(&self, waiting: &[String]) -> bool {
         !self.running.is_source() && waiting.is_empty()
+    }
+
+    /// Whether `apply` may write schemas: it may raise `min_board`, so
+    /// every machine runs this release or a newer one, or `min_board`
+    /// already admits only Boards that tolerate a newer stamped schema.
+    fn may_write_schemas(&self, waiting: &[String]) -> bool {
+        let admits = (self.config().min_board.as_ref()).is_some_and(MinBoard::admits_stamps);
+        self.may_raise(waiting) || (!self.running.is_source() && admits)
     }
 
     /// Each enabled plugin whose stored schemas are missing or older.
@@ -722,9 +644,14 @@ fn note_text(
         list(&applied.refused),
     );
     if !applied.waiting.is_empty() {
+        let wait = if applied.held {
+            " The plugins' schemas wait until each has one."
+        } else {
+            ""
+        };
         let _ = writeln!(
             text,
-            "- Machines with no note for Board {running}: {}. The plugins' schemas wait until each has one.",
+            "- Machines with no note for Board {running}: {}.{wait}",
             applied.waiting.join(", ")
         );
     }

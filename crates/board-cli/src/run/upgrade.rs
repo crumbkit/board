@@ -1,5 +1,5 @@
 //! `board upgrade check` and `board upgrade apply`
-//! (docs/architecture/upgrading.md).
+//! (docs/architecture/released/upgrading.md).
 
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime};
@@ -56,9 +56,10 @@ for this release or a newer one, apply raises min_board to this release,
 enables each plugin whose schemas the board holds older, and runs the
 release's migrations. Last it writes /notes/<date>-board-<version>-on-<machine>.md
 unless that machine already has one for this release. While a machine has
-no note, apply writes only the note and warns with
-board::upgrade::schemas_waiting. A source build never writes a schema or
-min_board.
+no note and min_board is below 0.1.10, apply writes only the note and warns
+with board::upgrade::schemas_waiting. Board stamps a schema with its release
+only once min_board is at or above 0.1.10. A source build never writes a
+schema or min_board.
 
 --json prints board/upgrade-apply-report/v1.
 
@@ -271,8 +272,9 @@ pub(crate) fn apply(printer: Printer, applied: &Applied) -> Output {
         "refused": applied.refused,
         "note": applied.note,
         "waiting": applied.waiting,
+        "held": applied.held,
     });
-    let notes = (!applied.waiting.is_empty()).then(|| {
+    let notes = applied.held.then(|| {
         render::Note::Always(format!(
             "warning: {}: {} left no note for this release, so apply wrote no schema; each runs `board upgrade check` and `board upgrade apply`",
             Code::UpgradeSchemasWaiting.as_str(),

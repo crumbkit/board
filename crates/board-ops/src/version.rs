@@ -46,6 +46,15 @@ impl FromStr for Version {
     }
 }
 
+/// The first release whose Board runs a call against a schema stamped by a
+/// newer release instead of refusing it. Board stamps a schema only once a
+/// board's `min_board` is at or above it, since an older writer refuses a
+/// stamped schema (docs/architecture/released/upgrading.md).
+pub(crate) const STAMPS_FROM: Version = Version {
+    numbers: [0, 1, 10],
+    release: true,
+};
+
 impl Version {
     /// Whether this is a release, not a pre-release.
     pub fn is_release(&self) -> bool {
@@ -208,6 +217,12 @@ impl MinBoard {
             Reading::Named { version, .. } => *version,
             Reading::Unreadable(_) => None,
         }
+    }
+
+    /// Whether every Board this `min_board` admits as a writer tolerates a
+    /// schema stamped by a newer release.
+    pub(crate) fn admits_stamps(&self) -> bool {
+        self.version().is_some_and(|floor| floor >= STAMPS_FROM)
     }
 
     /// Whether this `min_board` names a build date at or after `since`, an

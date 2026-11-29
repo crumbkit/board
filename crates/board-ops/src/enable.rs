@@ -47,11 +47,22 @@ pub struct Kept {
 }
 
 impl Board {
+    /// Whether `plugin enable` stamps a schema with its release: the
+    /// board's `min_board` admits only Boards that tolerate a newer stamped
+    /// schema. The configuration is read fresh, so a `min_board` that
+    /// `upgrade apply` raised in this run decides.
+    fn stamps(&self) -> bool {
+        (config_file(self.repositories()).ok())
+            .and_then(|(_, _, current)| current.min_board)
+            .is_some_and(|floor| floor.admits_stamps())
+    }
+
     /// Enables the plugin `name` installed in `plugins`: writes each schema
     /// it ships to `.board/types/`, removes each schema in its namespace that
     /// it no longer ships, then adds it to `plugins` in `.board/board.json`,
-    /// as one put. Each schema written is stamped with this Board's release
-    /// in `x-board-release`. A schema the board already holds, stamped or
+    /// as one put. Once `min_board` is at or above 0.1.10, each schema
+    /// written is stamped with this Board's release in `x-board-release`.
+    /// A schema the board already holds, stamped or
     /// not, is left as it is; a different one is replaced, since the
     /// plugin's copy is the source, unless a newer Board stamped it, which
     /// refuses the enable. A
@@ -98,6 +109,7 @@ impl Board {
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
         let reader = &mut self.repository().reader();
         let running = &self.running.version;
+        let stamps = self.stamps();
         for (record_type, shipped) in &found.schemas {
             let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Same(_) | Held::Linked => continue,
@@ -113,8 +125,12 @@ impl Board {
                 name: name.clone(),
                 record_type: record_type.clone(),
             })?;
-            let stamped = stamp(shipped, running);
-            prepared.push(Self::schema(&lock, &mut view, path, expect, &stamped)?);
+            let written = if stamps {
+                &stamp(shipped, running)
+            } else {
+                shipped
+            };
+            prepared.push(Self::schema(&lock, &mut view, path, expect, written)?);
         }
         let (removed, kept) = self.unused(self.orphans(name, &found.schemas)?, cache)?;
         // The configuration is read again here, so a plugin another process

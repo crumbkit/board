@@ -134,6 +134,7 @@ fn apply_writes_only_its_note_while_another_machine_has_no_note_for_this_release
     );
     let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!(applied.waiting, ["mini"]);
+    assert!(applied.held);
     assert_eq!(applied.raised, None);
     assert_eq!(applied.enabled, Vec::<String>::new());
     assert_eq!(
@@ -172,6 +173,43 @@ fn once_every_machine_has_a_note_apply_raises_min_board_and_enables_with_a_stamp
     let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!((again.note, again.raised), (None, None));
     assert_eq!(again.enabled, Vec::<String>::new());
+}
+
+#[test]
+fn with_min_board_at_0_1_10_apply_enables_with_a_stamp_while_a_machine_has_no_note_and_keeps_min_board()
+ {
+    let (board, _data, plugins) = behind(r#""0.1.10""#);
+    board.write(
+        "notes/2026-11-01-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    // Every Board that min_board admits tolerates a newer stamp, so apply
+    // need not wait for mini, but only notes raise min_board.
+    assert_eq!(applied.waiting, ["mini"]);
+    assert!(!applied.held);
+    assert_eq!(applied.raised, None);
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(config(&board)["min_board"], "0.1.10");
+    let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
+    assert_eq!(schema["x-board-release"], "0.1.11");
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert_eq!(checked.schemas, SchemaState::Current);
+}
+
+#[test]
+fn a_release_below_0_1_10_raises_min_board_once_every_machine_has_a_note_and_enables_unstamped() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-11-28-board-0.1.9-on-mini.md",
+        Item::File("# Board 0.1.9 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.9"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.9"));
+    assert_eq!(applied.enabled, ["notes"]);
+    let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
+    assert_eq!(schema.get("x-board-release"), None, "{schema}");
+    assert_eq!(schema["required"], serde_json::json!(["title"]));
 }
 
 #[test]

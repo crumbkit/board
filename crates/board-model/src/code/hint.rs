@@ -3,7 +3,10 @@
 
 use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
+mod plugin;
 mod removing;
+mod upgrade;
+use plugin::plugin;
 use removing::removing;
 
 impl Code {
@@ -234,43 +237,6 @@ fn identified(code: Code, fields: &Fields) -> Option<String> {
     })
 }
 
-/// The hint for a `plugin` code that names the plugin.
-fn plugin(code: Code, fields: &Fields) -> Option<String> {
-    let plugin = fields.plugin.as_ref()?;
-    let capability = || fields.capability.as_ref();
-    Some(match code {
-        Code::PluginNotEnabled => format!(
-            "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
-        ),
-        Code::PluginSchemaDiffers => format!(
-            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable {plugin}` replaces this one plugin's copy"
-        ),
-        Code::PluginSchemaNewer => format!(
-            "a newer Board wrote the board's copy of the {plugin} plugin's schema; run `board upgrade check`, which prints the step that installs it"
-        ),
-        Code::PluginAmbiguous => format!(
-            "name the plugin as well, as in `board call {plugin}.{0}`; `board plugin find --capability {0}` lists the plugins that offer it",
-            capability()?
-        ),
-        Code::PluginDuplicate => format!(
-            "remove the installed copy, the directory `$XDG_DATA_HOME/board/plugins/{plugin}`; this Board has the plugin built in"
-        ),
-        // `runs run` and `runs record` are guesses at writing a suite run,
-        // which is a record put like any other.
-        Code::PluginNoCapability
-            if plugin.as_str() == "runs"
-                && matches!(capability()?.as_str(), "run" | "record") =>
-        {
-            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then attach it to its change with `board changes attach --path /changes/<name> --ref <path>`".to_owned()
-        }
-        Code::PluginBadInput => format!(
-            "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",
-            capability()?
-        ),
-        _ => return None,
-    })
-}
-
 /// The hint for a `settings` code that names the pending effect `id`.
 fn effect(code: Code, id: &String) -> Option<String> {
     Some(match code {
@@ -446,15 +412,9 @@ fn generic(code: Code) -> &'static str {
         Code::ConfigMinBoardUnreadable => {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
         }
-        Code::UpgradeReleaseUnreachable => {
-            "run `board upgrade check` again once this machine is online; it asks `git ls-remote --tags --refs https://github.com/crumbkit/board` for the newest release"
-        }
-        Code::UpgradeSchemasWaiting => {
-            "on each machine the message names, run `board upgrade check`, then its install step and `board upgrade apply`; the last machine's apply enables the plugins"
-        }
-        Code::UpgradeMachineUnnamed => {
-            "name this machine with `BOARD_MACHINE`, or with its name on the first line of `~/.config/board/machine`"
-        }
+        Code::UpgradeReleaseUnreachable
+        | Code::UpgradeSchemasWaiting
+        | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
             "choose a board with `board -C <dir> check`, naming one of the boards listed, or leave one mount or repo record of this repository among the boards in `$XDG_CONFIG_HOME/board/config.json`"
         }
