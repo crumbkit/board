@@ -46,12 +46,16 @@
   `<mount>/rules/<rest>`, only the board's copy is listed, and its new
   `shadows` field names the repository's copy. A repository's rule Board
   marks degraded fails `check` at its mount with `rules::rule::degraded`,
-  as a board rule does, and `for-path` leaves it out.
+  as a board rule does, and `for-path` leaves it out. When Board cannot
+  read a mount it would read, the answer adds a warning coded as Board
+  codes the mount, such as `board::mount::commit_missing`, and `check` does
+  not pass; `for-path` and `for-paths` gain an optional `warnings` list.
 - The changes gates that name a rule `/rules/{repo}/<name>`, such as
   `lifecycle-declared`, `lifecycle-paths`, `not-small` and the review
   check's record paths, read the board's copy when the board holds one and
   otherwise the copy at `<mount>/rules/<name>` in the change's repository.
-  A passing check that finds neither names both places.
+  A passing check that finds neither names both places. A board copy that
+  Board marks degraded is never replaced by the repository's copy.
 
 ## 0.1.9 (2026-11-29)
 

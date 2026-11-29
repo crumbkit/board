@@ -291,3 +291,35 @@ fn a_rule_a_nested_mount_holds_belongs_to_that_mount_and_runs_from_its_root() {
         .collect();
     assert_eq!(stated, ["/repos/app/repos/lib/rules/lib"], "{output}");
 }
+
+#[test]
+fn a_mount_board_cannot_read_is_named_with_board_s_code_and_its_readable_twin_is_not() {
+    let (board, _repository) = mounted();
+    let readable = board.read("repos/app.json");
+    let mut pointer: Value = serde_json::from_str(&readable).unwrap();
+    pointer["commit"] = json!("9".repeat(40));
+    board.write("repos/app.json", &pointer.to_string());
+    let missing = "board::mount::commit_missing";
+    // A path through the mount reaches Board's refusal, so the call fails.
+    for (target, flags) in [
+        ("rules.for-path", ["--path", "/repos/app/src/main.rs"]),
+        ("rules.check", ["--path", "/repos/app/src"]),
+    ] {
+        let refused = board.refusal(target, &flags);
+        assert_eq!(refused["fields"]["code"], missing, "{target}: {refused}");
+    }
+    // A pattern reaches no file through the mount, so the answer names it.
+    let output = board.call("rules.for-paths", &["--paths", "/repos/app/src/**"]);
+    assert_eq!(output["warnings"][0]["code"], missing, "{output}");
+    assert!(
+        (output["warnings"][0]["detail"].as_str().unwrap()).contains("/repos/app"),
+        "{output}"
+    );
+    let rules: Vec<&str> = (output["rules"].as_array().unwrap().iter())
+        .map(|row| row["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["/rules/app/one-resolver", "/rules/rust/short"]);
+    board.write("repos/app.json", &readable);
+    let output = board.call("rules.for-paths", &["--paths", "/repos/app/src/**"]);
+    assert_eq!(output.get("warnings"), None, "{output}");
+}

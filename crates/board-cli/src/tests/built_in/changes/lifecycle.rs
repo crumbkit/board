@@ -984,6 +984,19 @@ fn the_lifecycle_gates_refuse_as_before_when_only_the_repository_holds_lifecycle
 
 #[test]
 fn a_review_survives_a_record_path_commit_when_only_the_repository_holds_record_paths() {
+    review_after_a_record_path_commit(false);
+}
+
+#[test]
+fn a_degraded_board_copy_of_record_paths_keeps_the_repository_s_copy_out_and_the_review_is_lost() {
+    review_after_a_record_path_commit(true);
+}
+
+/// A change in review whose reviewed head is followed by a commit to a
+/// path the repository's record-paths rule lists. With `degraded`, the
+/// board also holds its own copy of the rule, which Board cannot read, so
+/// the gate fails closed and the review no longer covers the head.
+fn review_after_a_record_path_commit(degraded: bool) {
     let board = Changes::new();
     let (base, reviewed) =
         edited_holding(&board, "record-paths", &["plan/*"], &[("src/a.rs", "a\n")]);
@@ -1006,6 +1019,20 @@ fn a_review_survives_a_record_path_commit_when_only_the_repository_holds_record_
             .unwrap()
             .clone()
     };
+    if degraded {
+        // No `purpose`, so the schema refuses it and Board marks it degraded.
+        board.write(
+            "rules/x/record-paths.json",
+            &typed(
+                "rules/rule/v1",
+                &json!({"requirement": "r", "paths": ["repos/x/**"]}),
+            ),
+        );
+        let lost = review(&board);
+        assert_eq!(lost["status"], "missing", "{lost}");
+        assert!(lost["detail"].as_str().unwrap().contains(&noted), "{lost}");
+        return;
+    }
     let kept = review(&board);
     assert_eq!(kept["status"], "pass", "{kept}");
     assert!(kept["detail"].as_str().unwrap().contains(&noted), "{kept}");

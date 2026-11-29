@@ -218,7 +218,15 @@ field.
   mount holds `<mount>/rules/<rest>`, only the board's copy is listed, with
   `shadows` naming the repository's copy, because the board is where the
   owner imposes a rule on a repository; `report` lists the difference as
-  drift. A repository's rule Board marks degraded, such as one in a
+  drift. The board's copy hides the repository's by name alone, so when its
+  `paths` do not reach the asked file, neither rule and no `shadows` row is
+  listed for that file: the owner's copy says where the rule applies, and
+  listing a rule that does not apply would tell an agent to follow it
+  there. `report` still names the repository's copy. When Board cannot
+  read a mount it would read, `for-path`, `for-paths` and `check` list the
+  board's rules and add a warning coded as Board codes the mount, such as
+  `board::mount::commit_missing`, and `check` does not pass; a path through
+  that mount is refused, as Board refuses it. A repository's rule Board marks degraded, such as one in a
   repository with no `.board/types`, fails `check` at its mount with
   `rules::rule::degraded`, and `for-path` and `for-paths` leave it out.
 - `rules.for-paths` reads `{"paths": [...]}` on stdin: files and SQLite

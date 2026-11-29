@@ -51,14 +51,7 @@ pub(crate) struct Output {
     checkout: Option<Unmeasured>,
 }
 
-/// Something `check` says of a control without failing it.
-#[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Warning {
-    code: &'static str,
-    #[schemars(with = "Prose")]
-    detail: String,
-}
+pub(crate) use crate::index::Warning;
 
 /// A checkout of a mounted repository that Board ran from, whose HEAD is
 /// not the commit the check read there or which has uncommitted changes to
@@ -341,7 +334,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let mut warnings: Vec<Warning> = (applying.iter())
         .filter(|logical| controls[**logical].owed_though_standing())
         .map(|logical| Warning {
-            code: "rules::rule::owed_by_standing",
+            code: "rules::rule::owed_by_standing".to_owned(),
             detail: format!(
                 "the control {logical} is standing and names owed_by, which only an obligation \
                  uses; set its kind to obligation or delete owed_by"
@@ -349,8 +342,8 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         })
         .collect();
     let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
-    let all_read = unread.is_empty();
-    warnings.extend(unread);
+    let all_read = unread.is_empty() && mounted.unread.is_empty();
+    warnings.extend(unread.into_iter().chain(mounted.warnings()));
     let stated = (applying.into_iter())
         .filter(|logical| !controls[*logical].measured())
         .map(|logical| {

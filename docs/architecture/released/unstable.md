@@ -102,7 +102,9 @@ After 0.1.9, the rule rows of `rules.for-path`, `rules.for-paths` and
 `rules.check` gained an optional `shadows`, the path of the repository's
 rule that a board rule hides, when those capabilities began reading the
 rules a mounted repository holds itself. released.json lists the added
-field. A rule row's `rule` can now name a path under a mount, such as
+field, and the optional `warnings` list that `rules.for-path` and
+`rules.for-paths` gained for a mount Board cannot read. A rule row's `rule`
+can now name a path under a mount, such as
 `/repos/board/rules/one-resolver`, which a reader that looked rules up only
 under `/rules/` does not find there.
 

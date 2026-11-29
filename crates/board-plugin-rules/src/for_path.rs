@@ -29,6 +29,10 @@ pub(crate) struct Input {
 #[schemars(rename = "ForPathOutput")]
 pub(crate) struct Output {
     rules: Vec<Applying>,
+    /// Each mount whose own rules Board could not read, coded as Board
+    /// codes the mount; left out when it read every one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<index::Warning>,
 }
 
 /// A control that applies to the path asked about, and its rule, null when
@@ -97,7 +101,10 @@ pub(crate) fn for_path(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
             })
         })
         .collect();
-    let output = Output { rules: controls };
+    let output = Output {
+        rules: controls,
+        warnings: own.warnings(),
+    };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
 }
 

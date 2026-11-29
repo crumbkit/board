@@ -35,6 +35,10 @@ pub(crate) struct Input {
 #[schemars(rename = "ForPathsOutput")]
 pub(crate) struct Output {
     rules: Vec<Applying>,
+    /// Each mount whose own rules Board could not read, coded as Board
+    /// codes the mount; left out when it read every one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<index::Warning>,
 }
 
 /// A control, its summary, or else its requirement's first sentence cut
@@ -149,7 +153,10 @@ pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginE
             })
         })
         .collect();
-    let output = Output { rules: controls };
+    let output = Output {
+        rules: controls,
+        warnings: own.warnings(),
+    };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
 }
 

@@ -7,6 +7,7 @@
 //! each rule's path is compared in its `/rules/` form and looked up in both.
 
 use board_ops::{Host, PluginError, literal};
+use board_plugin::mounted;
 use serde_json::{Map, Value, json};
 
 use crate::board::{body, call_or_refusal, readable, refused, rows, text};
@@ -195,9 +196,9 @@ pub(crate) fn places(rule: &str, mount: &str) -> Vec<String> {
 }
 
 /// The rule named `rule` as a change on `mount` reads it: the board's copy,
-/// under either prefix, when Board reads one, else the repository's own
+/// under either prefix, when the board holds one, else the repository's own
 /// copy at [`mount_copy`], with the mount its patterns run from. None when
-/// Board reads neither.
+/// Board reads neither, or when the board's copy is degraded.
 fn resolved(host: &dyn Host, rule: &str, mount: &str) -> Result<Option<Resolved>, PluginError> {
     // `/rules/` sorts after `/controls/`, so a migrated rule wins.
     let sql = format!(
@@ -207,8 +208,10 @@ fn resolved(host: &dyn Host, rule: &str, mount: &str) -> Result<Option<Resolved>
         rule_types()
     );
     let found = rows(host, &sql)?;
-    if let Some(row) = found.first().filter(|row| readable(row.first())) {
-        return Ok(Some(Resolved {
+    // A board copy Board marks degraded fails closed: the repository's copy
+    // never stands in for a rule the owner wrote in the board.
+    if let Some(row) = found.first() {
+        return Ok(readable(row.first()).then(|| Resolved {
             at: current(text(row.get(2)).unwrap_or(rule)),
             record: body(row.get(1)),
             from: None,
@@ -283,12 +286,12 @@ pub(crate) fn listed_by(
     };
     let (mut patterns, mut named) = (list("paths"), list("applies_to"));
     if let Some(from) = &from {
-        let root = from.trim_start_matches('/');
-        patterns = patterns
-            .iter()
-            .map(|each| format!("{root}/{each}"))
+        patterns = (patterns.iter())
+            .map(|each| mounted::pattern(from, each))
             .collect();
-        named = named.iter().map(|each| format!("{from}{each}")).collect();
+        named = (named.iter())
+            .map(|each| mounted::path(from, each))
+            .collect();
     }
     if edited.is_empty() {
         return Ok(Some(Vec::new()));

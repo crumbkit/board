@@ -6,8 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{LogicalPath, parse_json};
 use board_ops::{Host, Limit, PluginError, QueryReport, literal};
-use board_plugin::shape::Open;
-use serde::Deserialize;
+use board_plugin::mounted;
+use board_plugin::shape::{Open, Prose};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::glob;
@@ -399,6 +401,8 @@ pub(crate) struct Own {
     pub(crate) controls: BTreeMap<String, Control>,
     pub(crate) degraded: Vec<(String, Value)>,
     pub(crate) shadows: BTreeMap<String, String>,
+    /// Each mount read whose commit Board cannot read, with Board's code.
+    pub(crate) unread: Vec<(String, String)>,
 }
 
 impl Own {
@@ -408,10 +412,35 @@ impl Own {
         self.shadows.get(logical).cloned()
     }
 
+    /// A warning for each mount read whose commit Board cannot read, coded
+    /// as Board codes the mount, so a reader knows its rules are missing.
+    pub(crate) fn warnings(&self) -> Vec<Warning> {
+        (self.unread.iter())
+            .map(|(mount, code)| Warning {
+                code: code.clone(),
+                detail: format!(
+                    "Board cannot read the mount at {mount} ({code}), so the rules the \
+                     repository there holds itself are not listed; run `board mount update` \
+                     on it, then ask again"
+                ),
+            })
+            .collect()
+    }
+
     /// Moves each own control into `controls`, which holds the board's.
     pub(crate) fn merge_into(&mut self, controls: &mut BTreeMap<String, Control>) {
         controls.append(&mut self.controls);
     }
+}
+
+/// Something a capability says of the rules it read without failing the
+/// call: a code and a sentence on what it means.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Warning {
+    pub(crate) code: String,
+    #[schemars(with = "Prose")]
+    pub(crate) detail: String,
 }
 
 /// Which mounts' own rules to read: each mount that holds one of `holding`,
@@ -458,8 +487,8 @@ pub(crate) fn own(
         return Ok(own);
     }
     // Each part names its mounts through an index on `logical`.
-    let mount = "SELECT e.logical, m.target FROM entries e JOIN mounts m \
-                 ON e.source = m.source AND e.path = m.path WHERE m.target IS NOT NULL AND";
+    let mount = "SELECT e.logical, m.target, m.code FROM entries e JOIN mounts m \
+                 ON e.source = m.source AND e.path = m.path WHERE";
     let holding = if above.is_empty() {
         "0".to_owned()
     } else {
@@ -480,15 +509,23 @@ pub(crate) fn own(
         ""
     };
     let sql = format!(
-        "WITH above(logical, target) AS ({mount} {holding}), \
-         held(logical, target) AS (SELECT * FROM above UNION \
+        "WITH above(logical, target, code) AS ({mount} {holding}), \
+         held(logical, target, code) AS (SELECT * FROM above UNION \
          {mount} ({beneath}){guard}) \
          SELECT r.logical, r.body, r.status, r.code, h.logical FROM held h \
          JOIN records r ON r.source = h.target AND r.logical > h.logical || '/' \
-         AND r.logical < h.logical || '0' WHERE r.type IN {} ORDER BY r.logical",
+         AND r.logical < h.logical || '0' WHERE r.type IN {} \
+         UNION ALL SELECT NULL, NULL, NULL, code, logical FROM held \
+         WHERE target IS NULL ORDER BY 5, 1",
         rule_types!(),
     );
     for row in rows(host, &sql)?.rows {
+        // A mount Board cannot read holds no row of `records`, so it is named.
+        if let [Value::Null, _, _, code, Value::String(mount)] = &row[..] {
+            let code = code.as_str().unwrap_or("board::mount::invalid").to_owned();
+            own.unread.push((mount.clone(), code));
+            continue;
+        }
         let [
             Value::String(logical),
             body,
@@ -601,15 +638,15 @@ pub(crate) fn board_copy(logical: &str, mount: &LogicalPath) -> Option<String> {
 /// the repository's root, run from the board's, so a zero rule reads the
 /// repository's own suite as its `judged_by` does.
 pub(crate) fn from_mount(mut control: Control, mount: &LogicalPath) -> Control {
-    let root = mount.as_str().trim_start_matches('/');
+    let mount = mount.as_str();
     for pattern in control.paths.iter_mut().flatten() {
-        *pattern = format!("{root}/{pattern}");
+        *pattern = mounted::pattern(mount, pattern);
     }
     for target in control.applies_to.iter_mut().flatten() {
-        *target = format!("{}{target}", mount.as_str().trim_end_matches('/'));
+        *target = mounted::path(mount, target);
     }
     if let Some(Checker::Zero(rule)) = &mut control.checker {
-        rule.suite = format!("{}{}", mount.as_str().trim_end_matches('/'), rule.suite);
+        rule.suite = mounted::path(mount, &rule.suite);
     }
     control
 }
