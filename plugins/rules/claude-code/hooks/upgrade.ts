@@ -57,7 +57,8 @@ export function parseUpgrade(exitCode: number, stdout: string): Upgrade {
     const source = data.source !== false
     const machine = typeof data.machine === 'string' ? data.machine : null
     const state = typeof data.state === 'string' ? data.state : 'current'
-    return { kind: 'read', steps, notes, source, machine, state }
+    const notices = list(data.notices).filter((notice): notice is string => typeof notice === 'string')
+    return { kind: 'read', steps, notices, notes, source, machine, state }
   }
   return failure(exitCode, stdout, report)
 }
@@ -141,7 +142,7 @@ function noteLine(note: Note): string {
 }
 
 /**
- * The block naming each step and each note in `notes`, and the line of the
+ * The block naming each step, each notice for the person and each note in `notes`, and the line of the
  * hook's `applied` when it ran apply, with the notes it shows; null when
  * there is none of them. A check that failed names its code, so the
  * session knows the upgrade state is unknown. The block holds at most
@@ -156,7 +157,7 @@ export function upgradeBlock(upgrade: Upgrade, notes: Note[], applied: Applied |
     }
   }
   const steps = applied === null ? upgrade.steps : upgrade.steps.filter(step => step.command !== APPLY_STEP)
-  if (steps.length === 0 && notes.length === 0 && applied === null) return null
+  if (steps.length === 0 && upgrade.notices.length === 0 && notes.length === 0 && applied === null) return null
   const lines: string[] = []
   const shown: Note[] = []
   if (applied !== null) lines.push(appliedLine(applied))
@@ -166,6 +167,8 @@ export function upgradeBlock(upgrade: Upgrade, notes: Note[], applied: Applied |
     )
     for (const step of steps) lines.push(`- \`${step.command}\`: ${step.why}`)
   }
+  // A notice is for the person to settle, so the block names no step for it.
+  for (const notice of upgrade.notices) lines.push(`Tell the person: ${notice}`)
   if (notes.length > 0) {
     lines.push('Agents on other machines left these notes since this machine last showed one:')
     const count = (text: string) => text.split(/\s+/).filter(word => word !== '').length

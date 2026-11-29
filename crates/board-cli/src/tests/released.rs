@@ -1111,6 +1111,7 @@ fn upgraded(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
             command: board_ops::BREW_STEP.to_owned(),
             why: "Board 0.1.11 is released".to_owned(),
         }],
+        notices: vec!["a folder that is not Board's blocks the install".to_owned()],
         notes: vec![Note {
             path: "/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned(),
             blob: board_model::ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567")

@@ -118,6 +118,7 @@ fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_w
             machine: Some("studio".to_owned()),
             today: jiff::Zoned::now().date(),
             rows: board_ops::RELEASE_ROWS,
+            newest: None,
         })
         .unwrap();
     assert_eq!(applied.refused, Vec::<String>::new());
@@ -186,6 +187,8 @@ fn after_an_install_that_stopped_before_the_skills_check_names_the_skills_step()
         "{}",
         text(&checked.stdout)
     );
+    // With no folder that is not Board's, there is nothing for the person.
+    assert_eq!(json(&checked)["data"]["notices"], serde_json::json!([]));
     let installed = run(&["skills", "install"]);
     assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
     let checked = run(&["upgrade", "check", "--json"]);
@@ -197,7 +200,8 @@ fn after_an_install_that_stopped_before_the_skills_check_names_the_skills_step()
 }
 
 #[test]
-fn with_a_folder_that_is_not_boards_at_a_skills_name_check_names_the_force_step_and_the_folder() {
+fn with_a_folder_that_is_not_boards_at_a_skills_name_check_names_no_install_step_and_tells_the_person_the_folder()
+ {
     let scenario = uncommitted();
     let cache = cached("0.1.9");
     let home = Scenario::new();
@@ -218,31 +222,22 @@ fn with_a_folder_that_is_not_boards_at_a_skills_name_check_names_the_force_step_
     let run = |arguments: &[&str]| at_home(home.workdir(), &cache, scenario.workdir(), arguments);
     let checked = run(&["upgrade", "check", "--json"]);
     assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
-    let commands = step_commands(&checked);
-    assert!(
-        !commands.contains(&"board skills install".to_owned()),
-        "{commands:?}"
-    );
-    let report = json(&checked);
-    let step = (report["data"]["steps"].as_array().unwrap().iter())
-        .find(|step| step["command"] == "board skills install --force");
-    let step = step.unwrap_or_else(|| panic!("{commands:?}"));
-    let why = step["why"].as_str().unwrap();
-    assert!(why.contains(foreign), "{why}");
-    assert!(why.contains("board::skills::not_board"), "{why}");
-    // Plain install refuses as the step says, and --force clears the step.
-    let refused = run(&["skills", "install"]);
-    assert_ne!(refused.code, 0);
-    let printed = text(&refused.stdout) + &text(&refused.stderr);
-    assert!(printed.contains("board::skills::not_board"), "{printed}");
-    let forced = run(&["skills", "install", "--force"]);
-    assert_eq!(forced.code, 0, "{}", text(&forced.stderr));
-    let checked = run(&["upgrade", "check", "--json"]);
+    // No step an agent runs at session start moves the person's folder.
     let commands = step_commands(&checked);
     assert!(
         (commands.iter()).all(|command| !command.starts_with("board skills install")),
         "{commands:?}"
     );
+    let report = json(&checked);
+    let notices = report["data"]["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let notice = notices[0].as_str().unwrap();
+    assert!(
+        notice.contains(foreign) && notice.contains(stale),
+        "{notice}"
+    );
+    assert!(!notice.contains('`'), "a notice names no command: {notice}");
+    assert!(text(&run(&["upgrade", "check"]).stdout).contains(notice));
 }
 
 #[test]

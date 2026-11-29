@@ -33,17 +33,16 @@ pub(crate) enum UpgradeCommand {
     /// Print what this machine's Board and this board's plugin schemas need.
     #[command(after_help = "\
 Prints the running Board, the newest release, the board's min_board, each
-enabled plugin whose stored schemas are older, the steps this session may
-take, and the notes in /notes/ from the last 14 days. The newest release
-comes from `git ls-remote --tags --refs https://github.com/crumbkit/board`,
-kept for 24 hours in $XDG_CACHE_HOME/board/release.json. Offline, a cache
-under 7 days answers; otherwise the release is
-board::upgrade::release_unreachable and the rest still prints. Check names
-apply while the board's min_board is below a release build's version, and
-`board skills install` while a Board skill in ~/.claude/skills differs from
-this binary's (with --force past a folder not Board's). A note naming a
-newer release makes check name only the install step. Check writes
-nothing to the board.
+enabled plugin whose stored schemas differ, the steps this session may
+take, notices for the person, and the notes in /notes/ from the last 14
+days. The newest release comes from `git ls-remote` on crumbkit/board,
+cached for 24 hours in $XDG_CACHE_HOME/board/release.json; offline, a cache
+under 7 days answers, else board::upgrade::release_unreachable. Check names
+apply while min_board is below a release build's version, and
+`board skills install` while a Board skill in ~/.claude/skills differs,
+unless a folder that is not Board's blocks it, which a notice names. Below
+min_board 0.1.10, a recent note naming a newer release makes the schemas it
+planned to enable newer. Check writes nothing.
 
 --json prints board/upgrade-check-report/v1.
 
@@ -55,14 +54,14 @@ Examples:
     #[command(after_help = "\
 Refuses before any write when this Board is below min_board. Otherwise it
 enables each plugin whose schemas the board holds older, runs the release's
-migrations, and then raises min_board to this release unless an enable or a
-migration refused. Last it writes /notes/<date>-board-<version>-on-<machine>.md
-unless that machine already has one for this release. A machine with no
-note for this release installs it before it writes the board again. Apply
-stamps a schema with its release only when the min_board it found is at or
-above 0.1.10. While a note in /notes/ names a newer release, it enables no
-plugin and lists each as refused. It never lowers min_board.
-A source build writes only its note.
+migrations, and raises min_board to this release unless one refused. It
+writes /notes/<date>-board-<version>-on-<machine>.md unless this machine
+has one for this release; below min_board 0.1.10 it writes it before the
+first enable. A machine with no note for this release installs it before it
+writes again. Apply stamps schemas only at min_board 0.1.10 or above. While
+a note naming a newer release guards the board, apply leaves the plugins
+it planned to enable, runs no migration and leaves min_board. It never
+lowers min_board. A source build writes only its note.
 
 --json prints board/upgrade-apply-report/v1.
 
@@ -130,6 +129,14 @@ pub(super) fn run(
             let commands = crate::alias::commands();
             let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
             let plugins = super::plugins(context);
+            // Apply reads the newest release from the cache that check keeps,
+            // and asks no network.
+            let cache_only = || Err::<Vec<String>, String>("apply reads only the cache".to_owned());
+            let newest = newest_release(
+                context.cache.as_deref(),
+                jiff::Timestamp::now(),
+                &cache_only,
+            );
             let applying = Applying {
                 plugins: &plugins,
                 cache: context.cache.as_deref(),
@@ -137,6 +144,7 @@ pub(super) fn run(
                 machine,
                 today: today(context),
                 rows: board_ops::RELEASE_ROWS,
+                newest: newest.ok(),
             };
             match board.upgrade_apply(&applying) {
                 Ok(applied) => apply(printer, &applied),
@@ -152,8 +160,9 @@ pub(super) fn run(
 /// stopped after the new binary was in place and before the skills were
 /// written. A machine that is behind or too old already has the install
 /// step, which ends with `board skills install`. When a folder that is not
-/// Board's sits at a shipped skill's name, plain install refuses with
-/// `board::skills::not_board`, so the step names `--force` and the folder.
+/// Board's sits at a shipped skill's name, install refuses, and only the
+/// person may move that folder, so check names no step and adds a notice
+/// that says so in words.
 fn skills_step(context: &Context, checked: &mut UpgradeCheck) {
     if checked.state != MachineState::Current {
         return;
@@ -171,23 +180,18 @@ fn skills_step(context: &Context, checked: &mut UpgradeCheck) {
         outdated.board.join(", "),
         dir.display()
     );
-    let step = if outdated.not_board.is_empty() {
-        Step {
+    if outdated.not_board.is_empty() {
+        let step = Step {
             command: "board skills install".to_owned(),
             why: format!("{differ}; install replaces them"),
-        }
-    } else {
-        Step {
-            command: "board skills install --force".to_owned(),
-            why: format!(
-                "{differ}, and {} there are not Board's, so plain install refuses with board::skills::not_board and writes nothing; move them out of {}, or let --force move them to {}/.board-backups",
-                outdated.not_board.join(", "),
-                dir.display(),
-                dir.display()
-            ),
-        }
-    };
-    checked.steps.insert(0, step);
+        };
+        checked.steps.insert(0, step);
+        return;
+    }
+    checked.notices.push(format!(
+        "{differ}, but the folders {} there are not Board's, so Board cannot install its skills. Only the person may move or rename those folders; once they are gone, the next check names the install step",
+        outdated.not_board.join(", "),
+    ));
 }
 
 /// `upgrade check`: the machine's and the board's state, each step, and
@@ -243,15 +247,7 @@ pub(crate) fn check(printer: Printer, checked: &UpgradeCheck) -> Output {
             );
         }
     }
-    for step in &checked.steps {
-        let _ = writeln!(text, "step: {}\n  {}", step.command, step.why);
-    }
-    for note in &checked.notes {
-        let _ = writeln!(text, "note {}:", note.path);
-        for line in note.text.lines() {
-            let _ = writeln!(text, "  {line}");
-        }
-    }
+    steps_text(&mut text, checked);
     let newest = checked.newest.as_ref().ok().map(|release| {
         json!({"version": release.version, "checked": release.checked, "cached": release.cached})
     });
@@ -287,9 +283,27 @@ pub(crate) fn check(printer: Printer, checked: &UpgradeCheck) -> Output {
         "waiting": checked.waiting,
         "plugins": plugins,
         "steps": steps,
+        "notices": checked.notices,
         "notes": notes,
     });
     printer.print(render::UPGRADE_CHECK, Ok(render::said(value, text)))
+}
+
+/// Each step, each notice for the person and each note of `checked`, as
+/// `upgrade check` prints them.
+fn steps_text(text: &mut String, checked: &UpgradeCheck) {
+    for step in &checked.steps {
+        let _ = writeln!(text, "step: {}\n  {}", step.command, step.why);
+    }
+    for notice in &checked.notices {
+        let _ = writeln!(text, "for the person: {notice}");
+    }
+    for note in &checked.notes {
+        let _ = writeln!(text, "note {}:", note.path);
+        for line in note.text.lines() {
+            let _ = writeln!(text, "  {line}");
+        }
+    }
 }
 
 /// `upgrade apply`: what it raised, enabled, ran and wrote, with a warning

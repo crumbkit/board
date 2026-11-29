@@ -41,11 +41,12 @@ export type Step = { command: string; why: string }
 export type Note = { path: string; blob: string; date: string; text: string }
 
 /**
- * What the mod read from `board upgrade check`: its steps and notes, whether
+ * What the mod read from `board upgrade check`: its steps, its notices for
+ * the person, which name no command, and its notes, whether
  * Board is a source build, the machine's label and state, or why it read nothing.
  */
 export type Upgrade =
-  | { kind: 'read'; steps: Step[]; notes: Note[]; source: boolean; machine: string | null; state: string }
+  | { kind: 'read'; steps: Step[]; notices: string[]; notes: Note[]; source: boolean; machine: string | null; state: string }
   | { kind: 'failed'; code: string; message: string }
 
 /** What `board upgrade apply` did when the session-start hook ran it, or why it failed. */

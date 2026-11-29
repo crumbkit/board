@@ -22,7 +22,7 @@ const report = (data: object) => JSON.stringify({ schema: 'board/upgrade-check-r
 
 test('a check report gives its steps and notes, and a refusal gives its code and message', () => {
   const read = parseUpgrade(0, report({ steps: STEPS, notes: [note(1)] }))
-  expect(read).toEqual({ kind: 'read', steps: STEPS, notes: [note(1)], source: true, machine: null, state: 'current' })
+  expect(read).toEqual({ kind: 'read', steps: STEPS, notices: [], notes: [note(1)], source: true, machine: null, state: 'current' })
   const refusal = JSON.stringify({ code: 'board::upgrade::release_unreachable', message: 'offline' })
   expect(parseUpgrade(1, refusal)).toEqual({ kind: 'failed', code: 'board::upgrade::release_unreachable', message: 'offline' })
   expect(parseUpgrade(1, '').kind).toBe('failed')
@@ -122,4 +122,14 @@ test('the notes the word cap left out are not among the notes the block shows', 
   expect(block?.shown.length).toBeLessThan(many.length)
   const few = parseUpgrade(0, report({ steps: [], notes: [note(1), note(2)] }))
   expect(upgradeBlock(few, unshown(few, []))?.shown.map(shown => shown.blob)).toEqual(['b1', 'b2'])
+})
+
+test('a notice for the person is shown as one, with no step to run, and a block with only a notice is not absent', () => {
+  const notice = "agent-skill in ~/.claude/skills differs from this Board's skills, but the folders tdd there are not Board's"
+  const read = parseUpgrade(0, report({ steps: [], notices: [notice], notes: [] }))
+  const text = upgradeText(read, []) ?? ''
+  expect(text).toContain(`Tell the person: ${notice}`)
+  expect(text).not.toContain('Run each step below')
+  const none = parseUpgrade(0, report({ steps: [], notices: [], notes: [] }))
+  expect(upgradeText(none, [])).toBeNull()
 })
