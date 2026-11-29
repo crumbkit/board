@@ -11,6 +11,44 @@
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.
+- `board upgrade check` prints the running Board, the newest release, the
+  board's `min_board`, each enabled plugin whose stored schemas differ, the
+  steps a session may take, and the notes in `/notes/` from the last 14
+  days. It finds the newest release with `git ls-remote` and keeps the
+  answer for 24 hours. Board prints the install step and never runs it.
+  Check names `board upgrade apply` while the board's `min_board` is below
+  a release build's version, so a rerun follows an apply that refused, and
+  names `board skills install` while a Board skill in `~/.claude/skills`
+  differs from the running Board's. When a folder that is not Board's sits
+  at a shipped skill's name, check names no install step and says in its
+  `notices` that only the person may move that folder.
+- `board upgrade apply` enables each plugin whose schemas are older, runs
+  the release's migrations, and then raises `min_board` to the running
+  release unless an enable or a migration refused. It writes this machine's
+  note at `/notes/<date>-board-<version>-on-<machine>.md` and names each
+  machine with no note for this release, which installs it before it writes
+  the board again. A Board below `min_board` still reads, and its refusal
+  names the install step. On a board with no `min_board`, the first apply
+  enables `rules`, `changes` and `github` and runs the github plugin's
+  migration. Apply stamps the schemas it enables only when the `min_board`
+  it found is at or above 0.1.10; below that it writes its note, naming the
+  plugins it enables, before the first enable. On a board below 0.1.10,
+  while a recent note names a newer release, apply leaves the plugins that
+  note planned to enable, runs no migration and leaves `min_board`, and
+  check names the install step, so an older Board never replaces a newer
+  release's unstamped schemas. A note dated after today holds no such
+  guard, and apply dates its note by the UTC day. Apply never lowers a `min_board` that
+  another machine raised after the board was opened, and refuses with
+  `board::put::stale` when it finds one it cannot read.
+- `plugin enable` stamps each schema with `x-board-release` once
+  `min_board` is at or above 0.1.10. A Board that finds a schema stamped by
+  a newer release runs the call against it and warns with
+  `board::plugin::schema_newer`, and `plugin enable` refuses to replace it.
+- The rules mod's session-start hook runs `board upgrade apply` on a release
+  build when check names it, and its block gives one line saying what apply
+  did, each other step, and each note another machine left that this machine
+  has not shown.
+- No manual step is needed for this release.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that

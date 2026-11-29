@@ -749,6 +749,14 @@ fn codes(entries: &[(&str, Option<&str>)]) -> BTreeMap<String, Option<String>> {
 }
 
 /// The schemas the built-in `plugin` ships, by their path in a board.
+/// `text`, a schema `plugin enable` wrote, without the release it stamped
+/// in `x-board-release`, in canonical form, as `shipped` gives a schema.
+fn unstamped(text: &str) -> String {
+    let mut schema: serde_json::Value = serde_json::from_str(text).unwrap();
+    schema.as_object_mut().unwrap().remove("x-board-release");
+    board_model::canonical_json(&schema).as_str().to_owned()
+}
+
 fn shipped(plugin: &str) -> Vec<(String, String)> {
     let plugin = (board_plugins::BUILT_IN.0.iter())
         .find(|built| built.manifest().name.as_str() == plugin)

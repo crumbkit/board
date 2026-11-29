@@ -657,7 +657,7 @@ fn board_lists_evals_as_enabled_and_enabling_wrote_the_schema_it_ships() {
     let shipped = shipped("evals");
     assert_eq!(shipped.len(), 1);
     for (path, text) in shipped {
-        assert_eq!(board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
     }
 }
 

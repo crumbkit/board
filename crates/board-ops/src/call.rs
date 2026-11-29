@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{HostBoard, Hosted, Memo, PluginError, Reshaped, Settings, Variables};
-use crate::plugins::{CallFailed, Plugins};
+use crate::plugins::{CallFailed, Plugins, SchemaProblem};
 
 impl Board {
     /// Runs the capability `target` names with `input`, in a plugin built
@@ -76,23 +76,7 @@ impl Board {
             }
             .into());
         }
-        // A record Board admits must be one the plugin's own schema admits.
-        let reader = &mut self.repository().reader();
-        if let Some(problem) = (self.problems(reader, &chosen.origin, &chosen.schemas))
-            .into_iter()
-            .next()
-        {
-            return Err(CallFailed::Schema {
-                plugin: chosen.manifest.name,
-                shipped: match chosen.origin {
-                    Origin::Directory(directory) => {
-                        Some(directory.join(shipped_schema_path(&problem.record_type)))
-                    }
-                    Origin::BuiltIn { .. } => None,
-                },
-                problem,
-            });
-        }
+        let newer = self.schemas_held(&chosen)?;
         let _timed = self.timed("plugin.call");
         let mut reshaped = Vec::new();
         let input = match &chosen.origin {
@@ -144,10 +128,38 @@ impl Board {
                 self.hosted(&chosen, *index, input?, plugins, memo)?
             }
         };
-        report
-            .warnings
-            .splice(0..0, chosen.warnings.into_iter().chain(reshaped));
+        report.warnings.splice(
+            0..0,
+            (chosen.warnings.into_iter()).chain(newer).chain(reshaped),
+        );
         Ok(report)
+    }
+
+    /// The warning for each schema `chosen` ships that a newer Board wrote
+    /// the board's copy of, which the call runs against. A record Board
+    /// admits must be one the plugin's own schema admits, so any other
+    /// schema the board lacks or holds otherwise refuses the call.
+    fn schemas_held(&self, chosen: &Chosen) -> Result<Vec<String>, CallFailed> {
+        let reader = &mut self.repository().reader();
+        let (newer, problems): (Vec<_>, Vec<_>) = (self
+            .problems(reader, &chosen.origin, &chosen.schemas)
+            .into_iter())
+        .partition(SchemaProblem::warns);
+        if let Some(problem) = problems.into_iter().next() {
+            return Err(CallFailed::Schema {
+                plugin: chosen.manifest.name.clone(),
+                shipped: match &chosen.origin {
+                    Origin::Directory(directory) => {
+                        Some(directory.join(shipped_schema_path(&problem.record_type)))
+                    }
+                    Origin::BuiltIn { .. } => None,
+                },
+                problem: Box::new(problem),
+            });
+        }
+        Ok((newer.iter())
+            .map(|problem| problem.warning(&chosen.manifest.name))
+            .collect())
     }
 
     /// Runs the chosen capability of the built-in plugin at `index` in this

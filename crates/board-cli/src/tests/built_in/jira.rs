@@ -201,7 +201,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("jira");
     assert_eq!(shipped.len(), 1, "the issue schema");
     for (path, text) in shipped {
-        assert_eq!(board.board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.board.read(&path)), text, "{path}");
     }
 }
 

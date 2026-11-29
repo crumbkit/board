@@ -290,6 +290,8 @@ fn every_listing_command_takes_limit_and_all() {
         "repo add",
         "id find",
         "plugin enable",
+        "upgrade check",
+        "upgrade apply",
         "type add",
         "call",
         "sync",
