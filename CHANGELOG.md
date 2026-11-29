@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- `board search` matches every entry of the board and its mounts, not only
+  typed records. A word matches a Markdown file's first heading and its
+  prose after any frontmatter, a Markdown record's prose, and the text of a
+  JSON file with no `$type`, up to 64 KiB of each; any other file matches by
+  its path. An untyped entry is titled by its first heading or its file
+  name, and the text output prints `doc` as its type. `type:doc` matches
+  entries with no `$type`, and `path:/notes` matches entries whose logical
+  path starts with the characters `/notes`; a value without a leading `/` is refused with
+  `relative_path`. Results of equal rank, and a query of filters alone,
+  come newest first. A `--after` cursor printed by an older build is
+  refused; run the search again. A word of three or more characters finds
+  its texts through `texts_fts`, a trigram index of the prose, and matches
+  a text in any Unicode case; a shorter word scans the prose. The index
+  directory is created with mode 0700, or set to 0700 when an older build
+  left it readable by others, and the index file and its journals with mode
+  0600, because the index keeps the board's prose. Every
+  connection to the index maps up to 1 GiB of the file into memory, so a
+  warm query reads its pages with no system call each. The index
+  format is 33, so the first run of this build builds a new index.
 - The new built-in `handoff` plugin keeps handoffs, research reports, retros
   and role state as `handoff/doc/v1` Markdown records beside their subject,
   each `current` or `superseded`. `board handoff write` writes one, fills
@@ -18,6 +37,7 @@
   current record. The plugin's skill is `handoff-records`, so it installs
   beside a home's own `handoff` skill. The board-handoff mod's prompt names
   `board handoff write` only for a board that enables the handoff plugin.
+||||||| 9f3702c8
 
 ## 0.1.9 (2026-11-29)
 
