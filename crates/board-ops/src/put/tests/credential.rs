@@ -817,3 +817,88 @@ fn an_approved_credential_put_through_a_mount_names_the_mounted_commit_that_stor
     assert_ne!(Some(stored), report.commit);
     assert_eq!(report.allowed[0].commit, Some(stored));
 }
+
+mod echo;
+mod shapes;
+
+#[test]
+fn a_key_that_head_held_on_a_flagged_line_shows_as_a_star_in_a_new_findings_pointer() {
+    let (key, token) = (short_key(), secret());
+    let record = |parent: &str, new: Option<&str>| {
+        let mut inner = json!({"old": "laptop"});
+        if let Some(new) = new {
+            inner["new"] = json!(new);
+        }
+        let mut devices = serde_json::Map::new();
+        devices.insert(parent.to_owned(), inner);
+        canonical_json(&json!({"$type": "lr/note/v1", "devices": devices}))
+            .as_str()
+            .to_owned()
+    };
+    for (parent, shown) in [(key.as_str(), "/devices/*/*"), ("box", "/devices/box/*")] {
+        let held = record(parent, None);
+        let scenario = board();
+        scenario.commit(&[
+            (".board/board.json", CONFIG),
+            (".board/types/lr/note/v1.schema.json", NOTE_SCHEMA),
+            ("notes/a.json", &held),
+        ]);
+        scenario.write("notes/a.json", Item::File(&held));
+        let error = put(
+            &scanned(&scenario),
+            "/notes/a",
+            &record(parent, Some(&token)),
+        );
+        let error = error.unwrap_err();
+        assert_eq!(error.code(), Code::PutCredential, "{error}");
+        assert_eq!(error.fields().pointer.as_deref(), Some(shown), "{error}");
+    }
+}
+
+#[test]
+fn an_owner_scan_of_a_new_path_refuses_a_token_in_the_path_and_admits_a_plain_one() {
+    let (scenario, token) = (board(), secret());
+    let board = scanned(&scenario);
+    let at = path(&format!("/effects/pending/{token}"));
+    let file = format!("effects/pending/{token}.json");
+    let error = board
+        .refuse_any_credential(&at, &file, b"{}\n")
+        .unwrap_err();
+    assert_eq!(error.code(), Code::PutCredential, "{error}");
+    assert!(!shown(&error).contains(&token), "{}", shown(&error));
+    let plain = path("/effects/pending/plain");
+    board
+        .refuse_any_credential(&plain, "effects/pending/plain.json", b"{}\n")
+        .unwrap();
+}
+
+#[test]
+fn a_put_to_a_path_head_held_with_a_token_is_refused_before_any_pending_effect_and_a_plain_path_asks()
+ {
+    // The commit message names the path and is always scanned, so no
+    // pending effect is ever built for a path gitleaks flags.
+    let (path_token, token) = (secret(), secret());
+    for (name, flagged) in [(path_token.as_str(), true), ("plain", false)] {
+        let (scenario, mine) = (board(), personal());
+        let file = format!("notes/{name}.md");
+        scenario.commit(&[
+            (".board/board.json", CONFIG),
+            (".board/types/lr/note/v1.schema.json", NOTE_SCHEMA),
+            (&file, "# Note\n"),
+        ]);
+        scenario.write(&file, Item::File("# Note\n"));
+        let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+        let text = format!("# Note\n\nexport GH={token}\n");
+        let put = board.put_file(&path(&format!("/{file}")), Expect::Any, text.as_bytes());
+        if flagged {
+            let error = put.unwrap_err();
+            assert_eq!(error.code(), Code::PutCredential, "{error}");
+            assert!(!shown(&error).contains(name), "{}", shown(&error));
+            assert!(!mine.workdir().join("effects/pending").exists());
+        } else {
+            let effect = pending(&mine, &asked(put));
+            assert!(effect.path.ends_with("/notes/plain.md"), "{effect:?}");
+        }
+        assert!(!holds(&every_byte(mine.workdir()), &token));
+    }
+}

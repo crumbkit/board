@@ -773,6 +773,8 @@ impl Host for Hosted<'_> {
         reason = "Hosted::sign_owner_write is the one caller of the effects module's write signer"
     )]
     fn sign_owner_write(&self, path: &str, record: &Value) -> Result<String, OwnerWriteError> {
+        // A credential in the record or its path refuses before the statement.
+        self.board.refuse_signed_credential(path, record)?;
         let root = self.board.repository().path();
         crate::effects::sign_owner_write(&self.plugins.signing, root, path, record)
     }

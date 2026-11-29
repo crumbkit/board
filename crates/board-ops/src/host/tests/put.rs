@@ -323,3 +323,52 @@ fn a_put_through_a_board_the_host_opens_elsewhere_is_scanned_for_credentials() {
     );
     assert!(!exists(&elsewhere, "notes/a.json"));
 }
+
+/// `fixture` asking its host to sign the owner's write of `record`,
+/// answering with the error the host gave.
+fn signing(record: Value) -> Fixture {
+    answering(
+        "fixture",
+        Box::new(move |host| {
+            let signed = host.sign_owner_write("/autosync/boards/home", &record);
+            let error = signed.err().map(|error| error.to_string());
+            Ok(json!({"count": 0, "commit": null, "error": error}))
+        }),
+    )
+}
+
+#[test]
+fn an_owner_write_a_plugin_asks_to_sign_holding_a_token_is_refused_before_any_statement_and_a_plain_one_reaches_the_signer()
+ {
+    use crate::put::tests::credential::{credentials, gitleaks, secret};
+    let scenario = notes();
+    let token = secret();
+    for (record, refused) in [
+        (
+            json!({"$type": "autosync/board/v1", "path": format!("/repos/{token}")}),
+            true,
+        ),
+        (
+            json!({"$type": "autosync/board/v1", "path": "/repos/home"}),
+            false,
+        ),
+    ] {
+        let mut board = open(&scenario);
+        board.scan_with(credentials(
+            &scenario,
+            gitleaks(),
+            &[],
+            Duration::from_secs(30),
+        ));
+        board.build_in(built(vec![signing(record)]));
+        let report = call_base(&board, &Plugins::default()).unwrap();
+        let error = report.output["error"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert_eq!(error.contains("credential"), refused, "{error}");
+        assert!(!error.contains(&token), "{error}");
+        // With no signer named, a record the scan passes stops at the signer.
+        assert_eq!(error.contains("no signer"), !refused, "{error}");
+    }
+}

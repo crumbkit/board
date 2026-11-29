@@ -56,6 +56,9 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
 /// The refusal of a record the owner did not sign, by why.
 fn unsigned(error: &OwnerWriteError) -> PluginError {
     let (code, hint) = match error {
+        OwnerWriteError::Credential { source } => {
+            return PluginError::board_refused(PLUGIN, "put --batch", &source.refusal());
+        }
         OwnerWriteError::NoSigner | OwnerWriteError::NotOffered => (
             "autosync::sign::no_signer",
             "run `board --personal autosync add` from a release build of board on the owner's \
