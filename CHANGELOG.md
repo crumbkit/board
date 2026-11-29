@@ -10,7 +10,13 @@
   `owner`, `repo` and `url` strings, so `board refs`, `board check` and
   `share.to` follow it. The records stay at their paths. `github ref`,
   `github pr-create` and `github issue-create` write v2 and, in the same
-  commit, the repository record when the board lacks it.
+  commit, the repository record when the board lacks it. `github ref`
+  refuses a v2 record at its path that names another pull request or issue
+  with `github::record::path_mismatch`, and one whose repository is not on
+  GitHub with `github::record::not_github`. A file at the repository
+  record's path that is not that record is refused with
+  `github::repo::occupied`. The shipped flows' `pull-request` check names
+  `github/pull/v2`.
 - `board github migrate` lists each `github/pull/v1` and `github/issue/v1`
   record with the v2 record and repository record that replace it, and
   `--apply` rewrites them at the same paths in one commit per type. A v1
@@ -24,9 +30,12 @@
   `board plugin enable changes` and `board plugin enable rules` write the
   new schemas. Once one machine has done that, an older Board on any other
   machine that reads the same board refuses every changes and rules call
-  with `board::plugin::schema_differs`. So upgrade in this order:
-  1. Install 0.1.8 on every machine that reads the board, starting with
-     the machines that will not run the next steps.
+  with `board::plugin::schema_differs`. A Board older than 0.1.8 also
+  reads a `github/pull/v2` or `github/issue/v2` record as
+  `board::record::unknown_type`, including the v2 records that 0.1.8
+  writes after step 2 and that the migration writes in step 3. So upgrade
+  in this order:
+  1. Install 0.1.8 on every machine that reads the board.
   2. In each board, run `board plugin enable rules`,
      `board plugin enable changes` and `board plugin enable github`.
   3. Then, in each board that holds v1 pull or issue records, run
