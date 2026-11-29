@@ -14,8 +14,12 @@ a removal does not leave references dangling without saying so.
   does not count, and neither does a record's reference to itself.
 - A link or mount record removes itself, and a reference through it never
   reaches its own file. So for a link or mount record, the search also
-  counts each reference in the same board whose written target is the
-  record's path or lies beneath it, such as `/links/l` or `/links/m/p`.
+  counts each reference whose resolution followed that record, as the
+  `pointers` of the Location it resolved to list them. That covers a
+  reference written through the record, such as `/links/l` or
+  `/links/m/p`, one that reaches it through another link, and a relative
+  Markdown link. A reference that already dangles followed nothing, so it
+  does not count.
 - A `--expect` the file does not match refuses with `board::put::stale`
   before the search runs.
 - The search holds no lock, so a slow one does not hold other writers. A
@@ -24,8 +28,11 @@ a removal does not leave references dangling without saying so.
   compares the files it would remove with those the search saw. When it
   would remove one the search did not see, such as a file added beneath an
   `rm -r` directory, or a path the search could not resolve, it removes
-  nothing and searches again, up to 3 times, then refuses with
-  `board::put::stale`, naming that file.
+  nothing and searches again, up to 3 times. If the last search still
+  missed a file, rm refuses with `board::rm::changed`: other writers kept
+  changing the files under the path while it searched. The message names
+  the path and the file the last search did not see, `fields.path` is that
+  file, and the hint says to run rm again, or to pass `--leave-dangling`.
 - When a typed reference field, one whose schema gives it
   `format: board-ref`, still names a path it removes, rm refuses with
   `board::rm::referenced` and removes nothing. The message names each such

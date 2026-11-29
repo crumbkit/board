@@ -561,6 +561,13 @@ pub enum PutError {
     /// removes.
     #[error("rm removed nothing: {}", remove::listed(named))]
     Referenced { named: Vec<Named> },
+    /// A removal that, under the lock, found a file beneath `asked` that
+    /// no search for referrers saw, after [`remove::SEARCHES`] searches.
+    #[error("rm removed nothing: {}", remove::changed(asked, path))]
+    Changed {
+        asked: LogicalPath,
+        path: LogicalPath,
+    },
     /// The referrers of a removal could not be found.
     #[error(transparent)]
     Refs(Box<RefsError>),
@@ -637,6 +644,7 @@ impl PutError {
             Self::Record { refused, .. } | Self::Unplaced { refused } => refused.code(),
             Self::Batch { code, .. } | Self::Line { code, .. } => *code,
             Self::Referenced { .. } => Code::RmReferenced,
+            Self::Changed { .. } => Code::RmChanged,
             Self::Refs(error) => error.code(),
             Self::TooManyLines => Code::PutInvalid,
             Self::TooLarge { .. } => Code::JsonTooLarge,
@@ -694,7 +702,9 @@ impl PutError {
                 refusals: refusals.clone(),
                 ..Fields::default()
             },
-            Self::TooLarge { path, .. } | Self::Upload { path, .. } => Fields::at(path),
+            Self::TooLarge { path, .. }
+            | Self::Upload { path, .. }
+            | Self::Changed { path, .. } => Fields::at(path),
             Self::NotAFolder { folder } | Self::NameTaken { folder, .. } => Fields::at(folder),
             Self::TooDeep { folder } => Fields {
                 directory: Some(folder.as_str().trim_start_matches('/').to_owned()),

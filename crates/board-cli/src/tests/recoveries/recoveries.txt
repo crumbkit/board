@@ -1009,6 +1009,7 @@ codes that no start provokes:
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
+  board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
   board::settings::asked: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
   board::settings::refused: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
 

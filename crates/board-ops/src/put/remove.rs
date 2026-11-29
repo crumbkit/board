@@ -65,7 +65,7 @@ pub struct Referrer {
 
 /// How many times rm searches for referrers before it refuses a removal
 /// that keeps finding, under the lock, a file the search did not see.
-const SEARCHES: usize = 3;
+pub(super) const SEARCHES: usize = 3;
 
 /// What one search for referrers found: the paths only a link or a
 /// surfaced list names, and each file searched, by its working-tree path.
@@ -80,9 +80,13 @@ struct Searched {
 pub(crate) enum Locked {
     Removed(PutReport),
     /// It removed nothing, because it would remove a file the search did
-    /// not see, which this stale refusal names.
+    /// not see, which this [`PutError::Changed`] names.
     Unchecked(PutError),
 }
+
+/// What one removal asks for: the path, what to remove there, what to do
+/// when it names nothing, and the commit message.
+pub(crate) type Asked<'a> = (&'a LogicalPath, Removing, Unmatched, Option<&'a str>);
 
 /// What a removal of a path that names nothing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +113,24 @@ impl Board {
         message: Option<&str>,
         wait: Duration,
     ) -> Result<PutReport, PutError> {
+        let asked = (path, removing, unmatched, message);
+        self.remove_searching(asked, referrers, wait, &mut |_| {})
+    }
+
+    /// Removes what `asked` names as `remove_waiting` says, calling
+    /// `between` with the number of searches before this one after each
+    /// search and before the lock is taken. Under the lock it compares the
+    /// files it would remove with those the search saw; when it would remove
+    /// one the search did not see, it searches again, up to [`SEARCHES`]
+    /// times, then refuses with [`PutError::Changed`].
+    pub(crate) fn remove_searching(
+        &self,
+        asked: Asked<'_>,
+        referrers: Referrers<'_>,
+        wait: Duration,
+        between: &mut dyn FnMut(usize),
+    ) -> Result<PutReport, PutError> {
+        let (path, removing, ..) = asked;
         let mut tries = 0;
         loop {
             let searched = match referrers {
@@ -116,7 +138,7 @@ impl Board {
                 Referrers::LeaveDangling => None,
             };
             let checked = searched.as_ref().map(|searched| &searched.checked);
-            let asked = (path, removing, unmatched, message);
+            between(tries);
             match self.remove_locked(asked, checked, wait)? {
                 Locked::Removed(report) => {
                     let softly = searched.map(|searched| searched.softly);
@@ -126,7 +148,7 @@ impl Board {
                     });
                 }
                 Locked::Unchecked(_) if tries + 1 < SEARCHES => tries += 1,
-                Locked::Unchecked(stale) => return Err(stale),
+                Locked::Unchecked(changed) => return Err(changed),
             }
         }
     }
@@ -136,7 +158,7 @@ impl Board {
     /// referrers were searched, which it reports as unchecked.
     pub(crate) fn remove_locked(
         &self,
-        (path, removing, unmatched, message): (&LogicalPath, Removing, Unmatched, Option<&str>),
+        (path, removing, unmatched, message): Asked<'_>,
         checked: Option<&HashSet<String>>,
         wait: Duration,
     ) -> Result<Locked, PutError> {
@@ -162,9 +184,9 @@ impl Board {
         let unchecked = (removals.iter())
             .find(|removal| checked.is_some_and(|checked| !checked.contains(&removal.file)));
         if let Some(removal) = unchecked {
-            return Ok(Locked::Unchecked(PutError::Stale {
+            return Ok(Locked::Unchecked(PutError::Changed {
+                asked: path.clone(),
                 path: removal.path.clone(),
-                found: Some(removal.blob),
             }));
         }
         let report = self.write_all(lock, &[], &removals, message.unwrap_or(&default));
@@ -262,11 +284,8 @@ impl Board {
         let removed: HashSet<(&Source, &str)> = (targets.iter())
             .map(|(_, target, _)| (&target.location.board.source, target.path.as_str()))
             .collect();
-        let asked: Vec<(&Location, Option<&LogicalPath>)> = (targets.iter())
-            .map(|(logical, target, removes)| {
-                let through = (*removes == Removes::Pointer).then_some(logical);
-                (&target.location, through)
-            })
+        let asked: Vec<(&Location, bool)> = (targets.iter())
+            .map(|(_, target, removes)| (&target.location, *removes == Removes::Pointer))
             .collect();
         let reaching =
             (self.reaching(&asked, cache)).map_err(|error| PutError::Refs(Box::new(error)))?;
@@ -370,6 +389,15 @@ pub(super) fn listed(named: &[Named]) -> String {
         }
     }
     text
+}
+
+/// Why a removal of `asked` that found `path` unseen after every search
+/// removed nothing.
+pub(super) fn changed(asked: &LogicalPath, path: &LogicalPath) -> String {
+    format!(
+        "files under {asked} changed while rm searched for their referrers, {SEARCHES} times, \
+         and the last search did not see {path}"
+    )
 }
 
 impl Expect {

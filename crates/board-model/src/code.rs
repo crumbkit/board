@@ -109,6 +109,7 @@ codes! {
     RmDirectory => "board::rm::directory",
     RmReferenced => "board::rm::referenced",
     RmReferencedSoftly => "board::rm::referenced_softly",
+    RmChanged => "board::rm::changed",
     SyncNoRemote => "board::sync::no_remote",
     SyncFailed => "board::sync::failed",
     SyncEdited => "board::sync::edited",

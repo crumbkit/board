@@ -602,14 +602,8 @@ fn generic(code: Code) -> &'static str {
         Code::PutFailed => {
             "check that the working tree is writable and the disk has space; the message says whether the commit was made"
         }
-        Code::RmDirectory => {
-            "rm removes one file; `board ls <path>` lists the files to remove, one at a time or as remove lines of one put --batch"
-        }
-        Code::RmReferenced => {
-            "`board refs <path>` lists every record that names the path; put each without the reference or with a new target and run rm again, or run rm again with `--leave-dangling` to remove it anyway, after which board check reports each reference as `board::ref::dangling`"
-        }
-        Code::RmReferencedSoftly => {
-            "rm removed the record, and a change's `surfaced` list or a Markdown link still names it; edit that referrer if the reference matters, since board check reports it as `board::ref::dangling`"
+        Code::RmDirectory | Code::RmReferenced | Code::RmChanged | Code::RmReferencedSoftly => {
+            removing::generic(code)
         }
         Code::SyncNoRemote => {
             "clone the board from its remote, or set the branch's upstream with `git push -u <remote> <branch>`, then sync again"

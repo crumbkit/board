@@ -631,9 +631,9 @@ fn a_removal_under_the_lock_of_a_file_the_search_did_not_see_removes_nothing_and
     let seen: std::collections::HashSet<String> = ["tasks/a.json".to_owned()].into();
     let asked = (&tasks, Removing::Beneath, Unmatched::Refuse, None);
     match board.remove_locked(asked, Some(&seen), LOCK_WAIT).unwrap() {
-        Locked::Unchecked(stale) => {
-            assert_eq!(stale.code(), Code::PutStale);
-            assert_eq!(stale.fields().path, Some(path("/tasks/b")));
+        Locked::Unchecked(changed) => {
+            assert_eq!(changed.code(), Code::RmChanged);
+            assert_eq!(changed.fields().path, Some(path("/tasks/b")));
         }
         Locked::Removed(report) => panic!("removed {report:?}"),
     }
@@ -643,7 +643,7 @@ fn a_removal_under_the_lock_of_a_file_the_search_did_not_see_removes_nothing_and
         ["tasks/a.json".to_owned(), "tasks/b.json".to_owned()].into();
     match board.remove_locked(asked, Some(&both), LOCK_WAIT).unwrap() {
         Locked::Removed(report) => assert_eq!(paths(&report), ["/tasks/a", "/tasks/b"]),
-        Locked::Unchecked(stale) => panic!("unchecked: {stale}"),
+        Locked::Unchecked(changed) => panic!("unchecked: {changed}"),
     }
 }
 
@@ -660,5 +660,116 @@ fn a_search_that_cannot_run_names_leave_dangling_in_its_hint() {
             "or run rm again with `--leave-dangling` to remove without looking for referrers"
         ),
         "{hint}"
+    );
+}
+
+/// A board with a link record at each of `links`, `(name, target)`, under
+/// `links/`, and a task at `tasks/a` whose `see` is `see`.
+fn linked(links: &[(&str, &str)], see: &str) -> Scenario {
+    let scenario = board();
+    for (name, target) in links {
+        scenario.write(
+            &format!("links/{name}.json"),
+            Item::File(&format!(
+                r#"{{"$type": "board/mount/v1", "path": "{target}"}}"#
+            )),
+        );
+    }
+    scenario.write(
+        "tasks/a.json",
+        Item::File(&task(&format!(r#", "see": "{see}""#))),
+    );
+    scenario
+}
+
+#[test]
+fn a_link_record_a_reference_reaches_through_another_link_is_refused_and_the_first_link_too() {
+    let scenario = linked(&[("a", "/links/b"), ("b", "/projects/p")], "/links/a");
+    for at in ["/links/b", "/links/a"] {
+        let named = referenced(rm(&scenario, at, Expect::Any));
+        assert_eq!(named[0].path, path(at));
+        assert_eq!(named[0].by, [referrer("/tasks/a", &["/see"])]);
+    }
+    assert!(file(&scenario, "links/a.json").is_some());
+    assert!(file(&scenario, "links/b.json").is_some());
+}
+
+#[test]
+fn a_folder_link_a_reference_reaches_through_a_link_into_it_is_refused_and_an_unreached_one_is_removed()
+ {
+    let scenario = linked(
+        &[("a", "/links/m"), ("m", "/projects"), ("n", "/projects")],
+        "/links/a/p",
+    );
+    let named = referenced(rm(&scenario, "/links/m", Expect::Any));
+    assert_eq!(named[0].by, [referrer("/tasks/a", &["/see"])]);
+    assert!(file(&scenario, "links/m.json").is_some());
+    let report = rm(&scenario, "/links/n", Expect::Any).unwrap();
+    assert_eq!(paths(&report), ["/links/n"]);
+}
+
+#[test]
+fn a_link_record_that_a_reference_already_dangling_names_is_removed_and_one_that_resolves_is_refused()
+ {
+    let scenario = linked(&[("m", "/projects")], "/links/m/zzz");
+    let report = rm(&scenario, "/links/m", Expect::Any).unwrap();
+    assert_eq!(paths(&report), ["/links/m"]);
+    assert_eq!(report.referenced_softly, Vec::new());
+    let scenario = linked(&[("m", "/projects")], "/links/m/p");
+    assert_eq!(
+        code(rm(&scenario, "/links/m", Expect::Any)),
+        Code::RmReferenced
+    );
+}
+
+#[test]
+fn a_file_added_beneath_before_every_lock_refuses_after_three_searches_and_one_added_once_is_removed()
+ {
+    let scenario = board();
+    scenario.write("tasks/a.json", Item::File(&task("")));
+    let board = open(&scenario);
+    let tasks = path("/tasks");
+    let asked = (&tasks, Removing::Beneath, Unmatched::Refuse, None);
+    let mut searches = 0;
+    let mut every = |_: usize| {
+        searches += 1;
+        scenario.write(&format!("tasks/n{searches}.json"), Item::File(&task("")));
+    };
+    let refused = board
+        .remove_searching(asked, Referrers::Check(None), LOCK_WAIT, &mut every)
+        .unwrap_err();
+    assert_eq!(searches, 3);
+    assert_eq!(refused.code(), Code::RmChanged);
+    assert_eq!(refused.fields().path, Some(path("/tasks/n3")));
+    assert_eq!(
+        refused.to_string(),
+        "rm removed nothing: files under /tasks changed while rm searched for their referrers, \
+         3 times, and the last search did not see /tasks/n3"
+    );
+    let hint = refused.refusal().hint.unwrap();
+    assert!(hint.contains("run rm again"), "{hint}");
+    assert!(hint.contains("--leave-dangling"), "{hint}");
+    assert!(!hint.contains("--expect"), "{hint}");
+    assert!(file(&scenario, "tasks/a.json").is_some());
+    let mut tries = Vec::new();
+    let mut once = |tried: usize| {
+        tries.push(tried);
+        if tried == 0 {
+            scenario.write("tasks/o.json", Item::File(&task("")));
+        }
+    };
+    let report = board
+        .remove_searching(asked, Referrers::Check(None), LOCK_WAIT, &mut once)
+        .unwrap();
+    assert_eq!(tries, [0, 1]);
+    assert_eq!(
+        paths(&report),
+        [
+            "/tasks/a",
+            "/tasks/n1",
+            "/tasks/n2",
+            "/tasks/n3",
+            "/tasks/o"
+        ]
     );
 }
