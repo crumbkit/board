@@ -126,7 +126,8 @@ fn the_index_file_and_its_journals_are_created_readable_only_by_their_owner_in_a
     reason = "a test puts files where the cache keeps them"
 )]
 #[test]
-fn the_other_files_and_directories_in_the_cache_keep_their_modes() {
+fn an_existing_board_directory_becomes_private_and_the_other_files_and_directories_keep_their_modes()
+{
     let cache = tempfile::tempdir().unwrap();
     let file = location(cache.path(), Path::new(ROOT));
     let directory = file.parent().unwrap();
@@ -139,7 +140,11 @@ fn the_other_files_and_directories_in_the_cache_keep_their_modes() {
     std::fs::create_dir(&made).unwrap();
     let view = filled(cache.path());
     assert_eq!(mode(&stray), 0o644);
-    assert_eq!(mode(directory), 0o755, "a directory that was there is left");
+    assert_eq!(
+        mode(directory),
+        0o700,
+        "a directory an older build made is made private"
+    );
     assert_eq!(mode(&cache.path().join("board")), mode(&made));
     assert_eq!(mode(&directory.join("root")), 0o600);
     drop(view);

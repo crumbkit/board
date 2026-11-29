@@ -3,10 +3,10 @@
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -157,7 +157,8 @@ impl Index {
 
 /// Creates the index file's directory and, when `reset`, deletes the file
 /// and `SQLite`'s journals beside it. The index keeps the board's prose, so
-/// the directory is created readable only by its owner, and so is the file.
+/// the directory is created readable only by its owner, or made so when it
+/// is there already, and the file is created readable only by its owner.
 /// `SQLite` gives each journal the mode of its database file.
 #[expect(
     clippy::disallowed_methods,
@@ -169,8 +170,15 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
             std::fs::create_dir_all(cache)?;
         }
         match DirBuilder::new().mode(0o700).create(parent) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-            _ => {}
+            // A directory an older build made may be readable by others,
+            // so it is made private too.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {
+                    std::fs::set_permissions(parent, Permissions::from_mode(0o700))?;
+                }
+            }
+            Err(error) => return Err(error),
+            Ok(()) => {}
         }
     }
     if reset {
