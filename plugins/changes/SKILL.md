@@ -182,10 +182,12 @@ blocks is missing.
 5. To drop a change, run
    `board -C <board> changes drop --path /changes/<name> --reason '<why>'`.
 6. `advance` first runs `board -C <board> changes sync` when the last
-   sync was before today, listing what it ended in `synced`. Sync ends
-   each change whose pull request closed: `done` when merged, else
-   `dropped`. An entry with `changes::sync::owed` has open tasks; close
-   them and sync again.
+   sync was before today, listing what it ended in `synced`. When `open`
+   or `next` reports `sync.stale`, run sync (`--dry_run true` previews it).
+   Sync ends each change whose pull request closed: `done` when merged,
+   else `dropped`. Close the task of each change it ends. A
+   `changes::sync::owed` entry or warning has open tasks; close them and
+   sync again.
    When a change does the work of a queued task, attach the task and list
    its board path in the plan under a `## Closes at merge` heading of its
    own. The build gate's `tasks` check then passes it while it is open, and

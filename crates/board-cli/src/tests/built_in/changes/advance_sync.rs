@@ -109,6 +109,8 @@ fn an_advance_whose_sync_meets_a_gh_failure_still_advances_and_warns() {
     assert_eq!(warning["code"], "changes::sync::gh_failed", "{advanced}");
     let detail = warning["detail"].as_str().unwrap();
     assert!(detail.contains("HTTP 502"), "{detail}");
+    assert!(detail.contains("so sync ended no change"), "{detail}");
+    assert!(detail.contains("closed at merge"), "{detail}");
     assert_eq!(board.read("changes/merged.json")["phase"], "land");
     assert_eq!(last_day(&board), days_ago(1));
 }
@@ -145,4 +147,67 @@ fn an_advance_whose_own_change_the_sync_drops_is_refused_as_final_and_names_the_
         "{refused}"
     );
     assert_eq!(board.read("changes/merged.json")["phase"], "dropped");
+}
+
+#[test]
+fn an_advance_whose_sync_leaves_a_change_owed_lists_it_with_its_code() {
+    let board = stale_board();
+    board.write("tasks/left.md", &task("open"));
+    board.change_at(
+        "changes/owed.json",
+        "review",
+        &json!({"pull_request": pull(2), "records": ["/tasks/left.md"]}),
+    );
+    board.answers(2, &merged());
+    let advanced = board.call("advance", &json!({"path": "/changes/t"}));
+    assert_eq!(advanced["to"], "build");
+    let owed: Vec<&Value> = (advanced["warnings"].as_array().unwrap().iter())
+        .filter(|warning| warning["code"] == "changes::sync::owed")
+        .collect();
+    assert_eq!(owed.len(), 1, "{advanced}");
+    let detail = owed[0]["detail"].as_str().unwrap();
+    assert!(detail.starts_with("/changes/owed: "), "{detail}");
+    assert!(detail.contains("/tasks/left.md"), "{detail}");
+    assert_eq!(board.read("changes/owed.json")["phase"], "review");
+}
+
+/// [`GH`] that hangs, in place of answering, for a pull request whose
+/// number is a file in its `hang/` directory.
+const HANGING_GH: &str = r#"#!/bin/sh
+here="$(dirname "$0")"
+echo "$@" >> "$here/gh-calls.txt"
+number="${2##*/}"
+if [ -f "$here/hang/$number" ]; then exec sleep 60; fi
+if [ -f "$here/pulls/$number.json" ]; then cat "$here/pulls/$number.json"; exit 0; fi
+echo "gh: Not Found (HTTP 404)" >&2
+exit 1
+"#;
+
+#[test]
+fn an_advance_whose_sync_meets_a_hung_gh_keeps_the_moves_it_made_and_records_no_day() {
+    let board = stale_board();
+    board.bin.write("gh", Item::Executable(HANGING_GH));
+    board.change_at(
+        "changes/waiting.json",
+        "review",
+        &json!({"pull_request": pull(2)}),
+    );
+    board.bin.write("hang/2", Item::Fresh(""));
+    let advanced = board.call("advance", &json!({"path": "/changes/t"}));
+    assert_eq!(advanced["to"], "build");
+    assert_eq!(
+        advanced["synced"],
+        json!([{"path": "/changes/merged", "to": "done"}]),
+        "{advanced}"
+    );
+    let codes: Vec<&Value> = (advanced["warnings"].as_array().unwrap().iter())
+        .map(|warning| &warning["code"])
+        .collect();
+    assert_eq!(codes, [&json!("changes::sync::stale")], "{advanced}");
+    let detail = advanced["warnings"][0]["detail"].as_str().unwrap();
+    assert!(!detail.contains("gh auth status"), "{detail}");
+    assert!(detail.contains("ended 1 change and"), "{detail}");
+    assert_eq!(board.read("changes/merged.json")["phase"], "done");
+    assert_eq!(board.read("changes/waiting.json")["phase"], "review");
+    assert_eq!(last_day(&board), days_ago(1));
 }

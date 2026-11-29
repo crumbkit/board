@@ -518,14 +518,30 @@ of `changes` still fails `review`.
   test by which `open` reports `stale`. Its gh calls take at most 30
   seconds in all, in place of sync's 540. The output's `synced` lists each
   change that sync ended, as `{path, to}`, and is left out when no sync
-  ran. A sync that finishes records today, as `sync` does. One cut short
-  at its 30 seconds writes the moves it made, records no day, and adds
-  `changes::sync::stale` to `warnings` with the reason. One that gh fails,
-  or whose write is refused, writes nothing and adds
-  `changes::sync::gh_failed` or `changes::sync::stale`. None of these
-  refuses the advance, which then reads its change: one the sync ended is
-  `already_done`, or refused with `changes::phase::final`, and a refusal
-  carries `synced` and `warnings` in its fields.
+  ran. Each change the sync left for someone to act on is a warning with
+  its code, `changes::sync::owed`, `changes::sync::pull_not_found`,
+  `changes::sync::pull_unreadable` or `changes::sync::unread`, and a
+  detail that starts with its path. A sync that finishes records today,
+  as `sync` does. A sync cut short, at its 30 seconds or by one gh call
+  that runs past its own 20 seconds, as a hung gh does, writes the moves
+  it made, records no day, and adds `changes::sync::stale` to `warnings`
+  with the reason. One that gh fails, or whose write is refused, ends no
+  change and adds `changes::sync::gh_failed` or `changes::sync::stale`.
+  None of these refuses the advance, which then reads its change: one the
+  sync ended is `already_done`, or refused with `changes::phase::final`,
+  and a refusal carries `synced` and `warnings` in its fields.
+- Sync closes each task a plan closes at merge through `tasks.done` as it
+  reads that change's pull request, before the one commit that ends the
+  changes. When a later gh call fails or the commit is refused, those
+  tasks stay closed while their changes stay in their phases, and the
+  warning or refusal says so. The next sync ends those changes, because
+  their tasks are then closed.
+- The cost: the first advance of each day reads every open change's pull
+  request, one gh call each, about 6 seconds for 13 of them at 0.4 to 0.5
+  seconds a call. A board whose reads take more than 30 seconds is cut on
+  every advance, records no day, and never reads the changes after the
+  cut, because the sync reads them in the same order each time; run
+  `changes sync`, which has 540 seconds, on such a board.
 - `reflow --path /changes/<name> --flow <name>` moves the change to the
   current version of the flow named, the board's own or a shipped one,
   writing that version when the board lacks it, and returns `path`, `flow`

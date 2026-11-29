@@ -21,14 +21,14 @@ use serde_json::{Map, Value, json};
 
 use crate::board::{self, readable, rows, text};
 use crate::change::{
-    OWN, Pull, SYNC_COMMAND, attached, change_types, last_sync, line, parsed, pull_of, read,
-    record_sync, sync_reads, today, write,
+    OWN, Pull, SYNC_COMMAND, attached, change_types, line, parsed, pull_of, read, record_sync,
+    today, write,
 };
 use crate::phases::final_phase;
 use crate::records::{ChangeRecord, DONE, DROPPED, is_final};
 use crate::tasks::{at_merge, close_at_merge};
 use crate::wip::idle_action;
-use crate::{PLUGIN, Warning, refusal, to_value};
+use crate::{PLUGIN, refusal, to_value};
 
 /// How long one gh call may run.
 const GH_SECONDS: Duration = Duration::from_secs(20);
@@ -40,6 +40,9 @@ const SYNC_SECONDS: Duration = Duration::from_secs(540);
 const ADVANCE_SYNC_SECONDS: Duration = Duration::from_secs(30);
 /// The code of a sync that left the day of the last sync as it was.
 const STALE: &str = "changes::sync::stale";
+/// The code of a change sync cannot read because it records no pull
+/// request, which `advance`'s sync leaves out of its warnings.
+const NO_PULL_REQUEST: &str = "changes::sync::no_pull_request";
 /// The code of a sync that gh failed.
 const GH_FAILED: &str = "changes::sync::gh_failed";
 /// What gh prints on stderr when GitHub answers 404, which it also answers
@@ -148,14 +151,15 @@ fn entry(
     }
 }
 
-/// `changes::sync::gh_failed` for `gh api <endpoint>`, saying `why`;
-/// nothing was written.
+/// `changes::sync::gh_failed` for `gh api <endpoint>`, saying `why`; no
+/// change was written, but a task closed at merge before it stays closed.
 fn gh_failed(endpoint: &str, why: &str) -> PluginError {
     refusal(
         GH_FAILED,
         format!(
-            "`gh api {endpoint}` {why}, so sync wrote nothing; check gh on PATH and `gh auth \
-             status`, then run `{SYNC_COMMAND}` again"
+            "`gh api {endpoint}` {why}, so sync ended no change, though a task it closed at \
+             merge before then stays closed; check gh on PATH and `gh auth status`, then run \
+             `{SYNC_COMMAND}` again"
         ),
         [("endpoint", json!(endpoint))],
     )
@@ -222,20 +226,24 @@ pub(crate) fn pull_state(
     };
     let exited = match host.run(&run) {
         Ok(exited) => exited,
-        // Only a sync's deadline, which spans many gh calls, cuts one short.
-        Err(ProcessError::Timeout { .. })
-            if deadline.budget > GH_SECONDS && Instant::now() >= deadline.at =>
-        {
+        // Inside a sync, whose deadline spans many gh calls, a call that
+        // runs out of time cuts the sync short, as a hung gh does; the moves
+        // made before it stand. Advance's own read of one pull request is
+        // never cut.
+        Err(ProcessError::Timeout { .. }) if Instant::now() >= deadline.at => {
             return Err(failed(
                 format!(
                     "ran past the deadline of sync's gh calls, {} s in all",
                     deadline.budget.as_secs()
                 ),
-                true,
+                deadline.budget > GH_SECONDS,
             ));
         }
         Err(ProcessError::Timeout { .. }) => {
-            return Err(failed("ran past its time limit".to_owned(), false));
+            return Err(failed(
+                format!("ran past its {} s time limit", GH_SECONDS.as_secs()),
+                deadline.budget > GH_SECONDS,
+            ));
         }
         Err(error) => return Err(failed(format!("could not run: {error}"), false)),
     };
@@ -339,7 +347,7 @@ fn without_pull(path: &str, change: &ChangeRecord) -> Entry {
         action.action.as_str()
     );
     Entry {
-        code: Some("changes::sync::no_pull_request"),
+        code: Some(NO_PULL_REQUEST),
         command: Some(action.command),
         ..entry(path, change, None, "no_pull_request", detail)
     }
@@ -672,97 +680,6 @@ pub(crate) fn sync(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     }))
 }
 
-/// A change the sync inside `advance` ended, and the phase it ended in.
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-pub(crate) struct Ended {
-    path: String,
-    to: String,
-}
-
-/// What the sync that `advance` runs first did: the changes it ended,
-/// which is none when it ran and ended nothing, and why it left the day of
-/// the last sync as it was, when it did.
-#[derive(Debug, Default)]
-pub(crate) struct Stale {
-    pub(crate) ran: bool,
-    pub(crate) ended: Vec<Ended>,
-    pub(crate) warnings: Vec<Warning>,
-}
-
-/// Runs the sync first when the day of the last sync is before today and
-/// sync has a change to read, the test `open` warns by, and says what it
-/// did. Its gh calls take at most 30 seconds in all. A sync cut short at
-/// that deadline writes the moves it made and records no day; one that gh
-/// fails, or whose write is refused, writes nothing. Either warns, and
-/// never refuses the advance.
-pub(crate) fn sync_if_stale(host: &dyn Host) -> Stale {
-    if !last_sync(host, true).stale() {
-        return Stale::default();
-    }
-    match stale_sync(host) {
-        Ok(stale) => stale,
-        Err(error) => Stale {
-            ran: true,
-            ended: Vec::new(),
-            warnings: vec![Warning {
-                code: if error.code == GH_FAILED {
-                    GH_FAILED
-                } else {
-                    STALE
-                },
-                detail: error.message,
-            }],
-        },
-    }
-}
-
-/// The sync of [`sync_if_stale`], or why it wrote nothing.
-fn stale_sync(host: &dyn Host) -> Result<Stale, PluginError> {
-    let open = open_changes(host)?;
-    if !(open.iter()).any(|(path, change, _)| sync_reads(path, change)) {
-        return Ok(Stale::default());
-    }
-    let Pass {
-        entries,
-        lines,
-        cut,
-    } = pass(host, open, Deadline::after(ADVANCE_SYNC_SECONDS), false)?;
-    if !lines.is_empty() {
-        board::put(host, &lines)?;
-    }
-    let ended = (entries.into_iter())
-        .filter_map(|entry| {
-            Some(Ended {
-                to: entry.to?,
-                path: entry.path,
-            })
-        })
-        .collect::<Vec<_>>();
-    let mut warnings = Vec::new();
-    if let Some(failed) = cut {
-        warnings.push(Warning {
-            code: STALE,
-            detail: format!(
-                "`gh api {}` {}, so the sync that advance runs first wrote the {} moves it made \
-                 and did not record today; run `{SYNC_COMMAND}` to finish it",
-                failed.endpoint,
-                failed.why,
-                ended.len()
-            ),
-        });
-    } else if let Some(why) = record_sync(host, &today(host).to_string()) {
-        warnings.push(Warning {
-            code: STALE,
-            detail: why,
-        });
-    }
-    Ok(Stale {
-        ran: true,
-        ended,
-        warnings,
-    })
-}
-
 /// Ends a change that is not done or dropped in `dropped`, recording why.
 pub(crate) fn drop(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let DropInput { path, reason } = PluginError::read_input(PLUGIN, "drop", input)?;
@@ -788,6 +705,9 @@ pub(crate) fn drop(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         task: change.task,
     }))
 }
+
+mod stale;
+pub(crate) use stale::{Ended, Stale, sync_if_stale};
 
 #[cfg(test)]
 mod tests;
