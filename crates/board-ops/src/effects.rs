@@ -5,9 +5,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use board_model::{
-    Answer, Code, EFFECT_TYPE, EFFECT_TYPES, Effect, Fields, ID_KEY, LogicalPath, MAX_DECIDE_BYTES,
+    Answer, Code, EFFECT_TYPE, EFFECT_TYPES, Effect, Fields, LogicalPath, MAX_DECIDE_BYTES,
     MAX_RECORD_BYTES, ObjectId, PUT_OP, PathError, PluginName, RM_OP, Refusal, SEEN_TYPE, Seen,
-    canonical_json, parse_json,
+    canonical_json, record_without_id,
 };
 use board_tree::{GitError, Removes, Target, Working, WriteError};
 use serde_json::Value;
@@ -214,13 +214,10 @@ fn read_held(
         source,
     };
     Ok(match read.map_err(failed)? {
-        Working::Read(contents) => parse_json(&contents.bytes)
+        Working::Read(contents) => record_without_id(&contents.bytes)
             .ok()
             .filter(|value| value.get("$type").and_then(Value::as_str) == Some(record_type))
-            .map(|mut value| {
-                (value.as_object_mut()).map(|object| object.remove(ID_KEY));
-                (value, contents.blob)
-            }),
+            .map(|value| (value, contents.blob)),
         Working::Missing => None,
         Working::TooLarge => {
             return Err(EffectError::TooLarge {

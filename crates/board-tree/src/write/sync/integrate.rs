@@ -446,7 +446,8 @@ impl Repository {
                 let Some(bytes) = self.read_blob(model_id(&entry.0))? else {
                     continue;
                 };
-                let Ok(record) = parse_json(&bytes) else {
+                // A schema never names `$id`, as `classify` leaves it out.
+                let Ok(record) = board_model::record_without_id(&bytes) else {
                     continue;
                 };
                 let is_type = record.get("$type").and_then(|tag| tag.as_str());

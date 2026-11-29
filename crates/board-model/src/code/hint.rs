@@ -434,7 +434,7 @@ fn generic(code: Code) -> &'static str {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }
         Code::ConfigInvalid => {
-            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with `version` and `built`), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
+            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with `version`, `built` or both, and optionally `ids` (true or false)), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
         }
         Code::ConfigBoardTooOld => {
             "reads still work; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"

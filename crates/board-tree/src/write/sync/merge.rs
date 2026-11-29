@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{
     CONFLICTS_DIRECTORY, Mount, ObjectId, Pointer, Side, TYPES_DIRECTORY, can_hold_pointer,
-    canonical_json, is_json_file, parse_json, pointer, repinned,
+    canonical_json, is_json_file, pointer, repinned,
 };
 use gix::bstr::BString;
 use gix::objs::tree::{Entry, EntryKind, EntryMode};
@@ -501,7 +501,7 @@ impl Merge<'_> {
             let Some(bytes) = self.repository.read_blob(blob)? else {
                 continue;
             };
-            let Ok(value) = parse_json(&bytes) else {
+            let Ok(value) = board_model::record_without_id(&bytes) else {
                 continue;
             };
             let Ok(mut record) = board_model::Conflict::from_value(&value) else {

@@ -133,3 +133,58 @@ fn a_malformed_id_degrades_the_record_and_a_well_formed_twin_does_not() {
     );
     assert_eq!(status(&scenario, "tasks/b.json"), Status::Ok);
 }
+
+/// A repository record of `remote`, holding `id` when one is given.
+fn repository(remote: &str, id: Option<&str>) -> String {
+    let id = id
+        .map(|id| format!(r#", "$id": "{id}""#))
+        .unwrap_or_default();
+    format!(r#"{{"$type": "board/repo/v2", "remote": "{remote}"{id}}}"#)
+}
+
+/// A repo record of `remote`, holding `id` when one is given.
+fn repo(remote: &str, id: Option<&str>) -> String {
+    let id = id
+        .map(|id| format!(r#", "$id": "{id}""#))
+        .unwrap_or_default();
+    format!(r#"{{"$type": "board/repo/v1", "remote": "{remote}"{id}}}"#)
+}
+
+#[test]
+fn a_misplaced_repository_record_that_holds_an_id_names_the_path_it_belongs_at_as_its_twin_without_one_does()
+ {
+    let plain = board();
+    plain.write(
+        "repositories/crumbkit/board.json",
+        Item::File(&repository("crumbkit/other", None)),
+    );
+    let with = board();
+    ids_on(&with).write(
+        "repositories/crumbkit/board.json",
+        Item::File(&repository("crumbkit/other", Some(ONE))),
+    );
+    let mismatch = Status::Degraded(Code::RepoPathMismatch);
+    assert_eq!(status(&plain, "repositories/crumbkit/board.json"), mismatch);
+    assert_eq!(status(&with, "repositories/crumbkit/board.json"), mismatch);
+}
+
+#[test]
+fn two_repo_records_of_one_remote_that_hold_ids_are_each_a_duplicate_as_their_twins_without_ids_are()
+ {
+    let plain = board();
+    plain
+        .write("repos/a.json", Item::File(&repo("example-org/a", None)))
+        .write("work/a.json", Item::File(&repo("example-org/a", None)));
+    let with = board();
+    ids_on(&with)
+        .write(
+            "repos/a.json",
+            Item::File(&repo("example-org/a", Some(ONE))),
+        )
+        .write("work/a.json", Item::File(&repo("example-org/a", Some(TWO))));
+    let duplicate = Status::Degraded(Code::RepoDuplicateRemote);
+    for scenario in [&plain, &with] {
+        assert_eq!(status(scenario, "repos/a.json"), duplicate);
+        assert_eq!(status(scenario, "work/a.json"), duplicate);
+    }
+}
