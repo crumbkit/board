@@ -28,12 +28,13 @@ none` alone sends an empty list. A list of objects, such as `considered` on
 or beside them with `--stdin`.
 
 A string flag, and each item of a list flag, takes a value that starts with
-`-`, such as `--proves '- a line'` or `--labels -x`. A value that is
-exactly one of the command's flags, its own or a global one such as
-`--json`, is refused as `board::cli::usage`, such as
-`--title needs a value, and --json is a flag`, so a flag given without its
-value does not take the next flag. A number flag takes a negative number,
-and a boolean flag takes only `true` or `false`.
+`-`, such as `--proves '- a line'` or `--labels -x`. When the next word
+is `--`, or one of the command's flags, its own or a global one such as
+`--json`, alone or as `--open=false`, Board reads that word as a flag, so
+the text flag has no value and clap refuses the line as
+`board::cli::usage`, with `fields.argument` naming the text flag. A value
+given as `--title=--json` is sent as given. A number flag takes a negative
+number, and a boolean flag takes only `true` or `false`.
 
 ## Flags and stdin
 

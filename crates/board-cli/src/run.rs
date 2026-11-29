@@ -447,7 +447,7 @@ fn run_command(
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
     let parsed = crumbkit::try_parse_to::<graft::Parsed>(
         sink,
-        graft::command(found.as_slice(), root),
+        graft::joined(found.as_ref(), root, &mut arguments),
         &graft::tool(found.as_slice()),
         arguments.clone(),
     );

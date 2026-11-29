@@ -4,10 +4,10 @@
 
 - A plugin call's string flag, and each item of a list flag, takes a value
   that starts with `-`, such as `board changes plan-amend --proves '- a
-  line'`, which clap refused before as an unexpected argument. A value that
-  is exactly one of the command's flags, as in `--title --json`, is still
-  refused as `board::cli::usage`, saying `--title needs a value, and --json
-  is a flag`.
+  line'`, which clap refused before as an unexpected argument. When the
+  next word is `--` or one of the command's flags, as in `--title --json`
+  or `--title --open=false`, the line is still refused as
+  `board::cli::usage` naming `--title` as the flag without a value.
 - `board github pr-create --path /changes/<name>` runs as `--change
   /changes/<name>`, with `note: github pr-create reads --path as --change`
   on stderr. A line that gives both flags is still refused.

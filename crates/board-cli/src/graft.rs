@@ -432,19 +432,31 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                     .map(|choice| choice.as_str().map(str::to_owned))
                     .collect()
             });
-            let parser: ValueParser = match (kind, choices) {
-                ("array", choices) => Items {
-                    name: name.clone(),
-                    choices,
-                    path,
-                }
-                .into(),
-                ("string", choices) => Text(choices).into(),
-                ("integer", _) => clap::value_parser!(i64).map(Value::from).into(),
-                ("number", _) => StringValueParser::new()
-                    .try_map(|text| text.parse::<serde_json::Number>().map(Value::from))
+            let (parser, holds): (ValueParser, Holds) = match (kind, choices) {
+                ("array", choices) => (
+                    Items {
+                        name: name.clone(),
+                        choices,
+                        path,
+                    }
                     .into(),
-                ("boolean", _) => BoolValueParser::new().map(Value::from).into(),
+                    Holds::List,
+                ),
+                ("string", choices) => (Text(choices).into(), Holds::Text),
+                ("integer", _) => (
+                    clap::value_parser!(i64).map(Value::from).into(),
+                    Holds::Number,
+                ),
+                ("number", _) => (
+                    StringValueParser::new()
+                        .try_map(|text| text.parse::<serde_json::Number>().map(Value::from))
+                        .into(),
+                    Holds::Number,
+                ),
+                ("boolean", _) => (
+                    BoolValueParser::new().map(Value::from).into(),
+                    Holds::Boolean,
+                ),
                 _ => return None,
             };
             let help = property
@@ -472,20 +484,15 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                 help: format!("{help}{added}"),
                 parser,
                 path,
-                holds: match kind {
-                    "array" => Holds::List,
-                    "string" => Holds::Text,
-                    "boolean" => Holds::Boolean,
-                    _ => Holds::Number,
-                },
+                holds,
             })
         })
         .collect()
 }
 
 /// A string flag, whose property's `enum`, if any, lists `.0`, all strings.
-/// Help and `commands list` show them, and it takes any string but a flag's
-/// name, so the input schema judges the value as it judges stdin.
+/// Help and `commands list` show them, and it takes any string, so the
+/// input schema judges the value as it judges stdin.
 #[derive(Clone)]
 struct Text(Option<Vec<String>>);
 
@@ -498,9 +505,9 @@ impl TypedValueParser for Text {
         arg: Option<&Arg>,
         value: &std::ffi::OsStr,
     ) -> Result<Value, clap::Error> {
-        let text = StringValueParser::new().parse_ref(command, arg, value)?;
-        unswallowed(command, arg, &text)?;
-        Ok(Value::from(text))
+        StringValueParser::new()
+            .parse_ref(command, arg, value)
+            .map(Value::from)
     }
 
     fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
@@ -511,33 +518,6 @@ impl TypedValueParser for Text {
                 .map(|choice| PossibleValue::new(choice.clone())),
         ))
     }
-}
-
-/// Refuses `text`, given to the text flag `arg` of `command`, when it is
-/// exactly the spelling of a flag `command` takes, its own or a global one
-/// such as `--json` or `-h`. A text flag takes a value that starts with `-`,
-/// so this keeps a flag given without its value, as in `--title --json`,
-/// from taking the next flag as its value.
-fn unswallowed(command: &Command, arg: Option<&Arg>, text: &str) -> Result<(), clap::Error> {
-    if !text.starts_with('-') {
-        return Ok(());
-    }
-    let named = |flag: &Arg| {
-        flag.get_long()
-            .is_some_and(|long| text.strip_prefix("--") == Some(long))
-            || flag
-                .get_short()
-                .is_some_and(|short| text.strip_prefix('-') == Some(short.encode_utf8(&mut [0; 4])))
-    };
-    if !command.get_arguments().any(named) {
-        return Ok(());
-    }
-    let name = arg.and_then(Arg::get_long).unwrap_or_default();
-    Err(clap::Error::raw(
-        ErrorKind::InvalidValue,
-        format!("--{name} needs a value, and {text} is a flag; give the value after --{name}\n"),
-    )
-    .with_cmd(command))
 }
 
 /// An array flag's value: one item of the property `name`, whose `enum`, if
@@ -560,7 +540,6 @@ impl TypedValueParser for Items {
         value: &std::ffi::OsStr,
     ) -> Result<Element, clap::Error> {
         let text = StringValueParser::new().parse_ref(command, arg, value)?;
-        unswallowed(command, arg, &text)?;
         if text == NONE {
             return Ok(Element(None));
         }
@@ -588,6 +567,94 @@ impl TypedValueParser for Items {
     }
 }
 
+/// Rewrites `arguments` so each text flag of `found`, a string or a list of
+/// strings, that a word starting with `-` follows is given as
+/// `--<flag>=<word>`, so clap reads the word as its value, as in
+/// `--proves '- a line'`. A word that is `--` or names a flag the leaf
+/// takes, its own or a global one, alone or as
+/// `--<flag>=<value>`, is left to clap, which refuses the text flag as
+/// given without a value. A value already given as `--<flag>=<value>`
+/// and the words after `--` stay as given. Returns Board's command tree
+/// `root` with `found` grafted below `call`.
+pub(crate) fn joined(
+    found: Option<&Grafted>,
+    root: Command,
+    arguments: &mut Vec<OsString>,
+) -> Command {
+    let command = command(found.map_or(&[], std::slice::from_ref), root);
+    join(found, &command, arguments);
+    command
+}
+
+/// [`joined`]'s rewrite of `arguments` against `command`.
+fn join(found: Option<&Grafted>, command: &Command, arguments: &mut Vec<OsString>) {
+    let Some(Grafted {
+        name,
+        offered: Some((_, flags, ..)),
+        ..
+    }) = found
+    else {
+        return;
+    };
+    let text = |word: &str| {
+        let name = word.strip_prefix("--");
+        (flags.iter())
+            .filter(|flag| matches!(flag.holds, Holds::Text | Holds::List))
+            .any(|flag| name == Some(flag.name.as_str()))
+    };
+    let call = command.find_subcommand("call");
+    let leaf = call.and_then(|call| call.find_subcommand(name));
+    let globals = [Some(command), call].into_iter().flatten();
+    let globals =
+        globals.flat_map(|command| command.get_arguments().filter(|arg| arg.is_global_set()));
+    let known: Vec<&Arg> = globals
+        .chain(leaf.into_iter().flat_map(Command::get_arguments))
+        .collect();
+    // clap adds help to every command when it builds the tree.
+    let flag = |word: &str| {
+        if word == "--" {
+            return true;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let long = long.split_once('=').map_or(long, |(long, _)| long);
+            return long == "help" || known.iter().any(|arg| arg.get_long() == Some(long));
+        }
+        let mut short = word.strip_prefix('-').unwrap_or_default().chars();
+        match (short.next(), short.next()) {
+            (Some(short), None) => {
+                short == 'h' || known.iter().any(|arg| arg.get_short() == Some(short))
+            }
+            _ => false,
+        }
+    };
+    // The leaf's words start after its target, the first word after `call`
+    // that names one, as `find` reads it.
+    let Some(after) = arguments.iter().position(|word| word == "call") else {
+        return;
+    };
+    let Some(start) = (arguments.iter().enumerate().skip(after + 1))
+        .find(|(_, word)| word.to_str() == Some(name.as_str()))
+        .map(|(at, _)| at + 1)
+    else {
+        return;
+    };
+    let mut at = start;
+    while at + 1 < arguments.len() {
+        let (Some(word), Some(next)) = (arguments[at].to_str(), arguments[at + 1].to_str()) else {
+            at += 1;
+            continue;
+        };
+        if word == "--" {
+            return;
+        }
+        if text(word) && next.starts_with('-') && !flag(next) {
+            let together = format!("{word}={next}");
+            arguments.splice(at..=at + 1, [OsString::from(together)]);
+        }
+        at += 1;
+    }
+}
+
 /// Board's command tree, with each of `grafted` below `call`. A target
 /// that no installed plugin offers takes any words, help among them, so
 /// the run reaches Board's refusal of the target.
@@ -605,7 +672,6 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         .long(flag.name.clone())
                         .value_parser(flag.parser.clone())
                         .allow_negative_numbers(true)
-                        .allow_hyphen_values(matches!(flag.holds, Holds::Text | Holds::List))
                         .help(flag.help.clone());
                     // A bare boolean flag reads as `true`, as `--flag true` does.
                     let arg = if flag.holds == Holds::Boolean {
