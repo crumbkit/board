@@ -157,23 +157,17 @@ pub(crate) fn merge_trees(
     })
 }
 
-/// `tree` with the `kept` of each conflict record under `conflicts/` set
-/// to the side whose blob `tree` holds at the record's path, drawing an id
-/// for each corrected record without one when the repository gives ids. A
-/// sync calls it only on a merge it goes on to write, so a refused sync
-/// draws no id.
+/// [`Merge::settle_kept`] on `tree`. A sync calls it only on a merge it
+/// goes on to write, so a refused sync draws no id.
 pub(crate) fn settle_kept(repository: &Repository, tree: ObjectId) -> Result<ObjectId, GitError> {
     let merge = Merge {
         repository,
-        // Settling reads only conflict records and the blobs they name,
-        // and never asks about a pin's ancestry.
         descends: &|_, _, _| Ancestry::Unknown,
         conflicts: Vec::new(),
         pins: Vec::new(),
         schemas: Vec::new(),
     };
-    let root = repository.gix_id(tree)?;
-    Ok(model_id(&merge.settle_kept(root)?))
+    Ok(model_id(&merge.settle_kept(repository.gix_id(tree)?)?))
 }
 
 struct Merge<'a> {
