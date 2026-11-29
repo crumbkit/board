@@ -17,6 +17,10 @@
 
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
+- `changes attach` checks a target the board's index holds, and counts
+  the attached records, from the snapshot it reads the change through, so
+  it takes one snapshot in place of three. A target the index does not
+  hold, such as a path beneath a link, is still checked through `refs`.
 - `board about <subject>` prints, in one read of the index, what is open on
   a subject: the open changes, each with the `board changes next --path`
   command for its next step, the questions no answer names, the five newest
