@@ -1,12 +1,17 @@
 //! `board put`'s credential scan on the command line: a batch line holding
 //! a token is refused without printing it, the run refuses when gitleaks is
 //! missing, and only the owner's put outside a batch takes
-//! `--allow-credential`. The approval itself is tested in board-ops.
+//! `--allow-credential`. An answer's reason and a plugin's decide text,
+//! which the personal board stores, are scanned too. The approval itself
+//! is tested in board-ops.
 
 use std::ffi::OsString;
 use std::path::Path;
 
-use super::{board, board_environment, text};
+use board_model::Effect;
+use board_scenario::{Item, Scenario};
+
+use super::{BINARY_NAME, Context, Ran, board, board_environment, run, text};
 
 /// A GitHub token that gitleaks flags, made for this run.
 fn secret() -> String {
@@ -143,4 +148,120 @@ fn allow_credential_is_refused_in_a_batch_and_under_a_plugin() {
         text(&ran.stderr)
     );
     assert!(!scenario.workdir().join("tasks/a.json").exists());
+}
+
+/// A board whose puts do not commit, so a test needs no git identity.
+fn uncommitted() -> Scenario {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    );
+    scenario
+}
+
+/// `board <arguments>` in `directory`, with `personal` as the personal
+/// board, a cache so writes are scanned, the real gitleaks named by path,
+/// and `BOARD_PLUGIN` set to `plugin` when one is named.
+fn personally(
+    directory: &Path,
+    personal: &Scenario,
+    plugin: Option<&str>,
+    arguments: &[&str],
+    stdin: &[u8],
+) -> crate::report::Output {
+    let xdg = Scenario::new();
+    let known = serde_json::json!({"personal": personal.path()}).to_string();
+    xdg.write("board/config.json", Item::File(&known));
+    let context = Context {
+        cache: Some(directory.join("../cache")),
+        boards: Some(xdg.workdir().join("board/config.json")),
+        environment: board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            plugin: plugin.map(OsString::from),
+            ..board_plugin::Environment::default()
+        },
+        ..super::context_in(directory)
+    };
+    let arguments = std::iter::once(BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    run(arguments, &context, &mut &stdin[..], &mut Ran::default())
+}
+
+/// Every byte of every file in `directory`, outside `.git`, as text.
+fn everything(directory: &Path) -> String {
+    let mut found = String::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.file_name().is_some_and(|name| name == ".git") {
+                continue;
+            }
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found += &String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn an_answer_whose_refusal_reason_holds_a_token_is_refused_and_stores_nothing() {
+    let (personal, token) = (uncommitted(), secret());
+    let effect = Effect::new(
+        "/b".into(),
+        "tasks".parse().unwrap(),
+        "put".into(),
+        "/x".into(),
+    );
+    let id = effect.id();
+    let pending = serde_json::to_string(&effect).unwrap();
+    personal.write(&format!("effects/pending/{id}.json"), Item::File(&pending));
+    let reason = format!("leaked {token}");
+    let arguments = ["answer", id.as_str(), "refuse", "--reason", reason.as_str()];
+    let ran = personally(personal.workdir(), &personal, None, &arguments, b"");
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert_ne!(ran.code, 0, "{shown}");
+    assert!(shown.contains("board::put::credential"), "{shown}");
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(!shown.contains("--allow-credential <rule>"), "{shown}");
+    assert!(
+        !personal
+            .workdir()
+            .join(format!("effects/seen/{id}.json"))
+            .exists()
+    );
+    assert!(!everything(personal.workdir()).contains(&token));
+}
+
+#[test]
+fn a_plugins_decide_whose_text_holds_a_token_is_refused_and_files_no_pending_effect() {
+    let (scenario, personal, token) = (uncommitted(), uncommitted(), secret());
+    let arguments = [
+        "decide",
+        "--capability",
+        "review.comment",
+        "--path",
+        "/notes/n",
+        "--text",
+        "-",
+    ];
+    let shown_text = format!("export GH={token}\n");
+    let ran = personally(
+        scenario.workdir(),
+        &personal,
+        Some("review"),
+        &arguments,
+        shown_text.as_bytes(),
+    );
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert_ne!(ran.code, 0, "{shown}");
+    assert!(shown.contains("board::put::credential"), "{shown}");
+    assert!(!shown.contains(&token), "{shown}");
+    assert!(!personal.workdir().join("effects/pending").exists());
+    assert!(!everything(personal.workdir()).contains(&token));
 }

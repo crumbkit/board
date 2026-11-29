@@ -200,6 +200,8 @@ impl EffectError {
             Self::Unshown { .. } if shown => refusal.with_hint(format!("a decide shows the owner a JSON object, or UTF-8 text, of at most {MAX_DECIDE_BYTES} bytes; give the content the op will write")),
             Self::CredentialAsked { id, .. } => refusal.with_hint(format!("the owner runs `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then run the same put again")),
             Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential; to change the answer, the owner removes /effects/seen/{id} in the personal board, and the same put asks again")),
+            // The personal board's own writes allow no rule.
+            Self::Write { source } if source.code() == Code::PutCredential => refusal.with_hint("remove the credential from the answer's reason or the text the decide shows; the personal board's writes of answers and pending effects take no --allow-credential"),
             _ => refusal,
         }
     }
@@ -461,7 +463,7 @@ impl Board {
     /// is decided on disk, so a path spelled in another case reaches the file
     /// it writes. Without a plugin the change is made, once the owner signs
     /// it if [`owner_signs`].
-    pub(crate) fn gate(&self, target: &Target, change: Change<'_>) -> Result<(), EffectError> {
+    pub(crate) fn gate(&self, target: &Target, change: Change<'_>) -> Result<(), PutError> {
         let Some(plugin) = &self.asker.plugin else {
             return self.owner_put(target, change);
         };
@@ -472,7 +474,8 @@ impl Board {
                 plugin: plugin.clone(),
                 path: None,
                 what: format!("{} {landed}, which is not a logical path", change.verb()),
-            });
+            }
+            .into());
         };
         let landing = (target.path.as_str(), on_disk.as_str(), &path);
         match owners(landing, change) {
@@ -480,7 +483,8 @@ impl Board {
                 plugin: plugin.clone(),
                 path: Some(path),
                 what,
-            }),
+            }
+            .into()),
             None => Ok(()),
         }
     }
@@ -489,12 +493,13 @@ impl Board {
     /// [`owner_signs`] or [`removes_config`] needs the owner to sign
     /// [`Effect::owner_write`] now,
     /// with Touch ID, while the put holds the lock; Board keeps no
-    /// signature of it.
+    /// signature of it. A put whose content holds a credential is refused
+    /// before the statement is built, so the statement never holds one.
     #[expect(
         clippy::disallowed_methods,
         reason = "board-ops's effects module builds the owner-write statement it signs"
     )]
-    fn owner_put(&self, target: &Target, change: Change<'_>) -> Result<(), EffectError> {
+    fn owner_put(&self, target: &Target, change: Change<'_>) -> Result<(), PutError> {
         if !self.asker.sign_owner_writes {
             return Ok(());
         }
@@ -509,6 +514,10 @@ impl Board {
             path: landed.clone(),
             why,
         };
+        if let Change::Put(canonical, ..) = change {
+            let shown = (landed.parse().ok()).unwrap_or_else(LogicalPath::root);
+            self.refuse_any_credential(&shown, &target.path, canonical)?;
+        }
         let (mut record, mut text) = (None, None);
         if let Change::Put(canonical, admitted, shape) = change {
             if shape == Shape::File {
@@ -523,7 +532,7 @@ impl Board {
         let statement = Effect::owner_write(&root, change.op(), &landed, record, text);
         decide::signature(&self.asker.signing, Path::new(&root), &statement)
             .map(|_| ())
-            .map_err(unsigned)
+            .map_err(|why| unsigned(why).into())
     }
 }
 

@@ -207,7 +207,21 @@ impl Board {
 
     /// Checks one record and finds where it lands in `view`, under the lock
     /// that the write will hold, so that what is checked is what is written.
+    /// A refusal never prints a path gitleaks finds a credential in.
     pub(crate) fn prepare<'b>(
+        &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<Prepared, PutError> {
+        (self.prepare_record(lock, view, schemas, path, expect, bytes))
+            .map_err(|error| self.unechoed(path, error))
+    }
+
+    fn prepare_record<'b>(
         &'b self,
         _lock: &Lock,
         view: &mut Resolver<'_, '_>,
@@ -301,6 +315,12 @@ impl Board {
             }),
         );
         if !stale.is_empty() {
+            let stale = (stale.into_iter())
+                .map(|(at, error)| match prepared.get(at) {
+                    Some(item) => (at, self.unechoed(&item.path, error)),
+                    None => (at, error),
+                })
+                .collect();
             return Err(Failure::Lines(stale));
         }
         let written = self.identified(prepared, removed)?;
@@ -360,7 +380,9 @@ impl Board {
         Ok(PutReport {
             removed,
             mended,
-            allowed: scan.found.into_iter().map(|(_, found)| found).collect(),
+            allowed: (scan.found.into_iter())
+                .map(|(_, found)| Credential { commit, ..found })
+                .collect(),
             ..PutReport::new(writes, commit)
         })
     }
@@ -575,7 +597,7 @@ pub enum PutError {
     #[error(transparent)]
     Open(Box<OpenError>),
     /// A line the write adds holds what gitleaks finds as a credential.
-    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
+    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", credential::shown_path(&.0.path), .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
     Credential(Box<Credential>),
     /// A new path or the commit message holds what gitleaks finds as a
     /// credential; the refusal names neither.
@@ -685,7 +707,7 @@ impl PutError {
             Self::Open(error) => error.fields(),
             Self::Credential(found) => Fields {
                 pointer: found.pointer.clone(),
-                ..Fields::at(&found.path)
+                ..Fields::at(&credential::shown_path(&found.path))
             },
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
@@ -704,6 +726,11 @@ impl PutError {
         match self {
             Self::Effect(error) => error.refusal(),
             Self::Refs(error) => remove::unsearched(error),
+            // A finding in a path or the commit message cannot be allowed.
+            Self::NamedCredential { .. } => Refusal::new(self.code(), self, &self.fields())
+                .with_hint(
+                    "put the same content at a path that holds no credential, or give --bulk a reason that holds none; --allow-credential cannot admit a credential in a path or the commit message",
+                ),
             _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }

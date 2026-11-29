@@ -27,10 +27,14 @@ pub(crate) enum Scanner {
     TooOld { version: String },
 }
 
-/// `gitleaks version` on the host's PATH, against [`OLDEST`].
+/// `gitleaks version`, run from the fixed path the host names and never
+/// from `PATH`, against [`OLDEST`]. A host that names none has none.
 pub(crate) fn scanner(host: &dyn Host) -> Scanner {
+    let Some(program) = host.gitleaks() else {
+        return Scanner::Missing;
+    };
     let ran = host.run(&Run {
-        program: "gitleaks",
+        program: &program,
         arguments: &["version".to_owned()],
         directory: None,
         input: &[],
@@ -124,8 +128,12 @@ pub(crate) const SCRATCH: &str = board_ops::gitleaks::SCRATCH;
 
 impl Scan {
     /// Scans exactly the commits `pushing` sends from `board` with gitleaks
-    /// at nice 10, then deletes the report.
+    /// at nice 10, run from the fixed path the host names, then deletes the
+    /// report.
     pub(crate) fn run(&self, host: &dyn Host, board: &Path, pushing: &Pushing) -> Scanned {
+        let Some(program) = host.gitleaks() else {
+            return Scanned::Failed(ScanFailure::NotStarted);
+        };
         let Ok(scratch) = board_index::scratch_directory(&self.state, SCRATCH) else {
             return Scanned::Failed(ScanFailure::Unreadable);
         };
@@ -142,7 +150,7 @@ impl Scan {
         let mut arguments: Vec<String> = [
             "-n",
             "10",
-            "gitleaks",
+            &program,
             "git",
             "--no-banner",
             "--redact",

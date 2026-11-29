@@ -92,6 +92,19 @@ impl Board {
     /// any its frontmatter makes, so the report says what `check` will.
     pub(super) fn prepare_file<'b>(
         &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<Prepared, PutError> {
+        (self.prepare_bytes(lock, view, schemas, path, expect, bytes))
+            .map_err(|error| self.unechoed(path, error))
+    }
+
+    fn prepare_bytes<'b>(
+        &'b self,
         _lock: &Lock,
         view: &mut Resolver<'_, '_>,
         schemas: &mut Schemas<'b>,

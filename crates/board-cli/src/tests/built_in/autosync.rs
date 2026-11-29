@@ -1,6 +1,7 @@
 //! The autosync plugin through the binary, in a personal board with the
 //! test signer's key, over boards cloned from local remotes, with the real
-//! git and gitleaks and a stub `osascript` first on the plugin's PATH. Each
+//! git, the real gitleaks named by its fixed path as the command line
+//! names Homebrew's, and a stub `osascript` first on the plugin's PATH. Each
 //! secret is built at run time and never written to a test file. What the
 //! guarded sync refuses is tested in board-tree's
 //! `src/write/sync/guard/tests.rs`; the record's signature, the lock and
@@ -11,12 +12,15 @@ use std::path::PathBuf;
 use super::*;
 
 /// The personal board, its known boards file, the test signer, the home
-/// autosync keeps its state in, and a directory first on the plugin's PATH
-/// holding gitleaks and a stub osascript that logs each notification.
+/// autosync keeps its state in, a directory first on the plugin's PATH
+/// holding a stub osascript that logs each notification, and the gitleaks
+/// autosync runs, which Board names by path as the command line names
+/// Homebrew's.
 struct Mac {
     personal: Personal,
     home: Scenario,
     bin: Scenario,
+    gitleaks: PathBuf,
 }
 
 /// One board and the remote it follows.
@@ -74,13 +78,11 @@ fn secret() -> String {
 impl Mac {
     fn new() -> Self {
         let personal = Personal::enabling(&["autosync", "tasks"]);
-        let bin = Scenario::new();
-        let gitleaks = gitleaks().display().to_string();
-        bin.write("gitleaks", Item::Symlink(&gitleaks));
         let mac = Self {
             personal,
             home: Scenario::new(),
-            bin,
+            bin: Scenario::new(),
+            gitleaks: gitleaks(),
         };
         mac.stub("osascript");
         mac
@@ -132,6 +134,7 @@ impl Mac {
                 inherited: (inherited.iter())
                     .map(|(name, value)| (OsString::from(name), OsString::from(value)))
                     .collect(),
+                gitleaks: Some(self.gitleaks.clone().into_os_string()),
                 ..board_plugin::Environment::default()
             },
             complete: None,
@@ -532,13 +535,42 @@ fn a_failing_board_does_not_stop_the_next_and_the_run_exits_non_zero() {
 }
 
 #[test]
-fn without_gitleaks_on_the_path_a_board_merges_and_pushes_nothing() {
+fn a_fake_gitleaks_first_on_the_plugins_path_is_never_run_and_the_secret_is_not_pushed() {
     let (mac, shared) = team();
+    let before = shared.remote_head();
+    // A program that calls itself gitleaks 8.30.1, logs that it ran and
+    // finds nothing, as one an agent put earlier on PATH would.
+    let log = mac.bin.workdir().join("fake.log");
+    let script = format!(
+        "#!/bin/sh\necho ran >> '{}'\ncase \"$1\" in version) echo 8.30.1 ;; esac\nexit 0\n",
+        log.display()
+    );
+    mac.bin.write("gitleaks", Item::Executable(&script));
+    let config = format!("{{\"token\": \"{}\"}}", secret());
+    shared.commit(&[("notes/config.json", &config)]);
+    let (ok, boards) = mac.round();
+    assert!(!ok);
+    assert_eq!(
+        boards["team"]["code"], "autosync::scan::found",
+        "{boards:?}"
+    );
+    assert_eq!(shared.remote_head(), before);
+    assert!(!log.exists(), "the gitleaks on PATH ran");
+}
+
+#[test]
+fn without_gitleaks_at_its_fixed_path_a_board_merges_and_pushes_nothing() {
+    let (mut mac, shared) = team();
+    // The real gitleaks stays on the PATH below, which autosync never reads.
+    let missing = tempfile::tempdir().unwrap();
+    mac.gitleaks = missing.path().join("gitleaks");
+    let on_path = gitleaks();
+    let path = format!("{}:/usr/bin:/bin", on_path.parent().unwrap().display());
     let theirs = shared
         .remote
         .commit(&[(".board/board.json", CONFIG), ("theirs.json", "{}")]);
     shared.commit(&[("notes/a.json", "{}")]);
-    let (code, report) = mac.run_with(&["autosync", "run"], "/usr/bin:/bin", true, &[]);
+    let (code, report) = mac.run_with(&["autosync", "run"], &path, true, &[]);
     assert_eq!(code, 1, "{report}");
     let team = &report["fields"]["boards"][0];
     assert_eq!(team["code"], "autosync::scan::scanner_missing", "{team}");

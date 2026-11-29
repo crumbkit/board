@@ -10,6 +10,7 @@ use board_scenario::{Item, Scenario};
 use serde_json::{Map, json};
 
 use super::*;
+use crate::query::MAX_LIMIT;
 use crate::tests::open;
 use crate::{CallFailed, Plugins};
 
