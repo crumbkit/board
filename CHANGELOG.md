@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The new built-in `handoff` plugin keeps handoffs, research reports, retros
+  and role state as `handoff/doc/v1` Markdown records beside their subject,
+  each `current` or `superseded`. `board handoff write` writes one, fills
+  `$type`, `by`, `written` and `status`, prints its path, and marks the
+  current handoff or role state with the same kind, subject and role
+  superseded in the same commit; a research report or retro supersedes
+  another only when `--supersedes` names it. `board handoff show` prints the
+  current record with its body, `board handoff list` lists the current ones
+  and `--all` adds the superseded. `board handoff adopt` gives existing
+  Markdown files the frontmatter where they lie, keeping each body byte for
+  byte, and `--dry-run` prints what it would write. The board-handoff mod's
+  prompt now says to write the handoff with `board handoff write`.
+
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without

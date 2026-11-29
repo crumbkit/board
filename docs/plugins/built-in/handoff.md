@@ -1,0 +1,143 @@
+# The handoff plugin
+
+This file holds detail for docs/plugins/built-in.md. It says why handoffs, research
+reports, retros and role state are one typed record, and how the built-in
+`handoff` plugin keeps exactly one of them current.
+plugins/handoff/README.md lists the record's fields, the capabilities and
+the refusals. plugins/handoff/SKILL.md says how an agent uses them.
+
+## Why one type
+
+Before this plugin, agents wrote these files as plain Markdown, in at least
+seven layouts: a dated folder of handoffs, one file per project rewritten in
+place, a folder per project, an archive folder, and files named for a role.
+Nothing said which file was the one to read, so a reader took the newest by
+name or by modification time, and an old resume line pointed at a file that
+had since been replaced.
+
+`handoff/doc/v1` is the frontmatter of such a file, as `prompts/prompt/v1`
+is the frontmatter of a prompt. The body stays the Markdown a session
+writes. The frontmatter says what the file is (`kind`), what it concerns
+(`subject`), whose it is (`role`), who wrote it and when (`by`, `written`),
+and whether it is still the one to read (`status`, `superseded_by`). One
+type covers the four kinds because they share every field and every reader:
+`board about`, the lead, and a session resuming work all ask "what is the
+current record for this subject?".
+
+The type adds no shared shape. `by` is the `Actor` every record that names
+who acted uses, `subject` and `superseded_by` are typed references, and the
+three enums are inline.
+
+## Where records go
+
+A record lies beside its subject, in a folder named for its kind:
+`handoffs/`, `research/`, `retros/` or `roles/<role>/`. A subject that is a
+file gives its name without the extension as the folder above, so a task at
+`/tasks/fix.md` keeps its handoffs in `/tasks/fix/handoffs/`. The file name
+is the UTC time the write started and a slug of the title, so names sort by
+time and two writes of the same title a second apart do not collide.
+
+Records in a mounted repository are written through the mount, as any put
+is, so a handoff about a change in another board lands in that board.
+
+## Which record is current
+
+`status` is `current` or `superseded`. The plugin owns this field; a
+session that writes a record owns its body.
+
+- A handoff or role state replaces the record before it. `write` finds the
+  current record with the same kind, subject and role in the board's index
+  and marks it superseded by the new record, in the same put, so the board
+  never holds two current handoffs for one subject and role through this
+  plugin. A record with no role is its own group.
+- A research report or retro stands beside the others. A new report about
+  the same subject is often about a different question, so `write`
+  supersedes one only when `--supersedes` names it.
+- A superseded record names its replacement in `superseded_by`. A reader of
+  an old path, such as `/projects/lead/handoff.md`, sees where to go.
+
+`show` prints the newest current record for a subject, kind and, when given,
+role. When the board holds more than one current record that matches, as
+after two sessions adopted files at once, it prints the newest, lists the
+others in `also_current`, and warns `handoff::show::several_current`.
+`list` reads the same index and prints the current records, or every record
+with `--all`.
+
+Marking a record superseded edits two lines of its frontmatter: the
+`status` line and the `superseded_by` line, which it adds when missing.
+Every other byte, its `$id` among them, stays as it was, so the record
+keeps its id and its body. A record whose frontmatter has no single
+`status:` line is refused as `handoff::record::not_plain`, since the plugin
+will not guess how to rewrite it.
+
+## Writing
+
+`write` takes the kind, subject, role and title as flags and the body with
+`--body`, and fills `$type`, `by`, `written` and `status`. It warns where it
+can instead of refusing:
+
+- A body that opens with frontmatter gives the title, kind, subject and
+  role no flag gives. Its other fields are dropped with
+  `handoff::frontmatter::dropped`, because the type has no field for them.
+- With no session, program, person or agent named, and neither
+  `BOARD_SESSION` nor Claude Code's session id set, `by` records an unknown
+  agent and the write warns `handoff::write::no_author`.
+- A handoff over 8,000 bytes is written, with the warning
+  `handoff::write::over_budget` naming the lead handoff budget rule.
+
+It refuses only what would make a record nobody can find: no kind, subject
+or title (`handoff::write::incomplete`, whose hint is the smallest valid
+write), role state with no role, a relative subject, and a `--supersedes`
+that names something other than a current record.
+
+A plugin capability reads its input as flags or as one JSON object on
+stdin, so the body cannot come on stdin as raw Markdown. `--body=<text>`
+takes it whole; the `=` form keeps a body that starts with `---` from being
+read as a flag.
+
+## Adopting files
+
+`adopt` gives existing files the frontmatter where they lie, so no path an
+old resume line names moves. It fills each field from the first of these
+that gives it: a flag; frontmatter the file already has without a `$type`;
+where the file lies; and, for the title, the file's first `# ` heading or
+its name. Where the file lies says:
+
+| Path | Kind | Subject | Role |
+| --- | --- | --- | --- |
+| `<subject>/handoffs/…` or `<subject>/handoff-archive/…` | handoff | `<subject>` | flag |
+| `<subject>/research/…` | research | `<subject>` | flag |
+| `<subject>/retros/…` | retro | `<subject>` | flag |
+| `<subject>/roles/<role>/…` | role-state | `<subject>` | `<role>` |
+| `<subject>/handoff.md`, `<subject>/handoff-*.md` | handoff | `<subject>` | flag |
+| `<subject>/<role>.md`, such as `orchestrator.md` | role-state | `<subject>` | `<role>` |
+
+A folder at the root, such as `/handoffs/2026-11-20/`, gives the kind but
+no subject, so such a file needs `--subject`. `written` is `--written`, else
+the file's own `written`, `updated` or `date` field, else the last date the
+path names, such as `20261125T0047Z` or `2026-11-20`, else the time of the
+call with the warning `handoff::adopt::undated`. The plugin reads no git
+history, so an undated file rewritten in place, such as a project's
+`handoff.md`, is dated by the call and becomes its group's current record.
+
+Among the files one call adopts and the records the board already holds,
+the newest handoff or role state per subject and role becomes current and
+the rest are superseded by it. A research report or retro is adopted as
+current. Each file is one commit, and the current file of each group is
+written first, so a superseded file never names a record that does not
+exist yet. A file that already has typed frontmatter is skipped, so a run
+that stopped part way can run again.
+
+`--dry-run` reads the same files and prints the same plan, the frontmatter
+each file would gain and the records each commit would mark superseded,
+and writes nothing. Migrating a board is a dry run shown to the owner, then
+the same call without `--dry-run`.
+
+## What stays out
+
+- The plugin deletes nothing. Git history keeps every version of every
+  record.
+- A queue of work waiting for a role stays a plain file; it changes too
+  often to be a record with a current one.
+- `board about` still finds handoff and research files by path. Reading
+  this type instead is a later change.

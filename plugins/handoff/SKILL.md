@@ -1,0 +1,86 @@
+---
+name: handoff
+description: 'Handoffs, research reports, retros and role state as typed records, each current or superseded. Use it to write a handoff or report and to read the current one.'
+---
+
+# handoff
+
+A handoff, a research report, a retro or a role's state is a Markdown file
+whose frontmatter is a `handoff/doc/v1` record. It lies beside its subject,
+the project, change or task it concerns. Exactly one handoff per subject and
+role is `current`; the ones it replaced are `superseded` and name it in
+`superseded_by`. Never put a credential in one.
+
+## Read the current one
+
+- `board handoff show --subject /projects/lead --role lead` prints the
+  current lead handoff with its body. Leave out `--role` to take the newest
+  of any role. Add `--kind role-state`, `research` or `retro` for another
+  kind; the default is `handoff`.
+- `board handoff list` lists every current record by subject, kind and role.
+  Narrow it with `--subject`, `--kind` and `--role`. `--all` adds the
+  superseded ones.
+- A file an old resume line names, such as `/projects/lead/handoff.md`, may
+  be superseded. Its frontmatter's `superseded_by` names the record to read.
+
+## Write one
+
+```bash
+board handoff write --kind handoff --subject /projects/lead --role lead \
+  --title 'Lead handoff: signing and the release' --body="$(cat handoff.md)"
+```
+
+- The write fills `$type`, `by`, `written` and `status: current`, and prints
+  the path it wrote, such as
+  `/projects/lead/handoffs/20261125T004748Z-lead-handoff-signing-and-the-release.md`.
+- `by` is the session `BOARD_SESSION` or Claude Code names. Pass `--session
+  local_<id>`, `--program`, `--person` or `--agent` to name the writer.
+- A handoff or role state marks the current record with the same kind,
+  subject and role superseded, in the same commit. A research report or
+  retro supersedes nothing unless `--supersedes <path>` names the record it
+  replaces.
+- A role-state record needs `--role`, one of `lead`, `orchestrator`,
+  `asker`, `assistant` and `worker`. It goes in `roles/<role>/`.
+- The body may start with frontmatter. Its `title`, `kind`, `subject` and
+  `role` fill what no flag gives, and any other field is dropped with a
+  warning.
+- Give the body as `--body=<text>`, with `=`, because a body that starts
+  with `---` is otherwise read as a flag. To send it as JSON instead, pipe
+  `{"body": "..."}` and add `--stdin`; the flags replace the fields of the
+  same name.
+
+## Adopt plain files
+
+`board handoff adopt --path <file> --dry-run` prints the frontmatter each
+file would gain and the records each commit would mark superseded, and
+writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
+`--path` for several files.
+
+- Each file keeps its body byte for byte and stays where it lies. Each
+  adopted file is one commit.
+- A folder named `handoffs`, `handoff-archive`, `research`, `retros` or
+  `roles/<role>` above the file gives its kind and its subject. A file named
+  `handoff.md` is a handoff about its folder, and one named for a role, such
+  as `orchestrator.md`, is that role's state. Pass `--kind`, `--subject` and
+  `--role` where the path says nothing.
+- The title is the file's first `# ` heading, else its name. `written` is
+  `--written`, else the file's `written`, `updated` or `date` frontmatter,
+  else the last date its path names, else now with a warning.
+- Among the files and the records already typed, the newest handoff or role
+  state per subject and role becomes current and the rest are superseded by
+  it.
+- A file that already has typed frontmatter is skipped, so running adopt
+  again is safe.
+
+## Codes
+
+- `handoff::write::incomplete`: give `--kind`, `--subject` and `--title`.
+- `handoff::write::no_role`: role state needs `--role`.
+- `handoff::write::over_budget` (a warning): a handoff over 8,000 bytes
+  breaks /rules/handoff/lead-handoff-budget. Rewrite it as current state.
+- `handoff::show::none`: no current record matches; run the `list --all`
+  command its hint names.
+- `handoff::supersedes::not_a_record` and `not_current`: name a current
+  `handoff/doc/v1` record, or adopt the file first.
+- `handoff::adopt::skipped` (a warning): the file is not Markdown, already
+  typed, or its kind or subject is unknown; the `why` says which.

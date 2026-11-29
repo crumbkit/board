@@ -89,6 +89,7 @@ test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count a
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/its context holds 280,000 tokens, at or over its limit of 280,000/)
   expect(submitted[0]).toMatch(/handoff skill/)
+  expect(submitted[0]).toMatch(/`board handoff write`/)
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!)).toMatchObject({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })
 })

@@ -908,6 +908,7 @@ mod boundary;
 mod changes;
 mod evals;
 mod github;
+mod handoff;
 mod init;
 mod jira;
 mod map;

@@ -1,0 +1,472 @@
+//! `adopt`: give plain Markdown files the handoff frontmatter where they
+//! lie, one commit per file, keeping each body byte for byte. What a flag
+//! leaves out comes from frontmatter the file already has, then from where
+//! the file lies, then from its first heading. The newest handoff or role
+//! state per subject and role becomes current and the rest are superseded
+//! by it.
+
+use std::collections::BTreeMap;
+
+use board_ops::{Host, PluginError};
+use board_plugin::shape::{BoardPath, Person, Prose, SessionId, Slug, Timestamp};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::doc::{
+    Front, GIVEN, actor, held, named, now, order, read, split, superseded, unknown_actor,
+};
+use crate::records::{Kind, Role, Status};
+use crate::{refused, warn};
+
+/// The files to adopt and what to give them.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "AdoptInput")]
+pub(crate) struct Input {
+    /// Each Markdown file to adopt, such as /projects/lead/handoff.md.
+    #[schemars(with = "Vec<BoardPath>", length(min = 1))]
+    path: Vec<String>,
+    /// The kind, when where the files lie does not say it.
+    kind: Option<Kind>,
+    /// The subject, when where the files lie does not say it.
+    #[schemars(with = "Option<BoardPath>")]
+    subject: Option<String>,
+    /// The role whose handoff or state the files hold.
+    role: Option<Role>,
+    /// The title, in place of each file's first heading.
+    #[schemars(with = "Option<Prose>", length(min = 1))]
+    title: Option<String>,
+    /// When the files were written, in place of a date in their paths.
+    #[schemars(with = "Option<Timestamp>")]
+    written: Option<String>,
+    /// Print what adopt would write, and write nothing.
+    dry_run: Option<bool>,
+    /// The session that wrote the files, by its local_ id; an unknown agent
+    /// when nothing names the writer.
+    #[schemars(with = "Option<SessionId>")]
+    session: Option<String>,
+    /// The program that wrote the files, such as claude-code.
+    #[schemars(with = "Option<Slug>")]
+    program: Option<String>,
+    /// The person who wrote the files.
+    #[schemars(with = "Option<Person>")]
+    person: Option<String>,
+    /// The name the agent that wrote the files was given.
+    #[schemars(with = "Option<Prose>")]
+    agent: Option<String>,
+}
+
+/// What adopt did, or would do, with each file.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "AdoptOutput")]
+pub(crate) struct Output {
+    dry_run: bool,
+    files: Vec<File>,
+}
+
+/// One file: its outcome, the frontmatter it gains, and the records its
+/// commit marks superseded.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct File {
+    path: String,
+    outcome: Outcome,
+    /// Why the file was skipped; null when it was adopted.
+    why: Option<String>,
+    /// The frontmatter the file gains; null when it was skipped.
+    frontmatter: Option<Map<String, Value>>,
+    /// The typed records the file's commit marks superseded by it.
+    supersedes: Vec<String>,
+    /// The commit that holds the file, or null for a dry run, a skipped
+    /// file, or a board that does not commit each put.
+    commit: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Outcome {
+    Adopted,
+    WouldAdopt,
+    Skipped,
+}
+
+/// A file to adopt and what it gains.
+struct Planned {
+    path: String,
+    blob: String,
+    text: String,
+    body_at: usize,
+    front: Front,
+    supersedes: Vec<(String, String)>,
+}
+
+/// What a file's path says about it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Inferred {
+    pub(crate) kind: Option<Kind>,
+    pub(crate) subject: Option<String>,
+    pub(crate) role: Option<Role>,
+}
+
+pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
+    let given: Input = PluginError::read_input("handoff", "adopt", input)?;
+    let dry_run = given.dry_run.unwrap_or(false);
+    let by = actor(
+        host,
+        given.session.clone(),
+        given.program.clone(),
+        given.person.clone(),
+        given.agent.clone(),
+    )
+    .unwrap_or_else(unknown_actor);
+    let mut files = Vec::new();
+    let mut planned = Vec::new();
+    let mut paths = given.path.clone();
+    paths.dedup();
+    for path in paths {
+        match plan(host, &given, &by, &path) {
+            Ok(plan) => planned.push(plan),
+            Err(why) => {
+                warn(
+                    host,
+                    "handoff::adopt::skipped",
+                    format!("adopt skipped {path}: {why}"),
+                    &[("path", json!(path))],
+                );
+                files.push(File {
+                    path,
+                    outcome: Outcome::Skipped,
+                    why: Some(why),
+                    frontmatter: None,
+                    supersedes: Vec::new(),
+                    commit: None,
+                });
+            }
+        }
+    }
+    settle(host, &mut planned)?;
+    // The current file of each group goes first, so a superseded file never
+    // names a record not written yet.
+    planned.sort_by_key(|plan| plan.front.status != Status::Current);
+    for plan in planned {
+        let mut commit = None;
+        if !dry_run {
+            let text = plan.front.text(&plan.text[plan.body_at..]);
+            let mut lines = vec![json!({"path": plan.path, "expect": plan.blob, "text": text})];
+            for (old, _) in &plan.supersedes {
+                let (held_text, blob) = read(host, old)?;
+                let marked = superseded(&held_text, &plan.path, old)?;
+                lines.push(json!({"path": old, "expect": blob, "text": marked}));
+            }
+            let report =
+                (host.put(&lines)).map_err(|error| refused("put --batch", &error.refusal()))?;
+            commit = report.commit.map(|commit| commit.to_string());
+        }
+        files.push(File {
+            outcome: if dry_run {
+                Outcome::WouldAdopt
+            } else {
+                Outcome::Adopted
+            },
+            why: None,
+            frontmatter: Some(plan.front.fields()),
+            supersedes: plan.supersedes.into_iter().map(|(path, _)| path).collect(),
+            commit,
+            path: plan.path,
+        });
+    }
+    let output = Output { dry_run, files };
+    Ok(serde_json::to_value(output).expect("the output is plain strings"))
+}
+
+/// What `path` gains, or why it is skipped.
+fn plan(
+    host: &dyn Host,
+    given: &Input,
+    by: &board_plugin::shape::Actor,
+    path: &str,
+) -> Result<Planned, String> {
+    let (text, blob) = read(host, path).map_err(|error| error.message)?;
+    if !std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
+    {
+        return Err("it is not a Markdown file".to_owned());
+    }
+    let parts = split(&text, path).map_err(|error| error.message)?;
+    if let Some(typed) = parts.typed {
+        return Err(format!("it already has frontmatter of type {typed}"));
+    }
+    let body_at = text.len() - parts.body.len();
+    let fields = parts.fields.unwrap_or_default();
+    let dropped: Vec<String> = (fields.keys())
+        .filter(|key| !GIVEN.contains(&key.as_str()) && key.as_str() != "written")
+        .cloned()
+        .collect();
+    if !dropped.is_empty() {
+        warn(
+            host,
+            "handoff::frontmatter::dropped",
+            format!(
+                "{path}'s frontmatter held {}, which adopt drops",
+                dropped.join(", ")
+            ),
+            &[("path", json!(path)), ("fields", json!(dropped))],
+        );
+    }
+    let text_of = |key: &str| fields.get(key).and_then(Value::as_str).map(str::to_owned);
+    let inferred = infer(path);
+    let kind = (given.kind)
+        .or_else(|| text_of("kind").and_then(|kind: String| named(&kind, &Kind::ALL, Kind::name)))
+        .or(inferred.kind)
+        .ok_or("where it lies does not say its kind; pass --kind")?;
+    let subject = (given.subject.clone())
+        .or_else(|| text_of("subject"))
+        .or(inferred.subject)
+        .ok_or("where it lies does not say its subject; pass --subject")?;
+    let role = (given.role)
+        .or_else(|| text_of("role").and_then(|role: String| named(&role, &Role::ALL, Role::name)))
+        .or(inferred.role);
+    if kind == Kind::RoleState && role.is_none() {
+        return Err("a role-state record needs a role; pass --role".to_owned());
+    }
+    let title = (given.title.clone())
+        .or_else(|| text_of("title"))
+        .or_else(|| heading(parts.body))
+        .unwrap_or_else(|| stem(path).to_owned());
+    let written = (given.written.clone())
+        .or_else(|| {
+            ["written", "updated", "date"]
+                .iter()
+                .find_map(|key| moment_of(&text_of(key)?))
+        })
+        .or_else(|| date_in(path));
+    let written = written.unwrap_or_else(|| {
+        warn(
+            host,
+            "handoff::adopt::undated",
+            format!("{path} names no date, so adopt records it as written now; pass --written to say when"),
+            &[("path", json!(path))],
+        );
+        now(host)
+    });
+    Ok(Planned {
+        path: path.to_owned(),
+        blob,
+        text,
+        body_at,
+        front: Front {
+            title,
+            kind,
+            subject,
+            role,
+            by: by.clone(),
+            written,
+            status: Status::Current,
+            superseded_by: None,
+        },
+        supersedes: Vec::new(),
+    })
+}
+
+/// A group of records of which one is current: kind, subject and role.
+type Key = (Kind, String, Option<Role>);
+// When the newest was written, its path, and its place in `planned`
+// when it is one of them.
+type Newest = (Option<std::time::SystemTime>, String, Option<usize>);
+/// Keeps in `newest` the later of what it holds for `key` and this record.
+fn consider(
+    newest: &mut BTreeMap<Key, Newest>,
+    key: Key,
+    written: &str,
+    path: &str,
+    at: Option<usize>,
+) {
+    let candidate = (order(written), path.to_owned(), at);
+    let entry = newest.entry(key).or_insert_with(|| candidate.clone());
+    if (&candidate.0, &candidate.1) > (&entry.0, &entry.1) {
+        *entry = candidate;
+    }
+}
+
+/// Makes the newest handoff or role state of each subject and role
+/// current, among `planned` and the records the board already holds, and
+/// supersedes the rest by it.
+fn settle(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
+    let held = held(host)?;
+    let mut newest: BTreeMap<Key, Newest> = BTreeMap::new();
+    for (at, plan) in planned.iter().enumerate() {
+        if plan.front.kind.supersedes_by_itself() {
+            consider(
+                &mut newest,
+                plan.front.key(),
+                &plan.front.written,
+                &plan.path,
+                Some(at),
+            );
+        }
+    }
+    for record in held.iter().filter(|record| record.current()) {
+        if let Some(kind) = record.kind.filter(|kind| kind.supersedes_by_itself()) {
+            let key = (kind, record.subject.clone(), record.role);
+            if newest.contains_key(&key) {
+                consider(&mut newest, key, &record.written, &record.path, None);
+            }
+        }
+    }
+    for (key, (_, path, at)) in &newest {
+        for plan in planned.iter_mut() {
+            if plan.front.kind.supersedes_by_itself()
+                && &plan.front.key() == key
+                && &plan.path != path
+            {
+                plan.front.status = Status::Superseded;
+                plan.front.superseded_by = Some(path.clone());
+            }
+        }
+        if let Some(at) = at {
+            let marked: Vec<(String, String)> = (held.iter())
+                .filter(|record| record.current() && &record.path != path)
+                .filter(|record| {
+                    record.kind == Some(key.0) && record.subject == key.1 && record.role == key.2
+                })
+                .map(|record| (record.path.clone(), record.blob.clone()))
+                .collect();
+            planned[*at].supersedes = marked;
+        }
+    }
+    Ok(())
+}
+
+/// What where `path` lies says: below a `handoffs/`, `handoff-archive/`,
+/// `research/` or `retros/` folder, its kind and the subject above that
+/// folder; below `roles/<role>/`, role state; a file named `handoff.md` or
+/// `handoff-*.md`, a handoff about its folder; a file named for a role,
+/// such as `orchestrator.md`, that role's state.
+pub(crate) fn infer(path: &str) -> Inferred {
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let Some((file, folders)) = segments.split_last() else {
+        return Inferred::default();
+    };
+    let above =
+        |at: usize| -> Option<String> { (at > 0).then(|| format!("/{}", folders[..at].join("/"))) };
+    for (at, folder) in folders.iter().enumerate().rev() {
+        let kind = match *folder {
+            "handoffs" | "handoff-archive" => Kind::Handoff,
+            "research" => Kind::Research,
+            "retros" => Kind::Retro,
+            "roles" => {
+                let role =
+                    (folders.get(at + 1)).and_then(|role| named(role, &Role::ALL, Role::name));
+                return Inferred {
+                    kind: Some(Kind::RoleState),
+                    subject: above(at),
+                    role,
+                };
+            }
+            _ => continue,
+        };
+        return Inferred {
+            kind: Some(kind),
+            subject: above(at),
+            role: None,
+        };
+    }
+    let stem = file.strip_suffix(".md").unwrap_or(file);
+    let parent = above(folders.len());
+    if stem == "handoff" || stem.starts_with("handoff-") {
+        return Inferred {
+            kind: Some(Kind::Handoff),
+            subject: parent,
+            role: None,
+        };
+    }
+    if let Some(role) = named(stem, &Role::ALL, Role::name) {
+        return Inferred {
+            kind: Some(Kind::RoleState),
+            subject: parent,
+            role: Some(role),
+        };
+    }
+    Inferred::default()
+}
+
+/// The file's name without its folder or `.md`.
+fn stem(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.strip_suffix(".md").unwrap_or(name)
+}
+
+/// The text of the first `# ` heading in `body`.
+pub(crate) fn heading(body: &str) -> Option<String> {
+    (body.lines())
+        .find_map(|line| line.strip_prefix("# "))
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+        .map(str::to_owned)
+}
+
+/// The moment a frontmatter value such as `updated: 2026-11-20` names, in
+/// UTC to the second: an RFC 3339 time at any offset, or a day as
+/// [`date_in`] reads one.
+pub(crate) fn moment_of(text: &str) -> Option<String> {
+    order(text)
+        .map(board_model::utc_seconds)
+        .or_else(|| date_in(text))
+}
+
+/// The last moment `path` names, as `written` holds it: a compact UTC time
+/// such as `20261125T0047Z` or `20261125T004748Z`, or a day such as
+/// `2026-11-25` or `20261125`, read as its midnight in UTC.
+pub(crate) fn date_in(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    let digits = |from: usize, count: usize| {
+        (from + count <= bytes.len()) && bytes[from..from + count].iter().all(u8::is_ascii_digit)
+    };
+    let text = |from: usize, count: usize| &path[from..from + count];
+    let mut found = None;
+    let mut at = 0;
+    while at < bytes.len() {
+        let boundary = at == 0 || !bytes[at - 1].is_ascii_digit();
+        if !boundary {
+            at += 1;
+            continue;
+        }
+        let day = if digits(at, 8) && !digits(at + 8, 1) {
+            Some((text(at, 4), text(at + 4, 2), text(at + 6, 2), at + 8))
+        } else if digits(at, 4)
+            && bytes.get(at + 4) == Some(&b'-')
+            && digits(at + 5, 2)
+            && bytes.get(at + 7) == Some(&b'-')
+            && digits(at + 8, 2)
+            && !digits(at + 10, 1)
+        {
+            Some((text(at, 4), text(at + 5, 2), text(at + 8, 2), at + 10))
+        } else {
+            None
+        };
+        let Some((year, month, date, end)) = day else {
+            at += 1;
+            continue;
+        };
+        let mut clock = ("00", "00", "00");
+        let mut next = end;
+        if bytes.get(end) == Some(&b'T') {
+            if digits(end + 1, 6) && bytes.get(end + 7) == Some(&b'Z') {
+                clock = (text(end + 1, 2), text(end + 3, 2), text(end + 5, 2));
+                next = end + 8;
+            } else if digits(end + 1, 4) && bytes.get(end + 5) == Some(&b'Z') {
+                clock = (text(end + 1, 2), text(end + 3, 2), "00");
+                next = end + 6;
+            }
+        }
+        let moment = format!("{year}-{month}-{date}T{}:{}:{}Z", clock.0, clock.1, clock.2);
+        if order(&moment).is_some() {
+            found = Some(moment);
+        }
+        at = next;
+    }
+    found
+}
