@@ -11,10 +11,11 @@ use crate::approve::approval;
 use crate::board::{self, get_text};
 use crate::change::{
     NOT_FOUND, Referenced, attached, current, kind_of, listed, plan_at, pull_of, referenced,
-    revisions, whole_record_at,
+    referenced_in_walk, revisions, whole_record_at,
 };
 use crate::diff::{Step, accepted, after, edited, mounted, outside};
 use crate::flow::{self, Kind as CheckKind, of_change};
+use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
 use crate::gates::remedy::{fill, unfilled, values};
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
@@ -152,7 +153,26 @@ pub(crate) fn observe_known(
         let checks = found.checks();
         found.after_review = after_review(host, &found, checks)?;
     }
+    if wanted.contains(&Read::Accepted) {
+        found.accepted = referenced_in_walk(host, &accepted_paths(&found.records))?;
+    }
     Ok(found)
+}
+
+/// Each path a difference of a conformance record in `records` names as
+/// `accepted`, once, in order.
+fn accepted_paths(records: &Referenced) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for (_, body) in records.of_type(CONFORMANCE_TYPE) {
+        for each in objects(body, "differences") {
+            if let Some(path) = each.get("accepted").and_then(Value::as_str)
+                && !paths.iter().any(|seen| seen == path)
+            {
+                paths.push(path.to_owned());
+            }
+        }
+    }
+    paths
 }
 
 /// What the change's gate reads of the change, its attached records, the

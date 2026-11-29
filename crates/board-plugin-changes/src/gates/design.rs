@@ -12,6 +12,7 @@ use super::kinds::{ANSWER_TYPE, names_whole, owner_choices};
 use super::{
     NO_HEAD, Observed, objects, owner_answered, pattern, same_commit, signed_decisions, strings,
 };
+use crate::change::{NOT_FOUND, name_in};
 use crate::plan::answers::Ux;
 
 /// The record type of a critic's comparison of a build with a design.
@@ -353,6 +354,63 @@ fn cleared(observed: &Observed, each: &Map<String, Value>) -> bool {
     })
 }
 
+/// Why the answer a difference names as `accepted` does not settle it: the
+/// code, and what it means. An acceptance settles a difference when Board
+/// reads a `plans/answer/v1` at the path, attached or not, whose
+/// `by.person` names someone, under the change's own folder or under the
+/// project of the change's repository, `/projects/<repo>/`.
+fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)> {
+    let found = (observed.accepted.get(path)).or_else(|| observed.records.get(path));
+    let Some((kind, body)) = found else {
+        let code = (observed.accepted.unreadable.iter())
+            .find_map(|(each, code)| (each == path && code != NOT_FOUND).then_some(code));
+        let why = code.map_or_else(
+            || "nothing is at that path".to_owned(),
+            |code| format!("Board does not read the record there ({code})"),
+        );
+        return Some(("changes::ux::acceptance_dangling", why));
+    };
+    if kind != ANSWER_TYPE {
+        return Some((
+            "changes::ux::acceptance_not_answer",
+            format!("the record there is a {kind}, not a {ANSWER_TYPE}"),
+        ));
+    }
+    let person = (body.get("by").and_then(|by| by.get("person"))).and_then(Value::as_str);
+    if person.is_none_or(str::is_empty) {
+        return Some((
+            "changes::ux::acceptance_not_owner",
+            "the answer names no person in by.person, so the owner did not give it".to_owned(),
+        ));
+    }
+    let repo = name_in(&observed.change.mount);
+    let own = format!("{}/", observed.path);
+    let project = format!("/projects/{repo}/");
+    if !path.starts_with(&own) && (repo.is_empty() || !path.starts_with(&project)) {
+        return Some((
+            "changes::ux::acceptance_elsewhere",
+            format!("the answer is under neither {own} nor {project}"),
+        ));
+    }
+    None
+}
+
+/// What a difference leaves unsettled: none when the owner answered its
+/// question or accepted it, and otherwise how it reads.
+fn unsettled(observed: &Observed, each: &Map<String, Value>) -> Option<String> {
+    if cleared(observed, each) {
+        return None;
+    }
+    let Some(path) = each.get("accepted").and_then(Value::as_str) else {
+        return Some(difference(each));
+    };
+    let (code, why) = unaccepted(observed, path)?;
+    let element = each.get("element").and_then(Value::as_str).unwrap_or("?");
+    Some(format!(
+        "{element} names {path} as accepted ({code}): {why}"
+    ))
+}
+
 /// A sortable form of a UTC timestamp ending in `Z`: the whole seconds, then
 /// the fraction with its trailing zeros dropped, so `10:00:00.5Z` sorts after
 /// `10:00:00Z`. A record with no timestamp sorts first.
@@ -385,8 +443,8 @@ fn latest<'a>(
 
 /// Each mockup the plan lists lacks a version, or lacks a newest record at
 /// the head that says the build matches it. A difference the owner answered
-/// in a plans/answer/v1 does not count. The detail lists every difference
-/// left.
+/// in a plans/answer/v1, or accepted in the answer its `accepted` names,
+/// does not count. The detail lists every difference left.
 pub(super) fn built_missing(
     observed: &Observed,
     found: &BTreeMap<String, String>,
@@ -415,8 +473,7 @@ pub(super) fn built_missing(
             continue;
         };
         let listed: Vec<String> = (objects(record, "differences"))
-            .filter(|each| !cleared(observed, each))
-            .map(difference)
+            .filter_map(|each| unsettled(observed, each))
             .collect();
         let says_match = record.get("verdict").and_then(Value::as_str) == Some("match");
         if !listed.is_empty() {
