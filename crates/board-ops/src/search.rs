@@ -155,15 +155,16 @@ pub struct Statement {
 }
 
 /// The statement for `query`, with `from:me` read as `owner`, the owner the
-/// known boards file names, or `None` when it names none.
+/// known boards file names, or `None` when it names none. `query` is one
+/// that [`fields::read`] gave, so each `type:` value is a short type's name;
+/// any other value matches nothing.
 ///
 /// # Errors
 ///
-/// Returns every `type:` value that names no short type and every `from:me`
-/// when `owner` is `None`, in the order of the text, so nothing runs for a
-/// query with an error.
+/// Returns every `from:me` when `owner` is `None`, in the order of the
+/// text, so nothing runs for a query with an error.
 pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<SyntaxError>> {
-    let mut errors = fields::check(query);
+    let mut errors = Vec::new();
     let (mut filters, mut words) = (Vec::new(), Vec::new());
     let mut ranked = Vec::new();
     for part in query.parts() {
@@ -195,7 +196,7 @@ pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<Synt
 
 /// The SQL condition of one part, or the `from:me` values that name nobody
 /// because `owner` is `None`. A `type:` value that names no short type
-/// matches nothing; [`fields::check`] reports it.
+/// matches nothing; [`fields::read`] takes such a value out first.
 fn condition(part: &Part, owner: Option<&str>) -> Result<String, Vec<SyntaxError>> {
     let matched = match &part.term {
         Term::Word { text } | Term::Phrase { text } => {

@@ -11,6 +11,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `json` | `parse`, `merge_conflict`, `duplicate_key`, `too_large`, `not_utf8`, `lossy_number` |
 | `frontmatter` | `parse`, `unsupported`; see docs/architecture/records/frontmatter.md |
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` |
+| `id` | `malformed`, `missing`, `duplicate`, `changed`, `taken`, `exhausted` |
 | `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere` |
 | `schema` | `invalid`, `differs` |
 | `ref` | `malformed`, `dangling`, `unreadable`, `wrong_type` |

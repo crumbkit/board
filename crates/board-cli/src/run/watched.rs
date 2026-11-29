@@ -7,17 +7,14 @@ use board_plugin::Target;
 use clap::CommandFactory;
 
 use super::{Cli, Command};
+use crate::graft::Called;
 
 /// The subcommands `words` run, which the timing line names, noted for
 /// the line a signal writes with the capability the command line calls
 /// when it names one. `serve` and `ui` stop on signals themselves, so a
 /// signal writes no line for them. `timing` runs detached under nohup, and
 /// the signal thread would end it on the SIGHUP nohup has it ignore.
-pub(super) fn watched(
-    words: &[OsString],
-    command: &Command,
-    grafted: Option<&(Target, serde_json::Map<String, serde_json::Value>)>,
-) -> String {
+pub(super) fn watched(words: &[OsString], command: &Command, grafted: Option<&Called>) -> String {
     let named = crumbkit::command_path(&Cli::command(), words).join(" ");
     if !matches!(
         command,
@@ -29,11 +26,8 @@ pub(super) fn watched(
 }
 
 /// The capability a command line calls, when it names one.
-fn called(
-    command: &Command,
-    grafted: Option<&(Target, serde_json::Map<String, serde_json::Value>)>,
-) -> Option<String> {
-    let ((Some((target, _)), _)
+fn called(command: &Command, grafted: Option<&Called>) -> Option<String> {
+    let ((Some((target, ..)), _)
     | (
         None,
         Command::Call {

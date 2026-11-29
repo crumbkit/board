@@ -83,3 +83,11 @@ impl Settings {
         board_plugin::child::run(&process, &environment)
     }
 }
+
+/// `place` under the settings' cache home, when there is one and `place`
+/// is relative names only, none of them `.` or `..`.
+pub(super) fn cache_place(settings: &Settings, place: &str) -> Option<PathBuf> {
+    let plain = !place.is_empty()
+        && (place.split('/')).all(|name| !name.is_empty() && name != "." && name != "..");
+    plain.then(|| settings.cache_home.as_ref().map(|home| home.join(place)))?
+}

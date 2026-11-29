@@ -11,6 +11,7 @@ board/put-report/v2            output  document  What each write wrote or remove
 board/sync-report/v3           output  document  What a sync fetched, merged and pushed, and where HEAD moved.
 board/mount-update-report/v2   output  document  Where a mount moved from and to.
 board/repo-add-report/v2       output  document  The repository record's path and remote, whether it was written, and its commit.
+board/id-find-report/v2        output  document  Each record id asked for, with the paths that hold it.
 board/plugin-list-report/v2    output  document  The installed and enabled plugins.
 board/plugin-find-report/v2    output  document  The installed capabilities, or those that match every filter given.
 board/plugin-enable-report/v2  output  document  What enabling a plugin wrote.
@@ -23,4 +24,3 @@ board/decide-report/v2         output  document  The capability admitted at a pa
 board/answer-report/v2         output  document  The answer written in the personal board, and its commit.
 board/serve-report/v2          output  document  Where the server listened and what it served before it went idle.
 board/ui-kinds-report/v2       output  document  The component kinds a view's slot can name.
-board/ui-template-report/v2    output  document  A slot's fill for a component kind.

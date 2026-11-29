@@ -78,6 +78,22 @@ board refs /hops/h0
   fails with board::resolve::too_many_hops
   hint
 
+board check /id/malformed
+  fails with board::id::malformed
+  hint
+
+board check /id/one
+  fails with board::id::duplicate
+  run board log /id/two
+    fails with board::path::not_found
+    hint
+
+board check /id/two
+  fails with board::id::duplicate
+  run board log /id/one
+    fails with board::path::not_found
+    hint
+
 board check /json/conflict
   fails with board::json::merge_conflict
   run board check /json/conflict
@@ -427,11 +443,6 @@ board check /mount/m/again
   fails with board::mount::cycle
   hint
 
-board get /mount/m/again
-  fails with board::record::not_a_record
-  run board ls /mount/m/again
-    exits 0
-
 board check /mount/m/gone
   fails with board::repo::unreadable
   hint
@@ -483,7 +494,7 @@ board get /projects/p.json
   run board get /projects/p
     exits 0
 
-board get /projects
+board get /projects /projects/p
   fails with board::record::not_a_record
   run board ls /projects
     exits 0
@@ -951,7 +962,24 @@ board repo add --from .
   fails with board::mount::no_remote
   hint
 
+board put /projects/i
+  fails with board::id::changed
+  run board get /projects/i
+    exits 0
+
+board put /projects/j
+  fails with board::id::taken
+  run board put --batch
+    fails with board::put::invalid
+    hint
+
+board check /projects/p
+  fails with board::id::missing
+  run board get /projects/p --json
+    exits 0
+
 codes that no start provokes:
+  board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
   board::attachment::mismatch: the store must hold other bytes under the digest between the put and the fetch; board-ops/src/attachment/tests.rs alters one
   board::index::failed: the index fails only when SQLite does, even in memory; board-index/src/tests.rs maps SQLite's failures to it

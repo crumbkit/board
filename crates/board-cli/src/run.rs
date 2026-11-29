@@ -1,6 +1,7 @@
 //! The command line and what each command does with it.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use board_model::{
@@ -14,6 +15,7 @@ use board_plugin::{Limits, Target};
 mod about;
 mod checkout;
 mod history;
+mod id;
 mod lookup;
 mod mount;
 mod placing;
@@ -44,10 +46,11 @@ use crumbkit::{Sink, Unparsed};
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::{Input, Stdin, TypeCommand, call, put};
+use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
+use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -185,14 +188,20 @@ Examples:
         #[arg(long, value_name = "COMMIT", value_parser = crate::values::commit)]
         at: Option<board_ops::At>,
     },
-    /// List the directory at a path.
+    /// List the directory at each path.
     #[command(after_help = "\
+Several paths are listed in turn, each under its own heading, and --json
+prints one board/ls-report/v2 document per line. --limit applies to each
+path. A path that cannot be listed is refused after the listings before it.
+
 Examples:
   board ls
-  board ls /projects --limit 20")]
+  board ls /projects --limit 20
+  board ls /projects /tasks")]
     Ls {
-        /// The directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
-        path: Option<Given>,
+        /// Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
+        #[arg(value_name = "PATH", num_args = 0..=MAX_LIMIT)]
+        paths: Vec<Given>,
         #[command(flatten)]
         page: Page,
     },
@@ -257,6 +266,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Find records by id.
+    #[command(subcommand, after_help = id::HELP)]
+    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -273,15 +285,16 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags or JSON on stdin.
+    /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
-Board reads stdin only when no flag is given and the capability admits an
-input property that is not a flag; `-h` on the capability says which. With
---capability, the input goes on stdin. An enabled plugin's name, or its
-alias, runs a capability too: `board tasks available` is
-`board call tasks.available`.
+With no flag, Board reads the input as JSON on stdin when the capability
+admits an input property that is not a flag; `-h` on the capability says
+which. With flags, Board reads stdin only when --stdin or - is given, and
+sets the flags over the JSON object there. With --capability, the input
+goes on stdin. An enabled plugin's name, or its alias, runs a capability
+too: `board tasks available` is `board call tasks.available`.
 
 Examples:
   board call tasks.available
@@ -395,7 +408,7 @@ impl Command {
 pub(crate) fn run(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     run_typed(arguments, None, context, stdin, ran)
@@ -408,7 +421,7 @@ pub(super) fn run_typed(
     arguments: impl IntoIterator<Item = OsString>,
     typed: Option<&str>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // Every exit prints the warnings for the undated writes it made.
@@ -428,7 +441,7 @@ pub(super) fn run_typed(
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // The one place the binary names its build: every board opened after
@@ -519,9 +532,9 @@ fn run_command(
     let prefix = prefix.as_ref();
     let from = (clone.as_deref(), cli.unchosen(&start));
     let output = match grafted {
-        Some((target, mut flags)) => {
+        Some((target, mut flags, read)) => {
             graft::resolve(found.as_ref(), &mut flags, prefix);
-            let input = graft::input(found.as_ref(), &flags, stdin);
+            let input = graft::input(found.as_ref(), &flags, read, stdin);
             let calling = (&target, from.1);
             call(&board, context, printer, calling, Some(flags), input)
         }
@@ -590,7 +603,7 @@ fn command(
     printer: Printer,
     prefix: Option<&Prefix>,
     from: (Option<&std::path::Path>, Option<&std::path::Path>),
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
 ) -> Output {
     let (clone, unchosen) = from;
     let behind = |refusal| uri::behind(refusal, clone);
@@ -635,7 +648,7 @@ fn command(
             at: commit,
         } => {
             let paths = or_refuse!(at(&paths, "get"));
-            lookup::get(board, printer, (&paths, commit), fetch, &behind)
+            lookup::get(board, printer, cache, (&paths, commit), fetch, &behind)
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
@@ -643,6 +656,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Id(asked) => id::run(board, printer, cache, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
@@ -678,13 +692,12 @@ fn command(
         }
         Command::Serve { idle } => crate::ui::serve(board, context, printer, idle),
         Command::Ui(command) => crate::ui::ui(command, board, context, printer, prefix),
-        Command::Ls { path, page } => {
-            let path =
-                or_refuse!(path.map_or(Ok(LogicalPath::root()), |path| read(prefix, &path, "ls")));
-            match board.ls(&path, cache) {
-                Ok(report) => render::ls(printer, &report, &page),
-                Err(error) => render::refused(printer, behind(error.refusal("ls"))),
+        Command::Ls { paths, page } => {
+            let mut paths = or_refuse!(at(&paths, "ls"));
+            if paths.is_empty() {
+                paths.push(LogicalPath::root());
             }
+            lookup::ls(board, &printer, cache, &paths, &page, &behind)
         }
     }
 }

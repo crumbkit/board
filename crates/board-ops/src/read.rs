@@ -7,7 +7,7 @@ use std::path::Path;
 use board_index::Fallback;
 use board_model::{
     BINARY_NAME, Classified, Code, Content, Fields, Kind, Location, LogicalPath, Object, ObjectId,
-    Refusal, Role, Source, classify,
+    RecordId, Refusal, Role, Source, classify,
 };
 use board_tree::{Contents, GitError, InCommit, Reader, ResolveError, Resolver, Status};
 use serde_json::Value;
@@ -25,7 +25,10 @@ pub struct GetReport {
     pub location: Location,
     pub display: LogicalPath,
     pub bytes: Vec<u8>,
+    /// The record without its `$id`, or why the file is not one.
     pub record: Result<Value, Refusal>,
+    /// The record's id, when it holds a well-formed one.
+    pub id: Option<RecordId>,
 }
 
 /// One line of `ls`: a directory, or an entry with its kind and the status
@@ -369,7 +372,9 @@ pub(crate) fn read_at(
         let message = format_args!("{display} is not a record");
         Refusal::new(code.unwrap_or(Code::RecordNotARecord), message, &fields)
     };
-    let record = match classify(&location.path, Some(&bytes)) {
+    let classified = classify(&location.path, Some(&bytes));
+    let id = classified.id().cloned();
+    let record = match classified {
         // A pointer is read only when `get` stopped at a mount it cannot
         // read, to show what to repair.
         Classified {
@@ -397,6 +402,7 @@ pub(crate) fn read_at(
         display,
         bytes,
         record,
+        id,
     })
 }
 
@@ -528,6 +534,10 @@ impl ReadError {
             Self::NoHead | Self::NoHistory { .. } => refusal.with_hint(
                 "make the board's first commit, with board put or git commit, then run the command again",
             ),
+            // Only a folder resolves to something other than a file.
+            Self::NotARecord { path } => refusal.with_hint(format!(
+                "{path} is a folder; `{BINARY_NAME} ls {path}` lists what is in it"
+            )),
             _ => refusal,
         }
     }

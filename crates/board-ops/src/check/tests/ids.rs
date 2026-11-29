@@ -1,0 +1,113 @@
+//! What `check` finds wrong by a record's id: none in an id board, one
+//! that another path holds, or one that is not an id.
+
+use board_model::Code;
+use board_scenario::{Item, Scenario};
+use board_tree::Status;
+
+use crate::IDS_SINCE;
+use crate::tests::{board, open, task};
+
+const ONE: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+const TWO: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+
+fn with_id(id: &str) -> String {
+    task(&format!(r#", "$id": "{id}""#))
+}
+
+fn ids_on(scenario: &Scenario) -> &Scenario {
+    let config =
+        format!(r#"{{"$type": "board/config/v1", "min_board": {{"built": "{IDS_SINCE}"}}}}"#);
+    scenario.write(".board/board.json", Item::File(&config))
+}
+
+/// The status `check` gives the working-tree entry at `path`.
+fn status(scenario: &Scenario, path: &str) -> Status {
+    let report = open(scenario).check(None, None).unwrap();
+    let entry = report.entries.iter().find(|entry| entry.path == path);
+    entry
+        .unwrap_or_else(|| panic!("{path} is not checked"))
+        .status
+}
+
+#[test]
+fn a_record_without_an_id_is_missing_one_in_an_id_board_and_its_twin_with_one_is_ok() {
+    let scenario = board();
+    ids_on(&scenario)
+        .write("tasks/a.json", Item::File(&task("")))
+        .write("tasks/b.json", Item::File(&with_id(ONE)))
+        .write(
+            "tasks/c.md",
+            Item::File("---\n$type: lr/task/v1\ntitle: t\n---\n"),
+        )
+        .write("notes.md", Item::File("# Notes\n"));
+    assert_eq!(
+        status(&scenario, "tasks/a.json"),
+        Status::Degraded(Code::IdMissing)
+    );
+    assert_eq!(
+        status(&scenario, "tasks/c.md"),
+        Status::Degraded(Code::IdMissing)
+    );
+    assert_eq!(status(&scenario, "tasks/b.json"), Status::Ok);
+    assert_eq!(status(&scenario, "notes.md"), Status::Ok);
+    assert_eq!(status(&scenario, ".board/board.json"), Status::Ok);
+    assert_eq!(
+        status(&scenario, "projects/p.json"),
+        Status::Degraded(Code::IdMissing)
+    );
+}
+
+#[test]
+fn a_record_without_an_id_is_ok_in_a_board_whose_ids_are_off() {
+    let scenario = board();
+    scenario.write("tasks/a.json", Item::File(&task("")));
+    assert_eq!(status(&scenario, "tasks/a.json"), Status::Ok);
+}
+
+#[test]
+fn two_paths_that_hold_one_id_are_both_duplicates_and_their_twins_with_two_ids_are_ok() {
+    let scenario = board();
+    scenario
+        .write("tasks/a.json", Item::File(&with_id(ONE)))
+        .write("tasks/b.json", Item::File(&with_id(ONE)));
+    assert_eq!(
+        status(&scenario, "tasks/a.json"),
+        Status::Degraded(Code::IdDuplicate)
+    );
+    assert_eq!(
+        status(&scenario, "tasks/b.json"),
+        Status::Degraded(Code::IdDuplicate)
+    );
+    let report = open(&scenario).check(None, None).unwrap();
+    let entry = report
+        .entries
+        .iter()
+        .find(|entry| entry.path == "tasks/a.json")
+        .unwrap();
+    let detail = entry.detail.as_ref().unwrap();
+    assert!(detail.reason.contains("/tasks/b"), "{}", detail.reason);
+    let scoped = open(&scenario)
+        .check(Some(&"/tasks/a".parse().unwrap()), None)
+        .unwrap();
+    assert_eq!(
+        scoped.entries[0].status,
+        Status::Degraded(Code::IdDuplicate)
+    );
+    scenario.write("tasks/b.json", Item::File(&with_id(TWO)));
+    assert_eq!(status(&scenario, "tasks/a.json"), Status::Ok);
+    assert_eq!(status(&scenario, "tasks/b.json"), Status::Ok);
+}
+
+#[test]
+fn a_malformed_id_degrades_the_record_and_a_well_formed_twin_does_not() {
+    let scenario = board();
+    scenario
+        .write("tasks/a.json", Item::File(&with_id("01H8")))
+        .write("tasks/b.json", Item::File(&with_id(ONE)));
+    assert_eq!(
+        status(&scenario, "tasks/a.json"),
+        Status::Degraded(Code::IdMalformed)
+    );
+    assert_eq!(status(&scenario, "tasks/b.json"), Status::Ok);
+}

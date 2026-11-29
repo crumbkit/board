@@ -185,7 +185,7 @@ impl Board {
         let mut stale = Vec::new();
         for (at, item) in prepared.iter().enumerate() {
             let (_, mismatch) = self.compared(item).map_err(|failure| match failure {
-                Failure::Stale(mut stale) => stale.remove(0).1,
+                Failure::Lines(mut stale) => stale.remove(0).1,
                 Failure::Error(error) => error,
             })?;
             stale.extend(mismatch.map(|error| (at, error)));
@@ -255,7 +255,7 @@ impl Board {
         report
             .map(|report| PutReport { absent, ..report })
             .map_err(|failure| match failure {
-                Failure::Stale(stale) => refused_lines(
+                Failure::Lines(stale) => refused_lines(
                     &stale
                         .into_iter()
                         .map(|(at, error)| (numbers[at], error))

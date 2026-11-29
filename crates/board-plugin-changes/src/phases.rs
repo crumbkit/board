@@ -4,13 +4,13 @@
 
 use std::fmt::Write as _;
 
-use board_ops::{Host, PluginError, literal};
+use board_ops::{Host, PluginError};
 use board_plugin::shape::Prose;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::board::{self, get_text, rows, text};
+use crate::board::{self, get_text};
 use crate::change::write;
 use crate::change::{
     LastSync, attached, branch_of, kind_of, last_sync, line, plan_at, read, sync_reads, touch,
@@ -32,6 +32,7 @@ mod ahead;
 mod moves;
 mod observe;
 mod reflow;
+mod target;
 
 pub(crate) use ahead::{Next, NextInput};
 use moves::latest_reason;
@@ -40,6 +41,7 @@ pub(crate) use observe::{
     Known, after_review, board_root, fixes, observe, observe_in, observe_known, reviewed,
 };
 pub(crate) use reflow::{ReflowInput, Reflowed, reflow};
+pub(crate) use target::check_target;
 
 /// One change, by path.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -489,7 +491,7 @@ pub(crate) fn step_of(host: &dyn Host, path: &str) -> Result<(NextOutput, Observ
         ask,
         stop,
         amended: crate::amend::chain(host, path, change.plan.as_deref())?,
-        sync: last_sync(host, sync_reads(path, &change))?,
+        sync: last_sync(host, sync_reads(path, &change)),
         filled: Vec::new(),
     };
     Ok((next, observed))
@@ -516,11 +518,18 @@ pub(crate) fn attach(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     let asked: AttachInput = PluginError::read_input(PLUGIN, "attach", input)?;
     let path = asked.path;
     let (mut change, blob) = read(host, &path)?;
+    // Counted before the put, from the snapshot the reads above took, so
+    // no query runs after the put refreshes the index again.
+    let mut records = attached(host, &path)?;
     let mut lines = Vec::new();
     if let Some(reference) = &asked.reference {
         check_target(host, reference, &[])?;
         let (plan_path, mut plan, plan_blob) = current_plan(host, &path, &change)?;
         add(&mut plan.records, reference);
+        // `attached` reads only the plans under the change's `plans/`.
+        if plan_path.starts_with(&format!("{path}/plans/")) && !records.contains(reference) {
+            records.push(reference.clone());
+        }
         lines.push(json!({"path": plan_path, "expect": plan_blob, "record": plan}));
     }
     if let Some(ticket) = &asked.ticket {
@@ -547,7 +556,7 @@ pub(crate) fn attach(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     let change = touch(host, change);
     lines.push(line(&path, &blob, &change));
     board::put(host, &lines)?;
-    Ok(json!({"path": path, "records": attached(host, &path)?.len()}))
+    Ok(json!({"path": path, "records": records.len()}))
 }
 
 /// The plan record the change at `path` names as its plan, its blob, or
@@ -571,56 +580,6 @@ fn current_plan(
             [("path", json!(path))],
         )
     })
-}
-
-/// Refuses `reference` when nothing is there, or when `types` names some
-/// and it is a record of none of them.
-pub(crate) fn check_target(
-    host: &dyn Host,
-    reference: &str,
-    types: &[&str],
-) -> Result<(), PluginError> {
-    let Some(answer) = board::resolve(host, reference)? else {
-        return Err(refusal(
-            "changes::ref::dangling",
-            format!(
-                "nothing is at {reference}, so it cannot be attached; check the path with `board ls`"
-            ),
-            [("ref", json!(reference))],
-        ));
-    };
-    if types.is_empty() {
-        return Ok(());
-    }
-    let sql = format!(
-        "SELECT type FROM entries WHERE logical = {}",
-        literal(answer.display.as_str())
-    );
-    let found = rows(host, &sql)?;
-    let found = found
-        .first()
-        .and_then(|row| text(row.first()))
-        .map(str::to_owned);
-    if found.as_deref().is_some_and(|found| types.contains(&found)) {
-        return Ok(());
-    }
-    let kind = found.as_ref().map_or_else(
-        || "is not a record".to_owned(),
-        |found| format!("has type {found}"),
-    );
-    Err(refusal(
-        "changes::ref::wrong_type",
-        format!(
-            "{reference} {kind}, and this reference accepts only {} records; point it at one of \
-             those, or check the target's `$type` with `board get {reference}`",
-            types.join(" or ")
-        ),
-        [
-            ("ref", json!(reference)),
-            ("type", json!(found)),
-            ("accepts", json!(types)),
-        ],
-    ))
 }
 
 /// `changes::change::not_migrated` for a v1 change, which holds no `what`.

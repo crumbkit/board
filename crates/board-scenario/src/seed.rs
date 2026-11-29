@@ -22,7 +22,12 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 29] = [
+pub const NOT_REPRODUCED: [(Code, &str); 30] = [
+    (
+        Code::IdExhausted,
+        "every fresh id must already be held, and ids come from the system's random source; \
+         board-ops/src/put/tests/id.rs draws fixed ids",
+    ),
     (
         Code::AttachmentMissing,
         "the store must lose an object between the put and the fetch; \
@@ -145,7 +150,14 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 97] = [
+pub const NOT_CHECKED: [(Code, &str); 101] = [
+    (Code::IdChanged, PUT),
+    (Code::IdTaken, PUT),
+    (Code::IdExhausted, PUT),
+    (
+        Code::IdMissing,
+        "the seed board's ids are off; board-ops/src/check/tests/ids.rs checks a board whose ids are on",
+    ),
     (
         Code::RepoLocalRemote,
         "only repo add gives it, to a remote that names a local path; a record's remote is checked as board::repo::invalid",
@@ -360,7 +372,11 @@ const TASK_SCHEMA: &str = r#"{
 
 /// Exhibits in the root board that are text: path, text and code.
 #[rustfmt::skip]
-const TEXT: [(&str, &str, Option<Code>); 41] = [
+const TEXT: [(&str, &str, Option<Code>); 44] = [
+    ("id/malformed.json", r#"{"$id": "x", "$type": "lr/project/v1"}"#, Some(Code::IdMalformed)),
+    // Two paths that hold one id, as only a copy made outside Board can.
+    ("id/one.json", r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "lr/project/v1"}"#, Some(Code::IdDuplicate)),
+    ("id/two.json", r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "lr/project/v1"}"#, Some(Code::IdDuplicate)),
     ("json/parse.json", "{", Some(Code::JsonParse)),
     ("json/conflict.json", "{\n<<<<<<< HEAD\n}\n", Some(Code::JsonMergeConflict)),
     ("json/duplicate.json", r#"{"a": 1, "a": 2}"#, Some(Code::JsonDuplicateKey)),

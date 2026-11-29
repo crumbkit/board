@@ -1211,3 +1211,52 @@ fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is
     }
     assert_eq!(board.head(), head);
 }
+
+#[test]
+fn open_and_waiting_read_a_question_alike_when_it_holds_an_id() {
+    let board = board();
+    board
+        .write("projects/a/questions/q.json", &open(&json!({})))
+        .write("projects/a/decisions/d.json", &decision(&json!({})));
+    let files = ["projects/a/questions/q.json", "projects/a/decisions/d.json"];
+    board.reads_alike_with_ids(&files, "plans.open", &[]);
+    board.reads_alike_with_ids(&files, "plans.waiting", &[]);
+}
+
+/// `board plans ask --project a --stdin` with the question on stdin,
+/// nested or flat, files it, and stderr names the stdin fields Board merged
+/// with the flag.
+#[test]
+fn plans_ask_with_a_project_flag_and_the_stdin_flag_reads_the_question_from_stdin_nested_or_flat() {
+    let board = board();
+    let nested = json!({"question": {"question": "Ship it?", "by": {"session": "local_0a1b"}}});
+    let filed = board.run_with(
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
+        &nested.to_string(),
+    );
+    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
+    assert_eq!(json(&filed)["data"]["output"]["outcome"], "filed");
+    assert!(
+        text(&filed.stderr)
+            .contains("note: Board merged stdin's field question with the flag --project\n"),
+        "{}",
+        text(&filed.stderr)
+    );
+    let flat = json!({"question": "Ship it now?", "by": {"session": "local_0a1b"}});
+    let filed = board.run_with(
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
+        &flat.to_string(),
+    );
+    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
+    let output = json(&filed);
+    assert_eq!(output["data"]["output"]["outcome"], "filed", "{output}");
+    assert!(
+        text(&filed.stderr).contains(
+            "plans.ask read the top-level fields by and question as the question's fields"
+        ),
+        "{}",
+        text(&filed.stderr)
+    );
+    let (paths, _) = listed(&board, &[]);
+    assert_eq!(paths.len(), 2, "{paths:?}");
+}

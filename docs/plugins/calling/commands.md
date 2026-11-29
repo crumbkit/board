@@ -24,9 +24,28 @@ An input property that is a list of strings is a flag given once for each
 item, in order: `board call tasks.add --title t --after /tasks/a.md --after
 /tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
 none` alone sends an empty list. A list of objects, such as `considered` on
-`changes.plan`, has no flag. A call with a flag reads nothing on stdin, so
-input that needs a list of objects goes on stdin whole, lists of strings
-included.
+`changes.plan`, has no flag. It goes on stdin, in place of the other flags
+or beside them with `--stdin`.
+
+## Flags and stdin
+
+With no flag, Board reads the whole input as JSON on stdin when the schema
+admits a property that is not a flag. A call given a flag reads stdin only
+when it is also given `--stdin` or a lone `-`. Without either, Board never
+reads stdin and never waits on it, so a loop such as `while read t; do
+board call tasks.add --title "$t"; done < titles` keeps its lines, and a
+pipe left open does not hold the call. With `--stdin`, Board reads stdin to
+its end, however late the data comes, so a pipe left open holds the call
+until it closes. The stdin must then be one JSON object, and each flag
+replaces its field of the same name; stderr gets one line naming the
+fields merged, such as `note: Board merged stdin's field question with the
+flag --project`. Empty stdin gives the flags alone, and JSON that does not
+parse or is not an object is refused as `board::plugin::bad_input`. When a
+call given flags without `--stdin` is refused as `bad_input` and stdin is
+not a terminal, the hint says Board did not read stdin and to add
+`--stdin`. A built-in capability may reshape a near-miss input before its
+schema judges it, such as `plans.ask` reading a question's fields given at
+the top level, and the call's warnings name each field it moved or dropped.
 
 A flag whose property has `"format": "board-path"` may be given relative to
 the run's prefix, such as `--path docs` from inside a mounted repository;
