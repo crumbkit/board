@@ -6,13 +6,14 @@ use std::fmt::{self, Write as _};
 use std::path::Path;
 use std::time::Duration;
 
-use board_model::{BINARY_NAME, Code, Location, LogicalPath, Source};
+use board_model::{BINARY_NAME, Code, Location, LogicalPath, ObjectId, Refusal, Source};
 use board_tree::{Lock, Removes, Resolver, Target, WriteError};
 
 use super::{Expect, Failure, PutError, PutReport, Removal};
 use crate::board::Board;
 use crate::effects::Change;
 use crate::read::read_at;
+use crate::refs::RefsError;
 use crate::snapshot::Referenced;
 
 /// How many referrers of one removed path a refusal or warning names; it
@@ -62,6 +63,27 @@ pub struct Referrer {
     pub at: Vec<String>,
 }
 
+/// How many times rm searches for referrers before it refuses a removal
+/// that keeps finding, under the lock, a file the search did not see.
+const SEARCHES: usize = 3;
+
+/// What one search for referrers found: the paths only a link or a
+/// surfaced list names, and each file searched, by its working-tree path.
+#[derive(Debug, Default)]
+struct Searched {
+    softly: Vec<Named>,
+    checked: HashSet<String>,
+}
+
+/// What a removal under the lock did.
+#[derive(Debug)]
+pub(crate) enum Locked {
+    Removed(PutReport),
+    /// It removed nothing, because it would remove a file the search did
+    /// not see, which this stale refusal names.
+    Unchecked(PutError),
+}
+
 /// What a removal of a path that names nothing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unmatched {
@@ -87,25 +109,37 @@ impl Board {
         message: Option<&str>,
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        let softly = match referrers {
-            Referrers::Check(cache) => self.referrers(path, removing, cache)?,
-            Referrers::LeaveDangling => Vec::new(),
-        };
-        let report = self.remove_locked(path, removing, unmatched, message, wait)?;
-        Ok(PutReport {
-            referenced_softly: softly,
-            ..report
-        })
+        let mut tries = 0;
+        loop {
+            let searched = match referrers {
+                Referrers::Check(cache) => Some(self.referrers(path, removing, cache)?),
+                Referrers::LeaveDangling => None,
+            };
+            let checked = searched.as_ref().map(|searched| &searched.checked);
+            let asked = (path, removing, unmatched, message);
+            match self.remove_locked(asked, checked, wait)? {
+                Locked::Removed(report) => {
+                    let softly = searched.map(|searched| searched.softly);
+                    return Ok(PutReport {
+                        referenced_softly: softly.unwrap_or_default(),
+                        ..report
+                    });
+                }
+                Locked::Unchecked(_) if tries + 1 < SEARCHES => tries += 1,
+                Locked::Unchecked(stale) => return Err(stale),
+            }
+        }
     }
 
-    fn remove_locked(
+    /// Removes what `asked` names under the lock, as `remove_waiting` says,
+    /// unless it would remove a file outside `checked`, the files whose
+    /// referrers were searched, which it reports as unchecked.
+    pub(crate) fn remove_locked(
         &self,
-        path: &LogicalPath,
-        removing: Removing,
-        unmatched: Unmatched,
-        message: Option<&str>,
+        (path, removing, unmatched, message): (&LogicalPath, Removing, Unmatched, Option<&str>),
+        checked: Option<&HashSet<String>>,
         wait: Duration,
-    ) -> Result<PutReport, PutError> {
+    ) -> Result<Locked, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let (removals, default) = match removing {
@@ -120,11 +154,21 @@ impl Board {
             ),
         };
         let removals = match removals {
-            Err(error) if unmatched.ignores(&error) => return Ok(PutReport::absent(path.clone())),
+            Err(error) if unmatched.ignores(&error) => {
+                return Ok(Locked::Removed(PutReport::absent(path.clone())));
+            }
             removals => removals?,
         };
-        self.write_all(lock, &[], &removals, message.unwrap_or(&default))
-            .map_err(Failure::one)
+        let unchecked = (removals.iter())
+            .find(|removal| checked.is_some_and(|checked| !checked.contains(&removal.file)));
+        if let Some(removal) = unchecked {
+            return Ok(Locked::Unchecked(PutError::Stale {
+                path: removal.path.clone(),
+                found: Some(removal.blob),
+            }));
+        }
+        let report = self.write_all(lock, &[], &removals, message.unwrap_or(&default));
+        report.map(Locked::Removed).map_err(Failure::one)
     }
 
     /// Finds the file `path` names in `view`, under the lock that the
@@ -166,12 +210,7 @@ impl Board {
         expect: Expect,
     ) -> Result<Removal, PutError> {
         let blob = (self.repository().working_blob(&target.path)).map_err(WriteError::from)?;
-        let holds = match expect {
-            Expect::Any => true,
-            Expect::Absent => false,
-            Expect::Blob(expected) => expected == blob,
-        };
-        if !holds {
+        if !expect.holds(blob) {
             return Err(PutError::Stale {
                 path: path.clone(),
                 found: Some(blob),
@@ -189,38 +228,50 @@ impl Board {
 impl Board {
     /// The paths the removal of `path` would remove that only a change's
     /// `surfaced` list or a Markdown link outside it names, with those
-    /// referrers. A typed reference field outside the removal that names
-    /// one refuses it as [`PutError::Referenced`]. A path the removal
-    /// cannot resolve has no referrers here, and the removal refuses it
-    /// under the lock as before.
+    /// referrers, and the files searched. A typed reference field outside
+    /// the removal that names one refuses it as [`PutError::Referenced`],
+    /// and a file that does not hold what `--expect` says refuses it first,
+    /// as stale. A path the removal cannot resolve has no referrers here;
+    /// the removal refuses it under the lock, or finds a file that was not
+    /// searched.
     fn referrers(
         &self,
         path: &LogicalPath,
         removing: Removing,
         cache: Option<&Path>,
-    ) -> Result<Vec<Named>, PutError> {
+    ) -> Result<Searched, PutError> {
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let targets = match removing {
-            Removing::File(_) => {
-                (view.removal_target(path)).map(|(target, _)| vec![(path.clone(), target.location)])
-            }
-            Removing::Beneath => (view.removal_targets(path)).map(|targets| {
-                (targets.into_iter())
-                    .map(|(logical, target, _)| (logical, target.location))
-                    .collect()
-            }),
+            Removing::File(_) => (view.removal_target(path))
+                .map(|(target, removes)| vec![(path.clone(), target, removes)]),
+            Removing::Beneath => view.removal_targets(path),
         };
         let Ok(targets) = targets else {
-            return Ok(Vec::new());
+            return Ok(Searched::default());
         };
+        if let (Removing::File(expect), [(_, target, _)]) = (removing, targets.as_slice()) {
+            let blob = (self.repository().working_blob(&target.path)).map_err(WriteError::from)?;
+            if !expect.holds(blob) {
+                let found = Some(blob);
+                return Err(PutError::Stale {
+                    path: path.clone(),
+                    found,
+                });
+            }
+        }
         let removed: HashSet<(&Source, &str)> = (targets.iter())
-            .map(|(_, location)| (&location.board.source, location.path.as_str()))
+            .map(|(_, target, _)| (&target.location.board.source, target.path.as_str()))
             .collect();
-        let locations: Vec<&Location> = targets.iter().map(|(_, location)| location).collect();
+        let asked: Vec<(&Location, Option<&LogicalPath>)> = (targets.iter())
+            .map(|(logical, target, removes)| {
+                let through = (*removes == Removes::Pointer).then_some(logical);
+                (&target.location, through)
+            })
+            .collect();
         let reaching =
-            (self.reaching(&locations, cache)).map_err(|error| PutError::Refs(Box::new(error)))?;
-        let (mut hard, mut soft) = (Vec::new(), Vec::new());
-        for ((logical, _), reaching) in targets.iter().zip(reaching) {
+            (self.reaching(&asked, cache)).map_err(|error| PutError::Refs(Box::new(error)))?;
+        let (mut hard, mut softly) = (Vec::new(), Vec::new());
+        for ((logical, _, _), reaching) in targets.iter().zip(reaching) {
             let left = reaching.into_iter().filter(|referenced| {
                 !removed.contains(&(&referenced.source, referenced.path.as_str()))
             });
@@ -235,14 +286,16 @@ impl Board {
             if !typed.is_empty() {
                 hard.push(named(logical, typed));
             } else if !listed.is_empty() {
-                soft.push(named(logical, listed));
+                softly.push(named(logical, listed));
             }
         }
-        if hard.is_empty() {
-            Ok(soft)
-        } else {
-            Err(PutError::Referenced { named: hard })
+        if !hard.is_empty() {
+            return Err(PutError::Referenced { named: hard });
         }
+        let checked = (targets.into_iter())
+            .map(|(_, target, _)| target.path)
+            .collect();
+        Ok(Searched { softly, checked })
     }
 
     /// Whether `referenced` leaves rm free to remove what it names: it is a
@@ -317,6 +370,29 @@ pub(super) fn listed(named: &[Named]) -> String {
         }
     }
     text
+}
+
+impl Expect {
+    /// Whether a file holding `blob` is what this expect says.
+    fn holds(self, blob: ObjectId) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Absent => false,
+            Self::Blob(expected) => expected == blob,
+        }
+    }
+}
+
+/// The refusal of a removal whose referrers could not be searched: the
+/// search's own, with the way to remove without searching.
+pub(super) fn unsearched(error: &RefsError) -> Refusal {
+    let mut refusal = error.refusal();
+    let leave = "or run rm again with `--leave-dangling` to remove without looking for referrers";
+    refusal.hint = Some(match refusal.hint {
+        Some(hint) => format!("{hint}; {leave}"),
+        None => leave.to_owned(),
+    });
+    refusal
 }
 
 impl Unmatched {

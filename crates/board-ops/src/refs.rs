@@ -3,7 +3,7 @@
 //! snapshot decides, so each reference is resolved once, as the tree is now,
 //! and one snapshot answers every path a run asks about.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use board_index::Fallback;
@@ -160,20 +160,37 @@ impl Board {
 
     /// Each reference that reaches each of `targets`, matched by identity
     /// as `refs` matches the records in `to`, so one through a link or a
-    /// mount counts too. One snapshot, checked against the index under
-    /// `cache`, answers every target.
+    /// mount counts too. A target given with a logical path is a link or
+    /// mount record, which a reference through it never reaches, so each
+    /// reference in its board whose written target is that path or lies
+    /// beneath it counts as well. One snapshot, checked against the index
+    /// under `cache`, answers every target.
     pub(crate) fn reaching(
         &self,
-        targets: &[&Location],
+        targets: &[(&Location, Option<&LogicalPath>)],
         cache: Option<&Path>,
     ) -> Result<Vec<Vec<Referenced>>, RefsError> {
         let index = self.index(cache).map_err(CheckError::from)?;
         let snapshot = self.snapshot(index, None, Need::Refs)?;
         let lookup = Lookup::new(&snapshot);
-        let reaching = |target: &&Location| {
+        let reaching = |(target, through): &(&Location, Option<&LogicalPath>)| {
             let (source, physical) = (&target.board.source, target.path.as_str());
-            (lookup.to(source, physical).iter())
-                .map(|n| snapshot.references[*n].clone())
+            let mut found: BTreeSet<usize> = lookup.to(source, physical).iter().copied().collect();
+            if let Some(through) = through {
+                let beneath = format!("{through}/");
+                let written = |referenced: &Referenced| {
+                    let written = referenced.reached.target.as_str();
+                    &referenced.source == source
+                        && (written == through.as_str() || written.starts_with(&beneath))
+                };
+                let at = snapshot.references.iter().enumerate();
+                found.extend(
+                    at.filter(|(_, referenced)| written(referenced))
+                        .map(|(n, _)| n),
+                );
+            }
+            (found.into_iter())
+                .map(|n| snapshot.references[n].clone())
                 .collect()
         };
         Ok(targets.iter().map(reaching).collect())

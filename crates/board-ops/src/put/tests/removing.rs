@@ -5,6 +5,7 @@ use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 
 use super::{board, committing, file, path, put};
+use crate::put::remove::Locked;
 use crate::put::{
     Expect, MAX_LISTED, Named, PutError, PutReport, Referrer, Referrers, Removing, Unmatched,
 };
@@ -544,4 +545,120 @@ fn a_refusal_names_twenty_referrers_and_counts_the_rest() {
         "{message}"
     );
     assert!(!message.contains("/tasks/t20"), "{message}");
+}
+
+#[test]
+fn a_link_record_that_typed_references_name_through_it_is_refused_and_an_unnamed_one_is_removed() {
+    let scenario = board();
+    scenario
+        .write(
+            "links/l.json",
+            Item::File(r#"{"$type": "board/mount/v1", "path": "/projects/p"}"#),
+        )
+        .write(
+            "links/m.json",
+            Item::File(r#"{"$type": "board/mount/v1", "path": "/projects"}"#),
+        )
+        .write(
+            "links/n.json",
+            Item::File(r#"{"$type": "board/mount/v1", "path": "/projects"}"#),
+        )
+        .write("tasks/a.json", Item::File(&task(r#", "see": "/links/l""#)))
+        .write(
+            "tasks/b.json",
+            Item::File(&task(r#", "see": "/links/m/p""#)),
+        );
+    let named = referenced(rm(&scenario, "/links/l", Expect::Any));
+    assert_eq!(named[0].path, path("/links/l"));
+    assert_eq!(named[0].by, [referrer("/tasks/a", &["/see"])]);
+    let named = referenced(rm(&scenario, "/links/m", Expect::Any));
+    assert_eq!(named[0].by, [referrer("/tasks/b", &["/see"])]);
+    assert!(file(&scenario, "links/l.json").is_some());
+    assert!(file(&scenario, "links/m.json").is_some());
+    let report = rm(&scenario, "/links/n", Expect::Any).unwrap();
+    assert_eq!(paths(&report), ["/links/n"]);
+    assert_eq!(report.referenced_softly, Vec::new());
+}
+
+#[test]
+fn a_link_record_only_a_markdown_link_through_it_names_is_removed_with_a_warning() {
+    let scenario = board();
+    scenario
+        .write(
+            "links/m.json",
+            Item::File(r#"{"$type": "board/mount/v1", "path": "/projects"}"#),
+        )
+        .write("notes/n.md", Item::File("See [p](/links/m/p)."));
+    let report = rm(&scenario, "/links/m", Expect::Any).unwrap();
+    assert_eq!(file(&scenario, "links/m.json"), None);
+    assert_eq!(
+        report.referenced_softly,
+        [Named {
+            path: path("/links/m"),
+            by: vec![referrer("/notes/n.md", &["/links/m/p"])],
+        }]
+    );
+}
+
+#[test]
+fn a_named_record_with_a_stale_expect_is_refused_as_stale_and_with_the_right_one_as_referenced() {
+    let scenario = board();
+    scenario.write(
+        "tasks/a.json",
+        Item::File(&task(r#", "project": "/projects/p""#)),
+    );
+    let other = blob(&scenario, ".board/board.json");
+    let held = blob(&scenario, "projects/p.json");
+    assert_eq!(
+        code(rm(&scenario, "/projects/p", Expect::Blob(other))),
+        Code::PutStale
+    );
+    assert_eq!(
+        code(rm(&scenario, "/projects/p", Expect::Blob(held))),
+        Code::RmReferenced
+    );
+}
+
+#[test]
+fn a_removal_under_the_lock_of_a_file_the_search_did_not_see_removes_nothing_and_of_one_it_saw_proceeds()
+ {
+    let scenario = board();
+    scenario
+        .write("tasks/a.json", Item::File(&task("")))
+        .write("tasks/b.json", Item::File(&task("")));
+    let board = open(&scenario);
+    let tasks = path("/tasks");
+    let seen: std::collections::HashSet<String> = ["tasks/a.json".to_owned()].into();
+    let asked = (&tasks, Removing::Beneath, Unmatched::Refuse, None);
+    match board.remove_locked(asked, Some(&seen), LOCK_WAIT).unwrap() {
+        Locked::Unchecked(stale) => {
+            assert_eq!(stale.code(), Code::PutStale);
+            assert_eq!(stale.fields().path, Some(path("/tasks/b")));
+        }
+        Locked::Removed(report) => panic!("removed {report:?}"),
+    }
+    assert!(file(&scenario, "tasks/a.json").is_some());
+    assert!(file(&scenario, "tasks/b.json").is_some());
+    let both: std::collections::HashSet<String> =
+        ["tasks/a.json".to_owned(), "tasks/b.json".to_owned()].into();
+    match board.remove_locked(asked, Some(&both), LOCK_WAIT).unwrap() {
+        Locked::Removed(report) => assert_eq!(paths(&report), ["/tasks/a", "/tasks/b"]),
+        Locked::Unchecked(stale) => panic!("unchecked: {stale}"),
+    }
+}
+
+#[test]
+fn a_search_that_cannot_run_names_leave_dangling_in_its_hint() {
+    let error = PutError::Refs(Box::new(crate::RefsError::Check {
+        source: crate::CheckError::Index {
+            source: board_index::IndexError::Pruned,
+        },
+    }));
+    let hint = error.refusal().hint.unwrap();
+    assert!(
+        hint.ends_with(
+            "or run rm again with `--leave-dangling` to remove without looking for referrers"
+        ),
+        "{hint}"
+    );
 }

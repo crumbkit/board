@@ -94,3 +94,65 @@ fn rm_of_a_record_nothing_names_removes_it_with_no_warning() {
     assert_eq!(text(&removed.stderr), "");
     assert_eq!(json(&removed)["data"].get("warnings"), None);
 }
+
+#[test]
+fn rm_warns_of_twenty_referrers_of_a_path_then_counts_the_rest_and_the_json_lists_all() {
+    let scenario = identified();
+    let directory = scenario.workdir();
+    for n in 0..23 {
+        scenario.write(
+            &format!("notes/n{n:02}.md"),
+            Item::File("See [p](/projects/p)."),
+        );
+    }
+    let removed = board_in(directory, &["rm", "/projects/p"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    let stderr = text(&removed.stderr);
+    let lines: Vec<&str> = stderr.lines().collect();
+    assert_eq!(lines.len(), 21, "{stderr}");
+    assert_eq!(
+        lines[0],
+        "warning: board::rm::referenced_softly: /projects/p is listed by /notes/n00.md at /projects/p"
+    );
+    assert_eq!(
+        lines[19],
+        "warning: board::rm::referenced_softly: /projects/p is listed by /notes/n19.md at /projects/p"
+    );
+    assert_eq!(
+        lines[20],
+        "warning: board::rm::referenced_softly: /projects/p is listed by 3 more"
+    );
+
+    scenario.write(
+        "projects/p.json",
+        Item::File(r#"{"$type": "lr/project/v1"}"#),
+    );
+    let report = json(&board_in(directory, &["--json", "rm", "/projects/p"]));
+    let warnings = report["data"]["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 23, "{report}");
+    assert_eq!(warnings[22]["referrer"], "/notes/n22.md");
+}
+
+#[test]
+fn rm_of_a_record_a_changes_surfaced_list_names_removes_it_and_warns_naming_the_pointer() {
+    let scenario = identified();
+    let directory = scenario.workdir();
+    scenario
+        .write(
+            ".board/types/changes/change/v2.schema.json",
+            Item::File(
+                r#"{"type": "object", "properties": {"surfaced": {"type": "array", "items": {"type": "string", "format": "board-ref"}}}}"#,
+            ),
+        )
+        .write(
+            "changes/c.json",
+            Item::File(r#"{"$type": "changes/change/v2", "surfaced": ["/projects/p"]}"#),
+        );
+    let removed = board_in(directory, &["rm", "/projects/p"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    assert_eq!(
+        text(&removed.stderr),
+        "warning: board::rm::referenced_softly: /projects/p is listed by /changes/c at /surfaced/0\n"
+    );
+    assert!(!directory.join("projects/p.json").exists());
+}

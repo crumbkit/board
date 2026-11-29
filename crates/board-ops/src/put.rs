@@ -727,7 +727,7 @@ impl PutError {
     pub fn refusal(&self) -> Refusal {
         match self {
             Self::Effect(error) => error.refusal(),
-            Self::Refs(error) => error.refusal(),
+            Self::Refs(error) => remove::unsearched(error),
             _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }

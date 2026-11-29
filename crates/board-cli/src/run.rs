@@ -234,8 +234,8 @@ Examples:
     Put(Putting),
     /// Remove the file at a path.
     #[command(after_help = "\
-The path names one file; through a link, the file it leads to. -r
-removes a link beneath as itself and refuses a symlink. rm refuses a
+A link or mount record at the path is removed itself; a path through a
+link removes the file it leads to. -r refuses a symlink. rm refuses a
 record a typed reference names. Each removal is one commit unless
 `commit_on_put` is false.
 
