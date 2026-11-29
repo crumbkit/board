@@ -562,7 +562,7 @@ pub enum PutError {
     #[error("rm removed nothing: {}", remove::listed(named))]
     Referenced { named: Vec<Named> },
     /// A removal that, under the lock, found a file beneath `asked` that
-    /// no search for referrers saw, after [`remove::SEARCHES`] searches.
+    /// no search for referrers saw, after rm searched 3 times.
     #[error("rm removed nothing: {}", remove::changed(asked, path))]
     Changed {
         asked: LogicalPath,
