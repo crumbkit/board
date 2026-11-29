@@ -56,7 +56,7 @@ fn placeholders(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_three_placeholders() {
+fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_five_placeholders() {
     let skill = (SKILLS.iter())
         .find(|skill| skill.name == "suite-loop")
         .expect("suite-loop is embedded");
@@ -65,8 +65,8 @@ fn the_skill_ships_its_procedure_and_the_weekly_prompt_with_three_placeholders()
     assert_eq!(files, ["SKILL.md", "weekly-suite.md"]);
     let mut names = placeholders(&shipped_file("weekly-suite.md"));
     names.sort();
-    assert_eq!(names, ["board", "checkout", "suite"]);
-    assert_eq!(placeholders(&shipped_file("SKILL.md")).len(), 3);
+    assert_eq!(names, ["board", "checkout", "day", "suite", "time"]);
+    assert_eq!(placeholders(&shipped_file("SKILL.md")).len(), 5);
 }
 
 #[test]
@@ -415,8 +415,9 @@ fn a_batch_whose_run_is_invalid_writes_neither_the_run_nor_the_task() {
 /// How a session of the weekly prompt was started.
 #[derive(Clone, Copy, Debug)]
 enum Start {
-    /// The scheduled task started it with the prompt alone.
-    Schedule,
+    /// The session began `minutes` after the schedule's last time, with the
+    /// prompt alone: the scheduled firing, a Run now press or a catch-up.
+    After(u64),
     /// A person started it, with the prompt's hand-start line above it.
     Hand,
 }
@@ -424,30 +425,77 @@ enum Start {
 /// The line a person puts above the prompt to start a run by hand.
 const BY_HAND: &str = "Started by hand.";
 
-/// Whether the prompt's step 1 stops a session started by `start`: the
-/// scheduled start stops while `runs latest` gives a run younger than the
-/// prompt's limit, and a hand start never stops there.
-fn stops(board: &Fixture, start: Start) -> bool {
+/// The prompt's step 1, as one line.
+fn step_one() -> String {
     let prompt = shipped_file("weekly-suite.md");
-    let step = (prompt.lines())
+    (prompt.lines())
         .skip_while(|line| !line.starts_with("1. "))
         .take_while(|line| !line.starts_with("2. "))
         .collect::<Vec<_>>()
-        .join(" ");
-    let (_, after) = step
-        .split_once("`age_s` is below ")
-        .expect("step 1 gives a limit");
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The number step 1 gives right after `words`.
+fn limit_after(step: &str, words: &str) -> u64 {
+    let (_, after) = (step.split_once(words)).unwrap_or_else(|| panic!("step 1 says {words}"));
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-    let limit: u64 = digits.parse().unwrap();
+    digits.parse().unwrap()
+}
+
+/// The minutes the prompt's command counts from the last `day` at `time`
+/// to a clock that `date '+%u %H %M'` would print as `now`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the scheduled session runs the prompt's command in a shell, so the test runs it the same way"
+)]
+fn minutes_since(now: &str, day: &str, time: &str) -> u64 {
+    let command = block(&shipped_file("weekly-suite.md"), "sh");
+    assert!(command.contains("date '+%u %H %M'"), "{command}");
+    let command = command
+        .replace("date '+%u %H %M'", &format!("echo '{now}'"))
+        .replace("{{day}}", day)
+        .replace("{{time}}", time);
+    let ran = std::process::Command::new("sh")
+        .args(["-c", &command])
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", text(&ran.stderr));
+    text(&ran.stdout).trim().parse().unwrap()
+}
+
+/// Whether the prompt's step 1 stops a session started by `start`: only a
+/// session that began within the prompt's window after the schedule's time,
+/// which is the scheduled firing, stops while `runs latest` gives a run
+/// younger than the prompt's limit. A hand start, a Run now press and a
+/// catch-up never stop there.
+fn stops(board: &Fixture, start: Start) -> bool {
+    let step = step_one();
+    let limit = limit_after(&step, "`age_s` is below ");
     assert_eq!(limit, 6 * 24 * 60 * 60);
+    let window = limit_after(&step, "When the count is below ");
+    assert_eq!(window, 15);
     assert!(step.contains(&format!("`{BY_HAND}`")), "{step}");
+    assert!(step.contains("Run now"), "{step}");
     match start {
         Start::Hand => false,
-        Start::Schedule => {
+        Start::After(minutes) if minutes >= window => false,
+        Start::After(_) => {
             let latest = board.call("runs.latest", &["--suite", SUITE]);
             (latest["run"]["age_s"].as_u64()).is_some_and(|age| age < limit)
         }
     }
+}
+
+#[test]
+fn the_prompt_counts_the_minutes_since_the_last_scheduled_time() {
+    assert_eq!(minutes_since("3 09 07", "3", "09:00"), 7);
+    assert_eq!(minutes_since("3 09 00", "3", "09:00"), 0);
+    assert_eq!(minutes_since("3 08 59", "3", "09:00"), 7 * 24 * 60 - 1);
+    assert_eq!(minutes_since("2 10 00", "3", "09:00"), 6 * 24 * 60 + 60);
+    assert_eq!(minutes_since("1 00 05", "7", "23:55"), 10);
 }
 
 /// The paths of `suite`'s runs in the board.
@@ -463,28 +511,37 @@ fn runs(board: &Fixture, suite: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_scheduled_start_within_six_days_of_a_run_stops_and_a_hand_start_records() {
+fn the_scheduled_firing_within_six_days_of_a_run_stops_and_run_now_records() {
     let board = board();
-    assert!(!stops(&board, Start::Schedule), "no run yet");
+    assert!(!stops(&board, Start::After(4)), "no run yet");
     let first = week(&board, SUITE, "1", &["login"], &[("login", "fail")]);
-    assert!(stops(&board, Start::Schedule));
+    assert!(stops(&board, Start::After(4)), "the scheduled firing stops");
+    assert!(!stops(&board, Start::After(2 * 24 * 60)), "Run now records");
     assert!(!stops(&board, Start::Hand));
-    let by_hand = week(&board, SUITE, "2", &["login"], &[("login", "pass")]);
+    let run_now = week(&board, SUITE, "2", &["login"], &[("login", "pass")]);
     assert_eq!(
         runs(&board, SUITE),
-        [first.run.as_str(), by_hand.run.as_str()]
+        [first.run.as_str(), run_now.run.as_str()]
     );
-    assert_eq!(by_hand.closed, first.added);
+    assert_eq!(run_now.closed, first.added);
     let latest = board.call("runs.latest", &["--suite", SUITE]);
-    assert_eq!(latest["run"]["path"], json!(by_hand.run));
+    assert_eq!(latest["run"]["path"], json!(run_now.run));
     assert!(
-        stops(&board, Start::Schedule),
-        "a hand run counts as recorded"
+        stops(&board, Start::After(4)),
+        "a Run now run counts as recorded"
     );
+    assert!(!stops(&board, Start::After(15)), "Run now records again");
 }
 
 #[test]
-fn a_scheduled_start_after_six_days_records_as_a_hand_start_does() {
+fn a_start_long_after_the_scheduled_time_records_so_a_catch_up_records_too() {
+    let board = board();
+    week(&board, SUITE, "1", &["login"], &[("login", "fail")]);
+    assert!(!stops(&board, Start::After(10 * 60)));
+}
+
+#[test]
+fn a_scheduled_firing_after_six_days_records_as_a_hand_start_does() {
     let board = board();
     let old = json!({
         "$type": "runs/run/v1", "suite": SUITE, "by": {"program": "claude-code"},
@@ -492,12 +549,22 @@ fn a_scheduled_start_after_six_days_records_as_a_hand_start_does() {
         "scope": "full", "dirty": false, "results": [],
     });
     board.write("suites/app-tests/runs/0.json", &old.to_string());
-    assert!(!stops(&board, Start::Schedule));
+    assert!(!stops(&board, Start::After(4)));
     assert!(!stops(&board, Start::Hand));
 }
 
 #[test]
-fn the_skill_says_how_to_start_a_run_by_hand() {
+fn the_skill_says_how_to_fill_the_schedule_and_that_run_now_records() {
     let skill = shipped_file("SKILL.md");
-    assert!(skill.contains(&format!("`{BY_HAND}`")), "{skill}");
+    for needle in [
+        "`{{day}}`",
+        "`{{time}}`",
+        &format!("`{BY_HAND}`"),
+        "Run now records",
+    ] {
+        assert!(
+            skill.contains(needle),
+            "SKILL.md never says {needle}:\n{skill}"
+        );
+    }
 }

@@ -42,41 +42,52 @@ weekly-suite.md, beside this file, is the scheduled task's prompt.
      `board -C <board> put <suite>` and the whole suite on stdin. When the
      person does not agree, stop. The weekly prompt stops on a suite with no
      runner.
-2. Copy weekly-suite.md and fill its three placeholders:
+2. Ask the person for the day and the time the loop runs each week. Copy
+   weekly-suite.md and fill its five placeholders:
    - `{{board}}` with the board's folder, such as `~/Code/board`;
    - `{{suite}}` with the suite's path, such as `/suites/app-tests`;
-   - `{{checkout}}` with the checkout's folder, such as `~/Code/app`.
+   - `{{checkout}}` with the checkout's folder, such as `~/Code/app`;
+   - `{{day}}` with the day as a number, 1 for Monday to 7 for Sunday;
+   - `{{time}}` with the local time in 24-hour form, such as `09:00`.
    Leave every other part of the prompt as it is.
 3. Tell the person to create a local scheduled task in Claude Code Desktop:
    Scheduled, then New task, then Only on this computer. The folder is the
-   checkout's folder. The schedule is Weekly, with a day and a time. The
-   instructions are the filled prompt.
+   checkout's folder. The schedule is Weekly, with the same day and time as
+   `{{day}}` and `{{time}}`. The instructions are the filled prompt.
    - When this session has a tool that creates scheduled tasks, offer to
      create it, and create it only when the person agrees.
+   - The prompt tells the scheduled firing apart from Run now by the time it
+     starts, so the schedule and the prompt must name the same day and time.
+     When the person changes the schedule, change `{{day}}` and `{{time}}`
+     in `~/.claude/scheduled-tasks/<task-name>/SKILL.md` too. Until then
+     every scheduled firing records, as Run now does.
    - The task runs only while the app is open and the Mac is awake. A Mac
-     that sleeps through the time gets one catch-up run when it wakes. The
-     prompt stops when the last run finished less than six days ago, so a
-     catch-up run never records a second run in one week.
+     that sleeps through the time gets one catch-up run when it wakes.
 4. Tell the person to click Run now once and allow the `board`, `git` and
    test commands the session asks for, choosing always allow. A later run
    that waits on a permission prompt nobody answers stalls.
 
 ## Running it by hand
 
-A run started by hand always records, even when the last run is less than
-six days old. Only a scheduled start stops then. The prompt tells the two
-apart by its first line: a hand start begins with the line
-`Started by hand.`, followed by the filled prompt.
+Run now records. Pressing Run now on the scheduled task records a run even
+when the last run is less than six days old. Only the scheduled firing
+stops then.
 
+- The prompt cannot see how Desktop started it, because the scheduled
+  firing, Run now and a catch-up run all send the prompt alone. It counts
+  the minutes since `{{day}}` at `{{time}}`. A session that starts in the 15
+  minutes after that time is the scheduled firing, and stops when a run was
+  recorded less than six days ago. Every later start records.
+- Run now pressed in those 15 minutes counts as the scheduled firing. The
+  session says so; Run now after them records.
+- A catch-up run starts after those 15 minutes, so it records like Run now.
+  It records a second run in one week only when Run now recorded a run since
+  the last scheduled time and the Mac then slept through the next one.
 - When the person asks you to run the loop now, start the run in this
-  session: read the filled prompt and follow it as a session that begins
-  with `Started by hand.`.
-- Run now in Claude Code Desktop sends the prompt alone, so it counts as a
-  scheduled start and stops within six days of the last run. To record a
-  run then, the person starts a session in the checkout whose first
-  message is `Started by hand.` and the filled prompt.
-- A hand run counts as the week's run: the next scheduled start within six
-  days of it stops.
+  session: read the filled prompt and follow it as a session whose first
+  line is `Started by hand.`. That line always records, whatever the time.
+- A run started by hand counts as the week's run: the scheduled firing
+  within six days of it stops.
 
 ## What each run leaves
 

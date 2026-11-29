@@ -5,8 +5,12 @@ board {{board}}, and keep one task open for each case that fails. Do the
 steps in order. Never ask a question, because nobody may be watching: when a
 step says stop, stop and say why in one line.
 
-The schedule starts this session with this prompt alone. A person who
-starts a run by hand puts the line `Started by hand.` above the prompt.
+The schedule fires this session each {{day}} (1 is Monday, 7 is Sunday)
+at {{time}}, local time, with this prompt alone. Run now in Claude Code
+Desktop and a catch-up after the Mac slept send the same prompt, so step 1
+tells the scheduled firing apart by the time it started. A person who
+starts a run in another session puts the line `Started by hand.` above the
+prompt.
 
 Decide only from typed fields: the suite's `runner`, `standard`, `command`
 and `cases`, a result's `case`, `outcome` and `task`, and a task's `status`.
@@ -16,12 +20,25 @@ do.
 ## Steps
 
 1. Run `board -C {{board}} runs latest --suite {{suite}}`. When Board
-   refuses with `runs::suite::not_found`, stop and name the suite. When the
-   message that started this session begins with `Started by hand.`, go on
-   to step 2 whatever the latest run is: a run started by hand always
-   records. Otherwise the schedule started it. When `run` is not null and
-   its `age_s` is below 518400, a run was recorded less than six days ago,
-   so stop and say so.
+   refuses with `runs::suite::not_found`, stop and name the suite. Then
+   decide whether to record. Only the scheduled firing stops early; Run now
+   records.
+   - When the message that started this session begins with
+     `Started by hand.`, go on to step 2.
+   - Otherwise count the minutes since the schedule's last time with the
+     command below.
+   - When the count is 15 or more, a person pressed Run now, or Desktop
+     started a catch-up run: go on to step 2, whatever the latest run is.
+     The two cannot be told apart, so both record.
+   - When the count is below 15, the schedule fired this session. When
+     `run` is not null and its `age_s` is below 518400, a run was recorded
+     less than six days ago, so stop. Say so, and say that Run now records
+     from 15 minutes after {{time}}.
+
+```sh
+date '+%u %H %M' | awk -v day={{day}} -v time={{time}} '{ split(time, t, ":"); print (($1 - day) * 1440 + ($2 - t[1]) * 60 + $3 - t[2] + 10080) % 10080 }'
+```
+
 2. Run `git -C {{checkout}} rev-parse HEAD` for the commit, and
    `git -C {{checkout}} status --porcelain` to learn whether the checkout is
    dirty. When the folder is not a git checkout, stop. Change nothing in the
