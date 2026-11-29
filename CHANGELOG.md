@@ -107,6 +107,12 @@
   When the listing is cut off, the note says to run `board ls <folder>
   --all`. A folder among several paths is still refused, and its hint now
   names `board ls`.
+- `cargo xtask lint` caps the words in each shipped skill's body and in
+  its front matter's `description`, with the `[skills]` budget in
+  `lint.toml`. It also checks that each mod that adds a block to a
+  session's context measures that block against the `[mod_context]`
+  budget, 400 fixed words and 60 per item. The attention, orders and rules
+  mods each gain a test that fails when their block is over budget.
 - The changes skill's body holds about 2,270 words, down from about
   3,750. It keeps when and why to take each step and what to do on each
   refusal that needs judgement, and points to `board changes <word> --help`
@@ -115,6 +121,9 @@
   comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
   says `advance` leaves the change in its phase and sync ends no change,
   where it said sync wrote nothing.
+- Upgrading: the changes and plans skills changed in this release. On each
+  machine, run `board skills install` after installing 0.1.9, so the
+  installed copies take the new text.
 - `board rm` refuses to remove a record while a typed reference field in
   another record names it, with `board::rm::referenced`, and removes
   nothing. The message names up to 20 referrers with the JSON pointer in
