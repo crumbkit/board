@@ -186,14 +186,20 @@ Examples:
         #[arg(long, value_name = "COMMIT", value_parser = crate::values::commit)]
         at: Option<board_ops::At>,
     },
-    /// List the directory at a path.
+    /// List the directory at each path.
     #[command(after_help = "\
+Several paths are listed in turn, each under its own heading, and --json
+prints one board/ls-report/v2 document per line. --limit applies to each
+path. A path that cannot be listed is refused after the listings before it.
+
 Examples:
   board ls
-  board ls /projects --limit 20")]
+  board ls /projects --limit 20
+  board ls /projects /tasks")]
     Ls {
-        /// The directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
-        path: Option<Given>,
+        /// Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
+        #[arg(value_name = "PATH", num_args = 0..=MAX_LIMIT)]
+        paths: Vec<Given>,
         #[command(flatten)]
         page: Page,
     },
@@ -637,7 +643,7 @@ fn command(
             at: commit,
         } => {
             let paths = or_refuse!(at(&paths, "get"));
-            lookup::get(board, printer, (&paths, commit), fetch, &behind)
+            lookup::get(board, printer, cache, (&paths, commit), fetch, &behind)
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
@@ -680,13 +686,12 @@ fn command(
         }
         Command::Serve { idle } => crate::ui::serve(board, context, printer, idle),
         Command::Ui(command) => crate::ui::ui(command, board, context, printer, prefix),
-        Command::Ls { path, page } => {
-            let path =
-                or_refuse!(path.map_or(Ok(LogicalPath::root()), |path| read(prefix, &path, "ls")));
-            match board.ls(&path, cache) {
-                Ok(report) => render::ls(printer, &report, &page),
-                Err(error) => render::refused(printer, behind(error.refusal("ls"))),
+        Command::Ls { paths, page } => {
+            let mut paths = or_refuse!(at(&paths, "ls"));
+            if paths.is_empty() {
+                paths.push(LogicalPath::root());
             }
+            lookup::ls(board, &printer, cache, &paths, &page, &behind)
         }
     }
 }

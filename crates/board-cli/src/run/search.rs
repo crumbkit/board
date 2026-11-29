@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use board_model::{Code, Refusal, RefusalCode};
 use board_ops::{Board, Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, compile};
-use board_search::fields::{FIELDS, TYPES};
+use board_search::fields::{self, FIELDS, Reading, TYPES};
 use board_search::{Query, QueryError, parse};
 use crumbkit::Document;
 use serde_json::{Value, json};
@@ -50,6 +50,7 @@ A query is parts separated by spaces, all of which must match:
   type:decision,answer   a comma means any of the values
   -type:task             a leading minus excludes the part
 
+type:tasks reads as type:task; an unknown type: value is searched as a word.
 Words match by substring, so run also matches running and prune.
 Results come by the most words in the title, then in the body, then by path.
 --filters lists the filters and type names; docs/commands/search.md says more.
@@ -69,8 +70,8 @@ pub(crate) const SEARCH: Document<Answer> = Document::new(
     "The records a search matched, or with --filters the filters a search can use.",
 );
 
-/// The refusal of a query that does not parse, or that names a type or a
-/// person that is not there, before any board is read: `board::cli::usage`,
+/// The refusal of a query that does not parse, or that names a person
+/// that is not there, before any board is read: `board::cli::usage`,
 /// which exits 2, with the query and each error in its fields.
 pub(crate) fn refused(query: &str, errors: &[QueryError]) -> Refusal {
     let mut message = format!("the search `{query}` cannot run:");
@@ -99,15 +100,21 @@ pub(crate) fn refused(query: &str, errors: &[QueryError]) -> Refusal {
     refusal
 }
 
-/// The query `asked` names, parsed and compiled with the owner the known
-/// boards file names, or the refusal that says what is wrong with it.
-fn compiled(asked: &Searching, context: &Context) -> Result<(Query, Statement), Box<Refusal>> {
+/// The query `asked` names, parsed, with its `type:` values read against the
+/// short type names, and compiled with the owner the known boards file
+/// names; with how each `type:` value that is not a name was read. Or the
+/// refusal that says what is wrong with it.
+fn compiled(
+    asked: &Searching,
+    context: &Context,
+) -> Result<(Query, Statement, Vec<Reading>), Box<Refusal>> {
     let text = asked.query.as_deref().unwrap_or_default();
-    let query = parse(text).map_err(|errors| Box::new(refused(text, &errors)))?;
+    let parsed = parse(text).map_err(|errors| Box::new(refused(text, &errors)))?;
+    let (query, readings) = fields::read(&parsed);
     let known = context.known()?;
     let statement =
         compile(&query, known.owner()).map_err(|errors| Box::new(refused(text, &errors)))?;
-    Ok((query, statement))
+    Ok((query, statement, readings))
 }
 
 /// The cursor `--after` gives, or the refusal of one `search` did not print.
@@ -181,13 +188,20 @@ pub(crate) fn search(
         return filters(printer);
     }
     let prepared = compiled(asked, context).and_then(|compiled| Ok((compiled, cursor(asked)?)));
-    let ((query, statement), after) = match prepared {
+    let ((query, statement, readings), after) = match prepared {
         Ok(prepared) => prepared,
         Err(refusal) => return render::refused(printer, *refusal),
     };
     let limit = asked.page.limit().unwrap_or(SEARCH_MAX);
     match board.search(&statement, limit, after.as_ref(), context.cache.as_deref()) {
-        Ok(report) => printed(printer, &query, limit, &report),
+        Ok(report) => {
+            let mut output = printed(printer, &query, limit, &report);
+            let lines: String = (readings.iter())
+                .map(|reading| reading.line() + "\n")
+                .collect();
+            output.stderr.splice(0..0, lines.into_bytes());
+            output
+        }
         Err(error) => render::refused(printer, unanswered(error.refusal())),
     }
 }

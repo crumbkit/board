@@ -2,6 +2,7 @@
 
 use board_model::LogicalPath;
 use board_ops::ReadError;
+use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 use board_tree::GitError;
 use serde_json::Value;
@@ -574,5 +575,92 @@ fn get_at_a_commit_reads_the_answer_beside_a_question_at_that_commit() {
     assert_eq!(
         get(&["get", "--at", &answered, "/projects/a/questions/q"]),
         ANSWERED
+    );
+}
+
+#[test]
+fn get_of_one_folder_prints_its_listing_as_ls_does_with_a_note() {
+    let scenario = files();
+    let run = |arguments: &[&str]| board_with(scenario.workdir(), None, arguments, b"");
+    for json in [false, true] {
+        let flag: &[&str] = if json { &["--json"] } else { &[] };
+        let got = run(&[flag, &["get", "/projects"]].concat());
+        let listed = run(&[flag, &["ls", "/projects"]].concat());
+        assert_eq!(got.code, 0, "{}", text(&got.stderr));
+        assert_eq!(text(&got.stdout), text(&listed.stdout));
+        assert_eq!(
+            text(&got.stderr),
+            "note: /projects is a folder, so get lists it as ls does\n".to_owned()
+                + &text(&listed.stderr)
+        );
+    }
+}
+
+#[test]
+fn get_of_a_folder_through_a_mount_lists_it_as_ls_does() {
+    let library = Scenario::new();
+    let commit = library.commit(&[("README.md", "read me"), ("docs/guide.md", "guide")]);
+    let scenario = board();
+    scenario.write(
+        "repos/lib.json",
+        Item::File(&mount_of(&library.path(), commit)),
+    );
+    let run = |arguments: &[&str]| board_with(scenario.workdir(), None, arguments, b"");
+    for json in [false, true] {
+        let flag: &[&str] = if json { &["--json"] } else { &[] };
+        let got = run(&[flag, &["get", "/repos/lib/docs"]].concat());
+        let listed = run(&[flag, &["ls", "/repos/lib/docs"]].concat());
+        assert_eq!(got.code, 0, "{}", text(&got.stderr));
+        assert!(
+            text(&listed.stdout).contains("guide.md"),
+            "{}",
+            text(&listed.stdout)
+        );
+        assert_eq!(text(&got.stdout), text(&listed.stdout));
+        assert_eq!(
+            text(&got.stderr),
+            "note: /repos/lib/docs is a folder, so get lists it as ls does\n".to_owned()
+                + &text(&listed.stderr)
+        );
+    }
+}
+
+#[test]
+fn get_of_a_folder_past_one_page_says_to_list_every_entry_with_ls() {
+    let scenario = board();
+    for index in 0..=board_ops::DEFAULT_LIMIT {
+        scenario.write(&format!("many/n{index:03}.md"), Item::File("n"));
+    }
+    let got = board_with(scenario.workdir(), None, &["get", "/many"], b"");
+    assert_eq!(got.code, 0, "{}", text(&got.stderr));
+    let first = text(&got.stderr)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(
+        first,
+        "note: /many is a folder, so get lists it as ls does; it shows 100 of its 101 \
+         entries, and `board ls /many --all` lists every one"
+    );
+    let every = board_with(scenario.workdir(), None, &["ls", "/many", "--all"], b"");
+    assert_eq!(every.code, 0, "{}", text(&every.stderr));
+    assert_eq!(text(&every.stdout).matches(".md").count(), 101);
+}
+
+#[test]
+fn a_folder_among_several_paths_is_refused_with_a_hint_to_ls_it() {
+    let scenario = files();
+    let output = board_with(
+        scenario.workdir(),
+        None,
+        &["--json", "get", "/projects/p", "/projects"],
+        b"",
+    );
+    let answers = answers(&output);
+    assert_eq!(answers[1]["code"], "board::record::not_a_record");
+    assert_eq!(
+        answers[1]["recovery"]["text"],
+        "/projects is a folder; `board ls /projects` lists what is in it"
     );
 }

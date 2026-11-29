@@ -38,6 +38,18 @@
   plugins declare theirs. A manifest whose `writes` is not a list of types
   it ships is refused with `board::plugin::bad_manifest`. `--json` prints `board/where-report/v1`, which is
   not frozen yet.
+- `board search` reads a short type's plural, such as `type:changes`, as
+  the type, with a note on stderr. A `type:` value that names no type, such
+  as `type:review`, is searched as a word with a warning, and the search
+  exits 0; before, both were refused with `board::cli::usage`. Beside other
+  values, as in `type:task,quesiton`, such a value is dropped with a
+  warning, and so is an excluded `-type:` value that names no type.
+- `board ls` takes several paths and lists each in turn. With `--json` it
+  prints one `board/ls-report/v2` document per line.
+- `board get` of one folder prints its `ls` listing with a note on stderr.
+  When the listing is cut off, the note says to run `board ls <folder>
+  --all`. A folder among several paths is still refused, and its hint now
+  names `board ls`.
 
 ## 0.1.8 (2026-11-29)
 

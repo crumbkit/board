@@ -427,11 +427,6 @@ board check /mount/m/again
   fails with board::mount::cycle
   hint
 
-board get /mount/m/again
-  fails with board::record::not_a_record
-  run board ls /mount/m/again
-    exits 0
-
 board check /mount/m/gone
   fails with board::repo::unreadable
   hint
@@ -483,7 +478,7 @@ board get /projects/p.json
   run board get /projects/p
     exits 0
 
-board get /projects
+board get /projects /projects/p
   fails with board::record::not_a_record
   run board ls /projects
     exits 0
