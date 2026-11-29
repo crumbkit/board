@@ -62,6 +62,7 @@ the `board` binary and its help.
 ## Writing
 
 Use short sentences and plain words. Say each thing once. `lint.toml` sets word
-budgets for this file with everything it imports, for DOCS.md, for docs/ and
-for PLAN.md; `bin/lint` fails when one is exceeded. Raise a budget only in a
-change that says why.
+budgets for this file with everything it imports, for DOCS.md, for docs/,
+for PLAN.md, for each skill and for each mod's context block; `bin/lint` and
+the mod tests fail when one is exceeded. Raise a budget only in a change that
+says why.
