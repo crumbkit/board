@@ -471,7 +471,10 @@ fn a_call_with_the_stdin_flag_reads_json_written_200_ms_after_it_starts_and_merg
 #[test]
 fn a_while_read_loop_that_calls_tasks_add_with_flags_writes_a_task_for_each_line() {
     let (board, data) = fixture(&["tasks"]);
-    board.write("titles", Item::File("loop-a\nloop-b\nloop-c\n"));
+    let config = json!({"$type": "board/config/v1", "commit_on_put": false, "plugins": ["tasks"]});
+    board
+        .write(".board/board.json", Item::File(&config.to_string()))
+        .write("titles", Item::File("loop-a\nloop-b\nloop-c\n"));
     let binary = Path::new(env!("CARGO_BIN_EXE_board"));
     let path = format!("{}:/usr/bin:/bin", binary.parent().unwrap().display());
     let output = Command::new("/bin/sh")
