@@ -153,7 +153,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those beneath a path; fail on degraded ones.
+    /// Check every entry, or those at or beneath a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -196,10 +196,10 @@ Examples:
         #[command(flatten)]
         page: Page,
     },
-    /// List the commits that changed what a path names, newest first.
+    /// List the commits that changed what a path names.
     #[command(after_help = render::LOG_HELP)]
     Log(history::Logging),
-    /// List the references each entry makes and the entries that reach it.
+    /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
     /// Print the board:// URI that names a record.
@@ -237,7 +237,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Fetch the remote branch, merge it into this board, and push.
+    /// Merge the remote branch into this board and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -273,7 +273,7 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags, or else JSON on stdin.
+    /// Call a plugin's capability with flags or JSON on stdin.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
@@ -340,10 +340,10 @@ Examples:
     /// Print what is open on a subject.
     #[command(after_help = about::ABOUT_HELP)]
     About(about::Abouting),
-    /// Print where a kind of record goes and the command that writes it.
+    /// Print where a kind of record goes and what writes it.
     #[command(after_help = placing::WHERE_HELP)]
     Where(placing::Placing),
-    /// Serve this board's pages on 127.0.0.1 until it is idle.
+    /// Serve this board's pages on 127.0.0.1.
     #[command(after_help = crate::ui::SERVE_HELP)]
     Serve {
         /// How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h.

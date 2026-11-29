@@ -9,27 +9,27 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those beneath a path; fail on degraded ones
+- [`board check`](#board-check): Check every entry, or those at or beneath a path; fail on degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
 - [`board ls`](#board-ls): List the directory at a path
-- [`board log`](#board-log): List the commits that changed what a path names, newest first
-- [`board refs`](#board-refs): List the references each entry makes and the entries that reach it
+- [`board log`](#board-log): List the commits that changed what a path names
+- [`board refs`](#board-refs): List each entry's references and what reaches it
 - [`board uri`](#board-uri): Print the board:// URI that names a record
 - [`board put`](#board-put): Write the record on stdin, or a file, at a path
 - [`board rm`](#board-rm): Remove the file at a path
-- [`board sync`](#board-sync): Fetch the remote branch, merge it into this board, and push
+- [`board sync`](#board-sync): Merge the remote branch into this board and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
-- [`board call`](#board-call): Call a plugin's capability with flags, or else JSON on stdin
+- [`board call`](#board-call): Call a plugin's capability with flags or JSON on stdin
 - [`board decide`](#board-decide): Ask the owner to admit a plugin's capability
 - [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
 - [`board search`](#board-search): Find the records a query matches
 - [`board about`](#board-about): Print what is open on a subject
-- [`board where`](#board-where): Print where a kind of record goes and the command that writes it
-- [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1 until it is idle
+- [`board where`](#board-where): Print where a kind of record goes and what writes it
+- [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1
 - [`board ui`](#board-ui): List kinds, print a slot, or open a page
 - [`board skills`](#board-skills): Install or list the skills Board ships
 - [`board completion`](#board-completion): Set up Board's completion in a shell
@@ -69,7 +69,7 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those beneath a path; fail on degraded ones
+Check every entry, or those at or beneath a path; fail on degraded ones
 
 ### Arguments
 
@@ -124,7 +124,7 @@ Text: one line per row, `<ENTRY>`.
 
 ## `board log`
 
-List the commits that changed what a path names, newest first
+List the commits that changed what a path names
 
 ### Arguments
 
@@ -146,7 +146,7 @@ Text: one line per row, `<COMMIT> <TIME> <SUBJECT>`; --fields prints a table.
 
 ## `board refs`
 
-List the references each entry makes and the entries that reach it
+List each entry's references and what reaches it
 
 ### Arguments
 
@@ -223,7 +223,7 @@ Effects: destructive, not idempotent, closed-world.
 
 ## `board sync`
 
-Fetch the remote branch, merge it into this board, and push
+Merge the remote branch into this board and push
 
 ### Arguments
 
@@ -379,7 +379,7 @@ Effects: additive, not idempotent, closed-world.
 
 ## `board call`
 
-Call a plugin's capability with flags, or else JSON on stdin
+Call a plugin's capability with flags or JSON on stdin
 
 ### Arguments
 
@@ -456,7 +456,7 @@ Effects: read-only, closed-world.
 
 ## `board where`
 
-Print where a kind of record goes and the command that writes it
+Print where a kind of record goes and what writes it
 
 ### Arguments
 
@@ -467,7 +467,7 @@ Effects: read-only, closed-world.
 
 ## `board serve`
 
-Serve this board's pages on 127.0.0.1 until it is idle
+Serve this board's pages on 127.0.0.1
 
 ### Arguments
 

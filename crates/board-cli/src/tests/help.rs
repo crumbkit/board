@@ -262,11 +262,54 @@ fn files_of(root: &Path) -> Vec<(String, String)> {
     files
 }
 
+/// The bytes the root page may take, on any board.
+const ROOT_BUDGET: u64 = 3_200;
+
+/// Built-in plugins whose first six names, in the order the root page lists
+/// them, are the six longest names that can come first, with four more after
+/// them: the longest line naming plugins that the root page can print.
+const LONGEST_PLUGINS: [&str; 10] = [
+    "artifacts",
+    "autosync",
+    "boundary",
+    "changes",
+    "priorities",
+    "requests",
+    "review",
+    "rules",
+    "runs",
+    "share",
+];
+
+/// The suite's pages come from a fixture board with no plugins, so the
+/// root page is measured again on a board whose plugin line is longest.
+#[test]
+fn the_root_page_fits_its_budget_on_a_board_whose_plugin_line_is_longest() {
+    let board = Scenario::new();
+    let config = json!({"$type": "board/config/v1", "plugins": LONGEST_PLUGINS});
+    board.write(".board/board.json", Item::File(&config.to_string()));
+    let context = Context {
+        built_in: board_plugins::BUILT_IN,
+        ..context_in(board.workdir())
+    };
+    let arguments = ["board", "-h"].map(std::ffi::OsString::from);
+    let help = run(arguments, &context, &mut &b""[..], &mut Ran::default());
+    assert_eq!(help.code, 0, "{}", text(&help.stderr));
+    let page = text(&help.stdout);
+    let line = "Plugins: artifacts, autosync, boundary, changes, priorities, requests and 4 more;";
+    assert!(page.contains(line), "{page}");
+    let bytes = u64::try_from(page.len()).unwrap();
+    assert!(
+        bytes <= ROOT_BUDGET,
+        "the root page takes {bytes} bytes, over {ROOT_BUDGET}:\n{page}"
+    );
+}
+
 /// crumbkit's defaults are 1,500 bytes for the root page, 800 for a group
 /// such as `plugin` and 1,200 for each other command.
 pub(super) const BUDGETS: Budgets = Budgets::new()
     .root(
-        3_200,
+        ROOT_BUDGET,
         "The root page lists all twenty-eight commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.",
     )
     .nodes(&[
