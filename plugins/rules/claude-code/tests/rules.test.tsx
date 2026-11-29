@@ -65,6 +65,8 @@ type Answers = {
   now?: number
   /** What `board upgrade check --json` prints; a report with no step and no note when absent. */
   upgrade?: { exitCode: number; stdout: string }
+  /** What `board upgrade apply --json` prints; a report that wrote this machine's note when absent. */
+  apply?: { exitCode: number; stdout: string }
   /** The shown notes file's text at the start; none when absent. */
   shown?: string
 }
@@ -73,6 +75,10 @@ const CONFIG = '/home/me/.config/board/config.json'
 const BADGES = '/home/me/.config/board/badges.json'
 const PERSONAL = '/home/me/Code/board'
 const SHOWN = '/home/me/.local/state/board/notes-shown.json'
+const APPLIED = JSON.stringify({
+  schema: 'board/upgrade-apply-report/v1',
+  data: { raised: '0.1.10', enabled: ['rules'], migrated: [], refused: [], note: '/notes/2026-11-29-board-0.1.10-on-laptop.md', waiting: [] },
+})
 const QUIET = JSON.stringify({ schema: 'board/upgrade-check-report/v1', data: { steps: [], notes: [] }, failures: [] })
 
 /** Stands in for the engine beneath the plugin: git, board, the tool list, the status line and the transcript. */
@@ -126,6 +132,11 @@ function engine(on: On, answers: Answers) {
       if (!String(e.argv[2]).includes('$HOME/.local/bin')) throw new Error('the badge command ran without the board PATH')
       if (command === 'hangs') throw new Error('timed out')
       return command === 'fails' ? run(1, 'x\n') : run(0, command)
+    }
+    if (line.includes('upgrade apply')) {
+      events.push('apply')
+      const applied = answers.apply ?? { exitCode: 0, stdout: APPLIED }
+      return run(applied.exitCode, applied.stdout)
     }
     if (line.includes('upgrade check')) {
       const upgrade = answers.upgrade ?? { exitCode: 0, stdout: QUIET }
@@ -343,6 +354,45 @@ test('a note this machine showed before is left out of the next session, and its
   const block = context.blocks.find(b => b.name === 'boardUpgrade')?.text ?? ''
   expect(block).toContain('`board upgrade apply`')
   expect(block).not.toContain('/notes/')
+})
+
+const RELEASED = JSON.stringify({
+  schema: 'board/upgrade-check-report/v1',
+  data: {
+    source: false,
+    machine: 'laptop',
+    state: 'current',
+    steps: [{ command: 'board upgrade apply', why: 'the board holds older schemas, which apply replaces' }],
+    notes: [],
+  },
+  failures: [],
+})
+
+test('on a release build the start hook runs apply itself and the block gives its one line instead of the step', async ($, on) => {
+  const { clock, events } = engine(on, { upgrade: { exitCode: 0, stdout: RELEASED } })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  const block = context.blocks.find(b => b.name === 'boardUpgrade')?.text ?? ''
+  expect(events).toContain('apply')
+  expect(block).toContain('`board upgrade apply` ran at session start: raised min_board to 0.1.10; enabled rules; wrote /notes/')
+  expect(block).not.toContain('- `board upgrade apply`:')
+})
+
+test('on a source build the start hook never runs apply, and the block names it as a step', async ($, on) => {
+  const source = RELEASED.replace('"source":false', '"source":true')
+  const { clock, events } = engine(on, { upgrade: { exitCode: 0, stdout: source } })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(events).not.toContain('apply')
+  expect(context.blocks.find(b => b.name === 'boardUpgrade')?.text).toContain('- `board upgrade apply`:')
+})
+
+test('an apply the hook ran that fails names its code in the block', async ($, on) => {
+  const refused = JSON.stringify({ code: 'board::put::stale', message: 'the config moved' })
+  const { clock } = engine(on, { upgrade: { exitCode: 0, stdout: RELEASED }, apply: { exitCode: 1, stdout: refused } })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks.find(b => b.name === 'boardUpgrade')?.text).toContain('failed with board::put::stale')
 })
 
 test('an upgrade check that fails names its code in the block', async ($, on) => {

@@ -40,8 +40,18 @@ export type Step = { command: string; why: string }
 /** A note `board upgrade check` listed: its path, blob, date and text. */
 export type Note = { path: string; blob: string; date: string; text: string }
 
-/** What the mod read from `board upgrade check`: its steps and notes, or why it read nothing. */
-export type Upgrade = { kind: 'read'; steps: Step[]; notes: Note[] } | { kind: 'failed'; code: string; message: string }
+/**
+ * What the mod read from `board upgrade check`: its steps and notes, whether
+ * Board is a source build, the machine's label and state, or why it read nothing.
+ */
+export type Upgrade =
+  | { kind: 'read'; steps: Step[]; notes: Note[]; source: boolean; machine: string | null; state: string }
+  | { kind: 'failed'; code: string; message: string }
+
+/** What `board upgrade apply` did when the session-start hook ran it, or why it failed. */
+export type Applied =
+  | { kind: 'applied'; raised: string | null; enabled: string[]; migrated: string[]; refused: string[]; note: string | null; waiting: string[] }
+  | { kind: 'failed'; code: string; message: string }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -58,6 +68,8 @@ declare module 'claude-code' {
       upgrade: Upgrade | null
       /** The notes the upgrade block shows, which this machine had not shown before. */
       upgradeNotes: Note[]
+      /** What `board upgrade apply` did when the hook ran it; null when it did not run. */
+      upgradeApplied: Applied | null
     }
   }
 }
