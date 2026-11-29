@@ -180,7 +180,9 @@ result it recorded.
   to; otherwise `change_note` says why it attached none and gives the
   attach command, which names the board with `-C` and quotes each value.
   The attach step never fails the call, since the pull request is already
-  open.
+  open. `--path <path>`, which every changes command takes, is read as
+  `--change <path>`, with `note: github pr-create reads --path as --change`
+  on stderr; a line that gives both is refused.
 - `pr-edit --number <n> [--title <t>] [--body <b>]` changes the title, the
   body or both through `gh api`. Board refuses a call with neither as
   `board::plugin::bad_input`.
