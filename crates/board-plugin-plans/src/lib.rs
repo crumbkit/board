@@ -15,7 +15,7 @@ mod waiting;
 mod withdraw;
 
 use board_model::{CapabilityName, RecordType};
-use board_ops::{Host, Plugin, PluginError};
+use board_ops::{Host, Plugin, PluginError, Reshaped};
 use board_plugin::Manifest;
 use board_plugin::shape::{Record, schema_of};
 use schemars::JsonSchema;
@@ -51,6 +51,16 @@ impl Plugin for Plans {
 
     fn get_notes(&self) -> &'static [board_ops::GetNote] {
         &get_note::GET_NOTES
+    }
+
+    fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        match capability.as_str() {
+            "ask" => ask::reshape(input),
+            _ => Ok(Reshaped {
+                input,
+                warnings: Vec::new(),
+            }),
+        }
     }
 
     fn call(

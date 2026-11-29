@@ -193,12 +193,22 @@ pub struct Context<'a> {
 /// `bytes` read as the chosen capability's input, once its schema admits
 /// them.
 pub fn input(chosen: &Chosen, bytes: &[u8]) -> Result<Value, CallError> {
-    let capability = chosen.capability();
-    let input = parse_json(bytes).map_err(|source| CallError::InputJson {
+    admit(chosen, parsed(chosen, bytes)?)
+}
+
+/// `bytes` read as one strict JSON document, the chosen capability's input
+/// before its schema judges it.
+pub fn parsed(chosen: &Chosen, bytes: &[u8]) -> Result<Value, CallError> {
+    parse_json(bytes).map_err(|source| CallError::InputJson {
         plugin: chosen.manifest.name.clone(),
-        capability: capability.name.clone(),
+        capability: chosen.capability().name.clone(),
         source,
-    })?;
+    })
+}
+
+/// `input`, once the chosen capability's input schema admits it.
+pub fn admit(chosen: &Chosen, input: Value) -> Result<Value, CallError> {
+    let capability = chosen.capability();
     capability
         .input
         .validate(&input)
@@ -531,6 +541,13 @@ pub enum CallError {
         capability: CapabilityName,
         source: RecordError,
     },
+    /// A built-in capability's reshape of its input found it lacking.
+    #[error("the input to capability {capability} {reason}")]
+    Reshape {
+        plugin: PluginName,
+        capability: CapabilityName,
+        reason: String,
+    },
     #[error("plugin {plugin} cannot be run: {source}")]
     Start {
         plugin: PluginName,
@@ -576,19 +593,24 @@ fn exit_text(exit: Option<i32>) -> String {
 }
 
 impl CallError {
-    /// This error as Board reports it, with the end of the
-    /// plugin's stderr when it ran, also under `stderr` in its fields. The
-    /// plugin's own refusal keeps its code and fields, with `plugin` and
-    /// `stderr` added, and the plugin's own hint when it gave one.
-    pub fn refusal(&self) -> Refusal {
-        let stderr = match self {
+    /// The end of the plugin's stderr, when it ran.
+    fn stderr(&self) -> Option<&Vec<u8>> {
+        match self {
             Self::Timeout { stderr, .. }
             | Self::TooLarge { stderr, .. }
             | Self::BadOutput { stderr, .. }
             | Self::Failed { stderr, .. }
             | Self::Plugin { stderr, .. } => Some(stderr),
             _ => None,
-        };
+        }
+    }
+
+    /// This error as Board reports it, with the end of the
+    /// plugin's stderr when it ran, also under `stderr` in its fields. The
+    /// plugin's own refusal keeps its code and fields, with `plugin` and
+    /// `stderr` added, and the plugin's own hint when it gave one.
+    pub fn refusal(&self) -> Refusal {
+        let stderr = self.stderr();
         let (mut extra, mut first, mut at) = (Map::new(), None, None);
         if let Some(stderr) = stderr {
             extra.insert("stderr".to_owned(), json!(String::from_utf8_lossy(stderr)));
@@ -644,6 +666,9 @@ impl CallError {
                 (Code::PluginAmbiguous, None, Some(capability))
             }
             Self::InputJson {
+                plugin, capability, ..
+            }
+            | Self::Reshape {
                 plugin, capability, ..
             } => (Code::PluginBadInput, Some(plugin), Some(capability)),
             Self::Input {

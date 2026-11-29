@@ -44,6 +44,17 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
+    /// `input` to `capability`, parsed and before its input schema judges
+    /// it, in the shape the capability takes, with a warning for each field
+    /// it moved or dropped, or why the input cannot take that shape. The
+    /// default leaves every input as given.
+    fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        let _ = capability;
+        Ok(Reshaped {
+            input,
+            warnings: Vec::new(),
+        })
+    }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
     fn call(
@@ -76,6 +87,14 @@ pub trait Plugin: Sync {
     fn get_notes(&self) -> &'static [crate::GetNote] {
         &[]
     }
+}
+
+/// A built-in capability's input after [`Plugin::reshape`], and a warning
+/// for each field it moved or dropped, which the call's report carries.
+#[derive(Debug)]
+pub struct Reshaped {
+    pub input: Value,
+    pub warnings: Vec<String>,
 }
 
 /// What Board offers a built-in plugin while it runs a capability.

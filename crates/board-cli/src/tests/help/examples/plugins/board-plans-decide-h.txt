@@ -16,7 +16,7 @@ Options:
       --why <why>                    The reason for the choice.
   -h, --help                         Print help (see more with '--help')
 
-Without a flag, Board reads the input as JSON on stdin; with one, it ignores stdin.
+Without a flag, Board reads the input as JSON on stdin. With one, it also reads a JSON object on stdin that arrives within 100 ms, and each flag replaces stdin's field of the same name.
 
 Examples:
   board call plans.decide

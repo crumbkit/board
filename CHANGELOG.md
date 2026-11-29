@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- A plugin call given flags reads a JSON object on stdin that arrives within
+  100 ms, and each flag replaces stdin's field of the same name, where it
+  used to ignore stdin. stderr names the fields merged. Stdin that is not a
+  JSON object is still left unread, and a `bad_input` refusal says why.
+- `plans.ask` reads a question's fields given at the top level beside
+  `project`, reads `recommended` as `recommendation`, and drops a field a
+  `plans/question/v1` does not hold, with a warning naming each field moved
+  or dropped. A built-in capability may reshape its input this way before
+  its schema judges it.
+
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
 

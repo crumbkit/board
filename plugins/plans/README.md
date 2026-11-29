@@ -140,9 +140,17 @@ button counts.
 
 `board call plans.ask` with `{"project": "<project>", "question": {...}}` on
 stdin files a question, the record as a `plans/question/v1` holds it, under
-`/projects/<project>/questions/`, open and asked now unless it says when. It
-first looks in the project for a question that asks the same words, matched
-as `plans.sweep` matches them:
+`/projects/<project>/questions/`, open and asked now unless it says when.
+`board plans ask --project <project>` with the question on stdin merges the
+flag with it. The question's fields may also sit at the top level beside
+`project`, as `{"project": "<project>", "question": "<text>", "by": {...}}`:
+when `question` is not an object, every field but `project` is read as the
+question's, `recommended` as `recommendation`, and a field
+`plans/question/v1` does not hold is dropped. The call's warnings name each
+field moved or dropped. A flat question without `question` text or `by` is
+refused with `board::plugin::bad_input` naming the field. It first looks in
+the project for a question that asks the same words, matched as
+`plans.sweep` matches them:
 
 - An open one takes the asker into its `also_by` unless that asker already
   asked it, and nothing is filed. An asker is matched by session when it

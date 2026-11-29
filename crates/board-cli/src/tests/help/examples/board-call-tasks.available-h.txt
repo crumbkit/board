@@ -13,7 +13,7 @@ Options:
       --session <session>  With program, person and agent, the owner: only tasks it holds or nobody holds, and in held the ones it holds that are not available. The owner's session, by its local_ id.
   -h, --help               Print help (see more with '--help')
 
-Every input property is a flag, so Board does not read stdin.
+Every input property is a flag. Board also reads a JSON object on stdin that arrives within 100 ms, and each flag replaces stdin's field of the same name.
 
 Examples:
   board call tasks.available

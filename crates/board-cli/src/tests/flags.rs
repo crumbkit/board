@@ -99,14 +99,126 @@ fn no_flags_and_nothing_on_stdin_send_an_empty_object() {
 }
 
 #[test]
-fn with_a_flag_stdin_is_not_read() {
+fn with_a_flag_stdin_that_is_not_a_json_object_is_not_read() {
     let (board, data) = flagged();
     let flags = call(&board, &data, &["call", "tasks.due", "--limit", "3"], "[]");
     assert_eq!(flags.code, 0);
     assert_eq!(sent(&data), json!({"limit": 3}));
+    assert!(
+        !text(&flags.stderr).contains("merged"),
+        "{}",
+        text(&flags.stderr)
+    );
     let refused = call(&board, &data, &["--json", "call", "tasks.due"], "[]");
     assert_eq!(refused.code, 1);
     assert_eq!(code(&refused), "board::plugin::bad_input");
+}
+
+#[test]
+fn a_flag_beside_a_json_object_on_stdin_merges_with_it_and_the_flag_wins() {
+    let (board, data) = flagged();
+    let stdin = r#"{"before": "2026-10-05", "limit": 9, "tags": ["a"]}"#;
+    let merged = call(&board, &data, &["call", "tasks.due", "--limit", "3"], stdin);
+    assert_eq!(merged.code, 0, "{}", text(&merged.stderr));
+    assert_eq!(
+        sent(&data),
+        json!({"before": "2026-10-05", "limit": 3, "tags": ["a"]})
+    );
+    assert!(
+        text(&merged.stderr).contains(
+            "note: Board merged stdin's fields before, limit and tags with the flag --limit; \
+             --limit replaced stdin's limit\n"
+        ),
+        "{}",
+        text(&merged.stderr)
+    );
+    let beside = call(
+        &board,
+        &data,
+        &["call", "tasks.due", "--limit", "3", "--open"],
+        r#"{"before": "2026-10-05"}"#,
+    );
+    assert_eq!(beside.code, 0, "{}", text(&beside.stderr));
+    assert_eq!(
+        sent(&data),
+        json!({"before": "2026-10-05", "limit": 3, "open": true})
+    );
+    assert!(
+        text(&beside.stderr).contains(
+            "note: Board merged stdin's field before with the flags --limit and --open\n"
+        ),
+        "{}",
+        text(&beside.stderr)
+    );
+}
+
+#[test]
+fn a_capability_whose_every_property_is_a_flag_merges_a_json_object_on_stdin() {
+    let (board, data) = required(true);
+    let flagged = call(
+        &board,
+        &data,
+        &["call", "tasks.due", "--limit", "3"],
+        r#"{"before": "2026-10-05"}"#,
+    );
+    assert_eq!(flagged.code, 0, "{}", text(&flagged.stderr));
+    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
+    let bare = call(
+        &board,
+        &data,
+        &["call", "tasks.due"],
+        r#"{"before": "2026-10-05", "limit": 4}"#,
+    );
+    assert_eq!(bare.code, 0, "{}", text(&bare.stderr));
+    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 4}));
+}
+
+#[test]
+fn a_flag_beside_a_torn_json_object_on_stdin_is_bad_input_and_its_whole_twin_merges() {
+    let (board, data) = flagged();
+    let arguments = ["--json", "call", "tasks.due", "--limit", "3"];
+    let refused = call(&board, &data, &arguments, r#"{"before": "#);
+    assert_eq!(refused.code, 1, "{}", text(&refused.stderr));
+    assert_eq!(code(&refused), "board::plugin::bad_input");
+    let merged = call(&board, &data, &arguments, r#"{"before": "2026-10-05"}"#);
+    assert_eq!(merged.code, 0, "{}", text(&merged.stderr));
+    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
+}
+
+/// A stdin whose poll never finds data, which records how long each poll
+/// was allowed to wait.
+struct Polled(std::cell::RefCell<Vec<std::time::Duration>>);
+
+impl std::io::Read for Polled {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("stdin was read"))
+    }
+}
+
+impl crate::stdin::Stdin for Polled {
+    fn ready(&self, wait: std::time::Duration) -> bool {
+        self.0.borrow_mut().push(wait);
+        false
+    }
+}
+
+#[test]
+fn a_flagged_call_whose_stdin_poll_finds_nothing_within_100_ms_runs_on_its_flags() {
+    let (board, data) = flagged();
+    let arguments = ["board", "call", "tasks.due", "--limit", "3"].map(OsString::from);
+    let mut polled = Polled(std::cell::RefCell::default());
+    let ran = run(
+        arguments,
+        &context(&board, &data, false),
+        &mut polled,
+        &mut Ran::default(),
+    );
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"limit": 3}));
+    assert_eq!(
+        polled.0.borrow().first(),
+        Some(&std::time::Duration::from_millis(100))
+    );
 }
 
 #[test]
@@ -184,7 +296,10 @@ fn help_lists_the_flags_of_an_installed_capability_and_refuses_a_target_like_a_r
         "{text}"
     );
     assert!(!text.contains("--tags"), "{text}");
-    assert!(text.contains("with one, it ignores stdin"), "{text}");
+    assert!(
+        text.contains("each flag replaces stdin's field of the same name"),
+        "{text}"
+    );
     assert!(text.contains("go on stdin: tags."), "{text}");
     let nope = call(&board, &data, &["--json", "call", "nope.due", "-h"], "");
     assert_eq!(code(&nope), "board::plugin::not_installed");
@@ -346,7 +461,7 @@ impl std::io::Read for Unreadable {
 }
 
 impl crate::stdin::Stdin for Unreadable {
-    fn ready(&self) -> bool {
+    fn ready(&self, _: std::time::Duration) -> bool {
         false
     }
 }
@@ -362,7 +477,7 @@ impl std::io::Read for Waiting {
 }
 
 impl crate::stdin::Stdin for Waiting {
-    fn ready(&self) -> bool {
+    fn ready(&self, _: std::time::Duration) -> bool {
         false
     }
 }
@@ -371,7 +486,7 @@ impl crate::stdin::Stdin for Waiting {
 fn bad_input_leaves_out_the_ignored_stdin_note_when_a_read_would_wait_and_its_ready_twin_has_it() {
     let (board, data) = required(false);
     let arguments = || ["board", "call", "tasks.due", "--limit", "3"].map(OsString::from);
-    let held = br#"{"before": "2026-10-05"}"#;
+    let held = br#"["2026-10-05"]"#;
     let mut waiting = Waiting(held);
     let refused = run(
         arguments(),
@@ -597,18 +712,21 @@ fn help_with(input: &Value) -> String {
 }
 
 #[test]
-fn help_says_stdin_is_read_only_when_the_schema_admits_properties_beyond_its_flags() {
+fn help_says_stdin_is_the_whole_input_only_when_the_schema_admits_properties_beyond_its_flags() {
     let before = json!({"before": {"type": "string"}});
     let open = help_with(&json!({"type": "object", "properties": before}));
     assert!(
         open.contains("Without a flag, Board reads the input as JSON on stdin"),
         "{open}"
     );
-    assert!(!open.contains("does not read stdin"), "{open}");
+    assert!(!open.contains("Every input property is a flag"), "{open}");
     let closed = help_with(&json!({"type": "object", "properties": before,
         "additionalProperties": false}));
     assert!(
-        closed.contains("Every input property is a flag, so Board does not read stdin."),
+        closed.contains(
+            "Every input property is a flag. Board also reads a JSON object on stdin that \
+             arrives within 100 ms, and each flag replaces stdin's field of the same name."
+        ),
         "{closed}"
     );
 }
@@ -642,15 +760,16 @@ fn starts(hint: &str, note: &str) -> bool {
 }
 
 #[test]
-fn bad_input_after_a_flag_says_board_ignored_stdin_and_its_twin_without_stdin_does_not() {
+fn bad_input_after_a_flag_says_board_ignored_stdin_that_is_not_a_json_object_and_its_twin_without_stdin_does_not()
+ {
     let (board, data) = required(false);
     let flagged = ["call", "tasks.due", "--limit", "3"];
-    let refused = call(&board, &data, &flagged, r#"{"before": "2026-10-05"}"#);
+    let refused = call(&board, &data, &flagged, r#"["2026-10-05"]"#);
     assert_eq!(refused.code, 1, "{}", text(&refused.stderr));
     assert_eq!(refused.error.as_deref(), Some("board::plugin::bad_input"));
-    let note = "Board ignored stdin because the flag --limit was given, and a call with a flag \
-                takes its whole input from flags; give every input as a flag, or give no flag \
-                and put the whole input on stdin";
+    let note = "Board ignored stdin because it is not a JSON object, and beside a flag Board \
+                reads only a JSON object on stdin; give every input as a flag, or put the input \
+                on stdin as one JSON object";
     assert!(starts(&hint_of(&refused), note), "{}", hint_of(&refused));
     let empty = call(&board, &data, &flagged, "");
     assert_eq!(empty.error.as_deref(), Some("board::plugin::bad_input"));
@@ -673,9 +792,10 @@ fn bad_input_after_a_flag_says_board_ignored_stdin_and_its_twin_without_stdin_do
 }
 
 #[test]
-fn bad_input_of_a_capability_that_takes_only_flags_names_its_flags_when_stdin_held_data() {
+fn bad_input_of_a_capability_that_takes_only_flags_names_its_flags_when_stdin_held_other_than_a_json_object()
+ {
     let (board, data) = required(true);
-    let stdin = r#"{"before": "2026-10-05", "limit": 3}"#;
+    let stdin = r#"["2026-10-05", 3]"#;
     for arguments in [
         &["call", "tasks.due", "--limit", "3"][..],
         &["call", "tasks.due"][..],
@@ -686,8 +806,9 @@ fn bad_input_of_a_capability_that_takes_only_flags_names_its_flags_when_stdin_he
             Some("board::plugin::bad_input"),
             "{arguments:?}"
         );
-        let note = "Board ignored stdin because tasks.due takes every input as a flag; \
-                    give the input as --before and --limit";
+        let note = "Board ignored stdin because it is not a JSON object, and tasks.due takes \
+                    every input as a flag; give the input as --before and --limit, or as one \
+                    JSON object on stdin";
         let hint = hint_of(&refused);
         assert!(starts(&hint, note), "{arguments:?}: {hint}");
         let printed = call(&board, &data, &[&["--json"], arguments].concat(), stdin);

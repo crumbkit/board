@@ -398,13 +398,20 @@ fn bad_input_with_stdin_left_open_is_refused_at_once_without_the_ignored_stdin_n
     };
     let open = recovery(&left_open(&board, &data, &arguments));
     assert!(!open.contains("ignored stdin"), "{open}");
-    let written = board_call(&board, &data, &arguments, r#"{"before": "2026-10-05"}"#);
+    let written = board_call(&board, &data, &arguments, r#"["2026-10-05"]"#);
     assert!(
         recovery(&written).starts_with(
-            "Board ignored stdin because chores.due takes every input as a flag; \
-             give the input as --before and --limit"
+            "Board ignored stdin because it is not a JSON object, and chores.due takes every \
+             input as a flag; give the input as --before and --limit"
         ),
         "{}",
         recovery(&written)
     );
+    let merged = board_call(&board, &data, &arguments, r#"{"before": "2026-10-05"}"#);
+    assert!(
+        merged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&merged.stderr)
+    );
+    assert_eq!(sent(&data), json!({"before": "2026-10-05", "limit": 3}));
 }

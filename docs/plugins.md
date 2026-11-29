@@ -120,14 +120,19 @@ same name, such as `--path /docs`, `--open false` or `--offset -1`, and
 `board call <plugin>.<capability> -h` lists them. A bare boolean flag means
 `true`. A list of strings is a flag given once for each item, and a path flag
 may be relative ([plugins/calling/commands.md](plugins/calling/commands.md)).
-Board reads JSON on stdin only when no flag is given and the schema admits a
-property that is not a flag, such as a list of objects. A schema also admits
-properties it does not name, which no flag can give, unless it sets
-`additionalProperties` to `false` and has no `patternProperties`. A
-capability whose schema admits only flag properties never reads stdin, so an
-unclosed pipe cannot hold it up. Neither does a target nobody offers, which
-Board refuses whatever the input. `board call --capability <name>` takes no
-flags and always reads stdin. A string property's `enum` lists the flag's
+With no flag, Board reads the whole input as JSON on stdin when the schema
+admits a property that is not a flag, such as a list of objects. A schema
+also admits properties it does not name, which no flag can give, unless it
+sets `additionalProperties` to `false` and has no `patternProperties`.
+Beside a flag, or for a capability whose schema admits only flag
+properties, Board reads stdin only when a poll of up to 100 ms finds data,
+so an unclosed pipe cannot hold the call up. When stdin holds a JSON
+object, each flag replaces stdin's field of the same name, and stderr gets
+one line naming the fields merged, such as
+`note: Board merged stdin's field question with the flag --project`. Stdin that is not a JSON object is
+left unread, and a `bad_input` refusal says why. Board reads no stdin for a
+target nobody offers, which it refuses whatever the input.
+`board call --capability <name>` takes no flags and always reads stdin. A string property's `enum` lists the flag's
 values in its help. In a board, `board commands list`, `board schemas list`
 and `board schemas show` also describe `call <plugin>.<capability>` for each
 capability of each enabled plugin, with its flags. Its effects follow MCP's
@@ -144,6 +149,9 @@ input property named like one of `board call`'s own flags (`--json`, `--fields`,
 lowercase letters, digits, `-` and `_`, is not a flag and goes on stdin.
 Whitespace alone on stdin is no input.
 Bad input with unread stdin holding data says why Board ignored it.
+A built-in capability may reshape a near-miss input before its schema
+judges it, such as `plans.ask` reading a question's fields given at the top
+level, and the call's warnings name each field it moved or dropped.
 Then Board:
 
 1. checks that the board holds each schema the plugin ships, as `plugin list`
