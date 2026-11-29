@@ -1,12 +1,15 @@
 //! A refusal raised before the credential scan, and a dropped field's
-//! warning, never echo a value, a key or a path segment the prefilter
-//! passes: each shows as `*`, while a plain value is still quoted.
+//! warning, never echo a value, a key or a path segment gitleaks finds a
+//! credential in: each span it reports shows as `*`, while a plain value,
+//! however long, is still quoted.
+
+use std::fmt::Write as _;
 
 use board_model::Code;
 use board_scenario::Item;
 use serde_json::json;
 
-use super::{CONFIG, board, path, put, scanned, secret, shown};
+use super::{CONFIG, board, flagged, gitleaks, path, put, scanned, secret, shown};
 use crate::put::{Expect, Mending};
 use crate::tests::open;
 use crate::{Board, Settings, Variables};
@@ -88,9 +91,15 @@ fn a_batch_line_refused_by_its_schema_shows_a_token_as_a_star() {
 }
 
 /// The probe board, mending its puts, so a field its type does not name
-/// is dropped.
+/// is dropped, and scanning them.
 fn mending(scenario: &board_scenario::Scenario) -> Board {
     let mut board = open(scenario);
+    board.scan_with(super::credentials(
+        scenario,
+        gitleaks(),
+        &[],
+        std::time::Duration::from_secs(30),
+    ));
     let settings = Settings {
         now: std::time::UNIX_EPOCH,
         day_start: None,
@@ -113,7 +122,9 @@ fn mending(scenario: &board_scenario::Scenario) -> Board {
 fn a_dropped_field_named_by_a_token_is_reported_as_a_star_and_a_plain_one_by_its_name() {
     let (scenario, token) = (probing(), secret());
     let board = mending(&scenario);
-    let record = probe(&json!({token.clone(): 1, "extra": 2}));
+    // A long mixed key gitleaks finds nothing in keeps its name.
+    let long = "fieldName2026RenamedV2Key";
+    let record = probe(&json!({token.clone(): 1, "extra": 2, long: 3}));
     let report = board.put(&path("/notes/p"), Expect::Any, record.as_bytes());
     let report = report.unwrap();
     let mut dropped: Vec<String> = (report.mended.iter())
@@ -121,7 +132,7 @@ fn a_dropped_field_named_by_a_token_is_reported_as_a_star_and_a_plain_one_by_its
         .map(|dropped| dropped.pointer.clone())
         .collect();
     dropped.sort();
-    assert_eq!(dropped, ["/*", "/extra"]);
+    assert_eq!(dropped, ["/*", "/extra", "/fieldName2026RenamedV2Key"]);
 }
 
 #[test]
@@ -193,4 +204,41 @@ fn a_batch_whose_every_refused_line_holds_a_token_has_the_credential_hint_and_a_
         hint(&mixed),
         "fix each line listed, then send the whole batch again; nothing was written"
     );
+}
+
+/// `token` as U+ code points, and as `\\U` escapes, which gitleaks decodes.
+fn escapes(token: &str) -> [String; 2] {
+    let points = (token.chars())
+        .map(|c| format!("U+{:04X}", u32::from(c)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let upper = token.chars().fold(String::new(), |mut out, c| {
+        let _ = write!(out, "\\U{:04X}", u32::from(c));
+        out
+    });
+    [points, upper]
+}
+
+#[test]
+fn a_schema_refusal_of_an_escaped_token_shows_nothing_gitleaks_flags_and_a_long_plain_value_is_quoted()
+ {
+    let scenario = probing();
+    let board = scanned(&scenario);
+    for escaped in escapes(&secret()) {
+        assert!(flagged(&escaped), "{escaped}");
+        for fields in [
+            json!({"kind": escaped}),
+            json!({"code": escaped}),
+            json!({"map": {escaped.clone(): "z"}}),
+        ] {
+            let error = put(&board, "/notes/p", &probe(&fields)).unwrap_err();
+            assert_eq!(error.code(), Code::RecordInvalid, "{fields}: {error}");
+            assert!(!flagged(&shown(&error)), "{}", shown(&error));
+            assert!(!shown(&error).contains(&escaped), "{}", shown(&error));
+        }
+    }
+    let long = "build2026v11x29candidate7";
+    let plain = put(&board, "/notes/p", &probe(&json!({"kind": long}))).unwrap_err();
+    assert!(shown(&plain).contains(long), "{}", shown(&plain));
+    assert!(!scenario.workdir().join("notes").exists());
 }

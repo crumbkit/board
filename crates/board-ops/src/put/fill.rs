@@ -13,7 +13,6 @@ use board_validate::Schema;
 use serde_json::{Map, Value, json};
 
 use super::Refused;
-use super::credential::shown_pointer;
 use crate::board::Board;
 use crate::host::Settings;
 
@@ -131,6 +130,17 @@ pub(crate) struct Kept {
 }
 
 impl<'a> Applied<'a> {
+    /// Calls `each` on the pointer of each field dropped or kept, which
+    /// names a key of the input.
+    pub(crate) fn pointers(&mut self, each: &mut dyn FnMut(&mut String)) {
+        for dropped in &mut self.mends.dropped {
+            each(&mut dropped.pointer);
+        }
+        for kept in &mut self.kept {
+            each(&mut kept.pointer);
+        }
+    }
+
     /// `bytes` as given, with nothing filled or dropped.
     pub(crate) const fn none(bytes: &'a [u8]) -> Self {
         Self {
@@ -270,9 +280,10 @@ impl Mend {
 
 /// Removes from `value` each field `schema` does not name, and returns
 /// them, and each field kept because it is one edit from a field the
-/// object lacks, which is most likely a misspelling of it. A key the
-/// credential prefilter passes is shown as `*` in each pointer, so the
-/// warning and the refusal that name it never echo a credential.
+/// object lacks, which is most likely a misspelling of it. Each pointer
+/// names the key as it is; [`Board::mended`] shows the spans gitleaks
+/// flags in them as `*`, so the warning and the refusal never echo a
+/// credential.
 fn dropped(schema: &Schema, value: &mut Value) -> (Vec<Dropped>, Vec<Kept>) {
     let (mut dropped, mut kept) = (Vec::new(), Vec::new());
     for field in schema.unexpected(value) {
@@ -283,14 +294,14 @@ fn dropped(schema: &Schema, value: &mut Value) -> (Vec<Dropped>, Vec<Kept>) {
             && !object.contains_key(near)
         {
             kept.push(Kept {
-                pointer: shown_pointer(&field.pointer()),
+                pointer: field.pointer(),
                 near: pointer,
             });
             continue;
         }
         if object.remove(&field.name).is_some() {
             dropped.push(Dropped {
-                pointer: shown_pointer(&field.pointer()),
+                pointer: field.pointer(),
                 near: field.near_pointer(),
             });
         }

@@ -1,7 +1,8 @@
 //! The credential scan of what a write adds
-//! (docs/architecture/writes/credentials/scan.md): an in-process prefilter
-//! decides whether gitleaks runs, and a finding on an added line refuses
-//! the write unless the owner approved it.
+//! (docs/architecture/writes/credentials/scan.md): every write sends its
+//! changed files, its new paths and its commit message to gitleaks, and a
+//! finding on an added line refuses the write unless the owner approved
+//! it. What a refusal shows is cut by gitleaks's own findings.
 
 use std::borrow::Cow;
 
@@ -16,10 +17,10 @@ use crate::gitleaks::Gitleaks;
 
 mod prefilter;
 mod shown;
+#[cfg(test)]
 pub(crate) use prefilter::could_hold;
-pub(crate) use shown::{
-    line_pointers, shown_fields, shown_lined, shown_path, shown_pointer, shown_refusal, shown_text,
-};
+pub use shown::shown_output;
+pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
 
 /// What a put's credential scan needs: gitleaks, and the rules
 /// `--allow-credential` names, which the owner's approval lets one write
@@ -112,13 +113,13 @@ struct Input {
 }
 
 impl Input {
-    /// Adds the whole of `text` as a part holding `holds`, when one of its
-    /// lines passes the prefilter and it is not what HEAD's blob, `old`,
-    /// already holds. The whole text is read, since a credential that
-    /// spans lines can be completed by a line the prefilter skips, such as
-    /// a private key's END line, or by lines moved or removed.
+    /// Adds the whole of `text` as a part holding `holds`, unless it is
+    /// what HEAD's blob, `old`, already holds. No prefilter decides: every
+    /// changed text goes to gitleaks whole, since a credential that spans
+    /// lines can be completed by a private key's END line, or by lines
+    /// moved or removed.
     fn add(&mut self, holds: Holds, text: &str, old: Option<&str>) {
-        if old.is_some_and(|old| old.lines().eq(text.lines())) || !text.lines().any(could_hold) {
+        if old.is_some_and(|old| old.lines().eq(text.lines())) {
             return;
         }
         let new: Vec<String> = text.lines().map(str::to_owned).collect();
@@ -155,8 +156,7 @@ struct Scanning<'a> {
 }
 
 /// Scans `files` and `names`, the new paths and commit message, with one
-/// gitleaks process, when the prefilter passes a line of a file that
-/// changed or of `names`. A finding counts unless HEAD's blob held every
+/// gitleaks process. A finding counts unless HEAD's blob held every
 /// line it spans, consecutive and in order. A finding in `names` refuses
 /// at once, naming only its rule, and one gitleaks puts on a line Board
 /// did not send refuses as unscanned.
@@ -240,7 +240,7 @@ fn scan(
 impl Board {
     /// Scans each prepared file in `written` whose text differs from the
     /// file HEAD holds, and the write's new paths and commit `message`,
-    /// for a credential, when the prefilter passes one of their lines.
+    /// for a credential.
     /// Text that is not UTF-8 is read with each invalid byte replaced. One
     /// gitleaks process reads every part on stdin. A finding is ignored
     /// only when HEAD's blob held every line it spans, consecutive and in
@@ -353,9 +353,8 @@ impl Board {
     /// `error`, a refusal of a put to `path` raised before the scan, or
     /// in its place a refusal that names only the rule when gitleaks finds
     /// a credential in `path`, so a refusal never prints a path that holds
-    /// one. A path the prefilter does not pass is never scanned. Any other
-    /// text the prefilter passes, such as a value a schema refusal quotes,
-    /// shows as `*` ([`PutError::echoless`]).
+    /// one. Any other span gitleaks flags, such as in a value a schema
+    /// refusal quotes, shows as `*` ([`Board::echoless`]).
     pub(crate) fn unechoed(&self, path: &LogicalPath, error: PutError) -> PutError {
         // A put through a mount is sent on with this error, not refused.
         let sent = matches!(
@@ -368,7 +367,8 @@ impl Board {
         if sent {
             return error;
         }
-        self.unechoed_path(path, error).echoless()
+        let error = self.unechoed_path(path, error);
+        self.echoless(error)
     }
 
     /// `error`, or in its place a refusal that names only the rule when
@@ -381,7 +381,7 @@ impl Board {
             error,
             PutError::Credential(_) | PutError::NamedCredential { .. } | PutError::Unscanned { .. }
         );
-        if passed || !path.segments().any(could_hold) {
+        if passed {
             return error;
         }
         match credentials.gitleaks.stdin(format!("{path}\n").as_bytes()) {

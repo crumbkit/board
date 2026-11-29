@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::Board;
 use crate::effects::{Asker, EffectError, Shown, Signing, answer};
 use crate::gitleaks::Gitleaks;
-use crate::put::credential::{could_hold, held_span, line_pointers, shown_path};
+use crate::put::credential::{could_hold, held_span, line_pointers};
 use crate::put::{Credentials, Expect, PutError, PutReport};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -203,14 +203,46 @@ fn a_span_is_held_only_when_the_old_lines_hold_it_consecutive_and_in_order() {
 }
 
 #[test]
-fn a_path_segment_the_prefilter_passes_shows_as_a_star() {
-    let slug = format!("fix-{}", secret().to_lowercase().replace('_', "-"));
-    let shown = shown_path(&path(&format!("/tasks/{slug}.md")));
-    assert_eq!(shown.as_str(), "/tasks/*");
-    assert_eq!(
-        shown_path(&path("/notes/plain-name")).as_str(),
-        "/notes/plain-name"
+fn redaction_cuts_each_span_gitleaks_flags_on_any_line_and_leaves_the_rest() {
+    let state = tempfile::tempdir().unwrap();
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        state.path().to_path_buf(),
+        Duration::from_secs(30),
     );
+    let token = secret();
+    let points: Vec<String> = token
+        .chars()
+        .map(|c| format!("U+{:04X}", u32::from(c)))
+        .collect();
+    let mut texts = vec![
+        format!("{token} first"),
+        format!("plain\nthen \u{e9}\u{e9} {token} end"),
+        String::new(),
+        format!("a path /notes/{token}.md"),
+        format!("v: {} z", points.join(" ")),
+        "fieldName2026RenamedV2Key and build2026v11x29candidate7".to_owned(),
+        private_key(),
+    ];
+    assert!(scan.redact(&mut texts).unwrap());
+    assert_eq!(texts[0], "* first");
+    assert_eq!(texts[1], "plain\nthen \u{e9}\u{e9} *end");
+    assert_eq!(texts[2], "");
+    assert!(texts[3].starts_with("a path /notes"), "{}", texts[3]);
+    assert!(texts[3].ends_with("md"), "{}", texts[3]);
+    assert!(texts[4].starts_with("v:"), "{}", texts[4]);
+    assert_eq!(
+        texts[5],
+        "fieldName2026RenamedV2Key and build2026v11x29candidate7"
+    );
+    assert!(!texts[6].contains("PRIVATE KEY"), "{}", texts[6]);
+    let joined = texts.join("\n");
+    assert!(!joined.contains(&token[4..]), "{joined}");
+    assert!(!flagged(&joined), "{joined}");
+    let mut plain = vec!["nothing here".to_owned()];
+    assert!(!scan.redact(&mut plain).unwrap());
+    assert_eq!(plain, ["nothing here"]);
 }
 
 #[test]
@@ -289,8 +321,7 @@ fn an_edit_to_a_record_that_head_already_holds_the_token_in_is_written_and_one_o
 }
 
 #[test]
-fn a_put_whose_added_lines_pass_no_prefilter_starts_no_gitleaks_and_one_with_gitleaks_missing_is_refused()
- {
+fn every_put_with_gitleaks_missing_is_refused_and_a_plain_one_with_gitleaks_is_written() {
     let scenario = board();
     let absent = tempfile::tempdir().unwrap();
     let program = absent
@@ -299,14 +330,19 @@ fn a_put_whose_added_lines_pass_no_prefilter_starts_no_gitleaks_and_one_with_git
         .to_string_lossy()
         .into_owned();
     let missing = scanning(&scenario, program, &[], Asker::default());
-    put(&missing, "/notes/a", &note("none", "a")).unwrap();
-    let error = put(&missing, "/notes/b", &note(&secret(), "b")).unwrap_err();
-    assert_eq!(error.code(), Code::PutUnscanned, "{error}");
-    assert!(
-        error.to_string().contains("no gitleaks is installed at"),
-        "{error}"
-    );
-    assert!(!scenario.workdir().join("notes/b.json").exists());
+    for (at, record) in [
+        ("/notes/a", note("none", "a")),
+        ("/notes/b", note(&secret(), "b")),
+    ] {
+        let error = put(&missing, at, &record).unwrap_err();
+        assert_eq!(error.code(), Code::PutUnscanned, "{error}");
+        assert!(
+            error.to_string().contains("no gitleaks is installed at"),
+            "{error}"
+        );
+    }
+    assert!(!scenario.workdir().join("notes").exists());
+    put(&scanned(&scenario), "/notes/a", &note("none", "a")).unwrap();
 }
 
 #[test]
@@ -418,6 +454,22 @@ fn shown(error: &PutError) -> String {
     let refusal = error.refusal();
     let fields = serde_json::Value::Object(refusal.fields.clone());
     format!("{error} {} {fields}", refusal.hint.unwrap_or_default())
+}
+
+/// Whether the real gitleaks finds a credential in `text`, so a test can
+/// show that what Board prints holds nothing gitleaks would flag.
+fn flagged(text: &str) -> bool {
+    let state = tempfile::tempdir().unwrap();
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        state.path().to_path_buf(),
+        Duration::from_secs(30),
+    );
+    !scan
+        .stdin(format!("{text}\n").as_bytes())
+        .unwrap()
+        .is_empty()
 }
 
 fn pending(mine: &Scenario, id: &str) -> Effect {
@@ -724,7 +776,7 @@ fn a_refusal_raised_before_the_scan_never_prints_a_path_that_holds_a_token() {
     assert!(!shown(&bad_type).contains(&token), "{}", shown(&bad_type));
     assert_eq!(bad_type.code(), Code::PutCredential, "{bad_type}");
     // A path a plugin made from the content, as `tasks add` makes one from
-    // a title, is shown with `*` in a credential refusal.
+    // a title, shows nothing gitleaks flags in a credential refusal.
     let slug = format!("fix-{}", token.to_lowercase().replace('_', "-"));
     let derived = put(
         &scanned(&scenario),
@@ -733,7 +785,8 @@ fn a_refusal_raised_before_the_scan_never_prints_a_path_that_holds_a_token() {
     );
     let error = derived.unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
-    assert!(!shown(&error).contains(&slug[4..]), "{}", shown(&error));
+    assert!(!flagged(&shown(&error)), "{}", shown(&error));
+    assert!(!shown(&error).contains(&token), "{}", shown(&error));
     assert!(!scenario.workdir().join("notes").exists());
 }
 

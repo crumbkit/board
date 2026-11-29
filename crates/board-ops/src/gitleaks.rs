@@ -1,7 +1,8 @@
 //! The gitleaks runner that put and autosync share, so Board keeps one
 //! secret detector (docs/architecture/writes/credentials/scan.md). It keeps
-//! only each finding's rule, file, line and commit, and never reads the
-//! secret, its match or its line's text.
+//! only each finding's rule, file, commit, lines and columns, and never
+//! reads the secret, its match or its line's text. [`Gitleaks::redact`]
+//! shows each span a finding covers as `*`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -48,7 +49,7 @@ pub fn version(text: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// What a finding keeps from gitleaks's report: its rule, the file and
-/// line it is on, and in `gitleaks git` the commit.
+/// lines it is on, its columns, and in `gitleaks git` the commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reported {
     pub rule: String,
@@ -58,6 +59,11 @@ pub struct Reported {
     pub line: u64,
     /// The last line the finding spans, from 1: a private key's END line.
     pub end_line: u64,
+    /// The byte columns gitleaks gives for the start and the end of its
+    /// match, or 0 when the report has none. See [`Gitleaks::redact`] for
+    /// how they are read.
+    pub start_column: u64,
+    pub end_column: u64,
 }
 
 /// The kept fields of each finding in gitleaks's JSON report at `report`,
@@ -76,12 +82,15 @@ pub fn read_report(report: &Path) -> Option<Vec<Reported>> {
             let end_line = (finding.get("EndLine").and_then(serde_json::Value::as_u64))
                 .unwrap_or(line)
                 .max(line);
+            let column = |key: &str| finding.get(key).and_then(serde_json::Value::as_u64);
             Some(Reported {
                 rule: text("RuleID")?,
                 commit: text("Commit").filter(|commit| !commit.is_empty()),
                 file: text("File")?,
                 line,
                 end_line,
+                start_column: column("StartColumn").unwrap_or(0),
+                end_column: column("EndColumn").unwrap_or(0),
             })
         })
         .collect()
@@ -239,6 +248,137 @@ impl Gitleaks {
         drop(scratch);
         scanned
     }
+}
+
+/// What a redacted text shows in place of a span gitleaks flags.
+pub const REDACTED: &str = "*";
+
+impl Gitleaks {
+    /// Shows as `*` each span of `texts` that gitleaks finds a credential
+    /// in, with one gitleaks process, and returns whether any changed.
+    /// A second scan checks the result, and a text in which gitleaks still
+    /// finds one is shown as `*` whole.
+    ///
+    /// gitleaks 8.30.1 gives byte columns from 1, inclusive, on the first
+    /// line of its input, and one more than that on every later line, since
+    /// it counts the newline before the line; a decoded match, such as one
+    /// in `U+` escapes, can end before it starts. On a later line the span
+    /// shown runs from the start that reading gives to one byte past its
+    /// end, so it covers the match whether a release counts from 1 or 2
+    /// there, and to the end of its last line when its end comes before
+    /// its start.
+    pub fn redact(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+        let mut changed = false;
+        for round in 0..2 {
+            let (input, starts) = joined(texts);
+            if input.is_empty() {
+                return Ok(changed);
+            }
+            let found = self.stdin(input.as_bytes())?;
+            if found.is_empty() {
+                return Ok(changed);
+            }
+            changed = true;
+            let lines = line_starts(&input);
+            let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
+            for finding in &found {
+                let (start, end) = span(&input, &lines, finding);
+                for (at, (from, to)) in starts.iter().enumerate() {
+                    let (cut_start, cut_end) = (start.max(*from), end.min(*to));
+                    if cut_start < cut_end {
+                        cuts[at].push((cut_start - from, cut_end - from));
+                    }
+                }
+            }
+            for (text, cut) in texts.iter_mut().zip(cuts) {
+                if cut.is_empty() {
+                    continue;
+                }
+                *text = if round == 0 {
+                    cut_out(text, cut)
+                } else {
+                    REDACTED.to_owned()
+                };
+            }
+        }
+        Ok(changed)
+    }
+}
+
+/// `texts` as one input, each ending with a newline, and the byte range
+/// each takes in it, without that newline.
+fn joined(texts: &[String]) -> (String, Vec<(usize, usize)>) {
+    let mut input = String::new();
+    let mut starts = Vec::with_capacity(texts.len());
+    for text in texts {
+        let from = input.len();
+        input.push_str(text);
+        starts.push((from, input.len()));
+        if !text.is_empty() && !text.ends_with('\n') {
+            input.push('\n');
+        }
+    }
+    (input, starts)
+}
+
+/// The byte offset each line of `input` starts at.
+fn line_starts(input: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(input.match_indices('\n').map(|(at, _)| at + 1))
+        .collect()
+}
+
+/// The byte range of `input` that `finding` covers, widened as
+/// [`Gitleaks::redact`] says.
+fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, usize) {
+    let line = |number: u64| {
+        let at = usize::try_from(number.max(1) - 1).unwrap_or(usize::MAX);
+        let start = lines.get(at).copied().unwrap_or(input.len());
+        let end = (lines.get(at + 1)).map_or(input.len(), |next| next - 1);
+        (start, end.max(start))
+    };
+    let column = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
+    let (first, first_end) = line(finding.line);
+    let (last, last_end) = line(finding.end_line.max(finding.line));
+    // The first line's columns count from 1; a later line's from 2.
+    let before = if finding.line <= 1 { 1 } else { 2 };
+    let start = (first + column(finding.start_column).saturating_sub(before)).min(first_end);
+    let backwards = finding.end_line <= finding.line && finding.end_column < finding.start_column;
+    let end = if finding.end_column == 0 || backwards {
+        last_end
+    } else {
+        last.saturating_add(column(finding.end_column))
+            .min(last_end)
+    };
+    (start, end.max(start))
+}
+
+/// `text` with each of `cuts`, byte ranges, shown as `*`, each widened to
+/// whole characters and overlapping ones joined.
+fn cut_out(text: &str, mut cuts: Vec<(usize, usize)>) -> String {
+    cuts.sort_unstable();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end) in cuts {
+        let mut start = start.min(text.len());
+        while !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = end.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        if end <= at {
+            continue;
+        }
+        if start >= at {
+            out.push_str(&text[at..start]);
+            out.push_str(REDACTED);
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
 }
 
 #[cfg(test)]

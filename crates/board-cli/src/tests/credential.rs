@@ -339,3 +339,52 @@ fn mount_add_at_a_path_holding_a_token_is_refused_with_a_hint_that_takes_no_allo
     let (code, shown) = scanning_run(&scenario, &["mount", "add", "/repos/lib", &library.path()]);
     assert_eq!(code, 0, "{shown}");
 }
+
+/// Each command line the fourth review saw print a token in its refusal,
+/// with `value` in the token's place: an `--expect` or `--wait` that does
+/// not parse, a path with an empty or `..` segment, a missing file, and a
+/// mount of a directory that is no repository.
+fn refused_lines(value: &str, directory: &str) -> Vec<Vec<String>> {
+    let (empty, dots, missing, mount) = (
+        format!("/tasks/{value}//x"),
+        format!("/tasks/../{value}"),
+        format!("/tasks/{value}"),
+        format!("/repos/{value}"),
+    );
+    let lines = [
+        vec!["put", "/tasks/a", "--expect", value],
+        vec!["put", "/tasks/a", "--wait", value],
+        vec!["put", &empty],
+        vec!["put", &dots],
+        vec!["get", &missing],
+        vec!["mount", "add", &mount, directory],
+    ];
+    (lines.iter())
+        .flat_map(|line| {
+            let json = std::iter::once("--json").chain(line.iter().copied());
+            [line.clone(), json.collect()]
+        })
+        .map(|line| line.into_iter().map(str::to_owned).collect())
+        .collect()
+}
+
+#[test]
+fn a_refused_command_line_prints_no_token_and_quotes_a_plain_value_as_given() {
+    let (scenario, token) = (uncommitted(), secret());
+    let empty = tempfile::tempdir().unwrap();
+    let directory = empty.path().display().to_string();
+    for line in refused_lines(&token, &directory) {
+        let arguments: Vec<&str> = line.iter().map(String::as_str).collect();
+        let (code, shown) = scanning_run(&scenario, &arguments);
+        assert_ne!(code, 0, "{line:?}: {shown}");
+        assert!(!shown.contains(&token), "{line:?}: {shown}");
+        assert!(!shown.contains(&token[4..]), "{line:?}: {shown}");
+    }
+    let plain = "plain7name";
+    for line in refused_lines(plain, &directory) {
+        let arguments: Vec<&str> = line.iter().map(String::as_str).collect();
+        let (code, shown) = scanning_run(&scenario, &arguments);
+        assert_ne!(code, 0, "{line:?}: {shown}");
+        assert!(shown.contains(plain), "{line:?}: {shown}");
+    }
+}

@@ -33,7 +33,7 @@ mod echo;
 pub(crate) mod fill;
 mod report;
 pub use bulk::Bulk;
-pub use credential::{Credential, Credentials};
+pub use credential::{Credential, Credentials, shown_output};
 pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
 pub use report::{PutReport, Removed, Written};
@@ -175,7 +175,7 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        (self.put_record(path, expect, bytes, wait)).map_err(PutError::echoless)
+        (self.put_record(path, expect, bytes, wait)).map_err(|error| self.echoless(error))
     }
 
     fn put_record(
@@ -273,16 +273,19 @@ impl Board {
     }
 
     /// `bytes` with the fills and drops of a command-line put, or as given
-    /// when this board makes none.
+    /// when this board makes none, with each span gitleaks flags in a
+    /// dropped or kept key's pointer shown as `*`.
     pub(crate) fn mended<'a, 'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
     ) -> fill::Applied<'a> {
-        match &self.mend {
+        let mut applied = match &self.mend {
             Some(mend) => mend.apply(bytes, |record_type| schemas.schema(self, record_type).ok()),
             None => fill::Applied::none(bytes),
-        }
+        };
+        self.redacting(&mut |each| applied.pointers(each));
+        applied
     }
 
     /// `message` with this board's `Board-Bulk:` trailer, when it has one.
@@ -609,7 +612,7 @@ pub enum PutError {
     #[error(transparent)]
     Open(Box<OpenError>),
     /// A line the write adds holds what gitleaks finds as a credential.
-    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", credential::shown_path(&.0.path), .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
+    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
     Credential(Box<Credential>),
     /// A new path or the commit message holds what gitleaks finds as a
     /// credential; the refusal names neither.
@@ -620,8 +623,8 @@ pub enum PutError {
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
-    /// Another refusal whose text held what the prefilter passes, shown
-    /// with `*` in its place ([`PutError::echoless`]).
+    /// Another refusal whose text held a span gitleaks flags, shown with
+    /// `*` in its place (`Board::echoless`).
     #[error("{}", .0.message)]
     Redacted(Box<Redacted>),
 }
@@ -724,7 +727,7 @@ impl PutError {
             Self::Open(error) => error.fields(),
             Self::Credential(found) => Fields {
                 pointer: found.pointer.clone(),
-                ..Fields::at(&credential::shown_path(&found.path))
+                ..Fields::at(&found.path)
             },
             Self::Redacted(shown) => shown.fields.clone(),
             Self::HeadMoved { .. }

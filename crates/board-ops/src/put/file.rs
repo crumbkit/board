@@ -37,7 +37,7 @@ impl Board {
         // A file is never sent on through a mount, so a refusal to write
         // one there is scanned for its path like any other.
         (self.put_bytes(path, expect, bytes, wait))
-            .map_err(|error| self.unechoed_path(path, error).echoless())
+            .map_err(|error| self.echoless(self.unechoed_path(path, error)))
     }
 
     fn put_bytes(
