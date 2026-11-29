@@ -17,10 +17,10 @@ board/plugin-enable-report/v2  output  document  What enabling a plugin wrote.
 board/call-report/v2           output  document  What a plugin's capability returned.
 board/query-report/v2          output  document  The rows a query returned.
 board/search-report/v1         output  document  The records a search matched, or with --filters the filters a search can use.
+board/about-report/v1          output  document  What a subject resolved to, and its open changes, waiting questions, newest decisions, open tasks, handoffs and research.
+board/where-report/v1          output  document  The folder a kind of record goes in, and the one command that writes it in this board.
 board/decide-report/v2         output  document  The capability admitted at a path, and the pending effect whose approval admitted it.
 board/answer-report/v2         output  document  The answer written in the personal board, and its commit.
 board/serve-report/v2          output  document  Where the server listened and what it served before it went idle.
 board/ui-kinds-report/v2       output  document  The component kinds a view's slot can name.
 board/ui-template-report/v2    output  document  A slot's fill for a component kind.
-board/ui-open-report/v2        output  document  The page opened, and whether its server was started.
-board/timing-check-report/v2   output  document  Each hot command's p50 and p90 against its budgets and its mode, the commands live, the speed run recorded, if any, and any warnings.

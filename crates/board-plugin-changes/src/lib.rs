@@ -562,6 +562,15 @@ fn manifest() -> Value {
             if let Some(timeout) = offered.timeout {
                 tool["timeout"] = json!(timeout);
             }
+            // The capabilities `board where change` and `board where plan` name.
+            let writes = match offered.name {
+                "start" => Some(ChangeRecord::TYPE),
+                "plan" => Some(PlanRecord::TYPE),
+                _ => None,
+            };
+            if let Some(writes) = writes {
+                tool["_meta"][board_plugin::WRITES] = json!([writes]);
+            }
             tool
         })
         .collect();
