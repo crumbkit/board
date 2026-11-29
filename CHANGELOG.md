@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `board changes open`, `changes next` and `changes sync` read and write
+  the day of the last sync without resolving `/`, so a `changes open` with
+  no recent done change that owes a check takes one snapshot of the board
+  where it took two. The day stays in the cache under the same key, so a
+  day recorded before the upgrade still reads.
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
 - `board about <subject>` prints, in one read of the index, what is open on

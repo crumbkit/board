@@ -950,6 +950,15 @@ fn open_returns_at_most_the_limit_and_says_how_many_it_left_out() {
 }
 
 #[test]
+fn open_reads_the_sync_day_through_the_one_snapshot_its_listing_takes() {
+    let board = Changes::new();
+    board.change_at("changes/a.json", "plan", &json!({}));
+    let pull = "https://github.com/octo/widgets/pull/3";
+    board.change_at("changes/b.json", "build", &json!({"pull_request": pull}));
+    assert_eq!(board.snapshots("open", &json!({})), 1);
+}
+
+#[test]
 fn open_counts_a_degraded_change_as_unreadable_and_lists_a_valid_one() {
     let board = Changes::new();
     board.change_at("changes/bad.json", "plan", &json!({"route": "sometimes"}));

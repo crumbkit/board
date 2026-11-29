@@ -552,7 +552,7 @@ pub(crate) fn sync(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         if !lines.is_empty() {
             board::put(host, &lines)?;
         }
-        unrecorded = record_sync(host, &today(host).to_string())?;
+        unrecorded = record_sync(host, &today(host).to_string());
     }
     let total = entries.len();
     let moved = entries.iter().filter(|found| found.to.is_some()).count();

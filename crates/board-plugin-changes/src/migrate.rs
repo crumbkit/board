@@ -762,7 +762,7 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         &mut left,
     )?;
     let unrecorded = match &sync {
-        Some((day, _)) if apply => record_sync(host, day)?,
+        Some((day, _)) if apply => record_sync(host, day),
         _ => None,
     };
     let total = changes.len();

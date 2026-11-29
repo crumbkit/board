@@ -489,7 +489,7 @@ pub(crate) fn step_of(host: &dyn Host, path: &str) -> Result<(NextOutput, Observ
         ask,
         stop,
         amended: crate::amend::chain(host, path, change.plan.as_deref())?,
-        sync: last_sync(host, sync_reads(path, &change))?,
+        sync: last_sync(host, sync_reads(path, &change)),
         filled: Vec::new(),
     };
     Ok((next, observed))

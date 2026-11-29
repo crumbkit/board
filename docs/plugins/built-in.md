@@ -54,6 +54,10 @@ plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `
     would see, its `env` among them, and `cache_home`, `XDG_CACHE_HOME` when
     it is absolute, else `~/.cache`. A built-in plugin reads no environment
     of its own.
+  - `board_root()` gives the repository path of the board the host acts
+    on, the path `board refs /` gives as `location.board.repository`,
+    without taking a snapshot. Only Board's own host names one; any other
+    gives none.
   - `caller_remote()` reads the `origin` of the git repository holding
     `caller`, as `git remote get-url origin` there gives it, from git's
     config through board-tree, so no process starts. It is `Outside`
