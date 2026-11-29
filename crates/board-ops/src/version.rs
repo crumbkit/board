@@ -177,11 +177,13 @@ pub fn running_release() -> String {
 
 /// A board's `min_board`: the oldest Board that may write it. It is a
 /// version string (`"0.4.0"`), a UTC timestamp (`"2026-11-13T10:00:00Z"`),
-/// or an object with `version` and `built`, either or both. A Board older
-/// on a count that is named is refused; a build with no date is judged by
-/// the version alone. Any other value, such as a key or a string form a
-/// newer Board introduced, is one this Board cannot read, so it refuses to
-/// write the board and still reads it.
+/// or an object with `version` and `built`, either or both, and `ids`, a
+/// boolean that turns the board's record ids on when it is true. A Board
+/// older on a count that is named is refused; a build with no date is
+/// judged by the version alone. Any other value, such as a key or a string
+/// form a newer Board introduced, is one this Board cannot read, so it
+/// refuses to write the board and still reads it. A Board from before `ids`
+/// reads every `min_board` that names it so.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MinBoard(Reading);
 
@@ -190,18 +192,16 @@ enum Reading {
     Named {
         version: Option<Version>,
         built: Option<Built>,
+        ids: bool,
     },
     Unreadable(String),
 }
 
 impl MinBoard {
-    /// Whether this `min_board` names a build date at or after `since`, an
-    /// RFC 3339 timestamp.
-    pub(crate) fn built_since(&self, since: &str) -> bool {
-        let Ok(since) = since.parse::<Built>() else {
-            return false;
-        };
-        matches!(&self.0, Reading::Named { built: Some(built), .. } if *built >= since)
+    /// Whether this `min_board` holds `"ids": true`, which turns the
+    /// board's record ids on whatever date it names.
+    pub(crate) fn ids(&self) -> bool {
+        matches!(&self.0, Reading::Named { ids: true, .. })
     }
 
     /// What this `min_board` makes of writes by `running`, if anything.
@@ -212,7 +212,7 @@ impl MinBoard {
                     detail: detail.clone(),
                 });
             }
-            Reading::Named { version, built } => (version, built),
+            Reading::Named { version, built, .. } => (version, built),
         };
         let old_version = version.filter(|min| running.version < *min);
         let old_build = match (built, running.built) {
@@ -272,7 +272,7 @@ fn install(running: &Running, version: Option<Version>, built: Option<Built>) ->
 
 impl fmt::Display for MinBoard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Reading::Named { version, built } = &self.0 else {
+        let Reading::Named { version, built, .. } = &self.0 else {
             return write!(f, "a `min_board` this Board cannot read");
         };
         let mut parts = Vec::new();
@@ -292,19 +292,24 @@ impl<'de> Deserialize<'de> for MinBoard {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
         Ok(Self(match read(&value) {
-            Ok((version, built)) => Reading::Named { version, built },
+            Ok((version, built, ids)) => Reading::Named {
+                version,
+                built,
+                ids,
+            },
             Err(detail) => Reading::Unreadable(detail),
         }))
     }
 }
 
-/// The version and the build date `value` names, or why it names neither.
-fn read(value: &serde_json::Value) -> Result<(Option<Version>, Option<Built>), String> {
+/// The version and the build date `value` names, and whether it turns ids
+/// on, or why it names neither a version nor a date.
+fn read(value: &serde_json::Value) -> Result<(Option<Version>, Option<Built>, bool), String> {
     use serde_json::Value;
     match value {
         Value::String(text) => match (text.parse::<Version>(), text.parse::<Built>()) {
-            (Ok(version), _) => Ok((Some(version), None)),
-            (_, Ok(built)) => Ok((None, Some(built))),
+            (Ok(version), _) => Ok((Some(version), None, false)),
+            (_, Ok(built)) => Ok((None, Some(built), false)),
             _ => Err(format!(
                 "{text:?} is neither a version (major.minor.patch, such as 0.4.0) nor an RFC 3339 UTC timestamp (such as 2026-11-13T00:00:00Z)"
             )),
@@ -312,10 +317,10 @@ fn read(value: &serde_json::Value) -> Result<(Option<Version>, Option<Built>), S
         Value::Object(pair) => {
             if let Some(key) = pair
                 .keys()
-                .find(|key| !matches!(key.as_str(), "version" | "built"))
+                .find(|key| !matches!(key.as_str(), "version" | "built" | "ids"))
             {
                 return Err(format!(
-                    "the key {key:?} is not one of `version` and `built`"
+                    "the key {key:?} is not one of `version`, `built` and `ids`"
                 ));
             }
             let text = |key: &str| match pair.get(key) {
@@ -325,10 +330,15 @@ fn read(value: &serde_json::Value) -> Result<(Option<Version>, Option<Built>), S
             };
             let version = text("version")?.map(|text| text.parse()).transpose()?;
             let built = text("built")?.map(|text| text.parse()).transpose()?;
+            let ids = match pair.get("ids") {
+                None => false,
+                Some(Value::Bool(ids)) => *ids,
+                Some(_) => return Err("`ids` is not true or false".to_owned()),
+            };
             if version.is_none() && built.is_none() {
                 return Err("it names neither a version nor a build date".to_owned());
             }
-            Ok((version, built))
+            Ok((version, built, ids))
         }
         _ => Err("it is neither a string nor an object".to_owned()),
     }

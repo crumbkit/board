@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- A board's record ids turn on only when its `min_board` is an object that
+  holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
+  true}`, which `board id backfill --apply` will write. A `min_board` that
+  names a date at or after 2026-12-02T00:00:00Z without the key no longer
+  turns ids on, so raising `min_board` for another reason gives no record
+  an id and adds no `board::id::missing` to `board check`. An `ids` that is
+  not true or false makes the `min_board` one Board cannot read, so writes
+  are refused with `board::config::min_board_unreadable` and reads still
+  work. Board 0.1.9 and older builds read any `min_board` that holds `ids`
+  that way too, so they cannot write a board whose ids are on, whatever
+  their build date.
+- A pending effect and an answer that Board writes into a personal board
+  whose ids are on refresh the index kept in the run's cache, as other
+  puts do, rather than building an index of the whole board in memory. An
+  effect or an answer that holds an `$id` reads as its type, so `board
+  answer` and a plugin's `board decide` work in such a board.
+- `board check` reports `board::repo::path_mismatch` and
+  `board::repo::duplicate_remote` for repo and repository records that
+  hold an `$id`, which it skipped before, and a clone finds its board
+  through a repo record that holds one.
+
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
   suite, records the run, opens one task for each failing case, closes the

@@ -1350,3 +1350,92 @@ fn a_lookup_through_a_mount_writes_nothing_in_either_board_and_a_decide_through_
     let id = asked(decide(&plugin, "/m/notes/y"));
     assert!(exists(&mine, &format!("effects/pending/{id}.json")));
 }
+
+/// A personal board whose ids are on, holding `records` tasks.
+fn personal_with_ids(records: usize) -> Scenario {
+    let scenario = personal();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{}", "ids": true}}}}"#,
+        crate::IDS_SINCE
+    );
+    scenario.write(".board/board.json", Item::File(&config));
+    for record in 0..records {
+        scenario.write(&format!("tasks/{record}.json"), Item::File(&task("")));
+    }
+    scenario
+}
+
+/// [`asker`], keeping the run's index under `cache`.
+fn asker_cached(plugin: Option<&str>, personal: &Scenario, cache: &Path) -> Asker {
+    let mut asker = asker(plugin, Some(personal));
+    asker.signing.cache = Some(cache.to_path_buf());
+    asker
+}
+
+/// At most how many blobs a write of an effect or an answer leaves new to
+/// the index it refreshed.
+const FEW: usize = 4;
+
+/// How many record blobs a warm query of `personal`'s index under `cache`
+/// parses: only those written since the index was last refreshed there.
+fn parsed_by_a_warm_query(personal: &Scenario, cache: &Path) -> usize {
+    let board = Board::open(personal.workdir(), None).unwrap();
+    board.query("SELECT 1", 1, None, Some(cache)).unwrap();
+    board.take_trace().work.get("parsed").copied().unwrap_or(0)
+}
+
+#[test]
+fn a_held_effect_in_an_id_board_keeps_its_index_in_the_runs_cache_and_a_board_without_one_builds_none()
+ {
+    let (scenario, mine) = (board(), personal_with_ids(40));
+    let cache = tempfile::tempdir().unwrap();
+    let mut plugin = Board::open(scenario.workdir(), None).unwrap();
+    plugin.ask_as(asker_cached(Some("review"), &mine, cache.path()));
+    asked(decide(&plugin, "/pulls/7"));
+    // The hold refreshed the index under the cache before it wrote the
+    // effect, so only the few blobs it wrote are new to it, of the 40
+    // records an index built in memory would leave to parse.
+    let parsed = parsed_by_a_warm_query(&mine, cache.path());
+    assert!(parsed <= FEW, "a warm query parsed {parsed} blobs");
+    asked(decide(&plugin, "/pulls/8"));
+    let parsed = parsed_by_a_warm_query(&mine, cache.path());
+    assert!(parsed <= FEW, "a warm query parsed {parsed} blobs");
+    // A cache no write used holds no index, so a query there parses every
+    // record.
+    let unused = tempfile::tempdir().unwrap();
+    assert!(parsed_by_a_warm_query(&mine, unused.path()) >= 40);
+}
+
+#[test]
+fn an_answer_written_into_an_id_board_keeps_its_index_in_the_runs_cache() {
+    let (scenario, mine) = (board(), personal_with_ids(40));
+    let asking = tempfile::tempdir().unwrap();
+    let mut plugin = Board::open(scenario.workdir(), None).unwrap();
+    plugin.ask_as(asker_cached(Some("review"), &mine, asking.path()));
+    let id = asked(decide(&plugin, "/pulls/7"));
+    let answering = tempfile::tempdir().unwrap();
+    let owner = asker_cached(None, &mine, answering.path());
+    answer(&owner, &id, Answer::Refuse, None, None).unwrap();
+    // The answer refreshed the index under its cache before it wrote the
+    // seen record and moved the effect.
+    let parsed = parsed_by_a_warm_query(&mine, answering.path());
+    assert!(parsed <= FEW, "a warm query parsed {parsed} blobs");
+}
+
+#[test]
+fn an_effect_and_an_answer_that_hold_ids_in_an_id_board_read_as_their_types() {
+    let (scenario, mine) = (board(), personal_with_ids(0));
+    let plugin = opened(&scenario, Some("review"), Some(&mine));
+    let owner = asker(None, Some(&mine));
+    let approved = asked(decide(&plugin, "/pulls/7"));
+    let pending = read(&mine, &format!("effects/pending/{approved}.json"));
+    assert!(pending.get("$id").is_some(), "{pending}");
+    answer(&owner, &approved, Answer::Approve, None, None).unwrap();
+    let seen = read(&mine, &format!("effects/seen/{approved}.json"));
+    assert!(seen.get("$id").is_some(), "{seen}");
+    let report = decide(&plugin, "/pulls/7").unwrap();
+    assert_eq!(report.effect.as_deref(), Some(approved.as_str()));
+    let refused = asked(decide(&plugin, "/pulls/8"));
+    answer(&owner, &refused, Answer::Refuse, None, None).unwrap();
+    assert_eq!(code(decide(&plugin, "/pulls/8")), Code::SettingsRefused);
+}

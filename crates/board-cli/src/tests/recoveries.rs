@@ -1183,7 +1183,7 @@ fn ids(starts: &mut Starts) {
     let missing = {
         let board = starts.seed_board();
         let config = format!(
-            r#"{{"$type": "board/config/v1", "min_board": {{"built": "{}"}}}}"#,
+            r#"{{"$type": "board/config/v1", "min_board": {{"built": "{}", "ids": true}}}}"#,
             board_ops::IDS_SINCE
         );
         board.write(".board/board.json", Item::File(&config));
