@@ -1,7 +1,7 @@
 # Credential approval
 
-This file holds detail for docs/architecture/writes/effects.md, Credentials,
-and docs/architecture/writes.md, Credentials.
+This file holds detail for docs/architecture/writes.md, Credentials, and
+extends docs/architecture/writes/effects.md.
 
 `board put --allow-credential <rule>` ([scan](scan.md))
 asks the owner through a pending effect before a put stores what gitleaks
