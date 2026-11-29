@@ -45,6 +45,7 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
             "changes/plan/v1",
             "changes/prototype/v1",
             "changes/reopen/v1",
+            "changes/settings/v1",
             "changes/stop/v1",
             "changes/understanding/v1"
         ]
@@ -459,4 +460,30 @@ fn the_understanding_schema_wants_each_recheck_to_name_its_point_as_a_slug() {
         refused.contains("\"Flow Version\" does not match"),
         "{refused}"
     );
+}
+
+#[test]
+fn the_settings_schema_takes_a_wip_limit_of_at_least_one_and_refuses_any_other() {
+    let schema = board_validate::Schema::compile(
+        serde_json::from_str(include_str!("../types/changes/settings/v1.schema.json")).unwrap(),
+    )
+    .unwrap();
+    let settings = |limit: Option<Value>| {
+        let mut record = json!({"$type": "changes/settings/v1"});
+        if let Some(limit) = limit {
+            record["wip_limit"] = limit;
+        }
+        record
+    };
+    for limit in [1, 5] {
+        assert!(schema.validate(&settings(Some(json!(limit)))).is_ok());
+    }
+    for refused in [
+        settings(Some(json!("five"))),
+        settings(Some(json!(0))),
+        settings(Some(json!(-2))),
+        settings(None),
+    ] {
+        assert!(schema.validate(&refused).is_err(), "{refused}");
+    }
 }

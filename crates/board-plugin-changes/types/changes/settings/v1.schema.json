@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "`changes/settings/v1`: how the changes plugin behaves in one board.\n\nIt lives at `/settings/changes`. Without it, the plugin uses its\ndefaults.",
+  "properties": {
+    "$type": {
+      "const": "changes/settings/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "wip_limit": {
+      "description": "The most active changes of a kind in build per repository before a\nmove into build needs a reason.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "$type",
+    "wip_limit"
+  ],
+  "title": "SettingsRecord",
+  "type": "object"
+}

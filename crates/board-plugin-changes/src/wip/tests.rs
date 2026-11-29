@@ -1,5 +1,5 @@
 //! The pure rules of the WIP limit: the active window, the stored form of
-//! an origin, and the day of a time. The limit itself runs through the
+//! an origin, the day of a time, and the limit a settings record sets. The limit itself runs through the
 //! binary in board-cli's changes tests.
 
 use std::time::Instant;
@@ -7,7 +7,7 @@ use std::time::Instant;
 use board_repos::Date;
 use serde_json::{Value, json};
 
-use super::{GIT_READ, Reads, day_of, split, stored};
+use super::{GIT_READ, Reads, day_of, limit_in, split, stored};
 
 fn day(text: &str) -> Date {
     Date::parse(text).unwrap()
@@ -91,4 +91,75 @@ fn the_git_reads_refuse_with_timeout_once_their_deadline_passed_and_admit_a_read
     );
     let left = Reads::start().left("/changes/a").unwrap();
     assert!(!left.is_zero() && left <= GIT_READ, "{left:?}");
+}
+
+/// A `changes/settings/v1` body holding `fields`.
+fn settings(fields: &Value) -> serde_json::Map<String, Value> {
+    let mut body = json!({"$type": "changes/settings/v1"});
+    for (key, value) in fields.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    body.as_object().unwrap().clone()
+}
+
+const SETTINGS: Option<&str> = Some("changes/settings/v1");
+
+#[test]
+fn a_settings_record_sets_the_limit_to_its_wip_limit() {
+    let limit = limit_in(SETTINGS, None, &settings(&json!({"wip_limit": 5})));
+    assert_eq!(limit.unwrap(), 5);
+    let limit = limit_in(SETTINGS, None, &settings(&json!({"wip_limit": 1})));
+    assert_eq!(limit.unwrap(), 1);
+}
+
+#[test]
+fn a_degraded_settings_record_refuses_with_bad_limit_naming_the_path_and_the_value() {
+    let invalid = Some(json!("record::invalid"));
+    for (fields, value) in [
+        (json!({"wip_limit": "five"}), json!("five")),
+        (json!({"wip_limit": 0}), json!(0)),
+        (json!({"wip_limit": -2}), json!(-2)),
+        (json!({}), Value::Null),
+    ] {
+        let refused = limit_in(SETTINGS, invalid.as_ref(), &settings(&fields)).unwrap_err();
+        assert_eq!(
+            (
+                refused.code.as_str(),
+                &refused.fields["path"],
+                &refused.fields["value"],
+                &refused.fields["code"]
+            ),
+            (
+                "changes::wip::bad_limit",
+                &json!("/settings/changes"),
+                &value,
+                &json!("record::invalid")
+            ),
+            "{fields}"
+        );
+        assert!(
+            refused
+                .message
+                .starts_with("/settings/changes is degraded with record::invalid"),
+            "{}",
+            refused.message
+        );
+        let unchecked = limit_in(SETTINGS, None, &settings(&fields)).unwrap_err();
+        assert_eq!(unchecked.code, "changes::wip::bad_limit", "{fields}");
+    }
+}
+
+#[test]
+fn a_record_of_another_type_at_the_settings_path_refuses_naming_the_type_found() {
+    let body = settings(&json!({"wip_limit": 5}));
+    let refused = limit_in(Some("tasks/task/v3"), None, &body).unwrap_err();
+    assert_eq!(
+        (refused.code.as_str(), &refused.fields["type"]),
+        ("changes::wip::bad_limit", &json!("tasks/task/v3"))
+    );
+    assert!(
+        refused.message.contains("holds a tasks/task/v3 record"),
+        "{}",
+        refused.message
+    );
 }

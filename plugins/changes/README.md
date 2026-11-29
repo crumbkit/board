@@ -840,8 +840,19 @@ of `changes` still fails `review`.
   plugin is not enabled.
 
 The WIP limit counts, for each repository, the active build changes in
-`build`, at most five, and apart from them the active prototypes in
-`build`, at most five. A change's repository is the clone Board says its
+`build`, and apart from them the active prototypes in `build`. The limit,
+for each, is the `wip_limit` of the board's `/settings/changes`, a
+`changes/settings/v1`, or five when the board has no record there:
+
+```json
+{"$type": "changes/settings/v1", "wip_limit": 5}
+```
+
+`wip_limit` is a whole number of at least 1. A record there of another
+type, one Board marks degraded, or one whose `wip_limit` is missing or not
+a whole number of at least 1 makes every move into `build` refuse with
+`changes::wip::bad_limit`, whose fields hold `path`, `type`, `code` and
+`value`; a bad record never stands for the default. A change's repository is the clone Board says its
 `mount` reads, keyed by that clone's `origin` as git gives it without the
 user's config, in its stored form: `owner/name` for GitHub, in any case,
 scheme (`git+ssh://` too), scp form, `www.` or ssh port, and the URL in
@@ -873,7 +884,8 @@ N is 3, or `BOARD_CHANGES_ACTIVE_DAYS` when that is set. A value that is
 not a whole number of at least 1 is refused with
 `changes::wip::bad_active_days`. A change with none of those days is idle.
 
-When five other active changes of the kind hold places for the repository,
+When as many other active changes of the kind as the limit hold places
+for the repository,
 `advance` into `build`, `resume`, `reopen` and `prototype` refuse with
 `changes::wip::full`, unless `--over_limit '<why>'` is given. The refusal's
 fields, and with `--over_limit` the output's `warning`, hold `mount`,

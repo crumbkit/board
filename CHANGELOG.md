@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A board sets its WIP limit in a `changes/settings/v1` record at
+  `/settings/changes`, whose `wip_limit` replaces the default of five; a
+  bad record refuses moves into build with `changes::wip::bad_limit`.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
