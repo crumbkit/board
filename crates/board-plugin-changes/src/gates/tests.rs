@@ -66,6 +66,9 @@ struct Given {
     /// text; none gives the one current revision, to which every record is
     /// attached.
     revisions: Option<Result<Vec<Revision>, String>>,
+    /// The records Board reads at the paths a difference's `accepted`
+    /// names, attached or not.
+    accepted: Records,
 }
 
 /// The version of the development flow shipped before plans gave typed
@@ -102,6 +105,7 @@ fn given(phase: &'static str) -> Given {
         prose: false,
         rechecks: None,
         revisions: None,
+        accepted: Vec::new(),
     }
 }
 
@@ -133,6 +137,13 @@ impl Given {
     /// The plan has these revisions, or Board refuses to list them.
     fn revisions(mut self, revisions: Result<Vec<Revision>, String>) -> Self {
         self.revisions = Some(revisions);
+        self
+    }
+
+    /// Board holds these records at the paths differences name as
+    /// `accepted`.
+    fn accepted(mut self, accepted: Records) -> Self {
+        self.accepted = accepted;
         self
     }
 
@@ -179,6 +190,12 @@ impl Given {
                 .collect(),
         };
         let mut observed = Observed::new(PATH, change, Kind::Build, records);
+        observed.accepted.records = (self.accepted.iter())
+            .map(|(path, (found, body))| {
+                let body: Map<String, Value> = body.as_object().unwrap().clone();
+                ((*path).to_owned(), ((*found).to_owned(), body))
+            })
+            .collect();
         observed.flow = Some(if self.prose {
             serde_json::from_str(PROSE_FLOW).unwrap()
         } else {

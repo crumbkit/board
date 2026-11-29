@@ -4,6 +4,12 @@
       "additionalProperties": false,
       "description": "One element the built page lacks or shows differently from the design.",
       "properties": {
+        "accepted": {
+          "description": "The owner's `plans/answer/v1` that accepted the difference, under\nthe change or under its repository's project. The difference stops\nblocking once Board reads that answer, attached or not.",
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "plans/answer/v1"
+        },
         "built": {
           "description": "What the build shows, when it shows the element.",
           "type": "string",
@@ -45,7 +51,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`changes/conformance/v1`: what a critic with a clean context found when\nit screenshotted the built page and compared it with one version of the\nartifact the owner agreed.\n\nIt lives at `/changes/<name>/conformance/<n>`. The review gate reads the\nnewest record at the change's head for each mockup version: it passes\nwhen the record says `match` and every difference it lists has an owner\nanswer, and otherwise shows each difference left.",
+  "description": "`changes/conformance/v1`: what a critic with a clean context found when\nit screenshotted the built page and compared it with one version of the\nartifact the owner agreed.\n\nIt lives at `/changes/<name>/conformance/<n>`. The review gate reads the\nnewest record at the change's head for each mockup version: it passes\nwhen every difference it lists has an owner answer, to its question or\nas its acceptance, and otherwise shows each difference left.",
   "properties": {
     "$type": {
       "const": "changes/conformance/v1",

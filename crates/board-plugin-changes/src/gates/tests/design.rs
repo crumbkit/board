@@ -624,3 +624,313 @@ fn an_option_naming_two_mockups_reads_the_version_after_each() {
         "{detail}"
     );
 }
+
+const ACCEPTED: &str = "/projects/x/answers/a1";
+/// Another answer of the owner's under the change's project.
+const ALSO: &str = "/projects/x/answers/a2";
+
+/// The question the fixture answers name, which blocks the fixture change.
+const QUESTION: &str = "/projects/x/questions/a1";
+
+impl Given {
+    /// Board holds `records` and the fixture question, which blocks
+    /// `/changes/t`, at the paths differences and answers name.
+    fn accepted_held(self, mut records: super::Records) -> Self {
+        records.push(asking(QUESTION, "/changes/t"));
+        self.accepted(records)
+    }
+}
+
+/// A question at `path` whose `blocks` names `change`.
+fn asking(path: &'static str, change: &str) -> (&'static str, (&'static str, Value)) {
+    let options = json!([{"id": "accept", "text": "Accept"}]);
+    let question = json!({"question": "Accept?", "blocks": change, "options": options});
+    (path, ("plans/question/v1", question))
+}
+
+/// The owner's answer at `path`, by `by`.
+fn accepting(path: &'static str, by: &Value) -> (&'static str, (&'static str, Value)) {
+    (
+        path,
+        (
+            "plans/answer/v1",
+            json!({"question": QUESTION, "choice": "accept", "by": by}),
+        ),
+    )
+}
+
+/// A record that differs in two elements, the first accepted in `first`
+/// and the second in `second`, each left out when none.
+fn accepted_in(first: Option<&str>, second: Option<&str>) -> Value {
+    let mut listed = json!([
+        {"element": "row owner", "kind": "different", "expected": "a display name"},
+        {"element": "nav links", "kind": "missing", "expected": "three links"},
+    ]);
+    for (at, accepted) in [first, second].into_iter().enumerate() {
+        if let Some(path) = accepted {
+            listed[at]["accepted"] = json!(path);
+        }
+    }
+    json!({"verdict": "differs", "differences": listed})
+}
+
+fn owner() -> Value {
+    json!({"person": PERSON})
+}
+
+#[test]
+fn a_record_whose_every_difference_the_owner_accepted_passes_and_one_left_unaccepted_fails() {
+    let held = vec![accepting(ACCEPTED, &owner())];
+    let both = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted_held(held.clone());
+    assert_eq!(both.check("design-conformance"), ("pass", String::new()));
+    let one = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), None)),
+    )])
+    .accepted_held(held);
+    assert_eq!(
+        one.check("design-conformance"),
+        (
+            "missing",
+            format!(
+                "the built page differs from {MOCKUP} version {VERSION}: nav links is missing, \
+                 expected three links"
+            )
+        )
+    );
+    assert_eq!(one.code("design-conformance"), "changes::ux::not_conformed");
+}
+
+#[test]
+fn an_answer_under_the_change_counts_as_one_under_its_project_does() {
+    let own = "/changes/t/answers/a1";
+    let found = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(own), Some(ACCEPTED))),
+    )])
+    .accepted_held(vec![
+        accepting(own, &owner()),
+        accepting(ACCEPTED, &owner()),
+    ]);
+    assert_eq!(found.statuses()["design-conformance"], "pass");
+}
+
+/// Each way an `accepted` can fail, with its code in the detail, beside
+/// the admitted owner's answer under the change's project.
+#[test]
+fn an_acceptance_that_is_not_the_owners_answer_here_fails_with_its_code() {
+    let elsewhere = "/projects/y/answers/a1";
+    let decision = (
+        ACCEPTED,
+        (
+            "plans/decision/v1",
+            json!({"decision": "Accept.", "by": owner()}),
+        ),
+    );
+    let agent = json!({"program": "claude-code", "session": "s"});
+    let cases = [
+        (ACCEPTED, Vec::new(), "changes::ux::acceptance_dangling"),
+        (
+            ACCEPTED,
+            vec![decision],
+            "changes::ux::acceptance_not_answer",
+        ),
+        (
+            ACCEPTED,
+            vec![accepting(ACCEPTED, &agent)],
+            "changes::ux::acceptance_not_owner",
+        ),
+        (
+            ACCEPTED,
+            vec![accepting(ACCEPTED, &json!({"person": ""}))],
+            "changes::ux::acceptance_not_owner",
+        ),
+        (
+            elsewhere,
+            vec![accepting(elsewhere, &owner())],
+            "changes::ux::acceptance_elsewhere",
+        ),
+    ];
+    for (path, mut held, code) in cases {
+        held.push(accepting(ALSO, &owner()));
+        let found = at_review(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(path), Some(ALSO))),
+        )])
+        .accepted_held(held);
+        let (status, detail) = found.check("design-conformance");
+        assert_eq!(status, "missing", "{code}");
+        assert!(
+            detail.contains(&format!("row owner names {path} as accepted ({code})")),
+            "{detail}"
+        );
+        assert!(!detail.contains("nav links"), "{detail}");
+        assert_eq!(
+            found.code("design-conformance"),
+            "changes::ux::not_conformed"
+        );
+    }
+    let admitted = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(admitted.statuses()["design-conformance"], "pass");
+}
+
+#[test]
+fn an_acceptance_board_does_not_read_names_boards_code() {
+    let given = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )]);
+    let mut observed = given.observed();
+    (observed.accepted.unreadable).push((
+        ACCEPTED.to_owned(),
+        "board::record::unknown_type".to_owned(),
+    ));
+    let found = (crate::gates::gate(&observed).into_iter())
+        .find(|each| each.check == "design-conformance")
+        .unwrap();
+    assert!(
+        found.detail.contains(
+            "row owner names /projects/x/answers/a1 as accepted \
+             (changes::ux::acceptance_dangling): Board does not read the record there \
+             (board::record::unknown_type)"
+        ),
+        "{}",
+        found.detail
+    );
+    let read = given.accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(read.statuses()["design-conformance"], "pass");
+}
+
+/// An answer to a question that blocks another change, or to no question
+/// Board reads as one, accepts nothing; the same answer to a question that
+/// blocks this change does.
+#[test]
+fn an_answer_to_a_question_about_another_change_accepts_nothing() {
+    let found = |question: Option<(&'static str, (&'static str, Value))>| {
+        let mut records = vec![accepting(ACCEPTED, &owner())];
+        records.extend(question);
+        at_review(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+        )])
+        .accepted(records)
+        .check("design-conformance")
+    };
+    let note = (
+        QUESTION,
+        ("plans/decision/v1", json!({"decision": "Accept."})),
+    );
+    for question in [Some(asking(QUESTION, "/changes/other")), None, Some(note)] {
+        let (status, detail) = found(question.clone());
+        assert_eq!(status, "missing", "{question:?}");
+        assert!(
+            detail.contains(&format!(
+                "row owner names {ACCEPTED} as accepted (changes::ux::acceptance_unrelated)"
+            )),
+            "{detail}"
+        );
+    }
+    assert_eq!(
+        found(Some(asking(QUESTION, "/changes/t"))),
+        ("pass", String::new())
+    );
+}
+
+/// The acceptance counts the owner's answer as the question route does: one
+/// written through a surface of the owner's, with only `written_by`, counts.
+#[test]
+fn an_answer_written_through_the_owners_surface_accepts_as_it_answers() {
+    let surface = json!({"question": QUESTION, "choice": "accept", "written_by": "board-app"});
+    let found = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted_held(vec![(ACCEPTED, ("plans/answer/v1", surface))]);
+    assert_eq!(found.statuses()["design-conformance"], "pass");
+}
+
+/// A sibling change whose name starts with this change's name is another
+/// change, and an answer under it is elsewhere.
+#[test]
+fn an_answer_under_a_sibling_change_with_a_longer_name_is_elsewhere() {
+    let found = |path: &'static str| {
+        at_review(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(path), Some(path))),
+        )])
+        .accepted_held(vec![accepting(path, &owner())])
+        .check("design-conformance")
+    };
+    let (status, detail) = found("/changes/t-other/answers/a1");
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains("(changes::ux::acceptance_elsewhere)"),
+        "{detail}"
+    );
+    assert_eq!(found("/changes/t/answers/a1"), ("pass", String::new()));
+}
+
+/// A change whose mount is the board itself has no project, so only an
+/// answer under the change's own folder counts.
+#[test]
+fn a_change_on_the_board_itself_counts_only_answers_under_the_change() {
+    let found = |path: &'static str| {
+        (given("review")
+            .answers(answers())
+            .plan(Some(&named_version())))
+        .with(json!({"head": HEAD, "mount": "/"}))
+        .records(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(path), Some(path))),
+        )])
+        .accepted_held(vec![accepting(path, &owner())])
+        .check("design-conformance")
+    };
+    for path in ["/projects/answers/a1", "/projects//answers/a1"] {
+        let (status, detail) = found(path);
+        assert_eq!(status, "missing", "{path}");
+        assert!(
+            detail.contains("(changes::ux::acceptance_elsewhere)"),
+            "{detail}"
+        );
+    }
+    assert_eq!(found("/changes/t/answers/a1"), ("pass", String::new()));
+}
+
+/// When Board holds the answer's question but cannot read it, the detail
+/// names Board's code, and the same question read passes.
+#[test]
+fn a_question_board_does_not_read_names_boards_code() {
+    let given = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted(vec![accepting(ACCEPTED, &owner())]);
+    let mut observed = given.observed();
+    (observed.accepted.unreadable).push((
+        QUESTION.to_owned(),
+        "board::record::unknown_type".to_owned(),
+    ));
+    let found = (crate::gates::gate(&observed).into_iter())
+        .find(|each| each.check == "design-conformance")
+        .unwrap();
+    assert!(
+        found.detail.contains(
+            "(changes::ux::acceptance_unrelated): the answer's question \
+             /projects/x/questions/a1 is not a plans/question/v1 whose blocks names /changes/t; \
+             Board does not read the record there (board::record::unknown_type)"
+        ),
+        "{}",
+        found.detail
+    );
+    let read = given.accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(read.statuses()["design-conformance"], "pass");
+}
