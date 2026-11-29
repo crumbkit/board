@@ -287,6 +287,20 @@ test('output in the former names is refused: a check without rule fails, and a f
   expect(parseForPath(0, report({ rules: [former] }))).toBeNull()
 })
 
+test('a rule a mounted repository holds and a board rule that shadows one are read as any other rule', () => {
+  const own = { ...README, rule: '/repos/crumbkit/rules/readme' }
+  const shadowing = { ...OWED, shadows: '/repos/crumbkit/rules/docs-owed-9' }
+  const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [own, shadowing] }), '')
+  expect(checked?.kind).toBe('read')
+  expect(checked === null ? null : contextText(checked)).toContain(
+    '- /repos/crumbkit/rules/readme: Keep the usage section of the README current.',
+  )
+  expect(parseForPath(0, report({ rules: [own, shadowing] }))?.map(r => r.rule)).toEqual([
+    '/repos/crumbkit/rules/readme',
+    '/rules/crumbkit/docs-owed-9',
+  ])
+})
+
 test('a repository no board holds has no rules, and a check that fails is said plainly', () => {
   const missing = JSON.stringify({ schema: 'board/failure/v1', code: 'board::config::not_found', message: 'no board' })
   expect(parseCheck(ROOT, 1, missing, '')).toBeNull()

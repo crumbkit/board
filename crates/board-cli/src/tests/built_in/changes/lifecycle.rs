@@ -253,8 +253,8 @@ fn a_plan_over_a_lifecycle_path_cannot_say_none_and_its_twins_may() {
 
 #[test]
 fn with_no_lifecycle_paths_rule_none_passes_and_the_check_says_none_exists() {
-    let said = "no rule /rules/x/lifecycle-paths exists, so the board names no such paths \
-                and the check passes";
+    let said = "no rule /rules/x/lifecycle-paths or /repos/x/rules/lifecycle-paths exists, so \
+                the board names no such paths and the check passes";
     let none = "None: nothing changes state.";
     for enabled in [&["changes", "rules"][..], &["changes"][..]] {
         let board = gated(enabled, none, &["/repos/x/src/sync.rs"], false);
@@ -905,4 +905,146 @@ fn next_on_a_plan_phase_says_what_board_changes_lifecycle_reads_on_stdin_and_bui
         .unwrap()
         .to_owned();
     assert!(!said.contains("Pipe `board changes lifecycle`"), "{said}");
+}
+
+/// Mounts at /repos/x, following main, a repository that ships the rules
+/// schema and holds its own copy of the rule named `/rules/x/<name>`, at
+/// `rules/<name>.json`, on its `paths`, then commits `files` on a work
+/// branch: the base and the head.
+fn edited_holding(
+    board: &Changes,
+    name: &str,
+    paths: &[&str],
+    files: &[(&str, &str)],
+) -> (String, String) {
+    let rule = typed(
+        "rules/rule/v1",
+        &json!({"requirement": "The repository's own copy.", "purpose": "p", "paths": paths}),
+    );
+    let at = format!("rules/{name}.json");
+    let schemas = shipped("rules");
+    let mut tree: Vec<(&str, &str)> = vec![("README.md", "x\n"), (&at, &rule)];
+    tree.extend(
+        schemas
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    board.mount_repo(&tree, "repos/x", "main");
+    let root = board.repo_root("repos/x");
+    let base = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["checkout", "-qb", "work"]);
+    (base, board.commit(files, None))
+}
+
+/// The lifecycle checks of the gate of a change in `phase` whose head
+/// edits src/sync.rs and whose plan says None under Lifecycle, where only
+/// the mounted repository holds the lifecycle-paths rule.
+fn lifecycle_gate_held_by_repository(phase: &str) -> Vec<Value> {
+    let board = Changes::enabling(&["changes", "rules"]);
+    let (_, head) = edited_holding(
+        &board,
+        "lifecycle-paths",
+        &["src/sync.rs"],
+        &[("src/sync.rs", "a\n")],
+    );
+    board.call(
+        "start",
+        &json!({"mount": "/repos/x", "task": TASK, "title": "T", "name": "t", "flow": "development"}),
+    );
+    let mut plan = plan_saying("None: nothing changes state.");
+    plan["paths"] = json!(["/repos/x/src/sync.rs"]);
+    board.call_stdin("plan", &plan);
+    moved(&board, phase, &head);
+    lifecycle_checks(&gate_naming(&board, &head))
+}
+
+/// The checks of `gate` whose id starts with lifecycle.
+fn lifecycle_checks(gate: &Value) -> Vec<Value> {
+    (gate.as_array().unwrap().iter())
+        .filter(|each| each["check"].as_str().unwrap().starts_with("lifecycle"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_lifecycle_gates_refuse_as_before_when_only_the_repository_holds_lifecycle_paths() {
+    for phase in ["plan", "review", "land"] {
+        let held = lifecycle_gate_held_by_repository(phase);
+        assert!(
+            !held.is_empty() && held.iter().all(|each| each["status"] == "missing"),
+            "{phase}: {held:?}"
+        );
+        assert_eq!(
+            held,
+            lifecycle_checks(&lifecycle_gate(false, "rules", "rules/rule/v1", phase)),
+            "{phase}"
+        );
+    }
+}
+
+#[test]
+fn a_review_survives_a_record_path_commit_when_only_the_repository_holds_record_paths() {
+    review_after_a_record_path_commit(false);
+}
+
+#[test]
+fn a_degraded_board_copy_of_record_paths_keeps_the_repository_s_copy_out_and_the_review_is_lost() {
+    review_after_a_record_path_commit(true);
+}
+
+/// A change in review whose reviewed head is followed by a commit to a
+/// path the repository's record-paths rule lists. With `degraded`, the
+/// board also holds its own copy of the rule, which Board cannot read, so
+/// the gate fails closed and the review no longer covers the head.
+fn review_after_a_record_path_commit(degraded: bool) {
+    let board = Changes::new();
+    let (base, reviewed) =
+        edited_holding(&board, "record-paths", &["plan/*"], &[("src/a.rs", "a\n")]);
+    board.change_at(
+        "changes/t.json",
+        "review",
+        &json!({"head": reviewed, "records": ["/r/1"]}),
+    );
+    board.call_stdin(
+        "plan",
+        &plan_input(CHANGE, &["/repos/x/src/**", "/repos/x/plan/**"]),
+    );
+    board.write("r/1.json", &report(&reviewed, "approve", &base, &json!({})));
+    let noted = board.commit(&[("plan/notes.md", "noted\n")], None);
+    board.call("attach", &json!({"path": CHANGE, "head": noted}));
+    let review = |board: &Changes| {
+        let next = board.call("next", &json!({"path": CHANGE}));
+        (next["gate"].as_array().unwrap().iter())
+            .find(|each| each["check"] == "review")
+            .unwrap()
+            .clone()
+    };
+    if degraded {
+        // No `purpose`, so the schema refuses it and Board marks it degraded.
+        board.write(
+            "rules/x/record-paths.json",
+            &typed(
+                "rules/rule/v1",
+                &json!({"requirement": "r", "paths": ["repos/x/**"]}),
+            ),
+        );
+        let lost = review(&board);
+        assert_eq!(lost["status"], "missing", "{lost}");
+        assert!(lost["detail"].as_str().unwrap().contains(&noted), "{lost}");
+        return;
+    }
+    let kept = review(&board);
+    assert_eq!(kept["status"], "pass", "{kept}");
+    assert!(kept["detail"].as_str().unwrap().contains(&noted), "{kept}");
+    let code = board.commit(&[("src/b.rs", "b\n")], None);
+    board.call("attach", &json!({"path": CHANGE, "head": code}));
+    let lost = review(&board);
+    assert_eq!(lost["status"], "missing", "{lost}");
+    assert!(
+        lost["detail"]
+            .as_str()
+            .unwrap()
+            .contains("/repos/x/src/b.rs"),
+        "{lost}"
+    );
 }

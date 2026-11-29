@@ -62,7 +62,10 @@ To run a command in a board other than the one you are in, add `-C <path>`.
 
        board -C <board> rules for-path --path /<file>
 
-   Follow each requirement it returns. A new file is asked about by the
+   Follow each requirement it returns, including a rule the mounted
+   repository holds itself, such as `/repos/<name>/rules/<rule>`; a
+   `shadows` field means the board's copy replaces that repository rule.
+   A new file is asked about by the
    path it will have. For several files or a pattern, such as
    `/repos/<name>/crates/store/**`, pass them on stdin:
 
