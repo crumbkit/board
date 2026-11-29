@@ -274,8 +274,37 @@ fn a_commit_that_edits_only_a_source_file_lifecycle_doc_loses_the_review_and_say
         repo.judged_with_doc("/repos/x/src/lib.rs", &reviewed, &code),
         Err(format!(
             "the later commit {code} edits /repos/x/src/lib.rs, which is neither a record path \
-             nor the lifecycle doc, and no changes/fix/v1 names it; /repos/x/src/lib.rs is the \
-             lifecycle doc, which keeps a review only when it is a Markdown file; review the head"
+             nor a Markdown lifecycle doc, and no changes/fix/v1 names it; /repos/x/src/lib.rs \
+             is the lifecycle doc, which keeps a review only when it is a Markdown file; review \
+             the head"
+        ))
+    );
+}
+
+#[test]
+fn a_commit_that_edits_only_an_upper_case_md_lifecycle_doc_loses_the_review() {
+    let (repo, reviewed) = reviewed("upper-doc");
+    let doc = repo.commit("docs/LIFECYCLE.MD", "states\n", "describe states");
+    assert_eq!(
+        repo.judged_with_doc("/repos/x/docs/LIFECYCLE.MD", &reviewed, &doc),
+        Err(format!(
+            "the later commit {doc} edits /repos/x/docs/LIFECYCLE.MD, which is neither a record \
+             path nor a Markdown lifecycle doc, and no changes/fix/v1 names it; \
+             /repos/x/docs/LIFECYCLE.MD is the lifecycle doc, which keeps a review only when it \
+             is a Markdown file; review the head"
+        ))
+    );
+}
+
+#[test]
+fn with_no_lifecycle_doc_a_commit_to_a_markdown_file_loses_the_review() {
+    let (repo, reviewed) = reviewed("no-doc");
+    let doc = repo.commit("docs/lifecycle.md", "states\n", "describe states");
+    assert_eq!(
+        repo.judged(&reviewed, &doc),
+        Err(format!(
+            "the later commit {doc} edits /repos/x/docs/lifecycle.md, which is neither a record \
+             path nor the lifecycle doc, and no changes/fix/v1 names it; review the head"
         ))
     );
 }
@@ -483,7 +512,7 @@ fn the_review_check_passes_a_report_whose_later_commits_were_accepted_and_names_
         detail,
         format!(
             "/r/1 covers an earlier commit; the commits after it, {later}, edit only record \
-             paths or the lifecycle doc, cleanly merge main, or are fix commits a \
+             paths or a Markdown lifecycle doc, cleanly merge main, or are fix commits a \
              changes/fix/v1 names, so it still counts"
         )
     );

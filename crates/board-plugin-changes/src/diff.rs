@@ -447,7 +447,13 @@ pub(crate) fn accepted(
                     .map(String::as_str)
                     .collect();
                 if !other.is_empty() {
-                    let source = (doc.filter(|doc| other.contains(doc))).map_or_default(|doc| {
+                    let refused_doc = doc.filter(|doc| other.contains(doc));
+                    let kind = if refused_doc.is_some() {
+                        "a Markdown lifecycle doc"
+                    } else {
+                        "the lifecycle doc"
+                    };
+                    let source = refused_doc.map_or_default(|doc| {
                         format!(
                             "; {doc} is the lifecycle doc, which keeps a review only when it \
                                  is a Markdown file"
@@ -455,8 +461,7 @@ pub(crate) fn accepted(
                     });
                     return Err(format!(
                         "the later commit {commit} edits {}, which is neither a record path nor \
-                         the lifecycle doc, and no changes/fix/v1 names it{source}; review the \
-                         head",
+                         {kind}, and no changes/fix/v1 names it{source}; review the head",
                         other.join(", ")
                     ));
                 }
