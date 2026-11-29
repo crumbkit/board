@@ -311,6 +311,8 @@ fn a_refused_answer_a_rule_not_allowed_and_a_plugin_write_nothing() {
     answer(&owner(&mine), &id, Answer::Refuse, None, None).unwrap();
     let refused = put(&board, "/notes/a", &record).unwrap_err();
     assert_eq!(refused.code(), Code::SettingsRefused);
+    let hint = refused.refusal().hint.unwrap_or_default();
+    assert!(hint.contains(&format!("/effects/seen/{id}")), "{hint}");
     let other_rule = scanning(
         &scenario,
         search_path(),

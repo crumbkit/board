@@ -194,7 +194,7 @@ impl EffectError {
         match self {
             Self::Unshown { .. } if shown => refusal.with_hint(format!("a decide shows the owner a JSON object, or UTF-8 text, of at most {MAX_DECIDE_BYTES} bytes; give the content the op will write")),
             Self::CredentialAsked { id, .. } => refusal.with_hint(format!("the owner runs `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then run the same put again")),
-            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential, or have the owner run `board answer {id} approve`, which replaces the refusal")),
+            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential; to change the answer, the owner removes /effects/seen/{id} in the personal board, and the same put asks again")),
             _ => refusal,
         }
     }
