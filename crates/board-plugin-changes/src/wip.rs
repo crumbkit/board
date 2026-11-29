@@ -39,10 +39,19 @@ use crate::gates::RUN_TYPE;
 use crate::records::{BUILD, ChangeRecord, Kind, SETTINGS_PATH, SettingsRecord};
 use crate::{refusal, to_value};
 
+/// The default WIP limit as a literal, so that `WIP_LIMIT` and the
+/// capability descriptions, which `concat!` builds, name one number.
+macro_rules! default_wip_limit {
+    () => {
+        5
+    };
+}
+pub(crate) use default_wip_limit;
+
 /// The most active changes of a kind in build per repository before a move
 /// into build needs a reason, when the board's `/settings/changes` does not
 /// say.
-const WIP_LIMIT: usize = 5;
+const WIP_LIMIT: usize = default_wip_limit!();
 /// How many days a change stays active after its last touch, commit or
 /// run, unless the variable below says otherwise.
 const ACTIVE_DAYS: u32 = 3;
@@ -237,47 +246,78 @@ fn in_build(host: &dyn Host) -> Result<Vec<(String, ChangeRecord)>, PluginError>
 }
 
 /// The WIP limit: the `wip_limit` of the board's `/settings/changes`, or
-/// `WIP_LIMIT` when no record is there.
+/// `WIP_LIMIT` when nothing is there.
 ///
-/// A record there that is not a `changes/settings/v1`, that Board marks
-/// degraded, or whose `wip_limit` is not a whole number of at least 1 is
-/// `changes::wip::bad_limit`, so a bad record never stands for the default.
+/// Anything there that is not a readable `changes/settings/v1` whose
+/// `wip_limit` is a whole number from 1 to 4,294,967,295, such as a file
+/// that does not parse, one with no `$type`, a record of another type or one
+/// Board marks degraded, is `changes::wip::bad_limit`, so a bad file never
+/// stands for the default.
 pub(crate) fn wip_limit(host: &dyn Host) -> Result<usize, PluginError> {
     let sql = format!(
-        "SELECT type, code, body FROM records WHERE logical = {} ORDER BY path LIMIT 1",
+        "SELECT e.kind, e.type, e.code, b.body FROM entries AS e \
+         LEFT JOIN bodies AS b ON b.blob = e.blob WHERE e.logical = {} ORDER BY e.path LIMIT 1",
         literal(SETTINGS_PATH)
     );
     let found = rows(host, &sql)?;
     found.first().map_or(Ok(WIP_LIMIT), |row| {
-        limit_in(text(row.first()), row.get(1), &board::body(row.get(2)))
+        limit_in(&Held {
+            kind: text(row.first()),
+            record_type: text(row.get(1)),
+            code: row.get(2),
+            body: &board::body(row.get(3)),
+        })
     })
 }
 
-/// The WIP limit a record at `/settings/changes` sets, from its type, its
-/// `code` column and its body, or `changes::wip::bad_limit`.
-pub(crate) fn limit_in(
-    found_type: Option<&str>,
-    code: Option<&Value>,
-    body: &Map<String, Value>,
-) -> Result<usize, PluginError> {
-    let value = body.get("wip_limit");
+/// What Board holds at `/settings/changes`: the entry's kind, its record
+/// type, its `code` column and its body.
+pub(crate) struct Held<'a> {
+    pub(crate) kind: Option<&'a str>,
+    pub(crate) record_type: Option<&'a str>,
+    pub(crate) code: Option<&'a Value>,
+    pub(crate) body: &'a Map<String, Value>,
+}
+
+/// A `wip_limit` as a whole number from 1 to `u32::MAX`, written as an
+/// integer or as a number with no fraction, such as 5.0, which JSON Schema
+/// also counts as an integer.
+fn whole(value: &Value) -> Option<usize> {
+    let number = value.as_u64().or_else(|| {
+        let float = value.as_f64()?;
+        (float.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&float))
+            .then(|| format!("{float:.0}").parse().ok())
+            .flatten()
+    })?;
+    let number = u32::try_from(number).ok().filter(|number| *number >= 1)?;
+    usize::try_from(number).ok()
+}
+
+/// The WIP limit what Board holds at `/settings/changes` sets, or
+/// `changes::wip::bad_limit`.
+pub(crate) fn limit_in(held: &Held<'_>) -> Result<usize, PluginError> {
+    let value = held.body.get("wip_limit");
     let shown = value.map_or_else(|| "missing".to_owned(), Value::to_string);
-    let why = if found_type != Some(SettingsRecord::TYPE) {
+    let code = text(held.code);
+    let why = if held.kind != Some("record") {
+        let kind = held.kind.unwrap_or("unknown");
+        code.map_or_else(
+            || format!("is a {kind} file with no $type, not a record"),
+            |code| format!("is a {kind} file that Board reads with {code}, not a record"),
+        )
+    } else if held.record_type != Some(SettingsRecord::TYPE) {
         format!(
             "holds a {} record, not a {}",
-            found_type.unwrap_or("typeless"),
+            held.record_type.unwrap_or("typeless"),
             SettingsRecord::TYPE
         )
-    } else if !readable(code) {
+    } else if !readable(held.code) {
         format!(
             "is degraded with {}, and its wip_limit is {shown}",
-            text(code).unwrap_or_default()
+            code.unwrap_or_default()
         )
     } else {
-        let limit = (value.and_then(Value::as_u64))
-            .filter(|limit| *limit >= 1)
-            .and_then(|limit| usize::try_from(limit).ok());
-        if let Some(limit) = limit {
+        if let Some(limit) = value.and_then(whole) {
             return Ok(limit);
         }
         format!("has wip_limit {shown}")
@@ -292,8 +332,9 @@ pub(crate) fn limit_in(
         ),
         [
             ("path", json!(SETTINGS_PATH)),
-            ("type", json!(found_type)),
-            ("code", code.cloned().unwrap_or(Value::Null)),
+            ("kind", json!(held.kind)),
+            ("type", json!(held.record_type)),
+            ("code", json!(code)),
             ("value", value.cloned().unwrap_or(Value::Null)),
         ],
     ))

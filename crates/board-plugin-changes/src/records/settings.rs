@@ -20,7 +20,9 @@ pub(crate) struct SettingsRecord {
     #[serde(rename = "$type")]
     pub(crate) tag: Tag<Self>,
     /// The most active changes of a kind in build per repository before a
-    /// move into build needs a reason.
+    /// move into build needs a reason: a whole number from 1 to
+    /// 4,294,967,295. The plugin reads 5.0 as 5, as JSON Schema does.
+    #[schemars(extend("maximum" = u32::MAX))]
     pub(crate) wip_limit: NonZeroU32,
 }
 

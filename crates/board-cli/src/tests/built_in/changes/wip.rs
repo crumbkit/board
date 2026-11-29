@@ -132,6 +132,34 @@ fn a_bad_settings_record_refuses_a_move_into_build_with_bad_limit_and_never_read
 }
 
 #[test]
+fn a_settings_file_that_does_not_parse_or_has_no_type_refuses_with_bad_limit_naming_its_kind() {
+    for (text, code) in [
+        (r#"{"wip_limit": 5"#, json!("board::json::parse")),
+        (r#"{"wip_limit": 5}"#, Value::Null),
+    ] {
+        let board = Changes::new();
+        board.write("settings/changes.json", text);
+        ready(&board);
+        let refused = board.refusal("advance", &path());
+        assert_eq!(
+            (
+                &refused["code"],
+                &refused["fields"]["path"],
+                &refused["fields"]["kind"]
+            ),
+            (
+                &json!("changes::wip::bad_limit"),
+                &json!("/settings/changes"),
+                &json!("json")
+            ),
+            "{text}: {refused}"
+        );
+        assert_eq!(refused["fields"]["code"], code, "{text}: {refused}");
+        assert_eq!(board.read("changes/t.json")["phase"], "plan");
+    }
+}
+
+#[test]
 fn start_on_a_flow_that_begins_in_build_refuses_a_full_cap_and_goes_past_it_with_a_reason() {
     let board = Changes::new();
     board.mount_x(&[("README.md", "x\n")]);

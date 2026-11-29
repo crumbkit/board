@@ -475,13 +475,18 @@ fn the_settings_schema_takes_a_wip_limit_of_at_least_one_and_refuses_any_other()
         }
         record
     };
-    for limit in [1, 5] {
-        assert!(schema.validate(&settings(Some(json!(limit)))).is_ok());
+    for limit in [json!(1), json!(5), json!(5.0), json!(u32::MAX)] {
+        assert!(
+            schema.validate(&settings(Some(limit.clone()))).is_ok(),
+            "{limit}"
+        );
     }
     for refused in [
         settings(Some(json!("five"))),
         settings(Some(json!(0))),
         settings(Some(json!(-2))),
+        settings(Some(json!(5.5))),
+        settings(Some(json!(u64::from(u32::MAX) + 1))),
         settings(None),
     ] {
         assert!(schema.validate(&refused).is_err(), "{refused}");
