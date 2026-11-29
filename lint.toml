@@ -43,6 +43,36 @@ max_words = 1075
 directory = "plan"
 max_words = 1300
 
+# R: the skills. Each SKILL.md directly in a directory of `directory`, and
+# each one in a directory of a plugin's `skills/` directory, is a skill. Its
+# body, the text after its front matter, holds at most max_words, and its
+# front matter's description at most max_description_words. Every session
+# that triggers a skill loads its whole body, and every request carries each
+# description. Added on 2026-11-29 at the largest body (the changes skill,
+# 3,720 words) plus about 5%, and 75 words; the approved plan named 2,350,
+# set when that body held 2,222 words.
+# /changes/skills-keep-judgement-tools-carry-usage lowers max_words to 1,000
+# once the changes skill splits. Move detail into a leaf file beside the
+# SKILL.md once a body passes 85% of max_words, rather than trimming to stay
+# under it.
+[skills]
+directory = "plugins"
+max_words = 3900
+max_description_words = 75
+
+# S: the block each mod, a `<plugin>/claude-code/` directory under
+# `directory`, adds to a session's context with prompt.context. Each such mod
+# has a test that renders its block for five items and holds its fixed text
+# to max_words and each item to per_item_words. The tests cannot read this
+# file, so each keeps an identical copy of these numbers in
+# tests/context-budget.ts, and `cargo xtask lint` fails when a copy differs.
+# Added on 2026-11-29. A block over budget moves detail behind a command the
+# agent runs when it needs it.
+[mod_context]
+directory = "plugins"
+max_words = 400
+per_item_words = 60
+
 # Every Rust source file outside tests.rs files and tests/ directories.
 [source]
 max_lines = 800
@@ -50,7 +80,7 @@ max_lines = 800
 # The exact number of #[expect] attributes in that source. Adding one means
 # raising this in the same change; removing one means lowering it.
 [expect]
-count = 59
+count = 61
 
 # Signing has one owner (STANDARDS.md 29). Only these files, and every file
 # in these directories, may name a literal below in source code, tests

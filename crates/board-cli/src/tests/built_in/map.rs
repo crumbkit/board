@@ -81,3 +81,10 @@ fn map_check_refuses_an_item_with_an_empty_label_and_checks_its_twin() {
     let checked = board.call("map.check", &["--path", "/maps/close"]);
     assert_eq!(checked["problems"], 2, "{checked}");
 }
+
+#[test]
+fn map_check_reads_a_map_alike_when_it_holds_an_id() {
+    let board = Fixture::enabling(&["map"]);
+    board.write("maps/a.json", &map().to_string());
+    board.reads_alike_with_ids(&["maps/a.json"], "map.check", &["--path", "/maps/a"]);
+}

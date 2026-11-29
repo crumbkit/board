@@ -19,6 +19,21 @@ impl Code {
     }
 }
 
+/// The hint for a path that names nothing: the entries nearest it in its
+/// deepest ancestor that resolves, when any is near, else that ancestor's
+/// listing.
+fn not_found(fields: &Fields) -> Option<String> {
+    let ancestor = fields.ancestor.as_ref()?;
+    Some(if fields.nearest.is_empty() {
+        format!("run `board ls {ancestor}` to see what is there; paths leave out `.json`")
+    } else {
+        format!(
+            "nearest entries in {ancestor}: {}; run `board ls {ancestor}` for all",
+            fields.nearest.join(", ")
+        )
+    })
+}
+
 /// The hint for a mount at `path` that `board mount update` can mend.
 fn updating(code: Code, path: &LogicalPath) -> String {
     let update = format!("`board mount update {path}`");
@@ -159,11 +174,12 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
             fields.directory.as_ref()?,
             crate::MAX_PATH_BYTES
         ),
-        Code::PathNotFound => format!(
-            "run `board ls {}` to see what is there; paths leave out `.json`",
-            fields.ancestor.as_ref()?
-        ),
+        Code::PathNotFound => not_found(fields)?,
         Code::RefDangling => dangling(fields)?,
+        Code::RefUnreadable => format!(
+            "the record is not known to be broken; Board could not read {}, which it references; run `board check {0}`, whose hint says how to make it readable, then check the record again; do not delete the record",
+            path?
+        ),
         Code::SymlinkOutside | Code::SymlinkLoop | Code::SymlinkDangling => symlink(code, fields)?,
         Code::MountCommitMissing
         | Code::PutThroughMount
@@ -183,13 +199,37 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginSchemaDiffers
         | Code::PluginAmbiguous
         | Code::PluginDuplicate
+        | Code::PluginNoCapability
         | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
         Code::SettingsAsked | Code::SettingsRefused => {
             return effect(code, fields.effect.as_ref()?);
         }
         Code::UiSlotInvalid | Code::UiSlotMismatch => return ui(code, fields, pointer),
-        _ => return at_offset(code, fields),
+        _ => return identified(code, fields).or_else(|| at_offset(code, fields)),
+    })
+}
+
+/// The hint for an `id` code that names the path or the target at fault.
+fn identified(code: Code, fields: &Fields) -> Option<String> {
+    Some(match code {
+        Code::IdMissing => format!(
+            "`board get {} --json` prints the record; put its `record` back at that path, which gives it an id in this board",
+            fields.path.as_ref()?
+        ),
+        Code::IdDuplicate => format!(
+            "`board log {}` shows when this path took the id; keep the id at the path that held it first, and at each other path remove the copy and put its record again without `$id`, which gives it a new id",
+            fields.path.as_ref()?
+        ),
+        Code::IdChanged => format!(
+            "leave `$id` out, or send the id `board get {}` prints as `id`; a record's id never changes",
+            fields.path.as_ref()?
+        ),
+        Code::IdTaken => format!(
+            "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed",
+            fields.target.as_ref()?
+        ),
+        _ => return None,
     })
 }
 
@@ -211,6 +251,14 @@ fn plugin(code: Code, fields: &Fields) -> Option<String> {
         Code::PluginDuplicate => format!(
             "remove the installed copy, the directory `$XDG_DATA_HOME/board/plugins/{plugin}`; this Board has the plugin built in"
         ),
+        // `runs run` and `runs record` are guesses at writing a suite run,
+        // which is a record put like any other.
+        Code::PluginNoCapability
+            if plugin.as_str() == "runs"
+                && matches!(capability()?.as_str(), "run" | "record") =>
+        {
+            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then attach it to its change with `board changes attach --path /changes/<name> --ref <path>`".to_owned()
+        }
         Code::PluginBadInput => format!(
             "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",
             capability()?
@@ -366,6 +414,22 @@ fn generic(code: Code) -> &'static str {
         Code::RecordNotARecord => {
             "only a record is put without `--file`, and nothing is put beneath a file; `board get <path>` prints any file's bytes, and `board ls <path>` shows what is there"
         }
+        Code::IdMalformed => {
+            "leave `$id` out, and Board keeps the record's stored id or gives a new record one; an id is 26 lowercase Crockford base32 characters, the first 0 to 7"
+        }
+        Code::IdMissing => {
+            "put the record again, without `$id`, which gives it an id in this board"
+        }
+        Code::IdDuplicate => {
+            "keep the id at the path that held it first, which board log shows; at each other path, remove the copy and put its record again without `$id`, which gives it a new id"
+        }
+        Code::IdChanged => {
+            "leave `$id` out, or send the id the record holds, which `board get <path>` prints as `id`; a record's id never changes"
+        }
+        Code::IdTaken => {
+            "leave `$id` out to give the record a new id, or remove the path that holds the id in the same `board put --batch`, which moves the record; board id find, given the id, names that path. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed"
+        }
+        Code::IdExhausted => "run the put again, which draws new ids",
         Code::ConfigNotFound => {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }
@@ -410,6 +474,9 @@ fn generic(code: Code) -> &'static str {
         }
         Code::RefDangling => {
             "create what the reference names, or change the reference; `board refs <path>` lists them"
+        }
+        Code::RefUnreadable => {
+            "the record is not known to be broken; run `board check <path>` again, and if it still fails, run `board check` on the mount the message names, whose hint says how to repair it, such as `board mount update <mount>`; do not delete the record"
         }
         Code::RefThroughMount => {
             "this field names only files in the record's own board; a crossing between boards is an exchange message (docs/guide/exchange.md), so name your own copy of the request or reply, or remove the reference"
@@ -488,7 +555,7 @@ fn generic(code: Code) -> &'static str {
             "fix the statement as the message describes; Board runs one read-only SQL statement, and `board query --help` lists the tables"
         }
         Code::QueryTimeout => {
-            "narrow the query with a WHERE clause or a join on a key; a query may run for 1 second"
+            "narrow the query with a WHERE clause or a join on a key; the message names the time limit that applied"
         }
         // Only board-index raises it as a refusal, for a query's first row
         // or value; crumbkit gives get, refs and other output its own hint.

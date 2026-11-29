@@ -6,6 +6,7 @@
 //! Board's refusals.
 
 use super::*;
+use crate::repeat::completed;
 use crate::tests::real::{Pinning, Race, Real};
 
 const REPORT: &str = "---\n$type: tasks/task/v2\ntitle: Report\nstatus: open\n---\n\nBody.\n";

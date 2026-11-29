@@ -23,21 +23,21 @@ fn put(scenario: &Scenario, arguments: &[&str], record: &str) -> Output {
 fn a_missing_path_hints_ls_of_its_parent_and_that_listing_runs() {
     let scenario = board();
     scenario.write("tasks/t1.json", Item::File(r#"{"$type": "lr/project/v1"}"#));
-    let missing = board_in(scenario.workdir(), &["get", "/tasks/t9"]);
+    let missing = board_in(scenario.workdir(), &["get", "/tasks/zz"]);
     assert_eq!(
         hint_of(&missing),
         "run `board ls /tasks` to see what is there; paths leave out `.json`"
     );
     let error = super::get::got(&board_in(
         scenario.workdir(),
-        &["get", "/tasks/t9", "--json"],
+        &["get", "/tasks/zz", "--json"],
     ));
     assert_eq!(
         error["fields"],
-        json!({"path": "/tasks/t9", "ancestor": "/tasks"})
+        json!({"path": "/tasks/zz", "ancestor": "/tasks"})
     );
     assert_eq!(board_in(scenario.workdir(), &["ls", "/tasks"]).code, 0);
-    let top = board_in(scenario.workdir(), &["ls", "/t9"]);
+    let top = board_in(scenario.workdir(), &["ls", "/zz"]);
     assert_eq!(
         hint_of(&top),
         "run `board ls /` to see what is there; paths leave out `.json`"
@@ -298,15 +298,15 @@ fn a_record_with_a_merge_conflict_hints_checking_its_path_and_a_resolved_one_is_
 #[test]
 fn a_directory_asked_for_as_a_record_hints_listing_it_and_a_record_is_read() {
     let scenario = board();
-    let refused = board_in(scenario.workdir(), &["get", "/projects"]);
+    let refused = board_in(scenario.workdir(), &["get", "/projects", "/projects/p"]);
     assert_eq!(
         hint_of(&refused),
-        "only a record is put without `--file`, and nothing is put beneath a file; `board ls /projects` shows what is there"
+        "/projects is a folder; `board ls /projects` lists what is in it"
     );
-    let error = super::get::got(&board_in(
+    let error = &super::answers(&board_in(
         scenario.workdir(),
-        &["get", "/projects", "--json"],
-    ));
+        &["get", "/projects", "/projects/p", "--json"],
+    ))[0];
     assert_eq!(error["code"], "board::record::not_a_record");
     assert_eq!(error["fields"], json!({"path": "/projects"}));
     assert_eq!(board_in(scenario.workdir(), &["ls", "/projects"]).code, 0);

@@ -125,7 +125,7 @@ impl Query {
 
 /// Whether a value or a phrase must be quoted to parse back as one: it
 /// holds a space or a comma, or starts with a quote.
-fn needs_quotes(text: &str) -> bool {
+pub(crate) fn needs_quotes(text: &str) -> bool {
     text.starts_with('"') || text.chars().any(|c| c.is_whitespace() || c == ',')
 }
 

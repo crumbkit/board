@@ -56,13 +56,13 @@ fn lever(board: &Scenario, record: &Value, plan: &str) {
     });
     write("changes/lever/plans/1.json", &planned.to_string());
     let pull = json!({
-        "$type": "github/pull/v1",
-        "owner": "octo",
-        "repo": "widgets",
+        "$type": "github/pull/v2",
+        "repository": "/repositories/octo/widgets",
         "number": 12,
-        "url": PULL_URL,
     });
     write("gh/octo/widgets/pulls/12.json", &pull.to_string());
+    let repository = json!({"$type": "board/repo/v2", "remote": "octo/widgets"});
+    write("repositories/octo/widgets.json", &repository.to_string());
     write("changes/lever.json", &record.to_string());
 }
 
@@ -181,6 +181,58 @@ fn merge_of_a_change_in_land_squash_merges_its_head_and_moves_the_change_to_done
         (&crossing["action"], &crossing["result"]),
         (&json!("github.merge"), &json!(PULL_URL))
     );
+}
+
+/// A change in land whose plan closes the attached open task
+/// /tasks/left.md at merge, with the tasks plugin enabled.
+fn closing_at_merge(desk: &Desk) {
+    let plan = format!("{TESTED}\n## Closes at merge\n\n- `/tasks/left.md`\n");
+    change(desk, "land", HEAD, &plan);
+    let enabled = desk.run_in(desk.personal.workdir(), &["plugin", "enable", "tasks"], &[]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    desk.write(
+        "tasks/left.md",
+        "---\n$type: tasks/task/v2\ntitle: Left\nstatus: open\n---\n",
+    );
+    let mut planned = desk.record("/changes/lever/plans/1").unwrap();
+    planned["records"] = json!(["/tasks/left.md"]);
+    desk.write("changes/lever/plans/1.json", &planned.to_string());
+}
+
+#[test]
+fn merge_closes_the_task_the_plan_closes_at_merge_before_it_moves_the_change_to_done() {
+    let desk = Desk::new();
+    closing_at_merge(&desk);
+    pulls(&desk, true);
+    desk.gh_answers(&json!(""), 0, "");
+    let result = desk.output(
+        "merge",
+        &merging("Add a lever (#12)", "Levers lift.", &["--change", CHANGE]),
+    );
+    assert_eq!(result["phase"], "done", "{result}");
+    assert_eq!(desk.record(CHANGE).unwrap()["phase"], "done");
+    let left = std::fs::read_to_string(desk.personal.workdir().join("tasks/left.md")).unwrap();
+    assert!(left.contains(r#"status: "done""#), "{left}");
+}
+
+#[test]
+fn merge_leaves_the_change_in_land_when_the_plan_no_longer_closes_an_open_task_at_merge() {
+    let desk = Desk::new();
+    closing_at_merge(&desk);
+    desk.write("changes/lever/plan.md", TESTED);
+    pulls(&desk, true);
+    desk.gh_answers(&json!(""), 0, "");
+    let (ran, document) = desk.call(
+        "merge",
+        &merging("Add a lever (#12)", "Levers lift.", &["--change", CHANGE]),
+    );
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::advance", "{document}");
+    let message = document["message"].as_str().unwrap();
+    assert!(message.contains("/tasks/left.md"), "{message}");
+    assert_eq!(desk.record(CHANGE).unwrap()["phase"], "land");
+    let left = std::fs::read_to_string(desk.personal.workdir().join("tasks/left.md")).unwrap();
+    assert!(left.contains("status: open"), "{left}");
 }
 
 #[test]
@@ -573,23 +625,23 @@ fn a_change_with_no_pull_or_two_pulls_in_the_repository_needs_number_and_with_it
         ),
         (
             vec![other],
-            "the change records no readable github/pull/v1 record of octo/widgets; pass \
-             --number <n>",
+            "the change records no readable github/pull/v2 record of octo/widgets; migrate a \
+             github/pull/v1 record with `board github migrate --apply`, or pass --number <n>",
             json!([]),
         ),
     ] {
         let desk = Desk::new();
         change(&desk, "land", HEAD, TESTED);
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": "widgets", "number": 13,
-            "url": "https://github.com/octo/widgets/pull/13",
+            "$type": "github/pull/v2", "repository": "/repositories/octo/widgets", "number": 13,
         });
         desk.write("gh/octo/widgets/pulls/13.json", &pull.to_string());
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": "other", "number": 3,
-            "url": "https://github.com/octo/other/pull/3",
+            "$type": "github/pull/v2", "repository": "/repositories/octo/other", "number": 3,
         });
         desk.write("gh/octo/other/pulls/3.json", &pull.to_string());
+        let repository = json!({"$type": "board/repo/v2", "remote": "octo/other"});
+        desk.write("repositories/octo/other.json", &repository.to_string());
         pulling(&desk, &recorded);
         pulls(&desk, true);
         desk.gh_answers(&json!(""), 0, "");
@@ -630,11 +682,15 @@ fn a_pull_the_change_records_through_a_mount_gives_the_number_and_one_of_another
     change(&desk, "land", HEAD, TESTED);
     for (repo, number) in [("widgets", 12), ("other", 3)] {
         let pull = json!({
-            "$type": "github/pull/v1", "owner": "octo", "repo": repo, "number": number,
-            "url": format!("https://github.com/octo/{repo}/pull/{number}"),
+            "$type": "github/pull/v2",
+            "repository": format!("/repositories/octo/{repo}"),
+            "number": number,
         });
         let path = format!("gh/octo/{repo}/pulls/{number}.json");
         team.write(&path, Item::File(&pull.to_string()));
+        let repository = json!({"$type": "board/repo/v2", "remote": format!("octo/{repo}")});
+        let path = format!("repositories/octo/{repo}.json");
+        team.write(&path, Item::File(&repository.to_string()));
     }
     desk.pin(&team);
     pulls(&desk, true);

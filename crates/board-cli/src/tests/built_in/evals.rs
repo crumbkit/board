@@ -1123,3 +1123,11 @@ fn the_skills_example_eval_with_a_bare_subject_is_refused_as_the_skill_warns() {
     assert_eq!(put.code, 1, "{}", text(&put.stderr));
     assert_eq!(put.error.as_deref(), INVALID, "{}", text(&put.stderr));
 }
+
+#[test]
+fn about_and_open_read_an_eval_alike_when_it_holds_an_id() {
+    let board = board();
+    board.write("evals/a.json", &eval("Is gix faster?", &json!({})));
+    board.reads_alike_with_ids(&["evals/a.json"], "evals.about", &["--subject", "o/gix"]);
+    board.reads_alike_with_ids(&["evals/a.json"], "evals.open", &[]);
+}

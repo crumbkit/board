@@ -174,7 +174,7 @@ impl Board {
         };
         self.write_all(lock, &[prepared], &[], message)
             .map_err(|failure| match failure {
-                Failure::Stale(mut stale) => stale.remove(0).1,
+                Failure::Lines(mut stale) => stale.remove(0).1,
                 Failure::Error(error) => error,
             })
     }
@@ -221,7 +221,7 @@ fn pointing(pointer: &Pointer) -> String {
 
 /// `word` as a shell reads it back: as it is when it holds only characters
 /// a shell leaves alone, else in single quotes, so `~/` stays unexpanded.
-fn quoted(word: &str) -> String {
+pub fn quoted(word: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@=".contains(c);
     if word.chars().all(plain) {
         word.to_owned()

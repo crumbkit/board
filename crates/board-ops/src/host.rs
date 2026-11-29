@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordType, Refusal,
+    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal,
+    Source,
 };
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Signers, Target};
@@ -27,15 +28,16 @@ use crate::query::{MAX_LIMIT, QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
 use crate::sync::{Guard, SyncError, Synced};
-use crate::{Board, OpenError};
+use crate::{Board, Located, OpenError};
 
 mod built_in;
 mod error;
 mod memo;
 mod settings;
-pub use built_in::BuiltIn;
+pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
+use settings::cache_place;
 pub use settings::{Settings, Variables};
 
 /// A plugin compiled into Board, which runs in Board's own process.
@@ -44,6 +46,11 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
+    /// `input` to `capability` in the shape it takes, before its input
+    /// schema judges it ([`Reshaped`]), or why it cannot take that shape.
+    fn reshape(&self, _: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        Ok(Reshaped::given(input))
+    }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
     fn call(
@@ -65,10 +72,15 @@ pub trait Plugin: Sync {
     fn renamed_types(&self) -> &'static [(&'static str, &'static str)] {
         &[]
     }
-    /// The fields of its types that a command-line `board put` fills when
-    /// the caller leaves them out (docs/architecture/writes.md, Fills and
-    /// drops).
+    /// The fields of its types that a command-line `board put` fills when the
+    /// caller leaves them out (docs/architecture/writes.md, Fills and drops).
     fn fills(&self) -> &'static [crate::Fill] {
+        &[]
+    }
+    /// The lines `board get` prints on stderr beside a record of its types,
+    /// each from the one path it reads beside the record
+    /// (docs/architecture/records/get.md, Notes beside a record).
+    fn get_notes(&self) -> &'static [crate::GetNote] {
         &[]
     }
 }
@@ -77,6 +89,11 @@ pub trait Plugin: Sync {
 pub trait Host {
     /// Runs `sql` as `board query` does, returning at most `limit` rows.
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError>;
+    /// Each of `ids` with the paths in `source` that hold it, read as
+    /// [`Host::query`] reads (docs/architecture/records/ids.md).
+    fn locate(&self, ids: &[RecordId], source: &Source) -> Result<Vec<Located>, QueryError> {
+        crate::id::locate_with(ids, source, |sql| self.query(sql, Limit::ALL))
+    }
     /// Answers `paths` as `board refs` does, each in order, through one
     /// snapshot, reading each reference's target at `fields`, JSON
     /// pointers, as `board refs --field` does.
@@ -99,15 +116,13 @@ pub trait Host {
     /// Writes `lines` as [`Host::put`] does, with the trailer
     /// `Board-Bulk: <reason>` that `bulk` gives on its commit. A host that
     /// makes no commit, as a test's does, writes as [`Host::put`] does.
-    fn put_bulk(&self, lines: &[Value], bulk: &crate::Bulk) -> Result<PutReport, PutError> {
-        let _ = bulk;
+    fn put_bulk(&self, lines: &[Value], _bulk: &crate::Bulk) -> Result<PutReport, PutError> {
         self.put(lines)
     }
     /// Checks `lines` as [`Host::put`] would, against the schema of each
     /// record's type and the rest of its checks, and writes nothing. A host
     /// with no schemas, as a test's, finds nothing wrong.
-    fn check(&self, lines: &[Value]) -> Result<(), PutError> {
-        let _ = lines;
+    fn check(&self, _lines: &[Value]) -> Result<(), PutError> {
         Ok(())
     }
     /// Runs `target` with `input` as the plugin's own `board call` does:
@@ -180,11 +195,10 @@ pub trait Host {
     /// follows no remote, which is `board::sync::no_remote`.
     fn sync_guarded(
         &self,
-        push: bool,
-        guard: &mut Guard<'_>,
-        deadline: Duration,
+        _push: bool,
+        _guard: &mut Guard<'_>,
+        _deadline: Duration,
     ) -> Result<Synced, SyncError> {
-        let _ = (push, guard, deadline);
         Err(board_tree::SyncError::NoRemote { branch: None }.into())
     }
     /// Moves the mount at `path` to the commit its `follow` names, as
@@ -197,13 +211,16 @@ pub trait Host {
         deadline: Duration,
     ) -> Result<MountUpdateReport, MountError>;
     fn settings(&self) -> &Settings;
+    /// The repository path of the board this host acts on, as `board refs /`
+    /// gives it, read without a snapshot. A test's host names none.
+    fn board_root(&self) -> Option<&Path> {
+        None
+    }
     /// Says that a walk passed over a path for what `refusal` names. Each
     /// distinct warning is printed once after the call, beside its output
     /// or its refusal.
     /// A host with nowhere to print it drops it.
-    fn warn(&self, refusal: &Refusal) {
-        let _ = refusal;
-    }
+    fn warn(&self, _refusal: &Refusal) {}
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
     /// [`Board::started_in`] gives it. A host with no such checkout, such
@@ -328,14 +345,6 @@ pub trait Host {
     }
 }
 
-/// `place` under the settings' cache home, when there is one and `place`
-/// is relative names only, none of them `.` or `..`.
-fn cache_place(settings: &Settings, place: &str) -> Option<PathBuf> {
-    let plain = !place.is_empty()
-        && (place.split('/')).all(|name| !name.is_empty() && name != "." && name != "..");
-    plain.then(|| settings.cache_home.as_ref().map(|home| home.join(place)))?
-}
-
 /// A process a built-in plugin runs through [`Host::run`]: its program,
 /// found on the environment's `PATH`, its arguments, the directory it runs
 /// in, what it reads on stdin, and how long it may run.
@@ -398,18 +407,9 @@ pub(crate) struct Hosted<'a> {
     /// What [`Host::warn`] was told, one line each, without repeats. A host
     /// [`Host::board`] opens adds to the same list.
     pub(crate) warnings: &'a RefCell<Vec<String>>,
-    /// The snapshots this call's reads share, with the call that called it
-    /// when this call's capability is read-only.
+    /// The snapshots this call's reads share: with its caller when its capability
+    /// is read-only, and with the host that opened it on the same board.
     pub(crate) memo: Rc<Memo>,
-}
-
-impl Hosted<'_> {
-    fn add_warning(&self, line: String) {
-        let mut warnings = self.warnings.borrow_mut();
-        if !warnings.contains(&line) {
-            warnings.push(line);
-        }
-    }
 }
 
 /// The board a host acts on: the called one, or one it opened.
@@ -430,6 +430,13 @@ impl Deref for HostBoard<'_> {
 }
 
 impl Hosted<'_> {
+    fn add_warning(&self, line: String) {
+        let mut warnings = self.warnings.borrow_mut();
+        if !warnings.contains(&line) {
+            warnings.push(line);
+        }
+    }
+
     /// The board opened again, with the same built-in plugins and build,
     /// and the same mount read at a checkout, as the plugin's own `board`
     /// opens it. Its timings stay in the board it opens, outside the call's
@@ -631,6 +638,7 @@ impl Host for Hosted<'_> {
         board.build_in(self.board.built_in.0);
         board.built_by(self.board.build);
         board.running_as(self.board.running.clone());
+        let memo = Memo::opened(&self.memo, &self.board, &board);
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),
             settings: self.settings.clone(),
@@ -638,7 +646,7 @@ impl Host for Hosted<'_> {
             plugins: self.plugins.clone(),
             root: self.root,
             warnings: self.warnings,
-            memo: Rc::default(),
+            memo,
         }))
     }
 
@@ -714,6 +722,10 @@ impl Host for Hosted<'_> {
 
     fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    fn board_root(&self) -> Option<&Path> {
+        Some(self.board.repository().path())
     }
 
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {

@@ -19,7 +19,503 @@
   with mode 0600, because the index keeps the board's prose. Every
   connection to the index maps up to 1 GiB of the file into memory, so a
   warm query reads its pages with no system call each. The index
-  format is 32, so the first run of this build builds a new index.
+  format is 33, so the first run of this build builds a new index.
+- `board changes advance` runs `changes sync` first when the last sync
+  was before today and some open change has a pull request to read, so
+  pull request state no longer waits for someone to act on
+  `changes::sync::stale`. Its gh calls take at most 30 seconds. The output
+  lists the changes that sync ended in `synced`. When gh fails, or the
+  sync runs out of time, the advance still runs and its `warnings` carry
+  `changes::sync::gh_failed` or `changes::sync::stale`. `changes open`
+  and `changes next` still never run gh and keep the warning.
+- `changes sync` writes a `changes/change/v1` change it ends as a v1, as
+  `advance` does, where it wrote a v2 with no flow.
+- A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
+  object on stdin to its end and sets each flag over it, so a flag replaces
+  stdin's field of the same name. stderr names the fields merged. Without
+  `--stdin`, a call given flags still never reads stdin, and when its flags
+  fail validation and stdin is not a terminal, the refusal's hint says to
+  add `--stdin`. `stdin` is now a reserved flag name.
+- `plans.ask` reads a question's fields given at the top level beside
+  `project`, reads `recommended` as `recommendation` unless
+  `recommendation` is also given, and drops a field a `plans/question/v1`
+  does not hold, with a warning naming each field moved or dropped. A
+  refused flat question names the fields dropped. A built-in capability may
+  reshape its input this way before its schema judges it.
+- `board changes open`, `changes next` and `changes sync` read and write
+  the day of the last sync without resolving `/`, so a `changes open` with
+  no recent done change that owes a check takes one snapshot of the board
+  where it took two. The day stays in the cache under the same key, so a
+  day recorded before the upgrade still reads.
+- Up to five active changes of a kind per repository may be in build at
+  once, up from three; the sixth is refused with `changes::wip::full`.
+- `changes attach` checks a target the board's index holds, and counts
+  the attached records, from the snapshot it reads the change through, so
+  it takes one snapshot in place of three. A target the index does not
+  hold, such as a path beneath a link, is still checked through `refs`.
+- `board about <subject>` prints, in one read of the index, what is open on
+  a subject: the open changes, each with the `board changes next --path`
+  command for its next step, the questions no answer names, the five newest
+  decisions, the open tasks, and the handoff and research files. The subject
+  is a path, a mount name such as `board`, a pull request as `owner/repo#n`,
+  a topic's title or alias, or words. Each section prints five rows, then
+  how many more there are and the command that prints them all. A path or
+  pull request the board does not hold prints the three nearest paths.
+  `--json` prints `board/about-report/v1`, which is not frozen yet.
+- `board where <kind>` prints the folder a kind of record goes in, such as
+  `/projects/board/decisions/` for `decision`, and the one command that
+  writes it in this board. `--project` fills `{project}`, or the checkout
+  the run started in does. A plugin capability names the types it writes in
+  a `writes` list in its `_meta`; the plans, tasks, review and changes
+  plugins declare theirs. A manifest whose `writes` is not a list of types
+  it ships is refused with `board::plugin::bad_manifest`. `--json` prints `board/where-report/v1`, which is
+  not frozen yet.
+- A record can carry a stable id, `$id`: 26 lowercase Crockford base32
+  characters that spell 128 random bits, beside `$type` in a JSON record and
+  quoted on the first line of a Markdown record's frontmatter. Board reads
+  the id apart from the record's value, so no schema names it, a schema
+  with `additionalProperties: false` admits it, and a command-line put
+  never drops it. A put keeps the id a record holds when the body leaves
+  `$id` out, and a `put --batch` that removes a record and writes the same
+  body at another path moves the id with it. A put that gives another id is
+  refused with `board::id::changed`, an id another path holds with
+  `board::id::taken`, an id that is not 26 such characters with
+  `board::id::malformed`, and a record its id takes past 16 MiB with
+  `board::json::too_large`; each writes nothing.
+- A board whose `min_board` names a build date at or after
+  2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
+  reports a record there without one as `board::id::missing`. Board 0.1.8
+  and every build of main before this release are dated before that, so
+  such a board refuses their writes with `board::config::board_too_old`
+  rather than letting them drop ids. Two paths of a board that hold one id
+  are `board::id::duplicate` in any board. No board has its ids on yet:
+  `board id backfill`, which gives every record an id and sets `min_board`,
+  comes in the next release, so this release writes no id that a put was
+  not given.
+- `board id find <id>...` prints the paths that hold each id, through the
+  index, so a renamed record is found at its new path. `board get --json`
+  prints a record's `id` beside its `record`, which leaves `$id` out, so a
+  get, an edit and a put keep it. The index's `entries` and `records` views
+  gain `id`, and the index rebuilds once for its new format. A built-in
+  plugin finds records by id with `Host::locate`.
+- `board search` reads a short type's plural, such as `type:changes`, as
+  the type, with a note on stderr. A `type:` value that names no type, such
+  as `type:review`, is searched as a word with a warning, and the search
+  exits 0; before, both were refused with `board::cli::usage`. Beside other
+  values, as in `type:task,quesiton`, such a value is dropped with a
+  warning, and so is an excluded `-type:` value that names no type.
+- `board ls` takes several paths and lists each in turn. With `--json` it
+  prints one `board/ls-report/v2` document per line.
+- `board get` of one folder prints its `ls` listing with a note on stderr.
+  When the listing is cut off, the note says to run `board ls <folder>
+  --all`. A folder among several paths is still refused, and its hint now
+  names `board ls`.
+
+## 0.1.8 (2026-11-29)
+
+- GitHub pull request and issue records have new types, `github/pull/v2`
+  and `github/issue/v2`, which name their repository through a
+  `repository` reference to its `board/repo/v2` record in place of the
+  `owner`, `repo` and `url` strings, so `board refs`, `board check` and
+  `share.to` follow it. The records stay at their paths. `github ref`,
+  `github pr-create` and `github issue-create` write v2 and, in the same
+  commit, the repository record when the board lacks it. `github ref`
+  refuses a v2 record at its path that names another pull request or issue
+  with `github::record::path_mismatch`, and one whose repository is not on
+  GitHub with `github::record::not_github`. A file at the repository
+  record's path that is not that record is refused with
+  `github::repo::occupied`. The shipped flows' `pull-request` check names
+  `github/pull/v2`.
+- `board github migrate` lists each `github/pull/v1` and `github/issue/v1`
+  record with the v2 record and repository record that replace it, and
+  `--apply` rewrites them at the same paths in one commit per type. A v1
+  record in a mounted board is listed with the command to run in that
+  board.
+- Upgrading: the github plugin ships the new v2 schemas, and this release
+  changes `changes/change/v1`, `changes/change/v2`, `rules/rule/v1` and
+  `controls/control/v1` in place. A board refuses github calls with
+  `board::plugin::schema_missing`, and changes and rules calls with
+  `board::plugin::schema_differs`, until `board plugin enable github`,
+  `board plugin enable changes` and `board plugin enable rules` write the
+  new schemas. Once one machine has done that, an older Board on any other
+  machine that reads the same board refuses every changes and rules call
+  with `board::plugin::schema_differs`. A Board older than 0.1.8 also
+  reads a `github/pull/v2` or `github/issue/v2` record as
+  `board::record::unknown_type`, including the v2 records that 0.1.8
+  writes after step 2 and that the migration writes in step 3. So upgrade
+  in this order:
+  1. Install 0.1.8 on every machine that reads the board.
+  2. In each board, run `board plugin enable rules`,
+     `board plugin enable changes` and `board plugin enable github`.
+  3. Then, in each board that holds v1 pull or issue records, run
+     `board github migrate --apply`.
+
+  Until the migration runs:
+  - `github ref` refuses a v1 record at the path it would write with
+    `github::record::old_version`, whose hint is
+    `board github migrate --apply`.
+  - `github merge`, `changes sync` and the land gate's `pull-request`
+    check cannot read a v1 pull record, and each names the migrate
+    command.
+  - `changes attach --pull` refuses a `github/pull/v1` record, and
+    `changes attach --ticket` a `github/issue/v1` record, with
+    `changes::ref::wrong_type`, which names the types it accepts.
+  - `rules report` warns with `rules::report::owed_by_unreadable` for a
+    rule whose `owed_by` names a v1 pull record.
+  - `changes pr` refuses with `changes::pr::not_migrated` when the
+    change's newest pull request or one of its tickets is a v1 record,
+    names those records, and points to the migrate command, so it never
+    offers `gh pr create` for a pull request that is already open or
+    drops the issue a body closes.
+
+## 0.1.7 (2026-11-28)
+
+- `board rules report` measures each rule a mounted repository holds
+  itself over the repository's files, as it measures an imposed rule, so
+  its row reads `within`, `over`, `behind`, a zero rule's state, `written`
+  or `unreadable` with its code, where it read `unmeasured`. A group's
+  member pattern may match a compliance suite, such as `/suites/*-review`:
+  each `suites[]` row lists its `groups`, and each `groups[]` row counts
+  its member suites' newest runs in `suites` as `pass`, `fail` and
+  `no_run`. A group is `failing` when a member suite's newest run failed,
+  and otherwise `stale`, a new group state, while a member suite has no
+  qualifying run. The fields are new in `rules/report/v2`.
+
+- `board rules for-stage --path <repository> --stage <stage> --agent <kind>`
+  prints the skills and context that rules under `/rules/imposed/` register
+  for one kind of agent at one workflow stage, in at most 150 words. A
+  `rules/rule/v1` registers by setting `show` to
+  `{"stage": ..., "agent": ...}` and `provides` to a skill's `SKILL.md` or a
+  context file. The stages are `orient`, `plan`, `mockup`, `build`,
+  `review`, `land` and `handoff`, and the kinds are `lead`, `ux`, `builder`
+  and `reviewer`. A rule whose `show` is an object must set `provides`. A
+  registration whose file is missing is one `refused` row with
+  `rules::stage::file_missing`, one that Board marks degraded for another
+  reason is one with `rules::stage::degraded`, and the others are still
+  given. `rules check`, `rules for-path` and the rules mod never list a
+  registration; `rules check` still fails on a degraded one, except an
+  imposed one whose file is missing. A board refuses rules calls with
+  `board::plugin::schema_differs` until `board plugin enable rules` writes
+  the new schema. Once one machine has done that, an older Board on any
+  other machine that reads the same board refuses every rules call,
+  including the rules mod's at session start, whether or not a
+  registration exists, so upgrade every machine before any machine
+  re-enables the rules plugin. A program that reads the schema finds
+  `show`'s values at `/properties/show/anyOf/0/enum`, no longer at
+  `/properties/show/enum`.
+- A built-in plugin call keeps the board snapshots it took across other
+  sessions' commits, until a refresh of the shared index or its own effects
+  move them, so a plan-phase `changes next` no longer takes a new snapshot
+  after each foreign commit. Its two snapshots always show one board. It
+  still takes new ones after its own
+  put, sync, mount update or decide, a nested call that may write, a process
+  in the board's tree, and a process or read-only installed plugin during
+  which HEAD moved, and before it takes its second snapshot when HEAD
+  moved since the first. A host a call opens on the same board shares its
+  snapshots. Each record a plugin call writes after reading it now carries
+  the blob it read as its expect: the flow version that `changes start`,
+  `reflow`, `migrate` and `changes run --sandbox` write, a boundary
+  crossing, which expects whatever its path holds, valid or not, and the
+  task autosync rewrites. When another writer stores that path first, the
+  call fails with
+  `board::put::stale` and writes nothing, and a rerun reads the newer
+  record. Of two concurrent starts of one flow version, the second is now
+  refused as stale.
+
+- Only `tasks done` declares `outcome` and `line` in its output schema;
+  `tasks add`, `claim`, `defer`, `drop` and `reviewed` never returned them
+  and no longer declare them. A repeated `tasks done` reports the code of
+  its own sync in `unsynced`, so on the board's own tree it reports
+  `tasks::repo::not_synced` as the first call did, where it reported null.
+
+- A warm board run reads what the index knows about the working tree in
+  one pass, and no longer opens a record beside its directory whose blob
+  the index already knows holds no pointer. Every command that reads the
+  board, such as `search`, `query`, `check` and each plugin call, spends
+  less time on its snapshot. On a copy of a board of about 36,000 files,
+  a warm search's snapshot took a median of 132 ms, against 221 ms before.
+  Output is unchanged.
+
+- `board changes next` and `board changes advance` record the HEAD of the
+  caller's checkout as the head of a change that has none, when the
+  checkout is of the change's mount, on a branch other than the one the
+  mount follows, and holds a commit that branch lacks, and when the
+  change's plan has paths that the commits since that branch touch. When
+  the plan has no paths or they are untouched, or another open change on
+  the mount records that commit or one on its line of work, or another
+  open change in build, review or land with no head plans paths those
+  commits touch, or the checkout's branch has another open change's name,
+  they only suggest it. A change with no route takes the route its mount's
+  CODEOWNERS gives, as `changes start` derives it, and `unowned` when
+  CODEOWNERS names no owners. Each prints what it recorded or suggests in
+  `filled`, and each refusal of `advance` after a fill carries `filled`
+  too; `changes attach` sets another value. A change with no task is not
+  filled, but when exactly one open task has the change's title, the
+  `task` check's remedy in `next` and `advance` names the `changes attach
+  --task` command for it. `changes attach --head` accepts a unique
+  abbreviation of 7 or more hex digits and stores the full commit from the
+  mount's clone; an abbreviation that names several commits is refused
+  with `changes::attach::head_ambiguous` and the matches, and one that
+  names none with `changes::attach::head_unknown`. `github ci` reads a
+  short head as the one commit it names in the checkout, and records that
+  full commit on the change only with the run it writes.
+
+- A plugin call refused with `board::plugin::not_enabled` in a board's own
+  tree, such as a linked worktree of a repository that holds its own board,
+  now names in its hint each known board that mounts that repository and
+  enables the plugin, as `board --board <dir> call <plugin>.<capability>`
+  to run with the same input, in place of suggesting `board plugin enable`.
+  When a plugin word such as `board plans open --limit 5` was given flags,
+  the hint gives that input as the JSON object to send on stdin. A board
+  path that a shell would split is quoted.
+  This happens only when no `-C`, `--personal` or `--board` chose the
+  board. The refusal's code, message, fields and exit code are unchanged,
+  and the call does not run through the other board.
+
+- Three commands that refused a repeat of something already done now
+  succeed and write nothing, so an agent that retries after a timeout, or
+  two sessions acting on one message, no longer need a second call to learn
+  whether the first one took. Each success has an `outcome` field and a
+  `line` field holding one sentence such as
+  `already done: /changes/x is done (merged as 5d8fcd9c)`.
+  - `board plans answer` on a question already answered with exactly the
+    same option and words returns the stored answer with
+    `outcome: already_answered`. A different option or different words are
+    still refused with `plans::answer::already_answered`.
+  - `board tasks done` on a task already done returns the task as stored
+    with `outcome: already_done`. `done` on a dropped task, and `drop` on a
+    done task, are still refused with `tasks::task::finished`.
+  - `board changes advance` on a change already done returns
+    `outcome: already_done`, `from` and `to` both `done`, and the
+    `merge_commit_url` the change records. `advance` on a dropped change,
+    and `reopen`, `plan`, `lifecycle`, `reflow` and `run` on any done or
+    dropped change, are still refused with `changes::phase::final`.
+
+- A reference that Board cannot follow because a mounted repository or its
+  pinned commit could not be read is now `board::ref::unreadable`, a new
+  code, where it was `board::ref::dangling`. Board does not know whether
+  such a target exists. `board::ref::dangling` now means Board read where
+  the target would be and found nothing there. `put` and `check` give the
+  same code. The detail's `at` names the path Board could not read, and
+  the hint says the record is not known to be broken, names
+  `board check` on that path, and says not to delete the record. A record
+  with an unreadable reference and a dangling one is coded dangling, with
+  both counted. A script that looks for `board::ref::dangling` to find
+  broken records no longer sees failed reads. A UI binding's view or slot
+  that Board cannot read through such a mount is coded the same way.
+
+- `rules.check` no longer fails with `rules::rule::degraded` for a rule
+  whose only fault is an unreadable reference. It checks the rule as a
+  live rule, names it in `warnings` with code `board::ref::unreadable` and
+  each reference it could not read, and sets `passed` to false. A rule
+  degraded for any other reason still fails the call. Plugins that read a
+  record degraded only by a reference, such as `tasks` and `boundary`,
+  read one degraded by `board::ref::unreadable` the same way. The warning
+  names the mount Board could not read on the way to each reference, and
+  says to run `board check` on that mount. When Board now reads every
+  reference, the warning says the index is behind. When Board now reads
+  where a reference would be and finds nothing, the warning says the index
+  is behind and the reference dangles, names `board check` on the rule,
+  and no longer says not to delete the rule. The rules mod prints these
+  warnings in its session-start block and in the row it adds when a fresh
+  check answers, under "Board warns about rules it could not fully check:"
+  when it lists no rules.
+
+- `board changes next` takes `--through <phase>`, a phase of the change's
+  flow such as `land`. Its output then adds `ahead`, which lists each phase
+  after the current one up to that phase, with each check's id, whether it
+  blocks, and whether it applies under the plan's answers. A check that
+  reads only the plan or the change record, such as `test-sections`, is
+  judged now as `pass` or `missing` with its remedy. A check that needs
+  later work, such as a suite run, a review, the head or the pull request,
+  is `later`, with its remedy, and a value not known yet, such as the head,
+  appears there as `<head>`. A check whose `when` reads an answer the plan
+  leaves out is `missing`, as the gate in its phase would report it.
+  A `--through` that names no phase of the flow is refused with
+  `changes::next::bad_through`, which names the flow's phases. Without
+  `--through`, `next` prints what it printed before. The changes skill says
+  to run `changes next --through land` once when the plan is written.
+
+- A query that a Board command runs for itself may take 5 seconds before
+  it is stopped. That covers every query a plugin runs through the host,
+  so a slow query inside a command such as `board changes next` or
+  `board tasks available` finishes where it used to fail the whole
+  command, and the query `board enable` runs to find the records that use
+  a removed type. A statement an agent types with `board query`, and a
+  `board search`, keep their 1-second limit. The `board::query::timeout`
+  refusal names the limit that applied, as in "the query ran longer than
+  5s". Its hint no longer names a fixed time. When the query was one a
+  Board command ran for itself, the hint says there is no SQL to change
+  and to run the command again or report it. The timing log records a
+  plugin's query through the host that finished after more than 1 second
+  as the phase `query.slow`.
+
+- `board get` of an open `plans/question/v1` prints one line on stderr, in
+  text and in `--json`, that names the answer at the question's id under
+  `answers/` with its time, choice and first 80 characters of words. When
+  no answer to the question is there, the line says so and names
+  `board refs <question>` to find one at another path. stdout keeps the
+  file's bytes, `board/get-report/v2` gains no field, and the question's
+  stored status stays `open`. A built-in plugin declares such a line with
+  the new `Plugin::get_notes`.
+
+- The development flow's suite-run remedy names only commands that exist.
+  When the change names no suite, it says to name one with `board changes
+  attach --suite`, or to write a `runs/suite/v1` with `board put
+  /suites/<name>` and then name it with `board changes attach --suite`, or
+  to ask the owner to waive the check. Otherwise it says to record CI's
+  run with `board github ci --change`, or to write the run with `board put
+  --new --var suite=<name>`, where `<name>` is the last segment of the
+  suite's path, and attach it with `board changes attach --ref`. It no
+  longer names `board runs define` or `board runs run`, which the runs
+  plugin does not offer. A test fails when an instruction or remedy in a
+  shipped flow names a `board` command, or a dotted capability such as
+  `changes.attach`, that no built-in plugin offers and Board does not
+  have, or follows a Board word such as `plugin` or `mount` with a
+  subcommand it does not have. A change already on an older
+  stored flow version prints the old remedy until `board changes reflow
+  --path <change>` moves it to the shipped one.
+- `board rules report` prints `rules/report/v2`. Each rule row gains
+  `pins`, every version a version rule found with its file and line, behind
+  or not; `targets`, `file` and `body`, where `body` means a boundary that
+  reaches the repository checks the rule; `judged_by`, the suite a rule's
+  new optional `judged_by` names; and `owed_by`, an obligation's record
+  with a pull request's number and URL. A rule only a boundary reaches is
+  now a `written` row and leaves `drift.not_reached`. Each `refused` entry
+  gains `severity`, `warning` or `refusal`, and the new codes are
+  `rules::report::boundary_unreadable`,
+  `rules::report::judged_by_unreadable` and
+  `rules::report::owed_by_unreadable`. A rule whose `judged_by` or
+  `owed_by` reaches nothing is still measured, with one warning. Board still ships the
+  `rules/report/v1` schema. A board refuses rules calls with
+  `board::plugin::schema_differs` until `board plugin enable rules` writes
+  the new schemas.
+- Each skill that ships with Board has a description of at most 200
+  characters that says what the skill is for and when to use it. Claude
+  Code and Codex list every installed skill's description in each
+  session's context, and 22 of Board's were longer, the longest 644
+  characters. The example commands and the closing "SKILL.md and README.md
+  ... say more" sentence left the descriptions; each command is in its
+  skill's steps, which load when the skill is called. Each plugin's
+  description in `board plugin list --long` is the same shorter text. A
+  test fails when a shipped skill's description passes 200 characters,
+  naming the skill and its length. Run `board skills install` to update
+  the installed copies.
+- Under `--checkout`, a clone of a board's own repository is read through
+  the known board that mounts that repository, at the clone's HEAD, where
+  it was refused with `board::cli::usage`. A new root flag, `--board
+  <DIR>`, names the board to read through, so a clone that two known
+  boards mount is no longer refused as ambiguous. `--board` must name a
+  board's root, and a board that does not mount the repository is refused
+  with `board::config::not_found`. Without `--checkout`, `--board` reads
+  the chosen board's mounts at their pinned commits. A relative `--board`
+  path is read from the directory Board started in. It conflicts with
+  `--personal`. The
+  `board::config::ambiguous` hint for two boards now names `board --board
+  <dir> <command>`.
+
+## 0.1.6 (2026-11-28)
+
+- The plans and effects Claude Code mods run `board` on their minute's tick
+  only when the board's HEAD commit or Git index changed since their last
+  read that worked. They read both as files, with no process. On a board
+  with no new commit, a session's two mods run no `board` between the
+  owner's own reads, where they ran about 1 s of `board` each minute. The
+  pane and an answer still read at once, and a new commit shows within one
+  tick.
+- A change's plan can list tasks under a `## Closes at merge` heading,
+  one board path each. The build gate's `tasks` check passes an open
+  attached task listed there, says which tasks close at merge, and misses
+  a listed path that is not a task of the change's, saying to attach it or
+  remove it. When the pull request merges, `changes advance` (which
+  `board github merge --change` runs) and `changes sync` close each listed
+  task through `tasks.done` before they write the change as done. A
+  refused close leaves the change in its phase: `advance` refuses with
+  `changes::land::tasks_not_closed` and `sync` reports `owed`, and a rerun
+  skips the tasks already closed. `sync --dry_run true` names the tasks it
+  would close and closes none. `advance` into done refuses with
+  `changes::land::tasks_open` while an attached task the plan does not
+  name is open, and with `changes::land::no_merge` while a named task is
+  open on a change that records no pull request, which never closes a
+  task. Only a level-two heading counts, a fenced code block is not read,
+  and a Markdown link's target counts as a path.
+- A `plans/decision/v1` can name the one board entry it decides in
+  `decides`, which `board plans decide --decides <path>` sets. The
+  `owner-approval` check counts only an explicit approval of the plan that
+  names the revision it approves: the owner's answer choosing the
+  `approve` option of an attached question that blocks the change and whose
+  `approve` option names a plan revision, as the question `changes ask`
+  files does; a Touch ID approval; or an owner decision whose refs name the
+  change and whose `decides` is a plan revision. Any other decision or
+  answer, such as a choice to revise or a Data sign-off that names the
+  current revision in its refs, no longer approves the plan, and an
+  existing approval decision without `decides` must be asked again. A
+  board whose `.board/types/` holds the earlier `plans/decision/v1` copy
+  refuses `decides` until `board plugin enable` replaces it. The check binds each approval to the plan revision it
+  approved, and stops counting it once a later revision changes the plan's
+  typed answers or its Outcome, Out of scope, UX or Data section, or once
+  Board no longer reads that revision. A rewrite of the plan's paths, Tests
+  sections or other routine parts keeps the approval, including a Touch ID
+  approval, and the check's detail names the approved revision and what
+  changed since. The `mockups` check counts an agreement that names a
+  mockup version only for that version. It reads the version anywhere in
+  the agreement's words when the agreement names one mockup, and only right
+  after each mockup's name when it names several.
+- A notes repository that the board reaches through two mounts, such as
+  `/repos/notes-personal` and the same repository mounted again by a board
+  mounted at `/repos/team`, counts as one repository. `board tasks add`,
+  `board changes start` and `board notes daily` used to refuse with
+  `tasks::repo::ambiguous` or `notes::repo::ambiguous`, naming both mounts.
+  They now write to the mount whose pointer is in the board's own tree,
+  and the output's `about` names it. Among nested mounts, the one with the
+  shortest path stands for the repository. Mounts count as one repository
+  when Board read them from the same clone. `board tasks available` and
+  `board tasks tree` show the repository's tasks once, including after a
+  sync moves a pin onto the other mount's commit. Two different
+  repositories that both cover the remote still refuse as before.
+- The `board-changes` mod's edit guard remembers the last verdict on each
+  agent's edits of each repository, counting an edit that needed no advice.
+  A later edit by the same agent whose line would say what that verdict
+  said, apart from the file, runs with no line. A line that says something
+  new, such as another phase, branch or change, is given in full, and so is
+  advice that returns after an edit that needed none. Advice
+  that a lookup failed is still given on every edit, and an edit of a
+  board record is still refused every time. The memory lasts until the mod
+  reloads, as on `/clear` and `/resume`.
+- A refusal with `board::path::not_found` names, in a `nearest` field and
+  in its hint, at most 5 entries in the deepest ancestor that resolves
+  that are close to the segment that missed: first each that starts with
+  it, such as `notes.md` for `notes`, then each within an edit distance of
+  a third of its length, such as a stamp one minute off, then each that
+  shares a long prefix with it, such as a slug cut at another length. The
+  hint reads `nearest entries in /projects/p/decisions: <names>; run
+  board ls /projects/p/decisions for all`. A directory of over 10,000
+  entries, or one with no close name, offers none, and the hint says to
+  run `board ls` as before. Board never reads a nearest path in place of
+  the one asked for.
+- A word an agent guesses after a plugin's name runs the capability it
+  means: `changes show` and `changes status` run `changes next`,
+  `changes list` runs `changes open`, and `tasks list`, `plans list` and
+  `evals list` run `tasks available`, `plans open` and `evals open`, with
+  the same flags. `board call <plugin>.<word>` does the same. Each prints
+  `note: board changes show is board changes next` or the like on stderr.
+  A plugin that offers the word itself still runs its own. `runs run` and
+  `runs record` are still refused, and their hint says to write the run
+  with `board put --new --var suite=<name>` and attach it with
+  `board changes attach --ref`.
+- `board changes plan` writes a plan it used to refuse for a fault the
+  gates catch at `advance`, and lists the fault in `warnings`. A plan over
+  3,000 words warns `changes::plan::too_long` and used documents over
+  3,000 words in all warn `changes::plan::uses_too_long`, each with the
+  word count; a plan over 6,000 words is still refused. A reference in
+  `uses`, `considered` or `owed` that reaches nothing is left out of the
+  plan and listed under `changes::ref::dangling`. The new warning
+  `changes::plan::sections_missing` names each heading a `sections` check
+  of the change's flow requires and the text lacks, in any phase, so a
+  development plan learns of its two test sections at plan time. A
+  directory in `uses`, a path outside the mount, a build plan with no
+  paths and a plan headed by another change's title are still refused.
+  `changes plan-amend` keeps its 3,000-word refusal.
 - `board tasks available` does not fetch a notes clone that was fetched
   less than a minute ago and already holds what that fetch brought, so a
   sweep of calls in a row fetches once. A task pushed from elsewhere in that
@@ -71,13 +567,6 @@
   next` lists as `amended` and the pull request body lists under "Plan
   amendments". At land, `changes next` and the `test-sections` check's
   remedy name `changes plan-amend` in place of a whole-plan resend.
-- The plans and effects Claude Code mods run `board` on their minute's tick
-  only when the board's HEAD commit or Git index changed since their last
-  read that worked. They read both as files, with no process. On a board
-  with no new commit, a session's two mods run no `board` between the
-  owner's own reads, where they ran about 1 s of `board` each minute. The
-  pane and an answer still read at once, and a new commit shows within one
-  tick.
 - A query that looks entries or records up by logical path, blob or record
   type reads an index in place of every entry, so plugin calls that look
   records up, such as `plans open` and `changes next`, answer faster. The

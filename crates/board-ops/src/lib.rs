@@ -2,6 +2,7 @@
 //! (docs/architecture.md, Commands). `board-cli` only parses arguments,
 //! reads configuration and prints.
 
+mod about;
 pub mod agent;
 mod alias;
 mod attachment;
@@ -11,12 +12,15 @@ mod check;
 mod checkout;
 mod effects;
 mod enable;
+mod get_note;
 mod history;
 mod host;
+mod id;
 mod index;
 mod init;
 mod known;
 mod mount;
+mod placing;
 mod plugins;
 mod put;
 mod query;
@@ -37,6 +41,7 @@ pub use board_index::{
     source_name, stamp_timing, take_unmarked, timing_stamped,
 };
 
+pub use crate::about::{ABOUT_ROWS, AboutReport, NEAREST, Resolved, Row, Section, SectionRows};
 pub use crate::attachment::{FetchError, MAX_INLINE_BYTES};
 pub use crate::board::{Backend, Board, Config, OpenError, StartedIn, Store};
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
@@ -46,16 +51,21 @@ pub use crate::effects::{
     Signing, VerifyOrderError, answer,
 };
 pub use crate::enable::{EnableError, EnableReport, Kept};
+pub use crate::get_note::{Asked, Beside, GetNote};
 pub use crate::history::{At, LogReport};
 pub use crate::host::{
-    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Run, Settings, Variables, literal,
+    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
+    Variables, literal,
 };
+pub use crate::id::{IDS_SINCE, IdRefused, Located};
 pub use crate::index::{RefreshError, Refreshed};
 pub use crate::init::{InitError, InitReport, PERSONAL_PLUGINS, init};
 pub use crate::known::{
-    KnownBoards, MountsAt, Naming, Prefix, asker, entered, open, open_at, unopened, uri_of,
+    KnownBoards, MountsAt, Naming, Prefix, asker, enabling, entered, open, open_at, unopened,
+    uri_of,
 };
-pub use crate::mount::{MountError, MountUpdateReport};
+pub use crate::mount::{MountError, MountUpdateReport, quoted};
+pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
     CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
     SchemaProblem,

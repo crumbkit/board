@@ -509,8 +509,8 @@ fn the_team_flow_leaves_plan_once_the_change_attaches_a_jira_issue_and_not_befor
     board.write(
         "gh/o/r/issues/2.json",
         &typed(
-            "github/issue/v1",
-            &json!({"owner": "o", "repo": "r", "number": 2}),
+            "github/issue/v2",
+            &json!({"repository": "/repositories/o/r", "number": 2}),
         ),
     );
     board.call(

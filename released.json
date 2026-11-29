@@ -61,8 +61,14 @@
     "crates/board-plugin-github/types/github/issue/v1.schema.json": {
       "shape": "003c663a2c606f147d2ac6ebf3c0671f3b6de232"
     },
+    "crates/board-plugin-github/types/github/issue/v2.schema.json": {
+      "shape": "2eb087b49bf8d3b97825945aa69e32c253fbfbe3"
+    },
     "crates/board-plugin-github/types/github/pull/v1.schema.json": {
       "shape": "3b692f63266731d3e3628f038d90a95c51eb9261"
+    },
+    "crates/board-plugin-github/types/github/pull/v2.schema.json": {
+      "shape": "7024d78b1d8099defd0051804951f524ceda077a"
     },
     "crates/board-plugin-jira/types/jira/issue/v1.schema.json": {
       "shape": "000c951adec609ffde35d5108b90c4c37a73ff0d"
@@ -92,7 +98,7 @@
       "shape": "1995b417c841e8596b4a07f4a98aa6a09de5ec03"
     },
     "crates/board-plugin-plans/types/plans/decision/v1.schema.json": {
-      "shape": "9eb1f61239c159427108a8387886a77a719a3c05",
+      "shape": "e1be30485e1f1d785e13cc37ea35800acf85a6c9",
       "enums": {
         "/properties/review/enum": [
           "wanted"
@@ -139,7 +145,7 @@
       }
     },
     "crates/board-plugin-rules/types/controls/control/v1.schema.json": {
-      "shape": "6d15a0ff67d90e2694c422309a7d30117a602630",
+      "shape": "e3b7fd7688e852ad6106e518fbe658aa9657708f",
       "enums": {
         "/$defs/BudgetRule/properties/per/enum": [
           "total",
@@ -245,8 +251,86 @@
         ]
       }
     },
+    "crates/board-plugin-rules/types/rules/report/v2.schema.json": {
+      "shape": "26e54b734f00ac0354dbf904a8bd92e1615c1be9",
+      "enums": {
+        "/$defs/BudgetChecker/properties/per/enum": [
+          "total",
+          "file"
+        ],
+        "/$defs/BudgetChecker/properties/unit/enum": [
+          "words",
+          "bytes"
+        ],
+        "/$defs/Differs/properties/fields/items/enum": [
+          "requirement",
+          "purpose",
+          "summary",
+          "checker",
+          "kind",
+          "show"
+        ],
+        "/$defs/GroupRow/properties/state/enum": [
+          "failing",
+          "stale",
+          "unreadable",
+          "passing",
+          "written",
+          "not_reached"
+        ],
+        "/$defs/PatternChecker/properties/quote/enum": [
+          "match-only",
+          "pattern"
+        ],
+        "/$defs/Refused/properties/severity/enum": [
+          "warning",
+          "refusal"
+        ],
+        "/$defs/Row/properties/checker/properties/check/enum": [
+          "budget",
+          "pattern",
+          "judged",
+          "version",
+          "zero"
+        ],
+        "/$defs/Row/properties/kind/enum": [
+          "standing",
+          "obligation"
+        ],
+        "/$defs/Row/properties/result/enum": [
+          "within",
+          "over",
+          "behind",
+          "zero",
+          "not_zero",
+          "no_run",
+          "stale",
+          "missing_measure",
+          "written",
+          "unmeasured",
+          "unreadable"
+        ],
+        "/$defs/Row/properties/show/enum": [
+          "start",
+          "edit",
+          "failing"
+        ],
+        "/$defs/Row/properties/source/enum": [
+          "imposed",
+          "repository"
+        ],
+        "/$defs/Row/properties/targets/items/enum": [
+          "file",
+          "body"
+        ],
+        "/$defs/SuiteRun/properties/outcome/enum": [
+          "pass",
+          "fail"
+        ]
+      }
+    },
     "crates/board-plugin-rules/types/rules/rule/v1.schema.json": {
-      "shape": "b10cc15af0c366a25ecec4d4bb7afbdd4bd10f1e",
+      "shape": "3cc2002d2718382dfc7b4fcabc42ca03a920c4bb",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
@@ -267,11 +351,30 @@
           "match-only",
           "pattern"
         ],
+        "/$defs/Provides/properties/provide/enum": [
+          "skill",
+          "context"
+        ],
+        "/$defs/Slot/properties/agent/enum": [
+          "lead",
+          "ux",
+          "builder",
+          "reviewer"
+        ],
+        "/$defs/Slot/properties/stage/enum": [
+          "orient",
+          "plan",
+          "mockup",
+          "build",
+          "review",
+          "land",
+          "handoff"
+        ],
         "/properties/kind/enum": [
           "standing",
           "obligation"
         ],
-        "/properties/show/enum": [
+        "/properties/show/anyOf/0/enum": [
           "start",
           "edit",
           "failing"
@@ -874,6 +977,7 @@
       "data[].base64",
       "data[].blob",
       "data[].code",
+      "data[].id",
       "data[].location",
       "data[].location.display",
       "data[].location.path",
@@ -882,6 +986,80 @@
       "data[].location.source",
       "data[].record",
       "data[].text",
+      "dry_run",
+      "failures",
+      "failures[].alternatives",
+      "failures[].alternatives[].all",
+      "failures[].alternatives[].args",
+      "failures[].alternatives[].call",
+      "failures[].alternatives[].kind",
+      "failures[].alternatives[].program",
+      "failures[].alternatives[].reason",
+      "failures[].alternatives[].repair",
+      "failures[].alternatives[].run",
+      "failures[].alternatives[].text",
+      "failures[].alternatives[].then",
+      "failures[].alternatives[].then.all",
+      "failures[].alternatives[].then.call",
+      "failures[].alternatives[].then.kind",
+      "failures[].cause",
+      "failures[].causes",
+      "failures[].code",
+      "failures[].fields",
+      "failures[].index",
+      "failures[].key",
+      "failures[].labels",
+      "failures[].labels[].column",
+      "failures[].labels[].excerpt",
+      "failures[].labels[].excerpt.line",
+      "failures[].labels[].excerpt.text",
+      "failures[].labels[].length",
+      "failures[].labels[].line",
+      "failures[].labels[].name",
+      "failures[].labels[].offset",
+      "failures[].labels[].text",
+      "failures[].message",
+      "failures[].recovery",
+      "failures[].recovery.all",
+      "failures[].recovery.args",
+      "failures[].recovery.call",
+      "failures[].recovery.kind",
+      "failures[].recovery.program",
+      "failures[].recovery.reason",
+      "failures[].recovery.repair",
+      "failures[].recovery.run",
+      "failures[].recovery.text",
+      "failures[].recovery.then",
+      "failures[].recovery.then.all",
+      "failures[].recovery.then.call",
+      "failures[].recovery.then.kind",
+      "failures[].related",
+      "failures[].related[].cause",
+      "failures[].related[].code",
+      "failures[].related[].help",
+      "failures[].related[].labels",
+      "failures[].related[].labels[].column",
+      "failures[].related[].labels[].excerpt",
+      "failures[].related[].labels[].excerpt.line",
+      "failures[].related[].labels[].excerpt.text",
+      "failures[].related[].labels[].length",
+      "failures[].related[].labels[].line",
+      "failures[].related[].labels[].name",
+      "failures[].related[].labels[].offset",
+      "failures[].related[].labels[].text",
+      "failures[].related[].message",
+      "failures[].related[].related",
+      "failures[].related[].severity",
+      "failures[].related[].url",
+      "failures[].sentence",
+      "failures[].url",
+      "schema"
+    ],
+    "board/id-find-report/v2": [
+      "data",
+      "data.found",
+      "data.found[].id",
+      "data.found[].paths",
       "dry_run",
       "failures",
       "failures[].alternatives",
@@ -3689,9 +3867,37 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
+        ]
+      },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.merge_commit_url": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_done"
         ]
       },
       "output.path": {
@@ -4838,6 +5044,11 @@
           "string"
         ]
       },
+      "input.through": {
+        "type": [
+          "string"
+        ]
+      },
       "output": {
         "type": [
           "object"
@@ -4852,6 +5063,79 @@
             "route",
             "sync"
           ]
+        ]
+      },
+      "output.ahead": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.ahead[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "checks",
+            "phase"
+          ]
+        ]
+      },
+      "output.ahead[].checks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.ahead[].checks[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "applies",
+            "blocks",
+            "check"
+          ]
+        ]
+      },
+      "output.ahead[].checks[].applies": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.ahead[].checks[].blocks": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.ahead[].checks[].check": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].detail": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].remedy": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.ahead[].checks[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "pass",
+          "missing",
+          "later"
+        ]
+      },
+      "output.ahead[].phase": {
+        "type": [
+          "string"
         ]
       },
       "output.amended": {
@@ -4896,6 +5180,16 @@
         ]
       },
       "output.ask": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
         "type": [
           "string"
         ]
@@ -5544,6 +5838,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -6789,6 +7093,16 @@
           ]
         ]
       },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.from": {
         "type": [
           "string"
@@ -6951,6 +7265,16 @@
             "path",
             "to"
           ]
+        ]
+      },
+      "output.filled": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.filled[]": {
+        "type": [
+          "string"
         ]
       },
       "output.from": {
@@ -9066,6 +9390,179 @@
         ]
       }
     },
+    "github.migrate": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.apply": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "applied",
+            "command",
+            "elsewhere",
+            "refused",
+            "repositories",
+            "rewritten",
+            "total",
+            "truncated",
+            "unread"
+          ]
+        ]
+      },
+      "output.applied": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.command": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.elsewhere": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.elsewhere[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "command",
+            "path",
+            "records"
+          ]
+        ]
+      },
+      "output.elsewhere[].command": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.elsewhere[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.elsewhere[].records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.refused": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.refused[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rewritten[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "from",
+            "path",
+            "repository",
+            "to"
+          ]
+        ]
+      },
+      "output.rewritten[].from": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].repository": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rewritten[].to": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.total": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.truncated": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.unread": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.unread[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path",
+            "why"
+          ]
+        ]
+      },
+      "output.unread[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].why": {
+        "type": [
+          "string"
+        ]
+      }
+    },
     "github.pr-create": {
       "input": {
         "type": [
@@ -9488,6 +9985,8 @@
           "string"
         ],
         "enum": [
+          "github/pull/v2",
+          "github/issue/v2",
           "github/pull/v1",
           "github/issue/v1"
         ]
@@ -10940,6 +11439,19 @@
           "string"
         ]
       },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_answered"
+        ]
+      },
       "output.question": {
         "type": [
           "string"
@@ -11058,6 +11570,11 @@
         ]
       },
       "input.alternatives[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.decides": {
         "type": [
           "string"
         ]
@@ -14088,6 +14605,181 @@
         ]
       }
     },
+    "rules.for-stage": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "agent",
+            "path",
+            "stage"
+          ]
+        ]
+      },
+      "input.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.stage": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "agent",
+            "context",
+            "left_out",
+            "refused",
+            "skills",
+            "stage"
+          ]
+        ]
+      },
+      "output.agent": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "lead",
+          "ux",
+          "builder",
+          "reviewer"
+        ]
+      },
+      "output.context": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.context[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "rule",
+            "text"
+          ]
+        ]
+      },
+      "output.context[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.context[].text": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left_out": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.left_out[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.refused": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.refused[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message",
+            "rule"
+          ]
+        ]
+      },
+      "output.refused[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.refused[].message": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.refused[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skills": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.skills[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "name",
+            "rule",
+            "summary"
+          ]
+        ]
+      },
+      "output.skills[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skills[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skills[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skills[].summary": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.stage": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "orient",
+          "plan",
+          "mockup",
+          "build",
+          "review",
+          "land",
+          "handoff"
+        ]
+      }
+    },
     "rules.from-standards": {
       "input": {
         "type": [
@@ -14456,7 +15148,7 @@
           "string"
         ],
         "enum": [
-          "rules/report/v1"
+          "rules/report/v2"
         ]
       },
       "output.board": {
@@ -14578,6 +15270,7 @@
             "counts",
             "id",
             "state",
+            "suites",
             "title"
           ]
         ]
@@ -14668,10 +15361,38 @@
         ],
         "enum": [
           "failing",
+          "stale",
           "unreadable",
           "passing",
           "written",
           "not_reached"
+        ]
+      },
+      "output.groups[].suites": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "fail",
+            "no_run",
+            "pass"
+          ]
+        ]
+      },
+      "output.groups[].suites.fail": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].suites.no_run": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].suites.pass": {
+        "type": [
+          "integer"
         ]
       },
       "output.groups[].title": {
@@ -14707,7 +15428,8 @@
           [
             "code",
             "message",
-            "rules"
+            "rules",
+            "severity"
           ]
         ]
       },
@@ -14729,6 +15451,15 @@
       "output.refused[].rules[]": {
         "type": [
           "string"
+        ]
+      },
+      "output.refused[].severity": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "warning",
+          "refusal"
         ]
       },
       "output.repository": {
@@ -14783,15 +15514,19 @@
             "files",
             "groups",
             "id",
+            "judged_by",
             "kind",
             "max",
             "omitted",
             "over",
+            "owed_by",
+            "pins",
             "purpose",
             "requirement",
             "result",
             "show",
             "source",
+            "targets",
             "used",
             "zero"
           ]
@@ -14955,6 +15690,12 @@
           "string"
         ]
       },
+      "output.rules[].judged_by": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "output.rules[].kind": {
         "type": [
           "string"
@@ -14978,7 +15719,8 @@
           [
             "behind",
             "files",
-            "over"
+            "over",
+            "pins"
           ]
         ]
       },
@@ -14993,6 +15735,11 @@
         ]
       },
       "output.rules[].omitted.over": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.pins": {
         "type": [
           "integer"
         ]
@@ -15019,6 +15766,75 @@
         ]
       },
       "output.rules[].over[].used": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].owed_by": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "number",
+            "ref",
+            "type",
+            "url"
+          ]
+        ]
+      },
+      "output.rules[].owed_by.number": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.rules[].owed_by.ref": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].owed_by.type": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rules[].owed_by.url": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rules[].pins": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].pins[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "found",
+            "line"
+          ]
+        ]
+      },
+      "output.rules[].pins[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].pins[].found": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].pins[].line": {
         "type": [
           "integer"
         ]
@@ -15070,6 +15886,20 @@
         "enum": [
           "imposed",
           "repository"
+        ]
+      },
+      "output.rules[].targets": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].targets[]": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "file",
+          "body"
         ]
       },
       "output.rules[].used": {
@@ -15169,6 +15999,7 @@
           [
             "cases",
             "code",
+            "groups",
             "id",
             "run"
           ]
@@ -15183,6 +16014,16 @@
       "output.suites[].code": {
         "type": [
           "null",
+          "string"
+        ]
+      },
+      "output.suites[].groups": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.suites[].groups[]": {
+        "type": [
           "string"
         ]
       },
@@ -17302,6 +18143,19 @@
           "string"
         ]
       },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "already_done"
+        ]
+      },
       "output.owner": {
         "type": [
           "null",
@@ -18365,6 +19219,12 @@
     "board::config::personal_elsewhere",
     "board::frontmatter::parse",
     "board::frontmatter::unsupported",
+    "board::id::changed",
+    "board::id::duplicate",
+    "board::id::exhausted",
+    "board::id::malformed",
+    "board::id::missing",
+    "board::id::taken",
     "board::index::failed",
     "board::json::duplicate_key",
     "board::json::lossy_number",
@@ -18422,6 +19282,7 @@
     "board::ref::dangling",
     "board::ref::malformed",
     "board::ref::through_mount",
+    "board::ref::unreadable",
     "board::ref::wrong_type",
     "board::refs::target_changed",
     "board::repo::duplicate_remote",
@@ -18499,6 +19360,8 @@
     "changes::amend::section_held",
     "changes::approve::not_chosen",
     "changes::ask::no_plan",
+    "changes::attach::head_ambiguous",
+    "changes::attach::head_unknown",
     "changes::attach::no_plan",
     "changes::board::over_budget",
     "changes::board::refused",
@@ -18527,7 +19390,10 @@
     "changes::flow::unreadable",
     "changes::gate::unmet",
     "changes::land::gh_failed",
+    "changes::land::no_merge",
     "changes::land::not_merged",
+    "changes::land::tasks_not_closed",
+    "changes::land::tasks_open",
     "changes::lifecycle::doc_is_a_pattern",
     "changes::lifecycle::doc_not_a_file",
     "changes::lifecycle::doc_outside_mount",
@@ -18537,6 +19403,7 @@
     "changes::migrate::unread",
     "changes::mount::needs_repository",
     "changes::mount::not_found",
+    "changes::next::bad_through",
     "changes::owed::rechecks",
     "changes::paths::outside_plan",
     "changes::pause::not_building",
@@ -18548,9 +19415,11 @@
     "changes::plan::no_paths",
     "changes::plan::other_change",
     "changes::plan::outside_mount",
+    "changes::plan::sections_missing",
     "changes::plan::title_differs",
     "changes::plan::too_long",
     "changes::plan::uses_too_long",
+    "changes::pr::not_migrated",
     "changes::prototype::never_lands",
     "changes::prototype::not_prototype",
     "changes::ready::merge_unread",
@@ -18620,11 +19489,15 @@
     "github::merge::number",
     "github::merge::pull",
     "github::merge::unreadable",
+    "github::migrate::over_budget",
     "github::push::binary_skipped",
     "github::push::failed",
     "github::push::lfs",
     "github::push::not_commit",
     "github::record::degraded",
+    "github::record::not_github",
+    "github::record::old_version",
+    "github::record::path_mismatch",
     "github::record::unreadable",
     "github::ref::not_found",
     "github::release::asset_refused",
@@ -18634,6 +19507,8 @@
     "github::remote::not_github",
     "github::remote::split",
     "github::remote::unknown",
+    "github::repo::occupied",
+    "github::repo::unnamed",
     "github::tag::exists",
     "github::tag::no_tagger",
     "github::tag::target_not_found",
@@ -18792,12 +19667,15 @@
     "rules::migrate::stale",
     "rules::migrate::unread",
     "rules::pattern::invalid",
+    "rules::report::boundary_unreadable",
     "rules::report::ci_env_invalid",
     "rules::report::file_unreadable",
     "rules::report::group_unreadable",
+    "rules::report::judged_by_unreadable",
     "rules::report::member_unmatched",
     "rules::report::no_git",
     "rules::report::no_repository",
+    "rules::report::owed_by_unreadable",
     "rules::report::run_commit_missing",
     "rules::report::run_commit_not_ancestor",
     "rules::report::run_commit_unnamed",
@@ -18805,6 +19683,9 @@
     "rules::rule::degraded",
     "rules::rule::not_found",
     "rules::rule::owed_by_standing",
+    "rules::stage::degraded",
+    "rules::stage::file_missing",
+    "rules::stage::unknown",
     "rules::standards::bad_id",
     "rules::standards::duplicate_rule",
     "rules::standards::empty_rule",

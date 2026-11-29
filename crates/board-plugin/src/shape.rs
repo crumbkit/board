@@ -13,10 +13,10 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-/// Codes that depend on the tree rather than the record. A record holding
-/// one is still a record to read.
-pub const TREE_CODES: [&str; 3] = [
+/// Codes that depend on the tree, not the record: a record holding one is still read.
+pub const TREE_CODES: [&str; 4] = [
     "board::ref::dangling",
+    "board::ref::unreadable",
     "board::ref::wrong_type",
     "board::ref::through_mount",
 ];
@@ -348,6 +348,26 @@ impl JsonSchema for LogicalGlob {
     }
 }
 
+/// A logical path a plugin's input takes, such as `/changes/x`. Its `board-path`
+/// format makes `board call` read a flag without a leading `/` from the current
+/// directory. It is an input shape, so the registry of record shapes omits it.
+#[derive(Debug)]
+pub enum BoardPath {}
+
+impl JsonSchema for BoardPath {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "BoardPath".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "pattern": "^/", "format": "board-path"})
+    }
+}
+
 /// A one-line summary that a person or an agent reads in place of longer
 /// text: at most [`SUMMARY_WORDS`] words, separated by single spaces, with
 /// no line break. A `String` field takes it with
@@ -379,7 +399,7 @@ impl JsonSchema for Summary {
 /// A string shape: a `pattern` with an inline schema named `$name`. A
 /// `String` field takes it with `#[schemars(with = "Name")]`.
 macro_rules! patterned {
-    ($(#[$doc:meta])* $name:ident = $pattern:expr) => {
+    ($($(#[$doc:meta])* $name:ident = $pattern:expr;)+) => {$(
         $(#[$doc])*
         #[derive(Debug)]
         pub enum $name {}
@@ -397,13 +417,13 @@ macro_rules! patterned {
                 json_schema!({"type": "string", "pattern": $pattern})
             }
         }
-    };
+    )+};
 }
 
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
     /// `local_84ccdcef-4c52-487a-9ac6-ebf2f157e440`.
-    SessionId = "^local_[0-9a-f-]+$"
+    SessionId = "^local_[0-9a-f-]+$";
 }
 
 /// Whether `text` is a [`SessionId`]: `local_`, then one or more lowercase
@@ -421,25 +441,20 @@ pub fn session_id(text: &str) -> bool {
 patterned! {
     /// A lowercase name of letters and digits in words joined by `-`, such
     /// as `claude-code`.
-    Slug = "^[a-z0-9]+(-[a-z0-9]+)*$"
-}
-
-patterned! {
+    Slug = "^[a-z0-9]+(-[a-z0-9]+)*$";
     /// A person: a [`Slug`], such as `ana`, or an email address, such as
     /// `owner@example.com`.
-    Person = "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$"
-}
-
-patterned! {
+    Person = "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$";
     /// A git object id: 40 lowercase hex digits in a SHA-1 repository, or
     /// 64 in a SHA-256 one.
-    ObjectId = "^[0-9a-f]{40}([0-9a-f]{24})?$"
-}
-
-patterned! {
+    ObjectId = "^[0-9a-f]{40}([0-9a-f]{24})?$";
+    /// A record's stable id, its `$id`: 26 lowercase Crockford base32
+    /// characters that spell 128 random bits, such as
+    /// `01h8xgjwbwbkphmq0aqfj1kzy6` (docs/architecture/records/ids.md).
+    RecordId = "^[0-7][0-9a-hjkmnp-tv-z]{25}$";
     /// A git commit named by its id or by at least 7 of its leading
     /// lowercase hex digits, as `git rev-parse --short` abbreviates it.
-    CommitName = "^[0-9a-f]{7,40}$"
+    CommitName = "^[0-9a-f]{7,40}$";
 }
 
 patterned! {
@@ -447,19 +462,19 @@ patterned! {
     /// something: the owner, an area and a reason joined by `::`, such as
     /// `board::ref::dangling` or `rules::rule::degraded`. The owner is
     /// `board` or a plugin's name; the area and reason are snake case.
-    CodeName = "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$"
+    CodeName = "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$";
 }
 
 patterned! {
     /// A version as numbers separated by dots, such as `1.99.1` or
     /// `0.1`, with no prefix or suffix.
-    DottedVersion = "^[0-9]+(\\.[0-9]+)*$"
+    DottedVersion = "^[0-9]+(\\.[0-9]+)*$";
 }
 
 patterned! {
     /// A repository as GitHub names it, `owner/name`, such as
     /// `crumbkit/board`.
-    Repository = "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+    Repository = "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$";
 }
 
 /// A repository's remote in identity form, such as `crumbkit/board` or
@@ -470,32 +485,32 @@ pub use board_model::Remote;
 patterned! {
     /// What an eval or a suite tests: a repository as `owner/name`, such as
     /// `crumbkit/board`, or a board path, such as `/repos/board/crates`.
-    Subject = "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$"
+    Subject = "^([A-Za-z0-9-]+/[A-Za-z0-9._-]+|/\\S+)$";
 }
 
 patterned! {
     /// A record type as a record's `$type` names it: a namespace, a kind
     /// and a version, such as `changes/flow/v1`.
-    TypeName = "^[a-z0-9-]+/[a-z0-9-]+/v[1-9][0-9]*$"
+    TypeName = "^[a-z0-9-]+/[a-z0-9-]+/v[1-9][0-9]*$";
 }
 
 patterned! {
     /// A logical path with no placeholder, such as `/repos/board`, where a
     /// reference cannot go, as in the key of a JSON object.
-    PathKey = "^/[^\\s{}]*$"
+    PathKey = "^/[^\\s{}]*$";
 }
 
 patterned! {
     /// A logical path that may hold `{name}` placeholders, such as
     /// `/controls/{repo}/ui-paths`, which its reader fills in before it
     /// resolves the path.
-    PathTemplate = "^/\\S*$"
+    PathTemplate = "^/\\S*$";
 }
 
 patterned! {
     /// An mxv workspace's id: 32 lowercase hex digits, which mxv mints when
     /// it makes the workspace and keeps through archive and restore.
-    WorkspaceId = "^[0-9a-f]{32}$"
+    WorkspaceId = "^[0-9a-f]{32}$";
 }
 
 /// A regular expression in the syntax of Rust's regex crate, which only
@@ -660,6 +675,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Person>(&mut generator),
         object::<Pinned>(),
         entry::<Prose>(&mut generator),
+        entry::<RecordId>(&mut generator),
         entry::<Remote>(&mut generator),
         entry::<Repository>(&mut generator),
         entry::<SessionId>(&mut generator),

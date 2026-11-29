@@ -4,6 +4,7 @@ Usage: board call plans.decide [OPTIONS]
 
 Options:
       --alternatives <alternatives>  What was not chosen; repeat the flag for each value, or give none alone for an empty list.
+      --decides <decides>            The one board path the decision decides, such as the plan revision `/changes/<name>/plans/<id>` it approves.
       --decision <decision>          What was chosen.
       --person <person>              The person who decided, such as ana; give it only for a decision that person made.
       --program <program>            The program that decided, such as claude-code.
@@ -13,9 +14,10 @@ Options:
       --session <session>            The deciding session, by its local_ id; give it, the person, or both.
       --urls <urls>                  The web pages the decision concerns, such as a pull request; repeat the flag for each value, or give none alone for an empty list.
       --why <why>                    The reason for the choice.
+      --stdin                        Read a JSON object on stdin, to its end, and set each flag over it; a lone - does the same.
   -h, --help                         Print help (see more with '--help')
 
-Without a flag, Board reads the input as JSON on stdin; with one, it ignores stdin.
+Without a flag, Board reads the input as JSON on stdin. With one, Board reads stdin only when --stdin or - is given, and then each flag replaces the field of the same name in the JSON object on stdin.
 
 Examples:
   board call plans.decide

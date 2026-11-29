@@ -524,3 +524,14 @@ fn get_and_due_answer_the_same_from_a_warm_index_as_from_a_cold_one_after_a_reco
         assert_eq!(board.answer(target, flags, true), warm, "{target}");
     }
 }
+
+#[test]
+fn get_and_due_read_a_heuristic_and_its_value_alike_when_they_hold_ids() {
+    let board = board();
+    write_half_life(&board, &json!({}));
+    let files = [
+        "params/heuristics/half-life.json",
+        "params/values/half-life.json",
+    ];
+    board.reads_alike_with_ids(&files, "params.get", &["--name", "half-life"]);
+}

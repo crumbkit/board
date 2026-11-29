@@ -520,3 +520,51 @@ fn set(key: &str, value: Value) -> Value {
     manifest[key] = value;
     manifest
 }
+
+/// The manifest shipping `tasks/task/v1`, whose capability's `_meta.writes`
+/// is `writes`.
+fn writing(writes: &Value) -> Value {
+    let mut value = with("/capabilities/0/_meta", json!({"writes": writes}));
+    value["types"] = json!(["tasks/task/v1"]);
+    value
+}
+
+#[test]
+fn a_capability_writes_the_types_its_meta_lists_that_its_plugin_ships() {
+    let manifest = parse(&writing(&json!(["tasks/task/v1"]))).unwrap();
+    let writes: Vec<&str> = manifest.capabilities[0].writes().collect();
+    assert_eq!(writes, ["tasks/task/v1"]);
+}
+
+#[test]
+fn writes_of_the_wrong_shape_is_refused() {
+    for writes in [
+        json!("tasks/task/v1"),
+        json!([1]),
+        json!({"type": "tasks/task/v1"}),
+    ] {
+        let error = refused(&writing(&writes));
+        assert!(
+            matches!(error, ManifestError::WritesShape { .. }),
+            "{writes}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn writes_naming_no_type_is_refused() {
+    let error = refused(&writing(&json!(["tasks/task"])));
+    assert!(
+        matches!(&error, ManifestError::WritesType { text, .. } if text == "tasks/task"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn writes_naming_a_type_the_plugin_does_not_ship_is_refused() {
+    let error = refused(&writing(&json!(["tasks/task/v2"])));
+    assert!(
+        matches!(&error, ManifestError::WritesUnshipped { record_type, .. } if record_type.as_str() == "tasks/task/v2"),
+        "{error:?}"
+    );
+}

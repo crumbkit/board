@@ -4,6 +4,7 @@ mod answer;
 mod ask;
 mod decide;
 mod fill;
+mod get_note;
 mod migrate;
 mod open;
 mod question;
@@ -14,7 +15,7 @@ mod waiting;
 mod withdraw;
 
 use board_model::{CapabilityName, RecordType};
-use board_ops::{Host, Plugin, PluginError};
+use board_ops::{Host, Plugin, PluginError, Reshaped};
 use board_plugin::Manifest;
 use board_plugin::shape::{Record, schema_of};
 use schemars::JsonSchema;
@@ -46,6 +47,17 @@ impl Plugin for Plans {
 
     fn fills(&self) -> &'static [board_ops::Fill] {
         &fill::FILLS
+    }
+
+    fn get_notes(&self) -> &'static [board_ops::GetNote] {
+        &get_note::GET_NOTES
+    }
+
+    fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        match capability.as_str() {
+            "ask" => ask::reshape(input),
+            _ => Ok(Reshaped::given(input)),
+        }
     }
 
     fn call(
@@ -125,18 +137,21 @@ fn capability<I: JsonSchema, O: JsonSchema>(
     })
 }
 
+/// `capability` with `types` as the record types it writes, which
+/// `board where` names it for.
+fn writes(mut capability: Value, types: &[&str]) -> Value {
+    capability["_meta"][board_plugin::WRITES] = json!(types);
+    capability
+}
+
 fn manifest() -> Value {
     json!({
         "$type": "board/plugin-manifest/v1",
         "name": "plans",
         "version": "0.1.0",
-        "description": "The plans plugin records the decisions a session makes, the questions only \
-            the owner can answer, and the owner's answers, as records in the board. Use it when \
-            you choose between options that a later session or reviewer needs to know about, and \
-            when work waits on the owner. Record a decision with \
-            `board -C <board> plans decide --project <project> --decision '<what was chosen>' \
-            --why '<the reason>' --session <local_ id>`; `board -C <board> plans open` lists \
-            the questions still waiting for an answer. SKILL.md and README.md in the plugin's directory say more.",
+        "description": "Records a session's decisions, each question for the owner, and the \
+            owner's answers. Use it when you choose between options a later session needs to know \
+            about, or when work waits on the owner.",
         "metadata": {"area": "planning"},
         "types": record_schemas().map(|(name, _)| name),
         "capabilities": [
@@ -147,11 +162,15 @@ fn manifest() -> Value {
                  first, and within a project those questions come first, each oldest first.",
                 Effect::Reads,
             ),
-            capability::<answer::Input, answer::Output>(
-                "answer",
-                "Record the owner's answer to an open question. The answer is what marks the \
-                 question answered; the question's content is left unchanged.",
-                Effect::AddsOnce,
+            writes(
+                capability::<answer::Input, answer::Output>(
+                    "answer",
+                    "Record the owner's answer to an open question. The answer is what marks the \
+                     question answered; the question's content is left unchanged. The same option \
+                     and words again succeed with outcome already_answered and write nothing.",
+                    Effect::AddsOnce,
+                ),
+                &[AnswerRecord::TYPE],
             ),
             capability::<withdraw::Input, withdraw::Output>(
                 "withdraw",
@@ -182,13 +201,16 @@ fn manifest() -> Value {
                  is written.",
                 Effect::OverwritesOnce,
             ),
-            capability::<ask::Input, ask::Output>(
-                "ask",
-                "File a question for the owner under /projects/<project>/questions/, unless an \
-                 open question in the project asks the same words, which then takes the asker \
-                 into its also_by, or a question answered in the project asked them, whose \
-                 answer and decisions are returned instead.",
-                Effect::AddsOnce,
+            writes(
+                capability::<ask::Input, ask::Output>(
+                    "ask",
+                    "File a question for the owner under /projects/<project>/questions/, unless an \
+                     open question in the project asks the same words, which then takes the asker \
+                     into its also_by, or a question answered in the project asked them, whose \
+                     answer and decisions are returned instead.",
+                    Effect::AddsOnce,
+                ),
+                &[QuestionRecord::TYPE],
             ),
             capability::<stale::Input, stale::Output>(
                 "stale",
@@ -199,14 +221,17 @@ fn manifest() -> Value {
                  written.",
                 Effect::AddsOnce,
             ),
-            capability::<decide::Input, decide::Output>(
-                "decide",
-                "Record a decision under /projects/<project>/decisions/, filling in its $type, \
-                 decided as now, and by from session, person and program. A call that names \
-                 neither a session nor a person is refused. A project that held nothing before \
-                 is still written to, with a warning that names the three nearest projects. A \
-                 repeat records a second decision.",
-                Effect::Adds,
+            writes(
+                capability::<decide::Input, decide::Output>(
+                    "decide",
+                    "Record a decision under /projects/<project>/decisions/, filling in its $type, \
+                     decided as now, and by from session, person and program. A call that names \
+                     neither a session nor a person is refused. A project that held nothing before \
+                     is still written to, with a warning that names the three nearest projects. A \
+                     repeat records a second decision.",
+                    Effect::Adds,
+                ),
+                &[DecisionRecord::TYPE],
             ),
         ],
     })

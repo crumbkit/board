@@ -120,15 +120,15 @@ same name, such as `--path /docs`, `--open false` or `--offset -1`, and
 `board call <plugin>.<capability> -h` lists them. A bare boolean flag means
 `true`. A list of strings is a flag given once for each item, and a path flag
 may be relative ([plugins/calling/commands.md](plugins/calling/commands.md)).
-Board reads JSON on stdin only when no flag is given and the schema admits a
-property that is not a flag, such as a list of objects. A schema also admits
+With no flag, Board reads the input as JSON on stdin. A schema admits
 properties it does not name, which no flag can give, unless it sets
-`additionalProperties` to `false` and has no `patternProperties`. A
-capability whose schema admits only flag properties never reads stdin, so an
-unclosed pipe cannot hold it up. Neither does a target nobody offers, which
-Board refuses whatever the input. `board call --capability <name>` takes no
-flags and always reads stdin. A string property's `enum` lists the flag's
-values in its help. In a board, `board commands list`, `board schemas list`
+`additionalProperties` to `false` and has no `patternProperties`. A call
+given a flag reads stdin only with `--stdin` or `-`, and then sets the flags
+over the JSON object on stdin
+([plugins/calling/commands.md](plugins/calling/commands.md), Flags and
+stdin). Board reads no stdin for a target nobody offers.
+`board call --capability <name>` takes no flags and always reads stdin. A
+string property's `enum` lists the flag's values in its help. In a board, `board commands list`, `board schemas list`
 and `board schemas show` also describe `call <plugin>.<capability>` for each
 capability of each enabled plugin, with its flags. Its effects follow MCP's
 hints and defaults: read-only with `readOnlyHint: true`, otherwise additive

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod advance_sync;
 mod amend;
 mod approve;
 mod authoring;
@@ -56,7 +57,7 @@ const HEAD: &str = "a3f9c0de1234567890abcdef1234567890abcdef";
 const BASE: &str = "0123456789abcdef0123456789abcdef01234567";
 /// Types other plugins own, which a change references. The fixture board
 /// keeps a loose schema of its own for each.
-const FOREIGN_TYPES: [&str; 8] = [
+const FOREIGN_TYPES: [&str; 10] = [
     "tasks/task/v2",
     "tasks/task/v3",
     "runs/suite/v1",
@@ -65,6 +66,8 @@ const FOREIGN_TYPES: [&str; 8] = [
     "jira/issue/v1",
     "github/issue/v1",
     "github/pull/v1",
+    "github/issue/v2",
+    "github/pull/v2",
 ];
 const REVIEW_TYPE: &str = "review/report/v1";
 /// The task every fixture change does, which the fixture board holds.
@@ -393,14 +396,12 @@ impl Changes {
             };
             let path = format!("gh/{owner}/{repo}/{kind}s/{number}");
             let body = json!({
-                "owner": owner,
-                "repo": repo,
+                "repository": format!("/repositories/{owner}/{repo}"),
                 "number": number.parse::<u64>().unwrap(),
-                "url": url,
             });
             self.write(
                 &format!("{path}.json"),
-                &typed(&format!("github/{kind}/v1"), &body),
+                &typed(&format!("github/{kind}/v2"), &body),
             );
             kept.insert(list.to_owned(), json!([format!("/{path}")]));
         }
@@ -425,15 +426,19 @@ impl Changes {
         self.write(file, &change(phase, &Value::Object(kept)));
     }
 
-    /// Writes the owner's decision whose refs name /changes/t and whose
-    /// `by` names a person, which the plan gate's owner-approval check
-    /// needs, and returns its path for a plan record to attach.
+    /// Writes the owner's decision whose refs name /changes/t, which decides
+    /// its plan revision /changes/t/plans/1 and whose `by` names a person, which the
+    /// plan gate's owner-approval check needs, and returns its path for a
+    /// plan record to attach.
     fn approved(&self) -> &'static str {
         self.write(
             "changes/t/approved.json",
             &typed(
                 "plans/decision/v1",
-                &json!({"refs": ["/changes/t"], "by": {"person": PERSON}}),
+                &json!({
+                    "refs": ["/changes/t"], "decides": "/changes/t/plans/1",
+                    "by": {"person": PERSON},
+                }),
             ),
         );
         APPROVED
@@ -482,7 +487,20 @@ impl Changes {
         stdin: &str,
         inherited: &[(&str, &str)],
     ) -> (Output, Ran) {
+        self.run_called(self.root(), arguments, stdin, inherited)
+    }
+
+    /// [`Changes::run_traced`] in the board's root, with `caller` as the
+    /// caller's directory, as from an agent's checkout beside the board.
+    fn run_called(
+        &self,
+        caller: &Path,
+        arguments: &[&str],
+        stdin: &str,
+        inherited: &[(&str, &str)],
+    ) -> (Output, Ran) {
         let root = self.root().to_path_buf();
+        let caller = caller.to_path_buf();
         let context = Context {
             start: root.clone(),
             home: None,
@@ -497,7 +515,7 @@ impl Changes {
                 home: (inherited.iter())
                     .find(|(name, _)| *name == "HOME")
                     .map(|(_, value)| OsString::from(value)),
-                caller: Some(root.into_os_string()),
+                caller: Some(caller.into_os_string()),
                 inherited: (inherited.iter())
                     .filter(|(name, _)| *name != "HOME")
                     .map(|(name, value)| (OsString::from(name), OsString::from(value)))
@@ -571,6 +589,19 @@ impl Changes {
         } else {
             Err(document)
         }
+    }
+
+    /// The output of `board changes <capability>` with `given` as flags,
+    /// called from `caller`, which must succeed.
+    fn call_from(&self, caller: &Path, capability: &str, given: &Value) -> Value {
+        let target = format!("changes.{capability}");
+        let given_flags = flags(given);
+        let mut arguments = vec!["--json", "call", target.as_str()];
+        arguments.extend(given_flags.iter().map(String::as_str));
+        let (output, _) = self.run_called(caller, &arguments, "", &[]);
+        let document = json(&output);
+        assert_eq!(output.code, 0, "{capability} {given}: {document}");
+        document["data"]["output"].clone()
     }
 
     /// The output of `board changes <capability>` with `given` as
@@ -903,6 +934,29 @@ fn open_lists_changes_that_are_not_done_or_dropped_by_path() {
 }
 
 #[test]
+fn open_and_next_read_a_change_its_plan_and_its_task_alike_when_they_hold_ids() {
+    let board = Changes::new();
+    board.change_at(
+        "changes/a.json",
+        "plan",
+        &json!({"records": [TASK], "route": "owner"}),
+    );
+    let files = ["changes/a.json", "changes/a/plans/1.json", "tasks/given.md"];
+    let answer = || {
+        json!([
+            board.call("open", &json!({})),
+            board.call("next", &json!({"path": "/changes/a"})),
+        ])
+    };
+    alike_with_ids(
+        &files,
+        |file| board.text(file),
+        |file, text| board.write(file, text),
+        answer,
+    );
+}
+
+#[test]
 fn open_returns_at_most_the_limit_and_says_how_many_it_left_out() {
     let board = Changes::new();
     for name in ["a", "b", "c"] {
@@ -917,6 +971,15 @@ fn open_returns_at_most_the_limit_and_says_how_many_it_left_out() {
         (&output["total"], &output["truncated"]),
         (&json!(3), &json!(true))
     );
+}
+
+#[test]
+fn open_reads_the_sync_day_through_the_one_snapshot_its_listing_takes() {
+    let board = Changes::new();
+    board.change_at("changes/a.json", "plan", &json!({}));
+    let pull = "https://github.com/octo/widgets/pull/3";
+    board.change_at("changes/b.json", "build", &json!({"pull_request": pull}));
+    assert_eq!(board.snapshots("open", &json!({})), 1);
 }
 
 #[test]
@@ -1033,11 +1096,11 @@ fn check_reports_a_ticket_of_another_type_and_admits_each_issue_type() {
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
     board.write(
         "issues/octo-widgets-6.json",
-        &typed("github/issue/v1", &json!({})),
+        &typed("github/issue/v2", &json!({})),
     );
     board.write(
         "pulls/octo-widgets-7.json",
-        &typed("github/pull/v1", &json!({})),
+        &typed("github/pull/v2", &json!({})),
     );
     board.change_at(
         "changes/t.json",
@@ -1082,11 +1145,11 @@ fn check_reports_a_pull_of_another_type_and_admits_a_pull() {
     let board = mounted();
     board.write(
         "issues/octo-widgets-6.json",
-        &typed("github/issue/v1", &json!({})),
+        &typed("github/issue/v2", &json!({})),
     );
     board.write(
         "pulls/octo-widgets-7.json",
-        &typed("github/pull/v1", &json!({})),
+        &typed("github/pull/v2", &json!({})),
     );
     board.change_at(
         "changes/t.json",

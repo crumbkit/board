@@ -20,21 +20,21 @@ must read the records and reports of a later one, so:
 
 ## released.json
 
-`released.json` at the repository root lists what the last release shipped:
+`released.json` at the repository root lists the last release's interfaces
+and main's since, which a release tag then freezes:
 each schema under `plugins/<name>/types/` or `crates/board-plugin-<name>/types/`,
 as the blob id of its canonical JSON with those enums emptied, and their values
 by JSON pointer; each document `board schemas list` names, and each built-in
 capability, with the field paths (`[]` for every array element) their JSON
 Schemas declare and sample runs print; and Board's and each built-in plugin's
-codes. `.board/types/` holds the repository board's own copies and is not
-listed.
+codes. `.board/types/` is not listed.
 
 The `released` test in `board-cli` refuses a listed schema whose shape changed,
 and a listed enum value, field or code that is gone. Of `query` and `call`
-only the envelopes are listed: a call's output is listed under
-its capability.
+only the envelopes are listed; a call's output is under its
+capability.
 
-A release writes the file by running that test with `SNAPSHOTS=overwrite`,
-then checks it with `RELEASED=all`, which fails unless the file lists
-everything the checkout ships. It lists 0.1.5, except the
-[unstable interfaces](released/unstable.md).
+A release writes the file with that test under `SNAPSHOTS=overwrite`,
+then checks it under `RELEASED=all`, which fails unless the file lists
+everything the checkout ships. It lists 0.1.8 and main's additions,
+except the [unstable interfaces](released/unstable.md).

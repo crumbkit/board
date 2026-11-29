@@ -961,3 +961,19 @@ fn list_lists_an_artifact_and_a_version_holding_values_this_board_does_not_know_
         );
     }
 }
+
+#[test]
+fn list_reads_an_artifact_and_its_version_alike_when_they_hold_ids() {
+    let board = board();
+    board
+        .write("artifacts/A.json", &artifact(A, &json!({})))
+        .write(
+            "artifacts/A/versions/1.json",
+            &version("2026-10-01T09:00:00Z", &json!({"version": "1"})),
+        );
+    board.reads_alike_with_ids(
+        &["artifacts/A.json", "artifacts/A/versions/1.json"],
+        "artifacts.list",
+        &[],
+    );
+}

@@ -19,7 +19,7 @@ it can see is gone.
 | `sources` | the root working tree and each mounted commit: its root tree and the repository it was first read from | source: `worktree` or a commit id |
 | `trees` | every entry in a tree: name, mode, object, logical segment and path code; a name that is not UTF-8 is a blob of its bytes | tree, name |
 | `worktree` | each working-tree entry's logical path, path code, blob and stat (size, times, inode, mode) | path |
-| `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`): kind, type, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role |
+| `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`): kind, type, `$id`, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role |
 | `bodies` | the canonical form of each record that parses; a Markdown record's is its frontmatter | blob |
 | `validations` | schema result: code, failing JSON pointer, reason, failure count | record blob, schema blob |
 | `refs` | references a valid record makes, ordered: JSON pointer, target path, accepted types, `x-board-local` | record blob, schema blob, ordinal |
@@ -36,19 +36,19 @@ it can see is gone.
 
 The `entries` view joins these across the root and its mounts, one row per
 entry: `source`, `path`, `logical` (the display path), `blob`, `size`, `kind`,
-`type`, `status`, `code`, `change`, `role` and `schema` (the schema blob a
-record was checked against). A pointer's `type` is `board/mount/v1` or
+`type`, `status`, `code`, `change`, `role`, `schema` (the schema blob a
+record was checked against) and `id`. A pointer's `type` is `board/mount/v1` or
 `board/repo/v1`. The `records` view is its rows of kind `record`,
-with `source`, `path`, `logical`, `blob`, `type`, `status`, `code` and `body`;
+with `source`, `path`, `logical`, `blob`, `type`, `status`, `code`, `body` and `id`;
 `body` is NULL when the record does not parse. A `code` of `board::ref::dangling`,
-`board::ref::wrong_type` or `board::ref::through_mount` marks a broken reference in a record its schema
-admits; only `dangling` marks a Markdown file that is not a record. Tables, views and columns are an
+`board::ref::unreadable`, `board::ref::wrong_type` or `board::ref::through_mount` marks a broken reference
+([records/references.md](records/references.md)) in a record its schema admits; only the first two mark other Markdown. Tables, views and columns are an
 interface for agents' SQL; changing one changes the index format. A
 commit mounted in several places appears once, with `logical` through the
 shortest display path, then the first lexically.
 
 `decided` has indexes on `logical` and on `blob` and `role`, and `blobs` on
-`type`. Each view checks its rows against the kept and the fresh entries
+`type` and on `id`. Each view checks its rows against the kept and the fresh entries
 separately, so a query that filters on a logical path, a blob or a record
 type reads those rows through an index and never every entry.
 
@@ -86,21 +86,8 @@ three times. A plugin call takes at most one snapshot of each kind
 
 ## Commands that read it
 
-`board query '<sql>'` runs one read-only statement against the index. Rows return as
-JSON, at most 100 unless `--limit` (at most 10,000) or `--all` says
-otherwise, with `truncated` set when rows were left out. Rows also stop
-before one that would take them past 64 MiB as printed, even with `--all`.
-That cut adds the code `board::output::over_budget` to the report's `summary`
-and exits 0. A first row or value past 64 MiB is refused with that code
-and exits 1. Each value is counted as the row is read, so a wide row
-stops at the value that passes the budget. The report is `rows`, each
-row an array in column order, and a `summary` holding `columns`. SQL that does not parse, would write, or holds more than one statement
-is `board::query::invalid`; ATTACH, DETACH and PRAGMA statements count as
-writes, while table-valued pragma functions such as `pragma_table_info` are
-admitted. A query still running after 1 s is `board::query::timeout`. A query
-sees each fact table filtered to what the current tree reaches, so it answers
-the same warm as cold; `main.<table>` is the whole cache, which keeps facts for
-other branches.
+`board query '<sql>'` runs one read-only statement against the index
+([index/query.md](index/query.md)).
 
 `board refs <path>` reports each reference the entry makes, resolved now with
 its status, and each entry whose references reach its identity, whatever path

@@ -4,8 +4,8 @@
 
 use board_model::{
     ATTACHMENT_TYPE, Attachment, BINDING_TYPE, Binding, CONFIG_TYPE, CONFLICT_TYPE, Classified,
-    Code, Conflict, Content, Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordType, RepositoryError,
-    RepositoryRecord, Role, UiError, effect_record,
+    Code, Conflict, Content, Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType,
+    RepositoryError, RepositoryRecord, Role, UiError, effect_record, takes_id,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -140,30 +140,36 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
     }
     match &classified.content {
         Content::Schema { value } => Ok(Some(Schema::compile(value.clone())?)),
-        Content::Record { record_type, value } if record_type.as_str() == CONFIG_TYPE => {
-            Config::from_value(value)
-                .map(|_| None)
-                .ok_or(Fault::Code(Code::ConfigInvalid))
-        }
-        Content::Record { record_type, value } if record_type.as_str() == MANIFEST_TYPE => {
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == CONFIG_TYPE => Config::from_value(value)
+            .map(|_| None)
+            .ok_or(Fault::Code(Code::ConfigInvalid)),
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == MANIFEST_TYPE => {
             Manifest::from_value(value.clone())?;
             Ok(None)
         }
-        Content::Record { record_type, value } if record_type.as_str() == ATTACHMENT_TYPE => {
-            Attachment::from_value(value)
-                .map(|_| None)
-                .map_err(|_| Fault::Code(Code::RecordInvalid))
-        }
-        Content::Record { record_type, value } if record_type.as_str() == REPOSITORY_TYPE => {
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == ATTACHMENT_TYPE => Attachment::from_value(value)
+            .map(|_| None)
+            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == REPOSITORY_TYPE => {
             RepositoryRecord::from_value(value)?;
             Ok(None)
         }
-        Content::Record { record_type, value } if record_type.as_str() == CONFLICT_TYPE => {
-            Conflict::from_value(value)
-                .map(|_| None)
-                .map_err(|_| Fault::Code(Code::RecordInvalid))
-        }
-        Content::Record { record_type, value } => {
+        Content::Record {
+            record_type, value, ..
+        } if record_type.as_str() == CONFLICT_TYPE => Conflict::from_value(value)
+            .map(|_| None)
+            .map_err(|_| Fault::Code(Code::RecordInvalid)),
+        Content::Record {
+            record_type, value, ..
+        } => {
             if let Some(Err(why)) = effect_record(record_type.as_str(), value) {
                 return Err(Fault::Core {
                     record_type: record_type.clone(),
@@ -187,7 +193,12 @@ pub(crate) fn against(schema: &Schema, record: &Value) -> Result<Vec<Reference>,
 /// written, its target when it is a pointer or else its references.
 #[derive(Debug)]
 pub(crate) struct Admitted {
+    /// The record without its `$id`.
     pub(crate) value: Value,
+    /// The `$id` the record was given with, when it has one.
+    pub(crate) id: Option<RecordId>,
+    /// The record's type, when it is one Board gives an id.
+    pub(crate) takes_id: bool,
     pub(crate) pointer: bool,
     pub(crate) references: Vec<Reference>,
 }
@@ -209,26 +220,42 @@ pub(crate) fn record<'s>(
     find: impl FnOnce(&RecordType) -> Result<&'s Schema, SchemaFound>,
 ) -> Result<Admitted, Fault> {
     judge(&classified)?;
-    let admitted = |value, pointer| Admitted {
+    let admitted = |value, id, record_type: &RecordType, pointer| Admitted {
         value,
+        id,
+        takes_id: takes_id(record_type),
         pointer,
         references: Vec::new(),
     };
-    let (record_type, value) = match classified.content {
-        Content::Pointer { value, .. } => return Ok(admitted(value, true)),
-        Content::Record { record_type, value } if record_type.is_known() => {
-            return Ok(admitted(value, false));
+    let (record_type, id, value) = match classified.content {
+        Content::Pointer {
+            value,
+            id,
+            record_type,
+            ..
+        } => return Ok(admitted(value, id, &record_type, true)),
+        Content::Record {
+            record_type,
+            value,
+            id,
+        } if record_type.is_known() => {
+            return Ok(admitted(value, id, &record_type, false));
         }
-        Content::Record { record_type, value } => (record_type, value),
+        Content::Record {
+            record_type,
+            value,
+            id,
+        } => (record_type, id, value),
         Content::Json { .. } | Content::Schema { .. } | Content::File | Content::Unparsed(_) => {
             return Err(Fault::Code(Code::PutInvalid));
         }
     };
+    let unadmitted = admitted(value, id, &record_type, false);
     let schema = find(&record_type).map_err(|found| Fault::NoSchema { record_type, found })?;
-    let references = against(schema, &value)?;
+    let references = against(schema, &unadmitted.value)?;
     Ok(Admitted {
         references,
-        ..admitted(value, false)
+        ..unadmitted
     })
 }
 

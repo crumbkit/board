@@ -9,25 +9,28 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those at or beneath a path; list and fail on the degraded ones
+- [`board check`](#board-check): Check every entry, or those at or beneath a path; fail on degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
-- [`board ls`](#board-ls): List the directory at a path, without following pointers inside it
-- [`board log`](#board-log): List the commits that changed what a path names, newest first
-- [`board refs`](#board-refs): List the references each entry makes and the entries that reach it
-- [`board uri`](#board-uri): Print the board:// URI that names a record from any known board's clone
-- [`board put`](#board-put): Write the record on stdin at a path or --new name, or a .md file or one with --file
+- [`board ls`](#board-ls): List the directory at each path
+- [`board log`](#board-log): List the commits that changed what a path names
+- [`board refs`](#board-refs): List each entry's references and what reaches it
+- [`board uri`](#board-uri): Print the board:// URI that names a record
+- [`board put`](#board-put): Write the record on stdin, or a file, at a path
 - [`board rm`](#board-rm): Remove the file at a path
-- [`board sync`](#board-sync): Fetch the remote branch, merge it into this board, and push
+- [`board sync`](#board-sync): Merge the remote branch into this board and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
+- [`board id`](#board-id): Find records by id
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
-- [`board call`](#board-call): Call a plugin's capability with flags, or else JSON on stdin
+- [`board call`](#board-call): Call a plugin's capability
 - [`board decide`](#board-decide): Ask the owner to admit a plugin's capability
 - [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
 - [`board search`](#board-search): Find the records a query matches
-- [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1 until it is idle
+- [`board about`](#board-about): Print what is open on a subject
+- [`board where`](#board-where): Print where a kind of record goes and what writes it
+- [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1
 - [`board ui`](#board-ui): List kinds, print a slot, or open a page
 - [`board skills`](#board-skills): Install or list the skills Board ships
 - [`board completion`](#board-completion): Set up Board's completion in a shell
@@ -43,7 +46,10 @@ Board: a fast, validated view of a git tree.
   `personal` in `$XDG_CONFIG_HOME/board/config.json` names the personal board's directory. The run starts at its root, and any -C is taken from there.
 - `--checkout`: Read the mount holding this directory at its checkout's HEAD commit, not the commit it pins.
 
-  Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. Refused from the board's own tree, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+  Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+- `--board <DIR>`: Read through the board whose root is this directory, when more than one known board mounts the repository.
+
+  Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init and answer.
 - `--json`: Print the result as a JSON document. The default prints text. Works after every subcommand.
 - `--fields <FIELD>`: Print only these comma-separated fields, in this order. The default prints the compact columns. Takes more than one value. Works after every subcommand.
 - `--long`: Add the long columns after the compact ones. The default prints only the compact columns. Works after every subcommand.
@@ -64,7 +70,7 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those at or beneath a path; list and fail on the degraded ones
+Check every entry, or those at or beneath a path; fail on degraded ones
 
 ### Arguments
 
@@ -105,11 +111,11 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board ls`
 
-List the directory at a path, without following pointers inside it
+List the directory at each path
 
 ### Arguments
 
-- `<PATH>`: The directory's logical path, such as /projects, or . for the current directory; the board's root when left out
+- `<PATH>`: Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out. Takes more than one value.
 - `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
 - `--all`: Print every row
 
@@ -119,7 +125,7 @@ Text: one line per row, `<ENTRY>`.
 
 ## `board log`
 
-List the commits that changed what a path names, newest first
+List the commits that changed what a path names
 
 ### Arguments
 
@@ -141,7 +147,7 @@ Text: one line per row, `<COMMIT> <TIME> <SUBJECT>`; --fields prints a table.
 
 ## `board refs`
 
-List the references each entry makes and the entries that reach it
+List each entry's references and what reaches it
 
 ### Arguments
 
@@ -157,7 +163,7 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board uri`
 
-Print the board:// URI that names a record from any known board's clone
+Print the board:// URI that names a record
 
 ### Arguments
 
@@ -167,7 +173,7 @@ Effects: read-only, closed-world.
 
 ## `board put`
 
-Write the record on stdin at a path or --new name, or a .md file or one with --file
+Write the record on stdin, or a file, at a path
 
 ### Arguments
 
@@ -218,7 +224,7 @@ Effects: destructive, not idempotent, closed-world.
 
 ## `board sync`
 
-Fetch the remote branch, merge it into this board, and push
+Merge the remote branch into this board and push
 
 ### Arguments
 
@@ -276,6 +282,24 @@ Write a repository's record under /repositories, once
 - `--from <DIR>`: A directory in a clone whose origin remote names the repository
 
 Effects: additive, idempotent, closed-world.
+
+## `board id`
+
+Find records by id
+
+### Commands
+
+- [`board id find`](#board-id-find): Print the path of each record that holds each id
+
+## `board id find`
+
+Print the path of each record that holds each id
+
+### Arguments
+
+- `<IDS>`: Each id to find, such as 01h8xgjwbwbkphmq0aqfj1kzy6. Required. Takes more than one value.
+
+Effects: read-only, closed-world.
 
 ## `board plugin`
 
@@ -374,7 +398,7 @@ Effects: additive, not idempotent, closed-world.
 
 ## `board call`
 
-Call a plugin's capability with flags, or else JSON on stdin
+Call a plugin's capability
 
 ### Arguments
 
@@ -437,9 +461,32 @@ Find the records a query matches
 
 Effects: read-only, closed-world.
 
+## `board about`
+
+Print what is open on a subject
+
+### Arguments
+
+- `<SUBJECT>`: The subject: a path such as /projects/board, a mount name such as board, a pull request as owner/repo#12, a topic's title or alias, or words. Required. Takes more than one value.
+- `--limit <N>`: Print at most this many rows, up to 1000. Default: `5`.
+- `--all`: Print every row
+
+Effects: read-only, closed-world.
+
+## `board where`
+
+Print where a kind of record goes and what writes it
+
+### Arguments
+
+- `<KIND>`: The kind: a short type such as decision, question or task, a type such as plans/decision/v1, or another word such as handoff. Required.
+- `--project <NAME>`: The project that fills {project} in the folder, such as board
+
+Effects: read-only, closed-world.
+
 ## `board serve`
 
-Serve this board's pages on 127.0.0.1 until it is idle
+Serve this board's pages on 127.0.0.1
 
 ### Arguments
 

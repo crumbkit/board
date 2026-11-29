@@ -193,3 +193,34 @@ fn only_json_files_in_the_budgets_directory_are_read_as_rules() {
     fixture.write("rules/budgets/stray.json", RULES[0].1);
     assert_ne!(messages(&fixture), NONE);
 }
+
+const SKILLS: &str = "rules/budgets/skills.json";
+
+#[test]
+fn a_rule_for_a_budget_with_two_numbers_states_both_in_order_and_its_twin_that_swaps_them_diverges()
+{
+    assert_eq!(messages(&rules_with("", None)), NONE);
+    let swapped = rules_with(
+        SKILLS,
+        Some(
+            r#"{"paths": ["plugins/*/SKILL.md", "plugins/*/skills/*/SKILL.md"], "requirement": "A description of at most 3 words and a body of at most 10."}"#,
+        ),
+    );
+    assert_eq!(
+        messages(&swapped),
+        [
+            r#"rules/budgets/skills.json: requirement = "A description of at most 3 words and a body of at most 10.", but lint.toml [skills] sets max_words = 10, max_description_words = 3; make those the requirement's only numbers, in that order, or change lint.toml in a change that says why"#
+        ]
+    );
+}
+
+#[test]
+fn a_missing_rule_for_a_budget_with_two_numbers_names_both() {
+    let fixture = rules_with("rules/budgets/mod_context.json", None);
+    assert_eq!(
+        messages(&fixture),
+        [
+            "rules/budgets/mod_context.json: file = absent, but lint.toml [mod_context] sets max_words = 400, per_item_words = 60; add the rule, naming the same files and stating those numbers, in that order, in its requirement"
+        ]
+    );
+}

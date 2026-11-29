@@ -255,6 +255,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Person",
             "Pinned",
             "Prose",
+            "RecordId",
             "Remote",
             "Repository",
             "SessionId",
@@ -378,6 +379,34 @@ fn a_logical_glob_without_a_leading_slash_is_refused_and_one_with_it_is_admitted
     let code = |text: &str| glob.validate(&json!(text)).err().map(|e| e.code());
     assert_eq!(code("repos/x/**"), Some(board_model::Code::RecordInvalid));
     assert_eq!(code("/repos/x/**"), None);
+}
+
+/// A board path input starts at the board's root, is marked as a board
+/// path so `board call` reads a relative flag from the current directory,
+/// and is inlined where a field uses it.
+#[test]
+fn a_board_path_without_a_leading_slash_is_refused_and_one_with_it_is_admitted() {
+    #[derive(JsonSchema)]
+    struct Paths {
+        #[schemars(with = "Vec<BoardPath>")]
+        uses: Vec<String>,
+    }
+    let schema = schema_of::<BoardPath>(SchemaSettings::draft2020_12());
+    assert_eq!(
+        schema,
+        json!({"title": "BoardPath", "type": "string", "pattern": "^/", "format": "board-path"})
+    );
+    let code = refusal_of::<BoardPath>();
+    assert_eq!(
+        code(json!("changes/x")),
+        Some(board_model::Code::RecordInvalid)
+    );
+    assert_eq!(code(json!("/changes/x")), None);
+    let properties = &schema_of::<Paths>(SchemaSettings::draft2020_12())["properties"];
+    assert_eq!(
+        properties["uses"]["items"],
+        json!({"type": "string", "pattern": "^/", "format": "board-path"})
+    );
 }
 
 /// Compiles the schema of `T` and gives the code each value is refused
@@ -853,5 +882,27 @@ fn a_session_id_is_local_then_lowercase_hex_and_dashes() {
         ("bogus", false),
     ] {
         assert_eq!(session_id(text), admitted, "{text}");
+    }
+}
+
+/// The record id shape admits exactly what Board reads as an id.
+#[test]
+fn the_record_id_shape_admits_what_board_reads_as_an_id_and_refuses_its_twins() {
+    let schema =
+        board_validate::Schema::compile(schema_of::<RecordId>(SchemaSettings::draft2020_12()))
+            .unwrap();
+    for text in [
+        "01h8xgjwbwbkphmq0aqfj1kzy6",
+        "7zzzzzzzzzzzzzzzzzzzzzzzzz",
+        "81h8xgjwbwbkphmq0aqfj1kzy6",
+        "01H8XGJWBWBKPHMQ0AQFJ1KZY6",
+        "01h8xgjwbwbkphmq0aqfj1kzyu",
+        "01h8xgjwbwbkphmq0aqfj1kzy",
+    ] {
+        assert_eq!(
+            schema.validate(&json!(text)).is_ok(),
+            text.parse::<board_model::RecordId>().is_ok(),
+            "{text}"
+        );
     }
 }

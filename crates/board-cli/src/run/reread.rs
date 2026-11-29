@@ -2,18 +2,18 @@
 //! refused one again, and asking the owner to admit what a command writes.
 
 use std::ffi::OsString;
+use std::io::Read;
 
 use board_model::Refusal;
 use board_ops::{Board, Bulk};
 
 use super::mount::MountCommand;
 use super::putting::{Checking, mending};
-use super::{Command, Putting, run};
+use super::{Command, Putting, run, run_typed};
 use crate::config::Context;
 use crate::effects;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::Stdin;
 use crate::timing::Ran;
 
 /// The output of a refused command line that Board reads again: one that
@@ -22,7 +22,7 @@ use crate::timing::Ran;
 pub(super) fn reread(
     arguments: &[OsString],
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
     refused: &crumbkit::Refused,
 ) -> Option<Output> {
@@ -36,7 +36,11 @@ pub(super) fn reread(
         return crate::mistaken::hinted(arguments, refused);
     };
     Some(match resolved {
-        Ok(called) => run(called, context, stdin, ran),
+        Ok(called) => {
+            let typed = crate::alias::first_word(arguments)
+                .and_then(|(at, _)| arguments.get(at)?.to_str().map(str::to_owned));
+            run_typed(called, typed.as_deref(), context, stdin, ran)
+        }
         Err(refusal) => {
             let printer = Printer {
                 view: refused.run().clone(),

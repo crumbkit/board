@@ -1,0 +1,6 @@
+/projects:
+record ok /projects/p
+/tasks:
+record ok /tasks/a
+record ok /tasks/b
+record ok /tasks/c

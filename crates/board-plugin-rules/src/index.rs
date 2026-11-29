@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::glob;
-use crate::records::{Checker, Kind, ShowAt, rule_types};
+use crate::records::{Checker, Kind, Provides, ShowAt, Slot, rule_types};
 
 /// Each file a pattern can match, with `full`: its display path without the
 /// leading `/`, with `.json` put back when the display path dropped it. A
@@ -37,24 +37,69 @@ pub(crate) fn string_pairs<C: FromIterator<(String, String)>>(
         .collect())
 }
 
-/// Every valid control in the board's own tree. That includes one Board
-/// marks degraded only because a reference dangles, reaches the wrong
-/// type or reaches through a mount, which Board checks only of a valid
-/// record.
+/// Whether Board reads a record as valid, as an SQL condition: it marks
+/// it ok, or degraded only because a reference dangles, could not be read
+/// through a mount, reaches the wrong type or reaches through a mount,
+/// which Board checks only of a valid record. A macro, so `concat!` builds
+/// queries with it.
+macro_rules! readable {
+    () => {
+        "(status = 'ok' OR code IN ('board::ref::dangling', 'board::ref::unreadable', \
+         'board::ref::wrong_type', 'board::ref::through_mount'))"
+    };
+}
+pub(crate) use readable;
+
+/// Every valid control in the board's own tree, as [`readable`] reads it.
 const CONTROLS: &str = concat!(
     "SELECT logical, body FROM records WHERE type IN ",
     rule_types!(),
-    " AND source = 'worktree' \
-     AND (status = 'ok' OR code IN ('board::ref::dangling', 'board::ref::wrong_type', \
-     'board::ref::through_mount'))"
+    " AND source = 'worktree' AND ",
+    readable!()
 );
 
+/// Where the imposed set's registrations live in the board asked, as a
+/// literal. A macro, so `concat!` builds queries with it.
+macro_rules! imposed {
+    () => {
+        "/rules/imposed"
+    };
+}
+
 /// Each control in the board's own tree that Board marks degraded, by its
-/// logical path, or by its path when it has none.
+/// logical path, or by its path when it has none. A rule registered against
+/// a workflow stage under the imposed set's root is left out when it is
+/// [`readable`] and its `provides.file` names no entry, because `for-stage`
+/// reports that missing file as one row. Any other degraded stage rule,
+/// such as one outside the imposed set or one whose `sources` dangles, is
+/// listed.
 const DEGRADED: &str = concat!(
-    "SELECT COALESCE(logical, path), code FROM records WHERE type IN ",
+    "SELECT COALESCE(logical, path), code FROM records r WHERE type IN ",
     rule_types!(),
-    " AND status != 'ok' AND source = 'worktree' ORDER BY logical"
+    " AND status != 'ok' AND source = 'worktree' AND NOT (",
+    readable!(),
+    " AND substr(logical, 1, length('",
+    imposed!(),
+    "/')) = '",
+    imposed!(),
+    "/' AND CASE WHEN json_valid(body) THEN json_type(body, '$.show') END IS 'object'",
+    " AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.logical = ",
+    "json_extract(r.body, '$.provides.file')))",
+    " ORDER BY logical"
+);
+
+/// Every readable rule under the imposed set's root, with its body and,
+/// when Board marks it degraded, its code.
+const REGISTRATIONS: &str = concat!(
+    "SELECT logical, body, CASE WHEN status != 'ok' THEN code END FROM records WHERE type IN ",
+    rule_types!(),
+    " AND source = 'worktree' AND ",
+    readable!(),
+    " AND substr(logical, 1, length('",
+    imposed!(),
+    "/')) = '",
+    imposed!(),
+    "/'"
 );
 
 /// A rule as the board's own copy of the schema admits it, which equals
@@ -72,6 +117,7 @@ pub(crate) struct Control {
     kind: Option<Open<Kind>>,
     show: Option<Open<ShowAt>>,
     owed_by: Option<String>,
+    pub(crate) judged_by: Option<String>,
 }
 
 impl Control {
@@ -96,6 +142,11 @@ impl Control {
         (self.kind() == Kind::Obligation)
             .then(|| self.owed_by.clone())
             .flatten()
+    }
+
+    /// Whether the control names what left it owed, standing or not.
+    pub(crate) fn names_owed_by(&self) -> bool {
+        self.owed_by.is_some()
     }
 
     /// Whether the control is standing and yet names what left it owed.
@@ -158,17 +209,69 @@ pub(crate) fn first_strings<C: FromIterator<String>>(
         .collect())
 }
 
-/// Every valid control in the board's own tree, by its logical path.
+/// Every valid control in the board's own tree, by its logical path,
+/// except a rule registered against a workflow stage, whose `show` is an
+/// object: only `for-stage` gives one, so `check`, `for-path`, the mod and
+/// the other capabilities never list it.
 pub(crate) fn controls(host: &dyn Host) -> Result<BTreeMap<String, Control>, PluginError> {
+    Ok((records(host)?.into_iter())
+        .filter(|(_, record)| !staged(record))
+        .filter_map(|(logical, record)| Some((logical, Control::deserialize(&record).ok()?)))
+        .collect())
+}
+
+/// Every valid rule in the board's own tree, by its logical path, as JSON.
+fn records(host: &dyn Host) -> Result<Vec<(String, Value)>, PluginError> {
     let report = rows(host, CONTROLS)?;
-    Ok((report.rows.iter())
+    Ok((report.rows.into_iter())
+        .filter_map(|row| match <[Value; 2]>::try_from(row) {
+            Ok([Value::String(logical), Value::String(body)]) => {
+                Some((logical, parse_json(body.as_bytes()).ok()?))
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+/// Whether `record` is registered against a workflow stage: its `show` is
+/// an object.
+fn staged(record: &Value) -> bool {
+    record.get("show").is_some_and(Value::is_object)
+}
+
+/// A rule registered against a workflow stage, as `for-stage` reads it,
+/// with Board's code when it marks the rule degraded.
+#[derive(Deserialize)]
+pub(crate) struct Registration {
+    pub(crate) requirement: String,
+    pub(crate) summary: Option<String>,
+    pub(crate) show: Slot,
+    pub(crate) provides: Provides,
+    #[serde(skip)]
+    pub(crate) degraded: Option<String>,
+}
+
+/// Each readable rule under the imposed set's root registered against a
+/// workflow stage, by its logical path. One that a schema this Board does
+/// not ship admits, such as one with an unknown stage or no `provides`, is
+/// left out; Board's own schema refuses it, so `check` reports it.
+pub(crate) fn registrations(
+    host: &dyn Host,
+) -> Result<BTreeMap<String, Registration>, PluginError> {
+    Ok((rows(host, REGISTRATIONS)?.rows.into_iter())
         .filter_map(|row| {
-            let [Value::String(logical), Value::String(body)] = &row[..] else {
+            let [Value::String(logical), Value::String(body), code] =
+                <[Value; 3]>::try_from(row).ok()?
+            else {
                 return None;
             };
             let record = parse_json(body.as_bytes()).ok()?;
-            let control = Control::deserialize(&record).ok()?;
-            Some((logical.clone(), control))
+            if !staged(&record) {
+                return None;
+            }
+            let mut registration = Registration::deserialize(&record).ok()?;
+            registration.degraded = code.as_str().map(str::to_owned);
+            Some((logical, registration))
         })
         .collect())
 }

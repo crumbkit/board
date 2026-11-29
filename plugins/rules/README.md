@@ -29,7 +29,12 @@ such as a pull request body, instead of files.
   sentence, cut to 25 words.
 - `applies_to` holds references to entries. Board checks them, so renaming or
   deleting a referenced file makes the rule `board::ref::dangling` in
-  `board check`.
+  `board check`. When Board cannot read a referenced file through a mount,
+  because the mounted repository or its pinned commit cannot be read, the
+  rule is `board::ref::unreadable` instead. Board does not know whether the
+  file exists, so the rule is still owed and must not be deleted; run the
+  check again, and repair the mount with `board mount update` if it still
+  fails.
 - `paths` holds SQLite `GLOB` patterns, matched against each entry's path
   from the board's root, such as `docs/*.md`. In a `GLOB` pattern `*` also
   matches `/`. Patterns reach files in mounted boards, by their path through
@@ -101,16 +106,30 @@ such as a pull request body, instead of files.
   '<message naming the work>'` deletes the obligation in a commit whose
   message names the work; merging the work does not clear it.
 - `owed_by`, for an obligation, references what owes the work: a
-  `github/pull/v1`, a `review/report/v1` or a `plans/decision/v1`. The
+  `github/pull/v2`, a `review/report/v1` or a `plans/decision/v1`. A
+  `github/pull/v1`, which a rule written before `board github migrate
+  --apply` names, is still valid, but the report does not read it. The
   record's other text may still say so in words. `check`, `for-path` and
   `for-paths` return it. On a standing rule, `check` warns
   `rules::rule::owed_by_standing` in its `warnings`.
+- `judged_by` references the `runs/suite/v1` whose audit judges the rule,
+  such as `/suites/review`, for a rule a reader judges. `report` gives it in
+  the rule's row.
 - `show` says when to show the rule: `start` at session start, `edit`
   before the first edit of a file it covers, or `failing` only when `check`
   reports it failing. Left out, an obligation shows at `start`, a rule
   with a budget, version or zero checker when `failing`, and any other rule at
   `edit`. `check` reports failing only a rule with a budget, version or zero checker, so a rule without one that says
-  `failing` is never shown.
+  `failing` is never shown. An object `{"stage": ..., "agent": ...}`
+  registers the rule against a workflow stage instead, as the next section
+  says.
+- `provides`, which a rule registered against a stage must set, says what
+  it gives the agent: `{"provide": "skill", "file": "/skills/<name>/SKILL.md"}`,
+  a skill named by the directory that holds its `SKILL.md`, or
+  `{"provide": "context", "file": "/<file>.md"}`, a file whose text the
+  agent receives. Keep a context file under 120 words, or it may not fit
+  in the 150 words `for-stage` gives a stage; nothing refuses a longer one,
+  and a budget rule with `per: file` can hold such files to a limit.
 - `sources` holds references to what justifies the rule, such as a
   source note or an eval. Board checks them as it checks `applies_to`, so a
   dangling source makes `check` fail with `rules::rule::degraded`.
@@ -137,6 +156,32 @@ The plugin ships both schemas. `board plugin enable rules` writes them to
 `controls/control` and `controls/source` schemas under
 `.board/types/controls/`, which Board still reads until a later pull request
 of the rename deletes them.
+
+## Rules registered against a stage
+
+A rule whose `show` is `{"stage": ..., "agent": ...}` gives what it
+`provides` to one kind of agent at one workflow stage. The stages are
+`orient`, `plan`, `mockup`, `build`, `review`, `land` and `handoff`, and the
+kinds of agent are `lead`, `ux`, `builder` and `reviewer`. Both lists are
+fixed in Board.
+
+```json
+{
+  "$type": "rules/rule/v1",
+  "requirement": "A reviewer follows the review skill.",
+  "purpose": "Every review checks the same things.",
+  "summary": "Follow the review skill.",
+  "show": {"stage": "review", "agent": "reviewer"},
+  "provides": {"provide": "skill", "file": "/skills/review/SKILL.md"}
+}
+```
+
+Write each registration under `/rules/imposed/` in the board, because
+`for-stage` reads only that directory. A registration anywhere else reaches
+no agent, and nothing yet says so. `check`, `for-path`, `for-paths`,
+`evaluate`, `report` and the mod never list a registration, so no agent is
+told it twice. A Board released before `for-stage` refuses a rule that uses either
+field.
 
 ## Capabilities
 
@@ -223,7 +268,10 @@ of the rename deletes them.
   `rules::capture::invalid` when a version checker's `capture` does not
   compile or has no group, and with
   `rules::rule::degraded` when Board marks any rule degraded, under
-  any path. Each error names
+  any path. A rule degraded only by `board::ref::unreadable` is the
+  exception: it is checked as a live rule, `warnings` names it under any
+  path with code `board::ref::unreadable` and each reference it could not
+  read, and `passed` is false. Each error names
   every rule it applies to. A file counts once, however many references,
   patterns, links or mounts reach it, and a link's own file counts nothing.
   The call reads each file once, and resolves every rule's `applies_to`
@@ -357,7 +405,25 @@ of the rename deletes them.
   in a cell, such as `<br>`, reads as a space, and an ID written as inline
   code is read without its backticks.
 
-- `board rules report --path /repos/app` prints one `rules/report/v1`
+- `board rules for-stage --path /repos/app --stage orient --agent builder`
+  prints what the registrations under `/rules/imposed/` give a builder at
+  the orient stage: `skills`, each as its `rule`, `name`, `file` and
+  `summary` (the rule's, or else its requirement's first sentence);
+  `context`, each context file's text whole with its `rule`; `left_out`,
+  the rules that did not fit; and `refused`. Registrations are fitted by
+  rule path into 150 words, skipping any that do not fit, and `left_out`
+  and `refused` count outside the 150. A registration whose file is missing
+  is one `refused` row with `rules::stage::file_missing`, and one that Board
+  marks degraded for another reason, such as a dangling source, is one with
+  `rules::stage::degraded`; the others are still given, and the call exits
+  0. `rules check` still fails on the second kind, and on any degraded
+  stage rule outside `/rules/imposed/`; it skips only an imposed stage rule
+  whose file is missing. `--path` must resolve, but it does not yet narrow
+  the registrations. An unknown stage or kind of agent exits 1 with
+  `rules::stage::unknown`, and a `--path` Board cannot resolve exits 1 with
+  `rules::board::refused`. It writes nothing.
+
+- `board rules report --path /repos/app` prints one `rules/report/v2`
   document of the repository mounted at `/repos/app`, for its CI to upload,
   and writes nothing. `--path /` reports on the board's own tree. The
   document holds:
@@ -375,17 +441,51 @@ of the rename deletes them.
   - `rules`: each rule of the imposed set, the rules under `--imposed`,
     `/rules` when left out, that reaches a file in the repository, measured
     as `check` measures it, then each rule the mounted repository holds
-    itself, with `result` `unmeasured`. A budget is `within` or `over`, a
+    itself, measured the same way over the repository's files, with its
+    `paths` read from the repository's root; every one of them is listed,
+    so a budget or version rule that reaches no file is `within`. A
+    budget is `within` or `over`, a
     version rule `within` or `behind`, a zero rule takes its state, a rule
     this command does not measure is `written`, and a degraded rule, an
     invalid capture or an unreadable file is `unreadable` with its `code`.
-    File paths are from the repository's root, and `files`, `over` and
-    `behind` list at most 20, with the rest counted in `omitted`.
+    File paths are from the repository's root, and `files`, `over`,
+    `behind` and `pins` list at most 20, with the rest counted in
+    `omitted`. A rule also reaches the repository when a
+    `boundary/boundary/v1` in the rules board checks it and reaches the
+    repository: the boundary's `from` holds the repository's mount or a
+    path above it, or it has no `from` and its `to` matches
+    `github:<repository.name>`, without case. A rule only a boundary
+    reaches is `written`. Each row also gives:
+    - `pins`: every version a version rule found, with its `file`, `line`
+      and `found`, behind or not; empty for any other rule.
+    - `targets`: `file` when the rule reaches a file through `paths` or
+      `applies_to`, and `body` when a boundary that reaches the
+      repository checks it, so it applies to text such as a pull request
+      body. An unreadable rule and the repository's own rule have `file`
+      when they name any `paths` or `applies_to`. A reader treats a value
+      it does not know as unknown.
+    - `judged_by`: the suite the rule's `judged_by` names, or null.
+    - `owed_by`: for an obligation, the record its `owed_by` names, with
+      its `ref`, its `type` (null when Board finds no record there), and
+      for a `github/pull/v2` its `number` and the `url` its repository and
+      number give; null otherwise.
+    The repository's own rule names `judged_by`, `owed_by` and a zero
+    rule's `suite` as paths in the repository, and the report looks them
+    up below its mount; the row's `zero.suite` and `zero.run` are from the
+    repository's root.
   - `groups`: each `rules/group/v1` record and the state its members roll
-    up to: `failing` when one fails, `unreadable` when one is unreadable
-    and none fails, `passing` when every measured member passes, `written`
-    when none is measured, and `not_reached` when none reaches the
-    repository.
+    up to. A member pattern matches rule ids and suite paths, such as
+    `/suites/*-review`. `counts` counts the member rules by result, and
+    `suites` counts the member suites by their newest qualifying run:
+    `pass`, `fail`, and `no_run` when none qualifies or `runs.latest`
+    refused. The state is `failing` when a member rule fails or a member
+    suite's run failed; else `stale` when a member suite has no run; else
+    `unreadable` when a member rule is unreadable, `passing` when every
+    measured member passes, `written` when none is measured, and
+    `not_reached` when no member rule reaches the repository and no member
+    suite names it. The report no longer writes the result `unmeasured`,
+    which Board 0.1.6 and earlier gave the repository's own rules; the
+    schema keeps it.
   - `suites`: each suite of kind `compliance` whose `subjects` name the
     repository, its newest full run of a clean revision, when it finished
     (null when the run records no time), the commit its `versions.commit`
@@ -398,16 +498,33 @@ of the rename deletes them.
     `rules::report::run_commit_missing` when the clone lacks the run's
     commit, as a shallow CI checkout does (set `fetch-depth: 0`),
     `rules::report::run_commit_not_ancestor`, or `rules::report::no_git`.
+    `groups` lists the paths of the groups whose member patterns match
+    the suite, sorted.
   - `drift`: the repository's own rules with no imposed rule of the same
     path below the imposed root in `extra`, those whose fields differ in
     `differs`, and the imposed rules that reach no file in `not_reached`.
-  - `refused`: each refusal and warning met, with the rules, groups or
-    suites it concerns in `rules`. A warning leaves every row as it is:
+  - `refused`: each refusal and warning met, with the rules, groups,
+    suites or boundaries it concerns in `rules`, and `severity`, `warning`
+    or `refusal`. A warning leaves every row as it is but for the field it
+    names:
     - `rules::report::member_unmatched`: a group member pattern matches no
-      rule.
+      rule and no suite.
     - `rules::report::ci_env_invalid`: `GITHUB_RUN_ID` is set but is not
       a whole number, or another CI variable is missing or malformed, so
       `source_run` is null.
+    - `rules::report::judged_by_unreadable`: a rule's `judged_by` names no
+      suite Board reads as valid. The row keeps the path and its measured
+      result.
+    - `rules::report::owed_by_unreadable`: an obligation's `owed_by` names
+      no valid `github/pull/v2`, `review/report/v1` or
+      `plans/decision/v1`, or names a `github/pull/v1` or a pull request
+      whose repository is not on GitHub. The row keeps its measured
+      result, `ref` and `type`, with `number` and `url` null; `board github
+      ref` writes the pull request's record, and `board github migrate
+      --apply` rewrites a v1 one.
+      Board marks a rule whose `judged_by` or `owed_by` reaches nothing
+      degraded, but the report measures it, and this warning is its one
+      entry.
 
     A refusal marks a row `unreadable` or leaves a group or suite without
     a row:
@@ -418,6 +535,11 @@ of the rename deletes them.
       with. The refusal names the rule, and its row carries the same code.
     - `rules::report::group_unreadable`: Board marks a group invalid, and
       the group has no `groups` row.
+    - `rules::report::boundary_unreadable`: Board marks a boundary invalid,
+      and the rules it checks gain no `body` target from it, so a rule only
+      it reaches has no row. It names the boundary. The report cannot tell
+      whether an invalid boundary reaches the repository, so the refusal
+      shows in the report of every repository.
     - `rules::report::suite_unreadable`: a suite's body does not parse, and
       the suite has no `suites` row. The report reads every suite in the
       board, in every mount, so such a suite shows in the report of every

@@ -24,6 +24,6 @@
      ]},
     {"name": "land", "agent": "lead",
      "instruction": "Open the pull request with `board changes pr`.",
-     "checks": [{"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v1"]}]}
+     "checks": [{"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v2"]}]}
   ]
 }

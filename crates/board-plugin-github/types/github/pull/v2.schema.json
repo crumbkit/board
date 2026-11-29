@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "`github/pull/v2`: one pull request, at `/gh/<owner>/<repo>/pulls/<number>`.",
+  "properties": {
+    "$type": {
+      "const": "github/pull/v2",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "number": {
+      "description": "The number GitHub gave it in the repository.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "repository": {
+      "description": "The record of the repository it belongs to, such as /repositories/octo/widgets.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "board/repo/v2"
+    },
+    "title": {
+      "description": "Its title when the record was written; later edits on GitHub leave it as is.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "repository",
+    "number",
+    "$type"
+  ],
+  "title": "PullRecord",
+  "type": "object"
+}

@@ -52,10 +52,15 @@ plans, a prototype's record and its understanding checks. Git history holds earl
   the plan it writes. `board check` reports a reference
   that reaches nothing (`board::ref::dangling`) or a record of another type
   (`board::ref::wrong_type`).
-- `tickets` references the `jira/issue/v1` or `github/issue/v1` records the
-  change works on, and `pulls` its `github/pull/v1` records. The jira and
+- `tickets` references the `jira/issue/v1` or `github/issue/v2` records the
+  change works on, and `pulls` its `github/pull/v2` records. The jira and
   github plugins write those records; `board github ref --ref
-  owner/repo#number` writes a GitHub one. `board refs <ticket>` lists the
+  owner/repo#number` writes a GitHub one. Both lists still accept a
+  `github/issue/v1` or `github/pull/v1`, which a change written before
+  `board github migrate --apply` names, but the plugin reads only v2, and
+  `attach` accepts only v2. A stored flow version whose check names a v1
+  type counts the v2 record that replaced it, through one table in
+  change.rs, `same_kind`. `board refs <ticket>` lists the
   changes that reference a ticket.
 - `task` references the `tasks/task/v2` or `tasks/task/v3` the change does. `start` always
   sets it; the development flow's `task` check needs it.
@@ -112,8 +117,8 @@ that one record.
   `/controls/` or a `controls/control/v1` reads as its `/rules/` form.
   `board check` does not follow `rule`, because an obligation is deleted
   once its work is done and a plan snapshot never changes. `plan` checks the
-  path when it writes it: a record that is missing is
-  `changes::ref::dangling`, and an owed path that is no rule is
+  path when it writes it: a record that is missing is left out with the
+  warning `changes::ref::dangling`, and an owed path that is no rule is
   `changes::ref::wrong_type`. A plan's text
   takes no such paths: the `considered` and `obligations` checks read only
   these fields. A `### Considered` or `## Obligations left owed` heading
@@ -292,7 +297,8 @@ A v1 change and a migrated one both meet the development flow's gates,
 below, which block on more than the gates before flows did:
 
 - leaving plan, `owner-approval` needs a `plans/decision/v1` that the owner
-  signed, whose `refs` name the plan or the change, on every route, unless
+  signed, whose `refs` name the change and whose `decides` names a revision
+  of the plan, or an answer that approves the plan, on every route, unless
   the plan answers `ux` none and `data` none. Before
   flows only an `ask-first` change needed a decision, and any decision
   passed, a rejection or an agent's stub included. `considered` is new, and
@@ -371,10 +377,12 @@ of `changes` still fails `review`.
   change earns the output's `warnings` entry
   `changes::stop::question_unlinked`, and the stop is still recorded. Each
   call writes a new record.
-- `next --path /changes/<name>`: read-only. The change's `flow` (its name
-  and phases), its phase, each gate check as `pass` or `missing` with a
-  `detail`, its `actor`, whether it `blocks`, and when missing its
-  `remedy`; the instruction, with its placeholders filled; and `sync`.
+- `next --path /changes/<name> [--through <phase>]`: reads the gate, and
+  first writes the change's missing route and head as "Filling" below says;
+  it writes nothing else. The change's `flow` (its name and phases), its
+  phase, each gate check as `pass` or `missing` with a `detail`, its
+  `actor`, whether it `blocks`, and when missing its `remedy`; the
+  instruction, with its placeholders filled; and `sync`.
   An instruction that names `changes plan` or `changes.plan` ends with how
   to give its input, JSON on stdin with the fields `path`, `text`, `uses`
   and `paths`, plus `considered` and `owed` when the plan has them, and a
@@ -388,17 +396,73 @@ of `changes` still fails `review`.
   `waiting_on` names them and `ask` holds the question to put to them,
   built from those checks' details and remedies. `amended` lists the headings each
   `plan-amend` since the last full plan filled, and is left out when there
-  is none.
+  is none. `filled` lists, one line each, what "Filling" recorded or only
+  suggests, and is left out when there is neither. When the change has no
+  task and exactly one open task has its title, the `task` check's remedy
+  names `board changes attach --path <change> --task <that task>`.
+  `--through` names a phase of the change's flow, such as `land`. The
+  output then adds `ahead`: for each phase after the current one, up to and
+  including that phase, the phase's name and each of its checks with
+  `check`, `blocks` and `applies`, which says whether the check's `when`
+  holds under the plan. A check that applies has a `status`. A `sections`,
+  `considered`, `field`, `exists`, `rule-paths` or `planned-rule-paths`
+  check reads only the plan or the change record, so it is judged now as
+  `pass` or `missing`, with its `detail` and, when missing, its `remedy`.
+  Every other kind needs work that has not happened yet, such as a run or
+  a review, so its status is `later`, with its `remedy`. So is a `field`
+  check on `head` or `pulls` while the change has none, and a `rule-paths`
+  check, which reads the diff, while the change records no head. A `later`
+  remedy names a value that is not known yet as a placeholder, such as
+  `<head>` or `<suite>`. A check whose `when` reads an answer the plan
+  leaves out, or a section pattern that cannot be read, is `missing` with
+  the detail and remedy the gate in its phase would give. A check judged
+  `pass` ahead can still fail when its phase comes, after a later edit.
+  Without `--through` there is no `ahead`, and the output is unchanged. A
+  `--through` that names no phase of the flow is refused with
+  `changes::next::bad_through`, whose `phases` lists the flow's phases.
 - `sync` in the output of `open` and `next` is `{synced, stale, code,
   command}`: the day of the last sync, or null; `stale` when that is
   before today in UTC or null and sync has a pull request to read, with
   `code` `changes::sync::stale`; and `command`, `board changes sync`.
   Sync reads the pull request of a change in the board's own tree that is
   past its plan, not ended and records one. `next` is stale only for such a
-  change, and `open` only when some open change is one. Neither runs gh, so both stay
-  read-only and work offline.
+  change, and `open` only when some open change is one. Neither runs gh, so both work
+  offline. `advance` runs the sync first instead, as below.
+- Filling: `next` and `advance` record, before they read the gate, what a
+  change in a phase that is not final or paused lacks and Board can find.
+  A change with no route takes the route its mount's CODEOWNERS gives, as
+  `start` derives it with no handle, and `unowned` when CODEOWNERS names
+  no owners. A change with no head takes the HEAD of the caller's checkout
+  when the checkout is of the repository the mount reads, has a branch
+  checked out other than the one the mount follows, and holds a commit
+  that branch lacks. When the mount's clone lacks that commit, the
+  checkout's own ref of the followed branch decides. The head is filled
+  only when the change's plan has paths and the checkout's commits since
+  the followed branch touch one of them. Otherwise it is only suggested,
+  in a `filled` line that starts `head not filled:`. The head is also
+  only suggested in four other cases. Another open change on the mount
+  records that commit. Another open change records a commit beyond the
+  followed branch that the commit builds on, or that builds on the commit.
+  The checkout's branch has the name of another open change on the mount,
+  such as a branch `a` while `/changes/a` is open. Another open change in
+  build, review or land that records no head plans paths those commits
+  touch. A change in plan does not count, because its work is not on a
+  branch yet. A paused change does not count either, because `next` and
+  `advance` never fill a paused change. Board can still fill the wrong
+  head in four cases, and the `review` check, which judges the head, is
+  where they are caught. The first is commits of another change that
+  records no head and whose plan has no paths yet. The second is commits
+  of a paused change that records no head. The third is commits of a
+  change that records no head and is in a phase that only a board's own
+  flow defines, because only build, review and land count. The fourth is
+  commits of work that has no change. Board never fills a task.
 - `attach --path /changes/<name> [--ref <path>] [--ticket <path>] [--pull <path>] [--task <path>] [--route <route>] [--head <sha>] [--suite <path>]`
-  adds a reference once or sets the fields. `--task` sets `task`, and must
+  adds a reference once or sets the fields. `--head` takes a full commit as
+  given, and stores the full commit that 7 or more hex digits name in the
+  mount's clone. A prefix that names several commits is refused with
+  `changes::attach::head_ambiguous`, whose `matches` lists them, and one
+  that names no commit, or a clone Board cannot read, with
+  `changes::attach::head_unknown`. `--task` sets `task`, and must
   be a `tasks/task/v2` or `tasks/task/v3`. `--suite` sets `suite`, and must be a
   `runs/suite/v1`. `--ref` adds to the `records` of the plan the change names, and
   refuses a change whose `plan` names no plan record
@@ -415,21 +479,69 @@ of `changes` still fails `review`.
   check, `changes::data::not_signed` for an `understood` check
   of the data without rechecks, `changes::paths::outside_plan` for a
   `paths` check, `changes::prototype::never_lands` for a prototype's
-  `verdict` check, else `changes::gate::unmet`. Moving into `build` is also subject to the WIP
+  `verdict` check, else `changes::gate::unmet`. It fills first, as `next`
+  does: the output's `filled` says what it recorded, and so does `filled`
+  in the fields of each refusal that follows a fill. Moving into `build` is also subject to the WIP
   limit, below; `--over_limit '<why>'` goes past it. Moving into `done`,
   once the gate passes, reads the change's newest pull request with
   `gh api repos/<owner>/<repo>/pulls/<n>`, as `sync` does. The change
   moves only when GitHub reports it merged, and then records
   `merge_commit_url`. An open pull request, one closed without merging, a
-  404 and a newest pull reference that is not a `github/pull/v1` Board
+  404 and a newest pull reference that is not a `github/pull/v2` Board
   reads are refused with `changes::land::not_merged`, whose message says to
   merge with `board github merge --change <path>` or, for a closed one, to
   drop the change. A gh failure is `changes::land::gh_failed`. Neither
   writes anything. A change that records no pull request moves into
-  `done` without gh. The call receives `GH_TOKEN`, `GITHUB_TOKEN` and
+  `done` without gh. Once GitHub reports the merge, and before it writes
+  the change as `done`, `advance` closes through `tasks.done` each task
+  still open that the plan names under a `## Closes at merge` heading and
+  that is the change's own task or attached to it. When `tasks.done`
+  refuses one, the change stays in its phase, the tasks closed before it
+  stay closed, and `advance` refuses with `changes::land::tasks_not_closed`,
+  naming the task and the refusal; running it again skips the closed
+  tasks. Before it reads GitHub, `advance` into `done` refuses with
+  `changes::land::tasks_open` while a task attached to the change is
+  neither done nor dropped and the current plan does not name it under
+  `## Closes at merge`, as `sync` leaves such a change `owed`; a plan whose
+  text Board cannot read names no task. A change that records no pull
+  request has no merge to close its named tasks, so while one of them is
+  open `advance` refuses with `changes::land::no_merge` and closes nothing;
+  the remedy is to attach the pull request, or for the owner to close each
+  task. The call receives `GH_TOKEN`, `GITHUB_TOKEN` and
   `GH_CONFIG_DIR` for gh. A paused change is refused with
-  `changes::phase::paused`. Leaving `done` or `dropped` is
-  `changes::phase::final`, which points to `open` and `start`.
+  `changes::phase::paused`. Leaving `dropped` is
+  `changes::phase::final`, which points to `open` and `start`. `advance` on
+  a change already `done` succeeds and writes nothing, with
+  `outcome: already_done`, its `merge_commit_url` and a `line` that says so.
+- A stale board: before it reads the change, `advance` runs the sync when
+  the last sync was before today and sync has a pull request to read, the
+  test by which `open` reports `stale`. Its gh calls take at most 30
+  seconds in all, in place of sync's 540. The output's `synced` lists each
+  change that sync ended, as `{path, to}`, and is left out when no sync
+  ran. Each change the sync left for someone to act on is a warning with
+  its code, `changes::sync::owed`, `changes::sync::pull_not_found`,
+  `changes::sync::pull_unreadable` or `changes::sync::unread`, and a
+  detail that starts with its path. A sync that finishes records today,
+  as `sync` does. A sync cut short, at its 30 seconds or by one gh call
+  that runs past its own 20 seconds, as a hung gh does, writes the moves
+  it made, records no day, and adds `changes::sync::stale` to `warnings`
+  with the reason. One that gh fails, or whose write is refused, ends no
+  change and adds `changes::sync::gh_failed` or `changes::sync::stale`.
+  None of these refuses the advance, which then reads its change: one the
+  sync ended is `already_done`, or refused with `changes::phase::final`,
+  and a refusal carries `synced` and `warnings` in its fields.
+- Sync closes each task a plan closes at merge through `tasks.done` as it
+  reads that change's pull request, before the one commit that ends the
+  changes. When a later gh call fails or the commit is refused, those
+  tasks stay closed while their changes stay in their phases, and the
+  warning or refusal says so. The next sync ends those changes, because
+  their tasks are then closed.
+- The cost: the first advance of each day reads every open change's pull
+  request, one gh call each, about 6 seconds for 13 of them at 0.4 to 0.5
+  seconds a call. A board whose reads take more than 30 seconds is cut on
+  every advance, records no day, and never reads the changes after the
+  cut, because the sync reads them in the same order each time; run
+  `changes sync`, which has 540 seconds, on such a board.
 - `reflow --path /changes/<name> --flow <name>` moves the change to the
   current version of the flow named, the board's own or a shipped one,
   writing that version when the board lacks it, and returns `path`, `flow`
@@ -477,22 +589,23 @@ of `changes` still fails `review`.
 
   | `status` | When | What sync does | `code` |
   | --- | --- | --- | --- |
-  | `merged` | GitHub says it merged | `to` is `done`, and `merge_commit_url` is set; `detail` says when the change left `build` or `review`, whose gates it did not pass, and says when sync moved it from `land` without evaluating the land gates | none |
-  | `owed` | It merged, but a `tasks/task/v2` or `tasks/task/v3` that its plans' `records` reach, through any link, is not done or dropped | Leaves it; `detail` names the tasks | `changes::sync::owed` |
+  | `merged` | GitHub says it merged | Closes each open task the plan names under `## Closes at merge`, as `advance` does, then `to` is `done`, and `merge_commit_url` is set; `detail` names the tasks it closed, or with `--dry_run true` those it would close, says when the change left `build` or `review`, whose gates it did not pass, and says when sync moved it from `land` without evaluating the land gates | none |
+  | `owed` | It merged, but a `tasks/task/v2` or `tasks/task/v3` that its plans' `records` reach, through any link, is not done or dropped and the plan does not name it under `## Closes at merge`; or `tasks.done` refused a task the plan names there | Leaves it and closes nothing more; `detail` names the tasks, or the task and the refusal | `changes::sync::owed` |
   | `closed` | It closed without merging | `to` is `dropped`, and `dropped_reason` says so with the day it closed | none |
   | `open` | It is open | Leaves it | none |
   | `not_found` | GitHub answers 404, which it also answers when gh's account cannot see the repository | Leaves it; `detail` says to check `gh auth status`, and `command` drops it | `changes::sync::pull_not_found` |
   | `unread` | Board cannot read something the change depends on, such as a task beneath a mount that cannot be read | Leaves it; `detail` names what and the fix, and it has no `command`. Git or the index failing still refuses the whole sync | `changes::sync::unread` |
-  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v1` record Board reads | Leaves it; `command` attaches another | `changes::sync::pull_unreadable` |
+  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v2` record Board reads | Leaves it; `detail` says to migrate a `github/pull/v1` record with `board github migrate --apply`, and `command` attaches another | `changes::sync::pull_unreadable` |
   | `no_pull_request` | The change records no pull request | Leaves it; `command` resumes it when it has a `head`, else drops it | `changes::sync::no_pull_request` |
 
   Every move is written in one commit, and today's day goes to the cache. With `--dry_run true` nothing is written. When gh fails in any
   other way, cannot run, runs past 20 seconds, or the gh calls together run
   past 540 seconds, sync refuses with
-  `changes::sync::gh_failed` and writes nothing. A merged change moves to `done`
+  `changes::sync::gh_failed` and writes no change; a task an earlier entry
+  closed stays closed, and the next sync skips it. A merged change moves to `done`
   from any of those phases; `from` is in git history, so a change that
-  skipped review shows it. Sync never closes a change's own `task`; each
-  entry names it. The
+  skipped review shows it. Sync closes a change's own `task` only when the
+  plan names it under `## Closes at merge`; each entry names it. The
   call receives `GH_TOKEN`, `GITHUB_TOKEN` and `GH_CONFIG_DIR` for gh, and
   may run for 600 seconds.
 - `open [--kind build|prototype] [--limit <n>]`: read-only. Changes not
@@ -528,6 +641,10 @@ of `changes` still fails `review`.
   to `/changes/<name>/pr.md`, replacing an earlier one, and returns `path`,
   `command`, `pull_request` and `unreadable`. It never opens the pull request, never runs
   `gh` or git, and makes no model calls. See "The pull request body".
+  When the change's newest pull request or one of its tickets is a
+  `github/pull/v1` or `github/issue/v1` record, it refuses with
+  `changes::pr::not_migrated`, listing them in `fields.records`, and
+  writes nothing; run `board github migrate --apply` and try again.
 
 - `plan` takes `{path, text, uses, paths, answers}` as JSON on stdin:
   `board changes plan` with the JSON piped in. It also takes `path`, `text`,
@@ -559,12 +676,22 @@ of `changes` still fails `review`.
   the change named before. A plan whose text, `uses`, `paths` and `answers` equal
   those of the plan record the change names writes nothing and returns
   that record with `unchanged: true`; otherwise `unchanged` is false. It keeps each reference in `uses` once. It
-  refuses a reference that reaches nothing, or a record Board marks degraded
-  for anything but a broken reference of its own (`changes::ref::dangling`,
-  whose `refs` lists them); a directory (`changes::plan::directory`); a text
-  over 3,000 words (`changes::plan::too_long`); and Markdown documents in
-  `uses` over 3,000 words in all (`changes::plan::uses_too_long`). Words are
-  separated by whitespace. The last limit comes from
+  refuses a directory in `uses` (`changes::plan::directory`) and a text over
+  6,000 words (`changes::plan::too_long`), so a pasted log cannot become a
+  plan. It writes the plan and adds a `warnings` entry for each fault that
+  the gates catch at `advance`: a text over 3,000 words
+  (`changes::plan::too_long`), Markdown documents in `uses` over 3,000 words
+  in all (`changes::plan::uses_too_long`), each with the word count, and a
+  reference in `uses`, `considered` or `owed` that reaches nothing, or a
+  record Board marks degraded for anything but a broken reference of its
+  own (`changes::ref::dangling`). It leaves each such reference out of the
+  plan and lists it; a `considered` group left with no record is left out,
+  so the `considered` check then names any surfaced record the plan no
+  longer considers. It also warns with `changes::plan::sections_missing`
+  of each heading that a `sections` check of the change's flow, in any
+  phase, requires and the text lacks, such as the development flow's two
+  test sections, which land reads; it reads no check's `when`. Words are
+  separated by whitespace. The `uses` limit comes from
   `/evals/board-standards-selection` in the owner's board: agents that chose
   standards from each directory's `index.md` stayed within it.
 - `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>]`
@@ -650,8 +777,8 @@ of `changes` still fails `review`.
   plugin is not enabled.
 
 The WIP limit counts, for each repository, the active build changes in
-`build`, at most three, and apart from them the active prototypes in
-`build`, at most three. A change's repository is the clone Board says its
+`build`, at most five, and apart from them the active prototypes in
+`build`, at most five. A change's repository is the clone Board says its
 `mount` reads, keyed by that clone's `origin` as git gives it without the
 user's config, in its stored form: `owner/name` for GitHub, in any case,
 scheme (`git+ssh://` too), scp form, `www.` or ssh port, and the URL in
@@ -683,7 +810,7 @@ N is 3, or `BOARD_CHANGES_ACTIVE_DAYS` when that is set. A value that is
 not a whole number of at least 1 is refused with
 `changes::wip::bad_active_days`. A change with none of those days is idle.
 
-When three other active changes of the kind hold places for the repository,
+When five other active changes of the kind hold places for the repository,
 `advance` into `build`, `resume`, `reopen` and `prototype` refuse with
 `changes::wip::full`, unless `--over_limit '<why>'` is given. The refusal's
 fields, and with `--over_limit` the output's `warning`, hold `mount`,
@@ -902,11 +1029,11 @@ evaluated by kind:
 | Kind | Passes when |
 | --- | --- |
 | `sections` | the plan has text under each heading in `sections` |
-| `field` | the change sets `field` (`task`, `route`, `head`, `plan`, `tickets` or `pulls`), with at least `min` references; for `tickets` with `types`, at least `min` tickets Board reads as one of them; for `pulls` with `types`, the newest reads as a `github/pull/v1` |
+| `field` | the change sets `field` (`task`, `route`, `head`, `plan`, `tickets` or `pulls`), with at least `min` references; for `tickets` with `types`, at least `min` tickets Board reads as one of them; for `pulls` with `types`, the newest reads as a `github/pull/v2`. A ticket of a type a v2 replaced counts as the v1 the check names |
 | `records` | at least `min` attached records of `type` meet `where` (`at_head`, with `unchanged_by` as below, `values`, `no_findings`, `owner_signed`, which counts only a decision the owner signed, or for some checks the owner's answer as below, and `refs`, each of which a record's refs must name: `plan` is the plan, its text or the change), from different actors when `distinct` names a part of `by` |
 | `run` | an attached run of the change's suite with `scope` is clean, passing and on `head` |
 | `paths` | the diff edits only the plan's paths |
-| `tasks` | every attached task but the change's own is done or dropped |
+| `tasks` | every attached task but the change's own is done or dropped, or is named under the plan's `## Closes at merge` heading, which Board closes when the pull request merges; each path that section names is the change's own task or an attached task. Only a level-two `## Closes at merge` heading counts, running to the next heading of level one or two; lines in a fenced code block are not read; a path counts as a whole word, bare, in backticks or as a Markdown link's target. The detail of a passing check names the named tasks still open, which close at merge |
 | `understood` | a decision the owner signed references an attached understanding check of this change's `subject`, or the option the owner's attached answer chose names both the change and that record; with `rechecks`, each such check also holds rechecks of that many points, and the latest recheck of every point matches |
 | `mockups` | the `agreed` part: each mockup under UX is named by a decision the owner signed, or by the chosen option of the owner's attached answer in its attached question; the `neighbours` part: UX lists its neighbours; the `versioned` part: each mockup item names a version, as `version <id>` or a `/artifacts/<id>/versions/<id>` path; the `built` part: for each mockup version the plan names, a `changes/conformance/v1` at `head` says `match` with no difference listed, and the detail lists each element that is missing or different; both `agreed` and `neighbours` when `part` is left out |
 | `considered` | each path in the change's `surfaced` that still reaches something is in the plan's `uses` or its `considered` field |
@@ -940,13 +1067,18 @@ option approves no plan and `.../m1.png` does not name `.../m1`. A `board-ref`
 with a `#` fragment resolves to the path before it, and a fragment after
 `/` alone is malformed.
 
-The `mockups` check, a waiver and `owner-approval` read only which paths
-the chosen option names, never its wording. So only the option that agrees
-a mockup or waives a check may name the mockup's URL or board path or
-`<change>#<id>`, and that option must not name the bare change path. An
-option that names both the mockup and `/changes/<name>` also approves the
-plan, and an option such as "Revise <mockup URL>" agrees the mockup.
-Tests in `gates/tests/design.rs` pin both cases, so this rule is the guard.
+The `mockups` check and a waiver read only which paths the chosen option
+names, never its wording. So only the option that agrees a mockup or
+waives a check may name the mockup's URL or board path or `<change>#<id>`,
+and an option such as "Revise <mockup URL>" agrees the mockup.
+`owner-approval` reads the option id instead, so an option that names the
+mockup, `/changes/<name>` and a plan revision approves no plan unless it is
+the `approve` option of the approval question. Tests in
+`gates/tests/design.rs` pin both cases. Leave the bare change path out of
+an agreeing or waiving option all the same, for two reasons: `data-signed`
+counts a chosen option that names the change and an understanding record,
+and `changes.approve` offers Touch ID after any answer whose chosen option
+names the change.
 
 Every owner check (`owner_signed`, `understood`, `mockups` and a waiver)
 reads one rule. A decision counts as the owner's signature only when its
@@ -974,7 +1106,7 @@ change's path in the text of the option that approves it, and to attach
 the question and the answer with
 `board changes attach --path <change> --ref <path>`.
 
-Such a check also counts the owner's Touch ID approval of the current plan.
+Such a check also counts the owner's Touch ID approval of a plan revision.
 `changes.approve --path <change>` refuses with `changes::approve::not_chosen`
 unless an attached answer chose an option that names the change. Otherwise it
 asks Board's `decide` for the capability `changes.approve` at the change's
@@ -993,6 +1125,53 @@ check's detail says why.
 The questions pane runs `changes.approve` after an answer whose chosen option
 names the change it was attached to.
 
+Only an explicit approval of the plan counts, and each names the revision
+of the plan it approves, a record under `<change>/plans/`. A decision
+approves the plan only when its refs name the change and its `decides`
+names the revision it approves, such as the current plan's path or its
+`.md` file. A decision that decides anything else, such as a section of
+the plan, a question or an understanding check, approves nothing, though
+its refs or words name the current revision, and so does a decision with
+no `decides`. An answer approves the plan only when it chose the `approve`
+option of an attached question whose `blocks` is the change, and that
+option names the change and a revision, as the question `changes ask`
+files does ("Approve <change> as planned in <change>/plans/<id>"). A
+choice to revise, and a choice in any other question, approves nothing,
+even when its option names the change and the current revision. Record
+the owner's reply to that question with `plans answer`, never as a
+decision. A Touch ID approval approves the revision whose digest
+it signed; `next` tries each revision, newest first.
+
+The approval counts while the current plan does not differ from that
+revision in substance. The plan differs in substance when its `answers`
+differ, or when the text of its Outcome, Out of scope, UX or Data section
+differs once runs of whitespace are collapsed. A missing section counts as
+empty text. Any other change, such as `paths`, `owed`, `uses`, `considered`,
+the Tests sections, Problem or a decision log, is routine. A passing check
+whose approval is of an earlier revision names that revision and the
+routine parts changed since, and the reviewer raises a finding when such a
+change alters what the owner approved. A missing check names the approved
+revision and the parts the current plan changes. An approval of a revision
+Board no longer reads lapses too. When Board refuses to list the
+revisions, the check is missing and quotes the refusal.
+
+Two limits apply. `owner-approval` is a check of the plan phase, so the
+lapse applies only while the change is in plan; a plan rewritten in build,
+review or land is not judged against the owner's approval again. And an
+answer's approval is judged against the approved revision's record and
+text as Board holds them now, so it trusts that no one edits a revision's
+files in place; only the Touch ID approval's digest notices such an edit.
+
+The `mockups` check compares versions too. An agreement names the
+mockup when its URL or board path is in the decision's `urls`, `refs` or
+words, or in the chosen option's text. An agreement that names one mockup
+names each version its words give as `version <id>`, or as a
+`/versions/<id>` path, anywhere in them; one that names several mockups
+names only the version written right after each mockup.
+An agreement naming versions counts only when one is the version the
+plan's Mockups item names; otherwise the check is missing and names both.
+An agreement that names no version counts, and the passing detail says so.
+
 Only the signed approval proves the owner chose. An answer's `by` and
 `written_by`, and a decision's `by.person`, are claims any writer can make.
 
@@ -1007,15 +1186,15 @@ These routes still pass a gate without the owner:
    `/flows/` and move the change onto it with `changes reflow`.
 3. A direct phase edit. An agent can write the change record with a later
    phase. `github.merge` reads only the land gate, which has no owner check.
-4. An approval that names the change. A decision whose `refs` name the
-   change, in place of a plan record, keeps counting after the plan is
-   written again.
-5. An option that names the change but does not approve it. The gate
-   counts any chosen option whose text names the change's path, so an
-   answer that chose "Reject /changes/<name>" counts as approval.
-6. An edited question. The gate reads the question's options as they are
+4. A hand-written approval question. The gate identifies the approval
+   question by its `blocks` and its `approve` option id, so a question any
+   writer files in that shape counts as `changes ask`'s, and an `approve`
+   option worded "Reject /changes/<name>/plans/<id> of /changes/<name>"
+   counts as approval.
+5. An edited question. The gate reads the question's options as they are
    now, so editing an option's text after the owner answered changes what
-   the answer counts for.
+   the answer counts for. Rewriting an answered option to name the current
+   revision binds the old answer to the current plan.
 
 Instructions, remedies and the rules of a `rule-paths` or
 `planned-rule-paths` check may name
@@ -1065,7 +1244,7 @@ The development flow's gates:
 
 | Leaving | Checks |
 | --- | --- |
-| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` the owner signed, with `by.person`, whose `refs` name the plan or the change, or the owner's attached `plans/answer/v1` whose chosen option, in its attached question, names the change, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
+| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` the owner signed, with `by.person`, whose `refs` name the change and whose `decides` names a revision of the plan, or the owner's attached `plans/answer/v1` that chose the `approve` option of an attached question blocking the change, whose text names the change and a revision of the plan, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
 | build | `head`; `suite-run`, waivable; `tasks` |
 | review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc`, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `obligations-settled`, with the escape heading `Obligations left owed` |
 | land | `test-sections`, What the tests prove and What the tests do not prove; `pull-request`; `rechecks`, which does not block, rechecks of two points, the latest recheck of each matching, when the plan answers `data` stored; `lifecycle-paths-at-land` and `lifecycle-none-paths-at-land`, the two review checks of `/rules/{repo}/lifecycle-paths` again, so each re-reads the diff at the recorded head and a record removed after review is gated |
@@ -1141,12 +1320,17 @@ A change moves into `done` through these states:
 | last phase, pull request merged | `advance`, gate passes | `done`, with `merge_commit_url` | Board |
 | last phase, pull request open | `github.merge --change`; GitHub reports the merge | `done`, through `advance` | Board |
 | last phase, pull request open | `github.merge --change`; a merge queue holds it | unchanged; `queued` is true | the agent runs `advance` once it merges |
-| any open phase but plan, pull request merged | `sync` | `done`, or left while a task is open | Board |
-| last phase, no pull request | `advance`, gate passes | `done` | Board |
+| any open phase but plan, pull request merged | `sync` | `done`, after it closes the tasks the plan closes at merge, or left while another task is open | Board |
+| last phase, no pull request | `advance`, gate passes | `done`; while a task the plan closes at merge is open, unchanged and refused `changes::land::no_merge` | Board; the owner closes the task |
+| last phase, an attached task open that the plan does not close at merge | `advance` | unchanged; refused `changes::land::tasks_open` | the agent closes or names the task |
 | last phase | gh fails | unchanged; refused `changes::land::gh_failed` | the agent checks `gh auth status` |
 
 `advance` reads GitHub before it writes, so a crash or a refusal leaves the
-change in its phase, and running it again reads GitHub again. `github.merge`
+change in its phase, and running it again reads GitHub again. It closes
+the tasks the plan closes at merge after GitHub reports the merge and
+before it writes the change, so a crash between them leaves those tasks
+closed and the change in land; running `advance` or `sync` again skips
+them and moves the change. `github.merge`
 sends the merge before it runs `advance`; a crash between them leaves the
 pull request merged and the change in land, and `advance` then moves it.
 The write names the change's blob, so a concurrent writer makes it fail
@@ -1193,8 +1377,8 @@ digits.
   quoted for a POSIX shell. Run it from a checkout of the repository on the
   change's `head`. The title is the change's `title` with its whitespace
   collapsed to single spaces.
-- `pull_request`: when the newest of `pulls` is a `github/pull/v1`, its
-  `url`. `command` is then
+- `pull_request`: when the newest of `pulls` is a `github/pull/v2`, the
+  page its repository and number give. `command` is then
   `null` and `pr.md` is not written.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
@@ -1214,7 +1398,7 @@ broken reference of its own is still read.
 | Work in progress | The change's `over_limit`, when set. |
 | Plan amendments | Each `changes/amendment/v1` since the last plan `plan` wrote, oldest first, with the headings it filled, when there are any. |
 | Files added to the plan's paths | Each file the change's diff edits that no path of its plan matches, when there are any, as the review gate's `paths` check names them, at most 50 with a count of the rest. When the change has no head or git cannot list the diff, it says why instead. |
-| `Closes <issue>` | The `url` of each `github/issue/v1` in `tickets`. |
+| `Closes <issue>` | The page of each `github/issue/v2` in `tickets`, from its repository and number. |
 
 Plan headings match without case. A plan section holds its subsections, and
 a `#` line inside a code fence is not a heading. An empty plan section
@@ -1223,8 +1407,7 @@ Text from a referenced record is put on one line, so it cannot add a heading
 or a list item. Paths and free text (a run's suite and summary, a case and
 its note, a report's author) go in inline code; empty text shows as
 `(empty)`. Each run names at most 20 failed, errored or skipped cases and
-counts the rest. `Closes` is left out for a
-`url` that holds whitespace. Evidence is listed by logical path, since a board path
+counts the rest. Evidence is listed by logical path, since a board path
 has no URL.
 
 ## The write guard
@@ -1304,7 +1487,15 @@ plan's text, `changes/<name>/plans/<stamp>.md`, stays writable.
 Only `board_record` refuses, and `unknown` in a board's checkout. Every other
 code is advice: the edit runs and
 the guard adds one line to the tool result that starts with the code, says
-the edit ran, and names what to do:
+the edit ran, and names what to do. The guard remembers the last verdict on
+each agent's edits of each mount, counting an edit that needed no advice. A
+later edit by the same agent whose line would say what that verdict said,
+apart from the file, runs with no line. A line that says something new, such
+as another phase, branch or change, is given in full, and so is advice that
+returns after an edit that needed none, such as a change paused again after
+an edit in build. `unknown` advice and every refusal are given on every
+edit. The guard keeps these verdicts until the mod reloads, and `/clear` or
+`/resume` starts over:
 
 - `changes::guard::board_record`: the file is the board config, a change
   record or a mount record. The refusal names the board command to use.
@@ -1343,7 +1534,10 @@ line. It cannot see:
   reloads, and `/clear` or `/resume` starts over. With no brief kept and a
   full window of 4,096 entries, the guard advises with
   `changes::guard::unknown`, since the oldest row left may be one another
-  agent wrote.
+  agent wrote;
+- an agent that lost a line of advice in a compaction. The guard has
+  already given that line to the agent, so it is not given again for that
+  mount until the verdict changes.
 
 The guard advises on an edit of every mounted repository that is not itself a
 known board, including the notes repositories a personal board mounts, such

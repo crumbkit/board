@@ -8,6 +8,7 @@ use std::time::Duration;
 use board_model::parse_json;
 use board_ops::{Host, PluginError, literal};
 use board_plugin::shape::Record;
+use board_plugin_github::records::Named;
 use board_repos::Date;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -15,8 +16,9 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::board::{self, body, readable, rows, text, tree_codes};
+use crate::gates::Revision;
 use crate::records::{
-    AttemptRecord, ChangeRecord, ChangeV1, DONE, DROPPED, Kind, PULL_TYPES, PlanRecord,
+    AttemptRecord, ChangeRecord, ChangeV1, DONE, DROPPED, Kind, PULL_TYPE, PlanRecord,
     PrototypeRecord, RUN_V1, State, TASK_TYPES, is_final,
 };
 use crate::refusal;
@@ -44,13 +46,23 @@ pub(crate) struct Referenced {
     pub(crate) unreadable_types: BTreeMap<String, String>,
 }
 
-/// Whether `a` and `b` are the two types an attempt has had, or two
-/// versions of a task.
-fn same_kind(a: &str, b: &str) -> bool {
-    [a, b]
+/// Whether `found`, a referenced record's type, counts as `wanted`, a type
+/// a stored flow names: the two types an attempt has had, two versions of
+/// a task, or a github type and the v2 that replaced it, so a stored flow
+/// that names github/pull/v1 or github/issue/v1 reads the v2 records
+/// `github migrate` writes.
+fn same_kind(found: &str, wanted: &str) -> bool {
+    [found, wanted]
         .iter()
         .all(|each| [AttemptRecord::TYPE, RUN_V1].contains(each))
-        || [a, b].iter().all(|each| TASK_TYPES.contains(each))
+        || [found, wanted].iter().all(|each| TASK_TYPES.contains(each))
+        || board_plugin_github::records::REPLACED.contains(&(wanted, found))
+}
+
+/// Whether a record of type `found` counts as one of `wanted`, the types a
+/// stored flow's check names.
+pub(crate) fn counts_as(found: &str, wanted: &[String]) -> bool {
+    (wanted.iter()).any(|each| found == each || same_kind(found, each))
 }
 
 impl Referenced {
@@ -337,6 +349,48 @@ pub(crate) fn attached_each(
     Ok(found)
 }
 
+/// Each revision of the change at `path`'s plan, oldest first: every plan
+/// record under its `plans/`, with its record as Board holds it and its
+/// text. A revision whose record does not read as an object is left out.
+pub(crate) fn revisions(host: &dyn Host, path: &str) -> Result<Vec<Revision>, PluginError> {
+    let prefix = format!("{path}/plans/");
+    let sql = format!(
+        "SELECT logical FROM records WHERE type = {} AND ({}) AND substr(logical, 1, {}) = {} \
+         ORDER BY logical",
+        literal(PlanRecord::TYPE),
+        sound(),
+        prefix.chars().count(),
+        literal(&prefix)
+    );
+    let paths: Vec<String> = (rows(host, &sql)?.iter())
+        .filter_map(|row| text(row.first()).map(str::to_owned))
+        .collect();
+    let held = board::get(host, &paths)?;
+    let records: Vec<(String, Map<String, Value>)> = (paths.into_iter().zip(held))
+        .filter_map(|(path, bytes)| match parse_json(&bytes?).ok()? {
+            Value::Object(record) => Some((path, record)),
+            _ => None,
+        })
+        .collect();
+    let texts: Vec<String> = (records.iter())
+        .map(|(_, record)| {
+            record
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    let read = board::get(host, &texts)?;
+    Ok((records.into_iter().zip(read))
+        .map(|((path, record), bytes)| Revision {
+            path,
+            record,
+            text: bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        })
+        .collect())
+}
+
 /// The plan record at `path` and its blob, or none when no valid plan is
 /// there.
 pub(crate) fn plan_at(
@@ -378,33 +432,31 @@ pub(crate) fn plans_at(
         .collect())
 }
 
-/// A pull request as its github/pull/v1 record names it: owner, repository,
-/// number and page.
+/// A pull request as its github/pull/v2 record names it: owner, repository,
+/// number and the page they give.
 pub(crate) struct Pull {
     pub(crate) owner: String,
     pub(crate) repo: String,
     pub(crate) number: u64,
     pub(crate) url: String,
 }
-/// The github/pull/v1 record at `reference`, or none when Board reads no
-/// such record there.
+/// The github/pull/v2 record at `reference`, or none when Board reads no
+/// such record there. A github/pull/v1 record is none, since Board reads it
+/// only once `github migrate --apply` rewrites it as v2.
 pub(crate) fn pull_of(host: &dyn Host, reference: &str) -> Result<Option<Pull>, PluginError> {
     if reference.is_empty() {
         return Ok(None);
     }
     let found = referenced(host, &[reference.to_owned()])?;
-    let Some((_, body)) = (found.of_type(PULL_TYPES[0])).next() else {
-        return Ok(None);
-    };
-    let field = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_owned);
-    Ok((|| {
-        Some(Pull {
-            owner: field("owner")?,
-            repo: field("repo")?,
-            number: body.get("number").and_then(Value::as_u64)?,
-            url: field("url")?,
-        })
-    })())
+    let named = (found.records.iter())
+        .filter(|(_, (found, _))| found == PULL_TYPE)
+        .find_map(|(_, (_, body))| Named::of(&Value::Object(body.clone())).ok());
+    Ok(named.filter(|named| named.pull).map(|named| Pull {
+        url: named.url(),
+        owner: named.owner,
+        repo: named.repo,
+        number: named.number,
+    }))
 }
 
 /// Today's UTC day.
@@ -628,31 +680,35 @@ pub(crate) struct LastSync {
     command: &'static str,
 }
 
+impl LastSync {
+    /// Whether the last sync was before today, or never, while sync has a
+    /// change to read.
+    pub(crate) fn stale(&self) -> bool {
+        self.stale
+    }
+}
+
 /// The key Board's cache keeps this board's sync day under: the SHA-256 of
-/// the board's repository path, or none when Board names no root.
-fn sync_key(host: &dyn Host) -> Result<Option<Vec<u8>>, PluginError> {
-    Ok(board::resolve(host, "/")?.map(|report| {
-        let root = report.location.board.repository;
-        Sha256::digest(root.as_os_str().as_encoded_bytes()).to_vec()
-    }))
+/// the board's repository path, the one `board refs /` gives, or none when
+/// the host names no board. It reads the path without a snapshot.
+fn sync_key(host: &dyn Host) -> Option<Vec<u8>> {
+    let root = host.board_root()?;
+    Some(Sha256::digest(root.as_os_str().as_encoded_bytes()).to_vec())
 }
 
 /// Records `day` as the day of the last writing sync in Board's cache, or
 /// says why the cache did not take it. A lost day only makes `next` and
 /// `open` on this checkout warn that sync is stale until a sync records one.
-pub(crate) fn record_sync(host: &dyn Host, day: &str) -> Result<Option<String>, PluginError> {
-    let Some(key) = sync_key(host)? else {
-        return Ok(None);
-    };
-    Ok(host
-        .cache(SYNC_PLACE, &key, day.as_bytes())
+pub(crate) fn record_sync(host: &dyn Host, day: &str) -> Option<String> {
+    let key = sync_key(host)?;
+    host.cache(SYNC_PLACE, &key, day.as_bytes())
         .err()
         .map(|error| {
             format!(
                 "Board's cache did not take {day} as the day of this sync ({error}), so `next` and \
              `open` on this checkout warn that sync is stale until a sync records it"
             )
-        }))
+        })
 }
 
 /// Whether `sync` reads the pull request of the change at `path`: a change
@@ -668,18 +724,18 @@ pub(crate) fn sync_reads(path: &str, change: &ChangeRecord) -> bool {
 /// The day the last writing sync ran and whether that is before today, with
 /// the warning when it is. With `reads` false sync has nothing to read for
 /// the answer, so it is never stale.
-pub(crate) fn last_sync(host: &dyn Host, reads: bool) -> Result<LastSync, PluginError> {
-    let synced = (sync_key(host)?)
+pub(crate) fn last_sync(host: &dyn Host, reads: bool) -> LastSync {
+    let synced = sync_key(host)
         .and_then(|key| host.cached(SYNC_PLACE, &key))
         .and_then(|bytes| String::from_utf8(bytes).ok());
     let today = today(host).to_string();
     let stale = reads && synced.as_ref().is_none_or(|day| *day < today);
-    Ok(LastSync {
+    LastSync {
         synced,
         stale,
         code: stale.then_some("changes::sync::stale"),
         command: SYNC_COMMAND,
-    })
+    }
 }
 
 #[cfg(test)]

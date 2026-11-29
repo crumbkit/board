@@ -364,8 +364,9 @@ fn a_mounted_answer_naming_its_question_in_its_own_board_answers_it() {
             "/lib/projects/m/questions/done",
             flag,
             value,
+            // The stored answer's words are Neither., so these differ.
             "--words",
-            "Neither.",
+            "Both.",
         ];
         let flags = if capability == "plans.answer" {
             &flags[..]
@@ -1106,4 +1107,156 @@ fn put_refuses_a_misspelt_field_whose_right_spelling_the_record_lacks() {
         stderr.contains("board put kept /alternative, which its type does not name, since it is one edit from /alternatives, which the record lacks; rename it"),
         "{stderr}"
     );
+}
+
+/// A question `plans.ask` files and `plans.answer` answers is named with
+/// its answer on stderr by `board get`, which prints the question's stored
+/// bytes, still `open`, on stdout.
+#[test]
+fn get_of_a_question_that_plans_answer_answered_names_the_answer() {
+    let board = board();
+    let options = json!([{"id": "ship", "text": "Ship it."}]);
+    let asking = json!({
+        "project": "a",
+        "question": {"question": "Ship it?", "by": {"person": "ana"}, "options": options},
+    });
+    let filed = board.run_with(&["--json", "call", "plans.ask"], &asking.to_string());
+    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
+    let path = json(&filed)["data"]["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let unanswered = board.run(&["get", &path]);
+    assert_eq!(
+        text(&unanswered.stderr),
+        format!(
+            "{path}: no answer at {}; run board refs {path} to find an answer at another path\n",
+            path.replace("/questions/", "/answers/")
+        )
+    );
+    let answered = board.call(
+        "plans.answer",
+        &[
+            "--path",
+            &path,
+            "--option",
+            "ship",
+            "--words",
+            "Ship it today.",
+        ],
+    );
+    let shown = board.run(&["get", &path]);
+    assert_eq!(shown.code, 0, "{}", text(&shown.stderr));
+    let stored: Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(stored["status"], "open", "the stored status stays open");
+    assert_eq!(
+        text(&shown.stderr),
+        format!(
+            "{path}: answered by {} ({}): ship, \"Ship it today.\"\n",
+            answered["answer"].as_str().unwrap(),
+            answered["answered"].as_str().unwrap()
+        )
+    );
+}
+
+/// Answering again with the option and words already recorded, as an agent
+/// does when it retries after a timeout, succeeds, shows the stored answer
+/// and writes nothing. The twins give another option, or the same option
+/// with other words, and are refused, naming the stored answer.
+#[test]
+fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is_refused() {
+    let board = board();
+    let options = json!([{"id": "a", "text": "Go."}, {"id": "b", "text": "Stay."}]);
+    board.write(
+        "projects/a/questions/q.json",
+        &open(&json!({"options": options})),
+    );
+    board.committing();
+    let question = "/projects/a/questions/q";
+    let first = board.call("plans.answer", &["--path", question, "--option", "b"]);
+    assert_eq!(first.get("outcome"), None, "{first}");
+    let head = board.head();
+    // The words left out are the option's text, which is what was stored.
+    for flags in [
+        &["--path", question, "--option", "b"][..],
+        &["--path", question, "--option", "b", "--words", "Stay."],
+    ] {
+        let again = board.call("plans.answer", flags);
+        assert_eq!(
+            again,
+            json!({
+                "outcome": "already_answered",
+                "answer": "/projects/a/answers/q",
+                "question": question,
+                "choice": "b",
+                "words": "Stay.",
+                "answered": first["answered"],
+                "line": "already answered: /projects/a/questions/q has this answer at \
+                         /projects/a/answers/q",
+            })
+        );
+        assert_eq!(board.head(), head, "a repeat writes no commit");
+    }
+    for flags in [
+        &["--path", question, "--option", "a"][..],
+        &["--path", question, "--option", "b", "--words", "Stay put."],
+    ] {
+        let refused = board.refusal("plans.answer", flags);
+        assert_eq!(
+            refused["code"], "plans::answer::already_answered",
+            "{refused}"
+        );
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains("/projects/a/answers/q"), "{message}");
+    }
+    assert_eq!(board.head(), head);
+}
+
+#[test]
+fn open_and_waiting_read_a_question_alike_when_it_holds_an_id() {
+    let board = board();
+    board
+        .write("projects/a/questions/q.json", &open(&json!({})))
+        .write("projects/a/decisions/d.json", &decision(&json!({})));
+    let files = ["projects/a/questions/q.json", "projects/a/decisions/d.json"];
+    board.reads_alike_with_ids(&files, "plans.open", &[]);
+    board.reads_alike_with_ids(&files, "plans.waiting", &[]);
+}
+
+/// `board plans ask --project a --stdin` with the question on stdin,
+/// nested or flat, files it, and stderr names the stdin fields Board merged
+/// with the flag.
+#[test]
+fn plans_ask_with_a_project_flag_and_the_stdin_flag_reads_the_question_from_stdin_nested_or_flat() {
+    let board = board();
+    let nested = json!({"question": {"question": "Ship it?", "by": {"session": "local_0a1b"}}});
+    let filed = board.run_with(
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
+        &nested.to_string(),
+    );
+    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
+    assert_eq!(json(&filed)["data"]["output"]["outcome"], "filed");
+    assert!(
+        text(&filed.stderr)
+            .contains("note: Board merged stdin's field question with the flag --project\n"),
+        "{}",
+        text(&filed.stderr)
+    );
+    let flat = json!({"question": "Ship it now?", "by": {"session": "local_0a1b"}});
+    let filed = board.run_with(
+        &["--json", "plans", "ask", "--project", "a", "--stdin"],
+        &flat.to_string(),
+    );
+    assert_eq!(filed.code, 0, "{}", text(&filed.stderr));
+    let output = json(&filed);
+    assert_eq!(output["data"]["output"]["outcome"], "filed", "{output}");
+    assert!(
+        text(&filed.stderr).contains(
+            "plans.ask read the top-level fields by and question as the question's fields"
+        ),
+        "{}",
+        text(&filed.stderr)
+    );
+    let (paths, _) = listed(&board, &[]);
+    assert_eq!(paths.len(), 2, "{paths:?}");
 }

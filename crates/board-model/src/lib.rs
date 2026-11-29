@@ -8,6 +8,7 @@ mod effect;
 mod fields;
 mod flow;
 mod frontmatter;
+mod id;
 mod json;
 mod location;
 mod markdown;
@@ -18,6 +19,7 @@ mod pointer;
 mod record;
 mod refusal;
 mod repo;
+mod stage;
 mod stat;
 mod time;
 mod ui;
@@ -35,7 +37,10 @@ pub use crate::effect::{
 };
 pub use crate::fields::{Fields, Found, Known, Lined};
 pub use crate::flow::flow_version;
-pub use crate::frontmatter::{Feature, FrontmatterError, frontmatter};
+pub use crate::frontmatter::{
+    Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
+};
+pub use crate::id::{ID_CHARS, ID_KEY, IdError, RecordId, take_id, takes_id, with_id};
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
 pub use crate::markdown::{TEXT_BYTES, Text, links, reached, text};
@@ -59,6 +64,7 @@ pub use crate::repo::{
     Repo, RepositoryError, RepositoryRecord, URI_SCHEME, github_remote, origin_identity,
     record_uri, repo_identity, repository_schema, shown_remote,
 };
+pub use crate::stage::{AgentKind, Stage, UnknownName};
 pub use crate::stat::{Change, Stat};
 pub use crate::time::{moment, utc, utc_seconds};
 pub use crate::ui::{

@@ -11,7 +11,7 @@ use board_plugin::{
 use serde_json::Value;
 
 use crate::Board;
-use crate::host::{HostBoard, Hosted, Memo, PluginError, Settings, Variables};
+use crate::host::{HostBoard, Hosted, Memo, PluginError, Reshaped, Settings, Variables};
 use crate::plugins::{CallFailed, Plugins};
 
 impl Board {
@@ -31,7 +31,8 @@ impl Board {
     /// [`Board::call`] from a built-in plugin's call, whose snapshots are
     /// `memo`. A built-in capability whose `readOnlyHint` is true reads
     /// through them, and an installed one keeps them when the board commits
-    /// on put; before any other runs they are dropped.
+    /// on put, until the next read finds HEAD moved; before any other runs
+    /// they are dropped.
     pub(crate) fn call_sharing(
         &self,
         target: &Target,
@@ -49,12 +50,15 @@ impl Board {
             == Some(true);
         // Every write a built-in plugin's host offers (put, sync, mount
         // update, decide, a nested call that may write, a process in the
-        // board's tree) drops the memo it shares, and a commit moves HEAD,
-        // so a wrong hint cannot leave a stale read through the host. A
-        // process plugin's own `board put` moves HEAD only when the board
-        // commits on put.
+        // board's tree) drops the memo it shares, so a wrong hint cannot
+        // leave a stale read through the host. A process plugin's own
+        // `board put` moves HEAD only when the board commits on put, and
+        // the caller's next read compares HEAD.
         let built_in = matches!(chosen.origin, Origin::BuiltIn { .. });
         let memo = if read_only && (built_in || self.config().commit_on_put) {
+            if !built_in {
+                memo.doubt(self);
+            }
             Rc::clone(memo)
         } else {
             memo.forget();
@@ -90,7 +94,26 @@ impl Board {
             });
         }
         let _timed = self.timed("plugin.call");
-        let input = board_plugin::input(&chosen, input);
+        let mut reshaped = Vec::new();
+        let input = match &chosen.origin {
+            // A built-in capability may first read a near-miss input as the
+            // shape it takes.
+            Origin::BuiltIn { index, .. } => {
+                board_plugin::parsed(&chosen, input).and_then(|parsed| {
+                    let capability = &chosen.capability().name;
+                    let Reshaped { input, warnings } = (self.built_in.0[*index])
+                        .reshape(capability, parsed)
+                        .map_err(|reason| CallError::Reshape {
+                            plugin: chosen.manifest.name.clone(),
+                            capability: capability.clone(),
+                            reason,
+                        })?;
+                    reshaped = warnings;
+                    board_plugin::admit(&chosen, input)
+                })
+            }
+            Origin::Directory(_) => board_plugin::input(&chosen, input),
+        };
         let mut report = match &chosen.origin {
             Origin::Directory(_) if self.repositories().checkout().is_some() => {
                 return Err(CallFailed::AtCheckout {
@@ -121,7 +144,9 @@ impl Board {
                 self.hosted(&chosen, *index, input?, plugins, memo)?
             }
         };
-        report.warnings.splice(0..0, chosen.warnings);
+        report
+            .warnings
+            .splice(0..0, chosen.warnings.into_iter().chain(reshaped));
         Ok(report)
     }
 

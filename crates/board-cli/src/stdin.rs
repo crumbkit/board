@@ -2,11 +2,12 @@
 
 use std::ffi::OsString;
 use std::io::Read;
+use std::path::Path;
 
-use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, RecordType, Refusal, Role};
+use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, PluginName, RecordType, Refusal, Role};
 use board_ops::agent::AGENT_VARIABLE;
-use board_ops::{Board, Expect};
-use board_plugin::Target;
+use board_ops::{Board, CallFailed, Expect, KnownBoards, quoted};
+use board_plugin::{CallError, Target};
 use clap::Subcommand;
 use serde_json::{Map, Value};
 
@@ -107,61 +108,131 @@ pub(crate) fn put(
     }
 }
 
-/// Standard input as `board` reads it.
-pub(crate) trait Stdin: Read {
-    /// Whether a read returns at once, because the input holds data or has
-    /// ended.
-    fn ready(&self) -> bool;
-}
-
-/// Bytes in memory, which a read always returns at once.
-impl Stdin for &[u8] {
-    fn ready(&self) -> bool {
-        true
-    }
-}
-
-/// The process's stdin, asked with a poll that does not wait.
-impl Stdin for std::io::StdinLock<'_> {
-    fn ready(&self) -> bool {
-        use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
-        use std::os::fd::AsFd as _;
-        let mut polled = [PollFd::new(self.as_fd(), PollFlags::POLLIN)];
-        poll(&mut polled, PollTimeout::ZERO).is_ok_and(|ready| ready > 0)
-    }
-}
-
-/// Where a call's input comes from when no flag gives it.
+/// Where a call's input comes from.
 pub(crate) enum Input<'a> {
-    /// JSON on stdin.
-    Stdin(&'a mut dyn Stdin),
-    /// Nothing, since Board leaves stdin unread, with why when the
-    /// capability is installed.
-    Ignored(&'a mut dyn Stdin, Option<String>),
+    /// JSON on stdin, which is the whole input.
+    Stdin(&'a mut dyn Read),
+    /// The flags, over the JSON object on stdin, read to its end, which
+    /// `--stdin` or `-` asked for.
+    Beside(&'a mut dyn Read),
+    /// The flags alone, and stdin unread, with why when the capability
+    /// takes flags, which a `bad_input` refusal adds to its help when stdin
+    /// is no terminal.
+    Flags(Option<String>),
 }
 
-/// `call`: the target, or the capability alone, with the input as flags or,
-/// when no flag is given, from `stdin`. A terminal on stdin, or nothing read
-/// from it, is no input. A `bad_input` refusal of a call that left stdin
-/// holding data says so in its help.
+/// The JSON object on `stdin` that `--stdin` or `-` asked for, read to its
+/// end, or `None` when stdin is a terminal or holds only whitespace. JSON
+/// that does not parse, or that is not an object, is refused, since the
+/// caller meant it as the input.
+fn beside(context: &Context, stdin: &mut dyn Read) -> Result<Option<Map<String, Value>>, Refusal> {
+    if context.terminal {
+        return Ok(None);
+    }
+    let bytes = bounded(stdin).map_err(|error| unreadable(Code::PluginBadInput, &error))?;
+    let trimmed = bytes.trim_ascii();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let refused = |why: String| {
+        plain(
+            Code::PluginBadInput,
+            &format!("the stdin that --stdin asked Board to read {why}"),
+        )
+    };
+    match board_model::parse_json(trimmed) {
+        Ok(Value::Object(object)) => Ok(Some(object)),
+        Ok(_) => Err(refused(
+            "is JSON but not an object; give one JSON object, which the flags go over".to_owned(),
+        )),
+        Err(error) => Err(refused(format!("is not one strict JSON document: {error}"))),
+    }
+}
+
+/// `items` as a list in a sentence: `a`, `a and b`, or `a, b and c`.
+fn listed(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The note that says which of `stdin`'s fields Board merged with `flags`,
+/// and which of them a flag replaced, or `None` when either is empty.
+fn merged(stdin: &Map<String, Value>, flags: &Map<String, Value>) -> Option<String> {
+    if stdin.is_empty() || flags.is_empty() {
+        return None;
+    }
+    let fields: Vec<String> = stdin.keys().cloned().collect();
+    let given: Vec<String> = flags.keys().map(|name| format!("--{name}")).collect();
+    let noun = |items: &[String], one: &str, many: &str| {
+        if items.len() == 1 { one } else { many }.to_owned()
+    };
+    let replaced: Vec<String> = (flags.keys())
+        .filter(|name| stdin.contains_key(*name))
+        .map(|name| format!("--{name} replaced stdin's {name}"))
+        .collect();
+    let replaced = if replaced.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", replaced.join(", "))
+    };
+    Some(format!(
+        "note: Board merged stdin's {} {} with the {} {}{replaced}\n",
+        noun(&fields, "field", "fields"),
+        listed(&fields),
+        noun(&given, "flag", "flags"),
+        listed(&given),
+    ))
+}
+
+/// `call`: the target, or the capability alone, with the input from
+/// `stdin` when no flag is given, from the flags over the JSON object on
+/// stdin when `--stdin` or `-` asks for it, with a note on stderr naming
+/// the fields merged, or else from the flags alone. A terminal on stdin, or
+/// nothing read from it, is no input. A `bad_input` refusal of a call that
+/// left stdin unread, when stdin is no terminal, says why in its help.
+/// `unchosen` is the directory the run started in when no `-C`,
+/// `--personal` or `--board` chose the board; a `not_enabled` refusal there
+/// names in its hint the known boards that could run the call
+/// ([`elsewhere`]).
 pub(crate) fn call(
     board: &Board,
     context: &Context,
     printer: Printer,
-    target: &Target,
+    calling: (&Target, Option<&Path>),
     flags: Option<Map<String, Value>>,
     mut stdin: Input<'_>,
 ) -> Output {
-    let read = match (flags.filter(|flags| !flags.is_empty()), &mut stdin) {
-        (Some(flags), _) => Ok(Value::Object(flags).to_string().into_bytes()),
-        (None, Input::Stdin(stdin)) if !context.terminal => bounded(&mut **stdin),
-        (None, _) => Ok(Vec::new()),
+    let (target, unchosen) = calling;
+    let flags = flags.unwrap_or_default();
+    let mut note = None;
+    let (read, unread) = match &mut stdin {
+        Input::Stdin(stdin) if flags.is_empty() && !context.terminal => {
+            (bounded(&mut **stdin), None)
+        }
+        Input::Beside(stdin) => match beside(context, &mut **stdin) {
+            Ok(Some(mut object)) => {
+                note = merged(&object, &flags);
+                object.extend(flags);
+                (Ok(Value::Object(object).to_string().into_bytes()), None)
+            }
+            Ok(None) => (Ok(flagged(flags)), None),
+            Err(refusal) => return render::refused(printer, refusal),
+        },
+        Input::Flags(why) => (Ok(flagged(flags)), why.take()),
+        Input::Stdin(_) => (Ok(flagged(flags)), None),
     };
     let input = match read.map_err(|error| unreadable(Code::PluginBadInput, &error)) {
         Ok(input) if input.trim_ascii().is_empty() => b"{}".to_vec(),
         Ok(input) => input,
         Err(refusal) => return render::refused(printer, refusal),
     };
+    // What a plugin word's flags, and the stdin they merged, gave.
+    let given = matches!(stdin, Input::Beside(..) | Input::Flags(..))
+        .then(|| String::from_utf8_lossy(&input).into_owned())
+        .filter(|given| given != "{}");
     let known = match context.known() {
         Ok(known) => known,
         Err(refusal) => return render::refused(printer, *refusal),
@@ -173,22 +244,103 @@ pub(crate) fn call(
         (plugins.environment.inherited).or_insert(AGENT_VARIABLE, OsString::from(argv));
     }
     plugins.known = Some(&known);
-    match board.call(target, &input, &plugins) {
+    let output = match board.call(target, &input, &plugins) {
         Ok(report) => render::call(printer, &report),
         Err(error) => {
             let mut refusal = error.refusal();
-            if let Input::Ignored(stdin, Some(why)) = stdin
-                && refusal.code.as_str().ends_with("::bad_input")
-                && held(context, stdin)
-            {
+            let bad = refusal.code.as_str().ends_with("::bad_input");
+            if let Some(why) = unread.filter(|_| bad && !context.terminal) {
                 refusal.hint = Some(match refusal.hint.filter(|hint| !hint.is_empty()) {
                     Some(hint) => format!("{why}; {hint}"),
                     None => why,
                 });
             }
+            if let (Some(start), Some(plugin)) = (unchosen, not_enabled(&error))
+                && let Some(hint) = elsewhere(
+                    board,
+                    context,
+                    &known,
+                    start,
+                    (target, plugin),
+                    given.as_deref(),
+                )
+            {
+                refusal.hint = Some(hint);
+            }
             render::refused(printer, refusal)
         }
+    };
+    match note {
+        Some(note) => crate::guessed::noted(output, &note),
+        None => output,
     }
+}
+
+/// `flags` as the JSON input they give, or nothing when there are none.
+fn flagged(flags: Map<String, Value>) -> Vec<u8> {
+    if flags.is_empty() {
+        Vec::new()
+    } else {
+        Value::Object(flags).to_string().into_bytes()
+    }
+}
+
+/// The plugin `error` refuses as not enabled, if it does.
+fn not_enabled(error: &CallFailed) -> Option<&PluginName> {
+    match error {
+        CallFailed::Call {
+            source: CallError::NotEnabled { plugin },
+        } => Some(plugin),
+        _ => None,
+    }
+}
+
+/// The hint for a call of `target` refused because the board whose own
+/// tree holds `start` does not enable `plugin`, naming each other known
+/// board that mounts the repository holding `start` and enables it, or
+/// `None` when the opened board's own tree does not hold `start` or no
+/// such board is known. `given` is the input a plugin word's flags gave,
+/// which `board call` reads as JSON on stdin.
+fn elsewhere(
+    board: &Board,
+    context: &Context,
+    known: &KnownBoards,
+    start: &Path,
+    (target, plugin): (&Target, &PluginName),
+    given: Option<&str>,
+) -> Option<String> {
+    let opened = board.repository().path();
+    if board_tree::discover(start).as_deref() != Some(opened) {
+        return None;
+    }
+    let capability = match target {
+        Target::Named { capability, .. } | Target::Capability(capability) => capability,
+    };
+    let (home, cache) = (context.home.as_deref(), context.cache.as_deref());
+    let roots = board_ops::enabling(known, opened, start, plugin, home, cache);
+    let named: Vec<String> = (roots.iter())
+        .map(|root| quoted(&root.display().to_string()))
+        .collect();
+    let commands: Vec<String> = (named.iter())
+        .map(|root| format!("`board --board {root} call {plugin}.{capability}`"))
+        .collect();
+    let (boards, run) = match named.as_slice() {
+        [] => return None,
+        [one] => (format!("the known board {one}"), commands.join("")),
+        _ => (
+            format!("the known boards {}", named.join(", ")),
+            commands.join(" or "),
+        ),
+    };
+    let input = given.map_or_else(
+        || "the same input".to_owned(),
+        |json| format!("`{json}` as JSON on stdin"),
+    );
+    Some(format!(
+        "the board at {}, whose own tree holds this directory, does not enable {plugin}, but {boards} mount{s} this repository and enable{s} it; run {run} with {input}",
+        quoted(&opened.display().to_string()),
+        s = if roots.len() == 1 { "s" } else { "" },
+    ))
 }
 
 /// `type add`: the schema on stdin, with a note when the board already
@@ -231,18 +383,6 @@ fn bounded(stdin: &mut dyn Read) -> std::io::Result<Vec<u8>> {
 fn json_object(bytes: &[u8]) -> bool {
     bytes.trim_ascii_start().first() == Some(&b'{')
         && serde_json::from_slice::<serde::de::IgnoredAny>(bytes).is_ok()
-}
-
-/// Whether `stdin`, which a call left unread, holds more than whitespace.
-/// Board reads it once, and only when the read returns at once, so a pipe
-/// nobody closes does not hold up the refusal.
-fn held(context: &Context, stdin: &mut dyn Stdin) -> bool {
-    let mut start = [0; 512];
-    !context.terminal
-        && stdin.ready()
-        && stdin
-            .read(&mut start)
-            .is_ok_and(|read| !start[..read].trim_ascii().is_empty())
 }
 
 /// The refusal, with `code`, of stdin that cannot be read.

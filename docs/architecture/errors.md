@@ -11,9 +11,10 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `json` | `parse`, `merge_conflict`, `duplicate_key`, `too_large`, `not_utf8`, `lossy_number` |
 | `frontmatter` | `parse`, `unsupported`; see docs/architecture/records/frontmatter.md |
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` |
+| `id` | `malformed`, `missing`, `duplicate`, `changed`, `taken`, `exhausted` |
 | `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere` |
 | `schema` | `invalid`, `differs` |
-| `ref` | `malformed`, `dangling`, `wrong_type` |
+| `ref` | `malformed`, `dangling`, `unreadable`, `wrong_type` |
 | `path` | `malformed`, `shadowed`, `case_collision`, `not_found` |
 | `repo` | `unreadable`, `submodule`, `duplicate_remote`, `local_remote`, `invalid`, `path_mismatch`, `too_long` |
 | `symlink` | `outside`, `loop`, `dangling`; see docs/architecture/paths/symlinks.md |
@@ -21,7 +22,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `resolve` | `cycle`, `too_many_hops` |
 | `index` | `failed`: the disposable index could not be used, even in memory |
 | `query` | `invalid`: the SQL does not parse, would write, or is more than one statement |
-| `query` | `timeout`: the statement ran longer than 1 s |
+| `query` | `timeout`: the statement ran past 1 s (`board query`, `board search`) or 5 s (a Board command's own query) |
 | `refs` | `target_changed`: with `--field`, a target's file changed after the check, so its values were not read |
 | `put` | `stale`, `locked`, `through_mount`, `symlink`, `invalid`, `not_a_file` (a `--file` path names a directory or ends `.json`), `nul` (a file's text holds NUL), `no_identity`, `head_moved`, `failed` (the file could not be written), and the `--new` and `--bulk` codes in architecture/paths/writes.md |
 | `sync` | `no_remote`, `failed` (git refused the fetch or push), `edited`, `gave_up`, `timeout` (past 60 s), `rewound`, `shallow`, `merging`; see docs/architecture/writes.md |
@@ -56,7 +57,7 @@ plugin's own code carries.
 | `plugin` | string | `plugin` codes from `call` that name one plugin; every plugin's own code | the plugin |
 | `capability` | string | `plugin::no_capability`, `plugin::ambiguous`, `plugin::bad_input` | the capability called |
 | `offered` | array of strings | `plugin::no_capability` when the named plugin lacks the capability | each capability that plugin offers |
-| `nearest` | string | `plugin::no_capability` when no plugin offers the capability and one offered name is near | the nearest offered name |
+| `nearest` | string, or array of strings for `path::not_found` | `plugin::no_capability` when no plugin offers the capability and one offered name is near; `path::not_found` when the deepest ancestor that resolves holds at most 10,000 entries and one is near the segment that missed | the nearest offered name; for a path, up to 5 segments in `ancestor`, nearest first: each that starts with the missed segment, then each within an edit distance of a third of its length, then each sharing a prefix of at least that third. A `.json` at the end of the missed segment is left out before ranking, a segment that starts with `.` is offered only when the missed segment starts with `.` too, and an entry git ignores is never offered. The hint names them, then still says to run `board ls` on `ancestor` for all |
 | `plugins` | array of strings | `plugin::ambiguous` | each enabled plugin that offers the capability |
 | `stderr` | string | `plugin::failed`, `plugin::timeout`, `plugin::too_large`, `plugin::bad_output`; every plugin's own code; `sync::failed` | the end of the plugin's stderr, or of git's, with bytes that are not UTF-8 replaced |
 | `tables` | array of strings | `query::invalid` for a missing table | every table and view |

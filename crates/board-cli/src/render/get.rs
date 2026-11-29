@@ -8,24 +8,29 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::kit::{Printer, Refused};
+use super::kit::{Note, Printer, Refused};
 use super::location;
 use crate::report::Output;
 
 /// `board get --help` after its options.
 pub(crate) const GET_HELP: &str = "\
-One path prints the file's bytes. Several print each after a `==> <path> <==`
-line, in order. A refused path does not stop the others; the exit code is 1.
+One path prints the file's bytes, or a folder's ls listing. Several print each
+after a `==> <path> <==` line, in order. A refused path does not stop the
+others; the exit code is 1.
 
 --json prints board/get-report/v2: `data` holds each file read and `failures`
-each path refused, by `index`. A file has its location, blob, `text` (or
-`base64`), and its `record` or a `code` saying why not.
+each path refused, by `index`. A file has its location, blob, `text` or
+`base64`, `record` and `id`, or in their place a `code`.
 
 At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
 names the paths `left_out`.
 
 Without --fetch, get prints a board/attachment/v1 record and never reaches
 the store that holds its bytes.
+
+Beside an open plans/question/v1, a line on stderr names the answer at its id
+under answers/, or says to run `board refs <question>`. The question's stored
+status stays `open`.
 
 Examples:
   board get /projects/p
@@ -38,12 +43,14 @@ Examples:
 /// the paths after it with one `board::output::over_budget`. When the board
 /// could not be read at all, every path is answered with that one error.
 /// Each path's refusal passes through `behind`. Exit 1 when any path is
-/// refused.
+/// refused. Once every answer is read, `notes` gives the lines that print on
+/// stderr in text and in `--json`, such as the answer beside a question.
 pub(crate) fn get(
     printer: Printer,
     paths: &[LogicalPath],
     answers: Result<impl Iterator<Item = Result<GetReport, ReadError>>, ReadError>,
     behind: &dyn Fn(Refusal) -> Refusal,
+    notes: impl FnOnce() -> Vec<String>,
 ) -> Output {
     let mut room = printer.view.room(GET);
     let mut batch = Batch::new(&["get"], "paths", paths);
@@ -65,7 +72,8 @@ pub(crate) fn get(
         };
         batch.push(answer.map_err(Refused::new));
     }
-    let mut output = printer.print(GET, Ok(batch));
+    let notes = notes().into_iter().map(Note::Always).collect();
+    let mut output = printer.noted(GET, batch, notes);
     if output.code != 0 && output.error.is_none() {
         output.error = Some(Code::OutputOverBudget.as_str().to_owned());
     }
@@ -83,7 +91,7 @@ pub(super) const LEAF: Leaf = Leaf::new(&["get"]).document(GET);
 
 /// One file in a `board/get-report/v2`: where it is, its blob, its stored
 /// bytes as `text` when they are UTF-8 and as `base64` when they are not,
-/// and its `record` or the `code` that says why it is not one.
+/// and its `record` and `id` or the `code` that says why it is not one.
 #[derive(Serialize, JsonSchema)]
 struct FileAnswer {
     #[schemars(with = "Value")]
@@ -93,6 +101,10 @@ struct FileAnswer {
     content: Bytes,
     #[serde(skip_serializing_if = "Option::is_none")]
     record: Option<Value>,
+    /// The record's stable id, which `record` leaves out, so a get followed
+    /// by a put keeps it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<String>,
 }
@@ -112,6 +124,7 @@ impl FileAnswer {
             blob,
             content: Bytes::new(report.bytes),
             record,
+            id: report.id.map(String::from),
             code,
         }
     }

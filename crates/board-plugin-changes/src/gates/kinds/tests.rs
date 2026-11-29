@@ -182,13 +182,18 @@ fn records_whose_refs_must_name_an_attached_type_and_be_owner_signed() {
 
 #[test]
 fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_head_is_named() {
-    let options = json!([{"id": "a", "text": format!("Approve {PATH}.")}]);
+    let options =
+        json!([{"id": "approve", "text": format!("Approve {PATH} as planned in {PATH}/plans/1.")}]);
     let records = [
-        ("/q", "plans/question/v1", json!({"options": options})),
+        (
+            "/q",
+            "plans/question/v1",
+            json!({"options": options, "blocks": PATH}),
+        ),
         (
             "/a",
             "plans/answer/v1",
-            json!({"question": "/q", "choice": "a", "by": {"person": PERSON}}),
+            json!({"question": "/q", "choice": "approve", "by": {"person": PERSON}}),
         ),
     ];
     let found = |rules: Value| {
@@ -445,6 +450,20 @@ fn a_tickets_check_with_types_needs_a_ticket_of_one_of_them() {
     );
     found.ticket_types = vec!["jira/issue/v1".to_owned()];
     assert_eq!(first(&found, list).status, Status::Pass);
+}
+
+#[test]
+fn a_stored_check_that_names_github_issue_v1_counts_a_v2_ticket_and_a_v2_check_no_v1_one() {
+    let check = |wanted: &str| json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": [wanted]}]);
+    let mut found = observed(&json!({"tickets": ["/gh/o/r/issues/1"]}), &[]);
+    found.ticket_types = vec!["github/issue/v2".to_owned()];
+    assert_eq!(first(&found, check("github/issue/v1")).status, Status::Pass);
+    assert_eq!(first(&found, check("github/issue/v2")).status, Status::Pass);
+    found.ticket_types = vec!["github/issue/v1".to_owned()];
+    assert_eq!(
+        first(&found, check("github/issue/v2")).status,
+        Status::Missing
+    );
 }
 
 #[test]

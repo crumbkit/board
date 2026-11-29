@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 
+use board_model::{AgentKind, Stage};
 use board_plugin::shape::{
     Accepts, Date, DottedVersion, Glob, LogicalGlob, Open, PathKey, Prose, Record, Ref, Summary,
     Tag, Url,
@@ -18,9 +19,14 @@ use serde_json::{Map, Value, json};
 /// a checker a program runs.
 ///
 /// It applies to the entries `applies_to` references and to every entry of
-/// the board whose path matches one of `paths`.
+/// the board whose path matches one of `paths`. A rule whose `show` is an
+/// object, so not a string, must set `provides`.
 #[derive(Debug, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend(
+    "if" = {"properties": {"show": {"not": {"type": "string"}}}, "required": ["show"]},
+    "then" = {"required": ["provides"]},
+))]
 pub struct RuleRecord {
     /// The record's type.
     #[serde(rename = "$type")]
@@ -54,7 +60,14 @@ pub struct RuleRecord {
     /// the first edit of a file it covers, or `failing` only when `check`
     /// reports it failing. Left out, an obligation shows at `start`, a
     /// control `check` measures when `failing`, and any other at `edit`.
-    pub show: Option<ShowAt>,
+    /// An object `{"stage": ..., "agent": ...}` registers the rule against
+    /// a workflow stage instead: `for-stage` gives what it `provides` to
+    /// that kind of agent at that stage, and `check`, `for-path` and the
+    /// mod never show it.
+    pub show: Option<Show>,
+    /// What a rule registered against a stage gives the agent: a skill, by
+    /// its `SKILL.md`, or a context file. Required when `show` is an object.
+    pub provides: Option<Provides>,
     /// What justifies the rule, such as a source note (`rules/source/v1`)
     /// or an eval.
     pub sources: Option<Vec<Ref>>,
@@ -62,7 +75,21 @@ pub struct RuleRecord {
     /// merge owes it, the review report that found it, or the decision that
     /// accepted it.
     pub owed_by: Option<Ref<OwedBy>>,
+    /// The suite whose audit judges the rule, such as `/suites/review`, for
+    /// a rule a reader judges.
+    pub judged_by: Option<Ref<JudgedBy>>,
 }
+
+/// What may judge a rule: a suite, whose runs record its audits.
+#[derive(Debug)]
+pub enum JudgedBy {}
+
+impl Accepts for JudgedBy {
+    const TYPES: &'static [&'static str] = &[SUITE_TYPE];
+}
+
+/// The type of a suite, which a rule's `judged_by` names.
+pub(crate) const SUITE_TYPE: &str = "runs/suite/v1";
 
 /// What may leave an obligation owed.
 #[derive(Debug)]
@@ -72,9 +99,18 @@ impl Accepts for OwedBy {
     const TYPES: &'static [&'static str] = &OWED_BY_TYPES;
 }
 
-/// The record types an obligation's `owed_by` may name.
-pub(crate) const OWED_BY_TYPES: [&str; 3] =
-    ["github/pull/v1", "review/report/v1", "plans/decision/v1"];
+/// The record types an obligation's `owed_by` may name. A github/pull/v1
+/// is still accepted, since a rule written before `github migrate` names
+/// one; Board reads only the github/pull/v2 that replaces it.
+pub(crate) const OWED_BY_TYPES: [&str; 4] = [
+    "github/pull/v1",
+    "review/report/v1",
+    "plans/decision/v1",
+    PULL_TYPE,
+];
+
+/// The pull request type Board reads.
+pub(crate) const PULL_TYPE: &str = board_plugin_github::records::PullRecord::TYPE;
 
 impl Record for RuleRecord {
     const TYPE: &'static str = "rules/rule/v1";
@@ -197,6 +233,49 @@ pub enum ShowAt {
     Start,
     Edit,
     Failing,
+}
+
+// When to show a rule: at a point of a session, or at a workflow stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+#[schemars(inline)]
+pub enum Show {
+    At(ShowAt),
+    Stage(Slot),
+}
+
+/// A workflow stage and the kind of agent a rule registered against it
+/// reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    /// The stage the rule registers against.
+    pub stage: Stage,
+    /// The kind of agent that receives it.
+    pub agent: AgentKind,
+}
+
+/// What a rule registered against a stage gives the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Provides {
+    /// `skill` for a skill, named by the directory that holds its
+    /// `SKILL.md`, or `context` for a file whose text the agent receives.
+    pub provide: Provide,
+    /// The skill's `SKILL.md`, or the context file. Keep a context file
+    /// under 120 words, or it may not fit in the 150 words `for-stage`
+    /// gives a stage.
+    #[schemars(with = "Ref")]
+    pub file: String,
+}
+
+// Whether a registration gives a skill or context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(inline)]
+pub enum Provide {
+    Skill,
+    Context,
 }
 
 impl ShowAt {

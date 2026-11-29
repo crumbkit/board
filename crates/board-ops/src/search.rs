@@ -177,14 +177,15 @@ pub struct Statement {
 }
 
 /// The statement for `query`, with `from:me` read as `owner`, the owner the
-/// known boards file names, or `None` when it names none.
+/// known boards file names, or `None` when it names none. `query` is one
+/// that [`fields::read`] gave, so each `type:` value is a short type's name;
+/// any other value matches nothing.
 ///
 /// # Errors
 ///
-/// Returns every `type:` value that names no short type, every `path:`
-/// value that does not start with `/` and every `from:me` when `owner` is
-/// `None`, in the order of the text, so nothing runs for a query with an
-/// error.
+/// Returns every `path:` value that does not start with `/` and every
+/// `from:me` when `owner` is `None`, in the order of the text, so nothing
+/// runs for a query with an error.
 pub fn compile(query: &Query, owner: Option<&str>) -> Result<Statement, Vec<SyntaxError>> {
     let mut errors = fields::check(query);
     let (mut filters, mut words) = (Vec::new(), Vec::new());
@@ -257,10 +258,10 @@ fn phrase(text: &str) -> String {
 }
 
 /// The SQL condition of one part, with the words of `trigrams` read from
-/// their sets, or the `from:me` values that name nobody
-/// because `owner` is `None`. A `type:` value that names no short type, or
-/// a `path:` value that does not start with `/`, matches nothing;
-/// [`fields::check`] reports it.
+/// their sets, or the `from:me` values that name nobody because `owner` is
+/// `None`. A `type:` value that names no short type matches nothing, and
+/// [`fields::read`] takes such a value out first. A `path:` value that does
+/// not start with `/` matches nothing, and [`fields::check`] reports it.
 fn condition(
     part: &Part,
     owner: Option<&str>,
@@ -341,7 +342,7 @@ fn condition(
 
 /// SQL that is 1 when `column` holds `text` in any ASCII case and 0 when it
 /// does not: `LIKE`, with each `%`, `_` and `\` in `text` escaped by `\`.
-fn holds(column: &str, text: &str) -> String {
+pub(crate) fn holds(column: &str, text: &str) -> String {
     let mut pattern = String::with_capacity(text.len() + 2);
     pattern.push('%');
     for character in text.chars() {
@@ -511,7 +512,7 @@ SELECT path, type, title, title_hits, body_hits, m FROM s",
 /// `text` as SQL that reads back as the same text: a blob literal of its
 /// UTF-8 bytes, cast to text. It holds only hex digits, so no character of
 /// `text` reaches the statement.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     format!("CAST(X'{}' AS TEXT)", hex(text.as_bytes()))
 }
 

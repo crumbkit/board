@@ -1,12 +1,14 @@
 ---
 name: github
-description: 'Record a GitHub pull request or issue as a typed record, and push, open or edit pull requests, comment, open issues, create release tags and publish releases only after the boundary passes what they send, and merge pull requests once the land gate of their change passes. Use it to name a pull request or issue in a record, and in place of git push and gh for sending. Run `board github ref --ref <owner>/<repo>#<number>`, or `board github push`, `pr-create`, `pr-edit`, `comment`, `issue-create`, `tag`, `release-create` or `merge` from the checkout. SKILL.md and README.md in the plugin''s directory say more.'
+description: 'Records GitHub pull requests and issues, and sends pushes, pull requests, comments, issues, tags, releases and merges once their gates pass. Use it in place of git push and gh for sending.'
 ---
 
 # github
 
 A pull request or issue that a record names should be a reference to its
-`github/pull/v1` or `github/issue/v1` record, so `board check` can follow it.
+`github/pull/v2` or `github/issue/v2` record, so `board check` can follow it.
+That record names its repository's `board/repo/v2` record, which the plugin
+writes beside it.
 Content you send to GitHub should go through this plugin's actions, so the
 boundary checks it first.
 
@@ -19,6 +21,9 @@ boundary checks it first.
    record that names it.
 3. Running it again is safe. When the record is already there, `written` is
    false and gh is not run.
+4. When it is refused as `github::record::old_version`, the board still
+   holds v1 records. Run `board -C <board> github migrate` to list what it
+   would rewrite, then `board -C <board> github migrate --apply`.
 
 ## Send to GitHub
 

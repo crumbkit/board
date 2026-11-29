@@ -1,4 +1,4 @@
-//! `report`: one `rules/report/v1` document of every rule, group and
+//! `report`: one `rules/report/v2` document of every rule, group and
 //! compliance suite that reaches a repository, what each found, where the
 //! repository's own rules differ from the imposed set, and every refusal.
 //! It writes nothing; a repository's CI uploads what it prints.
@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{LogicalPath, parse_json};
-use board_ops::{Host, PluginError, literal};
+use board_ops::{Host, PluginError};
 use board_plugin::shape::Tag;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,12 +15,12 @@ use serde_json::Value;
 use crate::check::{self, under};
 use crate::glob::glob;
 use crate::index::{self, Control};
-use crate::records::{Checker, GroupRecord, Kind, RULE_TYPES, ShowAt};
+use crate::records::{Checker, GroupRecord, Kind, ShowAt};
 use crate::version;
 use crate::zero;
 
-/// The most items a row's `files`, `over` and `behind` list; `omitted`
-/// counts the rest.
+/// The most items a row's `files`, `over`, `behind` and `pins` list;
+/// `omitted` counts the rest.
 pub(crate) const LISTED: usize = 20;
 
 /// The imposed set's root when `--imposed` is left out.
@@ -74,12 +74,20 @@ pub(crate) fn report(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         uncommitted: place.uncommitted(host),
         commit,
     };
-    let (mut rules, imposed_set) = imposed_rows(host, &scope, &place, &imposed, &mut refused)?;
-    let own = own_rows(host, &place)?;
+    let bodies = links::bodies(host, &place, &repository.name, &mut refused)?;
+    let reading = Reading {
+        scope: &scope,
+        place: &place,
+        root: &imposed,
+        bodies: &bodies,
+    };
+    let (mut rules, imposed_set) = imposed_rows(host, &reading, &mut refused)?;
+    let own = own_rows(host, &place, &mut refused)?;
     let drift = drift(&imposed_set, &imposed, &own);
     rules.extend(own.into_iter().map(|(row, _)| row));
-    let groups = groups(host, &mut rules, &imposed_set, &mut refused)?;
-    let suites = suites(host, &place, &repository, &mut refused)?;
+    links::linked(host, &place, &mut rules, &mut refused)?;
+    let mut suites = suites(host, &place, &repository, &mut refused)?;
+    let groups = groups(host, &mut rules, &mut suites, &imposed_set, &mut refused)?;
     let report = ReportRecord {
         tag: Tag::default(),
         generated: board_model::utc_seconds(host.settings().now),
@@ -127,6 +135,7 @@ fn source_run(host: &dyn Host, refused: &mut Vec<Refused>) -> Option<SourceRun> 
     }
     refused.push(Refused {
         code: "rules::report::ci_env_invalid".to_owned(),
+        severity: Severity::Warning,
         rules: Vec::new(),
         message: "GITHUB_RUN_ID is set, but GITHUB_REPOSITORY (owner/name), GITHUB_RUN_ID or \
                   GITHUB_RUN_NUMBER (whole numbers) or GITHUB_SHA (a full commit id) is missing \
@@ -197,15 +206,32 @@ impl Compared {
     }
 }
 
+/// What [`imposed_rows`] reads by: the path reported on, where the
+/// repository lies, the imposed set's root, and the rules a boundary
+/// reaching the repository checks.
+struct Reading<'a> {
+    scope: &'a LogicalPath,
+    place: &'a Place,
+    root: &'a LogicalPath,
+    bodies: &'a BTreeSet<String>,
+}
+
 /// The imposed rules' rows, each that reaches the repository measured as
-/// `check` measures it, and the imposed set by path below its root.
+/// `check` measures it, and the imposed set by path below its root. A rule
+/// reaches the repository when it reaches a file there or a boundary that
+/// reaches the repository checks it; one that only a boundary reaches is
+/// `written`.
 fn imposed_rows(
     host: &dyn Host,
-    scope: &LogicalPath,
-    place: &Place,
-    root: &LogicalPath,
+    reading: &Reading,
     refused: &mut Vec<Refused>,
 ) -> Result<(Vec<Row>, BTreeMap<String, ImposedRule>), PluginError> {
+    let Reading {
+        scope,
+        place,
+        root,
+        bodies,
+    } = *reading;
     let in_set = |logical: &str| logical.parse().is_ok_and(|path| under(&path, root));
     let mut measured = index::controls(host)?;
     measured.retain(|logical, _| in_set(logical));
@@ -219,6 +245,7 @@ fn imposed_rows(
     let reached = check::reach(host, scope, &measured)?;
     let touches_a_file =
         |logical: &str| !reached.files[logical].is_empty() || reached.unnamed.contains_key(logical);
+    let checked_by_a_boundary = |logical: &str| bodies.contains(logical);
     // Under the root `check` lists every rule; the report lists only those that reach a file.
     let applying: Vec<&String> = (reached.applying.iter())
         .filter(|logical| touches_a_file(logical))
@@ -232,76 +259,116 @@ fn imposed_rows(
     )?;
     let mut rows = Vec::new();
     for budget in budgets {
-        rows.push(budget_row(place, &measured[&budget.rule], &budget, refused));
+        let control = &measured[&budget.rule];
+        rows.push(budget_row(
+            place,
+            control,
+            &budget,
+            Source::Imposed,
+            refused,
+        ));
     }
     for pinned in versions {
+        let control = &measured[&pinned.rule];
         rows.push(version_row(
             place,
-            &measured[&pinned.rule],
+            control,
             &pinned,
+            Source::Imposed,
             refused,
         ));
     }
     for zeroed in zero::zeroed(host, &applying, &measured) {
-        rows.push(zero_row(&measured[&zeroed.rule], zeroed, refused));
+        let control = &measured[&zeroed.rule];
+        rows.push(zero_row(place, control, &zeroed, Source::Imposed, refused));
     }
     let shown: BTreeSet<String> = rows.iter().map(|row| row.id.clone()).collect();
-    for logical in applying {
+    let bodied = (measured.keys()).filter(|logical| checked_by_a_boundary(logical));
+    let listed: BTreeSet<&String> = applying.into_iter().chain(bodied).collect();
+    for logical in listed {
         if !shown.contains(logical) {
             rows.push(Row::of(logical, Source::Imposed, Some(&measured[logical])));
         }
     }
+    for row in &mut rows {
+        if touches_a_file(&row.id) {
+            row.targets.push(Target::File);
+        }
+    }
     for (logical, (code, message)) in &unreadable {
         let mut row = Row::of(logical, Source::Imposed, kept.get(logical));
+        if kept.get(logical).is_some_and(names_files) {
+            row.targets.push(Target::File);
+        }
         row.result = Outcome::Unreadable;
         row.code = Some(code.clone());
         refused.push(Refused {
             code: code.clone(),
+            severity: Severity::Refusal,
             rules: vec![logical.clone()],
             message: message.clone(),
         });
         rows.push(row);
     }
+    for row in &mut rows {
+        if checked_by_a_boundary(&row.id) {
+            row.targets.push(Target::Body);
+        }
+    }
     rows.sort_by(|one, other| one.id.cmp(&other.id));
-    let key = |logical: &str| below(logical, root.as_str());
-    let mut set: BTreeMap<String, ImposedRule> = BTreeMap::new();
-    for (logical, control) in &measured {
-        let reached = touches_a_file(logical);
-        let fields = Some(Compared::of(control));
-        let id = logical.clone();
-        set.insert(
-            key(logical),
-            ImposedRule {
-                id,
-                fields,
-                reached,
-            },
-        );
-    }
-    for logical in unreadable.keys() {
-        let fields = kept.get(logical).map(Compared::of);
-        let id = logical.clone();
-        set.insert(
-            key(logical),
-            ImposedRule {
-                id,
-                fields,
-                reached: true,
-            },
-        );
-    }
+    let in_reach = |logical: &str| touches_a_file(logical) || checked_by_a_boundary(logical);
+    let set = imposed_set(root, &measured, &kept, unreadable.keys(), &in_reach);
     Ok((rows, set))
+}
+
+/// The imposed set by path below `root`: each rule `measured`, which
+/// `reaches` says whether it reaches the repository, and each rule
+/// `unreadable`, which counts as reaching it, with its fields when `kept`
+/// holds them.
+fn imposed_set<'a>(
+    root: &LogicalPath,
+    measured: &BTreeMap<String, Control>,
+    kept: &BTreeMap<String, Control>,
+    unreadable: impl Iterator<Item = &'a String>,
+    reaches: &dyn Fn(&str) -> bool,
+) -> BTreeMap<String, ImposedRule> {
+    let key = |logical: &str| below(logical, root.as_str());
+    let mut set = BTreeMap::new();
+    for (logical, control) in measured {
+        let rule = ImposedRule {
+            id: logical.clone(),
+            fields: Some(Compared::of(control)),
+            reached: reaches(logical),
+        };
+        set.insert(key(logical), rule);
+    }
+    for logical in unreadable {
+        let rule = ImposedRule {
+            id: logical.clone(),
+            fields: kept.get(logical).map(Compared::of),
+            reached: true,
+        };
+        set.insert(key(logical), rule);
+    }
+    set
 }
 
 /// The imposed rules `report` cannot measure, each with its code and why:
 /// those Board marks degraded, and those whose version capture is invalid.
+/// A rule Board marks degraded only because its `judged_by` or `owed_by`
+/// reaches nothing or the wrong type is measured, and its row carries the
+/// one warning [`links::linked`] gives.
 fn unreadable_rules(
     host: &dyn Host,
     controls: &BTreeMap<String, Control>,
     in_set: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeMap<String, (String, String)>, PluginError> {
-    let mut unreadable: BTreeMap<String, (String, String)> = (index::degraded(host)?.into_iter())
+    let degraded: Vec<(String, Value)> = (index::degraded(host)?.into_iter())
         .filter(|(logical, _)| in_set(logical))
+        .collect();
+    let only_links = links::only_links_degraded(host, controls, &degraded)?;
+    let mut unreadable: BTreeMap<String, (String, String)> = (degraded.into_iter())
+        .filter(|(logical, _)| !only_links.contains(logical))
         .map(|(logical, code)| {
             let code = code.as_str().unwrap_or("rules::rule::degraded").to_owned();
             let message = format!(
@@ -326,9 +393,10 @@ fn budget_row(
     place: &Place,
     control: &Control,
     budget: &check::Checked,
+    source: Source,
     refused: &mut Vec<Refused>,
 ) -> Row {
-    let mut row = Row::of(&budget.rule, Source::Imposed, Some(control));
+    let mut row = Row::of(&place.id(&budget.rule, source), source, Some(control));
     row.used = Some(budget.used);
     row.max = Some(budget.max);
     row.result = if budget.used > budget.max {
@@ -355,30 +423,37 @@ fn version_row(
     place: &Place,
     control: &Control,
     pinned: &check::Pinned,
+    source: Source,
     refused: &mut Vec<Refused>,
 ) -> Row {
-    let mut row = Row::of(&pinned.rule, Source::Imposed, Some(control));
+    let mut row = Row::of(&place.id(&pinned.rule, source), source, Some(control));
     row.result = if pinned.behind.is_empty() {
         Outcome::Within
     } else {
         Outcome::Behind
     };
-    let behind: Vec<PinBehind> = (pinned.behind.iter())
-        .map(|pin| PinBehind {
-            file: place.relative(&pin.file),
-            line: u64::try_from(pin.line).expect("a line number fits in u64"),
-            found: pin.found.clone(),
-        })
-        .collect();
-    (row.behind, row.omitted.behind) = cut(behind);
+    let at = |pin: &check::FileBehind| Pin {
+        file: place.relative(&pin.file),
+        line: u64::try_from(pin.line).expect("a line number fits in u64"),
+        found: pin.found.clone(),
+    };
+    (row.behind, row.omitted.behind) = cut(pinned.behind.iter().map(at).collect());
+    (row.pins, row.omitted.pins) = cut(pinned.pins.iter().map(at).collect());
     (row.files, row.omitted.files) = cut(place.all_relative(&pinned.files));
     unreadable_row(&mut row, &pinned.unreadable, refused);
     row
 }
 
 /// A zero rule's row: its state, and what its suite's latest run reported.
-fn zero_row(control: &Control, zeroed: zero::Zeroed, refused: &mut Vec<Refused>) -> Row {
-    let mut row = Row::of(&zeroed.rule, Source::Imposed, Some(control));
+fn zero_row(
+    place: &Place,
+    control: &Control,
+    zeroed: &zero::Zeroed,
+    source: Source,
+    refused: &mut Vec<Refused>,
+) -> Row {
+    let id = place.id(&zeroed.rule, source);
+    let mut row = Row::of(&id, source, Some(control));
     row.result = match zeroed.state {
         zero::State::Zero => Outcome::Zero,
         zero::State::NotZero => Outcome::NotZero,
@@ -391,10 +466,11 @@ fn zero_row(control: &Control, zeroed: zero::Zeroed, refused: &mut Vec<Refused>)
     if let Some(code) = &zeroed.code {
         refused.push(Refused {
             code: code.clone(),
-            rules: vec![zeroed.rule.clone()],
+            severity: Severity::Refusal,
+            rules: vec![id.clone()],
             message: format!(
-                "the zero rule {} could not read the latest run of {}",
-                zeroed.rule, zeroed.suite
+                "the zero rule {id} could not read the latest run of {}",
+                zeroed.suite
             ),
         });
     }
@@ -407,8 +483,8 @@ fn zero_row(control: &Control, zeroed: zero::Zeroed, refused: &mut Vec<Refused>)
                 )
             })
             .collect(),
-        suite: zeroed.suite,
-        run: zeroed.run,
+        suite: place.id(&zeroed.suite, source),
+        run: (zeroed.run.as_deref()).map(|run| place.id(run, source)),
         age_s: zeroed.age_s,
     });
     row
@@ -426,6 +502,7 @@ fn unreadable_row(row: &mut Row, files: &[check::Unreadable], refused: &mut Vec<
     let named: Vec<&str> = files.iter().map(|file| file.file.as_str()).collect();
     refused.push(Refused {
         code,
+        severity: Severity::Refusal,
         rules: vec![row.id.clone()],
         message: format!(
             "Board cannot read {}, which {} reaches",
@@ -466,6 +543,14 @@ impl Row {
             show: control.map_or(ShowAt::Edit, Control::show),
             checker: (control.and_then(|control| control.checker.clone()))
                 .filter(|checker| !matches!(checker, Checker::Other(_))),
+            targets: Vec::new(),
+            judged_by: control.and_then(|control| control.judged_by.clone()),
+            owed_by: (control.and_then(Control::owed)).map(|path| OwedByRead {
+                path,
+                kind: None,
+                number: None,
+                url: None,
+            }),
             result: Outcome::Written,
             code: None,
             used: None,
@@ -473,43 +558,18 @@ impl Row {
             files: Vec::new(),
             over: Vec::new(),
             behind: Vec::new(),
+            pins: Vec::new(),
             omitted: Omitted::default(),
             zero: None,
         }
     }
 }
 
-/// The rules the mounted repository holds itself, each `unmeasured`, or
-/// `unreadable` when Board marks it degraded, with the fields drift
-/// compares.
-fn own_rows(host: &dyn Host, place: &Place) -> Result<Vec<(Row, Option<Compared>)>, PluginError> {
-    let Some((mount, _)) = &place.mount else {
-        return Ok(Vec::new());
-    };
-    let beneath = literal(&format!("{}/", mount.as_str()));
-    let sql = format!(
-        "SELECT logical, body, status, code FROM records WHERE type IN {RULE_TYPES} \
-         AND source != 'worktree' AND substr(logical, 1, length({beneath})) = {beneath} \
-         ORDER BY logical"
-    );
-    let mut rows = Vec::new();
-    for row in index::rows(host, &sql)?.rows {
-        let [Value::String(logical), body, status, code] = &row[..] else {
-            continue;
-        };
-        let control = (body.as_str())
-            .and_then(|body| parse_json(body.as_bytes()).ok())
-            .and_then(|record| Control::deserialize(&record).ok());
-        let id = place.relative(logical);
-        let mut out = Row::of(&id, Source::Repository, control.as_ref());
-        out.result = Outcome::Unmeasured;
-        if status != "ok" {
-            out.result = Outcome::Unreadable;
-            out.code = Some(code.as_str().unwrap_or("rules::rule::degraded").to_owned());
-        }
-        rows.push((out, control.as_ref().map(Compared::of)));
-    }
-    Ok(rows)
+/// Whether `control` names files through `paths` or `applies_to`, which
+/// stands for reaching a file where the report does not measure reach.
+pub(crate) fn names_files(control: &Control) -> bool {
+    let named = |list: &Option<Vec<String>>| list.as_ref().is_some_and(|list| !list.is_empty());
+    named(&control.paths) || named(&control.applies_to)
 }
 
 /// Where the repository's own rules differ from the imposed set.
@@ -558,6 +618,7 @@ const INVALID_GROUPS: &str = "SELECT logical, COALESCE(code, '') FROM records \
 fn group_unreadable(logical: String, code: &str) -> Refused {
     Refused {
         code: "rules::report::group_unreadable".to_owned(),
+        severity: Severity::Refusal,
         message: format!(
             "Board marks the group {logical} invalid with {code}; run `board check {logical}` for why"
         ),
@@ -565,9 +626,10 @@ fn group_unreadable(logical: String, code: &str) -> Refused {
     }
 }
 
-/// Each group's rolled-up state, with each row given the groups it is in.
-/// A member pattern that matches no rule the report knows, reaching or
-/// not, is a `rules::report::member_unmatched` warning, and a group that
+/// Each group's rolled-up state, with each row and each suite given the
+/// groups it is in. A member pattern that matches no rule the report
+/// knows, reaching or not, and no suite is a
+/// `rules::report::member_unmatched` warning, and a group that
 /// Board marks invalid is a `rules::report::group_unreadable` refusal.
 /// Board marks a group ok only once its body passes the group schema,
 /// which [`GroupRecord`] derives, so every group `GROUPS` gives reads
@@ -575,11 +637,13 @@ fn group_unreadable(logical: String, code: &str) -> Refused {
 fn groups(
     host: &dyn Host,
     rows: &mut [Row],
+    suites: &mut [SuiteRow],
     set: &BTreeMap<String, ImposedRule>,
     refused: &mut Vec<Refused>,
 ) -> Result<Vec<GroupRow>, PluginError> {
     let known: BTreeSet<&str> = (set.values().map(|rule| rule.id.as_str()))
         .chain(rows.iter().map(|row| row.id.as_str()))
+        .chain(suites.iter().map(|suite| suite.id.as_str()))
         .collect();
     let known: Vec<String> = known.into_iter().map(str::to_owned).collect();
     let mut out = Vec::new();
@@ -596,41 +660,57 @@ fn groups(
             if !known.iter().any(|id| glob(pattern, id)) {
                 refused.push(Refused {
                     code: "rules::report::member_unmatched".to_owned(),
+                    severity: Severity::Warning,
                     rules: vec![logical.clone()],
                     message: format!(
-                        "the group {logical}'s member pattern {pattern} matches no rule"
+                        "the group {logical}'s member pattern {pattern} matches no rule and no \
+                         suite"
                     ),
                 });
             }
         }
+        let member = |id: &str| group.members.iter().any(|pattern| glob(pattern, id));
         let mut counts = Counts::default();
         let mut results = Vec::new();
         for row in rows.iter_mut() {
-            if group.members.iter().any(|pattern| glob(pattern, &row.id)) {
+            if member(&row.id) {
                 row.groups.push(logical.clone());
                 counts.add(row.result);
                 results.push(row.result);
             }
         }
+        let mut ran = SuiteCounts::default();
+        for suite in suites.iter_mut() {
+            if member(&suite.id) {
+                suite.groups.push(logical.clone());
+                ran.add(suite.run.as_ref().map(|run| run.outcome));
+            }
+        }
         out.push(GroupRow {
             id: logical,
             title: group.title,
-            state: rolled_up(&results),
+            state: rolled_up(&results, &ran),
             counts,
+            suites: ran,
         });
     }
     Ok(out)
 }
 
-/// The state `results`, a group's members' results, roll up to.
-pub(crate) fn rolled_up(results: &[Outcome]) -> GroupState {
-    if results.is_empty() {
+/// The state a group's members roll up to, from `results`, its member
+/// rules' results, and `suites`, its member suites' newest runs: failing
+/// when a rule fails or a suite's run failed, then stale when a suite has
+/// no run, then as the rules give.
+pub(crate) fn rolled_up(results: &[Outcome], suites: &SuiteCounts) -> GroupState {
+    if results.is_empty() && suites.is_empty() {
         GroupState::NotReached
-    } else if results.iter().any(|result| result.fails()) {
+    } else if results.iter().any(|result| result.fails()) || suites.fail > 0 {
         GroupState::Failing
+    } else if suites.no_run > 0 {
+        GroupState::Stale
     } else if results.contains(&Outcome::Unreadable) {
         GroupState::Unreadable
-    } else if results.iter().any(|result| result.passes()) {
+    } else if results.iter().any(|result| result.passes()) || suites.pass > 0 {
         GroupState::Passing
     } else {
         GroupState::Written
@@ -638,10 +718,13 @@ pub(crate) fn rolled_up(results: &[Outcome]) -> GroupState {
 }
 
 mod document;
+mod links;
+mod own;
 mod place;
 mod suites;
 
 pub(crate) use document::*;
+use own::own_rows;
 use place::Place;
 #[cfg(test)]
 use suites::run_commit;

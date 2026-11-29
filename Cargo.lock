@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "board-cli"
-version = "0.1.5"
+version = "0.1.8"
 dependencies = [
  "board-model",
  "board-ops",
@@ -190,10 +190,12 @@ dependencies = [
  "board-tree",
  "board-types",
  "board-validate",
+ "getrandom 0.3.4",
  "jiff 0.2.37",
  "proptest",
  "serde",
  "serde_json",
+ "strsim",
  "tempfile",
  "thiserror",
 ]
@@ -263,6 +265,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-plugin-github",
  "board-repos",
  "board-tree",
  "board-validate",
@@ -469,6 +472,10 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-plugin-boundary",
+ "board-plugin-github",
+ "board-plugin-plans",
+ "board-plugin-review",
  "board-plugin-runs",
  "board-scenario",
  "board-validate",
@@ -646,6 +653,7 @@ dependencies = [
  "proptest",
  "rustix",
  "serde_json",
+ "strsim",
  "tempfile",
  "thiserror",
 ]

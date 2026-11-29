@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use board_model::Object;
 use board_ops::{Host, Limit, Run, literal};
 use board_plugin::Target;
 use schemars::JsonSchema;
@@ -230,23 +231,24 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
                 "reason": "a failing sync of a board on this Mac belongs with that Mac's board",
             }),
         ),
-        (true, Some(path)) => {
+        (true, Some((path, blob))) => {
             let changed = before.is_none_or(|before| {
                 before.outcome != entry.outcome || before.found != entry.found
             });
             changed
-                .then(|| rewrite(host, &path, &body(entry)))
+                .then(|| rewrite(host, &path, &blob, &body(entry)))
                 .flatten()
         }
-        (false, Some(path)) => called("done", json!({"path": path, "push": false})),
+        (false, Some((path, _))) => called("done", json!({"path": path, "push": false})),
         (false, None) => None,
     }
 }
 
-/// The path of the open task titled for `name`'s board, if there is one.
-fn open_task(host: &dyn Host, name: &str) -> Result<Option<String>, String> {
+/// The path and blob of the open task titled for `name`'s board, if there
+/// is one, as the query that found it open read them.
+fn open_task(host: &dyn Host, name: &str) -> Result<Option<(String, String)>, String> {
     let sql = format!(
-        "SELECT logical FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
+        "SELECT logical, blob FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
          AND logical LIKE '/tasks/%' \
          AND json_extract(body, '$.title') = {} AND json_extract(body, '$.status') = 'open' \
          ORDER BY logical LIMIT 1",
@@ -255,20 +257,28 @@ fn open_task(host: &dyn Host, name: &str) -> Result<Option<String>, String> {
     let report = host
         .query(&sql, Limit::ALL)
         .map_err(|error| error.refusal().message)?;
-    Ok((report.rows.first())
-        .and_then(|row| row.first())
-        .and_then(Value::as_str)
-        .map(str::to_owned))
+    Ok(report.rows.first().and_then(|row| match row.as_slice() {
+        [Value::String(path), Value::String(blob), ..] => Some((path.clone(), blob.clone())),
+        _ => None,
+    }))
 }
 
-/// Puts `body` after the task's frontmatter, keeping the frontmatter.
-fn rewrite(host: &dyn Host, path: &str, body: &str) -> Option<String> {
+/// Puts `body` after the task's frontmatter, keeping the frontmatter, only
+/// if the task still holds `expect`, the blob the query that found it open
+/// read, so a task another session closed or edited since is refused as
+/// stale.
+fn rewrite(host: &dyn Host, path: &str, expect: &str, body: &str) -> Option<String> {
     let logical = path.parse().ok()?;
     let read = host.get_each(&[logical]).ok()?.into_iter().next()?.ok()?;
+    let Object::Blob(_) = read.location.object else {
+        return Some(format!(
+            "{path} is not a file, so its task text cannot be rewritten"
+        ));
+    };
     let text = String::from_utf8(read.bytes).ok()?;
     let end = text.get(4..)?.find("\n---\n")? + 4 + 5;
     let new = format!("{}\n{body}\n", &text[..end]);
-    let line = json!({"path": path, "text": new});
+    let line = json!({"path": path, "expect": expect, "text": new});
     (host.put(&[line]).err()).map(|error| error.refusal().message)
 }
 
@@ -296,6 +306,222 @@ mod tests {
         assert!(text.contains("team board"), "{text}");
         assert!(text.contains("2 findings"), "{text}");
         assert!(text.lines().count() <= 20);
+    }
+
+    /// The blob the task holds in the call's snapshot, and live unless a
+    /// test changes it.
+    const READ: &str = "1111111111111111111111111111111111111111";
+
+    /// A personal board holding one task, as `READ`, whose puts apply each
+    /// line's expect as Board does under its put lock. Another writer may
+    /// change the task just before the next put.
+    struct Holding {
+        settings: board_ops::Settings,
+        blob: std::cell::RefCell<String>,
+        racing: std::cell::RefCell<bool>,
+        landed: std::cell::RefCell<Vec<Vec<Value>>>,
+        /// The task's text.
+        text: std::cell::RefCell<String>,
+    }
+
+    const TASK: &str = "---\n$type: tasks/task/v3\ntitle: t\nstatus: open\n---\n\nOld.\n";
+
+    impl Holding {
+        fn new(racing: bool) -> Self {
+            Self {
+                settings: board_ops::Settings {
+                    now: std::time::SystemTime::UNIX_EPOCH,
+                    day_start: None,
+                    utc_offset: 0,
+                    caller: None,
+                    environment: board_ops::Variables::default(),
+                    cache_home: None,
+                },
+                blob: std::cell::RefCell::new(READ.to_owned()),
+                racing: std::cell::RefCell::new(racing),
+                landed: std::cell::RefCell::default(),
+                text: std::cell::RefCell::new(TASK.to_owned()),
+            }
+        }
+    }
+
+    impl Host for Holding {
+        /// The open-task query, answered from the call's snapshot, which
+        /// holds the task as `READ`.
+        fn query(
+            &self,
+            sql: &str,
+            _: Limit,
+        ) -> Result<board_ops::QueryReport, board_ops::QueryError> {
+            assert!(
+                sql.starts_with("SELECT logical, blob FROM records"),
+                "{sql}"
+            );
+            Ok(board_ops::QueryReport {
+                columns: vec!["logical".into(), "blob".into()],
+                rows: vec![vec![json!("/tasks/t.md"), json!(READ)]],
+                truncated: false,
+                over_budget: false,
+                memory: None,
+            })
+        }
+
+        fn refs(
+            &self,
+            _: &[board_model::LogicalPath],
+            _: board_ops::Absent,
+            _: &[String],
+        ) -> Result<Vec<Result<board_ops::RefsReport, board_ops::RefsError>>, board_ops::RefsError>
+        {
+            unreachable!("rewrite resolves no paths")
+        }
+
+        fn get_each(
+            &self,
+            paths: &[board_model::LogicalPath],
+        ) -> Result<Vec<Result<board_ops::GetReport, board_ops::ReadError>>, board_ops::ReadError>
+        {
+            let object = board_model::ObjectId::from_hex(&self.blob.borrow())
+                .map_or(board_model::Object::Directory, board_model::Object::Blob);
+            Ok(vec![Ok(board_ops::GetReport {
+                location: board_model::Location {
+                    board: board_model::Board {
+                        repository: std::path::PathBuf::from("/personal"),
+                        source: board_model::Source::WorkingTree,
+                    },
+                    path: "tasks/t.md".to_owned(),
+                    object,
+                    pointers: Vec::new(),
+                    follow: None,
+                },
+                display: paths[0].clone(),
+                bytes: self.text.borrow().as_bytes().to_vec(),
+                record: Ok(json!({})),
+                id: None,
+            })])
+        }
+
+        fn put(&self, lines: &[Value]) -> Result<board_ops::PutReport, board_ops::PutError> {
+            if self.racing.replace(false) {
+                *self.blob.borrow_mut() = "3333333333333333333333333333333333333333".to_owned();
+            }
+            let held = self.blob.borrow().clone();
+            for line in lines {
+                if line["expect"].as_str().is_some_and(|expect| expect != held) {
+                    return Err(board_ops::PutError::Stale {
+                        path: line["path"].as_str().unwrap().parse().unwrap(),
+                        found: board_model::ObjectId::from_hex(&held),
+                    });
+                }
+            }
+            self.landed.borrow_mut().push(lines.to_vec());
+            Ok(board_ops::PutReport {
+                writes: Vec::new(),
+                removed: Vec::new(),
+                absent: Vec::new(),
+                commit: None,
+                mended: Vec::new(),
+            })
+        }
+
+        fn call(
+            &self,
+            _: &Target,
+            _: &Value,
+        ) -> Result<board_plugin::CallReport, Box<board_model::Refusal>> {
+            unreachable!("rewrite calls no plugin")
+        }
+
+        fn board(
+            &self,
+            _: &board_ops::Elsewhere,
+        ) -> Result<Box<dyn Host + '_>, Box<board_model::Refusal>> {
+            unreachable!("rewrite opens no other board")
+        }
+
+        fn decide(
+            &self,
+            _: &str,
+            _: &board_model::LogicalPath,
+            _: Option<&board_ops::Shown>,
+        ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
+            unreachable!("rewrite asks the owner nothing")
+        }
+
+        fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
+            unreachable!("rewrite syncs nothing")
+        }
+
+        fn mount_update(
+            &self,
+            _: &board_model::LogicalPath,
+            _: Duration,
+        ) -> Result<board_ops::MountUpdateReport, board_ops::MountError> {
+            unreachable!("rewrite updates no mount")
+        }
+
+        fn settings(&self) -> &board_ops::Settings {
+            &self.settings
+        }
+    }
+
+    #[test]
+    fn a_rewrite_expects_the_blob_it_read_and_keeps_the_frontmatter() {
+        let host = Holding::new(false);
+        assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
+        let landed = host.landed.borrow();
+        assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
+        let text = landed[0][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("---\n$type: tasks/task/v3\n"), "{text}");
+        assert!(text.ends_with("---\n\nNew.\n"), "{text}");
+    }
+
+    #[test]
+    fn a_rewrite_of_a_task_that_holds_an_id_keeps_the_id_in_its_frontmatter() {
+        let host = Holding::new(false);
+        let held = TASK.replacen("---\n", "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n", 1);
+        *host.text.borrow_mut() = held;
+        assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
+        let landed = host.landed.borrow();
+        let text = landed[0][0]["text"].as_str().unwrap();
+        let expected = "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n$type: tasks/task/v3\n";
+        assert!(text.starts_with(expected), "{text}");
+        assert!(text.ends_with("---\n\nNew.\n"), "{text}");
+    }
+
+    #[test]
+    fn a_task_another_writer_changes_first_makes_the_rewrite_stale_and_writes_nothing() {
+        let host = Holding::new(true);
+        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
+        assert!(refused.contains("is not what --expect says"), "{refused}");
+        assert!(host.landed.borrow().is_empty(), "nothing is written");
+    }
+
+    #[test]
+    fn a_task_path_that_is_no_file_is_refused_with_a_message_and_nothing_is_written() {
+        let host = Holding::new(false);
+        *host.blob.borrow_mut() = String::new();
+        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
+        assert!(refused.contains("/tasks/t.md"), "{refused}");
+        assert!(host.landed.borrow().is_empty(), "nothing is written");
+    }
+
+    #[test]
+    fn an_open_task_the_snapshot_shows_unchanged_is_rewritten_expecting_its_blob() {
+        let host = Holding::new(false);
+        assert_eq!(task(&host, &entry(Outcome::Findings, 2), None), None);
+        let landed = host.landed.borrow();
+        assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
+    }
+
+    #[test]
+    fn a_task_another_session_closed_after_the_snapshot_makes_the_rewrite_refuse() {
+        let host = Holding::new(false);
+        *host.blob.borrow_mut() = "4444444444444444444444444444444444444444".to_owned();
+        let refused =
+            task(&host, &entry(Outcome::Findings, 2), None).expect("the rewrite is refused");
+        assert!(refused.contains("is not what --expect says"), "{refused}");
+        assert!(host.landed.borrow().is_empty(), "nothing is written");
     }
 
     #[test]

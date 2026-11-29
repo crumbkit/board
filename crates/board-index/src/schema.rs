@@ -3,7 +3,7 @@
 
 /// The index format, which names the index file. `open.rs` and
 /// docs/architecture/index.md say what a new format does to older files.
-pub const INDEX_VERSION: u32 = 32;
+pub const INDEX_VERSION: u32 = 33;
 
 /// Every table, created in an empty database. Object ids are lowercase hex
 /// and codes are their spelling, so a reader needs no Board types. A
@@ -71,6 +71,7 @@ CREATE TABLE blobs (
     type TEXT,
     code TEXT,
     reason TEXT,
+    id TEXT,
     PRIMARY KEY (blob, role)
 ) WITHOUT ROWID;
 -- A rowid table: SQLite writes rows of a few KiB faster to one than WITHOUT
@@ -202,10 +203,11 @@ CREATE TABLE resolutions (
     UNIQUE (key, path)
 );
 -- What the views look entries up by, so a query that names a logical path,
--- a blob or a record type reads those rows alone.
+-- a blob, a record type or a record's id reads those rows alone.
 CREATE INDEX decided_logical ON decided (logical);
 CREATE INDEX decided_blob ON decided (blob, role);
 CREATE INDEX blobs_type ON blobs (type);
+CREATE INDEX blobs_id ON blobs (id) WHERE id IS NOT NULL;
 ";
 
 /// Each source a run reached: the key its decision is kept under when the
@@ -344,7 +346,8 @@ SELECT
     d.code,
     coalesce(d.change, 'committed') AS change,
     d.role,
-    d.schema
+    d.schema,
+    b.id
 FROM temp.held AS d
 LEFT JOIN main.blobs AS b ON b.blob = d.blob AND b.role = d.role
 UNION ALL
@@ -360,7 +363,8 @@ SELECT
     f.code,
     f.change,
     f.role,
-    f.schema
+    f.schema,
+    b.id
 FROM temp.fresh AS f
 LEFT JOIN main.blobs AS b ON b.blob = f.blob AND b.role = f.role;
 CREATE TEMP VIEW IF NOT EXISTS blobs AS
@@ -376,7 +380,7 @@ SELECT * FROM main.texts AS o
 WHERE EXISTS (SELECT 1 FROM temp.held AS d WHERE d.blob = o.blob AND d.role IN ('markdown', 'json'))
    OR EXISTS (SELECT 1 FROM temp.fresh AS f WHERE f.blob = o.blob AND f.role IN ('markdown', 'json'));
 CREATE TEMP VIEW IF NOT EXISTS records AS
-SELECT e.source, e.path, e.logical, e.blob, e.type, e.status, e.code, b.body
+SELECT e.source, e.path, e.logical, e.blob, e.type, e.status, e.code, b.body, e.id
 FROM temp.entries AS e
 LEFT JOIN main.bodies AS b ON b.blob = e.blob
 WHERE e.kind = 'record';

@@ -12,10 +12,11 @@ use crate::check::tests::recording;
 use crate::records::CONTROL_TYPE;
 
 /// The types the plugin ships: its own, then those before the rename.
-const TYPES: [&str; 6] = [
+const TYPES: [&str; 7] = [
     "rules/rule/v1",
     "rules/source/v1",
     "rules/group/v1",
+    "rules/report/v2",
     "rules/report/v1",
     "controls/control/v1",
     "controls/source/v1",
@@ -55,7 +56,8 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "evaluate",
             "from-standards",
             "migrate",
-            "report"
+            "report",
+            "for-stage"
         ]
     );
     assert_eq!(manifest.description, skill_description());
@@ -247,6 +249,76 @@ fn the_control_schema_refuses_a_bad_kind_show_or_sources_and_admits_their_twins(
 }
 
 #[test]
+fn the_rule_schema_admits_both_forms_of_show_and_refuses_an_unknown_stage_agent_or_provide() {
+    let rule = |fields: Value| {
+        let base = json!({
+            "$type": "rules/rule/v1",
+            "requirement": "A reviewer follows the review skill.",
+            "purpose": "Every review checks the same things.",
+            "show": {"stage": "review", "agent": "reviewer"},
+            "provides": {"provide": "skill", "file": "/skills/review/SKILL.md"},
+        });
+        with(base, &fields)
+    };
+    let fields = |name: &str, value: Value| json!({ name: value });
+    let schema = shipped(RuleRecord::TYPE);
+    schema
+        .validate(&rule(fields("show", json!("edit"))))
+        .unwrap();
+    pairs(
+        &schema,
+        &[
+            (
+                rule(fields(
+                    "show",
+                    json!({"stage": "deploy", "agent": "reviewer"}),
+                )),
+                rule(fields(
+                    "show",
+                    json!({"stage": "land", "agent": "reviewer"}),
+                )),
+            ),
+            (
+                rule(fields(
+                    "show",
+                    json!({"stage": "review", "agent": "designer"}),
+                )),
+                rule(fields("show", json!({"stage": "review", "agent": "ux"}))),
+            ),
+            (
+                rule(fields("show", json!({"stage": "review"}))),
+                rule(fields("show", json!({"stage": "review", "agent": "lead"}))),
+            ),
+            (
+                rule(fields(
+                    "show",
+                    json!({"stage": "review", "agent": "lead", "why": "x"}),
+                )),
+                rule(json!({})),
+            ),
+            (without(rule(json!({})), "provides"), rule(json!({}))),
+            (
+                rule(fields(
+                    "provides",
+                    json!({"provide": "prompt", "file": "/c.md"}),
+                )),
+                rule(fields(
+                    "provides",
+                    json!({"provide": "context", "file": "/c.md"}),
+                )),
+            ),
+            (
+                rule(fields("provides", json!({"provide": "skill"}))),
+                rule(fields(
+                    "provides",
+                    json!({"provide": "skill", "file": "/s/SKILL.md"}),
+                )),
+            ),
+        ],
+    );
+}
+
+#[test]
 fn the_source_schema_refuses_a_bad_url_or_date_or_a_missing_field_and_admits_their_twins() {
     let source = |fields: Value| {
         let base = json!({
@@ -394,6 +466,34 @@ fn a_rule_names_its_checker_checker_and_its_source_has_its_own_type_and_the_old_
 }
 
 #[test]
+fn a_rule_may_name_the_suite_that_judges_it_by_reference_and_nothing_else() {
+    let schema = shipped(RuleRecord::TYPE);
+    let rule = |judged_by: Value| json!({"$type": RuleRecord::TYPE, "requirement": "R.", "purpose": "P.", "judged_by": judged_by});
+    let references = schema.references(&rule(json!("/suites/review")));
+    let pointers: Vec<String> = references.into_iter().map(|each| each.pointer).collect();
+    assert_eq!(pointers, ["/judged_by"]);
+    let schemas = Rules.schemas();
+    let (_, raw) = (schemas.iter())
+        .find(|(name, _)| name.as_str() == RuleRecord::TYPE)
+        .unwrap();
+    let accepts = &raw["properties"]["judged_by"]["x-board-type"];
+    assert!(
+        *accepts == json!("runs/suite/v1") || *accepts == json!(["runs/suite/v1"]),
+        "{accepts}"
+    );
+    pairs(
+        &schema,
+        &[
+            (
+                rule(json!(["/suites/review"])),
+                rule(json!("/suites/review")),
+            ),
+            (rule(Value::Null), rule(json!("/suites/other"))),
+        ],
+    );
+}
+
+#[test]
 fn the_sql_list_of_rule_types_names_the_type_constants() {
     let listed = format!("('{}', '{}')", RuleRecord::TYPE, CONTROL_TYPE);
     assert_eq!(records::RULE_TYPES, listed);
@@ -430,7 +530,7 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_check_is_answered() {
     assert_eq!(refused.code, "rules::call::unknown_capability");
     assert_eq!(
         refused.message,
-        "rules offers no capability budgets; it offers for-path, for-paths, check, evaluate, from-standards, migrate and report"
+        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
     );
     let check: CapabilityName = "check".parse().unwrap();
     let answered = Rules.call(&host, &check, json!({})).unwrap();

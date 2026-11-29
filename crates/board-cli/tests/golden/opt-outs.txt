@@ -108,13 +108,13 @@ suite/skip: Check::Twins
 
 help-budget/root: board
   Budget: 3200 bytes, where the default is 1500 bytes.
-  Reason: The root page lists all twenty-three commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.
+  Reason: The root page lists all twenty-eight commands under the goal each serves, the commands a newcomer runs first, and what a logical path and a record are, which STANDARDS.md 24 requires on one page. It also lists the global flags -C and --personal, which choose the board a run uses, and one line naming at most six of the plugins the board enables, which run as `board <plugin> <capability>`.
   Cost: Each read of the page can cost 1700 bytes more than the default, about 425 tokens.
 
 help-budget/command: board get
-  Budget: 1500 bytes, where the default is 1200 bytes.
-  Reason: get has two output formats, --fetch and --at, and a reader needs to know on one page that without --fetch get prints an attachment record and never reaches the store, and that --at reads every path in one commit.
-  Cost: Each read of the page can cost 300 bytes more than the default, about 75 tokens.
+  Budget: 1700 bytes, where the default is 1200 bytes.
+  Reason: get has two output formats, --fetch and --at, and a reader needs to know on one page that without --fetch get prints an attachment record and never reaches the store, that --at reads every path in one commit, and that beside an open question a line on stderr names its answer while the stored status stays open.
+  Cost: Each read of the page can cost 500 bytes more than the default, about 125 tokens.
 
 help-budget/command: board put
   Budget: 1710 bytes, where the default is 1200 bytes.
@@ -162,12 +162,12 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 37 declarations.
+board has 40 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
 
-root-verbs: board init, board check, board get, board ls, board log, board refs, board uri, board put, board rm, board sync, board call, board decide, board answer, board query, board search, board serve
+root-verbs: board init, board check, board get, board ls, board log, board refs, board uri, board put, board rm, board sync, board call, board decide, board answer, board query, board search, board about, board where, board serve
   Declares: Each command sits directly under the root as a verb.
   Reason: board's root commands are the verbs an agent types most, each acting on the board or a record, and a resource word before them would lengthen every call
 
@@ -219,6 +219,9 @@ document-name: board mount update
 document-name: board repo add
   Declares: The command prints board/repo-add-report/v2, where its path gives the name repo-add.
 
+document-name: board id find
+  Declares: The command prints board/id-find-report/v2, where its path gives the name id-find.
+
 document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.
 
@@ -248,6 +251,12 @@ text-line: board query
 
 document-name: board search
   Declares: The command prints board/search-report/v1, where its path gives the name search.
+
+document-name: board about
+  Declares: The command prints board/about-report/v1, where its path gives the name about.
+
+document-name: board where
+  Declares: The command prints board/where-report/v1, where its path gives the name where.
 
 document-name: board decide
   Declares: The command prints board/decide-report/v2, where its path gives the name decide.

@@ -21,8 +21,6 @@ pub enum ErrorCode {
     NothingToExclude,
     /// More than [`MAX_CHARS`](crate::MAX_CHARS) characters.
     TooLong,
-    /// A `type:` value that names no kind of record.
-    UnknownType,
     /// A `from:` value that names nobody, such as `me` on a board whose
     /// configuration names no owner.
     UnknownPerson,
@@ -42,7 +40,6 @@ impl ErrorCode {
             Self::EmptyPhrase => "empty_phrase",
             Self::NothingToExclude => "nothing_to_exclude",
             Self::TooLong => "too_long",
-            Self::UnknownType => "unknown_type",
             Self::UnknownPerson => "unknown_person",
             Self::RelativePath => "relative_path",
         }
@@ -161,10 +158,6 @@ pub(crate) fn message(code: ErrorCode, span: Span, field: Option<Field>, name: &
         (ErrorCode::TooLong, _) => format!(
             "A search holds at most {} characters; remove the text from here on.",
             crate::MAX_CHARS
-        ),
-        (ErrorCode::UnknownType, _) => format!(
-            "There is no type called {name}; use one of {}.",
-            crate::fields::type_names()
         ),
         (ErrorCode::RelativePath, _) => format!(
             "path:{name} needs a board path that starts with /, such as path:/tasks."

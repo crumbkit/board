@@ -100,20 +100,41 @@ impl Board {
 /// The issue record `octo/widgets#7` with `fields`.
 fn seven(fields: &Value) -> String {
     record(
-        json!({"$type": "github/issue/v1", "owner": "octo", "repo": "widgets", "number": 7}),
+        json!({
+            "$type": "github/issue/v2",
+            "repository": "/repositories/octo/widgets",
+            "number": 7,
+        }),
         fields,
     )
 }
 
+/// The v1 issue record `octo/widgets#7`, as Board wrote it before v2.
+fn seven_v1() -> String {
+    json!({
+        "$type": "github/issue/v1",
+        "owner": "octo",
+        "repo": "widgets",
+        "number": 7,
+        "url": "https://github.com/octo/widgets/issues/7",
+    })
+    .to_string()
+}
+
+/// The repository record of octo/widgets.
+const WIDGETS: &str = r#"{"$type": "board/repo/v2", "remote": "octo/widgets"}"#;
+
 #[test]
-fn a_pull_request_is_written_at_its_pulls_path_with_its_title() {
+fn a_pull_request_is_written_at_its_pulls_path_with_its_title_and_its_repository_record() {
     let board = board();
+    board.board.committing();
     board.gh_answers(&issue(12, "Add a widget", true), 0, "");
+    let commits = board.board.board.history().len();
     assert_eq!(
         board.call("octo/widgets#12"),
         json!({
             "path": "/gh/octo/widgets/pulls/12",
-            "type": "github/pull/v1",
+            "type": "github/pull/v2",
             "written": true,
             "url": "https://github.com/octo/widgets/pull/12",
             "title": "Add a widget",
@@ -122,15 +143,63 @@ fn a_pull_request_is_written_at_its_pulls_path_with_its_title() {
     assert_eq!(
         board.read("gh/octo/widgets/pulls/12.json"),
         json!({
-            "$type": "github/pull/v1",
-            "owner": "octo",
-            "repo": "widgets",
+            "$type": "github/pull/v2",
+            "repository": "/repositories/octo/widgets",
             "number": 12,
-            "url": "https://github.com/octo/widgets/pull/12",
             "title": "Add a widget",
         })
     );
+    assert_eq!(
+        board.read("repositories/octo/widgets.json"),
+        json!({"$type": "board/repo/v2", "remote": "octo/widgets"})
+    );
+    assert_eq!(
+        board.board.board.history().len(),
+        commits + 1,
+        "one commit holds both"
+    );
     assert_eq!(board.gh_argv(), ["api", "repos/octo/widgets/issues/12"]);
+    let checked = board.board.json(&["check"]);
+    assert_eq!(checked["summary"]["degraded"], 0, "{checked}");
+}
+
+#[test]
+fn a_second_number_of_a_recorded_repository_writes_only_its_own_record() {
+    let board = board();
+    board.board.committing();
+    board.gh_answers(&issue(12, "Add a widget", true), 0, "");
+    board.call("octo/widgets#12");
+    let repository = board.board.read("repositories/octo/widgets.json");
+    let commits = board.board.board.history().len();
+    board.gh_answers(&issue(13, "Add another", true), 0, "");
+    assert_eq!(board.call("octo/widgets#13")["written"], true);
+    assert_eq!(board.board.board.history().len(), commits + 1);
+    assert_eq!(
+        board.board.read("repositories/octo/widgets.json"),
+        repository
+    );
+}
+
+#[test]
+fn a_file_at_the_repository_path_that_is_not_its_record_is_refused_and_writes_nothing() {
+    let board = board();
+    board.board.write(
+        "repositories/octo/widgets.json",
+        r#"{"$type": "board/repo/v2", "remote": "octo/gadgets"}"#,
+    );
+    board.gh_answers(&issue(12, "Add a widget", true), 0, "");
+    let refused = board.refusal("octo/widgets#12");
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["code"]),
+        (
+            &json!("github::repo::occupied"),
+            &json!("board::repo::path_mismatch")
+        ),
+        "{refused}"
+    );
+    assert!(!board.exists("gh"));
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    assert_eq!(board.call("octo/widgets#12")["written"], true);
 }
 
 #[test]
@@ -142,18 +211,16 @@ fn an_issue_is_written_at_its_issues_path() {
         (&output["path"], &output["type"], &output["written"]),
         (
             &json!("/gh/octo/widgets/issues/7"),
-            &json!("github/issue/v1"),
+            &json!("github/issue/v2"),
             &json!(true)
         )
     );
     assert_eq!(
         board.read("gh/octo/widgets/issues/7.json"),
         json!({
-            "$type": "github/issue/v1",
-            "owner": "octo",
-            "repo": "widgets",
+            "$type": "github/issue/v2",
+            "repository": "/repositories/octo/widgets",
             "number": 7,
-            "url": "https://github.com/octo/widgets/issues/7",
             "title": "Widgets wobble",
         })
     );
@@ -176,15 +243,15 @@ fn a_second_ref_writes_nothing_asks_gh_nothing_and_reports_the_record_already_th
 #[test]
 fn an_issue_already_recorded_is_reported_without_asking_gh() {
     let board = board();
-    board.board.write(
-        "gh/octo/widgets/issues/7.json",
-        &seven(&json!({"url": "https://github.com/octo/widgets/issues/7"})),
-    );
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
     assert_eq!(
         board.call("octo/widgets#7"),
         json!({
             "path": "/gh/octo/widgets/issues/7",
-            "type": "github/issue/v1",
+            "type": "github/issue/v2",
             "written": false,
             "url": "https://github.com/octo/widgets/issues/7",
             "title": null,
@@ -203,24 +270,22 @@ fn an_empty_title_is_left_out_of_the_record() {
 }
 
 #[test]
-fn owner_and_repository_are_stored_in_lower_case_and_the_url_as_github_gives_it() {
+fn owner_and_repository_are_stored_in_lower_case_and_the_url_is_derived_from_them() {
     let board = board();
     let mut answer = issue(12, "Widgets wobble", true);
     answer["html_url"] = json!("https://github.com/Octo/Widgets/pull/12");
     board.gh_answers(&answer, 0, "");
+    let output = board.call("Octo/Widgets#12");
     assert_eq!(
-        board.call("Octo/Widgets#12")["path"],
-        "/gh/octo/widgets/pulls/12"
-    );
-    let record = board.read("gh/octo/widgets/pulls/12.json");
-    assert_eq!(
-        (&record["owner"], &record["repo"], &record["url"]),
+        (&output["path"], &output["url"]),
         (
-            &json!("octo"),
-            &json!("widgets"),
-            &json!("https://github.com/Octo/Widgets/pull/12")
+            &json!("/gh/octo/widgets/pulls/12"),
+            &json!("https://github.com/octo/widgets/pull/12")
         )
     );
+    let record = board.read("gh/octo/widgets/pulls/12.json");
+    assert_eq!(record["repository"], "/repositories/octo/widgets");
+    assert!(record.get("url").is_none(), "{record}");
 }
 
 #[test]
@@ -234,21 +299,55 @@ fn a_ref_differing_only_in_case_finds_the_same_record_without_asking_gh() {
 }
 
 #[test]
-fn a_hand_written_record_in_capitals_is_degraded_and_one_in_lower_case_is_reported() {
+fn a_hand_written_record_naming_a_repository_in_capitals_is_degraded_and_one_in_lower_case_is_reported()
+ {
     let board = board();
-    let url = "https://github.com/octo/widgets/issues/7";
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
     board.board.write(
         "gh/octo/widgets/issues/7.json",
-        &seven(&json!({"owner": "Octo", "url": url})),
+        &seven(&json!({"repository": "/repositories/Octo/widgets"})),
     );
     assert_eq!(
         board.refusal("octo/widgets#7")["code"],
         "github::record::degraded"
     );
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
+    assert_eq!(board.call("octo/widgets#7")["written"], false);
+}
+
+#[test]
+fn a_v1_record_is_refused_as_an_old_version_naming_migrate_and_its_migrated_twin_is_reported() {
+    let board = board();
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven_v1());
+    let refused = board.refusal("octo/widgets#7");
+    assert_eq!(refused["code"], "github::record::old_version", "{refused}");
+    let hint = refused["recovery"]["text"].as_str().unwrap_or_default();
+    assert!(hint.contains("board github migrate --apply"), "{refused}");
+    assert_eq!(board.gh_calls(), 0);
+    board.board.call("github.migrate", &["--apply", "true"]);
+    assert_eq!(board.call("octo/widgets#7")["written"], false);
+}
+
+#[test]
+fn a_v2_record_naming_another_number_is_a_path_mismatch_and_its_own_number_is_reported() {
+    let board = board();
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
     board.board.write(
         "gh/octo/widgets/issues/7.json",
-        &seven(&json!({"url": url})),
+        &seven(&json!({"number": 8})),
     );
+    let refused = board.refusal("octo/widgets#7");
+    assert_eq!(
+        refused["code"], "github::record::path_mismatch",
+        "{refused}"
+    );
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
     assert_eq!(board.call("octo/widgets#7")["written"], false);
 }
 
@@ -328,37 +427,35 @@ fn gh_missing_from_path_is_refused_and_gh_on_path_is_admitted() {
 }
 
 #[test]
-fn an_answer_without_a_page_url_is_refused_and_one_with_it_is_admitted() {
+fn an_answer_without_a_page_url_is_recorded_since_the_record_derives_its_page() {
     let board = board();
-    let answer = issue(7, "Widgets wobble", false);
-    let mut without = answer.clone();
+    let mut without = issue(7, "Widgets wobble", false);
     without.as_object_mut().unwrap().remove("html_url");
     board.gh_answers(&without, 0, "");
-    let failure = board.refusal("octo/widgets#7");
-    assert_eq!(failure["code"], "github::gh::failed");
-    let message = failure["message"].as_str().unwrap();
-    assert!(
-        message.contains("run `gh api repos/octo/widgets/issues/7`"),
-        "{message}"
+    let output = board.call("octo/widgets#7");
+    assert_eq!(
+        (&output["written"], &output["url"]),
+        (
+            &json!(true),
+            &json!("https://github.com/octo/widgets/issues/7")
+        )
     );
-    assert!(!message.contains("gh auth status"), "{message}");
-    board.gh_answers(&answer, 0, "");
-    assert_eq!(board.call("octo/widgets#7")["written"], true);
 }
 
 #[test]
 fn a_degraded_record_already_there_is_refused_and_a_valid_one_is_reported() {
     let board = board();
-    board
-        .board
-        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
+    board.board.write(
+        "gh/octo/widgets/issues/7.json",
+        &seven(&json!({"number": null})),
+    );
     let failure = board.refusal("octo/widgets#7");
     assert_eq!(failure["code"], "github::record::degraded");
     assert_eq!(board.gh_calls(), 0);
-    board.board.write(
-        "gh/octo/widgets/issues/7.json",
-        &seven(&json!({"url": "https://github.com/octo/widgets/issues/7"})),
-    );
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
     assert_eq!(board.call("octo/widgets#7")["written"], false);
 }
 
@@ -387,12 +484,13 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
                 "ci",
                 "install-hook",
                 "pre-push",
+                "migrate",
                 "covers"
             ])
         )
     );
     let shipped = shipped("github");
-    assert_eq!(shipped.len(), 2, "the pull and issue schemas");
+    assert_eq!(shipped.len(), 4, "the pull and issue schemas, v1 and v2");
     for (path, text) in shipped {
         assert_eq!(board.board.read(&path), text, "{path}");
     }
@@ -401,10 +499,10 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
 #[test]
 fn a_capability_the_plugin_does_not_offer_is_refused_by_board_and_ref_is_answered() {
     let board = board();
-    board.board.write(
-        "gh/octo/widgets/issues/7.json",
-        &seven(&json!({"url": "https://github.com/octo/widgets/issues/7"})),
-    );
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
     let refused = board
         .board
         .refusal("github.fetch", &["--ref", "octo/widgets#7"]);
@@ -416,12 +514,11 @@ fn a_capability_the_plugin_does_not_offer_is_refused_by_board_and_ref_is_answere
 fn ref_answers_from_a_warm_index_as_from_a_cold_one_after_the_record_changes() {
     let board = board();
     let flags = ["--ref", "octo/widgets#7"];
-    let url = json!({"url": "https://github.com/octo/widgets/issues/7"});
     let path = "gh/octo/widgets/issues/7.json";
-    board.board.write(path, &seven(&url));
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board.board.write(path, &seven(&json!({})));
     let before = board.board.answer("github.ref", &flags, false);
-    let mut retitled = url.clone();
-    retitled["title"] = json!("Widgets wobble");
+    let retitled = json!({"title": "Widgets wobble"});
     board.board.write(path, &seven(&retitled));
     let warm = board.board.answer("github.ref", &flags, false);
     assert_ne!(warm, before, "the change is seen");
@@ -434,7 +531,29 @@ mod ci;
 mod desk;
 mod hook;
 mod merge;
+mod migrate;
 mod push;
 mod release;
 mod repin;
 mod send;
+
+#[test]
+fn ref_reads_an_issue_and_its_repository_record_alike_when_they_hold_ids() {
+    let board = board();
+    board.board.write("repositories/octo/widgets.json", WIDGETS);
+    board
+        .board
+        .write("gh/octo/widgets/issues/7.json", &seven(&json!({})));
+    alike_with_ids(
+        &[
+            "repositories/octo/widgets.json",
+            "gh/octo/widgets/issues/7.json",
+        ],
+        |file| board.board.read(file),
+        |file, text| {
+            board.board.write(file, text);
+        },
+        || board.call("octo/widgets#7"),
+    );
+    assert_eq!(board.gh_calls(), 0);
+}

@@ -195,6 +195,15 @@ enum Reading {
 }
 
 impl MinBoard {
+    /// Whether this `min_board` names a build date at or after `since`, an
+    /// RFC 3339 timestamp.
+    pub(crate) fn built_since(&self, since: &str) -> bool {
+        let Ok(since) = since.parse::<Built>() else {
+            return false;
+        };
+        matches!(&self.0, Reading::Named { built: Some(built), .. } if *built >= since)
+    }
+
     /// What this `min_board` makes of writes by `running`, if anything.
     pub(crate) fn gate(&self, running: &Running) -> Option<WriteGate> {
         let (version, built) = match &self.0 {

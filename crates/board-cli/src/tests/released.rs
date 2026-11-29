@@ -37,12 +37,15 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// gains optional fields in map increments 3 and 4, so it stays unfrozen
 /// until increment 4 lands. `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
-/// that week shows may change the report's fields.
+/// that week shows may change the report's fields. `about`'s and `where`'s
+/// reports stay unfrozen until agents have used them at the start of work.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
     "board/timing-check-report/v2",
+    "board/about-report/v1",
+    "board/where-report/v1",
 ];
 
 /// Whether `name`, a schema file's path or a report's `schema`, is one that
@@ -1096,6 +1099,12 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
         &path,
     );
     rendered.push((vec!["uri"], uri));
+    let located = [board_ops::Located {
+        id: "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap(),
+        paths: vec!["/tasks/a".to_owned()],
+    }];
+    let found = render::id_find(printer(&["id", "find"]), &located);
+    rendered.push((vec!["id", "find"], found));
     let timed =
         printer(&["timing", "check"]).print(render::TIMING_CHECK, Ok(crate::timing::sample()));
     rendered.push((vec!["timing", "check"], timed));
@@ -2170,4 +2179,35 @@ fn a_variant_whose_ref_is_not_an_object_adds_no_way_to_satisfy_an_input() {
         violations(&released, &declaring(&input(&["a", "b"]), &json!({}))),
         ["x.y now requires input.runs_in.b; a newly required input is a new version"]
     );
+}
+
+/// Each schema file released.json listed when records took ids, with the
+/// git blob id its bytes had at the base of that change (e647e020).
+const SCHEMA_BLOBS: &str = include_str!("released/schema-blobs.txt");
+
+/// Board reads `$id` apart from a record's value, so ids needed no released
+/// schema to change: each one listed keeps the bytes it had before ids. A
+/// later change that edits one of them as released.json allows updates its
+/// line here in the same change.
+#[test]
+fn every_schema_released_before_ids_keeps_its_bytes() {
+    let store = Scenario::new();
+    let released: Released = serde_json::from_str(&std::fs::read_to_string(FILE).unwrap()).unwrap();
+    let mut pinned = Vec::new();
+    for line in SCHEMA_BLOBS.lines() {
+        let (blob, path) = line.split_once(' ').unwrap();
+        let bytes = std::fs::read(Path::new(ROOT).join(path)).unwrap();
+        assert_eq!(store.blob_of(&bytes).to_string(), blob, "{path} changed");
+        pinned.push(path);
+    }
+    let listed: Vec<&str> = released.types.keys().map(String::as_str).collect();
+    let missing: Vec<&&str> = pinned
+        .iter()
+        .filter(|path| !listed.contains(path))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "released.json no longer lists {missing:?}"
+    );
+    assert_eq!(pinned.len(), 37);
 }

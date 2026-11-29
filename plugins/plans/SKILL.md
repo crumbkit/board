@@ -1,6 +1,6 @@
 ---
 name: plans
-description: 'The plans plugin records the decisions a session makes, the questions only the owner can answer, and the owner''s answers, as records in the board. Use it when you choose between options that a later session or reviewer needs to know about, and when work waits on the owner. Record a decision with `board -C <board> plans decide --project <project> --decision ''<what was chosen>'' --why ''<the reason>'' --session <local_ id>`; `board -C <board> plans open` lists the questions still waiting for an answer. SKILL.md and README.md in the plugin''s directory say more.'
+description: 'Records a session''s decisions, each question for the owner, and the owner''s answers. Use it when you choose between options a later session needs to know about, or when work waits on the owner.'
 ---
 
 # plans
@@ -39,7 +39,11 @@ in. `<project>` names what the record concerns, such as the repository
    `--person` is refused with `plans::decide::no_author`. Repeat
    `--alternatives` for each option not chosen, and `--refs` for each
    board path the decision concerns, such as a plan or an answer, and
-   `--urls` for each web page, such as a pull request. Add `--review` when
+   `--urls` for each web page, such as a pull request. Give `--decides`
+   with the one board path the decision decides, such as the plan revision
+   it approves or the understanding check it signs off. Record the owner's
+   reply to a question, such as the one `changes ask` files, with
+   `plans answer`, never as a decision. Add `--review` when
    the owner should look at it. JSON on stdin with the same names, such as
    `{"project": "<project>", "decision": "...", "alternatives": ["..."]}`,
    works too. When the project held nothing before, the decision is still
@@ -49,11 +53,13 @@ in. `<project>` names what the record concerns, such as the repository
 
    A change's owner checks count a decision only when its `by.person` is
    set and its `written_by` is empty. They count an answer when its
-   `by.person` or its `written_by` is set. When the owner approves in chat,
-   record his approval with his name as `--person` and his words, quoted, in
-   `--why`:
+   `by.person` or its `written_by` is set. A decision approves a change's
+   plan only when its `--decides` is the plan revision it approves and its
+   `--refs` name the change.
+   When the owner approves in chat, record his approval with his name as
+   `--person` and his words, quoted, in `--why`:
 
-       board -C <board> plans decide --project <project> --decision '<the owner> approves the plan <plan record>.' --why 'Asked whether he approves the plan, <the owner> answered "<his words>".' --refs '<plan record>' --person '<the owner>' --session <your local_ id>
+       board -C <board> plans decide --project <project> --decision '<the owner> approves the plan <plan record>.' --why 'Asked whether he approves the plan, <the owner> answered "<his words>".' --decides '<plan record>' --refs '/changes/<name>' --person '<the owner>' --session <your local_ id>
 
    Set `--person` only for a decision the owner made. A decision you make
    yourself names your `--session` or `--program`.
@@ -67,6 +73,10 @@ in. `<project>` names what the record concerns, such as the repository
    answer, ask it with `plans.ask` and the options the owner may choose:
 
        echo '{"project": "<project>", "question": {"question": "<what the owner is asked>", "options": [{"id": "a", "text": "<option a>"}, {"id": "b", "text": "<option b>"}], "recommendation": "a", "why": "<why you recommend it>", "blocked_work": "<what waits on it, in words>", "by": {"session": "<your local_ id>"}}}' | board -C <board> call plans.ask
+
+   `board -C <board> plans ask --project <project> --stdin` with the
+   question object, or its fields at the top level, on stdin files the same
+   record. Without `--stdin`, a call given flags does not read stdin.
 
    When `outcome` is `filed`, it wrote `/projects/<project>/questions/<id>`.
    When it is `merged`, an open question already asks the same words and
@@ -90,7 +100,10 @@ in. `<project>` names what the record concerns, such as the repository
 
    It writes the `plans/answer/v1` at `/projects/<project>/answers/<id>`,
    with the question's id. `--option none` with `--words` records an answer
-   that chooses no option.
+   that chooses no option. The question's stored `status` stays `open`.
+   `board -C <board> get` of the question prints a line on stderr that
+   names the answer, or says no answer is at the question's id and to run
+   `board refs <question>` to find one at another path.
 4. Withdraw the questions whose work ended, whose asking sessions are all archived, or
    whose words a question answered in the same project already asked, with `board -C <board> plans sweep --archived <local_ id>
    --apply true`; leave out `--apply` to see the list first.

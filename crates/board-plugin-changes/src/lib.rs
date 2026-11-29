@@ -12,6 +12,7 @@ mod board;
 mod brief;
 mod change;
 mod diff;
+mod fill;
 mod flow;
 mod gates;
 mod lifecycle;
@@ -134,10 +135,15 @@ const CAPABILITIES: [Capability; 25] = [
     Capability {
         name: "next",
         description: "The change's flow and phase, each check of its gate as pass or missing with \
-            who can pass it and the remedy, whom it waits on, and what to do now.",
+            who can pass it and the remedy, whom it waits on, and what to do now. It first \
+            records a route the change lacks from CODEOWNERS, and a head it lacks from the \
+            caller's checkout of the mount on a branch of its own, and lists them in filled; it \
+            writes nothing else. With `through`, a phase of the flow, `ahead` lists the checks of \
+            each later phase up to it, each judged pass or missing where the plan or the change \
+            record already settles it and later otherwise.",
         run: phases::next,
-        input: input::<phases::PathInput>,
-        output: output::<phases::NextOutput>,
+        input: input::<phases::NextInput>,
+        output: output::<phases::Next>,
         hints: [true, false, true, false],
         env: &[],
         timeout: None,
@@ -157,17 +163,20 @@ const CAPABILITIES: [Capability; 25] = [
     Capability {
         name: "advance",
         description: "Move the change to the next phase of its flow when every check of its gate \
-            that blocks passes; otherwise refuse and say what is missing and the remedy. Into build, refuse while three active changes of its kind \
+            that blocks passes; otherwise refuse and say what is missing and the remedy. Into build, refuse while five active changes of its kind \
             are in build for its mount, unless over_limit gives a reason, which the change \
             records and the output warns about. Into done, a change that records a pull request \
             moves only once GitHub reports it merged, read with gh, and records its merge \
-            commit.",
+            commit. A change already done is left as it is and the call succeeds with outcome \
+            already_done. When the last sync was before today, it first runs the sync for at \
+            most 30 seconds, lists the changes that sync ended in synced, and warns when the \
+            sync fails.",
         run: phases::advance,
         input: input::<phases::AdvanceInput>,
-        output: output::<phases::Moved>,
+        output: output::<phases::Advanced>,
         hints: [false, true, false, true],
         env: &ADVANCE_ENV,
-        timeout: None,
+        timeout: Some(NESTED_TIMEOUT),
     },
     Capability {
         name: "open",
@@ -241,10 +250,12 @@ const CAPABILITIES: [Capability; 25] = [
             edit, given as flags with uses and paths repeated once for each item, or as JSON on \
             stdin, which considered, owed and answers need, with considered the surfaced records \
             it does not build on and owed the obligations it leaves owed, refusing a build \
-            change's plan without paths, a path outside the change's mount, a reference that \
-            reaches nothing, a plan over 3,000 words and used documents over 3,000 words in all; \
-            the new plan becomes the change's plan, and a plan equal to the change's current one \
-            writes nothing and says unchanged.",
+            change's plan without paths, a path outside the change's mount, a directory in uses, \
+            a plan headed by another change's title and a plan over 6,000 words; it writes the \
+            plan and warns of a plan over 3,000 words, used documents over 3,000 words in all, \
+            a section a sections check of the flow requires and the text lacks, and a reference \
+            that reaches nothing, which it leaves out; the new plan becomes the change's plan, \
+            and a plan equal to the change's current one writes nothing and says unchanged.",
         run: plan::plan,
         input: input::<plan::Input>,
         output: output::<plan::Output>,
@@ -283,7 +294,7 @@ const CAPABILITIES: [Capability; 25] = [
         name: "prototype",
         description: "Start a prototype that answers one question: add its task under a parent, \
             write its change in build on branch proto/<name>, and return its brief. It never \
-            lands. Refused while three active prototypes explore for its mount, unless \
+            lands. Refused while five active prototypes explore for its mount, unless \
             over_limit gives a reason.",
         run: prototype::prototype,
         input: input::<prototype::Input>,
@@ -316,7 +327,7 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "resume",
-        description: "Move a paused change back to build, refused while three active changes of \
+        description: "Move a paused change back to build, refused while five active changes of \
             its kind are in build for its mount, unless over_limit gives a reason.",
         run: phases::resume,
         input: input::<phases::AdvanceInput>,
@@ -329,7 +340,7 @@ const CAPABILITIES: [Capability; 25] = [
         name: "reopen",
         description: "Move a change back to the build phase of its flow for a fix round, such as \
             from review, and record why. Refused when its flow has no build phase before where \
-            it stands, and while three active changes of its kind are in build for its mount, \
+            it stands, and while five active changes of its kind are in build for its mount, \
             unless over_limit gives a reason.",
         run: phases::reopen,
         input: input::<phases::ReopenInput>,
@@ -381,7 +392,7 @@ const CAPABILITIES: [Capability; 25] = [
         description: "Rewrite each changes/change/v1 as a changes/change/v2 that references the \
             stored version of the development flow, a prototype's with none; for one written before the split of \
             changes/change/v1, a prototype's fields move to changes/prototype/v1, the records a \
-            change lists move to the plan it names, a pull request's URL becomes a github/pull/v1 \
+            change lists move to the plan it names, a pull request's URL becomes a github/pull/v2 \
             record through github.ref, and the sync stamp moves to Board's cache. flows also \
             replaces each change's own copy of its flow with a reference to the flow's stored \
             version, and rewrites each run that names its flow by name. plans moves each open \
@@ -553,6 +564,15 @@ fn manifest() -> Value {
             if let Some(timeout) = offered.timeout {
                 tool["timeout"] = json!(timeout);
             }
+            // The capabilities `board where change` and `board where plan` name.
+            let writes = match offered.name {
+                "start" => Some(ChangeRecord::TYPE),
+                "plan" => Some(PlanRecord::TYPE),
+                _ => None,
+            };
+            if let Some(writes) = writes {
+                tool["_meta"][board_plugin::WRITES] = json!([writes]);
+            }
             tool
         })
         .collect();
@@ -561,13 +581,9 @@ fn manifest() -> Value {
         "name": PLUGIN,
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
-        "description": "Walk one change to a repository from its plan to its pull request, and \
-            gather every record it produces. Use it to start, resume or list work on a \
-            repository the board mounts. Start a change with `board -C <board> \
-            changes start --mount /repos/<name> --title '<title>'`, then run `board changes \
-            next --path /changes/<name>` for the next step. `board changes open` lists the \
-            changes in progress. SKILL.md and README.md in the plugin's \
-            directory say more.",
+        "description": "Walks one change to a repository from its plan to its pull request and \
+            gathers every record it produces. Use it to start, resume or list work on a \
+            repository the board mounts.",
         "metadata": {"area": "delivery"},
         "types": [
             amend::AmendmentRecord::TYPE,

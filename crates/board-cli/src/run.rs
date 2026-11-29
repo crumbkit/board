@@ -1,6 +1,7 @@
 //! The command line and what each command does with it.
 
 use std::ffi::OsString;
+use std::io::Read;
 use std::time::{Duration, Instant};
 
 use board_model::{
@@ -11,10 +12,13 @@ pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
+mod about;
 mod checkout;
 mod history;
+mod id;
 mod lookup;
 mod mount;
+mod placing;
 mod putting;
 mod remove;
 mod repo;
@@ -42,10 +46,11 @@ use crumbkit::{Sink, Unparsed};
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::{Input, Stdin, TypeCommand, call, put};
+use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
+use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -84,9 +89,14 @@ pub(crate) struct Cli {
     personal: bool,
     /// Read the mount holding this directory at its checkout's HEAD commit, not the commit it pins.
     ///
-    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. Refused from the board's own tree, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
     #[arg(long, conflicts_with = "personal", hide_short_help = true)]
     checkout: bool,
+    /// Read through the board whose root is this directory, when more than one known board mounts the repository.
+    ///
+    /// Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init and answer.
+    #[arg(long = "board", value_name = "DIR", conflicts_with = "personal", hide_short_help = true, value_hint = clap::ValueHint::DirPath, value_parser = clap::builder::OsStringValueParser::new())]
+    through: Option<OsString>,
     #[command(flatten)]
     view: crumbkit::ViewFlags,
     /// Fail instead of asking. Only `answer approve` asks, for Touch ID.
@@ -97,16 +107,26 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
-    /// Whether `-C` or `--personal` chose a board, which `skills` refuses.
+    /// Whether `-C`, `--personal` or `--board` chose a board, which `skills` refuses.
     fn chooses_board(&self) -> bool {
-        self.personal || !self.directories.is_empty()
+        self.personal || self.through.is_some() || !self.directories.is_empty()
+    }
+
+    /// `start` when no flag chose the board, so that a call refused as not
+    /// enabled there may name the other known boards that could run it.
+    fn unchosen<'a>(&self, start: &'a std::path::Path) -> Option<&'a std::path::Path> {
+        (!self.chooses_board()).then_some(start)
     }
 }
 
 /// How many entries a listing shows (STANDARDS.md 23).
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
+pub(crate) use about::ABOUT;
+#[cfg(test)]
+pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
+pub(crate) use placing::WHERE;
 pub(crate) use putting::Putting;
 pub(crate) use search::SEARCH;
 #[cfg(test)]
@@ -136,7 +156,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; list and fail on the degraded ones.
+    /// Check every entry, or those at or beneath a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -168,30 +188,36 @@ Examples:
         #[arg(long, value_name = "COMMIT", value_parser = crate::values::commit)]
         at: Option<board_ops::At>,
     },
-    /// List the directory at a path, without following pointers inside it.
+    /// List the directory at each path.
     #[command(after_help = "\
+Several paths are listed in turn, each under its own heading, and --json
+prints one board/ls-report/v2 document per line. --limit applies to each
+path. A path that cannot be listed is refused after the listings before it.
+
 Examples:
   board ls
-  board ls /projects --limit 20")]
+  board ls /projects --limit 20
+  board ls /projects /tasks")]
     Ls {
-        /// The directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
-        path: Option<Given>,
+        /// Each directory's logical path, such as /projects, or . for the current directory; the board's root when left out.
+        #[arg(value_name = "PATH", num_args = 0..=MAX_LIMIT)]
+        paths: Vec<Given>,
         #[command(flatten)]
         page: Page,
     },
-    /// List the commits that changed what a path names, newest first.
+    /// List the commits that changed what a path names.
     #[command(after_help = render::LOG_HELP)]
     Log(history::Logging),
-    /// List the references each entry makes and the entries that reach it.
+    /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record from any known board's clone.
+    /// Print the board:// URI that names a record.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
     },
-    /// Write the record on stdin at a path or --new name, or a .md file or one with --file.
+    /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
 The record must satisfy .board/types/<namespace>/<kind>/v<n>.schema.json, the
 schema its `$type` names. Each put is committed unless .board/board.json sets
@@ -220,7 +246,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Fetch the remote branch, merge it into this board, and push.
+    /// Merge the remote branch into this board and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -240,6 +266,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Find records by id.
+    #[command(subcommand, after_help = id::HELP)]
+    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -256,15 +285,16 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags, or else JSON on stdin.
+    /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
-Board reads stdin only when no flag is given and the capability admits an
-input property that is not a flag; `-h` on the capability says which. With
---capability, the input goes on stdin. An enabled plugin's name, or its
-alias, runs a capability too: `board tasks available` is
-`board call tasks.available`.
+With no flag, Board reads the input as JSON on stdin when the capability
+admits an input property that is not a flag; `-h` on the capability says
+which. With flags, Board reads stdin only when --stdin or - is given, and
+sets the flags over the JSON object there. With --capability, the input
+goes on stdin. An enabled plugin's name, or its alias, runs a capability
+too: `board tasks available` is `board call tasks.available`.
 
 Examples:
   board call tasks.available
@@ -320,7 +350,13 @@ Examples:
     /// Find the records a query matches.
     #[command(after_help = search::SEARCH_HELP)]
     Search(search::Searching),
-    /// Serve this board's pages on 127.0.0.1 until it is idle.
+    /// Print what is open on a subject.
+    #[command(after_help = about::ABOUT_HELP)]
+    About(about::Abouting),
+    /// Print where a kind of record goes and what writes it.
+    #[command(after_help = placing::WHERE_HELP)]
+    Where(placing::Placing),
+    /// Serve this board's pages on 127.0.0.1.
     #[command(after_help = crate::ui::SERVE_HELP)]
     Serve {
         /// How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h.
@@ -372,18 +408,40 @@ impl Command {
 pub(crate) fn run(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
+    ran: &mut Ran,
+) -> Output {
+    run_typed(arguments, None, context, stdin, ran)
+}
+
+/// [`run`] for a `board call` line that `typed`, a plugin's name or alias
+/// given as the first word, stands for, when there is one, so a note on a
+/// guessed word names the line as given.
+pub(super) fn run_typed(
+    arguments: impl IntoIterator<Item = OsString>,
+    typed: Option<&str>,
+    context: &Context,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // Every exit prints the warnings for the undated writes it made.
     board_ops::take_undated_gate_notes();
-    run_command(arguments, context, stdin, ran).warned()
+    let arguments: Vec<OsString> = arguments.into_iter().collect();
+    let plugins = context.plugins.as_deref();
+    let output = match crate::guessed::called(&arguments, context.built_in, plugins) {
+        Some(called) => {
+            let note = called.note(typed);
+            crate::guessed::noted(run_command(called.line, context, stdin, ran), &note)
+        }
+        None => run_command(arguments, context, stdin, ran),
+    };
+    output.warned()
 }
 
 fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
-    stdin: &mut dyn Stdin,
+    stdin: &mut dyn Read,
     ran: &mut Ran,
 ) -> Output {
     // The one place the binary names its build: every board opened after
@@ -455,7 +513,8 @@ fn run_command(
         return effects::answer(context, printer, answering, no_input, stdin);
     }
     let opening = Instant::now();
-    let opened = context.open(&start, at);
+    let through = (cli.through.as_ref()).map(|root| context.start.join(root));
+    let opened = context.open_through(&start, at, through.as_deref());
     ran.trace.add("open", opening);
     let (mut board, prefix) = match opened {
         Ok(opened) => opened,
@@ -471,18 +530,17 @@ fn run_command(
         Err(PathError::Malformed { path, .. }) => path.clone(),
     });
     let prefix = prefix.as_ref();
+    let from = (clone.as_deref(), cli.unchosen(&start));
     let output = match grafted {
-        Some((target, mut flags)) => {
+        Some((target, mut flags, read)) => {
             graft::resolve(found.as_ref(), &mut flags, prefix);
-            let input = graft::input(found.as_ref(), &flags, stdin);
-            call(&board, context, printer, &target, Some(flags), input)
+            let input = graft::input(found.as_ref(), &flags, read, stdin);
+            let calling = (&target, from.1);
+            call(&board, context, printer, calling, Some(flags), input)
         }
         None => match cli.command {
             Command::Decide(deciding) => effects::decide(&board, printer, prefix, &deciding, stdin),
-            command => {
-                let clone = clone.as_deref();
-                self::command(command, &board, context, printer, prefix, clone, stdin)
-            }
+            command => self::command(command, &board, context, printer, prefix, from, stdin),
         },
     };
     ran.trace.extend(board.take_trace());
@@ -536,16 +594,18 @@ fn describe(
 
 /// Runs `command` against `board`, reading each path it is given from
 /// `prefix`, or refuses a path that does not read as a logical path there.
-/// `clone` is the clone the run's `board://` URIs chose, if any.
+/// `from` is the clone the run's `board://` URIs chose, if any, and the
+/// directory the run started in when no flag chose the board.
 fn command(
     command: Command,
     board: &Board,
     context: &Context,
     printer: Printer,
     prefix: Option<&Prefix>,
-    clone: Option<&std::path::Path>,
-    stdin: &mut dyn Stdin,
+    from: (Option<&std::path::Path>, Option<&std::path::Path>),
+    stdin: &mut dyn Read,
 ) -> Output {
+    let (clone, unchosen) = from;
     let behind = |refusal| uri::behind(refusal, clone);
     let cache = context.cache.as_deref();
     let at = |given: &[Given], name| -> Result<Vec<_>, _> {
@@ -588,7 +648,7 @@ fn command(
             at: commit,
         } => {
             let paths = or_refuse!(at(&paths, "get"));
-            lookup::get(board, printer, (&paths, commit), fetch, &behind)
+            lookup::get(board, printer, cache, (&paths, commit), fetch, &behind)
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
@@ -596,6 +656,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Id(asked) => id::run(board, printer, cache, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
@@ -616,6 +677,8 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
+        Command::About(asked) => about::about(board, context, printer, &asked),
+        Command::Where(asked) => placing::place(board, context, printer, &asked),
         Command::Type(command) => crate::stdin::type_add(command, board, printer, stdin),
         Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
         Command::Call { target, capability } => {
@@ -624,17 +687,17 @@ fn command(
                 (None, Some(capability)) => Target::Capability(capability),
                 (None, None) => unreachable!("clap requires a target or a capability"),
             };
-            call(board, context, printer, &target, None, Input::Stdin(stdin))
+            let calling = (&target, unchosen);
+            call(board, context, printer, calling, None, Input::Stdin(stdin))
         }
         Command::Serve { idle } => crate::ui::serve(board, context, printer, idle),
         Command::Ui(command) => crate::ui::ui(command, board, context, printer, prefix),
-        Command::Ls { path, page } => {
-            let path =
-                or_refuse!(path.map_or(Ok(LogicalPath::root()), |path| read(prefix, &path, "ls")));
-            match board.ls(&path, cache) {
-                Ok(report) => render::ls(printer, &report, &page),
-                Err(error) => render::refused(printer, behind(error.refusal("ls"))),
+        Command::Ls { paths, page } => {
+            let mut paths = or_refuse!(at(&paths, "ls"));
+            if paths.is_empty() {
+                paths.push(LogicalPath::root());
             }
+            lookup::ls(board, &printer, cache, &paths, &page, &behind)
         }
     }
 }

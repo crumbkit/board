@@ -1,6 +1,6 @@
 ---
 name: changes
-description: 'Walk one change to a repository from its plan to its pull request, and gather every record it produces. Use it to start, resume or list work on a repository the board mounts. Start a change with `board -C <board> changes start --mount /repos/<name> --title ''<title>''`, then run `board changes next --path /changes/<name>` for the next step. `board changes open` lists the changes in progress. SKILL.md and README.md in the plugin''s directory say more.'
+description: 'Walks one change to a repository from its plan to its pull request and gathers every record it produces. Use it to start, resume or list work on a repository the board mounts.'
 ---
 
 # changes
@@ -22,15 +22,21 @@ blocks is missing.
    discharge that obligation once its work is committed. Treat each `ask_first` pattern as a file to ask
    about before changing.
 2. Run `board -C <board> changes next --path /changes/<name>`
-   whenever you start a phase or lose context. Do what `instruction` says
-   and fix each check whose `status` is `missing`, following its `remedy`.
+   whenever you start a phase or lose context;
+   `board -C <board> changes open` lists the changes in progress when you
+   need one to resume. Do what `instruction` says and fix each check whose `status` is `missing`, following its `remedy`.
+   Once the plan is written, run `board -C <board> changes next --path
+   /changes/<name> --through land` once: its `ahead` lists every later
+   check, and fix now each one whose `status` is `missing`, such as the
+   test sections the land gate reads.
    When `ask` is set, only the owner or a reviewer can pass the checks
    left: put `ask` to them. Stop where the change's `stop` says, or the
    flow's when it has none, unless told otherwise; once `next` returns
    `stop` with `reached` true, `advance` refuses. With the `board-changes`
    mod installed, an Edit, Write or NotebookEdit of the repository by an
-   agent not started from `changes.brief` runs with a line of advice; it
-   cannot see writes made through Bash. Start a builder with a prompt
+   agent not started from `changes.brief` runs with a line of advice,
+   given to each agent again only when the verdict on its edits of that
+   repository changes; it cannot see writes made through Bash. Start a builder with a prompt
    whose first line is the brief's `brief_line`, followed by the whole
    brief as `changes.brief` prints it now, as plain text, not inside a code
    fence; compact or pretty JSON with keys in any order both pass. The
@@ -62,7 +68,11 @@ blocks is missing.
    `[{"records": ["<path>"], "why": "<reason>"}]`. Obligations the change
    leaves owed go in `owed`, as `[{"rule": "<path>", "why": "<reason>"}]`.
    Both fields take paths, and the gates do not read paths in the text.
-   Keep the plan near 900 words; `plan` refuses one over 3,000.
+   Keep the plan near 900 words; `plan` warns of one over 3,000 and
+   refuses one over 6,000. Read the output's `warnings` before you
+   advance: `plan` writes the plan without each reference that reaches
+   nothing (`changes::ref::dangling`) and names each section the flow
+   requires that the text lacks (`changes::plan::sections_missing`).
    To add the "What the tests prove" or "What the tests do not prove"
    section to an existing plan, such as at land, run `board -C <board>
    changes plan-amend --path /changes/<name>` with `--proves` or
@@ -82,7 +92,20 @@ blocks is missing.
    repository file where the table lands) and `external` to
    `board -C <board> changes lifecycle`. The builder's brief names its text.
    Set the commit under test with `--head <sha>` after each push, and the
-   check suite with `--suite <path>` when the change names none.
+   check suite with `--suite <path>` when the change names none. A short
+   head of 7 or more hex digits is stored as the full commit it names in
+   the mount's clone; `changes::attach::head_ambiguous` lists the commits
+   it could name, so give more digits. `next` and `advance` record the
+   route CODEOWNERS gives a change with none, and, run from a checkout of
+   the mount on a branch other than the one the mount follows that holds a
+   commit of its own, record that checkout's HEAD for a change with no
+   head, once its plan has paths those commits touch. `filled` names each
+   value recorded; attach another to replace it. A `filled` line that
+   starts `head not filled:` only suggests the HEAD, because the plan has
+   no paths, its commits touch none of them, the branch has another open
+   change's name, or another open change records that line of work or is
+   in build, review or land and plans paths they touch; attach it yourself
+   when it is this change's work. Name the branch after the change.
    `board github pr-create --change /changes/<name>`, run from the checkout
    as the github skill says, opens the pull request and attaches it. When
    its output has `change_note`, run the command the note gives. Record
@@ -92,42 +115,63 @@ blocks is missing.
    An owner check (`owner-approval`, `data-signed`, `rechecks`, `mockups`
    and a waiver) counts an attached `plans/decision/v1` only when its
    `by.person` names a person and its `written_by` is empty. A decision the
-   plan lists only in `uses` passes no check. An owner check that counts
-   such decisions with refs naming the plan or the change, such as
-   `owner-approval` or `owner-confirms`, also counts the owner's
-   `plans/answer/v1` when its `by.person` or its `written_by` is a string
-   that is not empty, as an answer from the questions pane, Board.app or
-   /ask is, and the option the owner chose names the change's path, such
-   as `/changes/<name>`, in its text. Such a check also counts the owner's
-   Touch ID approval of the current plan: run
-   `board call changes.approve --path /changes/<name>`, which the pane runs
-   after such an answer, and the owner approves the effect it names. Only
-   that signed approval proves the owner chose; `by` and `written_by` are
-   claims any writer can make. When you ask for approval with /ask, put
-   the change's path in the text of the option that approves it and in no
-   other option, because any chosen option that names the path counts.
-   A path followed by `#` is a longer name: an option naming
-   `/changes/<name>#<check id>` waives that waivable check and approves
-   nothing. An option naming a mockup's URL or board path agrees it for
-   the `mockups` check. The gates read only which paths the chosen option
-   names, never what it says, so name the mockup's URL or board path, or
-   `/changes/<name>#<check id>`, only in the option that agrees the mockup
-   or waives the check. Never name them in an option that rejects or
-   revises, and never name the bare change path in the agreeing or
-   waiving option, because that option would then approve the plan too.
-   Attach the question and the answer, each with
-   `board changes attach --path /changes/<name> --ref <path>`. When you
-   record the owner's approval from chat, write the decision as the plans
-   skill says, with `by.person` and the owner's words in `why`.
-   Piping `{"path": "/changes/<name>", "project": "<project>", "by":
-   {"session": "<your local_ id>"}}` to `board -C <board> changes ask`
-   files and attaches one question whose approving option names the
-   change, each data understanding check and each mockup, so one answer
-   passes `owner-approval`, `data-signed` and `mockups`. A plan that
-   answers `ux` none and `data` none needs no approval. After a change
-   lands, `board -C <board> changes owed` lists the rechecks it still owes.
-   `board -C <board> changes ready` lists the changes that wait only on the
-   owner, with the kind of check each waits on and why one is failing.
+   plan lists only in `uses` passes no check. `owner-approval`, like
+   `owner-confirms`, counts only an explicit approval of the plan that
+   names the revision it approves: a decision whose refs name the change
+   and whose `decides` is a revision of the plan, such as
+   `/changes/<name>/plans/<id>`; the owner's `plans/answer/v1` when its
+   `by.person` or its `written_by` is a string that is not empty, as an
+   answer from the questions pane, Board.app or /ask is, and the owner
+   chose the `approve` option of an attached question whose `blocks` is the
+   change and whose `approve` option names the change and a revision of its
+   plan, as the question `changes ask` files does; or the owner's Touch ID
+   approval of a plan revision. A decision that decides anything else, such
+   as a section, a question about the plan's content or an understanding
+   check, approves nothing, whatever its refs and words say, and so does a
+   choice to revise or a choice in any other question. Record the owner's
+   reply to the approval question with `plans answer`, never as a decision.
+   For the Touch ID approval, run `board call changes.approve --path
+   /changes/<name>`, which the pane runs after such an answer, and the
+   owner approves the effect it names. Only that signed approval proves the
+   owner chose; `by` and `written_by` are claims any writer can make. Each
+   approval binds to the plan revision it names, and lapses when a later
+   revision changes the plan's `answers` or its Outcome, Out of scope, UX
+   or Data section, or when Board no longer reads that revision. Other
+   rewrites, such as `paths` or the Tests sections, keep it, and the
+   passing detail names the approved revision and what changed since; as a
+   reviewer, raise a finding when such a change alters what the owner
+   approved. When it lapses, ask the owner again with `changes ask` or
+   `changes approve`. A mockup agreement that names a version counts only
+   for that version. When you ask for approval with /ask, file the question
+   with `changes ask`; a hand-written approval question needs `blocks` set
+   to the change and an option with id `approve` whose text names the
+   change and its current plan revision. A path followed by `#` is a longer
+   name: an option naming `/changes/<name>#<check id>` waives that waivable
+   check and approves nothing. An option naming a mockup's URL or board
+   path agrees it for the `mockups` check. The `mockups` check and waivers
+   read only which paths the chosen option names, never what it says, so
+   name the mockup's URL or board path, or `/changes/<name>#<check id>`,
+   only in the option that agrees the mockup or waives the check, and never
+   in an option that rejects or revises. Such an option approves no plan,
+   because `owner-approval` counts only the `approve` option of the
+   approval question. Still leave the bare change path out of the agreeing
+   or waiving option: `data-signed` counts a chosen option that names the
+   change and an understanding record, and `changes.approve` offers Touch
+   ID after any answer whose chosen option names the change. Attach the
+   question and the answer, each with `board changes attach --path
+   /changes/<name> --ref <path>`. When you record the owner's approval from
+   chat, write the decision as the plans skill says, with `by.person`, the
+   owner's words in `why`, the change in `refs`, and the plan revision the
+   owner approved in `decides`. Piping `{"path": "/changes/<name>",
+   "project": "<project>", "by": {"session": "<your local_ id>"}}` to
+   `board -C <board> changes ask` files and attaches one question whose
+   approving option names the change, each data understanding check and
+   each mockup, so one answer passes `owner-approval`, `data-signed` and
+   `mockups`. A plan that answers `ux` none and `data` none needs no
+   approval. After a change lands, `board -C <board> changes owed` lists
+   the rechecks it still owes. `board -C <board> changes ready` lists the
+   changes that wait only on the owner, with the kind of check each waits
+   on and why one is failing.
 4. Run `board -C <board> changes advance --path /changes/<name>`
    when every check passes. A change that records a pull request moves
    into `done` only once GitHub reports it merged, so land it with
@@ -137,14 +181,21 @@ blocks is missing.
    Never move its phase with `board put`.
 5. To drop a change, run
    `board -C <board> changes drop --path /changes/<name> --reason '<why>'`.
-6. When `open` or `next` reports `sync.stale`, run
-   `board -C <board> changes sync`. It ends each change whose pull
-   request closed: `done` when it merged, `dropped` when it closed without
-   merging. Add `--dry_run true` to see what it would do first. Close the
-   task of each change it ends. An entry with `changes::sync::owed` still
-   has open tasks; close them and sync again.
-7. At most three active build changes per repository are in `build`, and
-   apart from them three active prototypes exploring. Mounts of one
+6. `advance` first runs `board -C <board> changes sync` when the last
+   sync was before today, listing what it ended in `synced`. When `open`
+   or `next` reports `sync.stale`, run sync (`--dry_run true` previews it).
+   Sync ends each change whose pull request closed: `done` when merged,
+   else `dropped`. Close the task of each change it ends. A
+   `changes::sync::owed` entry or warning has open tasks; close them and
+   sync again.
+   When a change does the work of a queued task, attach the task and list
+   its board path in the plan under a `## Closes at merge` heading of its
+   own. The build gate's `tasks` check then passes it while it is open, and
+   `advance` into done, which `board github merge --change` runs, or
+   `sync`, closes it through `tasks.done` once the pull request merges.
+   Never close such a task yourself before the merge.
+7. At most five active build changes per repository are in `build`, and
+   apart from them five active prototypes exploring. Mounts of one
    repository count together; `repository` in the refusal names it, and
    `unread` lists any mount whose origin git could not read. A change is
    active when a
@@ -312,8 +363,9 @@ to replace the flow copies changes kept before versions.
 - `changes::attach::no_plan`: the change names no plan record to keep the
   reference. Write its plan with `changes.plan`, then attach again.
 - `changes::ref::wrong_type`: the ticket or pull is not a record of a type
-  its list accepts. Point it at a `jira/issue/v1`, `github/issue/v1` or
-  `github/pull/v1` record.
+  its list accepts. Point it at a `jira/issue/v1`, `github/issue/v2` or
+  `github/pull/v2` record. A v1 github record needs `board github migrate
+  --apply` first.
 - `changes::change::exists`: pass another `--name`, or resume the
   change with `next`.
 - `changes::mount::not_found`: run `board ls /repos` to find the mount.
@@ -330,8 +382,9 @@ to replace the flow copies changes kept before versions.
   request merged, so the change stays out of `done`. Merge it with
   `board github merge --change /changes/<name>`, which moves the change to
   `done` after the merge; drop the change when the pull request closed.
-- `changes::land::gh_failed`: gh could not read the pull request, and
-  nothing was written. Check `gh auth status` and advance again.
+- `changes::land::gh_failed`, `changes::sync::gh_failed`: gh could not read
+  the pull request, and nothing was written; a sync warning in `advance`'s
+  output means the advance still ran. Check `gh auth status` and retry.
 - `changes::phase::final`: the change is done or dropped. Run `open`, or
   `start` a new change. To correct a done or dropped change's plan, send
   the plan again with `"correct": true`; the change keeps its phase.

@@ -31,6 +31,9 @@ keeps a small value between calls.
   paths would be too long to be a logical path, so a caller never takes a
   dropped place for no place. A host with no board, such as a test's,
   finds none.
+- `board_root()` gives the repository path of the board the host acts on,
+  the path `board refs /` gives as `location.board.repository`, without
+  taking a snapshot. Only Board's own host names one; any other gives none.
 - `cached(place, digest)` and `cache(place, digest, value)` read and
   write a small value under `place`, plain names under the cache home
   such as `board-rules/judged`, in a file named by the hex of

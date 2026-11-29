@@ -66,7 +66,16 @@ refused with `board::repo::invalid` or `board::repo::path_mismatch`. Two writers
 that race leave one record, and the second batch is `board::put::stale`.
 `share.to` copies a repository record through the reference, as it copies
 any referenced record; the bytes are the same in every board, so the
-destination's copy counts as present.
+destination's copy counts as present. A built-in plugin reads the board
+through its host, so it adds the line `board_ops::repo::ensure_through`
+gives, which reads the path with `Host::get_each` and is otherwise
+`ensure`.
+
+`github/pull/v2` and `github/issue/v2` name their repository this way, in
+`repository` (plugins/github/README.md). `github ref`, `pr-create` and
+`issue-create` add the line to the batch that writes the pull or issue
+record, and `github migrate --apply` adds it to the batch of the first type
+that names the repository.
 
 `board repo add <remote>` writes the record from any remote form, and
 `board repo add --from <dir>` reads the origin of the clone that holds the
