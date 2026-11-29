@@ -216,6 +216,80 @@ fn a_migration_that_fails_is_listed_keeps_min_board_and_runs_again_on_a_rerun() 
     assert_eq!(again.raised, None);
 }
 
+/// Whether `checked` names `board upgrade apply` as a step.
+fn names_apply(checked: &UpgradeCheck) -> bool {
+    (checked.steps.iter()).any(|step| step.command == "board upgrade apply")
+}
+
+#[test]
+fn after_a_migration_refuses_check_names_apply_while_min_board_is_below_the_release() {
+    let (board, _data, plugins) = noted();
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &[],
+        migrate: &[("notes.migrate", r#"{"apply": true}"#)],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert_eq!(applied.raised, None);
+    assert!(applied.note.is_some());
+    // The note is written and the schemas are current, so only min_board
+    // below the release says apply has more to do.
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Current);
+    let step = (checked.steps.iter()).find(|step| step.command == "board upgrade apply");
+    let step = step.unwrap_or_else(|| panic!("{:?}", checked.steps));
+    assert!(step.why.contains("min_board is 0.1.8"), "{}", step.why);
+}
+
+#[test]
+fn once_apply_raises_min_board_to_the_release_check_names_no_apply_step() {
+    let (board, _data, plugins) = noted();
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test removes the note a crash would not have written"
+)]
+#[test]
+fn a_rerun_after_min_board_was_raised_and_the_note_was_not_written_writes_only_the_note() {
+    let (board, _data, plugins) = noted();
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    // Crash point 4: the process stopped after the raise, before the note.
+    let note = applied.note.unwrap();
+    std::fs::remove_file(board.workdir().join(&note[1..])).unwrap();
+    let schema = read(&board, SCHEMA_AT);
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(again.note.as_deref(), Some(note.as_str()));
+    assert_eq!(again.raised, None);
+    assert_eq!(again.enabled, Vec::<String>::new());
+    assert_eq!(again.migrated, Vec::<String>::new());
+    assert_eq!(read(&board, SCHEMA_AT), schema);
+    assert_eq!(config(&board)["min_board"], "0.1.10");
+}
+
+#[test]
+fn an_apply_that_refuses_below_0_1_10_leaves_the_schemas_it_enabled_unstamped() {
+    let (board, _data, plugins) = noted();
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &[],
+        migrate: &[("notes.migrate", r#"{"apply": true}"#)],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.raised, None);
+    // min_board is still 0.1.8, which admits Boards that refuse a stamp.
+    let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
+    assert_eq!(schema.get("x-board-release"), None, "{schema}");
+}
+
 #[test]
 fn a_schema_a_newer_board_stamped_is_refused_in_the_list_and_keeps_min_board() {
     let (board, _data, plugins) = noted();
@@ -275,7 +349,7 @@ fn apply_raises_min_board_while_another_machine_has_no_note_and_names_it_in_the_
 }
 
 #[test]
-fn apply_raises_min_board_and_enables_with_a_stamp_and_a_rerun_writes_nothing() {
+fn apply_raising_min_board_to_0_1_10_enables_unstamped_and_a_rerun_writes_nothing() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board.write(
         "notes/2026-11-28-board-0.1.10-on-mini.md",
@@ -286,8 +360,10 @@ fn apply_raises_min_board_and_enables_with_a_stamp_and_a_rerun_writes_nothing() 
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     assert_eq!(applied.enabled, ["notes"]);
     assert_eq!(config(&board)["min_board"], "0.1.10");
+    // The enable ran while min_board was 0.1.8, which admits Boards that
+    // refuse a stamp, so the stamps start with the next release's apply.
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
-    assert_eq!(schema["x-board-release"], "0.1.10");
+    assert_eq!(schema.get("x-board-release"), None, "{schema}");
     assert_eq!(schema["required"], serde_json::json!(["title"]));
     // A rerun finds the note for this machine and release, and writes nothing.
     let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();

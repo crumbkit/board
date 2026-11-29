@@ -265,31 +265,46 @@ impl Board {
             let version = (newest.as_ref().ok())
                 .and_then(|release| release.version.parse().ok())
                 .unwrap_or(running.version);
+            let why = match state {
+                MachineState::TooOld => format!(
+                    "this Board is {}, below the board's min_board, so every write and sync is refused",
+                    running.version
+                ),
+                MachineState::Behind | MachineState::Current => format!(
+                    "Board {version} is released and this machine runs {}",
+                    running.version
+                ),
+            };
             steps.push(Step {
                 command: install_step(&running, version),
-                why: match state {
-                    MachineState::TooOld => format!(
-                        "this Board is {}, below the board's min_board, so every write and sync is refused",
-                        running.version
-                    ),
-                    _ => format!(
-                        "Board {version} is released and this machine runs {}",
-                        running.version
-                    ),
-                },
+                why,
             });
         }
-        if state != MachineState::TooOld && (!noted || schemas == SchemaState::Older) {
+        // A release build's apply raises min_board to its release once every
+        // enable and migration goes through, so while min_board is lower an
+        // apply that refused has more to do, and a rerun retries it.
+        let floor = self.min_board_version();
+        let unraised = !running.is_source() && floor.is_none_or(|floor| floor < running.version);
+        let why = if schemas == SchemaState::Older {
+            Some("the board holds older schemas, which apply replaces, and it writes this machine's note".to_owned())
+        } else if !noted {
+            Some(format!(
+                "this machine has left no note for Board {}; apply writes it",
+                running.version
+            ))
+        } else if unraised {
+            let floor = floor.map_or_else(|| "unset".to_owned(), |floor| floor.to_string());
+            Some(format!(
+                "the board's min_board is {floor}, below Board {}; apply raises it once every enable and migration goes through, and this machine's last note lists what refused",
+                running.version
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = why.filter(|_| state != MachineState::TooOld) {
             steps.push(Step {
                 command: "board upgrade apply".to_owned(),
-                why: if schemas == SchemaState::Older {
-                    "the board holds older schemas, which apply replaces, and it writes this machine's note".to_owned()
-                } else {
-                    format!(
-                        "this machine has left no note for Board {}; apply writes it",
-                        running.version
-                    )
-                },
+                why,
             });
         }
         Ok(UpgradeCheck {
@@ -348,9 +363,12 @@ impl Board {
         let release = !self.running.is_source();
         let raising = (release && floor.is_none_or(|floor| floor < running)).then_some(running);
         if release {
-            // A schema is stamped when min_board, once raised, admits only
-            // Boards that tolerate a stamp.
-            let stamps = raising.or(floor).is_some_and(|floor| floor >= STAMPS_FROM);
+            // The enables run before min_board is raised, so a schema is
+            // stamped only when the min_board found admits only Boards that
+            // tolerate a stamp. A first apply that raises min_board to 0.1.10
+            // therefore writes unstamped schemas, and the next release's
+            // apply stamps them.
+            let stamps = floor.is_some_and(|floor| floor >= STAMPS_FROM);
             self.enable_all(applying, floor, stamps, &mut applied)?;
             self.migrate_all(applying, floor, &mut applied);
         }
