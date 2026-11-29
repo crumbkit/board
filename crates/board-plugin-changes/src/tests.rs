@@ -128,15 +128,17 @@ const OWED_AND_ASK: [&str; 7] = [
 /// The input properties of `next`.
 const NEXT: [&str; 2] = ["next.path", "next.through"];
 /// The input properties of `plan-amend`.
-const PLAN_AMEND: [&str; 3] = [
+const PLAN_AMEND: [&str; 4] = [
     "plan-amend.path",
     "plan-amend.proves",
     "plan-amend.does_not_prove",
+    "plan-amend.paths",
 ];
 
-/// A caller that sends `plan-amend` JSON, such as a plugin, has a `paths`
-/// or `owed` key refused by the input schema, so only the owner's
-/// `changes plan` widens a plan's scope.
+/// A caller that sends `plan-amend` JSON, such as a plugin, has an `owed`
+/// key refused by the input schema, so only the owner's `changes plan`
+/// adds an owed entry; `paths` is listed since the owner's answer
+/// /projects/board/answers/20261129T0312Z-a922.
 #[test]
 fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
     let manifest = manifest();
@@ -153,7 +155,7 @@ fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
         .keys())
     .map(String::as_str)
     .collect();
-    assert_eq!(keys, ["does_not_prove", "path", "proves"]);
+    assert_eq!(keys, ["does_not_prove", "path", "paths", "proves"]);
 }
 
 #[test]

@@ -236,13 +236,22 @@ fn answers() -> Value {
 }
 
 /// `given` as the flags of `board call`: each string as it is, each number
-/// and boolean as JSON.
+/// and boolean as JSON, and an array of strings as the flag once for each.
 fn flags(given: &Value) -> Vec<String> {
     let mut parts = Vec::new();
     for (name, value) in given.as_object().unwrap() {
         let shown = match value {
             Value::String(text) => text.clone(),
             Value::Number(_) | Value::Bool(_) => value.to_string(),
+            Value::Array(items) => {
+                for item in items {
+                    let item = item
+                        .as_str()
+                        .unwrap_or_else(|| panic!("{name} holds {item}"));
+                    parts.extend([format!("--{name}"), item.to_owned()]);
+                }
+                continue;
+            }
             other => panic!("{name} is {other}, which no flag can give"),
         };
         parts.extend([format!("--{name}"), shown]);

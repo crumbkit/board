@@ -111,6 +111,25 @@
   current record. The plugin's skill is `handoff-records`, so it installs
   beside a home's own `handoff` skill. The board-handoff mod's prompt names
   `board handoff write` only for a board that enables the handoff plugin.
+- `board changes plan-amend --paths <path>` adds a path to the change's
+  plan without a rewrite. The flag repeats, takes a mounted path or one
+  inside the repository, and may stand alone or beside `--proves` and
+  `--does-not-prove`. A test, doc or CHANGELOG path keeps the owner's
+  approval of an earlier revision, with the warning
+  `changes::amend::paths_added`. Any other path lapses that approval, with
+  `changes::amend::approval_lapsed`. The plugin README defines which paths
+  count: paths under `bin/`, `scripts/`, `.github/`, `skills/`,
+  `.claude/` or another root dot-directory, scripts and configuration
+  files, agent instruction files and any glob are never among them, and
+  the test-name rule reads only source-language files. An
+  amendment that only adds paths writes no `changes/amendment/v1`, so no
+  record schema changes, and its output's `amendment` field names the new
+  plan version in place of an amendment record.
+- `owner-approval` treats a plan path added since the approved revision as
+  a change in substance unless it is a test, doc or CHANGELOG path, however
+  the path was added. Build, review and land carry the check from plan,
+  and `next` waits on the owner there only when such a path lapsed the
+  approval, or when Board cannot list the plan's revisions to tell.
 
 ## 0.1.9 (2026-11-29)
 

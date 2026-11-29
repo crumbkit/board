@@ -389,7 +389,7 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    interpret(observed, observed.checks())
+    revision::carried::after(observed, interpret(observed, observed.checks()))
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.
@@ -410,7 +410,7 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                     "the plan gives no typed answer for {}, which this check reads",
                     left_out.join(" and ")
                 )),
-                Ok(true) => match kinds::owners_judged(observed, each) {
+                Ok(true) => match revision::carried::owners_judged(observed, each) {
                     Some(Ok(said)) => {
                         note = Some(said);
                         None
