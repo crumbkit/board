@@ -3,7 +3,7 @@
 //! snapshot decides, so each reference is resolved once, as the tree is now,
 //! and one snapshot answers every path a run asks about.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use board_index::Fallback;
@@ -156,6 +156,35 @@ impl Board {
         let mut answering = self.answering(absent, fields, None, cache, kept)?;
         let answers = paths.iter().map(|path| answering.answer(path)).collect();
         Ok((answers, answering.snapshot))
+    }
+
+    /// Each reference that reaches each of `targets`, matched by identity
+    /// as `refs` matches the records in `to`, so one through a link or a
+    /// mount counts too. A target marked as a pointer is a link or mount
+    /// record, which a reference through it never reaches, so each
+    /// reference whose resolution followed it, directly or through other
+    /// links, counts as well; one that dangles followed nothing and does
+    /// not. One snapshot, checked against the index under `cache`, answers
+    /// every target.
+    pub(crate) fn reaching(
+        &self,
+        targets: &[(&Location, bool)],
+        cache: Option<&Path>,
+    ) -> Result<Vec<Vec<Referenced>>, RefsError> {
+        let index = self.index(cache).map_err(CheckError::from)?;
+        let snapshot = self.snapshot(index, None, Need::Refs)?;
+        let lookup = Lookup::new(&snapshot);
+        let reaching = |(target, pointer): &(&Location, bool)| {
+            let (source, physical) = (&target.board.source, target.path.as_str());
+            let mut found: BTreeSet<usize> = lookup.to(source, physical).iter().copied().collect();
+            if *pointer {
+                found.extend(lookup.through(&snapshot, source, physical));
+            }
+            (found.into_iter())
+                .map(|n| snapshot.references[n].clone())
+                .collect()
+        };
+        Ok(targets.iter().map(reaching).collect())
     }
 
     fn answering<'a>(

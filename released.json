@@ -474,6 +474,11 @@
       "data.put.removed",
       "data.put.removed[].blob",
       "data.put.removed[].path",
+      "data.put.warnings",
+      "data.put.warnings[].at",
+      "data.put.warnings[].code",
+      "data.put.warnings[].path",
+      "data.put.warnings[].referrer",
       "data.put.writes",
       "data.put.writes[].blob",
       "data.put.writes[].degraded",
@@ -1350,6 +1355,11 @@
       "data.plugin",
       "data.removed",
       "data.replaced",
+      "data.warnings",
+      "data.warnings[].at",
+      "data.warnings[].code",
+      "data.warnings[].path",
+      "data.warnings[].referrer",
       "data.writes",
       "data.writes[].blob",
       "data.writes[].degraded",
@@ -1517,6 +1527,11 @@
       "data.removed",
       "data.removed[].blob",
       "data.removed[].path",
+      "data.warnings",
+      "data.warnings[].at",
+      "data.warnings[].code",
+      "data.warnings[].path",
+      "data.warnings[].referrer",
       "data.writes",
       "data.writes[].blob",
       "data.writes[].degraded",
@@ -3909,6 +3924,32 @@
           "string"
         ]
       },
+      "output.synced": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.synced[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "to"
+          ]
+        ]
+      },
+      "output.synced[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.synced[].to": {
+        "type": [
+          "string"
+        ]
+      },
       "output.to": {
         "type": [
           "string"
@@ -4025,6 +4066,32 @@
         ]
       },
       "output.warning.unread.*": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.warnings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "detail"
+          ]
+        ]
+      },
+      "output.warnings[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings[].detail": {
         "type": [
           "string"
         ]
@@ -19298,7 +19365,10 @@
     "board::repo::unreadable",
     "board::resolve::cycle",
     "board::resolve::too_many_hops",
+    "board::rm::changed",
     "board::rm::directory",
+    "board::rm::referenced",
+    "board::rm::referenced_softly",
     "board::schema::differs",
     "board::schema::invalid",
     "board::serve::code_expired",

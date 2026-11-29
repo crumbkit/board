@@ -7,7 +7,7 @@ use board_tree::LOCK_WAIT;
 
 use super::{Built, Version};
 use crate::Expect;
-use crate::put::{Removing, Unmatched};
+use crate::put::{Referrers, Removing, Unmatched};
 use crate::tests::{board, open, task};
 
 /// 2026-11-13T00:00:00Z.
@@ -62,6 +62,7 @@ fn rm_as(scenario: &Scenario, version: &str, built: Option<i64>) -> Result<(), C
             &path,
             Removing::File(Expect::Any),
             Unmatched::Refuse,
+            Referrers::LeaveDangling,
             None,
             LOCK_WAIT,
         )

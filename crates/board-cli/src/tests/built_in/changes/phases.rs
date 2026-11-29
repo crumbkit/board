@@ -433,10 +433,12 @@ const PULL: &str = "https://github.com/o/r/pull/1";
 /// The commit GitHub gives as pull request 1's merge.
 const MERGED: &str = "0123456789abcdef0123456789abcdef01234567";
 
-/// A board with the stub gh and /changes/t in land, with `fields`, whose
-/// plan holds the sections the land gate asks for.
+/// A board with the stub gh, synced today so `advance` runs no sync first,
+/// and /changes/t in land, with `fields`, whose plan holds the sections the
+/// land gate asks for.
 fn landing(fields: &Value) -> Changes {
     let board = gh();
+    board.synced_on(&today());
     let given = record(json!({"plan": "/changes/t/plan.md"}), fields);
     board.change_at(
         "changes/t.json",

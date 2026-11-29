@@ -223,6 +223,7 @@ fn a_put_that_could_not_make_a_fill_warns_why_and_one_that_made_every_fill_does_
                 unfilled,
             },
         }],
+        referenced_softly: Vec::new(),
     };
     let why = "/patch_ids: 'c' names no commit in /checkout".to_owned();
     let output = render::put(

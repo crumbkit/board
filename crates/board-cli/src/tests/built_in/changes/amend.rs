@@ -105,6 +105,22 @@ fn an_amend_fills_an_empty_test_heading_in_place_and_refuses_one_that_holds_text
     );
 }
 
+/// A Markdown list item given as `--proves '- a line'` is the section's
+/// text, hyphen kept, not a flag.
+#[test]
+fn an_amend_given_a_list_item_as_a_flag_writes_it_with_its_hyphen() {
+    let board = Changes::new();
+    planned(&board, PLAN);
+    let output = board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "proves": "- a line", "does_not_prove": "-x"}),
+    );
+    assert_eq!(
+        text_of(&board, &output["path"]),
+        format!("{PLAN}\n## {PROVES}\n\n- a line\n\n## {DOES_NOT_PROVE}\n\n-x\n")
+    );
+}
+
 #[test]
 fn an_amend_with_no_test_section_is_refused_and_one_with_a_section_is_written() {
     let board = Changes::new();

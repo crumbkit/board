@@ -49,3 +49,41 @@ fn a_link_inside_code_is_not_a_link_and_its_twin_outside_code_is() {
     let text = "`[a](plan/a.md)`\n```\n[b](plan/b.md)\n```\n[c](plan/c.md)";
     assert_eq!(link_targets(text), ["plan/c.md"]);
 }
+
+#[test]
+fn front_matter_is_the_lines_between_two_rules_and_the_body_is_the_rest() {
+    let (front, body) = front_matter("---\nname: a\ndescription: b c\n---\n\n# a\n\nbody text\n");
+    assert_eq!(front, Some("name: a\ndescription: b c\n"));
+    assert_eq!(body, "\n# a\n\nbody text\n");
+}
+
+#[test]
+fn a_file_without_front_matter_is_all_body() {
+    assert_eq!(front_matter("# a\n---\n"), (None, "# a\n---\n"));
+    assert_eq!(front_matter("---\nname: a\n"), (None, "---\nname: a\n"));
+}
+
+#[test]
+fn front_matter_may_end_the_file() {
+    assert_eq!(front_matter("---\nname: a\n---"), (Some("name: a\n"), ""));
+}
+
+#[test]
+fn a_description_counts_its_words_without_its_key() {
+    assert_eq!(
+        description_words("name: a\ndescription: 'Records one thing. Use it when.'\n"),
+        Some(6)
+    );
+}
+
+#[test]
+fn a_folded_description_counts_its_indented_lines_and_not_its_indicator() {
+    let front = "name: a\ndescription: >-\n  one two\n  three\nlicense: MIT\n";
+    assert_eq!(description_words(front), Some(3));
+}
+
+#[test]
+fn front_matter_without_a_description_has_none() {
+    assert_eq!(description_words("name: a\n"), None);
+    assert_eq!(description_words("name: a\n  description: b\n"), None);
+}

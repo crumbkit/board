@@ -15,7 +15,47 @@
   and a `runs/run/v1` result gains the optional `task` reference to the
   task that tracks its case. The apply-standard skill writes `runner` and
   `standard` for a standard file stored in the board.
+- `board search` matches every entry of the board and its mounts, not only
+  typed records. A word matches a Markdown file's first heading and its
+  prose after any frontmatter, a Markdown record's prose, and the text of a
+  JSON file with no `$type`, up to 64 KiB of each; any other file matches by
+  its path. An untyped entry is titled by its first heading or its file
+  name, and the text output prints `doc` as its type. `type:doc` matches
+  entries with no `$type`, and `path:/notes` matches entries whose logical
+  path starts with the characters `/notes`; a value without a leading `/` is refused with
+  `relative_path`. Results of equal rank, and a query of filters alone,
+  come newest first. A `--after` cursor printed by an older build is
+  refused; run the search again. A word of three or more characters finds
+  its texts through `texts_fts`, a trigram index of the prose, and matches
+  a text in any Unicode case; a shorter word scans the prose. The index
+  directory is created with mode 0700, or set to 0700 when an older build
+  left it readable by others, and the index file and its journals with mode
+  0600, because the index keeps the board's prose. Every
+  connection to the index maps up to 1 GiB of the file into memory, so a
+  warm query reads its pages with no system call each. The index
+  format is 33, so the first run of this build builds a new index.
 
+## 0.1.9 (2026-11-29)
+
+- A plugin call's string flag, and each item of a list flag, takes a value
+  that starts with `-`, such as `board changes plan-amend --proves '- a
+  line'`, which clap refused before as an unexpected argument. When the
+  next word is `--` or one of the command's flags, as in `--title --json`
+  or `--title --open=false`, the line is still refused as
+  `board::cli::usage` naming `--title` as the flag without a value.
+- `board github pr-create --path /changes/<name>` runs as `--change
+  /changes/<name>`, with `note: github pr-create reads --path as --change`
+  on stderr. A line that gives both flags is still refused.
+- `board changes advance` runs `changes sync` first when the last sync
+  was before today and some open change has a pull request to read, so
+  pull request state no longer waits for someone to act on
+  `changes::sync::stale`. Its gh calls take at most 30 seconds. The output
+  lists the changes that sync ended in `synced`. When gh fails, or the
+  sync runs out of time, the advance still runs and its `warnings` carry
+  `changes::sync::gh_failed` or `changes::sync::stale`. `changes open`
+  and `changes next` still never run gh and keep the warning.
+- `changes sync` writes a `changes/change/v1` change it ends as a v1, as
+  `advance` does, where it wrote a v2 with no flow.
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without
@@ -70,14 +110,18 @@
   `board::json::too_large`; each writes nothing.
 - A board whose `min_board` names a build date at or after
   2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
-  reports a record there without one as `board::id::missing`. Board 0.1.8
-  and every build of main before this release are dated before that, so
-  such a board refuses their writes with `board::config::board_too_old`
-  rather than letting them drop ids. Two paths of a board that hold one id
-  are `board::id::duplicate` in any board. No board has its ids on yet:
-  `board id backfill`, which gives every record an id and sets `min_board`,
-  comes in the next release, so this release writes no id that a put was
-  not given.
+  reports a record there without one as `board::id::missing`. Board 0.1.8,
+  and every build of main before the ids change merged, cannot read `$id`
+  and is dated before that, so such a board refuses its writes with
+  `board::config::board_too_old` rather than letting it drop ids. Board
+  0.1.9 is also built before that date, so such a board refuses its writes
+  too. Two paths of a board that hold one id are `board::id::duplicate` in
+  any board. No board has its ids on yet: `board id backfill`, which gives
+  every record an id and sets `min_board`, comes in a later release built
+  on or after 2026-12-02, so this release writes no id that a put was not
+  given. Until the backfill runs, a board's `min_board` should not name a
+  build date at or after 2026-12-02, because `board check` would then
+  report every record as `board::id::missing`.
 - `board id find <id>...` prints the paths that hold each id, through the
   index, so a renamed record is found at its new path. `board get --json`
   prints a record's `id` beside its `record`, which leaves `$id` out, so a
@@ -96,6 +140,37 @@
   When the listing is cut off, the note says to run `board ls <folder>
   --all`. A folder among several paths is still refused, and its hint now
   names `board ls`.
+- `cargo xtask lint` caps the words in each shipped skill's body and in
+  its front matter's `description`, with the `[skills]` budget in
+  `lint.toml`. It also checks that each mod that adds a block to a
+  session's context measures that block against the `[mod_context]`
+  budget, 400 fixed words and 60 per item. The attention, orders and rules
+  mods each gain a test that fails when their block is over budget.
+- The changes skill's body holds about 2,270 words, down from about
+  3,750. It keeps when and why to take each step and what to do on each
+  refusal that needs judgement, and points to `board changes <word> --help`
+  and `plugins/changes/README.md` for flags, input shapes, the full approval
+  rules and the long refusal list. The skills word budget in `lint.toml`
+  comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
+  says `advance` leaves the change in its phase and sync ends no change,
+  where it said sync wrote nothing.
+- Upgrading: the changes and plans skills changed in this release. On each
+  machine, run `board skills install` after installing 0.1.9, so the
+  installed copies take the new text.
+- `board rm` refuses to remove a record while a typed reference field in
+  another record names it, with `board::rm::referenced`, and removes
+  nothing. The message names up to 20 referrers with the JSON pointer in
+  each and counts the rest, and the hint gives `board refs <path>` to list
+  them all. A reference from a record the same `rm -r` removes, or from the
+  record to itself, does not count. When only a Markdown link or a change's
+  `surfaced` list names the record, rm removes it, exits 0, and prints one
+  `warning: board::rm::referenced_softly` line per referrer on stderr; the
+  JSON report lists them in `warnings`. `board rm --leave-dangling` removes
+  without looking, and `board check` then reports each reference as
+  `board::ref::dangling`. When files appear beneath an `rm -r` directory
+  between its search and its lock three times running, rm refuses with
+  `board::rm::changed`. Removal lines of `put --batch` and removals a
+  plugin makes are not checked.
 
 ## 0.1.8 (2026-11-29)
 

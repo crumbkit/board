@@ -451,6 +451,43 @@ fn pr_create_attaches_the_pull_request_to_the_change_named_and_without_one_attac
     assert_eq!(desk.record(CHANGE).unwrap(), before);
 }
 
+/// `--path` names a change as every changes command does, so pr-create,
+/// which offers `--change` and no `--path`, reads it as `--change` and says
+/// so on stderr, whether the line gives the plugin's name or `call`.
+#[test]
+fn pr_create_reads_path_as_change_with_a_note_and_both_given_are_refused() {
+    const NOTE: &str = "note: github pr-create reads --path as --change\n";
+    for line in [&["call", "github.pr-create"][..], &["github", "pr-create"]] {
+        let desk = Desk::new();
+        lever_change(&desk, "build", false);
+        desk.git(&desk.checkout(), &["switch", "-q", "-c", "feature"]);
+        desk.commit("Add a lever");
+        desk.gh_answers(&json!(format!("{PULL_URL}\n")), 0, "");
+        let flags = ["--title", "Add a lever", "--body", "Levers lift."];
+        let both: Vec<&str> = [&["--json"], line, &flags, &["--path", CHANGE]].concat();
+        let ran = desk.run_in(&desk.checkout(), &both, &[]);
+        let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert_eq!(ran.code, 0, "{line:?}: {stderr}");
+        assert!(stderr.starts_with(NOTE), "{line:?}: {stderr}");
+        let result = json(&ran)["data"]["output"].clone();
+        assert_eq!(result["change"], json!(CHANGE), "{line:?}: {result}");
+        assert_eq!(desk.record(CHANGE).unwrap()["pulls"], json!([PULL]));
+    }
+    let desk = Desk::new();
+    let flags = [
+        "--title", "t", "--body", "b", "--path", CHANGE, "--change", CHANGE,
+    ];
+    let (ran, document) = desk.call("pr-create", &flags);
+    assert_eq!(ran.code, 2, "{document}");
+    assert_eq!(document["code"], "board::cli::usage");
+    assert!(!String::from_utf8_lossy(&ran.stderr).contains("note:"));
+    assert_eq!(desk.gh_calls(), 0);
+    // pr-edit offers no `change`, so `--path` stays refused there.
+    let (ran, document) = desk.call("pr-edit", &["--number", "12", "--path", CHANGE]);
+    assert_eq!(ran.code, 2, "{document}");
+    assert_eq!(document["code"], "board::cli::usage");
+}
+
 /// The attach command a note gives for the change `to`: it names the
 /// personal board and quotes each value.
 fn attaching(desk: &Desk, to: &str) -> String {

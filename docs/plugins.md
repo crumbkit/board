@@ -118,7 +118,8 @@ offers, or the nearest offered name, and so do its `fields`
 number or boolean property of the capability's `inputSchema` as a flag of the
 same name, such as `--path /docs`, `--open false` or `--offset -1`, and
 `board call <plugin>.<capability> -h` lists them. A bare boolean flag means
-`true`. A list of strings is a flag given once for each item, and a path flag
+`true`. A text value may start with `-`, as `--proves '- a line'` does.
+A list of strings is a flag given once for each item, and a path flag
 may be relative ([plugins/calling/commands.md](plugins/calling/commands.md)).
 With no flag, Board reads the input as JSON on stdin. A schema admits
 properties it does not name, which no flag can give, unless it sets

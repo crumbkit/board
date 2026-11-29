@@ -571,6 +571,73 @@ fn a_negative_number_is_a_flag_value_and_a_hyphened_word_is_not() {
 }
 
 #[test]
+fn a_string_flag_takes_a_value_that_starts_with_a_hyphen() {
+    let (board, data) = flagged();
+    let item = ["call", "tasks.due", "--before", "- a line"];
+    let ran = call(&board, &data, &item, "");
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"before": "- a line"}));
+    let word = ["call", "tasks.due", "--before", "-x", "--open"];
+    let ran = call(&board, &data, &word, "");
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"before": "-x", "open": true}));
+}
+
+/// The refusal of a command line whose `--before` has no value, after its
+/// fields are checked: clap's own, which names the flag.
+fn valueless(board: &Scenario, data: &Scenario, after: &[&str]) -> Value {
+    let arguments = [&["--json", "call", "tasks.due"], after].concat();
+    let refused = call(board, data, &arguments, "");
+    let document = json(&refused);
+    assert_eq!(refused.code, 2, "{after:?}: {document}");
+    assert_eq!(
+        document["code"], "board::cli::usage",
+        "{after:?}: {document}"
+    );
+    assert_eq!(
+        document["fields"]["argument"], "--before",
+        "{after:?}: {document}"
+    );
+    document
+}
+
+#[test]
+fn a_string_flag_followed_by_a_flag_or_the_separator_is_refused_naming_the_flag_without_a_value() {
+    let (board, data) = flagged();
+    for given in [
+        &["--before", "--json"][..],
+        &["--before", "--open"],
+        &["--before", "-h"],
+        &["--before", "--open=false"],
+        &["--before", "--"],
+        &["--before", "--", "--open"],
+    ] {
+        let document = valueless(&board, &data, given);
+        let message = document["message"].as_str().unwrap();
+        assert!(message.contains("--before"), "{given:?}: {message}");
+    }
+    // clap refuses `--json=true` itself, since --json takes no value, but
+    // it is not sent as the value of --before.
+    let given = ["--json", "call", "tasks.due", "--before", "--json=true"];
+    let refused = call(&board, &data, &given, "");
+    assert_eq!(refused.code, 2);
+    assert_eq!(code(&refused), "board::cli::usage");
+    // A word that only looks like a flag is a value.
+    let tilted = ["call", "tasks.due", "--before", "--tilte"];
+    assert_eq!(call(&board, &data, &tilted, "").code, 0);
+    assert_eq!(sent(&data), json!({"before": "--tilte"}));
+}
+
+#[test]
+fn a_value_attached_with_an_equals_sign_is_sent_even_when_it_spells_a_flag() {
+    let (board, data) = flagged();
+    let attached = ["call", "tasks.due", "--before=--json", "--open"];
+    let ran = call(&board, &data, &attached, "");
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"before": "--json", "open": true}));
+}
+
+#[test]
 fn an_empty_string_flag_is_sent() {
     let (board, data) = flagged();
     let empty = ["call", "tasks.due", "--before", ""];
@@ -867,6 +934,26 @@ fn a_string_array_flag_given_twice_sends_both_values_in_order() {
         added(&board, &data, "", &once),
         json!({"contexts": ["errands"], "kinds": ["project"]})
     );
+}
+
+#[test]
+fn a_string_array_flag_takes_an_item_that_starts_with_a_hyphen_and_refuses_a_flag() {
+    let (board, data) = ordered();
+    let flags = ["--labels", "-x", "--labels", "- y", "--title", "t"];
+    assert_eq!(
+        added(&board, &data, "", &flags),
+        json!({"labels": ["-x", "- y"], "title": "t"})
+    );
+    let refused = call(
+        &board,
+        &data,
+        &["--json", "call", "tasks.add", "--labels", "--title", "t"],
+        "",
+    );
+    assert_eq!(refused.code, 2);
+    let document = json(&refused);
+    assert_eq!(document["code"], "board::cli::usage", "{document}");
+    assert_eq!(document["fields"]["argument"], "--labels", "{document}");
 }
 
 #[test]

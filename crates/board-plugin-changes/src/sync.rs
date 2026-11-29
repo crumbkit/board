@@ -5,6 +5,8 @@
 //! `sync` reads each open change's pull request once with `gh api` and
 //! writes every move in one commit, or, when gh fails, writes nothing.
 //! `open` and `next` never run gh; they report the day of the last sync.
+//! `advance` runs the same sync first, through [`sync_if_stale`], when that
+//! day is before today.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -19,8 +21,8 @@ use serde_json::{Map, Value, json};
 
 use crate::board::{self, readable, rows, text};
 use crate::change::{
-    OWN, Pull, SYNC_COMMAND, attached, change_types, parsed, pull_of, read, record_sync, today,
-    write,
+    OWN, Pull, SYNC_COMMAND, attached, change_types, line, parsed, pull_of, read, record_sync,
+    today, write,
 };
 use crate::phases::final_phase;
 use crate::records::{ChangeRecord, DONE, DROPPED, is_final};
@@ -33,6 +35,16 @@ const GH_SECONDS: Duration = Duration::from_secs(20);
 /// How long all of a sync's gh calls may run together: less than the
 /// capability's 600 seconds, so sync can say so.
 const SYNC_SECONDS: Duration = Duration::from_secs(540);
+/// How long the gh calls of the sync that `advance` runs first may run
+/// together, so a stale board slows an advance by at most this.
+const ADVANCE_SYNC_SECONDS: Duration = Duration::from_secs(30);
+/// The code of a sync that left the day of the last sync as it was.
+const STALE: &str = "changes::sync::stale";
+/// The code of a change sync cannot read because it records no pull
+/// request, which `advance`'s sync leaves out of its warnings.
+const NO_PULL_REQUEST: &str = "changes::sync::no_pull_request";
+/// The code of a sync that gh failed.
+const GH_FAILED: &str = "changes::sync::gh_failed";
 /// What gh prints on stderr when GitHub answers 404, which it also answers
 /// for a repository gh's account cannot see.
 const NOT_FOUND: &str = "(HTTP 404)";
@@ -139,43 +151,69 @@ fn entry(
     }
 }
 
-/// `changes::sync::gh_failed` for `gh api <endpoint>`, saying `why`;
-/// nothing was written.
+/// `changes::sync::gh_failed` for `gh api <endpoint>`, saying `why`; no
+/// change was written, but a task closed at merge before it stays closed.
 fn gh_failed(endpoint: &str, why: &str) -> PluginError {
     refusal(
-        "changes::sync::gh_failed",
+        GH_FAILED,
         format!(
-            "`gh api {endpoint}` {why}, so sync wrote nothing; check gh on PATH and `gh auth \
-             status`, then run `{SYNC_COMMAND}` again"
+            "`gh api {endpoint}` {why}, so sync ended no change, though a task it closed at \
+             merge before then stays closed; check gh on PATH and `gh auth status`, then run \
+             `{SYNC_COMMAND}` again"
         ),
         [("endpoint", json!(endpoint))],
     )
 }
 
-/// Why `gh api <endpoint>` gave no answer.
-struct GhFailed {
+/// Why `gh api <endpoint>` gave no answer, and whether that is because
+/// the gh calls of the sync together reached their deadline (`cut`).
+#[derive(Debug)]
+pub(crate) struct GhFailed {
     endpoint: String,
     why: String,
+    cut: bool,
+}
+
+/// When a sync's gh calls must stop: at `at`, which is `budget` after the
+/// sync began.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Deadline {
+    pub(crate) at: Instant,
+    pub(crate) budget: Duration,
+}
+
+impl Deadline {
+    /// The deadline `budget` from now.
+    pub(crate) fn after(budget: Duration) -> Self {
+        Self {
+            at: Instant::now() + budget,
+            budget,
+        }
+    }
 }
 
 /// What GitHub says of the pull request, or none when it answers 404; gh
 /// runs at most until `deadline`.
-fn pull_state(
+pub(crate) fn pull_state(
     host: &dyn Host,
     pull: &Pull,
-    deadline: Instant,
+    deadline: Deadline,
 ) -> Result<Option<Map<String, Value>>, GhFailed> {
     let endpoint = format!("repos/{}/{}/pulls/{}", pull.owner, pull.repo, pull.number);
-    let failed = |why: String| GhFailed {
+    let failed = |why: String, cut: bool| GhFailed {
         endpoint: endpoint.clone(),
         why,
+        cut,
     };
-    let left = deadline.saturating_duration_since(Instant::now());
+    let left = deadline.at.saturating_duration_since(Instant::now());
     if left.is_zero() {
-        return Err(failed(format!(
-            "was not run because sync's gh calls took {} s in all",
-            SYNC_SECONDS.as_secs()
-        )));
+        return Err(failed(
+            format!(
+                "was not run because sync's gh calls took {} s in all",
+                deadline.budget.as_secs()
+            ),
+            true,
+        ));
     }
     let arguments = ["api".to_owned(), endpoint.clone()];
     let run = Run {
@@ -188,10 +226,26 @@ fn pull_state(
     };
     let exited = match host.run(&run) {
         Ok(exited) => exited,
-        Err(ProcessError::Timeout { .. }) => {
-            return Err(failed("ran past its time limit".to_owned()));
+        // Inside a sync, whose deadline spans many gh calls, a call that
+        // runs out of time cuts the sync short, as a hung gh does; the moves
+        // made before it stand. Advance's own read of one pull request is
+        // never cut.
+        Err(ProcessError::Timeout { .. }) if Instant::now() >= deadline.at => {
+            return Err(failed(
+                format!(
+                    "ran past the deadline of sync's gh calls, {} s in all",
+                    deadline.budget.as_secs()
+                ),
+                deadline.budget > GH_SECONDS,
+            ));
         }
-        Err(error) => return Err(failed(format!("could not run: {error}"))),
+        Err(ProcessError::Timeout { .. }) => {
+            return Err(failed(
+                format!("ran past its {} s time limit", GH_SECONDS.as_secs()),
+                deadline.budget > GH_SECONDS,
+            ));
+        }
+        Err(error) => return Err(failed(format!("could not run: {error}"), false)),
     };
     let stderr = String::from_utf8_lossy(&exited.stderr).trim().to_owned();
     if exited.code != Some(0) {
@@ -201,11 +255,11 @@ fn pull_state(
         let code = exited
             .code
             .map_or_else(|| "on a signal".to_owned(), |code| code.to_string());
-        return Err(failed(format!("exited {code}: {stderr}")));
+        return Err(failed(format!("exited {code}: {stderr}"), false));
     }
     match parse_json(&exited.stdout) {
         Ok(Value::Object(answer)) => Ok(Some(answer)),
-        _ => Err(failed("printed no JSON object".to_owned())),
+        _ => Err(failed("printed no JSON object".to_owned(), false)),
     }
 }
 
@@ -227,7 +281,7 @@ fn merge_commit_url(pull: &Pull, answer: &Map<String, Value>) -> Option<String> 
 
 /// Each change of the board's own that a closing pull request can end, with
 /// its blob, by path.
-fn open_changes(host: &dyn Host) -> Result<Vec<(String, ChangeRecord, String)>, PluginError> {
+fn open_changes(host: &dyn Host) -> Result<Open, PluginError> {
     let sql = format!(
         "SELECT logical, blob, code, body FROM records WHERE type IN ({}) AND json_extract(body, \
          '$.phase') NOT IN ('plan', 'done', 'dropped') AND substr(logical, 1, {}) = {} \
@@ -293,7 +347,7 @@ fn without_pull(path: &str, change: &ChangeRecord) -> Entry {
         action.action.as_str()
     );
     Entry {
-        code: Some("changes::sync::no_pull_request"),
+        code: Some(NO_PULL_REQUEST),
         command: Some(action.command),
         ..entry(path, change, None, "no_pull_request", detail)
     }
@@ -372,15 +426,23 @@ fn merged(
     Ok((done, Some(ended)))
 }
 
+/// What sync made of one change: its entry and the change to write when
+/// its pull request closed, or the gh failure that came when the sync's gh
+/// calls reached their deadline before it was read.
+enum Read {
+    Found(Box<(Entry, Option<ChangeRecord>)>),
+    Cut(GhFailed),
+}
+
 /// What the change's pull request says, and the change to write when it
 /// closed, or none to leave it.
 fn synced(
     host: &dyn Host,
     path: &str,
     change: &ChangeRecord,
-    deadline: Instant,
+    deadline: Deadline,
     dry_run: bool,
-) -> Result<(Entry, Option<ChangeRecord>), PluginError> {
+) -> Result<Read, PluginError> {
     let reference = change.pulls().last().cloned().unwrap_or_default();
     let Some(pull) = pull_of(host, &reference)? else {
         let detail = format!(
@@ -394,11 +456,14 @@ fn synced(
             command: Some(attach),
             ..entry(path, change, None, "pull_unreadable", detail)
         };
-        return Ok((unread, None));
+        return Ok(Read::Found(Box::new((unread, None))));
     };
     let url = pull.url.clone();
-    let answer = pull_state(host, &pull, deadline)
-        .map_err(|failed| gh_failed(&failed.endpoint, &failed.why))?;
+    let answer = match pull_state(host, &pull, deadline) {
+        Ok(answer) => answer,
+        Err(failed) if failed.cut => return Ok(Read::Cut(failed)),
+        Err(failed) => return Err(gh_failed(&failed.endpoint, &failed.why)),
+    };
     let Some(answer) = answer else {
         let detail = format!(
             "GitHub answers 404 for {url}: no such pull request, or gh's account cannot see the \
@@ -409,10 +474,11 @@ fn synced(
             command: Some(format!("board changes drop --path {path} --reason '<why>'")),
             ..entry(path, change, Some(&url), "not_found", detail)
         };
-        return Ok((missing, None));
+        return Ok(Read::Found(Box::new((missing, None))));
     };
     if answer.get("merged") == Some(&Value::Bool(true)) {
-        return merged(host, path, change, &pull, &answer, dry_run);
+        let (entry, ended) = merged(host, path, change, &pull, &answer, dry_run)?;
+        return Ok(Read::Found(Box::new((entry, ended))));
     }
     if answer.get("state").and_then(Value::as_str) == Some("closed") {
         let closed: String = (answer.get("closed_at").and_then(Value::as_str))
@@ -433,7 +499,7 @@ fn synced(
             to: Some(DROPPED.to_owned()),
             ..entry(path, change, Some(&url), "closed", reason)
         };
-        return Ok((dropped, Some(ended)));
+        return Ok(Read::Found(Box::new((dropped, Some(ended)))));
     }
     let open = entry(
         path,
@@ -442,7 +508,7 @@ fn synced(
         "open",
         format!("its pull request {url} is open"),
     );
-    Ok((open, None))
+    Ok(Read::Found(Box::new((open, None))))
 }
 
 /// Refuses to move the change at `path` into done until GitHub reports
@@ -470,7 +536,7 @@ pub(crate) fn require_merged(
         ));
     };
     let url = pull.url.as_str();
-    let answer = pull_state(host, &pull, Instant::now() + GH_SECONDS).map_err(|failed| {
+    let answer = pull_state(host, &pull, Deadline::after(GH_SECONDS)).map_err(|failed| {
         refusal(
             "changes::land::gh_failed",
             format!(
@@ -522,30 +588,77 @@ fn not_merged(path: &str, pull: &str, why: &str) -> PluginError {
 
 const BOARD_REFUSED: &str = "changes::board::refused";
 
+/// What one pass of sync over the open changes found: each change's entry,
+/// the lines that write the moves it made, and the gh failure that stopped
+/// it when its gh calls reached their deadline.
+struct Pass {
+    entries: Vec<Entry>,
+    lines: Vec<Value>,
+    cut: Option<GhFailed>,
+}
+
+/// Each open change of the board's own that [`open_changes`] lists, with
+/// its blob, by path.
+type Open = Vec<(String, ChangeRecord, String)>;
+
+/// Reads the pull request of each of the `open` changes until the gh calls
+/// reach `deadline`, and says what to write. A gh failure before the
+/// deadline, or a refusal that is not about one change's references,
+/// refuses the whole pass.
+fn pass(
+    host: &dyn Host,
+    open: Open,
+    deadline: Deadline,
+    dry_run: bool,
+) -> Result<Pass, PluginError> {
+    let mut found = Pass {
+        entries: Vec::new(),
+        lines: Vec::new(),
+        cut: None,
+    };
+    for (path, change, blob) in open {
+        if change.pulls().is_empty() {
+            found.entries.push(without_pull(&path, &change));
+            continue;
+        }
+        let (entry, ended) = match synced(host, &path, &change, deadline, dry_run) {
+            Err(error) if error.code == BOARD_REFUSED => {
+                (unread_or_refused(host, &path, &change, error)?, None)
+            }
+            Ok(Read::Cut(failed)) => {
+                found.cut = Some(failed);
+                break;
+            }
+            Ok(Read::Found(read)) => *read,
+            Err(error) => return Err(error),
+        };
+        found.entries.push(entry);
+        // `line` keeps a v1 change a v1, as `advance` writes it.
+        if let Some(ended) = ended {
+            found.lines.push(line(&path, &blob, &ended));
+        }
+    }
+    Ok(found)
+}
+
 /// Reads each open change's pull request and ends the change when it
 /// closed: done when merged, else dropped. With `dry_run`, reports the same
 /// and writes nothing. Otherwise every move and the day of the sync are
 /// written in one commit.
 pub(crate) fn sync(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { dry_run, limit } = PluginError::read_input(PLUGIN, "sync", input)?;
-    let deadline = Instant::now() + SYNC_SECONDS;
-    let mut entries = Vec::new();
-    let mut lines = Vec::new();
-    for (path, change, blob) in open_changes(host)? {
-        if change.pulls().is_empty() {
-            entries.push(without_pull(&path, &change));
-            continue;
-        }
-        let (found, ended) = match synced(host, &path, &change, deadline, dry_run) {
-            Err(error) if error.code == BOARD_REFUSED => {
-                (unread_or_refused(host, &path, &change, error)?, None)
-            }
-            answer => answer?,
-        };
-        entries.push(found);
-        if let Some(ended) = ended {
-            lines.push(json!({"path": path, "expect": blob, "record": ended}));
-        }
+    let Pass {
+        mut entries,
+        lines,
+        cut,
+    } = pass(
+        host,
+        open_changes(host)?,
+        Deadline::after(SYNC_SECONDS),
+        dry_run,
+    )?;
+    if let Some(failed) = cut {
+        return Err(gh_failed(&failed.endpoint, &failed.why));
     }
     let mut unrecorded = None;
     if !dry_run {
@@ -592,6 +705,9 @@ pub(crate) fn drop(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         task: change.task,
     }))
 }
+
+mod stale;
+pub(crate) use stale::{Ended, Stale, sync_if_stale};
 
 #[cfg(test)]
 mod tests;
