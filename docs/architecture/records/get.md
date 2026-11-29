@@ -19,7 +19,9 @@ path; the other paths are still answered, and the run
 exits 1. A refused directory's hint names `board ls <folder>`. When the one
 path a run names, with no `--at`, is a directory, `get` prints what
 `board ls` of it prints, text or `board/ls-report/v2`, after the stderr line
-`note: /x is a folder, so get lists it as ls does`. One run takes at most 10,000 paths; more is `board::cli::usage`. Like
+`note: /x is a folder, so get lists it as ls does`. When the folder holds
+more entries than ls's first page of 100, the note goes on to say how many it
+shows and that `board ls /x --all` lists every one. One run takes at most 10,000 paths; more is `board::cli::usage`. Like
 every command, `get` collects its output in memory and writes it at exit. It
 reads each file only once the answers before it are rendered, and only while
 the output, counted in the format being printed, is under 64 MiB; the first
