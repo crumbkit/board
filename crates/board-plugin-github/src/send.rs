@@ -386,7 +386,7 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
             &format!("printed no pull request URL after pushing {branch}"),
         ));
     };
-    let (path, _) = write(host, &place.object(number), Kind::Pull, &url, Some(&title))
+    let (path, _) = write(host, &place.object(number), Kind::Pull, Some(&title))
         .map_err(|error| sent_already(&url, error))?;
     let Delivered {
         digest,
@@ -531,7 +531,7 @@ pub(crate) fn issue_create(host: &dyn Host, input: &Value) -> Result<Value, Plug
             "answered without the issue's number",
         ));
     };
-    let (path, _) = write(host, &place.object(number), Kind::Issue, &url, Some(&title))
+    let (path, _) = write(host, &place.object(number), Kind::Issue, Some(&title))
         .map_err(|error| sent_already(&url, error))?;
     let Delivered {
         digest,

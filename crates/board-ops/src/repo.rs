@@ -13,9 +13,10 @@ use board_tree::Origin;
 use board_types::BatchLine;
 use serde_json::Value;
 
+use crate::Host;
 use crate::board::Board;
 use crate::put::{Expect, PutError, PutReport};
-use crate::read::ReadError;
+use crate::read::{GetReport, ReadError};
 
 /// What `repo add` did.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,23 +49,52 @@ pub fn ensure(
     within: &LogicalPath,
     remote: &Remote,
 ) -> Result<Option<BatchLine<Value>>, EnsureError> {
-    let path = within
-        .beneath(remote.path())
-        .map_err(|source| EnsureError::Path { source })?;
-    Ok(
-        (!present(board, &path, remote)?).then(|| BatchLine::Record {
-            path: path.to_string(),
-            expect: Some("none".to_owned()),
-            record: RepositoryRecord::new(remote.clone()).to_value(),
-        }),
-    )
+    let path = beneath(within, remote)?;
+    let found = board.get(&path);
+    line(&path, found, remote)
 }
 
-/// Whether `path` in `board` holds the valid record of `remote`. A path
-/// that holds anything else is refused, so a hand-edited record is never
-/// taken for the right one.
-fn present(board: &Board, path: &LogicalPath, remote: &Remote) -> Result<bool, EnsureError> {
-    let report = match board.get(path) {
+/// [`ensure`] for a built-in plugin, which reads the board through its
+/// `host`, so the line goes in the batch it gives [`Host::put`].
+pub fn ensure_through(
+    host: &dyn Host,
+    within: &LogicalPath,
+    remote: &Remote,
+) -> Result<Option<BatchLine<Value>>, EnsureError> {
+    let path = beneath(within, remote)?;
+    let mut answers = host.get_each(std::slice::from_ref(&path))?.into_iter();
+    let Some(found) = answers.next() else {
+        return Err(EnsureError::Unanswered { path });
+    };
+    line(&path, found, remote)
+}
+
+/// Where the record of `remote` is in the board at `within`.
+fn beneath(within: &LogicalPath, remote: &Remote) -> Result<LogicalPath, EnsureError> {
+    within
+        .beneath(remote.path())
+        .map_err(|source| EnsureError::Path { source })
+}
+
+/// The line that writes the record of `remote` at `path`, given what
+/// reading `path` `found`, or none when the record is there.
+fn line(
+    path: &LogicalPath,
+    found: Result<GetReport, ReadError>,
+    remote: &Remote,
+) -> Result<Option<BatchLine<Value>>, EnsureError> {
+    Ok((!present(found, remote)?).then(|| BatchLine::Record {
+        path: path.to_string(),
+        expect: Some("none".to_owned()),
+        record: RepositoryRecord::new(remote.clone()).to_value(),
+    }))
+}
+
+/// Whether what reading a record's path `found` is the valid record of
+/// `remote`. A path that holds anything else is refused, so a hand-edited
+/// record is never taken for the right one.
+fn present(found: Result<GetReport, ReadError>, remote: &Remote) -> Result<bool, EnsureError> {
+    let report = match found {
         Ok(report) => report,
         Err(error) if error.code() == Code::PathNotFound => return Ok(false),
         Err(error) => return Err(error.into()),
@@ -100,6 +130,10 @@ pub enum EnsureError {
         code: Code,
         why: String,
     },
+    /// The host answered no read of the record's path, which
+    /// `Host::get_each` always answers.
+    #[error("the board answered no read of {path}")]
+    Unanswered { path: LogicalPath },
     /// The record's path beneath the mount is not a board path.
     #[error("the record's path beneath the mount is not a board path: {source}")]
     Path { source: PathError },
@@ -112,6 +146,7 @@ impl EnsureError {
         match self {
             Self::Occupied { code, .. } => *code,
             Self::Path { .. } => Code::RepoTooLong,
+            Self::Unanswered { .. } => Code::IndexFailed,
             Self::Read(error) => error.code(),
         }
     }
@@ -123,7 +158,9 @@ impl EnsureError {
                 .with_hint(format!(
                     "look at the file with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run repo add again"
                 )),
-            Self::Path { .. } => Refusal::new(self.code(), self, &Fields::default()),
+            Self::Path { .. } | Self::Unanswered { .. } => {
+                Refusal::new(self.code(), self, &Fields::default())
+            }
         }
     }
 }
@@ -167,7 +204,7 @@ impl Board {
     }
 
     fn repo_write(&self, remote: Remote) -> Result<RepoAdded, RepoError> {
-        if present(self, remote.path(), &remote)? {
+        if present(self.get(remote.path()), &remote)? {
             return Ok(RepoAdded::Unchanged { remote });
         }
         let record = canonical_json(&RepositoryRecord::new(remote.clone()).to_value());

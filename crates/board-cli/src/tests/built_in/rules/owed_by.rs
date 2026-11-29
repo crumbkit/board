@@ -12,11 +12,15 @@ const WRONG_TYPE: Option<&str> = Some("board::ref::wrong_type");
 /// A board with the plugins that own what `owed_by` may name, holding one
 /// record of each type at [`PULL`], [`REPORT`] and [`DECISION`], and a task
 /// file.
+/// The repository record of `remote`, as JSON text.
+fn repository(remote: &str) -> String {
+    json!({"$type": "board/repo/v2", "remote": remote}).to_string()
+}
+
 fn owing() -> Fixture {
     let board = Fixture::enabling(&["rules", "plans", "review", "github"]);
     let pull = json!({
-        "$type": "github/pull/v1", "owner": "o", "repo": "r", "number": 7,
-        "url": "https://github.com/o/r/pull/7",
+        "$type": "github/pull/v2", "repository": "/repositories/o/r", "number": 7,
     });
     let decision = json!({
         "$type": "plans/decision/v1", "decision": "Do it.", "why": "It is needed.",
@@ -28,6 +32,7 @@ fn owing() -> Fixture {
     });
     board
         .write("gh/o/r/pulls/7.json", &pull.to_string())
+        .write("repositories/o/r.json", &repository("o/r"))
         .write("projects/a/decisions/d.json", &decision.to_string())
         .write("projects/a/decisions/e.json", &decision.to_string())
         .write("reviews/1/report.json", &report.to_string())
@@ -136,10 +141,10 @@ fn mounted_library(board: &Fixture) -> Scenario {
 fn obligations_to_migrate(board: &Fixture) -> Scenario {
     let library = mounted_library(board);
     let pull = json!({
-        "$type": "github/pull/v1", "owner": "acme", "repo": "lib", "number": 9,
-        "url": "https://github.com/acme/lib/pull/9",
+        "$type": "github/pull/v2", "repository": "/repositories/acme/lib", "number": 9,
     });
     board.write("gh/acme/lib/pulls/9.json", &pull.to_string());
+    board.write("repositories/acme/lib.json", &repository("acme/lib"));
     let cases = [
         ("named-pull", "Owed by the merge of o/r#7.", json!({})),
         ("missing-pull", "Owed by the merge of o/r#8.", json!({})),
@@ -282,8 +287,7 @@ fn a_number_the_board_holds_as_an_issue_is_no_match_so_the_sources_decide_and_a_
 {
     let board = owing();
     let issue = json!({
-        "$type": "github/issue/v1", "owner": "o", "repo": "r", "number": 5,
-        "url": "https://github.com/o/r/issues/5",
+        "$type": "github/issue/v2", "repository": "/repositories/o/r", "number": 5,
     });
     board.write("gh/o/r/issues/5.json", &issue.to_string());
     for (name, requirement, fields) in [
@@ -317,10 +321,10 @@ fn a_bare_number_counts_only_after_a_word_that_names_a_pull_request() {
     let board = owing();
     let _library = mounted_library(&board);
     let pull = json!({
-        "$type": "github/pull/v1", "owner": "acme", "repo": "lib", "number": 3,
-        "url": "https://github.com/acme/lib/pull/3",
+        "$type": "github/pull/v2", "repository": "/repositories/acme/lib", "number": 3,
     });
     board.write("gh/acme/lib/pulls/3.json", &pull.to_string());
+    board.write("repositories/acme/lib.json", &repository("acme/lib"));
     for (name, requirement) in [
         ("finding", "Finding #3 stays open."),
         ("pr", "Owed by PR #3."),

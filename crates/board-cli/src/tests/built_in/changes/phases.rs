@@ -566,21 +566,11 @@ fn attach_refuses_a_reference_for_a_change_with_no_plan_record_and_keeps_it_on_t
 fn attach_sets_the_route_head_ticket_and_pull() {
     let board = Changes::new();
     board.change_at("changes/t.json", "plan", &json!({}));
-    let fields = |number: u64, kind: &str| {
-        json!({
-            "owner": "o",
-            "repo": "r",
-            "number": number,
-            "url": format!("https://github.com/o/r/{kind}/{number}"),
-        })
-    };
-    board.write(
-        "gh/o/r/pulls/1.json",
-        &typed("github/pull/v1", &fields(1, "pull")),
-    );
+    let fields = |number: u64| json!({"repository": "/repositories/o/r", "number": number});
+    board.write("gh/o/r/pulls/1.json", &typed("github/pull/v2", &fields(1)));
     board.write(
         "gh/o/r/issues/2.json",
-        &typed("github/issue/v1", &fields(2, "issues")),
+        &typed("github/issue/v2", &fields(2)),
     );
     board.call(
         "attach",
@@ -649,7 +639,7 @@ fn attach_refuses_a_ticket_or_pull_that_reaches_nothing_and_adds_one_that_does_o
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
     board.write(
         "pulls/octo-widgets-7.json",
-        &typed("github/pull/v1", &json!({})),
+        &typed("github/pull/v2", &json!({})),
     );
     for (field, target) in [
         ("ticket", "/tickets/ACME-124"),
@@ -685,11 +675,11 @@ fn attach_refuses_a_ticket_or_pull_of_another_type_and_adds_each_type_it_accepts
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
     board.write(
         "issues/octo-widgets-6.json",
-        &typed("github/issue/v1", &json!({})),
+        &typed("github/issue/v2", &json!({})),
     );
     board.write(
         "pulls/octo-widgets-7.json",
-        &typed("github/pull/v1", &json!({})),
+        &typed("github/pull/v2", &json!({})),
     );
     for (field, target) in [
         ("ticket", "/pulls/octo-widgets-7"),

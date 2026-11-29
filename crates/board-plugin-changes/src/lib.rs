@@ -390,7 +390,7 @@ const CAPABILITIES: [Capability; 25] = [
         description: "Rewrite each changes/change/v1 as a changes/change/v2 that references the \
             stored version of the development flow, a prototype's with none; for one written before the split of \
             changes/change/v1, a prototype's fields move to changes/prototype/v1, the records a \
-            change lists move to the plan it names, a pull request's URL becomes a github/pull/v1 \
+            change lists move to the plan it names, a pull request's URL becomes a github/pull/v2 \
             record through github.ref, and the sync stamp moves to Board's cache. flows also \
             replaces each change's own copy of its flow with a reference to the flow's stored \
             version, and rewrites each run that names its flow by name. plans moves each open \

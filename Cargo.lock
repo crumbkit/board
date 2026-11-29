@@ -263,6 +263,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-plugin-github",
  "board-repos",
  "board-tree",
  "board-validate",

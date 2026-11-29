@@ -116,7 +116,7 @@ pub(crate) struct Observed {
     pub(crate) edited: Vec<String>,
     pub(crate) outside: Vec<String>,
     pub(crate) diff_unread: Option<String>,
-    /// Whether the change's newest pull request reads as a github/pull/v1
+    /// Whether the change's newest pull request reads as a github/pull/v2
     /// record, which the land gate needs.
     pub(crate) pull_read: bool,
     pub(crate) obligations: Vec<String>,

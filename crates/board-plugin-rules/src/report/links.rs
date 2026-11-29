@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{LogicalPath, parse_json};
 use board_ops::{Absent, Host, PluginError, literal};
+use board_plugin_github::records::Named;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -13,13 +14,14 @@ use super::place::Place;
 use super::{Refused, Row, Severity, Source};
 use crate::glob::glob;
 use crate::index::{self, Control, readable};
-use crate::records::{OWED_BY_TYPES, SUITE_TYPE};
+use crate::records::{OWED_BY_TYPES, PULL_TYPE, SUITE_TYPE};
 
 /// The type of a boundary, which the boundary plugin ships.
 const BOUNDARY_TYPE: &str = "boundary/boundary/v1";
 
-/// The type of a pull request, whose number and page a row gives.
-const PULL_TYPE: &str = "github/pull/v1";
+/// The pull request type before github/pull/v2, which Board no longer
+/// reads.
+const PULL_V1: &str = OWED_BY_TYPES[0];
 
 /// Each boundary in the board's own tree, whether Board reads it as valid,
 /// and its body.
@@ -118,13 +120,6 @@ struct Linked {
     body: Option<String>,
 }
 
-/// The fields of a pull request a row gives.
-#[derive(Deserialize)]
-struct PullRead {
-    number: u64,
-    url: String,
-}
-
 /// Fills each row's `judged_by` and `owed_by` from the records they name,
 /// read in one query. A `judged_by` that names no valid suite is a
 /// `rules::report::judged_by_unreadable` warning, and an `owed_by` that names
@@ -178,8 +173,10 @@ pub(crate) fn linked(
             .filter(|linked| linked.kind == PULL_TYPE)
             .and_then(|linked| linked.body.as_deref())
             .and_then(|body| parse_json(body.as_bytes()).ok())
-            .and_then(|record| PullRead::deserialize(&record).ok());
-        let unread = usable.is_none() || (kind.as_deref() == Some(PULL_TYPE) && pull.is_none());
+            .and_then(|record| Named::of(&record).ok())
+            .filter(|named| named.pull);
+        let a_pull = [PULL_TYPE, PULL_V1].map(Some).contains(&kind.as_deref());
+        let unread = usable.is_none() || (a_pull && pull.is_none());
         if unread {
             refused.push(Refused {
                 code: "rules::report::owed_by_unreadable".to_owned(),
@@ -187,7 +184,8 @@ pub(crate) fn linked(
                 message: format!(
                     "the obligation {}'s owed_by names {}, which Board does not read as a valid \
                      pull request, review report or decision; `board github ref` writes a pull \
-                     request's record",
+                     request's record, and `board github migrate --apply` rewrites a \
+                     github/pull/v1 one",
                     row.id, owed.path
                 ),
                 rules: vec![row.id.clone()],
@@ -199,8 +197,8 @@ pub(crate) fn linked(
             .expect("the row names what left it owed");
         owed.kind = kind;
         if let Some(pull) = pull {
+            owed.url = Some(pull.url());
             owed.number = Some(pull.number);
-            owed.url = Some(pull.url);
         }
     }
     Ok(())

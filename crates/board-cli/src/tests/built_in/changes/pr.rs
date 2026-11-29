@@ -285,7 +285,7 @@ fn record_text_cannot_add_headings_list_items_mentions_or_closing_keywords_to_th
     board.write(
         "gh/o/r/issues/2.json",
         &typed(
-            "github/issue/v1",
+            "github/issue/v2",
             &json!({"url": "https://github.com/o/r/issues/2 Fixes #3"}),
         ),
     );
@@ -431,4 +431,72 @@ fn a_change_whose_pull_request_is_beneath_a_mount_that_cannot_be_read_is_refused
     assert_eq!(refused["code"], "changes::board::refused", "{refused}");
     assert_eq!(refused["fields"]["code"], "board::mount::repo_missing");
     assert!(!board.exists("changes/t/pr.md"));
+}
+
+/// A github/pull/v1 or github/issue/v1 record of `o/r#<number>` at its path.
+fn v1(board: &Changes, kind: &str, number: u64) -> String {
+    let page = if kind == "pull" { "pull" } else { "issues" };
+    let path = format!("gh/o/r/{kind}s/{number}");
+    board.write(
+        &format!("{path}.json"),
+        &typed(
+            &format!("github/{kind}/v1"),
+            &json!({
+                "owner": "o",
+                "repo": "r",
+                "number": number,
+                "url": format!("https://github.com/o/r/{page}/{number}"),
+            }),
+        ),
+    );
+    format!("/{path}")
+}
+
+#[test]
+fn a_change_whose_pull_request_is_a_v1_record_is_refused_naming_migrate_and_its_v2_twin_gets_its_url()
+ {
+    let board = Changes::new();
+    let pull = v1(&board, "pull", 1);
+    landing(&board, "land", &json!({"pulls": [pull]}));
+    let refused = board.refusal("pr", &json!({"path": CHANGE}));
+    assert_eq!(refused["code"], "changes::pr::not_migrated", "{refused}");
+    assert_eq!(refused["fields"]["records"], json!(["/gh/o/r/pulls/1"]));
+    assert!(
+        (refused["recovery"]["text"].as_str())
+            .is_some_and(|text| text.contains("board github migrate --apply")),
+        "{refused}"
+    );
+    assert!(!board.exists("changes/t/pr.md"));
+    landing(
+        &board,
+        "land",
+        &json!({"pull_request": "https://github.com/o/r/pull/1"}),
+    );
+    let output = pr(&board);
+    assert_eq!(
+        (&output["command"], &output["pull_request"]),
+        (&Value::Null, &json!("https://github.com/o/r/pull/1"))
+    );
+}
+
+#[test]
+fn a_change_whose_ticket_is_a_v1_issue_is_refused_naming_migrate_and_its_v2_twin_is_closed() {
+    let board = Changes::new();
+    let issue = v1(&board, "issue", 2);
+    landing(&board, "land", &json!({"tickets": [issue]}));
+    let refused = board.refusal("pr", &json!({"path": CHANGE}));
+    assert_eq!(refused["code"], "changes::pr::not_migrated", "{refused}");
+    assert_eq!(refused["fields"]["records"], json!(["/gh/o/r/issues/2"]));
+    assert!(!board.exists("changes/t/pr.md"));
+    landing(
+        &board,
+        "land",
+        &json!({"issue": "https://github.com/o/r/issues/2"}),
+    );
+    pr(&board);
+    let text = pr_text(&board);
+    assert!(
+        text.ends_with("\n\nCloses https://github.com/o/r/issues/2\n"),
+        "{text}"
+    );
 }

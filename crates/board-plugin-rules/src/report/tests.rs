@@ -963,12 +963,18 @@ fn a_rule_names_the_suite_that_judges_it_and_one_naming_no_valid_suite_keeps_its
 fn an_obligation_names_the_record_that_left_it_owed_and_one_naming_no_record_keeps_its_result_with_one_warning()
  {
     let pull = json!({
+        "$type": "github/pull/v2",
+        "repository": "/repositories/owner/app",
+        "number": 1460,
+        "title": "A change.",
+    });
+    let repository = json!({"$type": "board/repo/v2", "remote": "owner/app"});
+    let old = json!({
         "$type": "github/pull/v1",
         "owner": "owner",
         "repo": "app",
-        "number": 1460,
-        "url": "https://github.com/owner/app/pull/1460",
-        "title": "A change.",
+        "number": 1461,
+        "url": "https://github.com/owner/app/pull/1461",
     });
     let decision = json!({
         "$type": "plans/decision/v1",
@@ -994,6 +1000,9 @@ fn an_obligation_names_the_record_that_left_it_owed_and_one_naming_no_record_kee
         &[
             ("docs/a.md", "one"),
             ("github/owner/app/pulls/1460.json", &pull.to_string()),
+            ("github/owner/app/pulls/1461.json", &old.to_string()),
+            ("repositories/owner/app.json", &repository.to_string()),
+            ("rules/old.json", &owed("/github/owner/app/pulls/1461")),
             ("decisions/owe.json", &decision.to_string()),
             ("reviews/one/report.json", &review.to_string()),
             ("rules/owed.json", &owed("/github/owner/app/pulls/1460")),
@@ -1009,7 +1018,7 @@ fn an_obligation_names_the_record_that_left_it_owed_and_one_naming_no_record_kee
         row(&report, "/rules/owed")["owed_by"],
         json!({
             "ref": "/github/owner/app/pulls/1460",
-            "type": "github/pull/v1",
+            "type": "github/pull/v2",
             "number": 1460,
             "url": "https://github.com/owner/app/pull/1460",
         })
@@ -1036,16 +1045,27 @@ fn an_obligation_names_the_record_that_left_it_owed_and_one_naming_no_record_kee
         (&json!("within"), &json!(1)),
         "an owed_by the report cannot read leaves the measured result: {report}"
     );
+    assert_eq!(
+        row(&report, "/rules/old")["owed_by"],
+        json!({
+            "ref": "/github/owner/app/pulls/1461",
+            "type": "github/pull/v1",
+            "number": null,
+            "url": null,
+        }),
+        "a github/pull/v1 is read only once migrate rewrites it: {report}"
+    );
     let refused: Vec<(&Value, &Value, &Value)> = (report["refused"].as_array().unwrap().iter())
         .map(|refusal| (&refusal["code"], &refusal["rules"], &refusal["severity"]))
         .collect();
+    let unreadable = json!("rules::report::owed_by_unreadable");
+    let warning = json!("warning");
     assert_eq!(
         refused,
-        [(
-            &json!("rules::report::owed_by_unreadable"),
-            &json!(["/rules/gone"]),
-            &json!("warning")
-        )],
+        [
+            (&unreadable, &json!(["/rules/gone"]), &warning),
+            (&unreadable, &json!(["/rules/old"]), &warning),
+        ],
         "{report}"
     );
     shipped(REPORT).validate(&report).unwrap();

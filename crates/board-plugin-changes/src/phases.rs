@@ -19,8 +19,8 @@ use crate::flow::{Actor, FlowSummary};
 use crate::gates::remedy::{fill, values};
 use crate::gates::{Check, Observed, gate, not_required};
 use crate::records::{
-    BUILD, ChangeRecord, DONE, DROPPED, Kind, PAUSED, PULL_TYPES, Route, SUITE_TYPE, TASK_TYPES,
-    TICKET_TYPES, is_final,
+    BUILD, ChangeRecord, DONE, DROPPED, ISSUE_TYPE, Kind, PAUSED, PULL_TYPE, Route, SUITE_TYPE,
+    TASK_TYPES, is_final,
 };
 use crate::stop::{Shown, holds, reached, stop_reached};
 use crate::sync::require_merged;
@@ -101,13 +101,13 @@ pub(crate) struct AttachInput {
     #[schemars(
         regex(pattern = "^/"),
         extend("format" = "board-path"),
-        description = "A ticket the change works on, a jira/issue/v1 or github/issue/v1 record."
+        description = "A ticket the change works on, a jira/issue/v1 or github/issue/v2 record."
     )]
     ticket: Option<String>,
     #[schemars(
         regex(pattern = "^/"),
         extend("format" = "board-path"),
-        description = "A pull request of the change, a github/pull/v1 record, which `board \
+        description = "A pull request of the change, a github/pull/v2 record, which `board \
                        github ref --ref <owner>/<repo>#<number>` writes."
     )]
     pull: Option<String>,
@@ -508,6 +508,10 @@ fn add(listed: &mut Option<Vec<String>>, reference: &str) {
     }
 }
 
+/// The ticket types attach accepts: those Board reads, so never a
+/// github/issue/v1, which `github migrate --apply` rewrites as v2.
+const ATTACHED_TICKET_TYPES: [&str; 2] = ["jira/issue/v1", ISSUE_TYPE];
+
 pub(crate) fn attach(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let asked: AttachInput = PluginError::read_input(PLUGIN, "attach", input)?;
     let path = asked.path;
@@ -520,11 +524,11 @@ pub(crate) fn attach(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         lines.push(json!({"path": plan_path, "expect": plan_blob, "record": plan}));
     }
     if let Some(ticket) = &asked.ticket {
-        check_target(host, ticket, &TICKET_TYPES)?;
+        check_target(host, ticket, &ATTACHED_TICKET_TYPES)?;
         add(&mut change.tickets, ticket);
     }
     if let Some(pull) = &asked.pull {
-        check_target(host, pull, &PULL_TYPES)?;
+        check_target(host, pull, &[PULL_TYPE])?;
         add(&mut change.pulls, pull);
     }
     if let Some(task) = asked.task {

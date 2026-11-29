@@ -453,6 +453,20 @@ fn a_tickets_check_with_types_needs_a_ticket_of_one_of_them() {
 }
 
 #[test]
+fn a_stored_check_that_names_github_issue_v1_counts_a_v2_ticket_and_a_v2_check_no_v1_one() {
+    let check = |wanted: &str| json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": [wanted]}]);
+    let mut found = observed(&json!({"tickets": ["/gh/o/r/issues/1"]}), &[]);
+    found.ticket_types = vec!["github/issue/v2".to_owned()];
+    assert_eq!(first(&found, check("github/issue/v1")).status, Status::Pass);
+    assert_eq!(first(&found, check("github/issue/v2")).status, Status::Pass);
+    found.ticket_types = vec!["github/issue/v1".to_owned()];
+    assert_eq!(
+        first(&found, check("github/issue/v2")).status,
+        Status::Missing
+    );
+}
+
+#[test]
 fn a_waivable_check_passes_only_on_a_decision_naming_it_that_names_a_person_and_no_hook_wrote() {
     let list = json!([{"id": "suite-run", "kind": "run", "scope": "full", "waivable": true}]);
     let found = |fields: &Value| {

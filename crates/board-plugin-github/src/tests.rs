@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::*;
 use objects::{Kind, Object};
+use records::{Named, Unnamed};
 
 /// A host that answers a query with `rows` and a process's run with
 /// `answer`, recording the run; a test here reaches nothing else of the
@@ -164,7 +165,15 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
     );
     assert_eq!(manifest.run, Vec::<String>::new());
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
-    assert_eq!(types, [PullRecord::TYPE, IssueRecord::TYPE]);
+    assert_eq!(
+        types,
+        [
+            PullRecord::TYPE,
+            IssueRecord::TYPE,
+            PullRecordV1::TYPE,
+            IssueRecordV1::TYPE
+        ]
+    );
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
         .collect();
@@ -183,6 +192,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "ci",
             "install-hook",
             "pre-push",
+            "migrate",
             "covers"
         ]
     );
@@ -225,6 +235,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
         ("ci", gh),
         ("install-hook", Value::Null),
         ("pre-push", pre_push),
+        ("migrate", Value::Null),
         ("covers", json!(["GIT_SSH_COMMAND", "GIT_SSH"])),
     ]
     .map(|(name, env)| (json!(name), env));
@@ -351,10 +362,13 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_ref_is_admitted() {
     assert_eq!(
         refused.message,
         "github offers no capability fetch; it offers ref, push, pr-create, pr-edit, comment, \
-         issue-create, tag, release-create, merge, ci, install-hook, pre-push, covers"
+         issue-create, tag, release-create, merge, ci, install-hook, pre-push, migrate, covers"
     );
-    let held =
-        json!({"$type": "github/issue/v1", "url": "https://github.com/octo/widgets/issues/7"});
+    let held = json!({
+        "$type": "github/issue/v2",
+        "repository": "/repositories/octo/widgets",
+        "number": 7,
+    });
     let host = Running {
         rows: Some(vec![vec![
             json!("/gh/octo/widgets/issues/7"),
@@ -371,7 +385,7 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_ref_is_admitted() {
         answer,
         json!({
             "path": "/gh/octo/widgets/issues/7",
-            "type": "github/issue/v1",
+            "type": "github/issue/v2",
             "written": false,
             "url": "https://github.com/octo/widgets/issues/7",
             "title": null,
@@ -379,16 +393,21 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_ref_is_admitted() {
     );
 }
 
-/// A pull or issue record as `ref` writes it, with `fields` over it.
+/// A pull or issue record of `record_type` as `ref` writes it, with
+/// `fields` over it.
 fn written(record_type: &str, fields: &Value) -> Value {
-    let mut record = json!({
-        "$type": record_type,
-        "owner": "octo",
-        "repo": "widgets",
-        "number": 7,
-        "url": "https://github.com/octo/widgets/pull/7",
-        "title": "Fix it",
-    });
+    let mut record = if record_type.ends_with("/v1") {
+        json!({
+            "owner": "octo",
+            "repo": "widgets",
+            "url": "https://github.com/octo/widgets/pull/7",
+        })
+    } else {
+        json!({"repository": "/repositories/octo/widgets"})
+    };
+    record["$type"] = json!(record_type);
+    record["number"] = json!(7);
+    record["title"] = json!("Fix it");
     for (name, value) in fields.as_object().unwrap() {
         if value.is_null() {
             record.as_object_mut().unwrap().remove(name);
@@ -408,18 +427,122 @@ fn each_shipped_schema_refuses_a_bad_record_and_admits_its_twin() {
         schema
             .validate(&written(record_type, &json!({"title": null})))
             .unwrap();
-        for bad in [
-            json!({"repo": "Widgets"}),
-            json!({"url": null}),
-            json!({"url": "http://github.com/octo/widgets/pull/7"}),
+        let mut bad = vec![
             json!({"number": 0}),
             json!({"title": ""}),
             json!({"state": "open"}),
-        ] {
+        ];
+        if record_type.ends_with("/v1") {
+            bad.extend([
+                json!({"repo": "Widgets"}),
+                json!({"url": null}),
+                json!({"url": "http://github.com/octo/widgets/pull/7"}),
+            ]);
+        } else {
+            bad.extend([
+                json!({"repository": null}),
+                json!({"repository": 7}),
+                json!({"url": "https://github.com/octo/widgets/pull/7"}),
+                json!({"owner": "octo"}),
+            ]);
+        }
+        for bad in bad {
             let record = written(record_type, &bad);
             assert!(schema.validate(&record).is_err(), "{record_type} {bad}");
         }
     }
+}
+
+#[test]
+fn a_v2_record_names_its_repository_path_and_page_and_a_v1_or_another_host_is_refused() {
+    let named = Named::of(&written("github/pull/v2", &json!({}))).unwrap();
+    assert_eq!(
+        named,
+        Named {
+            owner: "octo".to_owned(),
+            repo: "widgets".to_owned(),
+            number: 7,
+            pull: true,
+        }
+    );
+    assert_eq!(named.path(), "/gh/octo/widgets/pulls/7");
+    assert_eq!(named.url(), "https://github.com/octo/widgets/pull/7");
+    let issue = Named::of(&written("github/issue/v2", &json!({}))).unwrap();
+    assert_eq!(issue.path(), "/gh/octo/widgets/issues/7");
+    assert_eq!(issue.url(), "https://github.com/octo/widgets/issues/7");
+    assert_eq!(
+        Named::of(&written("github/pull/v1", &json!({}))),
+        Err(Unnamed::OldVersion)
+    );
+    for elsewhere in [
+        "/repositories/gitlab.com/example-org/app",
+        "/repositories/octo",
+        "/elsewhere/octo/widgets",
+    ] {
+        let record = written("github/pull/v2", &json!({"repository": elsewhere}));
+        assert_eq!(
+            Named::of(&record),
+            Err(Unnamed::NotGithub {
+                repository: elsewhere.to_owned()
+            })
+        );
+    }
+    let numberless = written("github/issue/v2", &json!({"number": null}));
+    assert_eq!(Named::of(&numberless), Err(Unnamed::Unread));
+}
+
+#[test]
+fn every_v1_type_is_replaced_by_the_v2_of_its_kind() {
+    assert_eq!(
+        records::REPLACED,
+        [
+            ("github/pull/v1", "github/pull/v2"),
+            ("github/issue/v1", "github/issue/v2")
+        ]
+    );
+    for kind in Kind::ALL {
+        assert!(records::REPLACED.contains(&(kind.old_type(), kind.record_type())));
+    }
+}
+
+/// The code `ref` gives for octo/widgets#7 when the board holds `record`
+/// at the issue's path.
+fn held_code(record: &Value) -> String {
+    let host = Running {
+        rows: Some(vec![vec![
+            json!("/gh/octo/widgets/issues/7"),
+            Value::Null,
+            json!(record.to_string()),
+        ]]),
+        ..running(|| panic!("a held record runs nothing"))
+    };
+    let known: CapabilityName = "ref".parse().unwrap();
+    (Github.call(&host, &known, json!({"ref": "octo/widgets#7"})))
+        .map_or_else(|error| error.code, |_| "read".to_owned())
+}
+
+#[test]
+fn a_held_v1_record_is_an_old_version_one_naming_another_number_is_a_mismatch_and_its_own_is_read()
+{
+    assert_eq!(
+        held_code(&written("github/issue/v1", &json!({}))),
+        "github::record::old_version"
+    );
+    assert_eq!(
+        held_code(&written("github/issue/v2", &json!({"number": 8}))),
+        "github::record::path_mismatch"
+    );
+    let other = json!({"repository": "/repositories/octo/gadgets"});
+    assert_eq!(
+        held_code(&written("github/issue/v2", &other)),
+        "github::record::path_mismatch"
+    );
+    let gitlab = json!({"repository": "/repositories/gitlab.com/octo/widgets"});
+    assert_eq!(
+        held_code(&written("github/issue/v2", &gitlab)),
+        "github::record::not_github"
+    );
+    assert_eq!(held_code(&written("github/issue/v2", &json!({}))), "read");
 }
 
 /// 2026-11-20T12:00:00Z, the time `ci::judge` judges at here.

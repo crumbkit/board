@@ -75,7 +75,7 @@ To run a command in a board other than the one you are in, add `-C <path>`.
    your work leaves something owed, write a new rule with
    `kind: obligation` that says what is owed, which change owes it, and the
    file it applies to. Set `owed_by` to the path of the record that owes
-   it: a `github/pull/v1`, a `review/report/v1` or a `plans/decision/v1`.
+   it: a `github/pull/v2`, a `review/report/v1` or a `plans/decision/v1`.
 
 4. To check text before it leaves the checkout, such as a pull request
    body, pass the rules and the named parts on stdin:

@@ -232,9 +232,8 @@ fn a_run_that_stops_at_done_lets_advance_end_the_change_only_once_its_pull_reque
     board.call("run", &starting(&json!({"inline": true})));
     board.call("advance", &json!({"path": CHANGE}));
     let pull = "gh/o/r/pulls/1.json";
-    let page = "https://github.com/o/r/pull/1";
-    let body = json!({"owner": "o", "repo": "r", "number": 1, "url": page});
-    board.write(pull, &typed("github/pull/v1", &body));
+    let body = json!({"repository": "/repositories/o/r", "number": 1});
+    board.write(pull, &typed("github/pull/v2", &body));
     board.call(
         "attach",
         &json!({"path": CHANGE, "pull": "/gh/o/r/pulls/1"}),
