@@ -483,6 +483,11 @@
     },
     {
       "declaration": "document-name",
+      "applies_to": "board id find",
+      "declares": "The command prints board/id-find-report/v2, where its path gives the name id-find."
+    },
+    {
+      "declaration": "document-name",
       "applies_to": "board plugin list",
       "declares": "The command prints board/plugin-list-report/v2, where its path gives the name plugin-list."
     },

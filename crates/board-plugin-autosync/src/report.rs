@@ -394,6 +394,7 @@ mod tests {
                 display: paths[0].clone(),
                 bytes: TASK.as_bytes().to_vec(),
                 record: Ok(json!({})),
+                id: None,
             })])
         }
 

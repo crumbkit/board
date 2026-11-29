@@ -1096,6 +1096,12 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
         &path,
     );
     rendered.push((vec!["uri"], uri));
+    let located = [board_ops::Located {
+        id: "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap(),
+        paths: vec!["/tasks/a".to_owned()],
+    }];
+    let found = render::id_find(printer(&["id", "find"]), &located);
+    rendered.push((vec!["id", "find"], found));
     let timed =
         printer(&["timing", "check"]).print(render::TIMING_CHECK, Ok(crate::timing::sample()));
     rendered.push((vec!["timing", "check"], timed));

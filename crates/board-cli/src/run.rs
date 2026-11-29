@@ -13,6 +13,7 @@ use board_plugin::{Limits, Target};
 
 mod checkout;
 mod history;
+mod id;
 mod lookup;
 mod mount;
 mod putting;
@@ -46,6 +47,7 @@ use crate::stdin::{Input, Stdin, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
+use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -147,7 +149,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; list and fail on the degraded ones.
+    /// Check every entry, or those at or beneath a path; list and fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -190,13 +192,13 @@ Examples:
         #[command(flatten)]
         page: Page,
     },
-    /// List the commits that changed what a path names, newest first.
+    /// List the commits that changed a path, newest first.
     #[command(after_help = render::LOG_HELP)]
     Log(history::Logging),
     /// List the references each entry makes and the entries that reach it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record from any known board's clone.
+    /// Print the board:// URI of a record in any known board's clone.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
@@ -251,6 +253,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Find records by id.
+    #[command(subcommand, after_help = id::HELP)]
+    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -631,6 +636,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Id(asked) => id::run(board, printer, cache, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)

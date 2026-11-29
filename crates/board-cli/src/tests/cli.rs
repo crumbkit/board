@@ -286,6 +286,7 @@ fn every_listing_command_takes_limit_and_all() {
         "mount add",
         "mount update",
         "repo add",
+        "id find",
         "plugin enable",
         "type add",
         "call",

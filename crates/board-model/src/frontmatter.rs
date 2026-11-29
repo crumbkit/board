@@ -50,6 +50,26 @@ pub fn frontmatter(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
     value(yaml).map(Some)
 }
 
+/// The Markdown file `bytes` with `$id: <id>` as the first line of its
+/// frontmatter, or `None` when it has no frontmatter that claims a `$type`.
+pub fn frontmatter_with_id(bytes: &[u8], id: &crate::RecordId) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    claimed(text)?;
+    let bom = if text.starts_with('\u{feff}') {
+        "\u{feff}"
+    } else {
+        ""
+    };
+    let rest = &text[bom.len()..];
+    let (open, after) = if let Some(after) = rest.strip_prefix("---\r\n") {
+        ("---\r\n", after)
+    } else {
+        ("---\n", rest.strip_prefix("---\n")?)
+    };
+    let end = &open[3..];
+    Some(format!("{bom}{open}{}: {id}{end}{after}", crate::ID_KEY).into_bytes())
+}
+
 /// A container being built: its items, or its members and the key whose
 /// value comes next.
 enum Frame {

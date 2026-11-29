@@ -4,6 +4,30 @@
 
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
+- A record can carry a stable id, `$id`: 26 lowercase Crockford base32
+  characters that spell 128 random bits, beside `$type` in a JSON record and
+  first in a Markdown record's frontmatter. Board reads the id apart from the
+  record's value, so no schema names it, a schema with
+  `additionalProperties: false` admits it, and a command-line put never
+  drops it. A put keeps the id a record holds when the body leaves `$id`
+  out, and a `put --batch` that removes a record and writes the same value
+  at another path moves the id with it. A put that gives another id is
+  refused with `board::id::changed`, an id another path holds with
+  `board::id::taken`, and an id that is not 26 such characters with
+  `board::id::malformed`; each writes nothing.
+- A board whose `min_board` names a build date at or after 2026-11-29 gives
+  each new record a fresh id, and `board check` reports a record there
+  without one as `board::id::missing`. Two paths of a board that hold one id
+  are `board::id::duplicate` in any board. No board has its ids on yet:
+  `board id backfill`, which gives every record an id and sets `min_board`,
+  comes in the next release, so this release writes no id that a put was
+  not given.
+- `board id find <id>...` prints the paths that hold each id, through the
+  index, so a renamed record is found at its new path. `board get --json`
+  prints a record's `id` beside its `record`, which leaves `$id` out, so a
+  get, an edit and a put keep it. The index's `entries` and `records` views
+  gain `id`, and the index rebuilds once for its new format. A built-in
+  plugin finds records by id with `Host::locate`.
 
 ## 0.1.8 (2026-11-29)
 

@@ -266,3 +266,26 @@ fn bolero_any_bytes_give_frontmatter_or_an_error_with_its_code() {
         }
     });
 }
+
+#[test]
+fn an_id_goes_first_in_frontmatter_that_claims_a_type_and_nowhere_else() {
+    let id: crate::RecordId = "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap();
+    let with = |text: &str| {
+        frontmatter_with_id(text.as_bytes(), &id).map(|b| String::from_utf8(b).unwrap())
+    };
+    assert_eq!(
+        with("---\n$type: lr/task/v1\n---\n# A\n").as_deref(),
+        Some("---\n$id: 01h8xgjwbwbkphmq0aqfj1kzy6\n$type: lr/task/v1\n---\n# A\n")
+    );
+    assert_eq!(
+        with("\u{feff}---\r\n$type: lr/task/v1\r\n---\r\n").as_deref(),
+        Some("\u{feff}---\r\n$id: 01h8xgjwbwbkphmq0aqfj1kzy6\r\n$type: lr/task/v1\r\n---\r\n")
+    );
+    let read = with("---\n$type: lr/task/v1\n---\n").unwrap();
+    assert_eq!(
+        crate::classify("a.md", Some(read.as_bytes())).id(),
+        Some(&id)
+    );
+    assert_eq!(with("---\ntitle: a\n---\n"), None);
+    assert_eq!(with("# A\n"), None);
+}

@@ -9,17 +9,18 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those at or beneath a path; list and fail on the degraded ones
+- [`board check`](#board-check): Check every entry, or those at or beneath a path; list and fail on degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
 - [`board ls`](#board-ls): List the directory at a path, without following pointers inside it
-- [`board log`](#board-log): List the commits that changed what a path names, newest first
+- [`board log`](#board-log): List the commits that changed a path, newest first
 - [`board refs`](#board-refs): List the references each entry makes and the entries that reach it
-- [`board uri`](#board-uri): Print the board:// URI that names a record from any known board's clone
+- [`board uri`](#board-uri): Print the board:// URI of a record in any known board's clone
 - [`board put`](#board-put): Write the record on stdin at a path or --new name, or a .md file or one with --file
 - [`board rm`](#board-rm): Remove the file at a path
 - [`board sync`](#board-sync): Fetch the remote branch, merge it into this board, and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
+- [`board id`](#board-id): Find records by id
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
 - [`board call`](#board-call): Call a plugin's capability with flags, or else JSON on stdin
@@ -67,7 +68,7 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those at or beneath a path; list and fail on the degraded ones
+Check every entry, or those at or beneath a path; list and fail on degraded ones
 
 ### Arguments
 
@@ -122,7 +123,7 @@ Text: one line per row, `<ENTRY>`.
 
 ## `board log`
 
-List the commits that changed what a path names, newest first
+List the commits that changed a path, newest first
 
 ### Arguments
 
@@ -160,7 +161,7 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board uri`
 
-Print the board:// URI that names a record from any known board's clone
+Print the board:// URI of a record in any known board's clone
 
 ### Arguments
 
@@ -279,6 +280,24 @@ Write a repository's record under /repositories, once
 - `--from <DIR>`: A directory in a clone whose origin remote names the repository
 
 Effects: additive, idempotent, closed-world.
+
+## `board id`
+
+Find records by id
+
+### Commands
+
+- [`board id find`](#board-id-find): Print the path of each record that holds each id
+
+## `board id find`
+
+Print the path of each record that holds each id
+
+### Arguments
+
+- `<IDS>`: Each id to find, such as 01h8xgjwbwbkphmq0aqfj1kzy6. Required. Takes more than one value.
+
+Effects: read-only, closed-world.
 
 ## `board plugin`
 

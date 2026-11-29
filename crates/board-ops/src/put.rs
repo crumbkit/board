@@ -128,11 +128,11 @@ impl Board {
     fn apply(
         repository: &board_tree::Repository,
         lock: &Lock,
-        prepared: &[Prepared],
+        (prepared, written): (&[Prepared], &[std::borrow::Cow<'_, [u8]>]),
         removed: &[Removal],
     ) -> Result<(), WriteError> {
-        for item in prepared {
-            repository.write_file(lock, &item.target.path, &item.canonical)?;
+        for (item, bytes) in prepared.iter().zip(written) {
+            repository.write_file(lock, &item.target.path, bytes)?;
         }
         for removal in removed {
             repository.store_working(lock, &removal.file)?;
@@ -341,12 +341,25 @@ impl Board {
             .map_err(|error| Failure::Error(WriteError::from(error).into()))?;
         let mut writes = Vec::with_capacity(prepared.len());
         let mut stale = Vec::new();
+        let mut previous = Vec::with_capacity(prepared.len());
         for (at, item) in prepared.iter().enumerate() {
-            let (previous, mismatch) = self.compared(item)?;
+            let (held, mismatch) = self.compared(item)?;
+            previous.push(held);
             if let Some(error) = mismatch {
                 stale.push((at, error));
             }
-            let blob = repository.blob_id(&item.canonical);
+        }
+        stale.extend(
+            removed.iter().enumerate().filter_map(|(at, removal)| {
+                Some((prepared.len() + at, removal.stale(repository)?))
+            }),
+        );
+        if !stale.is_empty() {
+            return Err(Failure::Lines(stale));
+        }
+        let written = self.identified(prepared, removed)?;
+        for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
+            let blob = repository.blob_id(bytes);
             let location = Location {
                 path: item.target.path.clone(),
                 object: Object::Blob(blob),
@@ -361,19 +374,11 @@ impl Board {
                 temporary: temporary_repo(&item.admitted),
             });
         }
-        stale.extend(
-            removed.iter().enumerate().filter_map(|(at, removal)| {
-                Some((prepared.len() + at, removal.stale(repository)?))
-            }),
-        );
-        if !stale.is_empty() {
-            return Err(Failure::Stale(stale));
-        }
         // The commit is made ready before anything is renamed, so a put
         // with no identity to commit as writes nothing.
         let message = &self.marked(message);
-        let files: Vec<_> = (prepared.iter())
-            .map(|item| (item.target.path.as_str(), Some(item.canonical.as_slice())))
+        let files: Vec<_> = (prepared.iter().zip(&written))
+            .map(|(item, bytes)| (item.target.path.as_str(), Some(&**bytes)))
             .chain(removed.iter().map(|removal| (removal.file.as_str(), None)))
             .collect();
         let staged = if self.config().commit_on_put {
@@ -383,7 +388,7 @@ impl Board {
         } else {
             None
         };
-        Self::apply(repository, &lock, prepared, removed)
+        Self::apply(repository, &lock, (prepared, &written), removed)
             .map_err(|error| Failure::Error(error.into()))?;
         let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
         drop(lock);
@@ -507,11 +512,11 @@ impl Board {
     }
 }
 
-/// Why `write_all` wrote nothing: stale expects, by their index among the
-/// prepared records, or any other error.
+/// Why `write_all` wrote nothing: stale expects or refused ids, by their
+/// index among the prepared records then the removals, or any other error.
 #[derive(Debug)]
 pub(crate) enum Failure {
-    Stale(Vec<(usize, PutError)>),
+    Lines(Vec<(usize, PutError)>),
     Error(PutError),
 }
 
@@ -519,7 +524,7 @@ impl Failure {
     /// The error of a put of one record or file.
     pub(crate) fn one(self) -> PutError {
         match self {
-            Self::Stale(mut stale) => stale.remove(0).1,
+            Self::Lines(mut stale) => stale.remove(0).1,
             Self::Error(error) => error,
         }
     }
@@ -593,6 +598,10 @@ pub enum PutError {
     Type(Box<TypeError>),
     #[error(transparent)]
     Effect(Box<EffectError>),
+    /// A record's id refused: changed, held elsewhere, or none could be
+    /// drawn.
+    #[error(transparent)]
+    Id(Box<crate::id::IdRefused>),
     /// A built-in plugin's put under a `BOARD_PLUGIN` that is not a
     /// plugin's name.
     #[error("BOARD_PLUGIN is {text:?}, which is not a plugin's name")]
@@ -632,6 +641,7 @@ impl PutError {
             Self::Mount(error) => error.code(),
             Self::Type(error) => error.code(),
             Self::Effect(error) => error.code(),
+            Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
         }
@@ -684,6 +694,7 @@ impl PutError {
             Self::Mount(error) => error.fields(),
             Self::Type(error) => error.fields(),
             Self::Effect(error) => error.fields(),
+            Self::Id(error) => error.fields(),
             Self::Open(error) => error.fields(),
             Self::HeadMoved { .. }
             | Self::Line { .. }

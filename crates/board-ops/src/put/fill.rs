@@ -199,12 +199,17 @@ impl Mend {
         let Some(record) = value.as_object_mut() else {
             return unchanged();
         };
+        // The id is Board's, so no schema names it and it is never dropped.
+        let id = record.remove(board_model::ID_KEY);
         let (filled, unfilled) = self.fill(&record_type, record);
         let (dropped, kept) = if record_type.is_known() {
             (Vec::new(), Vec::new())
         } else {
             schema(&record_type).map_or_default(|schema| dropped(schema, &mut value))
         };
+        if let (Some(id), Some(record)) = (id, value.as_object_mut()) {
+            record.insert(board_model::ID_KEY.to_owned(), id);
+        }
         let bytes = if filled.is_empty() && dropped.is_empty() {
             Cow::Borrowed(bytes)
         } else {

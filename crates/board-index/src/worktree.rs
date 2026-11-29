@@ -268,7 +268,7 @@ impl Writer {
     /// read, and the scan stops after the last wanted blob.
     fn facts_of(&self, wanted: &[(ObjectId, Role)]) -> Result<StoredFacts, IndexError> {
         let mut statement = self.connection().prepare_cached(
-            "SELECT blob, role, kind, type, code, reason FROM main.blobs ORDER BY blob, role",
+            "SELECT blob, role, kind, type, code, reason, id FROM main.blobs ORDER BY blob, role",
         )?;
         let mut facts = Vec::with_capacity(wanted.len());
         let mut wanted = wanted.iter().peekable();

@@ -2621,6 +2621,7 @@ mod get;
 mod help;
 mod hints;
 mod history;
+mod id;
 mod known;
 mod not_found;
 mod plugins;

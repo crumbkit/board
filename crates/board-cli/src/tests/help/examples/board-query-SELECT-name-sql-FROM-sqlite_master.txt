@@ -5,7 +5,7 @@
 ["mounts","CREATE TABLE mounts (\n    source TEXT NOT NULL,\n    path TEXT NOT NULL,\n    target TEXT,\n    code TEXT,\n    PRIMARY KEY (source, path)\n) WITHOUT ROWID"]
 ["worktree","CREATE TABLE worktree (\n    path TEXT PRIMARY KEY,\n    logical TEXT,\n    code TEXT,\n    blob TEXT,\n    size INTEGER,\n    modified_ns INTEGER,\n    changed_ns INTEGER,\n    inode INTEGER,\n    mode INTEGER\n) WITHOUT ROWID"]
 ["directories","CREATE TABLE directories (\n    path TEXT PRIMARY KEY,\n    size INTEGER NOT NULL,\n    modified_ns INTEGER NOT NULL,\n    changed_ns INTEGER NOT NULL,\n    inode INTEGER NOT NULL,\n    mode INTEGER NOT NULL,\n    listed_ns INTEGER NOT NULL,\n    items BLOB NOT NULL\n) WITHOUT ROWID"]
-["blobs","CREATE TABLE blobs (\n    blob TEXT NOT NULL,\n    role TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    type TEXT,\n    code TEXT,\n    reason TEXT,\n    PRIMARY KEY (blob, role)\n) WITHOUT ROWID"]
+["blobs","CREATE TABLE blobs (\n    blob TEXT NOT NULL,\n    role TEXT NOT NULL,\n    kind TEXT NOT NULL,\n    type TEXT,\n    code TEXT,\n    reason TEXT,\n    id TEXT,\n    PRIMARY KEY (blob, role)\n) WITHOUT ROWID"]
 ["bodies","CREATE TABLE bodies (\n    blob TEXT NOT NULL UNIQUE,\n    body TEXT NOT NULL\n)"]
 ["sqlite_autoindex_bodies_1",null]
 ["validations","CREATE TABLE validations (\n    record TEXT NOT NULL,\n    schema TEXT NOT NULL,\n    code TEXT,\n    pointer TEXT,\n    reason TEXT,\n    failures INTEGER,\n    PRIMARY KEY (record, schema)\n) WITHOUT ROWID"]
@@ -21,3 +21,4 @@
 ["decided_logical","CREATE INDEX decided_logical ON decided (logical)"]
 ["decided_blob","CREATE INDEX decided_blob ON decided (blob, role)"]
 ["blobs_type","CREATE INDEX blobs_type ON blobs (type)"]
+["blobs_id","CREATE INDEX blobs_id ON blobs (id) WHERE id IS NOT NULL"]
