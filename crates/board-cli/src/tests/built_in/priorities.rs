@@ -346,3 +346,13 @@ fn each_refusal_writes_nothing_and_its_twin_is_admitted() {
     board.set(&entry("short", "h"));
     assert_eq!(board.ranked().0, ids(&["a", "b", "c", "d", "e", "f", "h"]));
 }
+
+#[test]
+fn list_reads_the_priorities_and_the_tasks_they_cover_alike_when_they_hold_ids() {
+    let board = board();
+    let mut release = entry("short", "release");
+    release["covers"] = json!(["/tasks/release.md"]);
+    board.set(&release);
+    let files = ["priorities.json", "tasks/release.md"];
+    board.reads_alike_with_ids(&files, "priorities.list", &[]);
+}

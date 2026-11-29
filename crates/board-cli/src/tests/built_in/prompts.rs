@@ -625,3 +625,31 @@ fn a_path_board_cannot_read_is_refused_with_boards_own_refusal() {
          and holds no invisible character such as U+202E"
     );
 }
+
+#[test]
+fn get_renders_a_prompt_alike_when_its_frontmatter_holds_an_id() {
+    let board = board();
+    let resume = prompt(
+        "Resume",
+        "Resume {x}.\n",
+        &json!({"runs_in": {"directory": "~/Code"}}),
+    );
+    board.write("projects/board/prompts/resume.md", &resume);
+    // The blob the prompt was read from changes with its bytes.
+    let answer = || {
+        let mut output = board.call(
+            "prompts.get",
+            &["--path", "/projects/board/prompts/resume.md"],
+        );
+        output["blob"] = Value::Null;
+        output
+    };
+    alike_with_ids(
+        &["projects/board/prompts/resume.md"],
+        |file| board.read(file),
+        |file, text| {
+            board.write(file, text);
+        },
+        answer,
+    );
+}

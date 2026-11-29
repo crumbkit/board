@@ -308,3 +308,21 @@ fn a_held_issue_without_its_site_is_refused_and_a_whole_one_is_admitted() {
     assert_eq!(board.answer(&flags)["title"], "Fix it");
     assert_eq!(board.acli_calls(), Vec::<String>::new());
 }
+
+#[test]
+fn a_second_ref_reads_the_held_issue_alike_when_it_holds_an_id() {
+    let board = board();
+    board.acli(&format!("echo '{VIEW}'"));
+    let flags = ["--key", "ACME-123", "--site", "acme"];
+    board.answer(&flags);
+    let answer = || board.answer(&flags);
+    alike_with_ids(
+        &["jira/acme/ACME-123.json"],
+        |file| board.board.read(file),
+        |file, text| {
+            board.board.write(file, text);
+        },
+        answer,
+    );
+    assert_eq!(board.acli_calls().len(), 1, "the held issue is read");
+}

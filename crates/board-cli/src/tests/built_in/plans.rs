@@ -1211,3 +1211,14 @@ fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is
     }
     assert_eq!(board.head(), head);
 }
+
+#[test]
+fn open_and_waiting_read_a_question_alike_when_it_holds_an_id() {
+    let board = board();
+    board
+        .write("projects/a/questions/q.json", &open(&json!({})))
+        .write("projects/a/decisions/d.json", &decision(&json!({})));
+    let files = ["projects/a/questions/q.json", "projects/a/decisions/d.json"];
+    board.reads_alike_with_ids(&files, "plans.open", &[]);
+    board.reads_alike_with_ids(&files, "plans.waiting", &[]);
+}

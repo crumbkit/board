@@ -486,3 +486,29 @@ fn daily_still_refuses_two_different_repos_covering_the_remote_when_one_is_mount
         "{refused}"
     );
 }
+
+#[test]
+fn a_notes_repo_record_that_holds_an_id_routes_a_note_alike() {
+    let notes = Notes::new();
+    let work = notes.another("notes-work");
+    notes.cover(&work, "notes-work", &["example-org/*"], false);
+    notes.cover(&notes.clone, "notes-personal", &[], true);
+    let answer = || {
+        let routed = notes
+            .call("add", &["--text", "Deploy.", "--remote", EXAMPLE_ORG])
+            .unwrap();
+        json!([routed["repo"], routed["candidates"]])
+    };
+    alike_with_ids(
+        &["notes-repo.json"],
+        |file| std::fs::read_to_string(work.workdir().join(file)).unwrap(),
+        |file, held| {
+            work.write(file, Item::File(held));
+            commit(work.workdir());
+            git(work.workdir(), &["push", "-q"]);
+            let pinned = notes.run(&["mount", "update", "/repos/notes-work"], UTC, None);
+            assert_eq!(pinned.code, 0, "{}", text(&pinned.stderr));
+        },
+        answer,
+    );
+}

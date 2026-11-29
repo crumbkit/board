@@ -2177,3 +2177,34 @@ fn a_variant_whose_ref_is_not_an_object_adds_no_way_to_satisfy_an_input() {
         ["x.y now requires input.runs_in.b; a newly required input is a new version"]
     );
 }
+
+/// Each schema file released.json listed when records took ids, with the
+/// git blob id its bytes had at the base of that change (e647e020).
+const SCHEMA_BLOBS: &str = include_str!("released/schema-blobs.txt");
+
+/// Board reads `$id` apart from a record's value, so ids needed no released
+/// schema to change: each one listed keeps the bytes it had before ids. A
+/// later change that edits one of them as released.json allows updates its
+/// line here in the same change.
+#[test]
+fn every_schema_released_before_ids_keeps_its_bytes() {
+    let store = Scenario::new();
+    let released: Released = serde_json::from_str(&std::fs::read_to_string(FILE).unwrap()).unwrap();
+    let mut pinned = Vec::new();
+    for line in SCHEMA_BLOBS.lines() {
+        let (blob, path) = line.split_once(' ').unwrap();
+        let bytes = std::fs::read(Path::new(ROOT).join(path)).unwrap();
+        assert_eq!(store.blob_of(&bytes).to_string(), blob, "{path} changed");
+        pinned.push(path);
+    }
+    let listed: Vec<&str> = released.types.keys().map(String::as_str).collect();
+    let missing: Vec<&&str> = pinned
+        .iter()
+        .filter(|path| !listed.contains(path))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "released.json no longer lists {missing:?}"
+    );
+    assert_eq!(pinned.len(), 37);
+}
