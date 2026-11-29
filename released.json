@@ -385,7 +385,7 @@
       "shape": "b274d32816494af2c1b8689ea93a5ceba2e7d912"
     },
     "crates/board-plugin-runs/types/runs/run/v1.schema.json": {
-      "shape": "06391ff0c56d604056a8edc27fa6cfa295afa886",
+      "shape": "993c1c19fa72cd3c06b7cc9665f26ff9f7187ad9",
       "enums": {
         "/$defs/Result/properties/outcome/enum": [
           "pass",
@@ -400,13 +400,17 @@
       }
     },
     "crates/board-plugin-runs/types/runs/suite/v1.schema.json": {
-      "shape": "cc3243bbad3afa031f522daa8e1d2afdda475c20",
+      "shape": "7d797921fd6dc07f97bc31f13da4e3b9e111d33a",
       "enums": {
         "/properties/kind/enum": [
           "compliance",
           "benchmark",
           "eval",
           "test"
+        ],
+        "/properties/runner/enum": [
+          "command",
+          "apply-standard"
         ]
       }
     },

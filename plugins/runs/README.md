@@ -35,6 +35,14 @@ sit in `/suites/<name>/runs/`.
 - `kind` says what the suite is: `compliance`, `benchmark`, `eval` or
   `test`. A suite that tests nothing, such as one that only collects runs,
   leaves it out.
+- `runner` says how a program runs the suite: `command` runs `command` in
+  the checkout, and `apply-standard` audits the checkout with the
+  apply-standard skill against `standard`, a board path to the standard
+  file, such as `/repos/board/STANDARDS.md`. The schema requires `command`
+  with `runner` `command` and `standard` with `runner` `apply-standard`.
+  `check` reports a `standard` that reaches nothing as
+  `board::ref::dangling`. A suite without `runner` is run by hand, and a
+  program never reads `method` to decide how to run it.
 
 ## The run record
 
@@ -82,6 +90,9 @@ names a new run there.
   except that an eval's run may list every case.
 - A result's `trial` numbers repeated trials of one case, from 1, and its
   `evidence` references raw files kept in the board, such as an eval's logs.
+- A result's `task` references the `tasks/task/v2` or `tasks/task/v3` task
+  that tracks the case, such as the one the weekly loop opened when the case
+  failed.
 - `setup` says how the run was prepared and `summary` what it showed, both
   as prose.
 - `written_by` names the plugin and hook that wrote the run, such as
@@ -147,6 +158,12 @@ holds an older `runs/suite/v1` schema; run `board plugin enable runs` first.
   edit.
 - A run that apply-standard writes keeps each rule that passes by absence,
   meaning no file matches its patterns, as a `pass` result with a note.
+- `skills/suite-loop` sets up a weekly loop with the person: a Claude Code
+  Desktop scheduled task whose prompt, `skills/suite-loop/weekly-suite.md`,
+  runs a suite by its `runner`, records the run, and opens a task for each
+  failed case. A result's `task` keys the case to its task, so a later run
+  closes the task when the case passes and drops it when the suite no longer
+  lists the case.
 
 ## The Claude Code mod
 
