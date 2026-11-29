@@ -11,10 +11,12 @@ pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
+mod about;
 mod checkout;
 mod history;
 mod lookup;
 mod mount;
+mod placing;
 mod putting;
 mod remove;
 mod repo;
@@ -117,7 +119,11 @@ impl Cli {
 /// How many entries a listing shows (STANDARDS.md 23).
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
+pub(crate) use about::ABOUT;
+#[cfg(test)]
+pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
+pub(crate) use placing::WHERE;
 pub(crate) use putting::Putting;
 pub(crate) use search::SEARCH;
 #[cfg(test)]
@@ -147,7 +153,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; list and fail on the degraded ones.
+    /// Check every entry, or those at or beneath a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -179,7 +185,7 @@ Examples:
         #[arg(long, value_name = "COMMIT", value_parser = crate::values::commit)]
         at: Option<board_ops::At>,
     },
-    /// List the directory at a path, without following pointers inside it.
+    /// List the directory at a path.
     #[command(after_help = "\
 Examples:
   board ls
@@ -190,19 +196,19 @@ Examples:
         #[command(flatten)]
         page: Page,
     },
-    /// List the commits that changed what a path names, newest first.
+    /// List the commits that changed what a path names.
     #[command(after_help = render::LOG_HELP)]
     Log(history::Logging),
-    /// List the references each entry makes and the entries that reach it.
+    /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record from any known board's clone.
+    /// Print the board:// URI that names a record.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
     },
-    /// Write the record on stdin at a path or --new name, or a .md file or one with --file.
+    /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
 The record must satisfy .board/types/<namespace>/<kind>/v<n>.schema.json, the
 schema its `$type` names. Each put is committed unless .board/board.json sets
@@ -231,7 +237,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Fetch the remote branch, merge it into this board, and push.
+    /// Merge the remote branch into this board and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -267,7 +273,7 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags, or else JSON on stdin.
+    /// Call a plugin's capability with flags or JSON on stdin.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
@@ -331,7 +337,13 @@ Examples:
     /// Find the records a query matches.
     #[command(after_help = search::SEARCH_HELP)]
     Search(search::Searching),
-    /// Serve this board's pages on 127.0.0.1 until it is idle.
+    /// Print what is open on a subject.
+    #[command(after_help = about::ABOUT_HELP)]
+    About(about::Abouting),
+    /// Print where a kind of record goes and what writes it.
+    #[command(after_help = placing::WHERE_HELP)]
+    Where(placing::Placing),
+    /// Serve this board's pages on 127.0.0.1.
     #[command(after_help = crate::ui::SERVE_HELP)]
     Serve {
         /// How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h.
@@ -651,6 +663,8 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
+        Command::About(asked) => about::about(board, context, printer, &asked),
+        Command::Where(asked) => placing::place(board, context, printer, &asked),
         Command::Type(command) => crate::stdin::type_add(command, board, printer, stdin),
         Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
         Command::Call { target, capability } => {

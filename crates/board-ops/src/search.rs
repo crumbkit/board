@@ -252,7 +252,7 @@ fn condition(part: &Part, owner: Option<&str>) -> Result<String, Vec<SyntaxError
 
 /// SQL that is 1 when `column` holds `text` in any ASCII case and 0 when it
 /// does not: `LIKE`, with each `%`, `_` and `\` in `text` escaped by `\`.
-fn holds(column: &str, text: &str) -> String {
+pub(crate) fn holds(column: &str, text: &str) -> String {
     let mut pattern = String::with_capacity(text.len() + 2);
     pattern.push('%');
     for character in text.chars() {
@@ -354,7 +354,7 @@ SELECT path, type, title, title_hits, body_hits FROM s",
 /// `text` as SQL that reads back as the same text: a blob literal of its
 /// UTF-8 bytes, cast to text. It holds only hex digits, so no character of
 /// `text` reaches the statement.
-fn literal(text: &str) -> String {
+pub(crate) fn literal(text: &str) -> String {
     format!("CAST(X'{}' AS TEXT)", hex(text.as_bytes()))
 }
 

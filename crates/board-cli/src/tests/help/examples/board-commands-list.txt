@@ -1,15 +1,15 @@
 PATH                 ABOUT
 board                Board: a fast, validated view of a git tree.
 board init           Make this git repository a board
-board check          Check every entry, or those at or beneath a path; list and fail on the degraded ones
+board check          Check every entry, or those at or beneath a path; fail on degraded ones
 board get            Print the file at each path, following pointers
-board ls             List the directory at a path, without following pointers inside it
-board log            List the commits that changed what a path names, newest first
-board refs           List the references each entry makes and the entries that reach it
-board uri            Print the board:// URI that names a record from any known board's clone
-board put            Write the record on stdin at a path or --new name, or a .md file or one with --file
+board ls             List the directory at a path
+board log            List the commits that changed what a path names
+board refs           List each entry's references and what reaches it
+board uri            Print the board:// URI that names a record
+board put            Write the record on stdin, or a file, at a path
 board rm             Remove the file at a path
-board sync           Fetch the remote branch, merge it into this board, and push
+board sync           Merge the remote branch into this board and push
 board mount          Work with mounts
 board mount add      Mount a local clone at a path that holds nothing yet
 board mount update   Advance the mount at a path, which is not followed, to its `follow` ref
@@ -21,6 +21,6 @@ board plugin find    List the installed plugins' capabilities, or those that mat
 board plugin enable  Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
 board type           Add types
 board type add       Add a type: compile the JSON Schema on stdin and write it to .board/types/
-board call           Call a plugin's capability with flags, or else JSON on stdin
+board call           Call a plugin's capability with flags or JSON on stdin
 board decide         Ask the owner to admit a plugin's capability
 board answer         Answer a pending effect

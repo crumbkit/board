@@ -294,6 +294,55 @@ pub struct Capability {
     pub timeout: Option<Duration>,
     /// The variables of Board's environment that a call also receives.
     pub env: Vec<VariableName>,
+    /// The record types `_meta.writes` lists, which `board where` names
+    /// the capability for.
+    pub writes: Vec<RecordType>,
+}
+
+/// The key of a capability's `_meta` that lists the record types it writes,
+/// such as `["plans/question/v1"]` for `plans.ask`, which `board where`
+/// names as the command that writes a type.
+pub const WRITES: &str = "writes";
+
+impl Capability {
+    /// The record types the capability's `_meta` says it writes, in order,
+    /// each one its plugin ships; the manifest refuses any other.
+    pub fn writes(&self) -> impl Iterator<Item = &str> {
+        self.writes.iter().map(RecordType::as_str)
+    }
+}
+
+/// The types `meta`'s `writes` lists for `capability`, each one of
+/// `shipped`, or the refusal of a list of another shape, an entry that is
+/// not a type, or a type the plugin does not ship.
+fn writes_of(
+    capability: &CapabilityName,
+    meta: &Map<String, Value>,
+    shipped: &[RecordType],
+) -> Result<Vec<RecordType>, ManifestError> {
+    let Some(listed) = meta.get(WRITES) else {
+        return Ok(Vec::new());
+    };
+    let shape = || ManifestError::WritesShape {
+        capability: capability.clone(),
+    };
+    let entries = listed.as_array().ok_or_else(shape)?;
+    let mut writes = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let text = entry.as_str().ok_or_else(shape)?;
+        let record_type: RecordType = text.parse().map_err(|_| ManifestError::WritesType {
+            capability: capability.clone(),
+            text: text.to_owned(),
+        })?;
+        if !shipped.contains(&record_type) {
+            return Err(ManifestError::WritesUnshipped {
+                capability: capability.clone(),
+                record_type,
+            });
+        }
+        writes.push(record_type);
+    }
+    Ok(writes)
 }
 
 impl Manifest {
@@ -376,7 +425,9 @@ impl Manifest {
                     source,
                 })
             };
+            let writes = writes_of(&capability.name, &capability.meta, &raw.types)?;
             capabilities.push(Capability {
+                writes,
                 input: compile(capability.input_schema, Side::Input)?,
                 output: compile(capability.output_schema, Side::Output)?,
                 name: capability.name,
@@ -506,6 +557,24 @@ pub enum ManifestError {
     DuplicateCapability { name: CapabilityName },
     #[error("the manifest lists its own name {name} among its former_names")]
     FormerName { name: PluginName },
+    #[error(
+        "the manifest capability {capability} has a _meta.writes that is not a list of type names"
+    )]
+    WritesShape { capability: CapabilityName },
+    #[error(
+        "the manifest capability {capability} lists {text:?} in _meta.writes, which is not a type such as notes/note/v1"
+    )]
+    WritesType {
+        capability: CapabilityName,
+        text: String,
+    },
+    #[error(
+        "the manifest capability {capability} lists {record_type} in _meta.writes, which the plugin does not ship in types"
+    )]
+    WritesUnshipped {
+        capability: CapabilityName,
+        record_type: RecordType,
+    },
     #[error("the manifest capability {capability} has an {side} whose root is not an object type")]
     NotObject {
         capability: CapabilityName,
@@ -555,6 +624,9 @@ impl ManifestError {
             | Self::DuplicateType { .. }
             | Self::DuplicateCapability { .. }
             | Self::FormerName { .. }
+            | Self::WritesShape { .. }
+            | Self::WritesType { .. }
+            | Self::WritesUnshipped { .. }
             | Self::NotObject { .. }
             | Self::Schema { .. }
             | Self::ShippedMissing { .. }

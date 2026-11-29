@@ -1,0 +1,3 @@
+question: plans/question/v1
+folder: /projects/board/questions/
+write: board put --new /projects/board/questions/
