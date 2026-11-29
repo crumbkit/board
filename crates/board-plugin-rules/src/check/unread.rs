@@ -41,7 +41,7 @@ pub(super) fn unreadable_controls(
             .zip(mounts(host, &targets))
             .collect();
         warnings.push(Warning {
-            code: Code::RefUnreadable.as_str(),
+            code: Code::RefUnreadable.as_str().to_owned(),
             detail: unread_detail(control, &named),
         });
     }
