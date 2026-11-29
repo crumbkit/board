@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- `board upgrade check` prints the running Board, the newest release, the
+  board's `min_board`, each enabled plugin whose stored schemas differ, the
+  steps a session may take, and the notes in `/notes/` from the last 14
+  days. It finds the newest release with `git ls-remote` and keeps the
+  answer for 24 hours. Board prints the install step and never runs it.
+- `board upgrade apply` writes this machine's note at
+  `/notes/<date>-board-<version>-on-<machine>.md`. Once every machine with a
+  recent note or a places join has a note for this release, it raises
+  `min_board`, enables each plugin whose schemas are older, and runs the
+  release's migrations. While a machine has no note, it warns with
+  `board::upgrade::schemas_waiting`.
+- `plugin enable` stamps each schema with `x-board-release` once
+  `min_board` is at or above 0.1.10. A Board that finds a schema stamped by
+  a newer release runs the call against it and warns with
+  `board::plugin::schema_newer`, and `plugin enable` refuses to replace it.
+- The rules mod's session-start block names each waiting upgrade step and
+  each note this machine has not shown.
+- No manual step is needed for this release.
+
 ## 0.1.9 (2026-11-29)
 
 - A plugin call's string flag, and each item of a list flag, takes a value

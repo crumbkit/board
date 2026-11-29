@@ -90,3 +90,9 @@ The binary declares its build once, at the start of every run
 writes as that build, including the personal board that an answer or a held
 effect writes and a mounted board reached through a put. A process that never
 declares runs as `board-ops`' own version with no date.
+
+## Raising it after a release
+
+`board upgrade apply` raises `min_board` to the running release once every
+machine with a recent note or a places join has a note for that release
+([released/upgrading.md](../released/upgrading.md)).
