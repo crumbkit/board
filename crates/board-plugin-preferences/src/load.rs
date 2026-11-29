@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::records::Priority;
-use crate::session::{Facets, PERSONAL, facets, personal};
+use crate::session::{Facets, PERSONAL, facets, own_name, personal};
 use crate::store::{Held, Skipped, read};
 
 /// The most lines the block lists when the input names no number.
@@ -109,7 +109,8 @@ pub(crate) fn load(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     };
     let is_personal = matches!(elsewhere, Some(None));
     let facets = facets(host, is_personal);
-    let own = read(host, &facets.board)?;
+    let name = own_name(host, is_personal);
+    let own = read(host, &name)?;
     let other = match &elsewhere {
         Some(Some(board)) => match read(board.as_ref(), PERSONAL) {
             Ok(store) => Some(store),
@@ -125,10 +126,7 @@ pub(crate) fn load(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         _ => None,
     };
     let mut found: Vec<Found<'_>> = (own.held.iter())
-        .map(|held| Found {
-            board: &facets.board,
-            held,
-        })
+        .map(|held| Found { board: &name, held })
         .collect();
     let mut skipped: Vec<Skipped> = own.skipped.iter().map(|(row, _)| row.clone()).collect();
     if let Some(other) = &other {
@@ -260,6 +258,13 @@ pub(crate) fn line(row: &Applied, mark: bool) -> String {
 /// The block's first paragraph.
 fn header(facets: &Facets, role: Option<&str>, mark: bool) -> String {
     let who = role.map_or_default(|role| format!(", role {role}"));
+    let board = facets.board.as_ref().map_or_else(
+        || {
+            "no board holds this directory, so a preference that names a board does not apply"
+                .to_owned()
+        },
+        |board| format!("board {board}"),
+    );
     let read = if mark {
         "Read one's full text with `board get /preferences/<name>.md`, or with `board --personal get` \
          for one marked (personal)."
@@ -267,13 +272,12 @@ fn header(facets: &Facets, role: Option<&str>, mark: bool) -> String {
         "Read one's full text with `board get /preferences/<name>.md`."
     };
     format!(
-        "The owner's preferences for this session (board {}{who}). Each line gives a preference's \
+        "The owner's preferences for this session ({board}{who}). Each line gives a preference's \
          name and its rule, cut at {MAX_LINE} characters. {read} A line marked with conflicts names \
          preferences that refine the same rule and both apply; ask the owner which holds. When the \
-         owner corrects you or states a lasting preference, run `board preferences write`, which \
-         replaces the preference on the same subject, and do not save the correction as a memory \
-         file.\n",
-        facets.board
+         owner corrects you or states a lasting preference, run `board preferences write` with \
+         `when` or `everywhere`, which replaces the preference on the same subject, and do not save \
+         the correction as a memory file.\n"
     )
 }
 

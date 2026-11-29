@@ -99,7 +99,7 @@ fn the_schema_admits_a_preference_and_refuses_each_malformed_twin() {
 
 fn facets(board: &str, repo: Option<&str>, paths: &[&str]) -> Facets {
     Facets {
-        board: board.to_owned(),
+        board: Some(board.to_owned()),
         repo: repo.map(str::to_owned),
         org: repo
             .and_then(|repo| repo.split('/').next())
@@ -136,6 +136,12 @@ fn a_condition_applies_only_when_every_facet_it_sets_matches() {
     };
     assert!(org.applies(&session));
     assert!(!org.applies(&facets("personal", Some("other/board"), &[])));
+    let nowhere = Facets {
+        board: None,
+        ..facets("personal", None, &[])
+    };
+    assert!(When::default().applies(&nowhere));
+    assert!(!when(&["personal"], &[], &[]).applies(&nowhere));
 }
 
 #[test]

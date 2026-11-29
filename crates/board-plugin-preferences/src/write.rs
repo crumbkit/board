@@ -45,8 +45,9 @@ pub(crate) fn holds_secret(text: &str) -> bool {
     SECRETS.iter().any(|pattern| pattern.is_match(text))
 }
 
-/// The preference to write. Left out, `when`, `refines`, `priority` and
-/// `roles` keep a replaced preference's own.
+/// The preference to write. It sets `when` or `everywhere`, so the writer
+/// chooses where it applies. Left out, `refines`, `priority` and `roles`
+/// keep a replaced preference's own.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "WriteInput")]
@@ -60,8 +61,12 @@ pub(crate) struct Input {
     /// The full text: the rule, why the owner wants it and how to apply it.
     #[schemars(length(min = 1))]
     text: String,
-    /// Where it applies; left out, wherever its board is read.
+    /// Where it applies. Set it or `everywhere`, not both.
     when: Option<When>,
+    /// true when it applies wherever its board is read, which from the
+    /// personal board is every session. Set it or `when`, not both.
+    #[serde(default)]
+    everywhere: bool,
     /// The preference it narrows, such as /preferences/no-drafts.md.
     #[schemars(with = "Option<BoardPath>")]
     refines: Option<String>,
@@ -98,6 +103,29 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             &[],
         ));
     }
+    let when = asked.when.clone().filter(|when| *when != When::default());
+    if when.is_some() && asked.everywhere {
+        return Err(refusal(
+            "preferences::write::when_and_everywhere",
+            "write takes when or everywhere, not both".to_owned(),
+            &[],
+        ));
+    }
+    if when.is_none() && !asked.everywhere {
+        let mut refused = refusal(
+            "preferences::write::where_unset",
+            "the input sets neither when nor everywhere, so it does not say where the preference \
+             applies"
+                .to_owned(),
+            &[],
+        );
+        refused.hint = Some(
+            "set when, such as {\"board\": [\"personal\"]}, or set everywhere to true for a \
+             preference that applies in every session"
+                .to_owned(),
+        );
+        return Err(refused);
+    }
     if asked.description.contains(['\n', '\r']) {
         return Err(refusal(
             "preferences::write::multiline",
@@ -133,11 +161,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         name: old.map_or_else(|| asked.name.clone(), |old| old.name.clone()),
         description: asked.description.trim().to_owned(),
         date: today(host),
-        when: (asked
-            .when
-            .clone()
-            .or_else(|| old.and_then(|old| old.when.clone())))
-        .filter(|when| *when != When::default()),
+        when,
         refines: asked
             .refines
             .clone()

@@ -19,8 +19,11 @@ pub(crate) const PERSONAL: &str = "personal";
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Facets {
-    /// personal, or the name of the board the session reads.
-    pub(crate) board: String,
+    /// personal, or the name of the board the session reads; none when no
+    /// board holds the session's directory, as when a session outside
+    /// every board loads the personal board's preferences, so that no
+    /// preference that names a board applies.
+    pub(crate) board: Option<String>,
     /// The repository the session is in, as owner/name; none outside a
     /// GitHub repository.
     pub(crate) repo: Option<String>,
@@ -73,14 +76,23 @@ pub(crate) fn personal(host: &dyn Host) -> Result<Option<Box<dyn Host + '_>>, Bo
     }
 }
 
-/// The session's facets, when `is_personal` says whether `host` is the
-/// personal board.
-pub(crate) fn facets(host: &dyn Host, is_personal: bool) -> Facets {
-    let board = if is_personal {
+/// The name of the board `host` acts on, when `is_personal` says whether
+/// it is the personal board.
+pub(crate) fn own_name(host: &dyn Host, is_personal: bool) -> String {
+    if is_personal {
         PERSONAL.to_owned()
     } else {
         board_name(host.board_root())
-    };
+    }
+}
+
+/// The session's facets, when `is_personal` says whether `host` is the
+/// personal board. A caller whose directory is neither in the board's
+/// tree nor in a repository it mounts has no board.
+pub(crate) fn facets(host: &dyn Host, is_personal: bool) -> Facets {
+    let paths = paths(host);
+    let outside = host.settings().caller.is_some() && paths.is_empty();
+    let board = (!outside).then(|| own_name(host, is_personal));
     let (repo, org) = match host.caller_remote() {
         Origin::Url(url) => match github_remote(&url) {
             Some((owner, name)) => (Some(format!("{owner}/{name}")), Some(owner.to_lowercase())),
@@ -92,7 +104,7 @@ pub(crate) fn facets(host: &dyn Host, is_personal: bool) -> Facets {
         board,
         repo,
         org,
-        paths: paths(host),
+        paths,
     }
 }
 
@@ -147,7 +159,7 @@ impl When {
                 || value
                     .is_some_and(|value| values.iter().any(|one| one.eq_ignore_ascii_case(value)))
         };
-        any(&self.board.0, Some(&facets.board))
+        any(&self.board.0, facets.board.as_deref())
             && any(&self.repo.0, facets.repo.as_deref())
             && any(&self.org.0, facets.org.as_deref())
             && (self.path.is_empty()

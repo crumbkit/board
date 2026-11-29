@@ -11,7 +11,8 @@ As the session starts, the mod runs `board --json call preferences.load` in
 the session's directory. Board maps the directory to the board that holds
 or mounts it, as `rules.check` does. When no board holds the directory,
 Board refuses with `board::config::not_found`, and the mod runs the call
-again with `--personal`. The mod keeps the answer for the session and
+again with `--personal`. That call has no board facet, so only the
+personal board's preferences that name no board apply. The mod keeps the answer for the session and
 sends it in the first request, and again after a compaction or `/clear`.
 
 The block is the `text` that `preferences.load` wrote, with the budgets

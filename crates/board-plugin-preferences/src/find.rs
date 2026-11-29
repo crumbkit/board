@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::session::{PERSONAL, facets, personal};
+use crate::session::{PERSONAL, own_name, personal};
 use crate::store::{Held, read};
 
 /// The most preferences `find` lists.
@@ -103,7 +103,7 @@ pub(crate) struct Output {
 pub(crate) fn find(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let asked: Input = PluginError::read_input("preferences", "find", input)?;
     let elsewhere = personal(host).ok();
-    let board = facets(host, matches!(elsewhere, Some(None))).board;
+    let board = own_name(host, matches!(elsewhere, Some(None)));
     let own = read(host, &board)?;
     let other = match &elsewhere {
         Some(Some(personal)) => Some(read(personal.as_ref(), PERSONAL)?),

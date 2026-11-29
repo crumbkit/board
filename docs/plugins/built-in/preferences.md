@@ -22,7 +22,9 @@ The `board` facet is `personal` for the personal board. Another board is
 named by the last part of its root directory, lowercase, with each run of
 other characters made one `-`, such as `studio` for `~/Code/studio`. `repo`
 is the GitHub `owner/name` of the caller's `origin` and `org` its owner.
-`path` holds each logical path of the caller's directory.
+`path` holds each logical path of the caller's directory. A directory no
+board holds or mounts has no `board` facet, so a preference that sets
+`when.board` does not apply there.
 
 ## The block
 

@@ -59,22 +59,28 @@ The full text: the rule, why the owner wants it, and how to apply it.
   lists the files in `/preferences` that are not typed preferences, with
   Board's code or `preferences::record::untyped`, and `unread` each board
   that could not be read, such as a personal board Board cannot find. It
-  reads the board the call opened and the personal board.
+  reads the board the call opened and the personal board. When no board
+  holds or mounts the caller's directory, as when a session outside every
+  board runs `board --personal preferences load`, the `board` facet is
+  null and no preference that sets `when.board` applies.
 - `find --words <words>` lists at most 10 preferences of the session's
   board and the personal board that share words with `words`, each with
   its `score`, the share of words both hold.
 - `write --name <slug> --description <rule> --text <body>` adds the
   preference to the board the call opened, or replaces the one of the same
-  name, the one `--replaces` names, or the one on the same subject. `when`,
-  `refines`, `priority` and `roles` go on stdin with the rest of the input.
-  Left out, a replaced preference keeps its own. `--new` adds it beside a
+  name, the one `--replaces` names, or the one on the same subject. The
+  input sets `when` or `--everywhere`, so the writer chooses where it
+  applies; a preference with neither is refused. `when`, `refines`,
+  `priority` and `roles` go on stdin with the rest of the input. Left out,
+  `refines`, `priority` and `roles` keep a replaced preference's own. `--new` adds it beside a
   preference on a near subject. It gives `path`, `name` and `replaced`.
   A preference whose name and rule share at least half their words with
   the new one is on the same subject; one that shares a fifth to a half is
   on a near subject. Every check runs before the one put.
 - `migrate [--yes]` lists each untyped file of the board the call opened
   in `files`, with its legacy `scope` and what it `becomes`, and each file
-  it cannot type in `refused`. With `--yes` it writes them all in one bulk
+  it cannot type in `refused`, which includes each file Board's own check
+  of the rewritten file refuses. With `--yes` it writes them all in one bulk
   commit, or refuses and writes nothing when any file is refused. `typed`
   counts the files already typed, which it leaves.
 
@@ -88,6 +94,9 @@ The full text: the rule, why the owner wants it, and how to apply it.
   preference it refines; the message says which facet.
 - `preferences::write::multiline`: the description holds a line break.
 - `preferences::write::replaces_and_new`: the input sets both.
+- `preferences::write::where_unset`: the input sets neither `when` nor
+  `everywhere`.
+- `preferences::write::when_and_everywhere`: the input sets both.
 - `preferences::refines::not_found`: no typed preference of the board is at
   `refines`.
 - `preferences::replaces::not_found`: no typed preference of the board has

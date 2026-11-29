@@ -215,9 +215,15 @@ fn a_session_loads_the_preferences_of_the_board_that_holds_its_directory_and_the
 }
 
 #[test]
-fn a_directory_in_no_board_is_refused_and_loads_the_personal_board_s_preferences_with_personal() {
+fn a_directory_in_no_board_is_refused_and_with_personal_loads_only_the_preferences_that_name_no_board()
+ {
     let (personal, _parent, _team) = boards();
-    personal.write("preferences/a-all.md", &preference("a-all", ""));
+    personal
+        .write("preferences/a-all.md", &preference("a-all", ""))
+        .write(
+            "preferences/b-personal.md",
+            &preference("b-personal", "when:\n  board: [personal]\n"),
+        );
     let nowhere = tempfile::tempdir().unwrap();
     let (code, refused) = personal.preferences(nowhere.path(), false, "load", &json!({}));
     assert_ne!(code, 0);
@@ -227,9 +233,11 @@ fn a_directory_in_no_board_is_refused_and_loads_the_personal_board_s_preferences
     let output = &document["data"]["output"];
     assert_eq!(
         output["facets"],
-        json!({"board": "personal", "repo": null, "org": null, "paths": []})
+        json!({"board": null, "repo": null, "org": null, "paths": []})
     );
     assert_eq!(shown(output), rows(&[("a-all", "personal")]));
+    let text = output["text"].as_str().unwrap();
+    assert!(text.contains("(no board holds this directory"), "{text}");
 }
 
 #[test]
@@ -317,7 +325,7 @@ fn a_refinement_replaces_its_parent_where_it_applies_and_a_role_adds_its_own() {
 fn write_adds_a_preference_board_check_passes_and_a_correction_replaces_it() {
     let (personal, _parent, _team) = boards();
     let home = personal.board.workdir();
-    let first = json!({"name": "no-drafts", "description": "Never hand the owner a draft pull request.", "text": "Mark it ready first.", "priority": "high"});
+    let first = json!({"name": "no-drafts", "description": "Never hand the owner a draft pull request.", "text": "Mark it ready first.", "priority": "high", "everywhere": true});
     let written = personal.answered(home, "write", &first);
     assert_eq!(
         written,
@@ -326,7 +334,7 @@ fn write_adds_a_preference_board_check_passes_and_a_correction_replaces_it() {
     let checked =
         json(&personal.run(&["--json", "check", "--healthy", "/preferences/no-drafts.md"]));
     assert_eq!(checked["data"][0]["status"], "ok", "{checked}");
-    let correction = json!({"name": "no-drafts-ever", "description": "Never hand the owner a draft pull request; mark it ready.", "text": "Mark it ready."});
+    let correction = json!({"name": "no-drafts-ever", "description": "Never hand the owner a draft pull request; mark it ready.", "text": "Mark it ready.", "everywhere": true});
     let replaced = personal.answered(home, "write", &correction);
     assert_eq!(replaced["replaced"], "no-drafts");
     let file = std::fs::read_to_string(home.join("preferences/no-drafts.md")).unwrap();
@@ -356,18 +364,24 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
         assert_ne!(status, 0, "{document}");
         assert_eq!(document["code"], code, "{document}");
     };
-    let titles = json!({"name": "pull-request-titles", "description": "Name every pull request by what it does.", "text": "Why."});
+    let unset = json!({"name": "unset", "description": "A rule.", "text": "Why."});
+    refused(&unset, "preferences::write::where_unset");
+    refused(
+        &json!({"name": "both", "description": "A rule.", "text": "Why.", "when": {"board": ["personal"]}, "everywhere": true}),
+        "preferences::write::when_and_everywhere",
+    );
+    let titles = json!({"name": "pull-request-titles", "description": "Name every pull request by what it does.", "text": "Why.", "everywhere": true});
     refused(&titles, "preferences::write::near_duplicate");
-    let mut leaky = json!({"name": "leaky", "description": "A rule.", "text": format!("token ghp_{}", "a".repeat(36))});
+    let mut leaky = json!({"name": "leaky", "description": "A rule.", "text": format!("token ghp_{}", "a".repeat(36)), "everywhere": true});
     refused(&leaky, "preferences::write::secret");
-    let mut wider = json!({"name": "size-everywhere", "description": "Small reviews.", "text": "Why.", "refines": "/preferences/pull-request-size.md"});
+    let mut wider = json!({"name": "size-everywhere", "description": "Small reviews.", "text": "Why.", "refines": "/preferences/pull-request-size.md", "everywhere": true});
     refused(&wider, "preferences::write::not_narrower");
     refused(
-        &json!({"name": "x", "description": "A rule.", "text": "Why.", "refines": "/preferences/missing.md"}),
+        &json!({"name": "x", "description": "A rule.", "text": "Why.", "refines": "/preferences/missing.md", "everywhere": true}),
         "preferences::refines::not_found",
     );
     refused(
-        &json!({"name": "x", "description": "A rule.", "text": "Why.", "replaces": "missing"}),
+        &json!({"name": "x", "description": "A rule.", "text": "Why.", "replaces": "missing", "everywhere": true}),
         "preferences::replaces::not_found",
     );
     let listed: Vec<_> = std::fs::read_dir(home.join("preferences"))
@@ -380,6 +394,7 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
     personal.answered(home, "write", &new);
     leaky["text"] = json!("Never print a token.");
     personal.answered(home, "write", &leaky);
+    wider.as_object_mut().unwrap().remove("everywhere");
     wider["when"] = json!({"board": ["personal"], "repo": ["crumbkit/board"]});
     let narrower = personal.answered(home, "write", &wider);
     assert_eq!(narrower["path"], "/preferences/size-everywhere.md");
@@ -402,6 +417,10 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
             &legacy("b-personal", "personal"),
         )
         .write("preferences/c-studio.md", &legacy("c-studio", "studio"))
+        .write(
+            "preferences/d-roles.md",
+            &legacy("d-roles", "all").replace("scope: all\n", "scope: all\nroles: [Not A Slug]\n"),
+        )
         .write("preferences/typed.md", &preference("typed", ""));
     let before = std::fs::read_to_string(home.join("preferences/b-personal.md")).unwrap();
     let dry = personal.answered(home, "migrate", &json!({}));
@@ -415,6 +434,14 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
         ])
     );
     assert_eq!(dry["refused"][0]["path"], "/preferences/c-studio.md");
+    assert_eq!(
+        dry["refused"][1]["path"], "/preferences/d-roles.md",
+        "{dry}"
+    );
+    assert!(
+        (dry["refused"][1]["why"].as_str().unwrap()).contains("Board refuses it"),
+        "{dry}"
+    );
     assert_eq!(dry["typed"], 1);
     let (code, refused) = personal.preferences(home, false, "migrate", &json!({"yes": true}));
     assert_ne!(code, 0);
@@ -430,6 +457,9 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
     personal
         .board
         .write("preferences/c-studio.md", Item::Deleted);
+    personal
+        .board
+        .write("preferences/d-roles.md", Item::Deleted);
     put(&team, "preferences/c-studio.md", &legacy("c-studio", TEAM));
     let applied = personal.answered(home, "migrate", &json!({"yes": true}));
     assert_eq!(applied["applied"], true);

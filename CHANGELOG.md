@@ -32,14 +32,18 @@
   `refines` chain, marks two refinements of one preference that both apply
   as conflicting, and writes them as one block of at most 45 lines and
   9,000 bytes. `preferences find` ranks preferences by shared words,
-  `preferences write` adds or replaces one and refuses a credential, a
-  refinement that does not narrow its parent and a near subject without
-  `replaces` or `new`, and `preferences migrate` lists the untyped
-  preference files of a board and, with `--yes`, types them all in one
-  commit. The `board-preferences` Claude Code mod adds the block at session
-  start. A board that does not enable the plugin reads its preferences as
-  before. `preferences.load` has a 100 ms session-start budget in `board
-  timing check`.
+  `preferences write` adds or replaces one, requires `when` or
+  `everywhere` so the writer says where it applies, and refuses a
+  credential, a refinement that does not narrow its parent and a near
+  subject without `replaces` or `new`, and `preferences migrate` lists the
+  untyped preference files of a board, refuses in the dry run each file
+  Board's check would refuse, and, with `--yes`, types them all in one
+  commit. A session in a directory that no board holds gets no board
+  facet, so loading with `--personal` there applies only the preferences
+  that name no board. The `board-preferences` Claude Code mod adds the
+  block at session start. A board that does not enable the plugin reads
+  its preferences as before. `preferences.load` has a 100 ms session-start
+  budget in `board timing check`.
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
   suite, records the run, opens one task for each failing case, closes the

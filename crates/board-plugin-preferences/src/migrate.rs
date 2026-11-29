@@ -162,12 +162,25 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let store = read(host, &board)?;
     let (untyped, left): (Vec<_>, Vec<_>) =
         (store.skipped.iter()).partition(|(row, _)| row.code == UNTYPED);
-    let paths: Vec<LogicalPath> = (untyped.iter())
-        .filter_map(|(row, _)| row.path.parse().ok())
-        .collect();
-    let read = (host.get_each(&paths)).map_err(|error| refused("get", &error.refusal("get")))?;
+    // Each file keeps its own read: a path that does not parse is
+    // refused here, and the rest are read in order.
     let (mut files, mut refusals, mut lines) = (Vec::new(), Vec::new(), Vec::new());
-    for ((row, blob), got) in untyped.iter().zip(read) {
+    let mut readable = Vec::new();
+    let mut paths: Vec<LogicalPath> = Vec::new();
+    for one in &untyped {
+        match one.0.path.parse() {
+            Ok(path) => {
+                paths.push(path);
+                readable.push(*one);
+            }
+            Err(_) => refusals.push(Refused {
+                path: one.0.path.clone(),
+                why: "its path is not a logical path Board reads".to_owned(),
+            }),
+        }
+    }
+    let read = (host.get_each(&paths)).map_err(|error| refused("get", &error.refusal("get")))?;
+    for ((row, blob), got) in readable.into_iter().zip(read) {
         let stem = (row.path.rsplit('/').next())
             .and_then(|file| file.strip_suffix(".md"))
             .unwrap_or_default();
@@ -178,9 +191,18 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
             Ok(_) => Err("it is not a file".to_owned()),
             Err(error) => Err(error.refusal("get").message),
         };
-        match text.and_then(|text| migrated(&text, stem, &board)) {
-            Ok((written, scope, becomes)) => {
-                lines.push(json!({"path": row.path, "expect": blob, "text": written}));
+        let line = (text.and_then(|text| migrated(&text, stem, &board))).and_then(
+            |(written, scope, becomes)| {
+                let line = json!({"path": row.path, "expect": blob, "text": written});
+                // Board's own check of the line, as --yes would put it.
+                (host.check(std::slice::from_ref(&line)))
+                    .map_err(|error| format!("Board refuses it: {}", error.refusal().message))?;
+                Ok((line, scope, becomes))
+            },
+        );
+        match line {
+            Ok((line, scope, becomes)) => {
+                lines.push(line);
                 files.push(Rewritten {
                     path: row.path.clone(),
                     scope,
