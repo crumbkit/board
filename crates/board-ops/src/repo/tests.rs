@@ -5,7 +5,7 @@ use board_model::{Code, LogicalPath, repo_identity};
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
-use super::{RepoAdded, ensure};
+use super::{EnsureError, RepoAdded, ensure, ensure_through};
 use crate::tests::open;
 
 fn remote(text: &str) -> board_model::Remote {
@@ -252,4 +252,118 @@ fn repo_add_from_a_clone_whose_origin_is_a_relative_path_refuses_it_as_local() {
     );
     assert!(scenario.head().is_none());
     assert!(board.repo_add("upstream/app").is_ok());
+}
+
+/// A plugin's host that reads through `board`, or, with none, answers no
+/// read at all, as no real host does.
+struct Reading<'a>(Option<&'a crate::board::Board>);
+
+impl crate::Host for Reading<'_> {
+    fn query(&self, _: &str, _: crate::Limit) -> Result<crate::QueryReport, crate::QueryError> {
+        unreachable!("ensure queries nothing")
+    }
+
+    fn refs(
+        &self,
+        _: &[LogicalPath],
+        _: crate::Absent,
+        _: &[String],
+    ) -> Result<Vec<Result<crate::RefsReport, crate::RefsError>>, crate::RefsError> {
+        unreachable!("ensure resolves nothing")
+    }
+
+    fn get_each(
+        &self,
+        paths: &[LogicalPath],
+    ) -> Result<Vec<Result<crate::read::GetReport, crate::read::ReadError>>, crate::read::ReadError>
+    {
+        match self.0 {
+            Some(board) => Ok(board.get_each(paths)?.collect()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    fn put(&self, _: &[Value]) -> Result<crate::PutReport, crate::PutError> {
+        unreachable!("ensure writes nothing")
+    }
+
+    fn call(
+        &self,
+        _: &board_plugin::Target,
+        _: &Value,
+    ) -> Result<board_plugin::CallReport, Box<board_model::Refusal>> {
+        unreachable!("ensure calls no plugin")
+    }
+
+    fn board(
+        &self,
+        _: &crate::Elsewhere,
+    ) -> Result<Box<dyn crate::Host + '_>, Box<board_model::Refusal>> {
+        unreachable!("ensure opens no other board")
+    }
+
+    fn decide(
+        &self,
+        _: &str,
+        _: &LogicalPath,
+        _: Option<&crate::Shown>,
+    ) -> Result<crate::DecideReport, Box<board_model::Refusal>> {
+        unreachable!("ensure asks the owner nothing")
+    }
+
+    fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
+        unreachable!("ensure syncs nothing")
+    }
+
+    fn mount_update(
+        &self,
+        _: &LogicalPath,
+        _: std::time::Duration,
+    ) -> Result<crate::MountUpdateReport, crate::MountError> {
+        unreachable!("ensure updates no mount")
+    }
+
+    fn settings(&self) -> &crate::host::Settings {
+        unreachable!("ensure reads no setting")
+    }
+}
+
+#[test]
+fn ensure_through_a_host_gives_the_line_ensure_gives_and_nothing_once_the_record_is_there() {
+    let scenario = board();
+    let board = open(&scenario);
+    let identity = remote("crumbkit/board");
+    let through = ensure_through(&Reading(Some(&board)), &LogicalPath::root(), &identity)
+        .unwrap()
+        .unwrap();
+    let direct = ensure(&board, &LogicalPath::root(), &identity)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&through).unwrap(),
+        serde_json::to_value(&direct).unwrap()
+    );
+    let batch = format!("{}\n", serde_json::to_string(&through).unwrap());
+    board.put_batch(&mut batch.as_bytes()).unwrap();
+    assert!(
+        ensure_through(&Reading(Some(&board)), &LogicalPath::root(), &identity)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn ensure_through_a_host_that_answers_no_read_is_refused_as_an_index_failure() {
+    let error = ensure_through(
+        &Reading(None),
+        &LogicalPath::root(),
+        &remote("crumbkit/board"),
+    )
+    .unwrap_err();
+    assert!(matches!(error, EnsureError::Unanswered { .. }), "{error}");
+    assert_eq!(error.code(), Code::IndexFailed);
+    assert_eq!(
+        error.to_string(),
+        "the board answered no read of /repositories/crumbkit/board"
+    );
 }

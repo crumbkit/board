@@ -8,7 +8,8 @@ use serde_json::json;
 
 use super::*;
 
-/// The four flows of the design's flows.md, copied verbatim.
+/// The four flows of the design's flows.md, copied verbatim except that each
+/// pull-request check names github/pull/v2.
 const DESIGNED: [(&str, &str); 4] = [
     ("development", include_str!("flows-md/development.json")),
     ("small", include_str!("flows-md/small.json")),

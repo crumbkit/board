@@ -360,13 +360,15 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
         .write(
             "github/owner/app/pulls/1460.json",
             &json!({
-                "$type": "github/pull/v1",
-                "owner": "owner",
-                "repo": "app",
+                "$type": "github/pull/v2",
+                "repository": "/repositories/owner/app",
                 "number": 1460,
-                "url": "https://github.com/owner/app/pull/1460",
             })
             .to_string(),
+        )
+        .write(
+            "repositories/owner/app.json",
+            &json!({"$type": "board/repo/v2", "remote": "owner/app"}).to_string(),
         );
     let (repository, commit) = repository(
         &["rules"],
@@ -403,7 +405,7 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
         pinned["owed_by"],
         json!({
             "ref": "/github/owner/app/pulls/1460",
-            "type": "github/pull/v1",
+            "type": "github/pull/v2",
             "number": 1460,
             "url": "https://github.com/owner/app/pull/1460",
         })
@@ -440,13 +442,15 @@ fn a_repository_s_own_rule_looks_up_its_judging_suite_and_owing_pull_request_bel
             (
                 "gh/owner/app/pulls/7.json",
                 json!({
-                    "$type": "github/pull/v1",
-                    "owner": "owner",
-                    "repo": "app",
+                    "$type": "github/pull/v2",
+                    "repository": "/repositories/owner/app",
                     "number": 7,
-                    "url": "https://github.com/owner/app/pull/7",
                 })
                 .to_string(),
+            ),
+            (
+                "repositories/owner/app.json",
+                json!({"$type": "board/repo/v2", "remote": "owner/app"}).to_string(),
             ),
         ],
     );
@@ -469,7 +473,7 @@ fn a_repository_s_own_rule_looks_up_its_judging_suite_and_owing_pull_request_bel
         row["owed_by"],
         json!({
             "ref": "/gh/owner/app/pulls/7",
-            "type": "github/pull/v1",
+            "type": "github/pull/v2",
             "number": 7,
             "url": "https://github.com/owner/app/pull/7",
         })

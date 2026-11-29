@@ -362,8 +362,9 @@ to replace the flow copies changes kept before versions.
 - `changes::attach::no_plan`: the change names no plan record to keep the
   reference. Write its plan with `changes.plan`, then attach again.
 - `changes::ref::wrong_type`: the ticket or pull is not a record of a type
-  its list accepts. Point it at a `jira/issue/v1`, `github/issue/v1` or
-  `github/pull/v1` record.
+  its list accepts. Point it at a `jira/issue/v1`, `github/issue/v2` or
+  `github/pull/v2` record. A v1 github record needs `board github migrate
+  --apply` first.
 - `changes::change::exists`: pass another `--name`, or resume the
   change with `next`.
 - `changes::mount::not_found`: run `board ls /repos` to find the mount.

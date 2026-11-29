@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::records::{CONTROL_TYPE, FORMER_SCHEMAS, OWED_BY_TYPES};
+use crate::records::{CONTROL_TYPE, FORMER_SCHEMAS, OWED_BY_TYPES, PULL_TYPE};
 use crate::{logical, rename};
 
 /// The reason the migration's commit gives in its `Board-Bulk:` trailer.
@@ -33,11 +33,11 @@ pub(crate) const LISTED: usize = 100;
 pub(crate) const UNREAD: &str = "rules::migrate::unread";
 const AMBIGUOUS: &str = "rules::migrate::ambiguous";
 const MOUNT_TYPE: &str = "board/mount/v1";
-const PULL_TYPE: &str = OWED_BY_TYPES[0];
 const REPORT_TYPE: &str = OWED_BY_TYPES[1];
 const DECISION_TYPE: &str = OWED_BY_TYPES[2];
 /// What `github.ref` writes for a number that is an issue.
-const ISSUE_TYPE: &str = "github/issue/v1";
+const ISSUE_TYPE: &str =
+    <board_plugin_github::records::IssueRecord as board_plugin::shape::Record>::TYPE;
 
 fn compiled(pattern: &str) -> Regex {
     Regex::new(pattern).expect("each pattern is a constant; the migrate tests compile it")

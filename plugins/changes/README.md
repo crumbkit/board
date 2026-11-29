@@ -52,10 +52,15 @@ plans, a prototype's record and its understanding checks. Git history holds earl
   the plan it writes. `board check` reports a reference
   that reaches nothing (`board::ref::dangling`) or a record of another type
   (`board::ref::wrong_type`).
-- `tickets` references the `jira/issue/v1` or `github/issue/v1` records the
-  change works on, and `pulls` its `github/pull/v1` records. The jira and
+- `tickets` references the `jira/issue/v1` or `github/issue/v2` records the
+  change works on, and `pulls` its `github/pull/v2` records. The jira and
   github plugins write those records; `board github ref --ref
-  owner/repo#number` writes a GitHub one. `board refs <ticket>` lists the
+  owner/repo#number` writes a GitHub one. Both lists still accept a
+  `github/issue/v1` or `github/pull/v1`, which a change written before
+  `board github migrate --apply` names, but the plugin reads only v2, and
+  `attach` accepts only v2. A stored flow version whose check names a v1
+  type counts the v2 record that replaced it, through one table in
+  change.rs, `same_kind`. `board refs <ticket>` lists the
   changes that reference a ticket.
 - `task` references the `tasks/task/v2` or `tasks/task/v3` the change does. `start` always
   sets it; the development flow's `task` check needs it.
@@ -482,7 +487,7 @@ of `changes` still fails `review`.
   `gh api repos/<owner>/<repo>/pulls/<n>`, as `sync` does. The change
   moves only when GitHub reports it merged, and then records
   `merge_commit_url`. An open pull request, one closed without merging, a
-  404 and a newest pull reference that is not a `github/pull/v1` Board
+  404 and a newest pull reference that is not a `github/pull/v2` Board
   reads are refused with `changes::land::not_merged`, whose message says to
   merge with `board github merge --change <path>` or, for a closed one, to
   drop the change. A gh failure is `changes::land::gh_failed`. Neither
@@ -561,7 +566,7 @@ of `changes` still fails `review`.
   | `open` | It is open | Leaves it | none |
   | `not_found` | GitHub answers 404, which it also answers when gh's account cannot see the repository | Leaves it; `detail` says to check `gh auth status`, and `command` drops it | `changes::sync::pull_not_found` |
   | `unread` | Board cannot read something the change depends on, such as a task beneath a mount that cannot be read | Leaves it; `detail` names what and the fix, and it has no `command`. Git or the index failing still refuses the whole sync | `changes::sync::unread` |
-  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v1` record Board reads | Leaves it; `command` attaches another | `changes::sync::pull_unreadable` |
+  | `pull_unreadable` | The newest of `pulls` is not a `github/pull/v2` record Board reads | Leaves it; `detail` says to migrate a `github/pull/v1` record with `board github migrate --apply`, and `command` attaches another | `changes::sync::pull_unreadable` |
   | `no_pull_request` | The change records no pull request | Leaves it; `command` resumes it when it has a `head`, else drops it | `changes::sync::no_pull_request` |
 
   Every move is written in one commit, and today's day goes to the cache. With `--dry_run true` nothing is written. When gh fails in any
@@ -607,6 +612,10 @@ of `changes` still fails `review`.
   to `/changes/<name>/pr.md`, replacing an earlier one, and returns `path`,
   `command`, `pull_request` and `unreadable`. It never opens the pull request, never runs
   `gh` or git, and makes no model calls. See "The pull request body".
+  When the change's newest pull request or one of its tickets is a
+  `github/pull/v1` or `github/issue/v1` record, it refuses with
+  `changes::pr::not_migrated`, listing them in `fields.records`, and
+  writes nothing; run `board github migrate --apply` and try again.
 
 - `plan` takes `{path, text, uses, paths, answers}` as JSON on stdin:
   `board changes plan` with the JSON piped in. It also takes `path`, `text`,
@@ -991,7 +1000,7 @@ evaluated by kind:
 | Kind | Passes when |
 | --- | --- |
 | `sections` | the plan has text under each heading in `sections` |
-| `field` | the change sets `field` (`task`, `route`, `head`, `plan`, `tickets` or `pulls`), with at least `min` references; for `tickets` with `types`, at least `min` tickets Board reads as one of them; for `pulls` with `types`, the newest reads as a `github/pull/v1` |
+| `field` | the change sets `field` (`task`, `route`, `head`, `plan`, `tickets` or `pulls`), with at least `min` references; for `tickets` with `types`, at least `min` tickets Board reads as one of them; for `pulls` with `types`, the newest reads as a `github/pull/v2`. A ticket of a type a v2 replaced counts as the v1 the check names |
 | `records` | at least `min` attached records of `type` meet `where` (`at_head`, with `unchanged_by` as below, `values`, `no_findings`, `owner_signed`, which counts only a decision the owner signed, or for some checks the owner's answer as below, and `refs`, each of which a record's refs must name: `plan` is the plan, its text or the change), from different actors when `distinct` names a part of `by` |
 | `run` | an attached run of the change's suite with `scope` is clean, passing and on `head` |
 | `paths` | the diff edits only the plan's paths |
@@ -1339,8 +1348,8 @@ digits.
   quoted for a POSIX shell. Run it from a checkout of the repository on the
   change's `head`. The title is the change's `title` with its whitespace
   collapsed to single spaces.
-- `pull_request`: when the newest of `pulls` is a `github/pull/v1`, its
-  `url`. `command` is then
+- `pull_request`: when the newest of `pulls` is a `github/pull/v2`, the
+  page its repository and number give. `command` is then
   `null` and `pr.md` is not written.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
@@ -1360,7 +1369,7 @@ broken reference of its own is still read.
 | Work in progress | The change's `over_limit`, when set. |
 | Plan amendments | Each `changes/amendment/v1` since the last plan `plan` wrote, oldest first, with the headings it filled, when there are any. |
 | Files added to the plan's paths | Each file the change's diff edits that no path of its plan matches, when there are any, as the review gate's `paths` check names them, at most 50 with a count of the rest. When the change has no head or git cannot list the diff, it says why instead. |
-| `Closes <issue>` | The `url` of each `github/issue/v1` in `tickets`. |
+| `Closes <issue>` | The page of each `github/issue/v2` in `tickets`, from its repository and number. |
 
 Plan headings match without case. A plan section holds its subsections, and
 a `#` line inside a code fence is not a heading. An empty plan section
@@ -1369,8 +1378,7 @@ Text from a referenced record is put on one line, so it cannot add a heading
 or a list item. Paths and free text (a run's suite and summary, a case and
 its note, a report's author) go in inline code; empty text shows as
 `(empty)`. Each run names at most 20 failed, errored or skipped cases and
-counts the rest. `Closes` is left out for a
-`url` that holds whitespace. Evidence is listed by logical path, since a board path
+counts the rest. Evidence is listed by logical path, since a board path
 has no URL.
 
 ## The write guard

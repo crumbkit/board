@@ -93,7 +93,10 @@
       "items": {
         "format": "board-ref",
         "type": "string",
-        "x-board-type": "github/pull/v1"
+        "x-board-type": [
+          "github/pull/v1",
+          "github/pull/v2"
+        ]
       },
       "type": "array"
     },
@@ -141,7 +144,8 @@
         "type": "string",
         "x-board-type": [
           "jira/issue/v1",
-          "github/issue/v1"
+          "github/issue/v1",
+          "github/issue/v2"
         ]
       },
       "type": "array"

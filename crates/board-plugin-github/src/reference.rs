@@ -23,13 +23,15 @@ pub(crate) struct Input {
 /// The record for the reference, and whether this call wrote it.
 ///
 /// `written` is false when the record was already there; nothing was asked of
-/// GitHub and nothing was written. `title` is null when the record holds none.
+/// GitHub and nothing was written. `url` is the page the record's
+/// repository and number give. `title` is null when the record holds none.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RefOutput")]
 pub(crate) struct Output {
     path: String,
     #[serde(rename = "type")]
+    #[schemars(schema_with = "reported")]
     kind: Kind,
     written: bool,
     url: String,
@@ -49,7 +51,7 @@ pub(crate) fn reference(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         });
     };
     if let Some(Held { path, kind, record }) = held(host, &object)? {
-        return Ok(answer(path, kind, &record, false));
+        return Ok(answer(path, &object, kind, &record, false));
     }
     let endpoint = object.endpoint();
     let Some(issue) = gh::api(host, &endpoint)? else {
@@ -70,34 +72,43 @@ pub(crate) fn reference(host: &dyn Host, input: &Value) -> Result<Value, PluginE
             hint: None,
         });
     };
-    let Some(url) =
-        (issue.get("html_url").and_then(Value::as_str)).filter(|url| url.starts_with("https://"))
-    else {
-        return Err(gh::failed(
-            &endpoint,
-            "answered without an https html_url",
-            &format!("run `gh api {endpoint}` to see the answer"),
-        ));
-    };
     let kind = if issue.contains_key("pull_request") {
         Kind::Pull
     } else {
         Kind::Issue
     };
     let title = (issue.get("title").and_then(Value::as_str)).filter(|title| !title.is_empty());
-    let (path, record) = write(host, &object, kind, url, title)?;
-    Ok(answer(path, kind, &record, true))
+    let (path, record) = write(host, &object, kind, title)?;
+    Ok(answer(path, &object, kind, &record, true))
 }
 
-/// What `ref` reports about the record at `path`.
-fn answer(path: String, kind: Kind, record: &Map<String, Value>, written: bool) -> Value {
-    let text = |name: &str| record.get(name).and_then(Value::as_str).map(str::to_owned);
+/// What `ref` reports about the record of `object` at `path`, with the
+/// page its record derives.
+fn answer(
+    path: String,
+    object: &Object,
+    kind: Kind,
+    record: &Map<String, Value>,
+    written: bool,
+) -> Value {
+    let title = (record.get("title").and_then(Value::as_str)).map(str::to_owned);
     let output = Output {
         path,
         kind,
         written,
-        url: text("url").unwrap_or_default(),
-        title: text("title"),
+        url: object.named(kind).url(),
+        title,
     };
     serde_json::to_value(output).expect("the output is plain strings and booleans")
+}
+
+/// The schema of the type `ref` reports: a v2 type. It keeps the v1 types
+/// `ref` reported before v2, since a released enum never loses a value
+/// (docs/architecture/released.md).
+fn reported(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let types: Vec<&str> = (Kind::ALL.into_iter())
+        .map(Kind::record_type)
+        .chain(Kind::ALL.into_iter().map(Kind::old_type))
+        .collect();
+    schemars::json_schema!({"type": "string", "enum": types})
 }

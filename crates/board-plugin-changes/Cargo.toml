@@ -11,6 +11,7 @@ rust-version.workspace = true
 board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
+board-plugin-github.workspace = true
 board-repos.workspace = true
 board-validate.workspace = true
 regex.workspace = true

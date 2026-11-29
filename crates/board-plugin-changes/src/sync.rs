@@ -384,8 +384,9 @@ fn synced(
     let reference = change.pulls().last().cloned().unwrap_or_default();
     let Some(pull) = pull_of(host, &reference)? else {
         let detail = format!(
-            "{reference} is not a github/pull/v1 record Board reads, so the pull request's state \
-             cannot be read; record it with `board github ref` and attach it with --pull"
+            "{reference} is not a github/pull/v2 record Board reads, so the pull request's state \
+             cannot be read; migrate a github/pull/v1 record with `board github migrate --apply`, \
+             or record it with `board github ref` and attach it with --pull"
         );
         let attach = format!("board changes attach --path {path} --pull <record>");
         let unread = Entry {
@@ -461,8 +462,9 @@ pub(crate) fn require_merged(
             path,
             &reference,
             &format!(
-                "{reference} is not a github/pull/v1 record Board reads, so whether it merged \
-                 cannot be read; record it with `board github ref` and attach it with `board \
+                "{reference} is not a github/pull/v2 record Board reads, so whether it merged \
+                 cannot be read; migrate a github/pull/v1 record with `board github migrate \
+                 --apply`, or record it with `board github ref` and attach it with `board \
                  changes attach --path {path} --pull <record>`"
             ),
         ));

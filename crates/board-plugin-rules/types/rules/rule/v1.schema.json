@@ -412,7 +412,8 @@
       "x-board-type": [
         "github/pull/v1",
         "review/report/v1",
-        "plans/decision/v1"
+        "plans/decision/v1",
+        "github/pull/v2"
       ]
     },
     "paths": {

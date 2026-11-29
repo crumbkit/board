@@ -61,13 +61,17 @@ fn old_board(github: bool) -> Changes {
         &change("build", &json!({"owner": "someone"})),
     );
     if github {
-        for (path, kind, number, url) in [
-            ("gh/o/r/pulls/1.json", "github/pull/v1", 1, PULL),
-            ("gh/o/r/issues/2.json", "github/issue/v1", 2, ISSUE),
+        for (path, kind, number) in [
+            ("gh/o/r/pulls/1.json", "github/pull/v2", 1),
+            ("gh/o/r/issues/2.json", "github/issue/v2", 2),
         ] {
-            let body = json!({"owner": "o", "repo": "r", "number": number, "url": url});
+            let body = json!({"repository": "/repositories/o/r", "number": number});
             board.write(path, &typed(kind, &body));
         }
+        board.write(
+            "repositories/o/r.json",
+            r#"{"$type": "board/repo/v2", "remote": "o/r"}"#,
+        );
     }
     board
 }

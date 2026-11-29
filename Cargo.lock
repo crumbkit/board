@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "board-cli"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "board-model",
  "board-ops",
@@ -263,6 +263,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-plugin-github",
  "board-repos",
  "board-tree",
  "board-validate",

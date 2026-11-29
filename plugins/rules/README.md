@@ -106,7 +106,9 @@ such as a pull request body, instead of files.
   '<message naming the work>'` deletes the obligation in a commit whose
   message names the work; merging the work does not clear it.
 - `owed_by`, for an obligation, references what owes the work: a
-  `github/pull/v1`, a `review/report/v1` or a `plans/decision/v1`. The
+  `github/pull/v2`, a `review/report/v1` or a `plans/decision/v1`. A
+  `github/pull/v1`, which a rule written before `board github migrate
+  --apply` names, is still valid, but the report does not read it. The
   record's other text may still say so in words. `check`, `for-path` and
   `for-paths` return it. On a standing rule, `check` warns
   `rules::rule::owed_by_standing` in its `warnings`.
@@ -465,7 +467,8 @@ field.
     - `judged_by`: the suite the rule's `judged_by` names, or null.
     - `owed_by`: for an obligation, the record its `owed_by` names, with
       its `ref`, its `type` (null when Board finds no record there), and
-      for a `github/pull/v1` its `number` and `url`; null otherwise.
+      for a `github/pull/v2` its `number` and the `url` its repository and
+      number give; null otherwise.
     The repository's own rule names `judged_by`, `owed_by` and a zero
     rule's `suite` as paths in the repository, and the report looks them
     up below its mount; the row's `zero.suite` and `zero.run` are from the
@@ -513,10 +516,12 @@ field.
       suite Board reads as valid. The row keeps the path and its measured
       result.
     - `rules::report::owed_by_unreadable`: an obligation's `owed_by` names
-      no valid `github/pull/v1`, `review/report/v1` or
-      `plans/decision/v1`, or a pull request without its number and page.
-      The row keeps its measured result, `ref` and `type`, with `number`
-      and `url` null; `board github ref` writes the pull request's record.
+      no valid `github/pull/v2`, `review/report/v1` or
+      `plans/decision/v1`, or names a `github/pull/v1` or a pull request
+      whose repository is not on GitHub. The row keeps its measured
+      result, `ref` and `type`, with `number` and `url` null; `board github
+      ref` writes the pull request's record, and `board github migrate
+      --apply` rewrites a v1 one.
       Board marks a rule whose `judged_by` or `owed_by` reaches nothing
       degraded, but the report measures it, and this warning is its one
       entry.

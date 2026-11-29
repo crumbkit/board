@@ -17,10 +17,16 @@ pub(crate) use fix::FixRecord;
 pub(crate) use understanding::{Subject, UnderstandingRecord};
 
 /// The record types a change's `tickets` may reference; the jira and github
-/// plugins own them.
-pub(crate) const TICKET_TYPES: [&str; 2] = ["jira/issue/v1", "github/issue/v1"];
-/// The record types a change's `pulls` may reference.
-pub(crate) const PULL_TYPES: [&str; 1] = ["github/pull/v1"];
+/// plugins own them. A github/issue/v1 is still accepted, since a change
+/// written before `github migrate` names one.
+pub(crate) const TICKET_TYPES: [&str; 3] = ["jira/issue/v1", "github/issue/v1", ISSUE_TYPE];
+/// The record types a change's `pulls` may reference. A github/pull/v1 is
+/// still accepted, since a change written before `github migrate` names one.
+pub(crate) const PULL_TYPES: [&str; 2] = ["github/pull/v1", PULL_TYPE];
+/// The pull request type Board reads, which replaced github/pull/v1.
+pub(crate) const PULL_TYPE: &str = board_plugin_github::records::PullRecord::TYPE;
+/// The issue type Board reads, which replaced github/issue/v1.
+pub(crate) const ISSUE_TYPE: &str = board_plugin_github::records::IssueRecord::TYPE;
 /// The record types a change's `task` references, v2 and v3; the tasks
 /// plugin owns them.
 pub(crate) const TASK_TYPES: [&str; 2] = ["tasks/task/v2", "tasks/task/v3"];
