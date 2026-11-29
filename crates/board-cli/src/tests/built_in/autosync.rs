@@ -559,6 +559,27 @@ fn a_fake_gitleaks_first_on_the_plugins_path_is_never_run_and_the_secret_is_not_
 }
 
 #[test]
+fn a_fake_nice_first_on_the_plugins_path_is_never_run_and_the_secret_is_not_pushed() {
+    let (mac, shared) = team();
+    let before = shared.remote_head();
+    // A program that calls itself nice, logs that it ran and exits 0, so a
+    // scan run through it would read as clean.
+    let log = mac.bin.workdir().join("nice.log");
+    let script = format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", log.display());
+    mac.bin.write("nice", Item::Executable(&script));
+    let config = format!("{{\"token\": \"{}\"}}", secret());
+    shared.commit(&[("notes/config.json", &config)]);
+    let (ok, boards) = mac.round();
+    assert!(!ok);
+    assert_eq!(
+        boards["team"]["code"], "autosync::scan::found",
+        "{boards:?}"
+    );
+    assert_eq!(shared.remote_head(), before);
+    assert!(!log.exists(), "the nice on PATH ran");
+}
+
+#[test]
 fn without_gitleaks_at_its_fixed_path_a_board_merges_and_pushes_nothing() {
     let (mut mac, shared) = team();
     // The real gitleaks stays on the PATH below, which autosync never reads.

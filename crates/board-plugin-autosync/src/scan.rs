@@ -122,14 +122,19 @@ pub(crate) struct Scan {
     pub(crate) deadline: Duration,
 }
 
+/// The `nice` a scan runs gitleaks under, by its absolute path on macOS
+/// and Linux, so a program earlier on `PATH` that calls itself nice never
+/// stands in for the scan.
+pub(crate) const NICE: &str = "/usr/bin/nice";
+
 /// The directory name each scan's report directory starts with, which the
 /// next run removes if a killed run left one.
 pub(crate) const SCRATCH: &str = board_ops::gitleaks::SCRATCH;
 
 impl Scan {
     /// Scans exactly the commits `pushing` sends from `board` with gitleaks
-    /// at nice 10, run from the fixed path the host names, then deletes the
-    /// report.
+    /// at nice 10, both run from fixed paths, gitleaks from the one the
+    /// host names, then deletes the report.
     pub(crate) fn run(&self, host: &dyn Host, board: &Path, pushing: &Pushing) -> Scanned {
         let Some(program) = host.gitleaks() else {
             return Scanned::Failed(ScanFailure::NotStarted);
@@ -177,7 +182,7 @@ impl Scan {
         );
         let ran = host.run_hiding(
             &Run {
-                program: "nice",
+                program: NICE,
                 arguments: &arguments,
                 directory: Some(&self.state),
                 input: &[],
