@@ -19,14 +19,22 @@ tests open it, checks nothing.
   path, logical and in the working tree, and the commit message with its
   `Board-Bulk` trailer. Bytes that are not UTF-8 are read with each invalid
   byte replaced. When no line passes, gitleaks does not run. A line passes
-  when it holds `-----BEGIN`, a word that starts with a known token prefix
-  such as `ghp_`, `AKIA` or `dop_v1_`, a URL with a password, or a run of
-  20 or more `A-Za-z0-9+=` characters holding a letter and a digit that is
-  not a hex object id, a 26-character record id or a timestamp.
+  when it holds `-----BEGIN`, a known token prefix such as `ghp_`, `AKIA`,
+  `ABIA` or `dop_v1_` at the start of a word or anywhere 16 letters and
+  digits follow it, a URL with a password, a `hooks.slack.com` URL, a
+  generic key assigned a 40- or 64-digit hex value, such as
+  `api_key = <hex>`, or a run of 20 or more `A-Za-z0-9+=` characters
+  holding a letter and a digit that is not a hex object id, a 26-character
+  record id or a timestamp. A line also passes when, decoded up to five
+  times from percent escapes, `\u` escapes, or hex runs of 32 or more
+  digits and base64 runs of 16 or more characters that decode to printable
+  text, it would pass, since gitleaks decodes the same encodings. These
+  rules live in `put::credential::prefilter`.
 - Otherwise one `gitleaks stdin --redact` reads the whole of every such
   file on stdin, since a line the prefilter skips, such as a private key's
   END line, can complete a credential,
-  in an empty `scan-` scratch directory under the cache, with
+  in an empty `scan-` scratch directory under Board's cache folder,
+  `<cache>/board/gitleaks`, with
   `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` dropped, so no gitleaks file
   can widen what passes. Board maps each finding's line to its file and
   keeps only the rule, file and line. It never reads gitleaks's Secret,
@@ -49,9 +57,23 @@ tests open it, checks nothing.
   title. A batch names the line.
 - A refusal raised before the scan, such as a bad `$type`, runs gitleaks
   on a path the prefilter passes, and refuses as a finding in a path when
-  it finds one, so no refusal prints a path that holds a credential.
+  it finds one, so no refusal prints a path that holds a credential. A
+  put into a mount that takes no writes is checked the same way.
+- No put refusal or warning echoes text the prefilter passes. A schema
+  refusal that quotes a value or a key, a pointer through a map key, a
+  batch line's refusal and the dropped-field warning show `*` for each
+  word, key or path segment the prefilter passes (`put::credential::shown`).
+  Board redacts by the prefilter alone, with no gitleaks run, because the
+  prefilter passes everything the scan sends to gitleaks, so the shown
+  text never holds what the scan would flag. The cost is that a long
+  mixed run that is no secret, such as a macOS temporary folder's name,
+  also shows as `*` in a refusal.
 - An owner's put under `effects/`, which he signs before it is written, is
-  scanned before Board builds the statement, and any finding refuses it.
+  scanned before Board builds the statement, with its path when HEAD lacks
+  the file, and any finding refuses it. The record a built-in plugin asks
+  the owner to sign through `Host::sign_owner_write`, as `autosync add`
+  does, is scanned with its path the same way before the statement is
+  built.
 - Put and autosync's push scan run only the Homebrew gitleaks at
   Homebrew's fixed prefix, `board_ops::gitleaks::TRUSTED`:
   `/opt/homebrew/bin/gitleaks` on an Apple silicon Mac. They never search
@@ -73,8 +95,18 @@ tests open it, checks nothing.
 
 The prefilter misses a secret shorter than 20 characters with no known
 prefix, one that `/`, `-`, `_` or `.` splits into short runs, and a hex
-secret of exactly 40 or 64 digits. Autosync's push scan has no prefilter,
-so it catches these before they leave the Mac.
+secret of exactly 40 or 64 digits with no key word before it. Autosync's
+push scan has no prefilter, so it catches these before they leave the Mac.
+Autosync runs gitleaks under `/usr/bin/nice`, by its absolute path, so a
+program earlier on `PATH` that calls itself nice cannot stand in for the
+scan.
+
+Neither scan can refuse a credential stored in pieces, because gitleaks
+finds nothing in any one piece: a private key put without its BEGIN or
+END line, or a token split across two lines or two files, is written and
+pushed. Once the missing piece is added, the put that adds it is refused,
+but the pieces already in history hold the secret. A put that passes is
+therefore no proof that a file holds no secret.
 
 ## Storing a credential on purpose
 

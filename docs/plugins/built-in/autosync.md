@@ -17,6 +17,9 @@ passed. plugins/autosync/README.md has the commands and codes.
   - Runs the [guarded sync](../../architecture/writes/sync/guarded.md).
   - Scans the commits each push would send with `gitleaks git`, from the
     `before_push` the guarded sync asks, and holds the push on a finding.
+    gitleaks and `/usr/bin/nice` run from fixed paths, never from `PATH`.
+- `autosync add` has the record scanned for a credential, with its path,
+  before the statement the owner signs is built.
 - A board that fails gets a task in the personal board, rewritten when the
   reason changes and closed when the board is clean. A notification is
   shown when a board's outcome changes.

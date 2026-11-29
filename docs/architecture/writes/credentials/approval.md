@@ -23,3 +23,12 @@ finds as a credential.
   A refusal refuses it with `board::settings::refused`, and a bad signature
   with `board::settings::unsigned`. Other bytes are another effect.
 - Only the command line takes the flag, so a plugin's put never asks.
+- The digest in the effect's text is public: the personal board is
+  pushed, so anyone who reads its remote can compute the SHA-256 of a
+  guess. For a file whose other bytes they know and whose secret has low
+  entropy, such as a short password in a known template, that confirms a
+  guess offline. A token that gitleaks's prefixed rules find has too much
+  entropy for this. Board keeps the plain SHA-256 so that the approval
+  binds the bytes on any Mac with no key to keep; before storing a
+  low-entropy secret with `--allow-credential`, the owner should prefer a
+  secret store.
