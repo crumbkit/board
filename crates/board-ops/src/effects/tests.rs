@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::{Asker, DecideReport, EffectError, Shown, Signing, answer, hold};
 use crate::Board;
-use crate::put::{Expect, PutError, PutReport, Removing, Unmatched};
+use crate::put::{Expect, PutError, PutReport, Referrers, Removing, Unmatched};
 use crate::tests::{TASK_SCHEMA, task};
 
 const CONFIG: &str = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
@@ -88,6 +88,7 @@ fn rm(board: &Board, at: &str) -> Result<PutReport, EffectError> {
         &path(at),
         Removing::File(Expect::Any),
         Unmatched::Refuse,
+        Referrers::LeaveDangling,
         None,
         board_tree::LOCK_WAIT,
     ))
