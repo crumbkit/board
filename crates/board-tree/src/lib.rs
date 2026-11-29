@@ -22,7 +22,7 @@ mod write;
 #[cfg(test)]
 mod tests;
 
-pub use crate::git::{Contents, GitError, Repository, latest};
+pub use crate::git::{Contents, GitError, IdDraw, Repository, latest};
 pub use crate::history::{Change, End, History, MAX_WALKED, Walk};
 pub use crate::mounts::{
     Cache, Choice, Crossing, Held, Matched, MountPoint, Mounted, Origin, Pin, PinError, Place,
