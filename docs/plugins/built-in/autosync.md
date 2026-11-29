@@ -24,3 +24,7 @@ passed. plugins/autosync/README.md has the commands and codes.
 - The status file, the log and the scratch directory are written through
   board-index's state functions, outside every board.
 - No finding's secret is kept. Reports hold the rule, commit, file and line.
+- The version check, hidden config variables and report reader are
+  `board_ops::gitleaks`, which `board put`'s credential scan also uses
+  ([writes](../../architecture/writes/credentials/scan.md)). A commit that
+  `put --allow-credential` stored still needs its fingerprint listed.

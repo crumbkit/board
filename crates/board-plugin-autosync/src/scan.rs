@@ -5,28 +5,19 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use board_ops::gitleaks::{FOUND, HIDDEN, OLDEST, version};
 use board_ops::{Host, Pushing, Run};
 use board_plugin::child::ProcessError;
 use serde::Serialize;
 
 use crate::origin::git;
 
-/// The first gitleaks release with `gitleaks git`.
-const OLDEST: (u64, u64, u64) = (8, 19, 0);
-
 /// The files gitleaks reads from the root of the repository it scans,
 /// either of which could let a secret through.
 pub(crate) const BOARD_CONFIG: [&str; 2] = [".gitleaks.toml", ".gitleaksignore"];
 
-/// The variables that would point gitleaks at another config.
-const HIDDEN: [&str; 2] = ["GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"];
-
-/// The largest report read, and the largest fingerprints file.
-const MAX_REPORT: u64 = 8 * 1024 * 1024;
+/// The largest fingerprints file.
 pub(crate) const MAX_FINGERPRINTS: u64 = 1024 * 1024;
-
-/// The exit code gitleaks is told to give for a finding.
-const FOUND: i32 = 3;
 
 /// Whether gitleaks can scan.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,17 +46,6 @@ pub(crate) fn scanner(host: &dyn Host) -> Scanner {
         _ if exited.code != Some(0) => Scanner::Missing,
         _ => Scanner::TooOld { version: printed },
     }
-}
-
-/// `8.30.1`, or `v8.30.1`, as three numbers.
-fn version(text: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = text.trim_start_matches('v').splitn(3, '.');
-    let mut next = || -> Option<u64> {
-        let part = parts.next()?;
-        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
-        digits.parse().ok()
-    };
-    Some((next()?, next()?, next()?))
 }
 
 /// The Mac's fingerprints file, when it exists, or why it cannot be used.
@@ -140,7 +120,7 @@ pub(crate) struct Scan {
 
 /// The directory name each scan's report directory starts with, which the
 /// next run removes if a killed run left one.
-pub(crate) const SCRATCH: &str = "scan-";
+pub(crate) const SCRATCH: &str = board_ops::gitleaks::SCRATCH;
 
 impl Scan {
     /// Scans exactly the commits `pushing` sends from `board` with gitleaks
@@ -214,40 +194,20 @@ impl Scan {
 }
 
 /// The kept fields of each finding in gitleaks's JSON report, or `None`
-/// when it is missing, too large or not a list of findings.
+/// when it is missing, too large, not a list of findings, or a finding
+/// names no commit.
 fn read_report(report: &Path) -> Option<Vec<Finding>> {
-    if std::fs::metadata(report).ok()?.len() > MAX_REPORT {
-        return None;
-    }
-    let bytes = std::fs::read(report).ok()?;
-    let parsed = board_model::parse_json(&bytes).ok()?;
-    let found = parsed.as_array()?;
-    (found.iter())
-        .map(|finding| {
-            let text = |key: &str| finding.get(key)?.as_str().map(str::to_owned);
-            let (rule, commit, file) = (text("RuleID")?, text("Commit")?, text("File")?);
-            let line = finding.get("StartLine")?.as_u64()?;
+    let reported = board_ops::gitleaks::read_report(report)?;
+    (reported.into_iter())
+        .map(|found| {
+            let commit = found.commit?;
             Some(Finding {
-                fingerprint: format!("{commit}:{file}:{rule}:{line}"),
-                rule,
+                fingerprint: format!("{commit}:{}:{}:{}", found.file, found.rule, found.line),
+                rule: found.rule,
                 commit,
-                file,
-                line,
+                file: found.file,
+                line: found.line,
             })
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::version;
-
-    #[test]
-    fn a_version_reads_with_or_without_its_v_and_orders_by_number() {
-        assert_eq!(version("8.30.1"), Some((8, 30, 1)));
-        assert_eq!(version("v8.19.0"), Some((8, 19, 0)));
-        assert!(version("8.18.4") < Some(super::OLDEST));
-        assert!(version("8.19.0") >= Some(super::OLDEST));
-        assert_eq!(version("dev"), None);
-    }
 }

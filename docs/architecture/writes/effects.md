@@ -180,6 +180,12 @@ of it does not.
 - Board's own writes of a pending effect, a seen record and an answered
   effect do not ask.
 
+## Credentials
+
+`board put --allow-credential` asks the owner through a pending effect
+before a put stores a credential;
+[credentials/approval.md](credentials/approval.md) says how.
+
 ## Limits
 
 - A plugin's put never asks the owner. Only the plugin's own decide asks.

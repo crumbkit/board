@@ -338,6 +338,8 @@ impl Host for Racing {
             commit: None,
             mended: Vec::new(),
             referenced_softly: Vec::new(),
+            allowed: Vec::new(),
+            unscanned: false,
         })
     }
 

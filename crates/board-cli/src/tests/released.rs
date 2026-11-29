@@ -1226,6 +1226,8 @@ fn full_put() -> PutReport {
         )),
     };
     PutReport {
+        allowed: Vec::new(),
+        unscanned: false,
         writes: vec![written],
         removed: vec![Removed {
             path: "/tasks/a".parse().unwrap(),

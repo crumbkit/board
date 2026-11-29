@@ -35,6 +35,9 @@ struct Mounted<'a> {
     pinned: Vec<Option<ObjectId>>,
     commit: ObjectId,
     message: String,
+    /// What the mounted board's credential scan allowed, and whether it
+    /// went unscanned.
+    scanned: (Vec<super::Credential>, bool),
 }
 
 impl Board {
@@ -131,8 +134,11 @@ impl Board {
                 temporary: None,
             });
         }
+        let (allowed, unscanned) = written.scanned;
         Ok(PutReport {
             mended,
+            allowed,
+            unscanned,
             ..PutReport::new(writes, commit)
         })
     }
@@ -231,13 +237,12 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let commit = if committed {
-            head
+        let (commit, scanned) = if committed {
+            (head, (Vec::new(), false))
         } else {
-            self.write_all(lock, &prepared, &[], &message)
-                .map_err(Failure::one)?
-                .commit
-                .unwrap_or(head)
+            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
+            let scanned = (report.allowed, report.unscanned);
+            (report.commit.unwrap_or(head), scanned)
         };
         Ok(Mounted {
             prepared,
@@ -245,6 +250,7 @@ impl Board {
             pinned,
             commit,
             message,
+            scanned,
         })
     }
 }

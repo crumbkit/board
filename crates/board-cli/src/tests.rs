@@ -2613,6 +2613,7 @@ mod cli;
 mod complete;
 mod consistency;
 mod conventions;
+mod credential;
 mod decide;
 mod describe;
 mod directory;

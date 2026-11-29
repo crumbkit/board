@@ -121,13 +121,19 @@ pub enum EffectError {
     Open { source: OpenError },
     #[error("the personal board refused a write: {source}")]
     Write { source: Box<PutError> },
+    #[error(
+        "the put of {path} stores a credential, so it waits for the owner to approve pending effect {id}"
+    )]
+    CredentialAsked { path: LogicalPath, id: String },
+    #[error("the put of {path} stores a credential, and the owner refused pending effect {id}")]
+    CredentialRefused { path: LogicalPath, id: String },
 }
 
 impl EffectError {
     pub fn code(&self) -> Code {
         match self {
-            Self::Asked { .. } => Code::SettingsAsked,
-            Self::Refused { .. } => Code::SettingsRefused,
+            Self::Asked { .. } | Self::CredentialAsked { .. } => Code::SettingsAsked,
+            Self::Refused { .. } | Self::CredentialRefused { .. } => Code::SettingsRefused,
             Self::FromPlugin { .. } => Code::SettingsFromPlugin,
             Self::NoPersonal { .. } => Code::SettingsNoPersonal,
             Self::Unlanded { source, .. } => source.code(),
@@ -160,6 +166,10 @@ impl EffectError {
                 ..Fields::default()
             },
             Self::Unlanded { path, .. } => Fields::at(path),
+            Self::CredentialAsked { path, id } | Self::CredentialRefused { path, id } => Fields {
+                effect: Some(id.clone()),
+                ..Fields::at(path)
+            },
             Self::NotFound { id } | Self::Forged { id, .. } | Self::Unsigned { id, .. } => Fields {
                 effect: Some(id.clone()),
                 ..Fields::default()
@@ -183,6 +193,8 @@ impl EffectError {
         let shown = [Code::JsonTooLarge, Code::RecordNotARecord].contains(&self.code());
         match self {
             Self::Unshown { .. } if shown => refusal.with_hint(format!("a decide shows the owner a JSON object, or UTF-8 text, of at most {MAX_DECIDE_BYTES} bytes; give the content the op will write")),
+            Self::CredentialAsked { id, .. } => refusal.with_hint(format!("the owner runs `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then run the same put again")),
+            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential, or have the owner run `board answer {id} approve`, which replaces the refusal")),
             _ => refusal,
         }
     }
@@ -498,10 +510,12 @@ fn root(board: &Board) -> String {
     board.repository().path().display().to_string()
 }
 
+mod credential;
 mod decide;
 mod order;
 mod write;
 
+pub(crate) use credential::Approval;
 pub use decide::{AnswerReport, DecideReport, Shown, answer};
 pub use order::{SignOrderError, VerifyOrderError};
 pub(crate) use order::{legacy, order_signers, sign_order, verify_order};

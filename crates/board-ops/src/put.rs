@@ -28,9 +28,13 @@ use crate::verdict::{self, Admitted, Fault, SchemaFound};
 
 mod bulk;
 mod commit;
+mod credential;
 pub(crate) mod fill;
+mod report;
 pub use bulk::Bulk;
+pub use credential::{Credential, Credentials};
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
+pub use report::{PutReport, Removed, Written};
 
 /// What a put expects to find where it writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,69 +45,6 @@ pub enum Expect {
     Absent,
     /// A file holding this blob.
     Blob(ObjectId),
-}
-
-/// One file a put wrote.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Written {
-    /// Where the record now is, with every pointer followed to reach it.
-    pub location: Location,
-    pub display: LogicalPath,
-    /// The blob the file held before, or `None` for a new file.
-    pub previous: Option<ObjectId>,
-    pub blob: ObjectId,
-    /// What `check` finds wrong with the written record: a pointer or
-    /// reference that does not resolve, or reaches the wrong type, or a
-    /// binding that does not fit its view.
-    pub degraded: Option<(Code, Detail)>,
-    /// The `repo` of a mount written under a temporary directory.
-    pub temporary: Option<String>,
-}
-
-/// One file a put removed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Removed {
-    pub path: LogicalPath,
-    /// The blob the file held.
-    pub blob: ObjectId,
-}
-
-/// What a put wrote and removed, and the commit it made.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PutReport {
-    pub writes: Vec<Written>,
-    pub removed: Vec<Removed>,
-    /// The paths a removal that ignores what names nothing found absent.
-    pub absent: Vec<LogicalPath>,
-    pub commit: Option<ObjectId>,
-    /// What a command-line put filled and dropped in each record it wrote
-    /// that it changed, in the order written.
-    pub mended: Vec<Mended>,
-    /// Each path rm removed that only a change's `surfaced` list or a
-    /// Markdown link still names, with those referrers, which rm warns of.
-    pub referenced_softly: Vec<Named>,
-}
-
-impl PutReport {
-    /// What a put wrote, and its commit.
-    pub(crate) const fn new(writes: Vec<Written>, commit: Option<ObjectId>) -> Self {
-        Self {
-            writes,
-            removed: Vec::new(),
-            absent: Vec::new(),
-            commit,
-            mended: Vec::new(),
-            referenced_softly: Vec::new(),
-        }
-    }
-
-    /// A removal that found `path` absent and removed nothing.
-    pub(crate) fn absent(path: LogicalPath) -> Self {
-        Self {
-            absent: vec![path],
-            ..Self::new(Vec::new(), None)
-        }
-    }
 }
 
 /// A record checked and placed, or a file placed, ready to be written.
@@ -363,6 +304,10 @@ impl Board {
             return Err(Failure::Lines(stale));
         }
         let written = self.identified(prepared, removed)?;
+        let scan = self
+            .scan_credentials(prepared, &written)
+            .map_err(Failure::Error)?;
+        let lock = self.approve_credentials(lock, prepared, &written, &scan)?;
         for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
             let blob = repository.blob_id(bytes);
             let location = Location {
@@ -415,6 +360,8 @@ impl Board {
         Ok(PutReport {
             removed,
             mended,
+            allowed: scan.found.into_iter().map(|(_, found)| found).collect(),
+            unscanned: scan.unscanned,
             ..PutReport::new(writes, commit)
         })
     }
@@ -628,6 +575,12 @@ pub enum PutError {
     /// The board a built-in plugin's put opens again cannot be opened.
     #[error(transparent)]
     Open(Box<OpenError>),
+    /// A line the write adds holds what gitleaks finds as a credential.
+    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
+    Credential(Box<Credential>),
+    /// The credential scan could not finish.
+    #[error("the credential scan could not finish, so nothing is written: {why}")]
+    Unscanned { why: String },
 }
 
 impl From<EffectError> for PutError {
@@ -666,6 +619,8 @@ impl PutError {
             Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
+            Self::Credential(_) => Code::PutCredential,
+            Self::Unscanned { .. } => Code::PutUnscanned,
         }
     }
 
@@ -723,7 +678,12 @@ impl PutError {
             Self::Effect(error) => error.fields(),
             Self::Id(error) => error.fields(),
             Self::Open(error) => error.fields(),
+            Self::Credential(found) => Fields {
+                pointer: found.pointer.clone(),
+                ..Fields::at(&found.path)
+            },
             Self::HeadMoved { .. }
+            | Self::Unscanned { .. }
             | Self::Line { .. }
             | Self::TooManyLines
             | Self::Path(_)

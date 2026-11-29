@@ -77,10 +77,40 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
         dropped.chain(unfilled).map(Note::Always)
     });
     let answer = said(json!(put_data(report)), text);
+    let unscanned = report.unscanned.then(|| {
+        Note::Always(format!(
+            "warning: {}: gitleaks is not on the PATH, so this write was not scanned for credentials; autosync still scans every push",
+            Code::PutUnscanned
+        ))
+    });
+    let allowed = (report.allowed.iter()).map(|found| {
+        Note::Always(match fingerprint(report, found) {
+            Some(fingerprint) => format!(
+                "note: {} stores a credential gitleaks's {} rule finds; autosync refuses to push it until ~/.config/board/autosync/gitleaksignore lists {fingerprint}",
+                found.path, found.rule
+            ),
+            None => format!(
+                "note: {} stores a credential gitleaks's {} rule finds on line {}; once it is committed, autosync refuses to push it until ~/.config/board/autosync/gitleaksignore lists <commit>:{}:{}:{}",
+                found.path, found.rule, found.line, found.file, found.rule, found.line
+            ),
+        })
+    });
     let notes = (dropped.chain(notes).chain(temporary))
+        .chain(unscanned)
+        .chain(allowed)
         .chain(softly(report).map(Note::Always))
         .chain(note.map(Note::Text));
     printer.noted(PUT, answer, notes.collect())
+}
+
+/// The line autosync's fingerprints file needs to push the commit that
+/// stores `found`, `<commit>:<file>:<rule>:<line>`, when the put committed.
+fn fingerprint(report: &PutReport, found: &board_ops::Credential) -> Option<String> {
+    let commit = report.commit?;
+    Some(format!(
+        "{commit}:{}:{}:{}",
+        found.file, found.rule, found.line
+    ))
 }
 
 /// One warning for each referrer that still names a path rm removed, up to
@@ -150,8 +180,18 @@ pub(super) fn put_data(report: &PutReport) -> board_types::PutReport {
             pointer: dropped.pointer.clone(),
         })
     });
+    let allowed = (report.allowed.iter()).map(|found| board_types::Allowed {
+        file: found.file.clone(),
+        fingerprint: fingerprint(report, found),
+        line: found.line,
+        path: found.path.to_string(),
+        pointer: found.pointer.clone(),
+        rule: found.rule.clone(),
+    });
     board_types::PutReport {
         absent: report.absent.iter().map(ToString::to_string).collect(),
+        allowed: allowed.collect(),
+        unscanned: report.unscanned,
         commit: report.commit.map(|commit| commit.to_string()),
         dropped: dropped.collect(),
         filled: filled.collect(),

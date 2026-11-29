@@ -99,6 +99,9 @@ pub struct Board {
     /// Where a put reads the index to learn which ids the board holds:
     /// see [`Board::index_in`].
     pub(crate) cache: Option<PathBuf>,
+    /// How a write is scanned for credentials: see [`Board::scan_with`].
+    /// None scans nothing.
+    pub(crate) credentials: Option<crate::put::Credentials>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -182,6 +185,7 @@ impl Board {
             between: Between::default(),
             draw: crate::id::Draw::default(),
             cache: None,
+            credentials: None,
         };
         board.gate_writes();
         Ok(board)
@@ -207,6 +211,7 @@ impl Board {
         let mut board = Self::open(start, home)?;
         board.running_as(self.running.clone());
         board.cache.clone_from(&self.cache);
+        board.credentials.clone_from(&self.credentials);
         Ok(board)
     }
 

@@ -106,6 +106,8 @@ codes! {
     PutFolderUnfilled => "board::put::folder_unfilled",
     PutVarUnused => "board::put::var_unused",
     PutBulkReason => "board::put::bulk_reason",
+    PutCredential => "board::put::credential",
+    PutUnscanned => "board::put::unscanned",
     RmDirectory => "board::rm::directory",
     RmReferenced => "board::rm::referenced",
     RmReferencedSoftly => "board::rm::referenced_softly",
