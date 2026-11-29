@@ -4,10 +4,16 @@ This file holds detail for [../rules-claude-code.md](../rules-claude-code.md).
 It says how the rules mod tells a session that a Board upgrade is waiting.
 
 The session-start hook runs `board --json upgrade check` beside
-`rules.check`. When the answer names steps, or notes in `/notes/` that this
-machine has not shown, the first message carries a `boardUpgrade` block. The
-block lists each step with why it is needed, and each note's heading with its
-first 40 words. The step text tells the agent to run each step through its
+`rules.check`. When check names `board upgrade apply`, says Board is a
+release build, and does not find it below `min_board`, the hook runs
+`board --json upgrade apply` itself, with what is left of the start check's
+120 seconds, and needs at least 10 of them. It never runs apply on a source
+build. When the answer names steps, an apply, or notes in `/notes/` that
+other machines left and this machine has not shown, the first message carries
+a `boardUpgrade` block. The block gives one line saying what apply did or the
+code it failed with, each other step with why it is needed, and each note's
+heading with its first 40 words, within 1,500 words in all. When the first
+message has already gone, the block follows as one hidden row. The step text tells the agent to run each step through its
 shell, and to file one question with `plans.ask`, titled "Install the newest
 Board on this machine", when the harness refuses one. Every machine uses that
 title, so the questions deduplicate.

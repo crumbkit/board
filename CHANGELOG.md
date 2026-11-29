@@ -7,18 +7,21 @@
   steps a session may take, and the notes in `/notes/` from the last 14
   days. It finds the newest release with `git ls-remote` and keeps the
   answer for 24 hours. Board prints the install step and never runs it.
-- `board upgrade apply` writes this machine's note at
-  `/notes/<date>-board-<version>-on-<machine>.md`. Once every machine with a
-  recent note or a places join has a note for this release, it raises
-  `min_board`, enables each plugin whose schemas are older, and runs the
-  release's migrations. While a machine has no note, it warns with
-  `board::upgrade::schemas_waiting`.
+- `board upgrade apply` enables each plugin whose schemas are older, runs
+  the release's migrations, and then raises `min_board` to the running
+  release unless an enable or a migration refused. It writes this machine's
+  note at `/notes/<date>-board-<version>-on-<machine>.md` and names each
+  machine with no note for this release, which installs it before it writes
+  the board again. A Board below `min_board` still reads, and its refusal
+  names the install step.
 - `plugin enable` stamps each schema with `x-board-release` once
   `min_board` is at or above 0.1.10. A Board that finds a schema stamped by
   a newer release runs the call against it and warns with
   `board::plugin::schema_newer`, and `plugin enable` refuses to replace it.
-- The rules mod's session-start block names each waiting upgrade step and
-  each note this machine has not shown.
+- The rules mod's session-start hook runs `board upgrade apply` on a release
+  build when check names it, and its block gives one line saying what apply
+  did, each other step, and each note another machine left that this machine
+  has not shown.
 - No manual step is needed for this release.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":

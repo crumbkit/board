@@ -18,9 +18,10 @@ prints:
 - the board's `min_board`;
 - the machine's state: `current`, `behind` when a newer release exists, or
   `too-old` when the running Board is below `min_board`;
-- the board's schema state: `current`, `older` when apply may write the
-  newer schemas, or `waiting` when apply must wait for another machine;
-- each machine that has left no note for the running release;
+- the board's schema state: `current`, or `older` when apply replaces the
+  stored schemas;
+- each machine that has left no note for the running release, which must
+  install it before it writes the board again once apply raises `min_board`;
 - each enabled plugin whose stored schemas differ from the shipped ones;
 - the steps the session may take;
 - the notes in `/notes/` from the last 14 days, newest first.
@@ -59,21 +60,29 @@ refuses before any write when the running Board is below `min_board`
 reads it (`crates/board-ops/src/machine.rs::machine_label`): `BOARD_MACHINE`,
 then the first line of `~/.config/board/machine`, then `scutil --get LocalHostName`, then `hostname -s`.
 
-Apply then reads which machines must upgrade first. A machine counts when it
-left a note within the last 90 days, or when it has a places join under
-`/places/<machine>/`. A machine waits when its newest note names a release
-below the running one.
+On a release build, apply then takes these steps in order:
 
-- When no machine waits and this is a release build, apply raises `min_board`
-  to the running release, keeping any build date `min_board` names.
-- When no machine waits, or `min_board` is already at or above 0.1.10, apply
-  enables each plugin whose stored schemas differ, and each plugin that a release
-  row names for a release above the old `min_board` and at or below the
-  running one. Then it runs those rows' migrations.
-- Otherwise apply writes no schema and warns with
-  `board::upgrade::schemas_waiting`, naming each waiting machine.
+1. It enables each plugin whose stored schemas differ, and each plugin that a
+   release row names for a release above the old `min_board` and at or below
+   the running one. A plugin whose schema a newer Board stamped is not
+   enabled; apply lists it as refused.
+2. It runs those rows' migrations, and lists each record a migration refused
+   and each migration that failed.
+3. When nothing was refused, it raises `min_board` to the running release,
+   keeping any other key `min_board` names, such as `built` or `ids`.
 
-The release rows are `crates/board-ops/src/upgrade.rs::ROWS`. The 0.1.8 row
+Apply waits for no other machine (the owner's answer,
+/projects/board/answers/20261129T1732Z-1533). Apply names each machine that
+left a note within the last 90 days, or has a places join under
+`/places/<machine>/`, and has no note for the running release. Such a
+machine, and any machine the board does not know of, is refused every write
+and sync with `board::config::board_too_old` until it installs the release.
+Its reads keep working, and the refusal names the install step.
+
+`min_board` is raised last, so a rerun after an enable or a migration
+failed reads the old `min_board` and takes the same rows again.
+
+The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The 0.1.8 row
 enables `rules`, `changes` and `github`, and runs `github migrate --apply`.
 Migrations run on the board opened again, so they read the configuration the
 enables wrote. A record a migration refuses is listed in the note.
@@ -96,7 +105,10 @@ schema with a shipped one, as it ignores `x-board-folder`.
 A Board that finds a differing schema stamped by a newer release runs the
 call against the stored schema and warns with `board::plugin::schema_newer`.
 `plugin enable` refuses to replace that schema with the same code, so an
-older Board cannot downgrade a board. A differing schema stamped by an older
+older Board cannot downgrade a board. That protection covers stamped schemas
+only, so it starts once `min_board` is at or above 0.1.10. Below that, an
+older Board's apply can replace a newer Board's unstamped schema until the
+newer machine applies again. A differing schema stamped by an older
 release, or unstamped, is still refused with `board::plugin::schema_differs`,
 whose hint names `board upgrade apply`.
 
@@ -108,12 +120,16 @@ with `board put`. Apply reads machines and releases from note file names
 only, so a note whose name does not follow
 `<date>-board-<version>-on-<machine>.md` is shown but never counted.
 
-Autosync pushes the note. On the other machine, the rules mod's session-start
-hook runs `board --json upgrade check` and adds a `boardUpgrade` context block
-naming each step and each note the machine has not shown before
+Autosync pushes the note. On each machine, the rules mod's session-start hook
+runs `board --json upgrade check`. When check names `board upgrade apply` and
+reports a release build that is not below `min_board`, the hook runs apply
+itself, within the 120 seconds the start check has, and shows one line saying
+what apply did (/projects/board/decisions/20261129T0254Z-5439). The
+`boardUpgrade` context block names that line, each other step, and each note
+another machine left that this machine has not shown before
 (`plugins/rules/claude-code/hooks/upgrade.ts`). It keeps the blob ids of the
 notes it showed in `$XDG_STATE_HOME/board/notes-shown.json`. Each note shows
-its heading and its first 40 words. Codex sessions have no hook, so the hints
+its heading and its first 40 words, and the block holds at most 1,500 words. Codex sessions have no hook, so the hints
 of `board::config::board_too_old`, `board::plugin::schema_differs` and
 `board::plugin::schema_newer` name `board upgrade check` or
 `board upgrade apply`.
