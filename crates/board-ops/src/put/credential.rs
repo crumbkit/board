@@ -6,7 +6,6 @@
 use std::borrow::Cow;
 
 use board_model::{LogicalPath, ObjectId, parse_json};
-use serde_json::Value;
 
 use board_tree::Lock;
 
@@ -14,6 +13,13 @@ use super::{Failure, Prepared, PutError, WriteError};
 use crate::board::Board;
 use crate::effects::Approval;
 use crate::gitleaks::Gitleaks;
+
+mod prefilter;
+mod shown;
+pub(crate) use prefilter::could_hold;
+pub(crate) use shown::{
+    line_pointers, shown_fields, shown_lined, shown_path, shown_pointer, shown_refusal, shown_text,
+};
 
 /// What a put's credential scan needs: gitleaks, and the rules
 /// `--allow-credential` names, which the owner's approval lets one write
@@ -60,184 +66,12 @@ pub(crate) struct Scan {
     pub(crate) found: Vec<(usize, Credential)>,
 }
 
-/// The prefixes of tokens that gitleaks's rules name, which pass a line
-/// when a word starts with one.
-const PREFIXES: [&str; 24] = [
-    "ghp_",
-    "gho_",
-    "ghu_",
-    "ghs_",
-    "ghr_",
-    "github_pat_",
-    "glpat-",
-    "xoxa-",
-    "xoxb-",
-    "xoxp-",
-    "xoxr-",
-    "xoxs-",
-    "sk-",
-    "sk_live_",
-    "rk_live_",
-    "AKIA",
-    "ASIA",
-    "AIza",
-    "npm_",
-    "hf_",
-    "eyJ",
-    "dop_v1_",
-    "doo_v1_",
-    "dor_v1_",
-];
-
-/// The shortest run of token characters that passes a line.
-const RUN: usize = 20;
-
-/// Whether `line` could hold a secret gitleaks would find: it holds
-/// `-----BEGIN`, a word that starts with a known prefix, a URL with a
-/// password, or a run of [`RUN`] or more of `A-Za-z0-9+=` that holds both
-/// a letter and a digit and is not a hex object id, a record id or a
-/// timestamp. A run of letters alone, such as `additionalProperties`,
-/// does not pass.
-pub(crate) fn could_hold(line: &str) -> bool {
-    line.contains("-----BEGIN") || prefixed(line) || passworded(line) || mixed_run(line)
-}
-
-fn prefixed(line: &str) -> bool {
-    PREFIXES.iter().any(|prefix| {
-        line.match_indices(prefix).any(|(at, _)| {
-            let before = line[..at].chars().next_back();
-            before.is_none_or(|before| !before.is_ascii_alphanumeric())
-        })
-    })
-}
-
-/// A URL such as `scheme://user:pass@host`.
-fn passworded(line: &str) -> bool {
-    line.match_indices("://").any(|(at, scheme)| {
-        let rest = &line[at + scheme.len()..];
-        let authority = rest
-            .split(|c: char| c.is_whitespace() || matches!(c, '/' | '"' | '\''))
-            .next()
-            .unwrap_or_default();
-        authority.split_once('@').is_some_and(|(user, _)| {
-            user.split_once(':')
-                .is_some_and(|(name, password)| !name.is_empty() && !password.is_empty())
-        })
-    })
-}
-
-fn mixed_run(line: &str) -> bool {
-    let token = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '=');
-    line.split(|c: char| !token(c))
-        .filter(|run| run.len() >= RUN)
-        .any(|run| {
-            run.bytes().any(|b| b.is_ascii_alphabetic())
-                && run.bytes().any(|b| b.is_ascii_digit())
-                && !object_id(run)
-                && !record_id(run)
-                && !timestamp(run)
-        })
-}
-
-/// A 40- or 64-digit lowercase hex object id.
-fn object_id(run: &str) -> bool {
-    matches!(run.len(), 40 | 64) && run.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// A record's id: 26 lowercase Crockford base32 characters.
-fn record_id(run: &str) -> bool {
-    run.len() == 26
-        && run
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-}
-
-/// A time such as `20261129T031539323474Z`: eight digits, `T`, digits, and
-/// an optional `Z`.
-fn timestamp(run: &str) -> bool {
-    let run = run.strip_suffix('Z').unwrap_or(run);
-    let Some((date, time)) = run.split_once('T') else {
-        return false;
-    };
-    date.len() == 8
-        && !time.is_empty()
-        && date.bytes().chain(time.bytes()).all(|b| b.is_ascii_digit())
-}
-
 /// Whether `old`, the lines HEAD's blob holds, holds `span` as consecutive
 /// lines in the same order. A finding is ignored only when HEAD already
 /// held every line it spans, so a key whose lines HEAD held apart, out of
 /// order or without its END line still counts.
 pub(crate) fn held_span<T: PartialEq>(old: &[T], span: &[T]) -> bool {
     !span.is_empty() && old.windows(span.len()).any(|window| window == span)
-}
-
-/// What a pointer shows in place of a key that could hold a secret.
-pub(crate) const REDACTED: &str = "*";
-
-/// A pointer segment as a refusal or an effect shows it: `*` when the key
-/// is on a line a finding spans, whatever its length, or is long or
-/// passes the prefilter, since a credential can be a key.
-fn shown_segment(key: &str, spanned: bool) -> String {
-    if spanned || key.len() >= RUN || could_hold(key) {
-        REDACTED.to_owned()
-    } else {
-        key.replace('~', "~0").replace('/', "~1")
-    }
-}
-
-/// The JSON pointer of the value on each line of `value`'s canonical JSON,
-/// in order, with each key that could hold a secret shown as `*`, and
-/// each key on a line `spanned` names, from 1: `canonical_json` writes
-/// each scalar and empty container on its own line, after its key, and a
-/// container's brackets on lines of their own.
-pub(crate) fn line_pointers(value: &Value, spanned: &dyn Fn(u64) -> bool) -> Vec<String> {
-    fn walk(value: &Value, pointer: &str, spanned: &dyn Fn(u64) -> bool, out: &mut Vec<String>) {
-        match value {
-            Value::Object(members) if !members.is_empty() => {
-                out.push(pointer.to_owned());
-                for (key, member) in members {
-                    // The key is on the first line its member takes.
-                    let line = u64::try_from(out.len()).unwrap_or(u64::MAX) + 1;
-                    let segment = shown_segment(key, spanned(line));
-                    walk(member, &format!("{pointer}/{segment}"), spanned, out);
-                }
-                out.push(pointer.to_owned());
-            }
-            Value::Array(items) if !items.is_empty() => {
-                out.push(pointer.to_owned());
-                for (at, item) in items.iter().enumerate() {
-                    walk(item, &format!("{pointer}/{at}"), spanned, out);
-                }
-                out.push(pointer.to_owned());
-            }
-            _ => out.push(pointer.to_owned()),
-        }
-    }
-    let mut out = Vec::new();
-    walk(value, "", spanned, &mut out);
-    out
-}
-
-/// `path` as a credential refusal shows it, with `*` for each segment the
-/// prefilter passes, since a plugin can derive a path from what it
-/// writes, as `tasks add` makes a path from a title.
-pub(crate) fn shown_path(path: &LogicalPath) -> LogicalPath {
-    if !path.segments().any(could_hold) {
-        return path.clone();
-    }
-    let shown: Vec<&str> = (path.segments())
-        .map(|segment| {
-            if could_hold(segment) {
-                REDACTED
-            } else {
-                segment
-            }
-        })
-        .collect();
-    format!("/{}", shown.join("/"))
-        .parse()
-        .unwrap_or_else(|_| LogicalPath::root())
 }
 
 /// What one part of gitleaks's input holds: a prepared file, by its index,
@@ -346,6 +180,9 @@ fn scan(
     })?;
     // Each finding that counts: its file, rule, and first and last lines.
     let mut counted: Vec<(usize, String, u64, u64)> = Vec::new();
+    // The lines of each finding in a file, counted or held, whose keys a
+    // pointer shows as `*`.
+    let mut reported_spans: Vec<(usize, u64, u64)> = Vec::new();
     for finding in reported {
         let Some(part) = input.part(finding.line) else {
             return Err(PutError::Unscanned {
@@ -357,6 +194,9 @@ fn scan(
         };
         let line = finding.line - part.start + 1;
         let last = finding.end_line.max(finding.line) - part.start + 1;
+        if let Holds::File(at) = part.holds {
+            reported_spans.push((at, line, last));
+        }
         if part.held(line, last) {
             continue;
         }
@@ -368,11 +208,11 @@ fn scan(
     let found = (counted.iter())
         .map(|(at, rule, line, _)| {
             let file = &files[*at];
-            // A key on any line a finding in this file spans shows as `*`.
+            // A key on any line a finding in this file spans, counted or
+            // held, shows as `*`, so a pointer never copies a key HEAD held.
             let spanned = |number: u64| {
-                (counted.iter()).any(|(other, _, first, last)| {
-                    other == at && (*first..=*last).contains(&number)
-                })
+                (reported_spans.iter())
+                    .any(|(other, first, last)| other == at && (*first..=*last).contains(&number))
             };
             let pointer = (board_model::is_json_file(file.file))
                 .then(|| parse_json(file.bytes).ok())
@@ -444,9 +284,10 @@ impl Board {
 
     /// Refuses `bytes`, all of what a put lands at `file`, which `path`
     /// names, when gitleaks finds a credential in them that HEAD's blob
-    /// did not already hold, whatever `--allow-credential` names. An owner
-    /// write under `effects/` runs this before it builds the statement the
-    /// owner signs, so no credential reaches that statement.
+    /// did not already hold, or in `path` when HEAD has no `file`,
+    /// whatever `--allow-credential` names. An owner write under
+    /// `effects/` runs this before it builds the statement the owner
+    /// signs, so no credential reaches that statement.
     pub(crate) fn refuse_any_credential(
         &self,
         path: &LogicalPath,
@@ -458,13 +299,52 @@ impl Board {
         };
         let old =
             (self.repository().head_bytes(file)).map_err(|error| PutError::Write(error.into()))?;
+        let names = if old.is_none() {
+            format!("{path}\n{file}\n")
+        } else {
+            String::new()
+        };
         let files = [Scanning {
             path,
             file,
             bytes,
             old,
         }];
-        match scan(&credentials.gitleaks, &files, "")?.into_iter().next() {
+        match scan(&credentials.gitleaks, &files, &names)?
+            .into_iter()
+            .next()
+        {
+            Some((_, found)) => Err(PutError::Credential(Box::new(found))),
+            None => Ok(()),
+        }
+    }
+
+    /// Refuses `record`, which the owner is asked to sign as a put at
+    /// `path`, when gitleaks finds a credential in its canonical JSON or
+    /// in `path`, so no statement the owner signs holds one. A board with
+    /// no [`Credentials`] scans nothing.
+    pub(crate) fn refuse_signed_credential(
+        &self,
+        path: &str,
+        record: &serde_json::Value,
+    ) -> Result<(), PutError> {
+        let Some(credentials) = &self.credentials else {
+            return Ok(());
+        };
+        let shown: LogicalPath = path.parse().unwrap_or_else(|_| LogicalPath::root());
+        let bytes = board_model::canonical_json(record).into_bytes();
+        let file = format!("{}.json", path.trim_start_matches('/'));
+        let files = [Scanning {
+            path: &shown,
+            file: &file,
+            bytes: &bytes,
+            old: None,
+        }];
+        let names = format!("{path}\n");
+        match scan(&credentials.gitleaks, &files, &names)?
+            .into_iter()
+            .next()
+        {
             Some((_, found)) => Err(PutError::Credential(Box::new(found))),
             None => Ok(()),
         }
@@ -473,15 +353,10 @@ impl Board {
     /// `error`, a refusal of a put to `path` raised before the scan, or
     /// in its place a refusal that names only the rule when gitleaks finds
     /// a credential in `path`, so a refusal never prints a path that holds
-    /// one. A path the prefilter does not pass is never scanned.
+    /// one. A path the prefilter does not pass is never scanned. Any other
+    /// text the prefilter passes, such as a value a schema refusal quotes,
+    /// shows as `*` ([`PutError::echoless`]).
     pub(crate) fn unechoed(&self, path: &LogicalPath, error: PutError) -> PutError {
-        let Some(credentials) = &self.credentials else {
-            return error;
-        };
-        let passed = matches!(
-            error,
-            PutError::Credential(_) | PutError::NamedCredential { .. } | PutError::Unscanned { .. }
-        );
         // A put through a mount is sent on with this error, not refused.
         let sent = matches!(
             &error,
@@ -490,7 +365,23 @@ impl Board {
                 ..
             })
         );
-        if passed || sent || !path.segments().any(could_hold) {
+        if sent {
+            return error;
+        }
+        self.unechoed_path(path, error).echoless()
+    }
+
+    /// `error`, or in its place a refusal that names only the rule when
+    /// gitleaks finds a credential in `path`.
+    pub(super) fn unechoed_path(&self, path: &LogicalPath, error: PutError) -> PutError {
+        let Some(credentials) = &self.credentials else {
+            return error;
+        };
+        let passed = matches!(
+            error,
+            PutError::Credential(_) | PutError::NamedCredential { .. } | PutError::Unscanned { .. }
+        );
+        if passed || !path.segments().any(could_hold) {
             return error;
         }
         match credentials.gitleaks.stdin(format!("{path}\n").as_bytes()) {
