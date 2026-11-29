@@ -904,3 +904,33 @@ fn a_change_on_the_board_itself_counts_only_answers_under_the_change() {
     }
     assert_eq!(found("/changes/t/answers/a1"), ("pass", String::new()));
 }
+
+/// When Board holds the answer's question but cannot read it, the detail
+/// names Board's code, and the same question read passes.
+#[test]
+fn a_question_board_does_not_read_names_boards_code() {
+    let given = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted(vec![accepting(ACCEPTED, &owner())]);
+    let mut observed = given.observed();
+    (observed.accepted.unreadable).push((
+        QUESTION.to_owned(),
+        "board::record::unknown_type".to_owned(),
+    ));
+    let found = (crate::gates::gate(&observed).into_iter())
+        .find(|each| each.check == "design-conformance")
+        .unwrap();
+    assert!(
+        found.detail.contains(
+            "(changes::ux::acceptance_unrelated): the answer's question \
+             /projects/x/questions/a1 is not a plans/question/v1 whose blocks names /changes/t; \
+             Board does not read the record there (board::record::unknown_type)"
+        ),
+        "{}",
+        found.detail
+    );
+    let read = given.accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(read.statuses()["design-conformance"], "pass");
+}

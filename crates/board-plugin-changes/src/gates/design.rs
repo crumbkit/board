@@ -400,10 +400,16 @@ fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)>
         .filter(|(kind, _)| kind == QUESTION_TYPE)
         .and_then(|(_, body)| body.get("blocks").and_then(Value::as_str));
     if blocks != Some(observed.path.as_str()) {
+        let unread = (observed.accepted.unreadable.iter())
+            .find_map(|(each, code)| (each == question && code != NOT_FOUND).then_some(code))
+            .map_or_else(String::new, |code| {
+                format!("; Board does not read the record there ({code})")
+            });
         return Some((
             "changes::ux::acceptance_unrelated",
             format!(
-                "the answer's question {question} is not a {QUESTION_TYPE} whose blocks names {}",
+                "the answer's question {question} is not a {QUESTION_TYPE} whose blocks names \
+                 {}{unread}",
                 observed.path
             ),
         ));
