@@ -38,10 +38,12 @@ A record lies beside its subject, in a folder named for its kind:
 `handoffs/`, `research/`, `retros/` or `roles/<role>/`. A subject that is a
 file gives its name without the extension as the folder above, so a task at
 `/tasks/fix.md` keeps its handoffs in `/tasks/fix/handoffs/`. The record
-stores such a subject without its extension too, as `/tasks/fix`, so a
-file `adopt` finds in `/tasks/fix/handoffs/` and a `write` about
-`/tasks/fix.md` share a subject, and `show` and `list` read either
-spelling. The file name
+names the subject as it was given, so `board refs /tasks/fix.md` finds it.
+The plugin groups records by the subject without a trailing `/` or a
+`.md` or `.json` extension, so `/tasks/fix.md` and `/tasks/fix` are one
+subject to `write`, `show` and `list`. `adopt` names `/tasks/fix.md` as
+the subject of a file it finds in `/tasks/fix/handoffs/` when the board
+holds that file, and `/tasks/fix` when it does not. The file name
 is the UTC time the write started and a slug of the title, so names sort by
 time and two writes of the same title a second apart do not collide.
 
@@ -67,9 +69,14 @@ session that writes a record owns its body.
   marks unchanged, so it is refused and read again when another writer
   changed one, and the write that commits last sees every record. The
   group ends with one current record, unless a write crashed between its
-  two puts, which leaves two until the next write. A write whose own record is not the
-  newest warns `handoff::write::not_current`. A record with no role is its
-  own group.
+  two puts, which leaves two until the next write. A write whose own record
+  was not the newest when it settled warns `handoff::write::not_current`,
+  whose hint names the `show` that reads the current one. When all 10 of
+  the settling puts are refused, the write warns
+  `handoff::settle::unsettled`, whose hint names the `list` that shows the
+  group. `adopt` runs the same settling after each handoff or role state it
+  types, so an adopt and a write for one subject and role at once also
+  leave one current record. A record with no role is its own group.
 - A research report or retro stands beside the others. A new report about
   the same subject is often about a different question, so `write`
   supersedes one only when `--supersedes` names it.
@@ -78,7 +85,7 @@ session that writes a record owns its body.
 
 `show` prints the newest current record for a subject, kind and, when given,
 role. When the board holds more than one current record that matches, as
-after two sessions adopted files at once, it prints the newest, lists the
+after a write crashed between its two puts, it prints the newest, lists the
 others in `also_current`, and warns `handoff::show::several_current`.
 `list` reads the same index and prints the current records, or every record
 with `--all`.
@@ -114,9 +121,8 @@ write), role state with no role, a relative subject, and a `--supersedes`
 that names something other than a current record.
 
 A plugin capability reads its input as flags or as one JSON object on
-stdin, so the body cannot come on stdin as raw Markdown. `--body=<text>`
-takes it whole; the `=` form keeps a body that starts with `---` from being
-read as a flag.
+stdin, so the body cannot come on stdin as raw Markdown. `--body <text>`
+and `--body=<text>` both take it whole, even when it starts with `---`.
 
 ## Adopting files
 
@@ -150,7 +156,8 @@ history, so an undated file rewritten in place, such as a project's
 Among the files one call adopts and the records the board already holds,
 the newest handoff or role state per subject and role becomes current and
 the rest are superseded by it. A research report or retro is adopted as
-current. Each file is one commit, and the current file of each group is
+current. Each file is one commit, followed by the settling a write runs,
+and the current file of each group is
 written first, so a superseded file never names a record that does not
 exist yet. A file that already has typed frontmatter is skipped, so a run
 that stopped part way can run again. Fields of the file's frontmatter that

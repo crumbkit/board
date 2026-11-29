@@ -171,6 +171,62 @@ fn first_writes_at_once_for_one_subject_and_role_leave_one_current_record() {
 }
 
 #[test]
+fn an_adopt_and_a_write_at_once_for_one_subject_and_role_leave_one_current_record() {
+    let board = board();
+    let subjects: Vec<String> = (0..4).map(|n| format!("/projects/a{n}")).collect();
+    for subject in &subjects {
+        board.write(&format!("{}/handoff.md", &subject[1..]), "# Old\n");
+    }
+    board.committing();
+    let (root, cache, path) = (
+        board.board.workdir().to_owned(),
+        board.cache.path().to_owned(),
+        board.path.clone(),
+    );
+    let run = |arguments: Vec<String>| {
+        let mut called = vec!["--json".to_owned(), "call".to_owned()];
+        called.extend(arguments);
+        called.extend(["--session".to_owned(), SESSION.to_owned()]);
+        let called: Vec<&str> = called.iter().map(String::as_str).collect();
+        let (output, _) = cached_with(&root, None, Some(&cache), &path, &[], &called, b"");
+        assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    };
+    std::thread::scope(|scope| {
+        for subject in &subjects {
+            let run = &run;
+            let adopted = format!("{subject}/handoff.md");
+            scope.spawn(move || {
+                run(["handoff.adopt", "--path", &adopted, "--role", "lead"]
+                    .into_iter()
+                    .chain(["--written", "2026-11-20T00:00:00Z"])
+                    .map(str::to_owned)
+                    .collect());
+            });
+            scope.spawn(move || {
+                let mut given = vec!["handoff.write".to_owned()];
+                given.extend(lead("New", "n\n").into_iter().map(|flag| {
+                    if flag == "/projects/lead" {
+                        subject.clone()
+                    } else {
+                        flag
+                    }
+                }));
+                run(given);
+            });
+        }
+    });
+    for subject in &subjects {
+        let listed = board.call("handoff.list", &["--subject", subject]);
+        let current = listed["records"].as_array().unwrap();
+        assert_eq!(current.len(), 1, "{listed}");
+        assert!(
+            current[0]["path"].as_str().unwrap().contains("/handoffs/"),
+            "the write is newer than the adopted file: {listed}"
+        );
+    }
+}
+
+#[test]
 fn a_write_about_a_task_file_supersedes_the_handoff_adopt_gave_the_same_task() {
     let board = board();
     board
@@ -179,9 +235,11 @@ fn a_write_about_a_task_file_supersedes_the_handoff_adopt_gave_the_same_task() {
     board.committing();
     let old = "/tasks/fix/handoffs/2026-11-20-old.md";
     let adopted = board.call("handoff.adopt", &["--path", old]);
+    // The task file beside the folder is the subject, so the record
+    // references the task.
     assert_eq!(
         adopted["files"][0]["frontmatter"]["subject"],
-        json!("/tasks/fix")
+        json!("/tasks/fix.md")
     );
     let written = board.handoff(&[
         "--kind",
@@ -196,9 +254,20 @@ fn a_write_about_a_task_file_supersedes_the_handoff_adopt_gave_the_same_task() {
     assert_eq!(written["superseded"], json!([old]));
     let path = written["path"].as_str().unwrap();
     assert!(path.starts_with("/tasks/fix/handoffs/"), "{path}");
-    assert_eq!(board.front(path)["subject"], json!("/tasks/fix"));
-    let shown = board.call("handoff.show", &["--subject", "/tasks/fix.md"]);
+    assert_eq!(board.front(path)["subject"], json!("/tasks/fix.md"));
+    let shown = board.call("handoff.show", &["--subject", "/tasks/fix"]);
     assert_eq!(shown["path"], json!(path));
+    let report = board.json(&["refs", "/tasks/fix.md"]);
+    let [answer] = report["data"].as_array().unwrap().as_slice() else {
+        panic!("{report}");
+    };
+    let mut from: Vec<&str> = (answer["to"].as_array().unwrap().iter())
+        .map(|found| found["logical"].as_str().unwrap())
+        .collect();
+    from.sort_unstable();
+    let mut expected = vec![old, path];
+    expected.sort_unstable();
+    assert_eq!(from, expected, "{report}");
 }
 
 #[test]
@@ -355,7 +424,7 @@ fn a_write_with_no_kind_subject_or_title_is_refused_with_the_smallest_valid_comm
 }
 
 #[test]
-fn a_bodys_frontmatter_fills_flags_and_an_unknown_field_is_dropped_with_a_warning() {
+fn a_bodys_frontmatter_fills_flags_and_an_unknown_field_moves_into_the_body_with_a_warning() {
     let board = board();
     let body = "---\ntitle: From the body\nkind: handoff\nsubject: /projects/lead\nowner: ana\n---\nkept\n";
     let output = board.handoff(&[&format!("--body={body}")]);

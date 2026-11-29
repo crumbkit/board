@@ -16,7 +16,7 @@ use crate::doc::{
     subject_of, superseded, unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
-use crate::{hinted, refused, warn};
+use crate::{hinted, refused, warn, warn_hinted};
 
 /// The most bytes a handoff holds before the write warns, as the lead
 /// handoff budget sets it.
@@ -45,7 +45,8 @@ pub(crate) struct Input {
     #[schemars(with = "Option<Prose>", length(min = 1))]
     title: Option<String>,
     /// The Markdown body. Frontmatter at its top gives title, kind, subject
-    /// and role where no flag does; any other field there is dropped.
+    /// and role where no flag does; any other field there moves into the
+    /// body, as written, with the warning `handoff::frontmatter::carried`.
     #[schemars(with = "Option<Prose>")]
     body: Option<String>,
     /// A record this one replaces, such as an earlier research report,
@@ -169,25 +170,17 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         match host.put(&lines) {
             Ok(report) => break (olds, report),
             Err(error) if error.code() == Code::PutStale && tries < TRIES => {}
-            Err(error) => return Err(raced(&error)),
+            Err(error) => return Err(raced(&error, "write")),
         }
     };
     let mut marked: Vec<String> = olds.into_iter().map(|held| held.path).collect();
     let mut commit = report.commit.map(|commit| commit.to_string());
     if kind.supersedes_by_itself() {
-        let settled = settle(host, &front, &path)?;
+        let settled = settle(host, &front, &path, "write")?;
         if let Some(winner) = &settled.winner {
-            warnings.push(warn(
-                host,
-                "handoff::write::not_current",
-                format!(
-                    "another write for {} wrote {winner} at the same time, which is current; \
-                     this record is marked superseded by it",
-                    front.subject
-                ),
-                &[("current", json!(winner))],
-            ));
+            warnings.push(outrun(host, &front, winner));
         }
+        warnings.extend(settled.warning);
         marked.extend(settled.superseded);
         commit = settled.commit.or(commit);
     }
@@ -200,6 +193,27 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     Ok(serde_json::to_value(output).expect("the output is plain strings"))
 }
 
+/// The warning a write gives when `winner`, another write's record, was
+/// the newest of its group when it settled, so its own record is
+/// superseded.
+fn outrun(host: &dyn Host, front: &Front, winner: &str) -> String {
+    let role = (front.role).map_or_else(String::new, |role| format!(" --role {}", role.name()));
+    warn_hinted(
+        host,
+        "handoff::write::not_current",
+        format!(
+            "another write for {} wrote {winner} at the same time, which was the newest when \
+             this write settled, so this record is marked superseded by it",
+            front.subject
+        ),
+        &[("newest", json!(winner))],
+        format!(
+            "run `board handoff show --subject {}{role}` to read the record that is current now",
+            front.subject
+        ),
+    )
+}
+
 /// How many puts a write and [`settle`] each try before the write is
 /// refused as `handoff::write::raced`. Each refused put means another
 /// writer committed, so a few writes at once settle well within this.
@@ -207,13 +221,15 @@ const TRIES: usize = 10;
 
 /// What [`settle`] found and did.
 #[derive(Default)]
-struct Settled {
+pub(crate) struct Settled {
     /// The record that stays current, when it is another writer's.
-    winner: Option<String>,
+    pub(crate) winner: Option<String>,
     /// The other writers' records it marked superseded.
-    superseded: Vec<String>,
+    pub(crate) superseded: Vec<String>,
     /// The commit that marked them.
-    commit: Option<String>,
+    pub(crate) commit: Option<String>,
+    /// The warning given when every put it tried was refused as stale.
+    pub(crate) warning: Option<String>,
 }
 
 /// Leaves one current record with `front`'s kind, subject and role, after
@@ -224,13 +240,20 @@ struct Settled {
 /// and then by path, superseded by it, expecting each of them and the
 /// newest unchanged. A writer whose put is refused because another writer
 /// changed one of them reads again, and the writer that commits last reads
-/// every record, so the group ends with one current record.
-fn settle(host: &dyn Host, front: &Front, path: &str) -> Result<Settled, PluginError> {
+/// every record, so the group ends with one current record. `adopt` runs
+/// it after each file it types, as `capability` names.
+pub(crate) fn settle(
+    host: &dyn Host,
+    front: &Front,
+    path: &str,
+    capability: &str,
+) -> Result<Settled, PluginError> {
     let mut settled = Settled::default();
+    let (kind, group, role) = front.key();
     for _ in 0..TRIES {
         let mut current: Vec<Held> = (held(host)?.into_iter())
-            .filter(|held| held.current() && held.kind == Some(front.kind))
-            .filter(|held| held.subject == front.subject && held.role == front.role)
+            .filter(|held| held.current() && held.kind == Some(kind))
+            .filter(|held| held.group == group && held.role == role)
             .collect();
         current.sort_by(|a, b| (order(&a.written), &a.path).cmp(&(order(&b.written), &b.path)));
         let Some(newest) = current.pop() else {
@@ -265,29 +288,55 @@ fn settle(host: &dyn Host, front: &Front, path: &str) -> Result<Settled, PluginE
                 return Ok(settled);
             }
             Err(error) if error.code() == Code::PutStale => {}
-            Err(error) => return Err(raced(&error)),
+            Err(error) => return Err(raced(&error, capability)),
         }
     }
+    let role = role.map_or_else(String::new, |role| format!(" --role {}", role.name()));
+    settled.warning = Some(warn_hinted(
+        host,
+        "handoff::settle::unsettled",
+        format!(
+            "other writes changed the current records for {} each of the {TRIES} times this \
+             {capability} tried to leave one, so more than one may still be current",
+            front.subject
+        ),
+        &[("subject", json!(front.subject))],
+        format!(
+            "run `board handoff list --subject {}{role}`; the next write for it supersedes \
+             every current one",
+            front.subject
+        ),
+    ));
     Ok(settled)
 }
 
-/// The refusal of a write's put: `handoff::write::raced` when a record it
-/// expected changed under it, as when another session wrote for the same
-/// subject at once, and Board's refusal otherwise.
-pub(crate) fn raced(error: &PutError) -> PluginError {
+/// The refusal of a put that `capability`, `write` or `adopt`, made:
+/// `handoff::<capability>::raced` when a record it expected changed under
+/// it, as when another session wrote for the same subject at once, and
+/// Board's refusal otherwise.
+pub(crate) fn raced(error: &PutError, capability: &str) -> PluginError {
     if error.code() != Code::PutStale {
         return refused("put --batch", &error.refusal());
     }
+    let (code, next) = if capability == "adopt" {
+        (
+            "handoff::adopt::raced",
+            "it skips the files already typed and reads the records again",
+        )
+    } else {
+        (
+            "handoff::write::raced",
+            "it then supersedes the record the other write left current",
+        )
+    };
     hinted(
-        "handoff::write::raced",
+        code,
         format!(
-            "other writes kept changing the records this write meant to replace before it \
-             committed, {TRIES} times, so nothing was written"
+            "other writes changed the records this {capability} meant to write or replace \
+             before it committed, so this put wrote nothing"
         ),
         &[],
-        "run the same `board handoff write` again; it then supersedes the record the other \
-         write left current"
-            .to_owned(),
+        format!("run the same `board handoff {capability}` again; {next}"),
     )
 }
 
@@ -340,7 +389,7 @@ fn named_fields(given: &Input, found: &Map<String, Value>) -> Result<Named, Plug
     }
     Ok(Named {
         kind,
-        subject: subject_of(&subject),
+        subject,
         role,
         title,
     })
@@ -383,7 +432,7 @@ fn replaced(
         replaced.extend(
             (all.iter())
                 .filter(|held| held.current() && held.kind == Some(front.kind))
-                .filter(|held| held.subject == front.subject && held.role == front.role)
+                .filter(|held| held.group == subject_of(&front.subject) && held.role == front.role)
                 .cloned(),
         );
     }

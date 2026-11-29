@@ -359,13 +359,20 @@ fn a_put_refused_because_a_record_changed_under_it_asks_for_the_write_again() {
         path: "/projects/lead/handoffs/a.md".parse().unwrap(),
         found: None,
     };
-    let refused = raced(&stale);
+    let refused = raced(&stale, "write");
     assert_eq!(refused.code, "handoff::write::raced");
     let hint = refused.hint.unwrap();
     assert!(
         hint.contains("run the same `board handoff write` again"),
         "{hint}"
     );
+    let adopt = raced(&stale, "adopt");
+    assert_eq!(adopt.code, "handoff::adopt::raced");
+    let hint = adopt.hint.unwrap();
+    assert!(
+        hint.contains("run the same `board handoff adopt` again"),
+        "{hint}"
+    );
     let other = board_ops::PutError::TooManyLines;
-    assert_eq!(raced(&other).code, "handoff::board::refused");
+    assert_eq!(raced(&other, "write").code, "handoff::board::refused");
 }

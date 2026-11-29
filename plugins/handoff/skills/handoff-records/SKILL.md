@@ -1,6 +1,6 @@
 ---
 name: handoff-records
-description: 'Handoffs, research reports, retros and role state as typed records, each current or superseded. Use it to write a handoff or report and to read the current one.'
+description: 'Typed handoff, research, retro and role-state records, each current or superseded. Use it only where `board plugin list` shows handoff enabled; elsewhere the home handoff skill applies.'
 ---
 
 # handoff-records
@@ -10,6 +10,12 @@ whose frontmatter is a `handoff/doc/v1` record. It lies beside its subject,
 the project, change or task it concerns. Exactly one handoff per subject and
 role is `current`; the ones it replaced are `superseded` and name it in
 `superseded_by`. Never put a credential in one.
+
+The `board handoff` commands work only in a board whose `board plugin list`
+shows `handoff` enabled. Elsewhere they are refused with
+`board::plugin::not_enabled`; follow the home's own handoff skill there.
+Enabling the plugin is the owner's step, so never run `board plugin enable
+handoff` yourself.
 
 ## Read the current one
 
@@ -24,6 +30,9 @@ role is `current`; the ones it replaced are `superseded` and name it in
   be superseded. Its frontmatter's `superseded_by` names the record to read.
 
 ## Write one
+
+Write with `board handoff write` only where `board plugin list` shows
+`handoff` enabled; otherwise record state as the home's handoff skill says.
 
 ```bash
 board handoff write --kind handoff --subject /projects/lead --role lead \
@@ -44,12 +53,12 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - The body may start with frontmatter. Its `title`, `kind`, `subject` and
   `role` fill what no flag gives, and any other field moves into the body,
   as written, in a fenced `yaml` block under the new frontmatter.
-- A subject that is a file, such as a task's `/tasks/fix.md`, is stored as
-  `/tasks/fix`; either spelling finds the same records.
-- Give the body as `--body=<text>`, with `=`, because a body that starts
-  with `---` is otherwise read as a flag. To send it as JSON instead, pipe
-  `{"body": "..."}` and add `--stdin`; the flags replace the fields of the
-  same name.
+- A subject that is a file, such as a task's `/tasks/fix.md`, keeps its
+  records in `/tasks/fix/`. The record names the subject as given, and
+  `/tasks/fix.md` and `/tasks/fix` find the same records.
+- Give the body as `--body <text>` or `--body=<text>`. To send it as JSON
+  instead, pipe `{"body": "..."}` and add `--stdin`; the flags replace the
+  fields of the same name.
 
 ## Adopt plain files
 
@@ -93,8 +102,13 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
   `handoff/doc/v1` record, or adopt the file first.
 - `handoff::write::raced`: other writes kept changing the record this write
   replaces, and nothing was written. Run the same write again.
+- `handoff::adopt::raced`: another write changed a file adopt meant to
+  write. Run the same adopt again; it skips the files already typed.
+- `handoff::settle::unsettled` (a warning): more than one record may still
+  be current; run the `list` its hint names.
 - `handoff::write::not_current` (a warning): another session wrote a newer
-  record for the same subject and role at the same moment; it is current.
+  record for the same subject and role at the same moment. Read the one
+  current now with the `show` its hint names.
 - `handoff::frontmatter::carried` (a warning): fields moved into the body.
 - `handoff::adopt::skipped` (a warning): the file is not Markdown, already
   typed, or its kind or subject is unknown; the `why` says which.

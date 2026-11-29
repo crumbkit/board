@@ -14,11 +14,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::doc::{
-    Front, GIVEN, actor, carried, held, named, now, order, read, split, subject_of, superseded,
-    unknown_actor,
+    Front, GIVEN, actor, carried, held, named, now, order, read, split, superseded, unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
-use crate::{refused, warn};
+use crate::warn;
+use crate::write::{raced, settle};
 
 /// The files to adopt and what to give them.
 #[derive(Deserialize, JsonSchema)]
@@ -156,12 +156,17 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             }
         }
     }
-    settle(host, &mut planned)?;
+    rank(host, &mut planned)?;
     // The current file of each group goes first, so a superseded file never
     // names a record not written yet.
     planned.sort_by_key(|plan| plan.front.status != Status::Current);
-    for plan in planned {
+    for mut plan in planned {
         let mut commit = None;
+        let mut supersedes: Vec<String> = plan
+            .supersedes
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect();
         if !dry_run {
             let text = plan
                 .front
@@ -172,9 +177,25 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 let marked = superseded(&held_text, &plan.path, old)?;
                 lines.push(json!({"path": old, "expect": blob, "text": marked}));
             }
-            let report =
-                (host.put(&lines)).map_err(|error| refused("put --batch", &error.refusal()))?;
+            let report = host.put(&lines).map_err(|error| raced(&error, "adopt"))?;
             commit = report.commit.map(|commit| commit.to_string());
+            // A write for the same subject and role that committed after
+            // this adopt read the records finished its own settling first,
+            // so the adopt settles the group too.
+            if plan.front.kind.supersedes_by_itself() {
+                let settled = settle(host, &plan.front, &plan.path, "adopt")?;
+                if let Some(winner) = settled
+                    .winner
+                    .filter(|_| plan.front.status == Status::Current)
+                {
+                    plan.notes.push(format!(
+                        "another write for its subject and role committed {winner} while adopt \
+                         ran, which was newer, so adopt marked this file superseded by it"
+                    ));
+                }
+                supersedes.extend(settled.superseded);
+                commit = settled.commit.or(commit);
+            }
         }
         files.push(File {
             outcome: if dry_run {
@@ -184,7 +205,7 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             },
             why: None,
             frontmatter: Some(plan.front.fields()),
-            supersedes: plan.supersedes.into_iter().map(|(path, _)| path).collect(),
+            supersedes,
             notes: plan.notes,
             commit,
             path: plan.path,
@@ -223,6 +244,27 @@ fn moved(
     dropped
 }
 
+/// The subject a flag or the file's frontmatter `named`, else the folder
+/// where the file lies says, `inferred`. A folder beside a task file, such
+/// as /tasks/fix/ beside /tasks/fix.md, is about the file, so the record
+/// names the file when the board holds it.
+fn subject_for(
+    host: &dyn Host,
+    named: Option<String>,
+    inferred: Option<String>,
+) -> Result<String, String> {
+    if let Some(subject) = named {
+        return Ok(subject);
+    }
+    let folder = inferred.ok_or("where it lies does not say its subject; pass --subject")?;
+    let file = format!("{folder}.md");
+    Ok(if read(host, &file).is_ok() {
+        file
+    } else {
+        folder
+    })
+}
+
 /// What `path` gains, or why it is skipped.
 fn plan(
     host: &dyn Host,
@@ -251,11 +293,11 @@ fn plan(
         .or_else(|| text_of("kind").and_then(|kind: String| named(&kind, &Kind::ALL, Kind::name)))
         .or(inferred.kind)
         .ok_or("where it lies does not say its kind; pass --kind")?;
-    let subject = (given.subject.clone())
-        .or_else(|| text_of("subject"))
-        .or(inferred.subject)
-        .ok_or("where it lies does not say its subject; pass --subject")?;
-    let subject = subject_of(&subject);
+    let subject = subject_for(
+        host,
+        (given.subject.clone()).or_else(|| text_of("subject")),
+        inferred.subject,
+    )?;
     let held_role = text_of("role").and_then(|role: String| named(&role, &Role::ALL, Role::name));
     let role = (given.role).or(held_role).or(inferred.role);
     if let Some(flagged) = given
@@ -349,7 +391,7 @@ fn consider(
 /// Makes the newest handoff or role state of each subject and role
 /// current, among `planned` and the records the board already holds, and
 /// supersedes the rest by it.
-fn settle(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
+fn rank(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
     let held = held(host)?;
     let mut newest: BTreeMap<Key, Newest> = BTreeMap::new();
     for (at, plan) in planned.iter().enumerate() {
@@ -365,7 +407,7 @@ fn settle(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
     }
     for record in held.iter().filter(|record| record.current()) {
         if let Some(kind) = record.kind.filter(|kind| kind.supersedes_by_itself()) {
-            let key = (kind, record.subject.clone(), record.role);
+            let key = (kind, record.group.clone(), record.role);
             if newest.contains_key(&key) {
                 consider(&mut newest, key, &record.written, &record.path, None);
             }
@@ -385,7 +427,7 @@ fn settle(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
             let marked: Vec<(String, String)> = (held.iter())
                 .filter(|record| record.current() && &record.path != path)
                 .filter(|record| {
-                    record.kind == Some(key.0) && record.subject == key.1 && record.role == key.2
+                    record.kind == Some(key.0) && record.group == key.1 && record.role == key.2
                 })
                 .map(|record| (record.path.clone(), record.blob.clone()))
                 .collect();

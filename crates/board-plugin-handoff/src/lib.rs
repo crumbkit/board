@@ -117,8 +117,9 @@ fn manifest() -> Value {
         "name": PLUGIN,
         "version": "0.1.0",
         // The handoff-records skill's description, the callout an agent sees first.
-        "description": "Handoffs, research reports, retros and role state as typed records, each \
-            current or superseded. Use it to write a handoff or report and to read the current one.",
+        "description": "Typed handoff, research, retro and role-state records, each current or \
+            superseded. Use it only where `board plugin list` shows handoff enabled; elsewhere the \
+            home handoff skill applies.",
         "metadata": {"area": "planning"},
         "types": [HandoffDoc::TYPE],
         "capabilities": [
@@ -171,6 +172,28 @@ fn refused(command: &str, refusal: &Refusal) -> PluginError {
 /// Prints `warning` after the call, and returns its message for the
 /// output's `warnings`.
 fn warn(host: &dyn Host, code: &str, message: String, fields: &[(&str, Value)]) -> String {
+    warned(host, code, message, fields, None)
+}
+
+/// [`warn`] with `hint`, the next step Board prints after the warning.
+fn warn_hinted(
+    host: &dyn Host,
+    code: &str,
+    message: String,
+    fields: &[(&str, Value)],
+    hint: String,
+) -> String {
+    warned(host, code, message, fields, Some(hint))
+}
+
+/// The warning [`warn`] and [`warn_hinted`] give.
+fn warned(
+    host: &dyn Host,
+    code: &str,
+    message: String,
+    fields: &[(&str, Value)],
+    hint: Option<String>,
+) -> String {
     let plugin: PluginName = PLUGIN.parse().expect("handoff is a plugin name");
     let code = PluginCode::parse(&plugin, code.to_owned()).expect(
         "every code the plugin gives is `handoff::<area>::<reason>`; its tests warn with each",
@@ -178,7 +201,9 @@ fn warn(host: &dyn Host, code: &str, message: String, fields: &[(&str, Value)]) 
     let fields = (fields.iter())
         .map(|(name, value)| ((*name).to_owned(), value.clone()))
         .collect();
-    host.warn(&Refusal::plugin(code, message.clone(), fields));
+    let mut warning = Refusal::plugin(code, message.clone(), fields);
+    warning.hint = hint;
+    host.warn(&warning);
     message
 }
 

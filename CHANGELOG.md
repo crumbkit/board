@@ -32,8 +32,9 @@
   and `--all` adds the superseded. `board handoff adopt` gives existing
   Markdown files the frontmatter where they lie, keeping each body byte for
   byte below the frontmatter fields it carries into it, and `--dry-run`
-  prints what it would write with notes for the owner to check. Two writes
-  for one subject and role at once leave one current record. The plugin's
+  prints what it would write with notes for the owner to check. Two writes,
+  or an adopt and a write, for one subject and role at once leave one
+  current record. The plugin's
   skill is `handoff-records`, so it installs beside a home's own `handoff`
   skill. The board-handoff mod's prompt names `board handoff write` only for
   a board that enables the handoff plugin.

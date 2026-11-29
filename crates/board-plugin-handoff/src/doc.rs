@@ -75,9 +75,10 @@ impl Front {
         text
     }
 
-    /// The key a later handoff or role state replaces this one under.
+    /// The key a later handoff or role state replaces this one under:
+    /// its kind, its subject as [`subject_of`] gives it, and its role.
     pub(crate) fn key(&self) -> (Kind, String, Option<Role>) {
-        (self.kind, self.subject.clone(), self.role)
+        (self.kind, subject_of(&self.subject), self.role)
     }
 }
 
@@ -241,7 +242,11 @@ pub(crate) struct Held {
     pub(crate) path: String,
     pub(crate) blob: String,
     pub(crate) kind: Option<Kind>,
+    /// The subject as the record names it.
     pub(crate) subject: String,
+    /// The subject as [`subject_of`] gives it, which groups records about
+    /// one subject however they spell it.
+    pub(crate) group: String,
     pub(crate) role: Option<Role>,
     pub(crate) title: String,
     pub(crate) written: String,
@@ -274,7 +279,8 @@ pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
                 path: text(&row[0]),
                 blob: text(&row[1]),
                 kind: read("kind").and_then(|kind| named(&kind, &Kind::ALL, Kind::name)),
-                subject: subject_of(&read("subject").unwrap_or_default()),
+                subject: read("subject").unwrap_or_default(),
+                group: subject_of(&read("subject").unwrap_or_default()),
                 role: read("role").and_then(|role| named(&role, &Role::ALL, Role::name)),
                 title: read("title").unwrap_or_default(),
                 written: read("written").unwrap_or_default(),
@@ -343,9 +349,10 @@ pub(crate) fn logical(path: &str) -> Result<LogicalPath, PluginError> {
     })
 }
 
-/// `subject` as records store it: with no `/` at its end, and a file
-/// named without its `.md` or `.json`, as the folder beside it is, so
-/// `/tasks/fix.md` and `/tasks/fix` are one subject.
+/// `subject` as the plugin groups and finds records by it: with no `/` at
+/// its end, and a file named without its `.md` or `.json`, as the folder
+/// beside it is, so `/tasks/fix.md` and `/tasks/fix` are one subject. A
+/// record keeps the subject as it was given, so it references the task.
 pub(crate) fn subject_of(subject: &str) -> String {
     let trimmed = subject.trim_end_matches('/');
     let base = [".md", ".json"]

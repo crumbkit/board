@@ -90,7 +90,7 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let kind = kind.unwrap_or(Kind::Handoff);
     let subject = subject_of(&subject);
     let mut found: Vec<Held> = (held(host)?.into_iter())
-        .filter(|held| held.current() && held.kind == Some(kind) && held.subject == subject)
+        .filter(|held| held.current() && held.kind == Some(kind) && held.group == subject)
         .filter(|held| role.is_none() || held.role == role)
         .collect();
     newest_first(&mut found);
@@ -132,7 +132,7 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         path: newest.path.clone(),
         title: newest.title.clone(),
         kind: kind.name().to_owned(),
-        subject,
+        subject: newest.subject.clone(),
         role: newest.role.map(|role| role.name().to_owned()),
         by,
         written: newest.written.clone(),
@@ -156,7 +156,7 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         .filter(|held| {
             subject
                 .as_ref()
-                .is_none_or(|subject| &held.subject == subject)
+                .is_none_or(|subject| &held.group == subject)
         })
         .filter(|held| kind.is_none() || held.kind == kind)
         .filter(|held| role.is_none() || held.role == role)
