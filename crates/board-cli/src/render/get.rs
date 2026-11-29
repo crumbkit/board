@@ -14,12 +14,13 @@ use crate::report::Output;
 
 /// `board get --help` after its options.
 pub(crate) const GET_HELP: &str = "\
-One path prints the file's bytes. Several print each after a `==> <path> <==`
-line, in order. A refused path does not stop the others; the exit code is 1.
+One path prints the file's bytes, or a folder's ls listing. Several print each
+after a `==> <path> <==` line, in order. A refused path does not stop the
+others; the exit code is 1.
 
 --json prints board/get-report/v2: `data` holds each file read and `failures`
-each path refused, by `index`. A file has its location, blob, `text` (or
-`base64`), and its `record` and `id` or a `code` saying why not.
+each path refused, by `index`. A file has its location, blob, `text` or
+`base64`, `record` and `id`, or in their place a `code`.
 
 At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
 names the paths `left_out`.

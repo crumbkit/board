@@ -17,6 +17,10 @@
 
 - Up to five active changes of a kind per repository may be in build at
   once, up from three; the sixth is refused with `changes::wip::full`.
+- `changes attach` checks a target the board's index holds, and counts
+  the attached records, from the snapshot it reads the change through, so
+  it takes one snapshot in place of three. A target the index does not
+  hold, such as a path beneath a link, is still checked through `refs`.
 - `board about <subject>` prints, in one read of the index, what is open on
   a subject: the open changes, each with the `board changes next --path`
   command for its next step, the questions no answer names, the five newest
@@ -62,6 +66,18 @@
   get, an edit and a put keep it. The index's `entries` and `records` views
   gain `id`, and the index rebuilds once for its new format. A built-in
   plugin finds records by id with `Host::locate`.
+- `board search` reads a short type's plural, such as `type:changes`, as
+  the type, with a note on stderr. A `type:` value that names no type, such
+  as `type:review`, is searched as a word with a warning, and the search
+  exits 0; before, both were refused with `board::cli::usage`. Beside other
+  values, as in `type:task,quesiton`, such a value is dropped with a
+  warning, and so is an excluded `-type:` value that names no type.
+- `board ls` takes several paths and lists each in turn. With `--json` it
+  prints one `board/ls-report/v2` document per line.
+- `board get` of one folder prints its `ls` listing with a note on stderr.
+  When the listing is cut off, the note says to run `board ls <folder>
+  --all`. A folder among several paths is still refused, and its hint now
+  names `board ls`.
 
 ## 0.1.8 (2026-11-29)
 

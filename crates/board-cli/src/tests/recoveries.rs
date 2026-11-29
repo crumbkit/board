@@ -309,7 +309,7 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
         (Code::PathNotFound, "ls /projects/p/x/y"),
         (Code::PathNotFound, "refs /taks/t1"),
         (Code::PathNotFound, "get /projects/p.json"),
-        (Code::RecordNotARecord, "get /projects"),
+        (Code::RecordNotARecord, "get /projects /projects/p"),
         (Code::RefDangling, "get /links/gone"),
         (Code::RepoUnreadable, "get /mount/m/gone"),
         (Code::ResolveCycle, "get /cycle/a"),
@@ -331,7 +331,11 @@ fn refusals(starts: &mut Starts, fixture: &RuntimePlace) {
     let pairs: [(Code, &str, &str); 6] = [
         (Code::CliUsage, "ls --limit 0", "ls --limit 1"),
         (Code::PathNotFound, "get /nowhere", "get /projects/p"),
-        (Code::RecordNotARecord, "get /projects", "get /projects/p"),
+        (
+            Code::RecordNotARecord,
+            "get /projects /projects/p",
+            "get /projects/p",
+        ),
         (Code::QueryInvalid, "query 'SELEC 1'", "query 'SELECT 1'"),
         (Code::QueryTimeout, unbounded, "query 'SELECT 1'"),
         (Code::OutputOverBudget, zeroes, "query 'SELECT 1'"),

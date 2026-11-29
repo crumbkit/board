@@ -533,7 +533,7 @@ fn a_refused_command_line_names_the_value_at_fault_and_its_corrected_twin_runs()
         (
             &["ls", "--limt", "5"],
             "unexpected argument '--limt' found; a similar argument exists: '--limit'",
-            Some("board ls --limit <N> [PATH]"),
+            Some("board ls --limit <N> [PATH]..."),
             &["ls", "--limit", "5"],
         ),
         (
@@ -545,7 +545,7 @@ fn a_refused_command_line_names_the_value_at_fault_and_its_corrected_twin_runs()
         (
             &["ls", "--limit", "5", "--all"],
             "the argument '--limit <N>' cannot be used with '--all'",
-            Some("board ls --limit <N> [PATH]"),
+            Some("board ls --limit <N> [PATH]..."),
             &["ls", "--all"],
         ),
         (
@@ -557,7 +557,7 @@ fn a_refused_command_line_names_the_value_at_fault_and_its_corrected_twin_runs()
         (
             &["ls", "-x"],
             "unexpected argument '-x' found; to pass '-x' as a value, use '-- -x'",
-            Some("board ls [OPTIONS] [PATH]"),
+            Some("board ls [OPTIONS] [PATH]..."),
             &["ls"],
         ),
     ];
@@ -884,7 +884,7 @@ fn a_json_path_gets_the_hint_without_json_only_when_that_path_names_an_entry() {
         "notes.json/a.json",
         Item::File(r#"{"$type": "lr/project/v1"}"#),
     );
-    let directory = board_in(scenario.workdir(), &["get", "/notes.json"]);
+    let directory = board_in(scenario.workdir(), &["get", "/notes.json", "/projects/p"]);
     assert_eq!(directory.code, 1);
     assert_eq!(
         text(&directory.stderr).lines().next().unwrap(),
@@ -1584,28 +1584,49 @@ fn a_built_in_flag_spelled_with_underscores_runs_and_one_with_no_such_flag_is_re
 }
 
 #[test]
-fn ls_with_several_paths_is_refused_saying_it_takes_one_path_per_call_and_one_path_lists() {
+fn ls_of_several_paths_lists_each_in_turn_and_stops_at_one_it_cannot_list() {
     let scenario = board();
-    let refused = board_in(scenario.workdir(), &["ls", "/projects", "/tasks"]);
+    let run = |arguments: &[&str]| board_in(scenario.workdir(), arguments);
+    let both = run(&["ls", "/projects", "/"]);
+    assert_eq!(both.code, 0, "{}", text(&both.stderr));
+    let (projects, root) = (run(&["ls", "/projects"]), run(&["ls", "/"]));
+    assert_eq!(
+        text(&both.stdout),
+        text(&projects.stdout) + &text(&root.stdout)
+    );
+    let documents = run(&["--json", "ls", "/projects", "/", "--limit", "1"]);
+    assert_eq!(documents.code, 0, "{}", text(&documents.stderr));
+    let lines: Vec<Value> = text(&documents.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    for (document, location) in lines.iter().zip(["/projects", "/"]) {
+        assert_eq!(document["schema"], "board/ls-report/v2");
+        assert_eq!(document["summary"]["location"]["display"], location);
+        assert_eq!(document["data"].as_array().map(Vec::len), Some(1));
+    }
+    let refused = run(&["ls", "/projects", "/missing", "/"]);
     assert_eq!(
         (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
+        (1, Some("board::path::not_found"))
     );
+    assert_eq!(text(&refused.stdout), text(&projects.stdout));
+    let refused = run(&["--json", "ls", "/projects", "/missing", "/"]);
     assert_eq!(
-        text(&refused.stderr),
-        "error: ls lists one path per call, and /tasks is a second path\n\
-         \x20 help:  run ls once for each path, such as `board ls /tasks`\n\
-         \x20 code:  board::cli::usage\n"
+        (refused.code, refused.error.as_deref()),
+        (1, Some("board::path::not_found"))
     );
-    let document = json(&board_in(
-        scenario.workdir(),
-        &["--json", "ls", "/projects", "/tasks", "/notes"],
-    ));
-    assert_eq!(document["code"], "board::cli::usage");
-    assert_eq!(document["fields"]["value"], "/tasks");
-    let admitted = board_in(scenario.workdir(), &["ls", "/projects"]);
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-    let flag = board_in(scenario.workdir(), &["ls", "/projects", "--nope"]);
+    let lines: Vec<Value> = text(&refused.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{}", text(&refused.stdout));
+    assert_eq!(lines[0]["schema"], "board/ls-report/v2");
+    assert_eq!(lines[0]["summary"]["location"]["display"], "/projects");
+    assert_eq!(lines[1]["schema"], "board/failure/v1");
+    assert_eq!(lines[1]["code"], "board::path::not_found");
+    let flag = run(&["ls", "/projects", "--nope"]);
     assert_eq!(hint_of(&flag), "run `board ls -h`");
 }
 

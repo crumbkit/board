@@ -534,6 +534,10 @@ impl ReadError {
             Self::NoHead | Self::NoHistory { .. } => refusal.with_hint(
                 "make the board's first commit, with board put or git commit, then run the command again",
             ),
+            // Only a folder resolves to something other than a file.
+            Self::NotARecord { path } => refusal.with_hint(format!(
+                "{path} is a folder; `{BINARY_NAME} ls {path}` lists what is in it"
+            )),
             _ => refusal,
         }
     }

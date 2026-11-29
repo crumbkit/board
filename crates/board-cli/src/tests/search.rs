@@ -290,14 +290,63 @@ fn from_me_without_an_owner_is_refused_naming_where_to_set_one() {
 }
 
 #[test]
-fn an_unknown_short_type_is_refused_listing_the_short_names() {
+fn a_plural_type_finds_what_its_name_finds_with_a_note() {
     let scenario = fixture();
-    let output = board(scenario.workdir(), None, &["search", "type:questoin"]);
-    assert_eq!(output.code, 2);
-    let stderr = text(&output.stderr);
+    let plural = board(scenario.workdir(), None, &["search", "type:questions"]);
+    let named = board(scenario.workdir(), None, &["search", "type:question"]);
+    assert_eq!(plural.code, 0, "{}", text(&plural.stderr));
+    assert_eq!(text(&plural.stdout), text(&named.stdout));
+    assert!(!text(&plural.stdout).contains("no record matches"));
     assert!(
-        stderr.contains("There is no type called questoin; use one of task, question"),
-        "{stderr}"
+        text(&plural.stderr).starts_with("note: type:questions is read as type:question\n"),
+        "{}",
+        text(&plural.stderr)
+    );
+    let json = board(
+        scenario.workdir(),
+        None,
+        &["--json", "search", "type:questions"],
+    );
+    assert_eq!(super::json(&json)["data"]["query"], "type:question");
+}
+
+#[test]
+fn a_type_that_names_nothing_finds_its_word_with_a_warning_and_exits_zero() {
+    let scenario = fixture();
+    let unknown = board(scenario.workdir(), None, &["search", "type:budget"]);
+    let word = board(scenario.workdir(), None, &["search", "budget"]);
+    assert_eq!(unknown.code, 0, "{}", text(&unknown.stderr));
+    assert_eq!(text(&unknown.stdout), text(&word.stdout));
+    assert!(
+        text(&unknown.stderr).starts_with(
+            "warning: type:budget names no type, so it is searched as the word budget; \
+             board search --filters lists the types\n"
+        ),
+        "{}",
+        text(&unknown.stderr)
+    );
+    let excluded = board(scenario.workdir(), None, &["search", "budget -type:review"]);
+    assert_eq!(excluded.code, 0);
+    assert_eq!(text(&excluded.stdout), text(&word.stdout));
+    assert!(
+        text(&excluded.stderr).starts_with("warning: -type:review names no type, so it is dropped")
+    );
+    let listed = board(
+        scenario.workdir(),
+        None,
+        &["search", "type:question,quesiton"],
+    );
+    let named = board(scenario.workdir(), None, &["search", "type:question"]);
+    assert_eq!(listed.code, 0, "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), text(&named.stdout));
+    assert!(!text(&listed.stdout).contains("no record matches"));
+    assert!(
+        text(&listed.stderr).starts_with(
+            "warning: type:quesiton names no type, so it is dropped; \
+             board search --filters lists the types\n"
+        ),
+        "{}",
+        text(&listed.stderr)
     );
 }
 

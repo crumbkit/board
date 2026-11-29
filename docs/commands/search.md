@@ -41,6 +41,18 @@ The short type names are:
 | `artifact` | `artifacts/artifact/*` |
 | `rule` | `rules/rule/*` |
 
+`type:` also reads a short name's plural, such as `changes` or `tasks`, as
+the name, and prints `note: type:changes is read as type:change` on stderr.
+A `type:` value that names no short type, such as `type:review`, does not
+refuse the search. When it is the filter's only value, Board drops the filter,
+searches for the value as a word, and prints `warning: type:review names no
+type, so it is searched as the word review; board search --filters lists the
+types`. Beside other values, as in `type:task,quesiton`, the value is dropped
+and not searched, so the search still finds every task, with a warning that
+says so. An excluded value that names no type, such as `-type:review`, is also
+dropped and not searched. The canonical `query` in the JSON is the query as
+Board read it, such as `type:change` or `review`.
+
 A record's title is its `title` field. A record with no `title` uses the
 first of `summary`, `decision`, `words` and `question` that it has, so a
 question's title is its question and a decision's title is its decision.
@@ -110,7 +122,6 @@ ones in the case file that Board shares with Flare:
 | `empty_phrase` | A phrase with nothing between its quotes. |
 | `nothing_to_exclude` | A minus with nothing after it. |
 | `too_long` | More than 1000 characters. |
-| `unknown_type` | A `type:` value that is not a short type name. |
 | `unknown_person` | `from:me` when the configuration names no owner. |
 
 To use `from:me`, add the owner's name to the known boards file, such as
