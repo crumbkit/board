@@ -2001,10 +2001,10 @@ fn a_review_survives_a_later_commit_that_edits_only_a_record_path_and_not_one_th
     );
 }
 
-/// The change's lifecycle doc is a record path, whatever file the
-/// lifecycle record names, so a later commit to it keeps the review.
-#[test]
-fn a_review_survives_a_later_commit_to_the_lifecycle_doc() {
+/// The review check after a later commit that edits only `file`, which the
+/// change's lifecycle record names as its doc; returns the check and the
+/// commit.
+fn review_after_lifecycle_doc_commit(file: &str) -> (Value, String) {
     let board = Changes::new();
     let (base, reviewed) = reviewing(&board, &["/r/1"]);
     board.write("r/1.json", &approving(&reviewed, &base));
@@ -2013,20 +2013,43 @@ fn a_review_survives_a_later_commit_to_the_lifecycle_doc() {
         "changes/t/lifecycle.json",
         &typed(
             "changes/lifecycle/v1",
-            &json!({"text": "/changes/t/lifecycle.md", "doc": "/repos/x/src/a.rs",
+            &json!({"text": "/changes/t/lifecycle.md", "doc": format!("/repos/x/{file}"),
                     "external": []}),
         ),
     );
     board.write("changes/t/lifecycle.md", "| State | Event | Next |\n");
-    let doc = board.commit(&[("src/a.rs", "edited\n")], None);
+    let doc = board.commit(&[(file, "edited\n")], None);
     board.call("attach", &at(&json!({"head": doc})));
     let next = board.call("next", &path());
     let review = (next["gate"].as_array().unwrap().iter())
         .find(|each| each["check"] == "review")
-        .unwrap();
+        .unwrap()
+        .clone();
+    (review, doc)
+}
+
+/// A Markdown lifecycle doc keeps a review through a later commit to it.
+#[test]
+fn a_review_survives_a_later_commit_to_a_markdown_lifecycle_doc() {
+    let (review, doc) = review_after_lifecycle_doc_commit("docs/lifecycle.md");
     assert_eq!(review["status"], "pass", "{review}");
     assert!(
         review["detail"].as_str().unwrap().contains(&doc),
+        "{review}"
+    );
+}
+
+/// A lifecycle doc that is a source file can hold code, so a later commit
+/// to it needs a review of the head, and the detail says why.
+#[test]
+fn a_review_does_not_survive_a_later_commit_to_a_source_file_lifecycle_doc() {
+    let (review, _) = review_after_lifecycle_doc_commit("src/a.rs");
+    assert_eq!(review["status"], "missing", "{review}");
+    assert!(
+        review["detail"].as_str().unwrap().contains(
+            "/repos/x/src/a.rs is the lifecycle doc, which keeps a review only when it is a \
+             Markdown file"
+        ),
         "{review}"
     );
 }

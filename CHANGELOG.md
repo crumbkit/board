@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A commit after a review that edits the change's lifecycle doc keeps the
+  review counting only when the doc is a Markdown file. When the lifecycle
+  record names another kind of file as its doc, such as a crate's
+  `src/lib.rs`, a later commit that edits it needs a review of the head, and
+  the review check's detail names the doc and says it counts only as a
+  Markdown file. The Review line of `changes pr` says the same.
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.

@@ -1314,13 +1314,16 @@ lists each check of the phase whose `when` does not hold in `not_required`.
 A `records` check whose `where` names `at_head` and `unchanged_by`, a list of
 rules, also counts a record on an earlier commit when that commit is on the
 head's first-parent chain and each commit after it edits only files those
-rules list or the change's lifecycle `doc`, or is a merge whose second parent
+rules list or the change's lifecycle `doc` when it is a Markdown file, one
+whose path ends in `.md`, or is a merge whose second parent
 is on the branch the mount follows and whose tree is the one `git merge-tree
 --write-tree` gives, or is a fix commit. A commit that edits a file outside
 the directory the mount shows does not count, even a fix commit. The
 pass detail names those commits, and `changes.pr` lists them under Review. A
 rebase leaves the record off the chain, so the detail says to merge main in
-place of rebasing. A rule the board does not hold
+place of rebasing. A lifecycle `doc` of another kind, such as a Rust source
+file, can hold code, so a commit that edits it needs a review of the head,
+and the detail names the doc and says it counts only as a Markdown file. A rule the board does not hold
 lists nothing, and the detail names it.
 
 A fix commit is one that an attached `changes/fix/v1` names. The fix record

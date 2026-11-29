@@ -228,7 +228,13 @@ impl Repo {
         fixed: &[String],
     ) -> Result<Vec<String>, String> {
         let steps = after(&self.host, &self.mounted(prefix), from, to)?;
-        accepted(&steps, &allowed(), fixed, "/repos/x")
+        accepted(&steps, &allowed(), None, fixed, "/repos/x")
+    }
+
+    /// [`Repo::judged`] with `doc` as the change's lifecycle doc.
+    fn judged_with_doc(&self, doc: &str, from: &str, to: &str) -> Result<Vec<String>, String> {
+        let steps = after(&self.host, &self.mounted(""), from, to)?;
+        accepted(&steps, &allowed(), Some(doc), &[], "/repos/x")
     }
 }
 
@@ -257,6 +263,46 @@ fn a_commit_that_edits_only_a_record_path_keeps_the_review_and_a_code_commit_doe
             "the later commit {code} edits /repos/x/src/c.rs, which is neither"
         )),
         "{refused}"
+    );
+}
+
+#[test]
+fn a_commit_that_edits_only_a_source_file_lifecycle_doc_loses_the_review_and_says_why() {
+    let (repo, reviewed) = reviewed("source-doc");
+    let code = repo.commit("src/lib.rs", "pub fn more() {}\n", "code in the doc");
+    assert_eq!(
+        repo.judged_with_doc("/repos/x/src/lib.rs", &reviewed, &code),
+        Err(format!(
+            "the later commit {code} edits /repos/x/src/lib.rs, which is neither a record path \
+             nor the lifecycle doc, and no changes/fix/v1 names it; /repos/x/src/lib.rs is the \
+             lifecycle doc, which keeps a review only when it is a Markdown file; review the head"
+        ))
+    );
+}
+
+#[test]
+fn a_commit_that_edits_only_a_markdown_lifecycle_doc_keeps_the_review() {
+    let (repo, reviewed) = reviewed("markdown-doc");
+    let doc = repo.commit("docs/lifecycle.md", "states\n", "describe states");
+    assert_eq!(
+        repo.judged_with_doc("/repos/x/docs/lifecycle.md", &reviewed, &doc),
+        Ok(vec![doc.clone()])
+    );
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the fixture edits its repository as a builder would"
+)]
+fn a_commit_that_edits_a_record_path_and_a_markdown_lifecycle_doc_keeps_the_review() {
+    let (repo, reviewed) = reviewed("record-and-doc");
+    std::fs::create_dir_all(repo.root.join("plan")).unwrap();
+    std::fs::write(repo.root.join("plan/notes.md"), "noted\n").unwrap();
+    let both = repo.commit("docs/lifecycle.md", "states\n", "note and describe");
+    assert_eq!(
+        repo.judged_with_doc("/repos/x/docs/lifecycle.md", &reviewed, &both),
+        Ok(vec![both.clone()])
     );
 }
 
