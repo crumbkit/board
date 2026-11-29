@@ -460,3 +460,66 @@ fn a_flat_question_without_by_is_refused_as_bad_input_naming_by() {
     assert!(refused.message.contains("`by`"), "{}", refused.message);
     assert_eq!(open(&board), Vec::<Value>::new());
 }
+
+/// A flat question that gives both `recommended` and `recommendation`
+/// keeps `recommendation`, and the warning says `recommended` was dropped
+/// because `recommendation` was also given.
+#[test]
+fn a_flat_question_with_both_recommended_and_recommendation_keeps_recommendation_and_says_why() {
+    let (scenario, board) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({
+        "project": "a",
+        "question": "Ship it?",
+        "by": {"session": "local_aa"},
+        "options": [{"id": "a", "text": "Yes."}, {"id": "b", "text": "No."}],
+        "recommended": "b",
+        "recommendation": "a",
+    });
+    let report = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap();
+    let path = report.output["path"].as_str().unwrap();
+    assert_eq!(filed(&scenario, path)["recommendation"], json!("a"));
+    assert_eq!(
+        report.warnings,
+        [
+            "plans.ask read the top-level fields by, options, question and recommendation as \
+             the question's fields",
+            "plans.ask dropped recommended, because recommendation was also given",
+        ]
+    );
+}
+
+/// A refused flat question names each field reshape dropped, so a
+/// misspelt `question` shows in the refusal.
+#[test]
+fn a_refused_flat_question_names_the_fields_reshape_dropped() {
+    let (_scenario, board) = plans_board(&[]);
+    let target: Target = "plans.ask".parse().unwrap();
+    let input = json!({"project": "a", "quesiton": {"question": "x"}});
+    let refused = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert_eq!(refused.code.as_str(), "board::plugin::bad_input");
+    assert!(
+        refused
+            .message
+            .contains("plans.ask dropped quesiton, which plans/question/v1 does not hold"),
+        "{}",
+        refused.message
+    );
+    let input = json!({"project": "a", "question": "x", "priorty": "high"});
+    let refused = board
+        .call(&target, input.to_string().as_bytes(), &Plugins::default())
+        .unwrap_err()
+        .refusal();
+    assert!(refused.message.contains("`by`"), "{}", refused.message);
+    assert!(
+        refused.message.contains("dropped priorty"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(open(&board), Vec::<Value>::new());
+}

@@ -68,9 +68,11 @@ struct Answer {
 /// `input` in the shape [`Input`] takes. An input whose `question` is an
 /// object, or that holds nothing but `project`, is left as given. Any other
 /// is read as a flat question: every field but `project` becomes the
-/// question's, `recommended` is read as `recommendation`, and each field a
-/// `plans/question/v1` does not hold is dropped, with a warning for each.
-/// A flat question without `question` text or `by` is refused with why.
+/// question's, `recommended` is read as `recommendation` unless
+/// `recommendation` is also given, and each field a `plans/question/v1`
+/// does not hold is dropped, with a warning for each. A flat question
+/// without `question` text or `by` is refused with why, naming each field
+/// dropped.
 pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
     let as_given = |input| Ok(Reshaped::given(input));
     let Value::Object(mut fields) = input else {
@@ -84,15 +86,20 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
     let schema = schema_of::<QuestionRecord>(SchemaSettings::draft2020_12());
     let held = schema.get("properties").and_then(Value::as_object);
     let holds = |name: &str| held.is_some_and(|held| held.contains_key(name));
+    // `recommendation` wins over `recommended`, whichever comes first.
+    let doubled = fields.contains_key(RECOMMENDATION) && fields.contains_key(RECOMMENDED);
     let mut question = Map::new();
     let (mut kept, mut dropped, mut renamed) = (Vec::new(), Vec::new(), false);
     for (name, value) in fields {
+        if doubled && name == RECOMMENDED {
+            continue;
+        }
         let to = if name == RECOMMENDED {
             RECOMMENDATION
         } else {
             name.as_str()
         };
-        if holds(to) && !question.contains_key(to) {
+        if holds(to) {
             renamed |= name == RECOMMENDED;
             question.insert(to.to_owned(), value);
             kept.push(name);
@@ -100,18 +107,29 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
             dropped.push(name);
         }
     }
+    let unheld = (!dropped.is_empty()).then(|| {
+        format!(
+            "plans.ask dropped {}, which {} does not hold",
+            listed(&dropped),
+            QuestionRecord::TYPE
+        )
+    });
+    let refused = |why: &str| match &unheld {
+        Some(unheld) => format!("{why}; {unheld}"),
+        None => why.to_owned(),
+    };
     if !question.get("question").is_some_and(Value::is_string) {
-        return Err(
+        return Err(refused(
             "has no `question` text; a flat question gives its words as \
-                    \"question\": \"<text>\" beside \"project\""
-                .to_owned(),
-        );
+             \"question\": \"<text>\" beside \"project\"",
+        ));
     }
     if !question.contains_key("by") {
-        return Err("has no `by`; a flat question names the asking session as \
-                    \"by\": {\"session\": \"<local_ id>\"}, or the person who asks as \
-                    \"by\": {\"person\": \"<name>\"}"
-            .to_owned());
+        return Err(refused(
+            "has no `by`; a flat question names the asking session as \
+             \"by\": {\"session\": \"<local_ id>\"}, or the person who asks as \
+             \"by\": {\"person\": \"<name>\"}",
+        ));
     }
     let mut warnings = vec![format!(
         "plans.ask read the top-level {} {} as the question's fields",
@@ -121,13 +139,12 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
     if renamed {
         warnings.push(format!("plans.ask read {RECOMMENDED} as {RECOMMENDATION}"));
     }
-    if !dropped.is_empty() {
+    if doubled {
         warnings.push(format!(
-            "plans.ask dropped {}, which {} does not hold",
-            listed(&dropped),
-            QuestionRecord::TYPE
+            "plans.ask dropped {RECOMMENDED}, because {RECOMMENDATION} was also given"
         ));
     }
+    warnings.extend(unheld);
     let mut input = Map::new();
     input.extend(project.map(|project| ("project".to_owned(), project)));
     input.insert("question".to_owned(), Value::Object(question));
