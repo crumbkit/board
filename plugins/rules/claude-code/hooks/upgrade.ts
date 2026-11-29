@@ -80,7 +80,7 @@ function failure(exitCode: number, stdout: string, report: Record<string, unknow
  * one, and it is not below `min_board`.
  */
 export function shouldApply(upgrade: Upgrade): boolean {
-  return upgrade.kind === 'read' && !upgrade.source && upgrade.state !== 'too-old' && upgrade.steps.some(step => step.command === APPLY_STEP)
+  return upgrade.kind === 'read' && !upgrade.source && upgrade.state !== 'too_old' && upgrade.steps.some(step => step.command === APPLY_STEP)
 }
 
 /** Reads `upgrade apply --json`'s stdout; a refusal or an unreadable report is `failed`, with its code. */
@@ -142,18 +142,23 @@ function noteLine(note: Note): string {
 
 /**
  * The block naming each step and each note in `notes`, and the line of the
- * hook's `applied` when it ran apply; null when there is none of them. A
- * check that failed names its code, so the session knows the upgrade state
- * is unknown. The block holds at most BLOCK_WORDS words; the notes past
- * that are counted.
+ * hook's `applied` when it ran apply, with the notes it shows; null when
+ * there is none of them. A check that failed names its code, so the
+ * session knows the upgrade state is unknown. The block holds at most
+ * BLOCK_WORDS words; the notes past that are counted, and are not among
+ * the notes it shows, so they show in a later session.
  */
-export function upgradeText(upgrade: Upgrade, notes: Note[], applied: Applied | null = null): string | null {
+export function upgradeBlock(upgrade: Upgrade, notes: Note[], applied: Applied | null = null): { text: string; shown: Note[] } | null {
   if (upgrade.kind === 'failed') {
-    return `\`board upgrade check\` failed with ${upgrade.code}, so whether Board or this board needs an upgrade is unknown: ${upgrade.message}`
+    return {
+      text: `\`board upgrade check\` failed with ${upgrade.code}, so whether Board or this board needs an upgrade is unknown: ${upgrade.message}`,
+      shown: [],
+    }
   }
   const steps = applied === null ? upgrade.steps : upgrade.steps.filter(step => step.command !== APPLY_STEP)
   if (steps.length === 0 && notes.length === 0 && applied === null) return null
   const lines: string[] = []
+  const shown: Note[] = []
   if (applied !== null) lines.push(appliedLine(applied))
   if (steps.length > 0) {
     lines.push(
@@ -166,16 +171,20 @@ export function upgradeText(upgrade: Upgrade, notes: Note[], applied: Applied | 
     const count = (text: string) => text.split(/\s+/).filter(word => word !== '').length
     // Room for the line that counts the notes left out.
     let used = count(lines.join(' ')) + 12
-    let shown = 0
     for (const note of notes) {
       const line = noteLine(note)
       if (used + count(line) > BLOCK_WORDS) break
       lines.push(line)
       used += count(line)
-      shown += 1
+      shown.push(note)
     }
-    const left = notes.length - shown
+    const left = notes.length - shown.length
     if (left > 0) lines.push(`- ${left} more ${left === 1 ? 'note' : 'notes'} left out; \`board upgrade check\` lists them.`)
   }
-  return lines.join('\n')
+  return { text: lines.join('\n'), shown }
+}
+
+/** The text of `upgradeBlock`. */
+export function upgradeText(upgrade: Upgrade, notes: Note[], applied: Applied | null = null): string | null {
+  return upgradeBlock(upgrade, notes, applied)?.text ?? null
 }

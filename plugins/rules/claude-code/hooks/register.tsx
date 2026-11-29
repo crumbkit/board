@@ -4,7 +4,7 @@ import type { EngineInterface, Register, RenderElement } from 'claude-code'
 import type { Applied, Checked, Note, Rule, StateBadge, Upgrade } from '../types'
 import type { Configured, Remembered } from './rules'
 import { SLOT, drawsInto, joinBand, keepOneBand } from './band'
-import { UPGRADE_BLOCK, parseApplied, parseUpgrade, shouldApply, unshown, upgradeText } from './upgrade'
+import { UPGRADE_BLOCK, parseApplied, parseUpgrade, shouldApply, unshown, upgradeBlock } from './upgrade'
 import {
   BLOCK,
   REMEMBERED,
@@ -216,10 +216,10 @@ async function checkUpgrade($: EngineInterface, root: string) {
   const applied = shouldApply(answer) && left >= APPLY_LEAST_MS ? await runApply($, root, left) : null
   const notes = unshown(answer, await shownBlobs($))
   if (await read($, sent)) {
-    const text = upgradeText(answer, notes, applied)
-    if (text === null) return
-    await markShown($, notes)
-    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+    const block = upgradeBlock(answer, notes, applied)
+    if (block === null) return
+    await markShown($, block.shown)
+    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: block.text }] } })
     return
   }
   await update($, upgradeNotes, () => notes)
@@ -371,12 +371,13 @@ export const register: Register = on => {
     const text = answer === null ? null : contextText(answer)
     const upgraded = await read($, upgrade)
     const notes = await read($, upgradeNotes)
-    const upgradeBlock = upgraded === null ? null : upgradeText(upgraded, notes, await read($, upgradeApplied))
-    if (upgradeBlock !== null) await markShown($, notes)
+    const built = upgraded === null ? null : upgradeBlock(upgraded, notes, await read($, upgradeApplied))
+    if (built !== null) await markShown($, built.shown)
+    const upgradeText = built?.text ?? null
     const blocks = context.blocks.filter(b => b.name !== BLOCK && b.name !== UPGRADE_BLOCK)
     if (text !== null) blocks.push({ name: BLOCK, text })
-    if (upgradeBlock !== null) blocks.push({ name: UPGRADE_BLOCK, text: upgradeBlock })
-    if (text === null && upgradeBlock === null) return context
+    if (upgradeText !== null) blocks.push({ name: UPGRADE_BLOCK, text: upgradeText })
+    if (text === null && upgradeText === null) return context
     return { ...context, blocks }
   })
 

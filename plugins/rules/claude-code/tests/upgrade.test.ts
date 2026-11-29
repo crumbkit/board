@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { BLOCK_WORDS, appliedLine, parseApplied, parseUpgrade, shouldApply, unshown, upgradeText } from '../hooks/upgrade'
+import { BLOCK_WORDS, appliedLine, parseApplied, parseUpgrade, shouldApply, unshown, upgradeBlock, upgradeText } from '../hooks/upgrade'
 import { ITEMS, measure, overBudget, words } from './context-budget'
 
 // These pin how the mod reads `board upgrade check --json`, which notes it
@@ -66,7 +66,7 @@ test('the hook applies only for an installed release build that check names appl
   expect(shouldApply(at({ source: false }))).toBe(true)
   expect(shouldApply(at({ source: true }))).toBe(false)
   expect(shouldApply(at({}))).toBe(false)
-  expect(shouldApply(at({ source: false, state: 'too-old' }))).toBe(false)
+  expect(shouldApply(at({ source: false, state: 'too_old' }))).toBe(false)
   expect(shouldApply(at({ source: false, steps: [STEPS[0]] }))).toBe(false)
   expect(shouldApply({ kind: 'failed', code: 'exit 1', message: '' })).toBe(false)
 })
@@ -111,4 +111,15 @@ test('when the hook ran apply, the block gives its line and leaves the apply ste
   expect(text).toContain('`board upgrade apply` ran at session start')
   expect(text).not.toContain('- `board upgrade apply`:')
   expect(text).toContain('brew upgrade crumbkit/tap/board')
+})
+
+test('the notes the word cap left out are not among the notes the block shows', () => {
+  const many = Array.from({ length: 60 }, (_, index) => ({ ...note(1), path: `/notes/n-${index}.md`, blob: `m${index}` }))
+  const read = parseUpgrade(0, report({ steps: STEPS, notes: many }))
+  const block = upgradeBlock(read, unshown(read, []))
+  const lines = (block?.text ?? '').split('\n').filter(line => line.startsWith('- /notes/'))
+  expect(block?.shown.map(shown => shown.path)).toEqual(lines.map(line => line.slice(2).split(':')[0]))
+  expect(block?.shown.length).toBeLessThan(many.length)
+  const few = parseUpgrade(0, report({ steps: [], notes: [note(1), note(2)] }))
+  expect(upgradeBlock(few, unshown(few, []))?.shown.map(shown => shown.blob)).toEqual(['b1', 'b2'])
 })
