@@ -552,6 +552,93 @@ fn a_conflict_record_already_at_its_path_keeps_its_bytes_when_sync_draws_ids() {
     assert_eq!(record_files(&two), [(path, earlier)].into_iter().collect());
 }
 
+/// The record of a conflict at `a.json` between the blobs of `local` and
+/// `remote` that says the remote was kept, without an id.
+fn stale_record(local: &str, remote: &str) -> String {
+    let blob = |text: &str| {
+        let hash = gix::objs::compute_hash(
+            gix::hash::Kind::Sha1,
+            gix::object::Kind::Blob,
+            text.as_bytes(),
+        )
+        .unwrap();
+        crate::git::model_id(&hash)
+    };
+    let version = |text: &str| board_model::Version {
+        blob: Some(blob(text)),
+        commit: ObjectId::from_hex("1111111111111111111111111111111111111111").unwrap(),
+        author: "A <a@example.com>".to_owned(),
+    };
+    let record = Conflict {
+        path: "a.json".to_owned(),
+        kind: ConflictKind::BothChanged,
+        kept: Side::Remote,
+        base: None,
+        local: version(local),
+        remote: version(remote),
+    };
+    board_model::canonical_json(&record.to_value())
+        .as_str()
+        .to_owned()
+}
+
+#[test]
+fn a_guarded_sync_that_refuses_draws_no_id_for_a_stale_record_it_would_correct() {
+    // The remote brings a record without an id saying the remote's `b`
+    // was kept at `a.json`, which holds `a`, so a merge corrects it; and
+    // both sides changed `b.json`, so a guarded sync refuses.
+    let stale = stale_record("a", "b");
+    let (_remote, one, two) = pair(&[("a.json", "a"), ("b.json", "0")]);
+    commit_here(
+        &one,
+        &[
+            ("a.json", "a"),
+            ("b.json", "1"),
+            ("conflicts/x.json", &stale),
+        ],
+    );
+    sync(&one, true);
+    let local = commit_here(&two, &[("a.json", "a"), ("b.json", "2")]);
+    two.track(local);
+    let draws = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&draws);
+    let draw = crate::IdDraw::new(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(DRAWN.parse().unwrap())
+    });
+    let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+    let mut guard = crate::Guard {
+        branch: "main".to_owned(),
+        before_push: &mut push,
+    };
+    let mut repository = two.open();
+    repository.give_ids(Some(draw.clone()));
+    let refused = repository
+        .sync_guarded(
+            false,
+            &mut guard,
+            Deadline::after(GIT_DEADLINE),
+            Duration::ZERO,
+        )
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        board_model::Code::SyncConflicted,
+        "{refused}"
+    );
+    assert_eq!(draws.load(std::sync::atomic::Ordering::SeqCst), 0);
+    // A sync that records the conflict corrects the stale record and gives
+    // it the drawn id, and draws one for the new record too.
+    let synced = sync_drawing(&two, Some(draw));
+    assert_eq!(synced.conflicts.len(), 1);
+    assert_eq!(draws.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let corrected = &record_files(&two)["conflicts/x.json"];
+    let mut value = board_model::parse_json(corrected.as_bytes()).unwrap();
+    let held = value.as_object_mut().unwrap().remove(board_model::ID_KEY);
+    assert_eq!(held, Some(serde_json::json!(DRAWN)));
+    assert_eq!(Conflict::from_value(&value).unwrap().kept, Side::Local);
+}
+
 #[test]
 fn two_clones_that_make_the_same_conflict_record_never_conflict_about_it() {
     let remote = Scenario::new();

@@ -65,7 +65,9 @@ impl Fixture {
             descends,
         )
         .unwrap();
-        let files = self.files(merged.tree);
+        // As a sync that writes the merge settles it.
+        let tree = settle_kept(&self.repository, merged.tree).unwrap();
+        let files = self.files(tree);
         (merged, files)
     }
 

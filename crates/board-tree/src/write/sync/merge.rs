@@ -127,7 +127,9 @@ impl Slot {
 /// Merges the trees `local` and `remote` against their common ancestor
 /// `base`, `None` when they have none. `descends(mount, a, b)` says whether commit
 /// `a` has `b` among its ancestors in the repository `mount` names; it
-/// settles two moved mount pins.
+/// settles two moved mount pins. The merged tree's conflict records still
+/// say the side they said before: [`settle_kept`] corrects them, once the
+/// caller knows it will write the merge, since it may draw ids.
 pub(crate) fn merge_trees(
     repository: &Repository,
     base: Option<gix::ObjectId>,
@@ -147,13 +149,31 @@ pub(crate) fn merge_trees(
         Some(tree) => tree,
         None => merge.write(Vec::new())?,
     };
-    let tree = model_id(&merge.settle_kept(tree)?);
     Ok(Merged {
-        tree,
+        tree: model_id(&tree),
         conflicts: merge.conflicts,
         pins: merge.pins,
         schemas: merge.schemas,
     })
+}
+
+/// `tree` with the `kept` of each conflict record under `conflicts/` set
+/// to the side whose blob `tree` holds at the record's path, drawing an id
+/// for each corrected record without one when the repository gives ids. A
+/// sync calls it only on a merge it goes on to write, so a refused sync
+/// draws no id.
+pub(crate) fn settle_kept(repository: &Repository, tree: ObjectId) -> Result<ObjectId, GitError> {
+    let merge = Merge {
+        repository,
+        // Settling reads only conflict records and the blobs they name,
+        // and never asks about a pin's ancestry.
+        descends: &|_, _, _| Ancestry::Unknown,
+        conflicts: Vec::new(),
+        pins: Vec::new(),
+        schemas: Vec::new(),
+    };
+    let root = repository.gix_id(tree)?;
+    Ok(model_id(&merge.settle_kept(root)?))
 }
 
 struct Merge<'a> {

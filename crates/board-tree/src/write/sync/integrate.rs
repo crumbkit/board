@@ -160,7 +160,8 @@ impl Repository {
             failing,
             ..Outcome::default()
         };
-        let mut tree = self.gix_id(merged.tree)?;
+        // Settled only now, past the refusal, so a refused sync draws no id.
+        let mut tree = self.gix_id(merge::settle_kept(self, merged.tree)?)?;
         if !merged.conflicts.is_empty() {
             let mut editor = git
                 .edit_tree(tree)

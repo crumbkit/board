@@ -33,6 +33,8 @@ Correcting `kept` keeps the record's `$id` exactly as it was, and changes
 nothing else. A malformed `$id` is kept too, for `board check` to report as
 `board::id::malformed`. When the board's ids are on, correcting a record
 that holds no `$id` gives it a fresh one, as a put of that record would.
+The correction runs only on a merge the sync goes on to write, so a
+guarded sync that refuses corrects no record and draws no id.
 
 Entries under `conflicts/` are never the subject of a conflict. When both
 sides hold different bytes at one `conflicts/` path, the remote's are kept,
