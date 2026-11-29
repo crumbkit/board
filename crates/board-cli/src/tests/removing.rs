@@ -2,9 +2,16 @@
 
 use super::*;
 
+/// The board, with an identity to commit as.
+fn identified() -> Scenario {
+    let scenario = board();
+    scenario.identified();
+    scenario
+}
+
 /// The board, with a task naming its project in a typed reference field.
 fn named() -> Scenario {
-    let scenario = board();
+    let scenario = identified();
     scenario.write(
         "tasks/a.json",
         Item::File(r#"{"$type": "lr/task/v1", "title": "a", "project": "/projects/p"}"#),
@@ -50,7 +57,7 @@ fn rm_of_a_record_a_typed_field_names_is_refused_naming_the_referrer_and_its_twi
 
 #[test]
 fn rm_of_a_record_only_a_markdown_link_names_removes_it_and_warns_naming_the_link() {
-    let scenario = board();
+    let scenario = identified();
     let directory = scenario.workdir();
     scenario.write("notes/n.md", Item::File("See [p](/projects/p)."));
     let removed = board_in(directory, &["rm", "/projects/p"]);
@@ -81,7 +88,7 @@ fn rm_of_a_record_only_a_markdown_link_names_removes_it_and_warns_naming_the_lin
 
 #[test]
 fn rm_of_a_record_nothing_names_removes_it_with_no_warning() {
-    let scenario = board();
+    let scenario = identified();
     let removed = board_in(scenario.workdir(), &["--json", "rm", "/projects/p"]);
     assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
     assert_eq!(text(&removed.stderr), "");
