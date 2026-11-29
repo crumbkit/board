@@ -203,6 +203,32 @@ field.
   to a new file under the link. Ask about a new record by its file name, such
   as `/tasks/new.json`. A path beneath a file, where nothing can be, matches
   no pattern.
+- `for-path`, `for-paths` and `check` also read the rules a mounted
+  repository holds itself, as `report` reads them. Such a rule belongs to
+  the deepest mount that holds it, its `rule` is its path through the
+  mount, such as `/repos/board/rules/one-resolver`, and its `paths` and
+  `applies_to` run from the mount's root. They are read at the commit the
+  mount reads, which is the checkout's HEAD under `board --checkout`.
+  `for-path` reads the mounts that hold the asked path; `for-paths` reads
+  the mounts that hold each file, and for a pattern each mount that holds
+  its literal prefix or lies beneath it; `check --path P` reads the mounts
+  that hold P and those nested beneath P, and none when no mount holds P,
+  so `check --path /` reads none. Both the board's and the repository's
+  rules apply. When the board holds `/rules/<mount name>/<rest>` and the
+  mount holds `<mount>/rules/<rest>`, only the board's copy is listed, with
+  `shadows` naming the repository's copy, because the board is where the
+  owner imposes a rule on a repository; `report` lists the difference as
+  drift. The board's copy hides the repository's by name alone, so when its
+  `paths` do not reach the asked file, neither rule and no `shadows` row is
+  listed for that file: the owner's copy says where the rule applies, and
+  listing a rule that does not apply would tell an agent to follow it
+  there. `report` still names the repository's copy. When Board cannot
+  read a mount it would read, `for-path`, `for-paths` and `check` list the
+  board's rules and add a warning coded as Board codes the mount, such as
+  `board::mount::commit_missing`, and `check` does not pass; a path through
+  that mount is refused, as Board refuses it. A repository's rule Board marks degraded, such as one in a
+  repository with no `.board/types`, fails `check` at its mount with
+  `rules::rule::degraded`, and `for-path` and `for-paths` leave it out.
 - `rules.for-paths` reads `{"paths": [...]}` on stdin: files and SQLite
   `GLOB` patterns by logical path, such as
   `/repos/inbox/crates/inbox-store/**`. It returns each rule that applies

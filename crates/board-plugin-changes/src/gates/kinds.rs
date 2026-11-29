@@ -52,9 +52,9 @@ pub(super) fn bounded(paths: &[&str]) -> String {
     }
 }
 
-/// What a passing check says: for a `rule-paths` or
-/// `planned-rule-paths` check whose rules the board does not hold, that
-/// none exists, and otherwise nothing.
+/// What a passing check says: for a `rule-paths` or `planned-rule-paths`
+/// check whose rules neither the board nor the change's repository holds,
+/// that none exists at either place, and otherwise nothing.
 pub(super) fn passed(observed: &Observed, each: &flow::Check, values: &Values) -> String {
     let kind = each.kind.known().copied();
     if kind == Some(Kind::Records) {
@@ -73,7 +73,7 @@ pub(super) fn passed(observed: &Observed, each: &flow::Check, values: &Values) -
     }
     format!(
         "no rule {} exists, so the board names no such paths and the check passes",
-        named.join(" or ")
+        crate::rules::either_place(&named, &observed.change.mount)
     )
 }
 

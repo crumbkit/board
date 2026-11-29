@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use board_model::{LogicalPath, parse_json};
+use board_model::parse_json;
 use board_ops::{Host, PluginError, literal};
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,7 +14,7 @@ use super::{
     version_row, zero_row,
 };
 use crate::check;
-use crate::index::{self, Control};
+use crate::index::{self, Control, from_mount};
 use crate::records::{Checker, RULE_TYPES};
 use crate::{version, zero};
 
@@ -117,19 +117,4 @@ pub(crate) fn own_rows(
             (row, compared.remove(&logical).flatten())
         })
         .collect())
-}
-
-/// `control`, a rule the repository mounted at `mount` holds, with each of
-/// its `paths` and a zero rule's `suite`, which run from the repository's
-/// root, run from the board's, so a zero rule reads the repository's own
-/// suite as its `judged_by` does.
-fn from_mount(mut control: Control, mount: &LogicalPath) -> Control {
-    let root = mount.as_str().trim_start_matches('/');
-    for pattern in control.paths.iter_mut().flatten() {
-        *pattern = format!("{root}/{pattern}");
-    }
-    if let Some(Checker::Zero(rule)) = &mut control.checker {
-        rule.suite = format!("{}{}", mount.as_str().trim_end_matches('/'), rule.suite);
-    }
-    control
 }

@@ -13,6 +13,7 @@ mod for_paths;
 mod for_stage;
 mod from_standards;
 mod owed_by;
+mod own;
 mod rename;
 mod report;
 mod scope;
