@@ -105,7 +105,7 @@ impl Board {
         input: &mut dyn BufRead,
         wait: Duration,
     ) -> Result<PutReport, PutError> {
-        self.put_batch_named(input, wait, &mut drawn())
+        (self.put_batch_named(input, wait, &mut drawn())).map_err(PutError::echoless)
     }
 
     /// [`Board::put_batch_waiting`], naming each `new` line with the names

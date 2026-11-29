@@ -13,6 +13,7 @@ use board_validate::Schema;
 use serde_json::{Map, Value, json};
 
 use super::Refused;
+use super::credential::shown_pointer;
 use crate::board::Board;
 use crate::host::Settings;
 
@@ -269,7 +270,9 @@ impl Mend {
 
 /// Removes from `value` each field `schema` does not name, and returns
 /// them, and each field kept because it is one edit from a field the
-/// object lacks, which is most likely a misspelling of it.
+/// object lacks, which is most likely a misspelling of it. A key the
+/// credential prefilter passes is shown as `*` in each pointer, so the
+/// warning and the refusal that name it never echo a credential.
 fn dropped(schema: &Schema, value: &mut Value) -> (Vec<Dropped>, Vec<Kept>) {
     let (mut dropped, mut kept) = (Vec::new(), Vec::new());
     for field in schema.unexpected(value) {
@@ -280,14 +283,14 @@ fn dropped(schema: &Schema, value: &mut Value) -> (Vec<Dropped>, Vec<Kept>) {
             && !object.contains_key(near)
         {
             kept.push(Kept {
-                pointer: field.pointer(),
+                pointer: shown_pointer(&field.pointer()),
                 near: pointer,
             });
             continue;
         }
         if object.remove(&field.name).is_some() {
             dropped.push(Dropped {
-                pointer: field.pointer(),
+                pointer: shown_pointer(&field.pointer()),
                 near: field.near_pointer(),
             });
         }

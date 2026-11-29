@@ -34,6 +34,19 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
+        // A file is never sent on through a mount, so a refusal to write
+        // one there is scanned for its path like any other.
+        (self.put_bytes(path, expect, bytes, wait))
+            .map_err(|error| self.unechoed_path(path, error).echoless())
+    }
+
+    fn put_bytes(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
         // Under --checkout the put is refused before its bytes reach the store.
         self.repositories().writable()?;
         if let Some((record, upload)) = self.attach(path, bytes)? {

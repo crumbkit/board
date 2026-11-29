@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use board_model::{
     BINARY_NAME, Classified, Code, Fields, Found, Lined, Location, LogicalPath, MAX_PATH_BYTES,
-    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Refusal, Role, canonical_json,
-    classify, parse_json,
+    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Role, canonical_json, classify,
+    parse_json,
 };
 use board_tree::{
     Directory, GitError, LOCK_WAIT, Lock, PinError, Reader, ResolveError, Resolver, Working,
@@ -29,10 +29,12 @@ use crate::verdict::{self, Admitted, Fault, SchemaFound};
 mod bulk;
 mod commit;
 mod credential;
+mod echo;
 pub(crate) mod fill;
 mod report;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials};
+pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
 pub use report::{PutReport, Removed, Written};
 
@@ -167,6 +169,16 @@ impl Board {
     /// [`Board::put`], waiting up to `wait` for the lock, and for a mounted
     /// board's lock.
     pub fn put_waiting(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        (self.put_record(path, expect, bytes, wait)).map_err(PutError::echoless)
+    }
+
+    fn put_record(
         &self,
         path: &LogicalPath,
         expect: Expect,
@@ -608,6 +620,10 @@ pub enum PutError {
     /// The credential scan could not finish.
     #[error("the credential scan could not finish, so nothing is written: {why}")]
     Unscanned { why: String },
+    /// Another refusal whose text held what the prefilter passes, shown
+    /// with `*` in its place ([`PutError::echoless`]).
+    #[error("{}", .0.message)]
+    Redacted(Box<Redacted>),
 }
 
 impl From<EffectError> for PutError {
@@ -648,6 +664,7 @@ impl PutError {
             Self::BadPlugin { .. } => Code::ConfigInvalid,
             Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
             Self::Unscanned { .. } => Code::PutUnscanned,
+            Self::Redacted(shown) => shown.code,
         }
     }
 
@@ -709,6 +726,7 @@ impl PutError {
                 pointer: found.pointer.clone(),
                 ..Fields::at(&credential::shown_path(&found.path))
             },
+            Self::Redacted(shown) => shown.fields.clone(),
             Self::HeadMoved { .. }
             | Self::Unscanned { .. }
             | Self::NamedCredential { .. }
@@ -719,19 +737,6 @@ impl PutError {
             | Self::BulkReason { .. }
             | Self::Refs(_)
             | Self::Input { .. } => Fields::default(),
-        }
-    }
-
-    pub fn refusal(&self) -> Refusal {
-        match self {
-            Self::Effect(error) => error.refusal(),
-            Self::Refs(error) => remove::unsearched(error),
-            // A finding in a path or the commit message cannot be allowed.
-            Self::NamedCredential { .. } => Refusal::new(self.code(), self, &self.fields())
-                .with_hint(
-                    "put the same content at a path that holds no credential, or give --bulk a reason that holds none; --allow-credential cannot admit a credential in a path or the commit message",
-                ),
-            _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }
 }
