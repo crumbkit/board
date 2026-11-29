@@ -12,7 +12,7 @@
   `handoff::show::several_current` only when one board holds two current
   records with the same role. When only records with a role are current,
   it refuses with `handoff::show::none`, whose hint names each role's
-  `--role`.
+  `--role`, and `--kind` when the kind asked for is not handoff.
 - A commit after a review that edits the change's lifecycle doc keeps the
   review counting only when the doc is a Markdown file. When the lifecycle
   record names another kind of file as its doc, such as a crate's
