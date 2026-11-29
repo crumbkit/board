@@ -3,6 +3,9 @@
 
 use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
+mod removing;
+use removing::removing;
+
 impl Code {
     /// What to try next after an error with this code that names `fields`:
     /// with the values it names filled in where they are known, else the
@@ -104,19 +107,6 @@ fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Option<String> {
         ),
         _ => return None,
     })
-}
-
-/// The hint for an rm of `path` that `code` refuses.
-fn removing(code: Code, path: &LogicalPath) -> String {
-    if code == Code::RmDirectory {
-        format!(
-            "rm removes one file; `board ls {path}` lists the files to remove, one at a time or as remove lines of one put --batch"
-        )
-    } else {
-        format!(
-            "`board refs {path}` lists every record that names it; put each without the reference or with a new target and run rm again, or run rm again with `--leave-dangling` to remove it anyway, after which board check reports each reference as `board::ref::dangling`"
-        )
-    }
 }
 
 /// The hint for `code` with the values in `fields`, when it names one and
