@@ -12,8 +12,12 @@
   current record with its body, `board handoff list` lists the current ones
   and `--all` adds the superseded. `board handoff adopt` gives existing
   Markdown files the frontmatter where they lie, keeping each body byte for
-  byte, and `--dry-run` prints what it would write. The board-handoff mod's
-  prompt now says to write the handoff with `board handoff write`.
+  byte below the frontmatter fields it carries into it, and `--dry-run`
+  prints what it would write with notes for the owner to check. Two writes
+  for one subject and role at once leave one current record. The plugin's
+  skill is `handoff-records`, so it installs beside a home's own `handoff`
+  skill. The board-handoff mod's prompt names `board handoff write` only for
+  a board that enables the handoff plugin.
 
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces

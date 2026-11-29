@@ -2,8 +2,12 @@
 
 A Board plugin that keeps handoffs, research reports, retros and role state
 as typed Markdown records, so a reader can tell which one is current. Its
-Claude Code mod, in `claude-code/`, tells a session to hand off when its
-context or the account's usage nears a limit.
+skill, `handoff-records` in `skills/handoff-records/`, says how an agent
+uses them. The skill is not named `handoff`, because a home may keep its
+own `handoff` skill, and `board skills install` refuses every skill when a
+folder that is not Board's holds one of their names. Its Claude Code mod,
+in `claude-code/`, tells a session to hand off when its context or the
+account's usage nears a limit.
 
 ## Enabling
 
@@ -41,9 +45,14 @@ status: "current"
 - `status` is `current` or `superseded`. A superseded record names the
   record that replaced it in `superseded_by`.
 
+The plugin writes the fields in the order above, leaving out `role` and
+`superseded_by` when they are empty.
+
 A record goes in a folder beside its subject: `handoffs/`, `research/`,
 `retros/` or `roles/<role>/`. A subject that is a file, such as
-`/tasks/fix.md`, gets the folder `/tasks/fix/`. The file is named
+`/tasks/fix.md`, is stored without its extension, as `/tasks/fix`, and gets
+the folder `/tasks/fix/`; `write`, `adopt`, `show` and `list` read
+`/tasks/fix.md` and `/tasks/fix` as one subject. The file is named
 `<UTC time>-<slug>.md`, such as `20261125T004748Z-lead-handoff.md`.
 
 ## Capabilities
@@ -53,13 +62,14 @@ A record goes in a folder beside its subject: `handoffs/`, `research/`,
 | `write` | Writes a record as current, filling `$type`, `by`, `written` and `status`, and prints its path. A handoff or role state marks the current record with the same kind, subject and role superseded in the same commit; `--supersedes <path>` marks another. |
 | `show` | Prints the current record of a kind, `handoff` by default, for a subject and optionally a role, with its body. |
 | `list` | Lists the current records by subject, kind and role, newest first; `--all` adds the superseded ones. |
-| `adopt` | Gives plain Markdown files the frontmatter where they lie, one commit per file, keeping each body byte for byte. `--dry-run` prints what it would write. |
+| `adopt` | Gives plain Markdown files the frontmatter where they lie, one commit per file, keeping each body byte for byte below any fields it carries. `--dry-run` prints what it would write, with notes for the owner to check. |
 
 `write` takes the body with `--body=<text>`, or as `{"body": "..."}` on
 stdin with `--stdin`. Use the `=` form, because a body that starts with
 `---` is otherwise read as a flag. A body that starts with frontmatter gives
-the `title`, `kind`, `subject` and `role` no flag gives, and its other
-fields are dropped with the warning `handoff::frontmatter::dropped`. The
+the `title`, `kind`, `subject` and `role` no flag gives. Its other fields
+move into the body, as written, in a fenced `yaml` block under the new
+frontmatter, with the warning `handoff::frontmatter::carried`. The
 writer is the session `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`
 names, or what `--session`, `--program`, `--person` and `--agent` name. With
 none, `by` names an unknown agent and the write warns
@@ -77,11 +87,20 @@ existing file the frontmatter as current or as superseded. Nothing the
 plugin does deletes a record; git keeps every version.
 
 The new record and each superseded mark are one put, so a crash before the
-commit leaves both unchanged and the write can run again. When two sessions
-write for one subject at once, the second commit supersedes the first, and
-both stay in history. An adopt over many files writes one commit per file,
-the current one of each group first, so a crash leaves some files typed;
-running adopt again skips files that already have typed frontmatter.
+commit leaves both unchanged and the write can run again. A put whose
+superseded record changed before it committed, as when another session
+wrote for the same subject at once, is refused as stale, and the write
+reads the board again and tries again, up to 10 times. Two first writes for
+one subject and role find no current record, so both commit as current;
+after its put, each write reads the board again and marks every current
+record of the group but the newest, by `written` and then by path,
+superseded by it. The write that commits last sees every record, so the
+group ends with one current record, and every version stays in history.
+A write that crashes between its two puts can leave two current records
+until the next write for that subject and role, which supersedes both.
+An adopt over many files writes one commit per file, the current one of
+each group first, so a crash leaves some files typed; running adopt again
+skips files that already have typed frontmatter.
 
 ## Refusals
 
@@ -90,8 +109,31 @@ running adopt again skips files that already have typed frontmatter.
 | `handoff::write::incomplete` | No kind, subject or title; the hint gives the smallest valid write. |
 | `handoff::write::no_role` | Role state with no role. |
 | `handoff::write::subject_relative` | A subject that is not an absolute logical path. |
+| `handoff::write::raced` | Other writes changed the records this write meant to replace 10 times before it committed, and nothing was written; the hint says to run the same write again. |
 | `handoff::supersedes::not_a_record` | `--supersedes` names no `handoff/doc/v1` record. |
 | `handoff::supersedes::not_current` | `--supersedes` names a record already superseded. |
 | `handoff::show::none` | No current record matches `show`. |
 | `handoff::record::not_plain` | A record to supersede has no single `status:` line. |
 | `handoff::frontmatter::unreadable` | A body or file opens with frontmatter that is not YAML. |
+| `handoff::path::not_found` | A path to read names nothing in the board. |
+| `handoff::path::not_a_file` | A path to read is a directory or a mount. |
+| `handoff::path::not_text` | A file to read is not UTF-8 text. |
+| `handoff::board::refused` | Board refused a query, read or put the plugin made; its fields carry Board's refusal. |
+| `handoff::call::unknown_capability` | A call names a capability the plugin does not offer. |
+
+`adopt` reports a file it cannot read, or will not type, as skipped in its
+output rather than refusing the call.
+
+## Warnings
+
+A warning is printed after the call, and the call still writes.
+
+| Code | Cause |
+| --- | --- |
+| `handoff::write::no_author` | Nothing names the writer, so `by` records an unknown agent. |
+| `handoff::write::over_budget` | A handoff holds more than the 8,000 bytes that `/rules/handoff/lead-handoff-budget` allows. |
+| `handoff::write::not_current` | Another write for the same subject and role committed at the same time with a newer record, which is current; this record is marked superseded by it. |
+| `handoff::frontmatter::carried` | Frontmatter fields the type has no place for moved into the body. |
+| `handoff::adopt::skipped` | A file is not Markdown, already typed, or its kind or subject is unknown; its `why` says which. |
+| `handoff::adopt::undated` | A file names no date, so adopt dates it by the call. |
+| `handoff::show::several_current` | More than one current record matches `show`; it prints the newest and lists the rest in `also_current`. |

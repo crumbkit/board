@@ -5,9 +5,11 @@ This file holds detail for docs/plugins/claude-code.md. It says when
 
 `board-handoff`, in `plugins/handoff/claude-code/`, tells a session to hand
 off before it runs out of context or account usage. The mod adds no
-capability. Its prompt tells the session to write its handoff with
-`board handoff write`, which the built-in handoff plugin offers
-(docs/plugins/built-in/handoff.md).
+capability. Its prompt tells the session to record state in the board as
+the handoff skill says, and to use `board handoff write`, which the
+built-in handoff plugin offers (docs/plugins/built-in/handoff.md), only
+where `board plugin list` shows that plugin enabled. A board that has not
+enabled it refuses the command with `board::plugin::not_enabled`.
 
 ## The context limit
 

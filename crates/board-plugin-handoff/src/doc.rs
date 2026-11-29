@@ -34,30 +34,41 @@ pub(crate) struct Front {
 impl Front {
     /// The fields as JSON, in the order the type lists them, leaving out
     /// what is none.
-    pub(crate) fn fields(&self) -> Map<String, Value> {
-        let mut fields = Map::new();
-        fields.insert("$type".to_owned(), json!(HandoffDoc::TYPE));
-        fields.insert("title".to_owned(), json!(self.title));
-        fields.insert("kind".to_owned(), json!(self.kind.name()));
-        fields.insert("subject".to_owned(), json!(self.subject));
+    pub(crate) fn ordered(&self) -> Vec<(&'static str, Value)> {
+        let mut fields = vec![
+            ("$type", json!(HandoffDoc::TYPE)),
+            ("title", json!(self.title)),
+            ("kind", json!(self.kind.name())),
+            ("subject", json!(self.subject)),
+        ];
         if let Some(role) = self.role {
-            fields.insert("role".to_owned(), json!(role.name()));
+            fields.push(("role", json!(role.name())));
         }
-        fields.insert("by".to_owned(), json!(self.by));
-        fields.insert("written".to_owned(), json!(self.written));
-        fields.insert("status".to_owned(), json!(self.status.name()));
+        fields.extend([
+            ("by", json!(self.by)),
+            ("written", json!(self.written)),
+            ("status", json!(self.status.name())),
+        ]);
         if let Some(by) = &self.superseded_by {
-            fields.insert("superseded_by".to_owned(), json!(by));
+            fields.push(("superseded_by", json!(by)));
         }
         fields
     }
 
-    /// The Markdown file: the frontmatter, one field per line with its
-    /// value as JSON, which is YAML, then `body` as given.
+    /// [`Self::ordered`] as a JSON object, whose keys sort.
+    pub(crate) fn fields(&self) -> Map<String, Value> {
+        (self.ordered().into_iter())
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect()
+    }
+
+    /// The Markdown file: the frontmatter, one field per line in the order
+    /// the type lists them, with its value as JSON, which is YAML, then
+    /// `body` as given.
     pub(crate) fn text(&self, body: &str) -> String {
         let mut text = "---\n".to_owned();
-        for (key, value) in self.fields() {
-            text.extend([key.as_str(), ": ", value.to_string().as_str(), "\n"]);
+        for (key, value) in self.ordered() {
+            text.extend([key, ": ", value.to_string().as_str(), "\n"]);
         }
         text += "---\n";
         text += body;
@@ -75,6 +86,8 @@ impl Front {
 /// for byte.
 pub(crate) struct Split<'a> {
     pub(crate) fields: Option<Map<String, Value>>,
+    /// The block's text between its `---` lines, byte for byte.
+    pub(crate) yaml: &'a str,
     pub(crate) typed: Option<String>,
     pub(crate) body: &'a str,
 }
@@ -88,6 +101,7 @@ pub(crate) fn split<'a>(text: &'a str, path: &str) -> Result<Split<'a>, PluginEr
     else {
         return Ok(Split {
             fields: None,
+            yaml: "",
             typed: None,
             body: text,
         });
@@ -105,6 +119,7 @@ pub(crate) fn split<'a>(text: &'a str, path: &str) -> Result<Split<'a>, PluginEr
     let Some((end, after)) = close else {
         return Ok(Split {
             fields: None,
+            yaml: "",
             typed: None,
             body: text,
         });
@@ -140,9 +155,37 @@ pub(crate) fn split<'a>(text: &'a str, path: &str) -> Result<Split<'a>, PluginEr
     };
     Ok(Split {
         fields: Some(fields),
+        yaml,
         typed,
         body: &rest[after..],
     })
+}
+
+/// The lines of `parts`' frontmatter that hold `keys`, each with the
+/// indented lines below it, as the file held them, in a block that opens
+/// the body; empty when `keys` is.
+pub(crate) fn carried(parts: &Split<'_>, keys: &[&str]) -> String {
+    if keys.is_empty() {
+        return String::new();
+    }
+    let mut kept = String::new();
+    let mut keeping = false;
+    for line in parts.yaml.split_inclusive('\n') {
+        if !line.starts_with([' ', '\t', '#', '-', '\r', '\n']) {
+            let key = line.split(':').next().unwrap_or_default().trim();
+            keeping = keys.contains(&key.trim_matches(['\'', '"']));
+        }
+        if keeping {
+            kept += line;
+        }
+    }
+    if !kept.ends_with('\n') {
+        kept.push('\n');
+    }
+    format!(
+        "The frontmatter held these fields, which {} has no place for:\n\n```yaml\n{kept}```\n\n",
+        HandoffDoc::TYPE
+    )
 }
 
 /// `text`, a record the plugin wrote or adopted, marked superseded by
@@ -231,7 +274,7 @@ pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
                 path: text(&row[0]),
                 blob: text(&row[1]),
                 kind: read("kind").and_then(|kind| named(&kind, &Kind::ALL, Kind::name)),
-                subject: read("subject").unwrap_or_default(),
+                subject: subject_of(&read("subject").unwrap_or_default()),
                 role: read("role").and_then(|role| named(&role, &Role::ALL, Role::name)),
                 title: read("title").unwrap_or_default(),
                 written: read("written").unwrap_or_default(),
@@ -300,15 +343,28 @@ pub(crate) fn logical(path: &str) -> Result<LogicalPath, PluginError> {
     })
 }
 
-/// The folder a record of `kind` about `subject` goes in, ending in `/`: a
-/// folder beside the subject, which for a file is named as the file
-/// without its extension.
-pub(crate) fn folder(subject: &str, kind: Kind, role: Option<Role>) -> String {
+/// `subject` as records store it: with no `/` at its end, and a file
+/// named without its `.md` or `.json`, as the folder beside it is, so
+/// `/tasks/fix.md` and `/tasks/fix` are one subject.
+pub(crate) fn subject_of(subject: &str) -> String {
     let trimmed = subject.trim_end_matches('/');
     let base = [".md", ".json"]
         .iter()
         .find_map(|extension| trimmed.strip_suffix(extension))
         .unwrap_or(trimmed);
+    if base.is_empty() {
+        "/".to_owned()
+    } else {
+        base.to_owned()
+    }
+}
+
+/// The folder a record of `kind` about `subject` goes in, ending in `/`: a
+/// folder beside the subject, which for a file is named as the file
+/// without its extension.
+pub(crate) fn folder(subject: &str, kind: Kind, role: Option<Role>) -> String {
+    let subject = subject_of(subject);
+    let base = subject.trim_end_matches('/');
     match kind {
         Kind::Handoff => format!("{base}/handoffs/"),
         Kind::Research => format!("{base}/research/"),

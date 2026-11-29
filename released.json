@@ -10326,6 +10326,7 @@
           [
             "commit",
             "frontmatter",
+            "notes",
             "outcome",
             "path",
             "supersedes",
@@ -10343,6 +10344,16 @@
         "type": [
           "null",
           "object"
+        ]
+      },
+      "output.files[].notes": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.files[].notes[]": {
+        "type": [
+          "string"
         ]
       },
       "output.files[].outcome": {
@@ -20072,7 +20083,7 @@
     "handoff::board::refused",
     "handoff::call::bad_input",
     "handoff::call::unknown_capability",
-    "handoff::frontmatter::dropped",
+    "handoff::frontmatter::carried",
     "handoff::frontmatter::unreadable",
     "handoff::path::not_a_file",
     "handoff::path::not_found",
@@ -20085,7 +20096,9 @@
     "handoff::write::incomplete",
     "handoff::write::no_author",
     "handoff::write::no_role",
+    "handoff::write::not_current",
     "handoff::write::over_budget",
+    "handoff::write::raced",
     "handoff::write::subject_relative",
     "jira::board::refused",
     "jira::call::bad_input",

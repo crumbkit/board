@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::doc::{Held, held, order, read, split};
+use crate::doc::{Held, held, order, read, split, subject_of};
 use crate::records::{Kind, Role};
 use crate::{hinted, warn};
 
@@ -88,6 +88,7 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         kind,
     } = PluginError::read_input("handoff", "show", input)?;
     let kind = kind.unwrap_or(Kind::Handoff);
+    let subject = subject_of(&subject);
     let mut found: Vec<Held> = (held(host)?.into_iter())
         .filter(|held| held.current() && held.kind == Some(kind) && held.subject == subject)
         .filter(|held| role.is_none() || held.role == role)
@@ -149,6 +150,7 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         all,
     } = PluginError::read_input("handoff", "list", input)?;
     let all = all.unwrap_or(false);
+    let subject = subject.as_deref().map(subject_of);
     let mut found: Vec<Held> = (held(host)?.into_iter())
         .filter(|held| all || held.current())
         .filter(|held| {

@@ -2,14 +2,18 @@
 //! record it replaces marked superseded in the same put.
 
 use board_ops::{Host, PluginError};
+
 use board_plugin::shape::{Actor, BoardPath, Person, Prose, SessionId, Slug};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use board_model::Code;
+use board_ops::PutError;
+
 use crate::doc::{
-    Front, GIVEN, Held, actor, file_name, folder, held, named, now, read, split, superseded,
-    unknown_actor,
+    Front, GIVEN, Held, actor, carried, file_name, folder, held, named, now, order, read, split,
+    subject_of, superseded, unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
 use crate::{hinted, refused, warn};
@@ -94,7 +98,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let mut warnings = Vec::new();
     let body = given.body.clone().unwrap_or_default();
     let parts = split(&body, "the body")?;
-    let mut found = parts.fields.unwrap_or_default();
+    let mut found = parts.fields.clone().unwrap_or_default();
     // A record's own `$type` is the one Board fills.
     found.remove("$type");
     let Named {
@@ -109,15 +113,16 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     if !dropped.is_empty() {
         warnings.push(warn(
             host,
-            "handoff::frontmatter::dropped",
+            "handoff::frontmatter::carried",
             format!(
-                "the body's frontmatter held {}, which the write drops: Board fills $type, by, \
-                 written and status, and the type has no other field",
+                "the body's frontmatter held {}, which the type has no field for, so the write \
+                 moves them into the body, as written, under the frontmatter",
                 dropped.join(", ")
             ),
             &[("fields", json!(dropped))],
         ));
     }
+    let body = carried(&parts, &dropped) + parts.body;
     let by = writer(host, &given, &mut warnings);
     let written = now(host);
     let path = format!(
@@ -135,7 +140,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         status: Status::Current,
         superseded_by: None,
     };
-    let text = front.text(parts.body);
+    let text = front.text(&body);
     if kind == Kind::Handoff && text.len() > HANDOFF_BYTES {
         warnings.push(warn(
             host,
@@ -148,21 +153,142 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             &[("bytes", json!(text.len())), ("rule", json!(BUDGET_RULE))],
         ));
     }
-    let replaced = replaced(host, &front, given.supersedes.as_deref())?;
-    let mut lines = vec![json!({"path": path, "expect": "none", "text": text})];
-    for old in &replaced {
-        let (held_text, blob) = read(host, &old.path)?;
-        let marked = superseded(&held_text, &path, &old.path)?;
-        lines.push(json!({"path": old.path, "expect": blob, "text": marked}));
+    // A record this write replaces can change before the put commits, as
+    // when another session writes for the same subject at once; the put is
+    // then refused as stale and the write reads the board again.
+    let mut tries = 0;
+    let (olds, report) = loop {
+        let olds = replaced(host, &front, given.supersedes.as_deref())?;
+        let mut lines = vec![json!({"path": path, "expect": "none", "text": text})];
+        for old in &olds {
+            let (held_text, blob) = read(host, &old.path)?;
+            let marked = superseded(&held_text, &path, &old.path)?;
+            lines.push(json!({"path": old.path, "expect": blob, "text": marked}));
+        }
+        tries += 1;
+        match host.put(&lines) {
+            Ok(report) => break (olds, report),
+            Err(error) if error.code() == Code::PutStale && tries < TRIES => {}
+            Err(error) => return Err(raced(&error)),
+        }
+    };
+    let mut marked: Vec<String> = olds.into_iter().map(|held| held.path).collect();
+    let mut commit = report.commit.map(|commit| commit.to_string());
+    if kind.supersedes_by_itself() {
+        let settled = settle(host, &front, &path)?;
+        if let Some(winner) = &settled.winner {
+            warnings.push(warn(
+                host,
+                "handoff::write::not_current",
+                format!(
+                    "another write for {} wrote {winner} at the same time, which is current; \
+                     this record is marked superseded by it",
+                    front.subject
+                ),
+                &[("current", json!(winner))],
+            ));
+        }
+        marked.extend(settled.superseded);
+        commit = settled.commit.or(commit);
     }
-    let report = (host.put(&lines)).map_err(|error| refused("put --batch", &error.refusal()))?;
     let output = Output {
         path,
-        superseded: replaced.into_iter().map(|held| held.path).collect(),
-        commit: report.commit.map(|commit| commit.to_string()),
+        superseded: marked,
+        commit,
         warnings,
     };
     Ok(serde_json::to_value(output).expect("the output is plain strings"))
+}
+
+/// How many puts a write and [`settle`] each try before the write is
+/// refused as `handoff::write::raced`. Each refused put means another
+/// writer committed, so a few writes at once settle well within this.
+const TRIES: usize = 10;
+
+/// What [`settle`] found and did.
+#[derive(Default)]
+struct Settled {
+    /// The record that stays current, when it is another writer's.
+    winner: Option<String>,
+    /// The other writers' records it marked superseded.
+    superseded: Vec<String>,
+    /// The commit that marked them.
+    commit: Option<String>,
+}
+
+/// Leaves one current record with `front`'s kind, subject and role, after
+/// the write of `path`. A write finds the current record in the index
+/// before its put, so two first writes at once each find none and both
+/// stay current. After its put, each writer reads the board again and
+/// marks every current record of the group but the newest, by `written`
+/// and then by path, superseded by it, expecting each of them and the
+/// newest unchanged. A writer whose put is refused because another writer
+/// changed one of them reads again, and the writer that commits last reads
+/// every record, so the group ends with one current record.
+fn settle(host: &dyn Host, front: &Front, path: &str) -> Result<Settled, PluginError> {
+    let mut settled = Settled::default();
+    for _ in 0..TRIES {
+        let mut current: Vec<Held> = (held(host)?.into_iter())
+            .filter(|held| held.current() && held.kind == Some(front.kind))
+            .filter(|held| held.subject == front.subject && held.role == front.role)
+            .collect();
+        current.sort_by(|a, b| (order(&a.written), &a.path).cmp(&(order(&b.written), &b.path)));
+        let Some(newest) = current.pop() else {
+            return Ok(settled);
+        };
+        if newest.path != path {
+            settled.winner = Some(newest.path.clone());
+        }
+        if current.is_empty() {
+            return Ok(settled);
+        }
+        // The newest is put back as it is, expecting its blob, so a put
+        // whose view missed another writer superseding it is refused.
+        let (text, blob) = read(host, &newest.path)?;
+        let mut lines = vec![json!({"path": newest.path, "expect": blob, "text": text})];
+        for old in &current {
+            let (text, blob) = read(host, &old.path)?;
+            lines.push(json!({
+                "path": old.path,
+                "expect": blob,
+                "text": superseded(&text, &newest.path, &old.path)?,
+            }));
+        }
+        match host.put(&lines) {
+            Ok(report) => {
+                settled.superseded.extend(
+                    (current.into_iter())
+                        .map(|held| held.path)
+                        .filter(|marked| marked != path),
+                );
+                settled.commit = report.commit.map(|commit| commit.to_string());
+                return Ok(settled);
+            }
+            Err(error) if error.code() == Code::PutStale => {}
+            Err(error) => return Err(raced(&error)),
+        }
+    }
+    Ok(settled)
+}
+
+/// The refusal of a write's put: `handoff::write::raced` when a record it
+/// expected changed under it, as when another session wrote for the same
+/// subject at once, and Board's refusal otherwise.
+pub(crate) fn raced(error: &PutError) -> PluginError {
+    if error.code() != Code::PutStale {
+        return refused("put --batch", &error.refusal());
+    }
+    hinted(
+        "handoff::write::raced",
+        format!(
+            "other writes kept changing the records this write meant to replace before it \
+             committed, {TRIES} times, so nothing was written"
+        ),
+        &[],
+        "run the same `board handoff write` again; it then supersedes the record the other \
+         write left current"
+            .to_owned(),
+    )
 }
 
 /// The kind, subject, role and title, from the flags or else the body's
@@ -214,7 +340,7 @@ fn named_fields(given: &Input, found: &Map<String, Value>) -> Result<Named, Plug
     }
     Ok(Named {
         kind,
-        subject,
+        subject: subject_of(&subject),
         role,
         title,
     })

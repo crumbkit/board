@@ -86,12 +86,119 @@ fn write_fills_what_it_knows_writes_beside_the_subject_and_prints_the_path() {
             "status": "current",
         })
     );
+    let text = board.read(path.trim_start_matches('/'));
     assert!(
-        board
-            .read(path.trim_start_matches('/'))
-            .ends_with("---\n# Lead handoff\n\nNext: land #440.\n")
+        text.starts_with(
+            "---\n$type: \"handoff/doc/v1\"\ntitle: \"Lead handoff\"\nkind: \"handoff\"\n\
+             subject: \"/projects/lead\"\nrole: \"lead\"\nby: "
+        ),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("---\n# Lead handoff\n\nNext: land #440.\n"),
+        "{text}"
     );
     assert_eq!(board.checked(path), codes(&[(path, None)]));
+}
+
+#[test]
+fn skills_install_beside_a_home_handoff_skill_that_is_not_boards_writes_handoff_records() {
+    let board = board();
+    let home = Scenario::new();
+    let theirs = "---\nname: handoff\ndescription: 'The home handoff skill.'\n---\n";
+    home.write("skills/handoff/SKILL.md", Item::File(theirs));
+    let skills = home.workdir().join("skills");
+    let installed = board.run(&["skills", "install", "--dir", skills.to_str().unwrap()]);
+    assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
+    let ours = std::fs::read_to_string(skills.join("handoff-records/SKILL.md")).unwrap();
+    assert!(ours.starts_with("---\nname: handoff-records\n"), "{ours}");
+    assert_eq!(
+        std::fs::read_to_string(skills.join("handoff/SKILL.md")).unwrap(),
+        theirs
+    );
+}
+
+#[test]
+fn first_writes_at_once_for_one_subject_and_role_leave_one_current_record() {
+    let board = board();
+    // The fixture is not Send, so each racer runs `board` itself in the
+    // fixture's root with its cache.
+    let (root, cache, path) = (
+        board.board.workdir().to_owned(),
+        board.cache.path().to_owned(),
+        board.path.clone(),
+    );
+    let written: Vec<Value> = std::thread::scope(|scope| {
+        let racers: Vec<_> = (0..4)
+            .map(|racer| {
+                let (root, cache, path) = (&root, &cache, &path);
+                scope.spawn(move || {
+                    let title = format!("Racer {racer}");
+                    let mut arguments = vec!["--json", "call", "handoff.write"];
+                    let given = lead(&title, "r\n");
+                    arguments.extend(flags(&given));
+                    arguments.extend(["--session", SESSION]);
+                    let (output, _) =
+                        cached_with(root, None, Some(cache), path, &[], &arguments, b"");
+                    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+                    json(&output)["data"]["output"].clone()
+                })
+            })
+            .collect();
+        racers
+            .into_iter()
+            .map(|racer| racer.join().unwrap())
+            .collect()
+    });
+    let listed = board.call("handoff.list", &["--subject", "/projects/lead"]);
+    let current = listed["records"].as_array().unwrap();
+    assert_eq!(current.len(), 1, "{listed}");
+    let winner = &current[0]["path"];
+    // A racer that found an earlier one's record supersedes it in its own
+    // put, so each superseded record leads, through superseded_by, to the
+    // one current record.
+    for output in &written {
+        let mut at = output["path"].clone();
+        for _ in 0..written.len() {
+            let front = board.front(at.as_str().unwrap());
+            if front["status"] == json!("current") {
+                break;
+            }
+            at = front["superseded_by"].clone();
+        }
+        assert_eq!(&at, winner, "{output}");
+    }
+}
+
+#[test]
+fn a_write_about_a_task_file_supersedes_the_handoff_adopt_gave_the_same_task() {
+    let board = board();
+    board
+        .write("tasks/fix.md", "# Fix\n")
+        .write("tasks/fix/handoffs/2026-11-20-old.md", "# Old\n");
+    board.committing();
+    let old = "/tasks/fix/handoffs/2026-11-20-old.md";
+    let adopted = board.call("handoff.adopt", &["--path", old]);
+    assert_eq!(
+        adopted["files"][0]["frontmatter"]["subject"],
+        json!("/tasks/fix")
+    );
+    let written = board.handoff(&[
+        "--kind",
+        "handoff",
+        "--subject",
+        "/tasks/fix.md",
+        "--title",
+        "New",
+        "--body",
+        "n\n",
+    ]);
+    assert_eq!(written["superseded"], json!([old]));
+    let path = written["path"].as_str().unwrap();
+    assert!(path.starts_with("/tasks/fix/handoffs/"), "{path}");
+    assert_eq!(board.front(path)["subject"], json!("/tasks/fix"));
+    let shown = board.call("handoff.show", &["--subject", "/tasks/fix.md"]);
+    assert_eq!(shown["path"], json!(path));
 }
 
 #[test]
@@ -264,10 +371,44 @@ fn a_bodys_frontmatter_fills_flags_and_an_unknown_field_is_dropped_with_a_warnin
         (&front["title"], front.get("owner")),
         (&json!("From the body"), None)
     );
+    let text = board.read(path.trim_start_matches('/'));
     assert!(
-        board
-            .read(path.trim_start_matches('/'))
-            .ends_with("---\nkept\n")
+        text.ends_with("---\nThe frontmatter held these fields, which handoff/doc/v1 has no place for:\n\n```yaml\nowner: ana\n```\n\nkept\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn adopt_carries_the_fields_the_type_has_no_place_for_into_the_body_and_the_dry_run_says_so() {
+    let board = board();
+    let held =
+        "---\nStatus: blocked on review\nNext: land 440\ntitle: Board handoff\n---\n# Board\n";
+    board.write("projects/board/handoff.md", held);
+    board.committing();
+    let flags = [
+        "--path",
+        "/projects/board/handoff.md",
+        "--written",
+        "2026-11-20T09:00:00Z",
+    ];
+    let dry: Vec<&str> = flags.iter().copied().chain(["--dry-run"]).collect();
+    let planned = board.call("handoff.adopt", &dry);
+    let notes = planned["files"][0]["notes"].to_string();
+    assert!(notes.contains("Next, Status"), "{notes}");
+    let adopted = board.call("handoff.adopt", &flags);
+    assert_eq!(adopted["files"][0]["outcome"], json!("adopted"));
+    let text = board.read("projects/board/handoff.md");
+    assert!(
+        text.ends_with(
+            "---\nThe frontmatter held these fields, which handoff/doc/v1 has no place for:\n\n\
+             ```yaml\nStatus: blocked on review\nNext: land 440\n```\n\n# Board\n"
+        ),
+        "{text}"
+    );
+    let front = board.front("/projects/board/handoff.md");
+    assert_eq!(
+        (&front["title"], front.get("Status")),
+        (&json!("Board handoff"), None)
     );
 }
 
@@ -352,6 +493,17 @@ fn adopt_dry_run_writes_nothing_and_says_what_each_file_would_gain() {
         ]
     );
     assert!(files[0]["why"].as_str().unwrap().contains("tasks/task/v3"));
+    // The role came from --role alone, and the old file's name names a
+    // topic, so the dry run asks the owner to check it; handoff.md is the
+    // role's own handoff and gets no such note, only that it is undated.
+    let notes = files[1]["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].as_str().unwrap().contains("names no date"),
+        "{notes:?}"
+    );
+    let note = files[2]["notes"][0].as_str().unwrap();
+    assert!(note.contains("--role lead"), "{note}");
     // handoff.md names no date, so it is written now, the newest.
     assert_eq!(files[1]["frontmatter"]["status"], json!("current"));
     assert_eq!(files[1]["frontmatter"]["title"], json!("handoff"));

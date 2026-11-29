@@ -1,9 +1,9 @@
 ---
-name: handoff
+name: handoff-records
 description: 'Handoffs, research reports, retros and role state as typed records, each current or superseded. Use it to write a handoff or report and to read the current one.'
 ---
 
-# handoff
+# handoff-records
 
 A handoff, a research report, a retro or a role's state is a Markdown file
 whose frontmatter is a `handoff/doc/v1` record. It lies beside its subject,
@@ -42,8 +42,10 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - A role-state record needs `--role`, one of `lead`, `orchestrator`,
   `asker`, `assistant` and `worker`. It goes in `roles/<role>/`.
 - The body may start with frontmatter. Its `title`, `kind`, `subject` and
-  `role` fill what no flag gives, and any other field is dropped with a
-  warning.
+  `role` fill what no flag gives, and any other field moves into the body,
+  as written, in a fenced `yaml` block under the new frontmatter.
+- A subject that is a file, such as a task's `/tasks/fix.md`, is stored as
+  `/tasks/fix`; either spelling finds the same records.
 - Give the body as `--body=<text>`, with `=`, because a body that starts
   with `---` is otherwise read as a flag. To send it as JSON instead, pipe
   `{"body": "..."}` and add `--stdin`; the flags replace the fields of the
@@ -57,15 +59,22 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 `--path` for several files.
 
 - Each file keeps its body byte for byte and stays where it lies. Each
-  adopted file is one commit.
+  adopted file is one commit. Frontmatter fields the type has no place for
+  move into the body, as written, above the old body.
+- Each file in the output has `notes` for the owner to check before the
+  real run: fields moved into the body, a role that only `--role` gave to
+  a file whose name names a topic, and a file with no date.
 - A folder named `handoffs`, `handoff-archive`, `research`, `retros` or
   `roles/<role>` above the file gives its kind and its subject. A file named
   `handoff.md` is a handoff about its folder, and one named for a role, such
-  as `orchestrator.md`, is that role's state. Pass `--kind`, `--subject` and
+  as `orchestrator.md`, is that role's state. A file named
+  `handoff-<date>.md` is a handoff too, but a name such as
+  `handoff-efficiency-20261124.md` says nothing. Pass `--kind`, `--subject` and
   `--role` where the path says nothing.
 - The title is the file's first `# ` heading, else its name. `written` is
   `--written`, else the file's `written`, `updated` or `date` frontmatter,
-  else the last date its path names, else now with a warning.
+  else the last date its path names, such as `20261125T0047Z` or
+  `2026-11-22-0320`, else now with a warning.
 - Among the files and the records already typed, the newest handoff or role
   state per subject and role becomes current and the rest are superseded by
   it.
@@ -82,5 +91,16 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
   command its hint names.
 - `handoff::supersedes::not_a_record` and `not_current`: name a current
   `handoff/doc/v1` record, or adopt the file first.
+- `handoff::write::raced`: other writes kept changing the record this write
+  replaces, and nothing was written. Run the same write again.
+- `handoff::write::not_current` (a warning): another session wrote a newer
+  record for the same subject and role at the same moment; it is current.
+- `handoff::frontmatter::carried` (a warning): fields moved into the body.
 - `handoff::adopt::skipped` (a warning): the file is not Markdown, already
   typed, or its kind or subject is unknown; the `why` says which.
+- `handoff::adopt::undated` (a warning): the file names no date; pass
+  `--written`.
+- `handoff::show::several_current` (a warning): show printed the newest of
+  several current records.
+- `handoff::path::not_found`, `not_a_file` and `not_text`: the path names
+  no Markdown file.

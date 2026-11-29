@@ -116,7 +116,7 @@ fn manifest() -> Value {
         "$type": "board/plugin-manifest/v1",
         "name": PLUGIN,
         "version": "0.1.0",
-        // SKILL.md's description, the callout an agent sees first.
+        // The handoff-records skill's description, the callout an agent sees first.
         "description": "Handoffs, research reports, retros and role state as typed records, each \
             current or superseded. Use it to write a handoff or report and to read the current one.",
         "metadata": {"area": "planning"},

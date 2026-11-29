@@ -11,13 +11,14 @@ use serde_json::json;
 
 use super::*;
 use crate::adopt::{Inferred, date_in, heading, infer, moment_of};
-use crate::doc::{file_name, folder, slug, split, superseded};
-use crate::records::{Kind, Role};
+use crate::doc::{Front, carried, file_name, folder, slug, split, subject_of, superseded};
+use crate::records::{Kind, Role, Status};
+use crate::write::raced;
 
 /// The `description` of SKILL.md's frontmatter, a single-quoted YAML
 /// scalar on one line.
 fn skill_description() -> String {
-    let skill = include_str!("../../../plugins/handoff/SKILL.md");
+    let skill = include_str!("../../../plugins/handoff/skills/handoff-records/SKILL.md");
     let line = (skill.lines())
         .find_map(|line| line.strip_prefix("description: "))
         .unwrap();
@@ -235,6 +236,18 @@ fn adopt_reads_kind_subject_and_role_from_where_a_file_lies() {
         }
     );
     assert_eq!(infer("/projects/lead/notes.md"), Inferred::default());
+    assert_eq!(
+        infer("/projects/lead/handoff-2026-11-20.md"),
+        inferred(Kind::Handoff, "/projects/lead", None)
+    );
+    // A name after `handoff-` that is not a date names a topic or a study,
+    // which the path does not say is a handoff.
+    for path in [
+        "/projects/lead/handoff-efficiency-20261124.md",
+        "/projects/deadband/handoff-cleanup.md",
+    ] {
+        assert_eq!(infer(path), Inferred::default(), "{path}");
+    }
 }
 
 #[test]
@@ -259,6 +272,23 @@ fn adopt_reads_the_last_date_a_path_names_and_the_first_heading() {
         date_in("/handoffs/2026-11-20/b-20261121.md").as_deref(),
         Some("2026-11-21T00:00:00Z")
     );
+    assert_eq!(
+        date_in("/p/handoff-archive/2026-11-22-0320.md").as_deref(),
+        Some("2026-11-22T03:20:00Z")
+    );
+    assert_eq!(
+        date_in("/p/handoff-archive/20261122-2330.md").as_deref(),
+        Some("2026-11-22T23:30:00Z")
+    );
+    // Four digits that are no time of day, or more than four, are no time.
+    assert_eq!(
+        date_in("/p/2026-11-22-2561.md").as_deref(),
+        Some("2026-11-22T00:00:00Z")
+    );
+    assert_eq!(
+        date_in("/p/2026-11-22-12345.md").as_deref(),
+        Some("2026-11-22T00:00:00Z")
+    );
     assert_eq!(date_in("/p/handoff.md"), None);
     assert_eq!(date_in("/p/20261340.md"), None);
     assert_eq!(date_in("/p/123456789.md"), None);
@@ -276,4 +306,66 @@ fn adopt_reads_the_last_date_a_path_names_and_the_first_heading() {
         Some("2026-11-20T09:00:00Z")
     );
     assert_eq!(moment_of("yesterday"), None);
+}
+
+#[test]
+fn a_subject_that_names_a_file_is_kept_without_its_extension_as_its_folder_is() {
+    assert_eq!(subject_of("/tasks/fix.md"), "/tasks/fix");
+    assert_eq!(subject_of("/tasks/fix"), "/tasks/fix");
+    assert_eq!(subject_of("/projects/lead/"), "/projects/lead");
+    assert_eq!(subject_of("/changes/x.json"), "/changes/x");
+    assert_eq!(subject_of("/"), "/");
+}
+
+#[test]
+fn the_frontmatter_lists_its_fields_in_the_order_the_type_does() {
+    let front = Front {
+        title: "T".to_owned(),
+        kind: Kind::Handoff,
+        subject: "/projects/lead".to_owned(),
+        role: Some(Role::Lead),
+        by: board_plugin::shape::Actor {
+            session: Some("local_ab12".to_owned()),
+            ..Default::default()
+        },
+        written: "2026-11-25T00:47:48Z".to_owned(),
+        status: Status::Superseded,
+        superseded_by: Some("/p/b.md".to_owned()),
+    };
+    assert_eq!(
+        front.text("body\n"),
+        "---\n$type: \"handoff/doc/v1\"\ntitle: \"T\"\nkind: \"handoff\"\n\
+         subject: \"/projects/lead\"\nrole: \"lead\"\nby: {\"session\":\"local_ab12\"}\n\
+         written: \"2026-11-25T00:47:48Z\"\nstatus: \"superseded\"\n\
+         superseded_by: \"/p/b.md\"\n---\nbody\n"
+    );
+}
+
+#[test]
+fn the_fields_the_type_has_no_place_for_are_carried_into_the_body_as_written() {
+    let text = "---\nStatus: blocked on review\ntitle: T\nnotes:\n  - one\n  - two\nNext: land 440\r\n---\n# Body\n";
+    let parts = split(text, "/a.md").unwrap();
+    assert_eq!(
+        carried(&parts, &["Status", "notes", "Next"]),
+        "The frontmatter held these fields, which handoff/doc/v1 has no place for:\n\n\
+         ```yaml\nStatus: blocked on review\nnotes:\n  - one\n  - two\nNext: land 440\r\n```\n\n"
+    );
+    assert_eq!(carried(&parts, &[]), "");
+}
+
+#[test]
+fn a_put_refused_because_a_record_changed_under_it_asks_for_the_write_again() {
+    let stale = board_ops::PutError::Stale {
+        path: "/projects/lead/handoffs/a.md".parse().unwrap(),
+        found: None,
+    };
+    let refused = raced(&stale);
+    assert_eq!(refused.code, "handoff::write::raced");
+    let hint = refused.hint.unwrap();
+    assert!(
+        hint.contains("run the same `board handoff write` again"),
+        "{hint}"
+    );
+    let other = board_ops::PutError::TooManyLines;
+    assert_eq!(raced(&other).code, "handoff::board::refused");
 }

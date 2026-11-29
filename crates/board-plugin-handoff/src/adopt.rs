@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::doc::{
-    Front, GIVEN, actor, held, named, now, order, read, split, superseded, unknown_actor,
+    Front, GIVEN, actor, carried, held, named, now, order, read, split, subject_of, superseded,
+    unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
 use crate::{refused, warn};
@@ -79,6 +80,10 @@ struct File {
     frontmatter: Option<Map<String, Value>>,
     /// The typed records the file's commit marks superseded by it.
     supersedes: Vec<String>,
+    /// What the owner should check before adopting the file: fields moved
+    /// into the body, a role only --role gave to a file whose name names a
+    /// topic, and a file dated by the call.
+    notes: Vec<String>,
     /// The commit that holds the file, or null for a dry run, a skipped
     /// file, or a board that does not commit each put.
     commit: Option<String>,
@@ -98,6 +103,10 @@ struct Planned {
     blob: String,
     text: String,
     body_at: usize,
+    /// The block of frontmatter fields the type has no place for, which
+    /// opens the new body.
+    carried: String,
+    notes: Vec<String>,
     front: Front,
     supersedes: Vec<(String, String)>,
 }
@@ -141,6 +150,7 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                     why: Some(why),
                     frontmatter: None,
                     supersedes: Vec::new(),
+                    notes: Vec::new(),
                     commit: None,
                 });
             }
@@ -153,7 +163,9 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     for plan in planned {
         let mut commit = None;
         if !dry_run {
-            let text = plan.front.text(&plan.text[plan.body_at..]);
+            let text = plan
+                .front
+                .text(&(plan.carried.clone() + &plan.text[plan.body_at..]));
             let mut lines = vec![json!({"path": plan.path, "expect": plan.blob, "text": text})];
             for (old, _) in &plan.supersedes {
                 let (held_text, blob) = read(host, old)?;
@@ -173,12 +185,42 @@ pub(crate) fn adopt(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             why: None,
             frontmatter: Some(plan.front.fields()),
             supersedes: plan.supersedes.into_iter().map(|(path, _)| path).collect(),
+            notes: plan.notes,
             commit,
             path: plan.path,
         });
     }
     let output = Output { dry_run, files };
     Ok(serde_json::to_value(output).expect("the output is plain strings"))
+}
+
+/// The fields of `path`'s frontmatter the type has no place for, which
+/// adopt moves into the body, warning and noting that it does.
+fn moved(
+    host: &dyn Host,
+    path: &str,
+    fields: &Map<String, Value>,
+    notes: &mut Vec<String>,
+) -> Vec<String> {
+    let dropped: Vec<String> = (fields.keys())
+        .filter(|key| !GIVEN.contains(&key.as_str()) && key.as_str() != "written")
+        .cloned()
+        .collect();
+    if !dropped.is_empty() {
+        let message = format!(
+            "its frontmatter held {}, which the type has no field for, so adopt moves them \
+             into the body, as written, under the new frontmatter",
+            dropped.join(", ")
+        );
+        warn(
+            host,
+            "handoff::frontmatter::carried",
+            format!("{path}: {message}"),
+            &[("path", json!(path)), ("fields", json!(dropped))],
+        );
+        notes.push(message);
+    }
+    dropped
 }
 
 /// What `path` gains, or why it is skipped.
@@ -200,22 +242,9 @@ fn plan(
         return Err(format!("it already has frontmatter of type {typed}"));
     }
     let body_at = text.len() - parts.body.len();
-    let fields = parts.fields.unwrap_or_default();
-    let dropped: Vec<String> = (fields.keys())
-        .filter(|key| !GIVEN.contains(&key.as_str()) && key.as_str() != "written")
-        .cloned()
-        .collect();
-    if !dropped.is_empty() {
-        warn(
-            host,
-            "handoff::frontmatter::dropped",
-            format!(
-                "{path}'s frontmatter held {}, which adopt drops",
-                dropped.join(", ")
-            ),
-            &[("path", json!(path)), ("fields", json!(dropped))],
-        );
-    }
+    let fields = parts.fields.clone().unwrap_or_default();
+    let mut notes = Vec::new();
+    let dropped = moved(host, path, &fields, &mut notes);
     let text_of = |key: &str| fields.get(key).and_then(Value::as_str).map(str::to_owned);
     let inferred = infer(path);
     let kind = (given.kind)
@@ -226,9 +255,21 @@ fn plan(
         .or_else(|| text_of("subject"))
         .or(inferred.subject)
         .ok_or("where it lies does not say its subject; pass --subject")?;
-    let role = (given.role)
-        .or_else(|| text_of("role").and_then(|role: String| named(&role, &Role::ALL, Role::name)))
-        .or(inferred.role);
+    let subject = subject_of(&subject);
+    let held_role = text_of("role").and_then(|role: String| named(&role, &Role::ALL, Role::name));
+    let role = (given.role).or(held_role).or(inferred.role);
+    if let Some(flagged) = given
+        .role
+        .filter(|_| held_role.is_none() && inferred.role.is_none())
+        && topical(stem(path))
+    {
+        notes.push(format!(
+            "its role {0} comes from --role {0} alone, and its name {1} may name a topic; \
+             check that it is the {0}'s handoff and not a handoff about {1}",
+            flagged.name(),
+            stem(path)
+        ));
+    }
     if kind == Kind::RoleState && role.is_none() {
         return Err("a role-state record needs a role; pass --role".to_owned());
     }
@@ -244,6 +285,15 @@ fn plan(
         })
         .or_else(|| date_in(path));
     let written = written.unwrap_or_else(|| {
+        let newest = if kind.supersedes_by_itself() {
+            ", which makes it the newest of its subject and role"
+        } else {
+            ""
+        };
+        notes.push(format!(
+            "it names no date, so adopt dates it by the call{newest}; pass --written to say \
+             when it was written"
+        ));
         warn(
             host,
             "handoff::adopt::undated",
@@ -255,6 +305,11 @@ fn plan(
     Ok(Planned {
         path: path.to_owned(),
         blob,
+        carried: carried(
+            &parts,
+            &dropped.iter().map(String::as_str).collect::<Vec<_>>(),
+        ),
+        notes,
         text,
         body_at,
         front: Front {
@@ -343,8 +398,10 @@ fn settle(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
 /// What where `path` lies says: below a `handoffs/`, `handoff-archive/`,
 /// `research/` or `retros/` folder, its kind and the subject above that
 /// folder; below `roles/<role>/`, role state; a file named `handoff.md` or
-/// `handoff-*.md`, a handoff about its folder; a file named for a role,
-/// such as `orchestrator.md`, that role's state.
+/// `handoff-<date>.md`, a handoff about its folder; a file named for a role,
+/// such as `orchestrator.md`, that role's state. A name after `handoff-`
+/// that is not a date, such as `handoff-efficiency-20261124.md`, may be a
+/// study or a topic, so it says nothing.
 pub(crate) fn infer(path: &str) -> Inferred {
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let Some((file, folders)) = segments.split_last() else {
@@ -376,7 +433,12 @@ pub(crate) fn infer(path: &str) -> Inferred {
     }
     let stem = file.strip_suffix(".md").unwrap_or(file);
     let parent = above(folders.len());
-    if stem == "handoff" || stem.starts_with("handoff-") {
+    let dated = |rest: &str| {
+        rest.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '-' | 'T' | 'Z'))
+            && date_in(rest).is_some()
+    };
+    if stem == "handoff" || stem.strip_prefix("handoff-").is_some_and(dated) {
         return Inferred {
             kind: Some(Kind::Handoff),
             subject: parent,
@@ -391,6 +453,24 @@ pub(crate) fn infer(path: &str) -> Inferred {
         };
     }
     Inferred::default()
+}
+
+/// Whether a file's name, `stem`, names a topic: a word in it, between
+/// `-` or `_`, holds a letter and is no compact time such as
+/// `20261125T0047Z`; `handoff` names none.
+fn topical(stem: &str) -> bool {
+    let stamp = |word: &str| {
+        word.strip_suffix('Z')
+            .and_then(|word| word.split_once('T'))
+            .is_some_and(|(day, time)| {
+                [day, time]
+                    .iter()
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+            })
+    };
+    stem != "handoff"
+        && (stem.split(['-', '_']))
+            .any(|word| word.chars().any(char::is_alphabetic) && !stamp(word))
 }
 
 /// The file's name without its folder or `.md`.
@@ -418,8 +498,9 @@ pub(crate) fn moment_of(text: &str) -> Option<String> {
 }
 
 /// The last moment `path` names, as `written` holds it: a compact UTC time
-/// such as `20261125T0047Z` or `20261125T004748Z`, or a day such as
-/// `2026-11-25` or `20261125`, read as its midnight in UTC.
+/// such as `20261125T0047Z` or `20261125T004748Z`, a day followed by
+/// `-HHMM`, such as `2026-11-22-0320`, read as that time in UTC, or a day
+/// such as `2026-11-25` or `20261125`, read as its midnight in UTC.
 pub(crate) fn date_in(path: &str) -> Option<String> {
     let bytes = path.as_bytes();
     let digits = |from: usize, count: usize| {
@@ -453,7 +534,19 @@ pub(crate) fn date_in(path: &str) -> Option<String> {
         };
         let mut clock = ("00", "00", "00");
         let mut next = end;
-        if bytes.get(end) == Some(&b'T') {
+        let of_day = |from: usize| {
+            text(from, 2).parse::<u8>().is_ok_and(|hour| hour < 24)
+                && text(from + 2, 2)
+                    .parse::<u8>()
+                    .is_ok_and(|minute| minute < 60)
+        };
+        if bytes.get(end) == Some(&b'-') && digits(end + 1, 4) && !digits(end + 5, 1) {
+            // A day then `-HHMM`, such as `2026-11-22-0320`.
+            if of_day(end + 1) {
+                clock = (text(end + 1, 2), text(end + 3, 2), "00");
+                next = end + 5;
+            }
+        } else if bytes.get(end) == Some(&b'T') {
             if digits(end + 1, 6) && bytes.get(end + 7) == Some(&b'Z') {
                 clock = (text(end + 1, 2), text(end + 3, 2), text(end + 5, 2));
                 next = end + 8;
