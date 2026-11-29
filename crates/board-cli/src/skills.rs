@@ -334,6 +334,28 @@ pub(crate) fn skills(
     }
 }
 
+/// The skills directory `board skills install` writes when `--dir` is left
+/// out, in `home`.
+pub(crate) fn default_dir(home: &Path) -> PathBuf {
+    home.join(DEFAULT)
+}
+
+/// Each Board folder in `dir` that `board skills install` would replace or
+/// remove: a stale one, whose files differ from this binary's, and a
+/// retired one. A folder that is not Board's, a missing skill and a
+/// directory that cannot be read give none, because `upgrade check` only
+/// names a step for skills this machine installed before.
+pub(crate) fn outdated(dir: &Path) -> Vec<String> {
+    let Ok(held) = read(dir) else {
+        return Vec::new();
+    };
+    let held = keyed(held, SKILLS);
+    (listed(SKILLS, &held, None).into_iter())
+        .filter(|(_, state)| matches!(state, Listed::Stale | Listed::Retired))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// The plugins `names` lists, once each, when each is one of the plugins
 /// `known` and there is at least one; else a `board::cli::usage` refusal
 /// that names the others and lists the known plugins. A known plugin that

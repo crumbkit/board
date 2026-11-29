@@ -3,10 +3,15 @@
 use std::ffi::OsString;
 use std::path::Path;
 
+use board_model::BINARY_NAME;
+use board_ops::Applying;
 use board_scenario::{Item, Scenario};
 
-use super::{board, board_environment, json, text};
+use super::{board, board_environment, context_in, json, text};
+use crate::config::Context;
 use crate::report::Output;
+use crate::run::run;
+use crate::timing::Ran;
 
 /// A cache directory whose release file names `release`, checked just now,
 /// so no run asks the network.
@@ -91,6 +96,122 @@ fn apply_writes_this_machines_note_and_a_rerun_writes_nothing() {
     assert_eq!(
         scenario.workdir().join("notes").read_dir().unwrap().count(),
         1
+    );
+}
+
+#[test]
+fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_with_no_min_board() {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    );
+    let mut opened = board_ops::Board::open(scenario.workdir(), None).unwrap();
+    opened.build_in(board_plugins::BUILT_IN.0);
+    opened.running("0.1.10", None);
+    let plugins = board_ops::Plugins::default();
+    let applied = opened
+        .upgrade_apply(&Applying {
+            plugins: &plugins,
+            cache: None,
+            commands: &[],
+            machine: Some("studio".to_owned()),
+            today: jiff::Zoned::now().date(),
+            rows: board_ops::RELEASE_ROWS,
+        })
+        .unwrap();
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.enabled, ["changes", "github", "rules"]);
+    assert_eq!(applied.migrated, ["github.migrate"]);
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(config["min_board"], "0.1.10");
+    for plugin in ["rules", "changes", "github"] {
+        let listed = config["plugins"].as_array().unwrap();
+        assert!(listed.contains(&serde_json::json!(plugin)), "{config}");
+    }
+}
+
+/// Runs `board` on the machine `studio`, with the cache in `cache` and the
+/// home directory `home`.
+fn at_home(home: &Path, cache: &Scenario, directory: &Path, arguments: &[&str]) -> Output {
+    let context = Context {
+        home: Some(home.to_path_buf()),
+        cache: Some(cache.workdir().to_path_buf()),
+        environment: board_plugin::Environment {
+            path: Some("/usr/bin:/bin".into()),
+            inherited: [(OsString::from("BOARD_MACHINE"), OsString::from("studio"))]
+                .into_iter()
+                .collect(),
+            ..board_plugin::Environment::default()
+        },
+        ..context_in(directory)
+    };
+    let arguments = std::iter::once(BINARY_NAME)
+        .chain(arguments.iter().copied())
+        .map(OsString::from);
+    run(arguments, &context, &mut &b""[..], &mut Ran::default())
+}
+
+/// The commands of the steps `upgrade check --json` printed.
+fn step_commands(output: &Output) -> Vec<String> {
+    let report = json(output);
+    (report["data"]["steps"].as_array().unwrap().iter())
+        .map(|step| step["command"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn after_an_install_that_stopped_before_the_skills_check_names_the_skills_step() {
+    let scenario = uncommitted();
+    let cache = cached("0.1.9");
+    let home = Scenario::new();
+    let skill = crate::skills::SKILLS[0].name;
+    // Crash point 1: the binary is new and a Board skill folder is old.
+    let marker = format!("board 0.1.8 {skill}\n");
+    home.write(
+        &format!(".claude/skills/{skill}/.board-skill"),
+        Item::File(&marker),
+    )
+    .write(
+        &format!(".claude/skills/{skill}/SKILL.md"),
+        Item::File("an older skill\n"),
+    );
+    let run = |arguments: &[&str]| at_home(home.workdir(), &cache, scenario.workdir(), arguments);
+    let checked = run(&["upgrade", "check", "--json"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
+    assert!(
+        step_commands(&checked).contains(&"board skills install".to_owned()),
+        "{}",
+        text(&checked.stdout)
+    );
+    let installed = run(&["skills", "install"]);
+    assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
+    let checked = run(&["upgrade", "check", "--json"]);
+    assert!(
+        !step_commands(&checked).contains(&"board skills install".to_owned()),
+        "{}",
+        text(&checked.stdout)
+    );
+}
+
+#[test]
+fn check_names_no_skills_step_for_a_home_with_no_board_skills() {
+    let scenario = uncommitted();
+    let cache = cached("0.1.9");
+    let home = Scenario::new();
+    let checked = at_home(
+        home.workdir(),
+        &cache,
+        scenario.workdir(),
+        &["upgrade", "check", "--json"],
+    );
+    assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
+    assert!(
+        !step_commands(&checked).contains(&"board skills install".to_owned()),
+        "{}",
+        text(&checked.stdout)
     );
 }
 

@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 use std::time::{Duration, SystemTime};
 
 use board_ops::{
-    Applied, Applying, Board, RELEASES_URL, Settings, UpgradeCheck, Variables, machine_in,
-    newest_release,
+    Applied, Applying, Board, MachineState, RELEASES_URL, Settings, Step, UpgradeCheck, Variables,
+    machine_in, newest_release,
 };
 use clap::Subcommand;
 use serde_json::{Value, json};
@@ -38,8 +38,10 @@ take, and the notes in /notes/ from the last 14 days. The newest release
 comes from `git ls-remote --tags --refs https://github.com/crumbkit/board`,
 kept for 24 hours in $XDG_CACHE_HOME/board/release.json. Offline, a cache
 under 7 days answers; otherwise the release is
-board::upgrade::release_unreachable and the rest still prints. Check writes
-nothing to the board.
+board::upgrade::release_unreachable and the rest still prints. Check names
+apply while the board's min_board is below a release build's version, and
+`board skills install` while a Board skill in ~/.claude/skills differs from
+this binary's. Check writes nothing to the board.
 
 --json prints board/upgrade-check-report/v1.
 
@@ -54,8 +56,9 @@ enables each plugin whose schemas the board holds older, runs the release's
 migrations, and then raises min_board to this release unless an enable or a
 migration refused. Last it writes /notes/<date>-board-<version>-on-<machine>.md
 unless that machine already has one for this release. A machine with no
-note for this release installs it before it writes the board again. Board
-stamps a schema with its release only once min_board is at or above 0.1.10.
+note for this release installs it before it writes the board again. Apply
+stamps a schema with its release only when the min_board it found is at or
+above 0.1.10.
 A source build writes only its note.
 
 --json prints board/upgrade-apply-report/v1.
@@ -113,7 +116,10 @@ pub(super) fn run(
             let newest = newest_release(context.cache.as_deref(), jiff::Timestamp::now(), &ask);
             let plugins = context.plugins.as_deref();
             match board.upgrade_check(plugins, newest, machine, today(context)) {
-                Ok(checked) => check(printer, &checked),
+                Ok(mut checked) => {
+                    skills_step(context, &mut checked);
+                    check(printer, &checked)
+                }
                 Err(error) => render::refused(printer, error.refusal()),
             }
         }
@@ -135,6 +141,35 @@ pub(super) fn run(
             }
         }
     }
+}
+
+/// Names `board skills install` first among `checked`'s steps when the
+/// machine runs the newest release and a Board skill in the default skills
+/// directory differs from this binary's, as it does when an install step
+/// stopped after the new binary was in place and before the skills were
+/// written. A machine that is behind or too old already has the install
+/// step, which ends with `board skills install`.
+fn skills_step(context: &Context, checked: &mut UpgradeCheck) {
+    if checked.state != MachineState::Current {
+        return;
+    }
+    let Some(home) = context.home.as_deref() else {
+        return;
+    };
+    let dir = crate::skills::default_dir(home);
+    let outdated = crate::skills::outdated(&dir);
+    if outdated.is_empty() {
+        return;
+    }
+    let step = Step {
+        command: "board skills install".to_owned(),
+        why: format!(
+            "{} in {} differ from this Board's skills; install replaces them",
+            outdated.join(", "),
+            dir.display()
+        ),
+    };
+    checked.steps.insert(0, step);
 }
 
 /// `upgrade check`: the machine's and the board's state, each step, and
