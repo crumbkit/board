@@ -331,6 +331,23 @@ fn a_type_that_names_nothing_finds_its_word_with_a_warning_and_exits_zero() {
     assert!(
         text(&excluded.stderr).starts_with("warning: -type:review names no type, so it is dropped")
     );
+    let listed = board(
+        scenario.workdir(),
+        None,
+        &["search", "type:question,quesiton"],
+    );
+    let named = board(scenario.workdir(), None, &["search", "type:question"]);
+    assert_eq!(listed.code, 0, "{}", text(&listed.stderr));
+    assert_eq!(text(&listed.stdout), text(&named.stdout));
+    assert!(!text(&listed.stdout).contains("no record matches"));
+    assert!(
+        text(&listed.stderr).starts_with(
+            "warning: type:quesiton names no type, so it is dropped; \
+             board search --filters lists the types\n"
+        ),
+        "{}",
+        text(&listed.stderr)
+    );
 }
 
 #[test]

@@ -44,11 +44,13 @@ The short type names are:
 `type:` also reads a short name's plural, such as `changes` or `tasks`, as
 the name, and prints `note: type:changes is read as type:change` on stderr.
 A `type:` value that names no short type, such as `type:review`, does not
-refuse the search. Board drops that value from the filter, searches for it as
-a word, and prints `warning: type:review names no type, so it is searched as
-the word review; board search --filters lists the types`. An excluded value
-that names no type, such as `-type:review`, is dropped and not searched, with
-a warning that says so. The canonical `query` in the JSON is the query as
+refuse the search. When it is the filter's only value, Board drops the filter,
+searches for the value as a word, and prints `warning: type:review names no
+type, so it is searched as the word review; board search --filters lists the
+types`. Beside other values, as in `type:task,quesiton`, the value is dropped
+and not searched, so the search still finds every task, with a warning that
+says so. An excluded value that names no type, such as `-type:review`, is also
+dropped and not searched. The canonical `query` in the JSON is the query as
 Board read it, such as `type:change` or `review`.
 
 A record's title is its `title` field. A record with no `title` uses the

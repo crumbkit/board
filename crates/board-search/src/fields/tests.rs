@@ -68,10 +68,46 @@ fn a_type_that_names_nothing_is_searched_as_its_word_with_a_warning() {
             ]
         )
     );
-    let (query, _) = read(&parse("type:task,review").unwrap());
-    assert_eq!(query.to_string(), "type:task review");
-    assert_eq!(query.parts()[1].span, Span::new(10, 16));
+    let (query, _) = read(&parse("budget type:review").unwrap());
+    assert_eq!(query.parts()[1].span, Span::new(12, 18));
     assert_eq!(read_text(r#"type:"a b""#).0, r#""a b""#);
+}
+
+#[test]
+fn a_type_that_names_nothing_beside_a_known_type_is_dropped_with_a_warning() {
+    assert_eq!(
+        read_text("budget type:task,quesiton"),
+        (
+            "budget type:task".to_owned(),
+            vec![
+                "warning: type:quesiton names no type, so it is dropped; board search --filters lists the types".to_owned()
+            ]
+        )
+    );
+    assert_eq!(
+        read_text("budget type:fix,quesiton").0,
+        "budget",
+        "a list of values that name no type searches none of them"
+    );
+}
+
+#[test]
+fn a_type_searched_as_a_word_prints_text_that_parses_back_to_the_same_query() {
+    for (text, canonical) in [
+        ("type:-zzqq task", r#""-zzqq" task"#),
+        ("type:from:me task", r#""from:me" task"#),
+        ("type:review task", "review task"),
+    ] {
+        let (query, _) = read(&parse(text).unwrap());
+        assert_eq!(query.to_string(), canonical, "{text}");
+        let terms = |query: &crate::query::Query| -> Vec<_> {
+            (query.parts().iter())
+                .map(|part| (part.term.clone(), part.negated))
+                .collect()
+        };
+        let again = parse(&query.to_string()).unwrap();
+        assert_eq!(terms(&again), terms(&query), "{text}");
+    }
 }
 
 #[test]

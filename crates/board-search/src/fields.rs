@@ -6,6 +6,7 @@
 use serde::Serialize;
 
 use crate::error::{ErrorCode, QueryError, message};
+use crate::parse::parse;
 use crate::query::{Field, Part, Query, Term, Value, needs_quotes};
 
 /// What a field's values are.
@@ -149,13 +150,18 @@ pub enum Reading {
         /// Whether a leading minus excludes the filter.
         negated: bool,
     },
-    /// The value names no short type. Its filter value is dropped, and when
-    /// the filter is not excluded the value is searched as a word.
-    Unknown {
+    /// The value names no short type and was its filter's only value, and
+    /// the filter is not excluded, so the value is searched as a word.
+    Searched {
         /// The value as typed.
         given: String,
-        /// Whether a leading minus excludes the filter, so the value is
-        /// dropped and not searched.
+    },
+    /// The value names no short type, and is dropped and not searched,
+    /// because the filter is excluded or holds other values.
+    Dropped {
+        /// The value as typed.
+        given: String,
+        /// Whether a leading minus excludes the filter.
         negated: bool,
     },
 }
@@ -174,18 +180,15 @@ impl Reading {
                 let minus = if *negated { "-" } else { "" };
                 format!("note: {minus}type:{given} is read as {minus}type:{name}")
             }
-            Self::Unknown {
-                given,
-                negated: false,
-            } => format!(
+            Self::Searched { given } => format!(
                 "warning: type:{given} names no type, so it is searched as the word {given}; board search --filters lists the types"
             ),
-            Self::Unknown {
-                given,
-                negated: true,
-            } => format!(
-                "warning: -type:{given} names no type, so it is dropped; board search --filters lists the types"
-            ),
+            Self::Dropped { given, negated } => {
+                let minus = if *negated { "-" } else { "" };
+                format!(
+                    "warning: {minus}type:{given} names no type, so it is dropped; board search --filters lists the types"
+                )
+            }
         }
     }
 }
@@ -195,9 +198,11 @@ impl Reading {
 ///
 /// A short name's plural, such as `changes`, becomes the name. A value that
 /// names no short type is dropped from its filter, and a filter left with no
-/// value is dropped. When the filter is not excluded, the value is searched
-/// as a word, or as a phrase when it holds a space or a comma, placed right
-/// after its filter, so `type:review` searches for the word `review`.
+/// value is dropped. When the value was the only value of a filter that is
+/// not excluded, it is searched as a word, or as a phrase when it would not
+/// parse back as that word, so `type:review` searches for the word `review`.
+/// Beside other values it is only dropped, so `type:task,quesiton` keeps
+/// finding tasks.
 #[must_use]
 pub fn read(query: &Query) -> (Query, Vec<Reading>) {
     let mut readings = Vec::new();
@@ -226,14 +231,16 @@ pub fn read(query: &Query) -> (Query, Vec<Reading>) {
                     text: short.name.to_owned(),
                     span: value.span,
                 });
-            } else {
-                readings.push(Reading::Unknown {
+            } else if negated || values.len() > 1 {
+                readings.push(Reading::Dropped {
                     given: value.text.clone(),
                     negated,
                 });
-                if !negated {
-                    words.push(word(value));
-                }
+            } else {
+                readings.push(Reading::Searched {
+                    given: value.text.clone(),
+                });
+                words.push(word(value));
             }
         }
         if !kept.is_empty() {
@@ -252,10 +259,11 @@ pub fn read(query: &Query) -> (Query, Vec<Reading>) {
 }
 
 /// The part that searches for `value` as a word, or as a phrase when it
-/// would not parse back as one word.
+/// would not parse back as that one word, such as `-zzqq`, which reads as an
+/// exclusion, or `from:me`, which reads as a filter.
 fn word(value: &Value) -> Part {
     let text = value.text.clone();
-    let term = if needs_quotes(&text) {
+    let term = if needs_quotes(&text) || !reads_as_word(&text) {
         Term::Phrase { text }
     } else {
         Term::Word { text }
@@ -265,6 +273,20 @@ fn word(value: &Value) -> Part {
         negated: false,
         span: value.span,
     }
+}
+
+/// Whether `text` parses back as the one word `text`.
+fn reads_as_word(text: &str) -> bool {
+    parse(text).is_ok_and(|query| match query.parts() {
+        [part] => {
+            !part.negated
+                && part.term
+                    == Term::Word {
+                        text: text.to_owned(),
+                    }
+        }
+        _ => false,
+    })
 }
 
 #[cfg(test)]

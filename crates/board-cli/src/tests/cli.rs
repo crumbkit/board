@@ -1609,6 +1609,20 @@ fn ls_of_several_paths_lists_each_in_turn_and_stops_at_one_it_cannot_list() {
         (1, Some("board::path::not_found"))
     );
     assert_eq!(text(&refused.stdout), text(&projects.stdout));
+    let refused = run(&["--json", "ls", "/projects", "/missing", "/"]);
+    assert_eq!(
+        (refused.code, refused.error.as_deref()),
+        (1, Some("board::path::not_found"))
+    );
+    let lines: Vec<Value> = text(&refused.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{}", text(&refused.stdout));
+    assert_eq!(lines[0]["schema"], "board/ls-report/v2");
+    assert_eq!(lines[0]["summary"]["location"]["display"], "/projects");
+    assert_eq!(lines[1]["schema"], "board/failure/v1");
+    assert_eq!(lines[1]["code"], "board::path::not_found");
     let flag = run(&["ls", "/projects", "--nope"]);
     assert_eq!(hint_of(&flag), "run `board ls -h`");
 }

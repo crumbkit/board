@@ -100,7 +100,9 @@ pub(super) fn get(
 }
 
 /// `get` of `path`, a folder: its `ls` listing, with a note before it on
-/// stderr that says get listed it.
+/// stderr that says get listed it. When the folder holds more entries than
+/// ls's first page, the note says how many it shows and that `board ls
+/// <folder> --all` lists every one, because get takes no `--all`.
 fn folder(
     board: &Board,
     printer: Printer,
@@ -112,15 +114,18 @@ fn folder(
         Ok(paged) => paged.page,
         Err(error) => return render::refused(printer, super::plain(Code::CliUsage, &error)),
     };
-    let mut output = ls(
-        board,
-        &printer,
-        cache,
-        std::slice::from_ref(path),
-        &page,
-        behind,
-    );
-    let note = format!("note: {path} is a folder, so get lists it as ls does\n");
+    let report = match board.ls(path, cache) {
+        Ok(report) => report,
+        Err(error) => return render::refused(printer, behind(error.refusal("ls"))),
+    };
+    let total = report.listed.len();
+    let cut = (page.limit().filter(|&shown| shown < total)).map_or_default(|shown| {
+        format!(
+            "; it shows {shown} of its {total} entries, and `board ls {path} --all` lists every one"
+        )
+    });
+    let note = format!("note: {path} is a folder, so get lists it as ls does{cut}\n");
+    let mut output = render::ls(printer, &report, &page);
     output.stderr.splice(0..0, note.into_bytes());
     output
 }
