@@ -102,11 +102,23 @@ struct Flag {
     parser: ValueParser,
     /// Whether the property is a logical path, given relative to the prefix.
     path: bool,
-    /// Whether the property is boolean, so the flag may be given bare.
-    boolean: bool,
-    /// Whether the property is an array of strings, so the flag may be
-    /// given more than once, each value one item.
-    many: bool,
+    /// What the property holds, which decides how the flag takes values.
+    holds: Holds,
+}
+
+/// What a flag's property holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// A string, whose value may start with `-`, as a Markdown list item
+    /// does.
+    Text,
+    /// An array of strings, so the flag may be given more than once, each
+    /// value one item, which may start with `-`.
+    List,
+    /// A boolean, so the flag may be given bare.
+    Boolean,
+    /// An integer or a number, which may be negative.
+    Number,
 }
 
 /// One value of an array flag: an item, or `none`, which given alone
@@ -306,7 +318,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
     let open = document.get("additionalProperties") != Some(&Value::Bool(false))
         || document.get("patternProperties").is_some();
     // A list may still come on stdin, as it did before it was a flag.
-    let listed = flags.iter().any(|flag| flag.many);
+    let listed = flags.iter().any(|flag| flag.holds == Holds::List);
     let help = match rest.as_slice() {
         [] if open || listed => STDIN.to_owned(),
         [] => NO_STDIN.to_owned(),
@@ -427,8 +439,7 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                     path,
                 }
                 .into(),
-                ("string", Some(choices)) => Choices(choices).into(),
-                ("string", None) => StringValueParser::new().map(Value::from).into(),
+                ("string", choices) => Text(choices).into(),
                 ("integer", _) => clap::value_parser!(i64).map(Value::from).into(),
                 ("number", _) => StringValueParser::new()
                     .try_map(|text| text.parse::<serde_json::Number>().map(Value::from))
@@ -461,20 +472,24 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                 help: format!("{help}{added}"),
                 parser,
                 path,
-                boolean,
-                many,
+                holds: match kind {
+                    "array" => Holds::List,
+                    "string" => Holds::Text,
+                    "boolean" => Holds::Boolean,
+                    _ => Holds::Number,
+                },
             })
         })
         .collect()
 }
 
-/// A string flag whose property's `enum` lists `.0`, all strings. Help and
-/// `commands list` show them, and it takes any string, so the input schema
-/// judges the value as it judges stdin.
+/// A string flag, whose property's `enum`, if any, lists `.0`, all strings.
+/// Help and `commands list` show them, and it takes any string but a flag's
+/// name, so the input schema judges the value as it judges stdin.
 #[derive(Clone)]
-struct Choices(Vec<String>);
+struct Text(Option<Vec<String>>);
 
-impl TypedValueParser for Choices {
+impl TypedValueParser for Text {
     type Value = Value;
 
     fn parse_ref(
@@ -483,22 +498,50 @@ impl TypedValueParser for Choices {
         arg: Option<&Arg>,
         value: &std::ffi::OsStr,
     ) -> Result<Value, clap::Error> {
-        StringValueParser::new()
-            .parse_ref(command, arg, value)
-            .map(Value::from)
+        let text = StringValueParser::new().parse_ref(command, arg, value)?;
+        unswallowed(command, arg, &text)?;
+        Ok(Value::from(text))
     }
 
     fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        let choices = self.0.as_ref()?;
         Some(Box::new(
-            self.0
+            choices
                 .iter()
                 .map(|choice| PossibleValue::new(choice.clone())),
         ))
     }
 }
 
+/// Refuses `text`, given to the text flag `arg` of `command`, when it is
+/// exactly the spelling of a flag `command` takes, its own or a global one
+/// such as `--json` or `-h`. A text flag takes a value that starts with `-`,
+/// so this keeps a flag given without its value, as in `--title --json`,
+/// from taking the next flag as its value.
+fn unswallowed(command: &Command, arg: Option<&Arg>, text: &str) -> Result<(), clap::Error> {
+    if !text.starts_with('-') {
+        return Ok(());
+    }
+    let named = |flag: &Arg| {
+        flag.get_long()
+            .is_some_and(|long| text.strip_prefix("--") == Some(long))
+            || flag
+                .get_short()
+                .is_some_and(|short| text.strip_prefix('-') == Some(short.encode_utf8(&mut [0; 4])))
+    };
+    if !command.get_arguments().any(named) {
+        return Ok(());
+    }
+    let name = arg.and_then(Arg::get_long).unwrap_or_default();
+    Err(clap::Error::raw(
+        ErrorKind::InvalidValue,
+        format!("--{name} needs a value, and {text} is a flag; give the value after --{name}\n"),
+    )
+    .with_cmd(command))
+}
+
 /// An array flag's value: one item of the property `name`, whose `enum`, if
-/// any, lists `choices`, as [`Choices`] takes a string, or `none`. An item of
+/// any, lists `choices`, as [`Text`] takes a string, or `none`. An item of
 /// paths that holds a comma is refused, because each path is its own value.
 #[derive(Clone)]
 struct Items {
@@ -517,6 +560,7 @@ impl TypedValueParser for Items {
         value: &std::ffi::OsStr,
     ) -> Result<Element, clap::Error> {
         let text = StringValueParser::new().parse_ref(command, arg, value)?;
+        unswallowed(command, arg, &text)?;
         if text == NONE {
             return Ok(Element(None));
         }
@@ -561,13 +605,14 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         .long(flag.name.clone())
                         .value_parser(flag.parser.clone())
                         .allow_negative_numbers(true)
+                        .allow_hyphen_values(matches!(flag.holds, Holds::Text | Holds::List))
                         .help(flag.help.clone());
                     // A bare boolean flag reads as `true`, as `--flag true` does.
-                    let arg = if flag.boolean {
+                    let arg = if flag.holds == Holds::Boolean {
                         arg.num_args(0..=1)
                             .default_missing_value("true")
                             .value_name(TRUE_OR_FALSE)
-                    } else if flag.many {
+                    } else if flag.holds == Holds::List {
                         arg.action(ArgAction::Append)
                     } else {
                         arg

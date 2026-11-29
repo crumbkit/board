@@ -30,8 +30,13 @@ pub(super) fn reread(
         return Some(output);
     }
     let Some(resolved) = crate::alias::after(arguments, context, refused) else {
-        if let Some(meant) = crate::guessed::meant(arguments, refused) {
-            return Some(run(meant, context, stdin, ran));
+        let plugins = context.plugins.as_deref();
+        if let Some(meant) = crate::guessed::meant(arguments, refused, context.built_in, plugins) {
+            let output = run(meant.line, context, stdin, ran);
+            return Some(match meant.note {
+                Some(note) => crate::guessed::noted(output, &note),
+                None => output,
+            });
         }
         return crate::mistaken::hinted(arguments, refused);
     };

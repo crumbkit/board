@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A plugin call's string flag, and each item of a list flag, takes a value
+  that starts with `-`, such as `board changes plan-amend --proves '- a
+  line'`, which clap refused before as an unexpected argument. A value that
+  is exactly one of the command's flags, as in `--title --json`, is still
+  refused as `board::cli::usage`, saying `--title needs a value, and --json
+  is a flag`.
+- `board github pr-create --path /changes/<name>` runs as `--change
+  /changes/<name>`, with `note: github pr-create reads --path as --change`
+  on stderr. A line that gives both flags is still refused.
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without

@@ -571,6 +571,42 @@ fn a_negative_number_is_a_flag_value_and_a_hyphened_word_is_not() {
 }
 
 #[test]
+fn a_string_flag_takes_a_value_that_starts_with_a_hyphen() {
+    let (board, data) = flagged();
+    let item = ["call", "tasks.due", "--before", "- a line"];
+    let ran = call(&board, &data, &item, "");
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"before": "- a line"}));
+    let word = ["call", "tasks.due", "--before", "-x", "--open"];
+    let ran = call(&board, &data, &word, "");
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert_eq!(sent(&data), json!({"before": "-x", "open": true}));
+}
+
+#[test]
+fn a_string_flag_given_a_flag_as_its_value_is_refused_naming_the_flag_without_a_value() {
+    let (board, data) = flagged();
+    for given in ["--json", "--open", "-h"] {
+        let refused = call(
+            &board,
+            &data,
+            &["--json", "call", "tasks.due", "--before", given],
+            "",
+        );
+        assert_eq!(refused.code, 2, "{given}");
+        let document = json(&refused);
+        assert_eq!(document["code"], "board::cli::usage", "{given}: {document}");
+        let message = document["message"].as_str().unwrap();
+        let expected = format!("--before needs a value, and {given} is a flag");
+        assert!(message.contains(&expected), "{given}: {message}");
+    }
+    // A word that only looks like a flag is a value.
+    let tilted = ["call", "tasks.due", "--before", "--tilte"];
+    assert_eq!(call(&board, &data, &tilted, "").code, 0);
+    assert_eq!(sent(&data), json!({"before": "--tilte"}));
+}
+
+#[test]
 fn an_empty_string_flag_is_sent() {
     let (board, data) = flagged();
     let empty = ["call", "tasks.due", "--before", ""];
@@ -866,6 +902,30 @@ fn a_string_array_flag_given_twice_sends_both_values_in_order() {
     assert_eq!(
         added(&board, &data, "", &once),
         json!({"contexts": ["errands"], "kinds": ["project"]})
+    );
+}
+
+#[test]
+fn a_string_array_flag_takes_an_item_that_starts_with_a_hyphen_and_refuses_a_flag() {
+    let (board, data) = ordered();
+    let flags = ["--labels", "-x", "--labels", "- y", "--title", "t"];
+    assert_eq!(
+        added(&board, &data, "", &flags),
+        json!({"labels": ["-x", "- y"], "title": "t"})
+    );
+    let refused = call(
+        &board,
+        &data,
+        &["--json", "call", "tasks.add", "--labels", "--title", "t"],
+        "",
+    );
+    assert_eq!(refused.code, 2);
+    let document = json(&refused);
+    assert_eq!(document["code"], "board::cli::usage", "{document}");
+    let message = document["message"].as_str().unwrap();
+    assert!(
+        message.contains("--labels needs a value, and --title is a flag"),
+        "{message}"
     );
 }
 
