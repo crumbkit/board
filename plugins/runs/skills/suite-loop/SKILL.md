@@ -80,16 +80,24 @@ stops then.
 
 - The prompt cannot see how Desktop started it, because the scheduled
   firing, Run now and a catch-up run all send the prompt alone. It counts
-  the minutes since `{{day}}` at `{{time}}`. A session that starts in the 15
-  minutes after that time is the scheduled firing, and stops when a run was
-  recorded less than six days ago. Every later start records.
-- Run now pressed in those 15 minutes counts as the scheduled firing. The
-  session says so; Run now after them records.
+  the minutes since `{{day}}` at `{{time}}`. A session that starts 15
+  minutes or less after that time is the scheduled firing, and stops when a
+  run was recorded less than six days ago. A session that starts more than
+  15 minutes after it counts as started by hand and records, even within
+  six days of the last run.
+- Run now pressed 15 minutes or less after the scheduled time counts as the
+  scheduled firing. The session says so; Run now pressed more than 15
+  minutes after the time records.
+- When `{{day}}` or `{{time}}` is not filled in, or is not a weekday from 1
+  to 7 and a time such as `09:00`, the prompt has no known scheduled time.
+  Every session then counts as started by hand and records, and its last
+  line says to fill them in.
 - The count reads the clock, so on the night daylight saving time starts
   or ends it is off by an hour. A scheduled firing that night may record,
   and Run now pressed in the repeated hour after the scheduled time may
   stop; Run now an hour later records.
-- A catch-up run starts after those 15 minutes, so it records like Run now.
+- A catch-up run starts more than 15 minutes after the time, so it records
+  like Run now.
   It records a second run in one week only when Run now recorded a run since
   the last scheduled time and the Mac then slept through the next one.
 - When the person asks you to run the loop now, start the run in this

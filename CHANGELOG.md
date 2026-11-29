@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Board ships a `suite-loop` skill, which `board skills install` installs.
+  It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
+  suite, records the run, opens one task for each failing case, closes the
+  task when the case passes and drops it when the suite no longer lists the
+  case. The scheduled firing stops when a run was recorded less than six
+  days ago. A session that starts more than 15 minutes after the scheduled
+  time, such as Run now or a catch-up run, counts as started by hand and
+  records even within six days, and so does a session whose prompt has no
+  scheduled day and time filled in. A `runs/suite/v1` gains the optional
+  `runner` and `standard` fields, which say how a program runs the suite,
+  and a `runs/run/v1` result gains the optional `task` reference to the
+  task that tracks its case. The apply-standard skill writes `runner` and
+  `standard` for a standard file stored in the board.
+
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without

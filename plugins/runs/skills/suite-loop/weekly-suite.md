@@ -21,25 +21,30 @@ do.
 
 1. Run `board -C {{board}} runs latest --suite {{suite}}`. When Board
    refuses with `runs::suite::not_found`, stop and name the suite. Then
-   decide whether to record. Only the scheduled firing stops early; Run now
-   records.
+   decide whether to record. Only the scheduled firing stops early; a
+   session started by hand records.
    - When the message that started this session begins with
      `Started by hand.`, go on to step 2.
    - Otherwise count the minutes since the schedule's last time with the
      command below.
-   - When the count is 15 or more, a person pressed Run now, or Desktop
-     started a catch-up run: go on to step 2, whatever the latest run is.
-     The two cannot be told apart, so both record.
-   - When the count is below 15, the schedule fired this session. When
+   - When the count is more than 15, the session counts as started by
+     hand: a person pressed Run now, or Desktop started a catch-up run. Go
+     on to step 2, whatever the latest run is.
+   - When the command prints `unknown`, the prompt has no known scheduled
+     time, because its day or time is not filled in. The session counts as
+     started by hand: go on to step 2, and say in the last line that the
+     task's SKILL.md needs its day and time.
+   - When the count is 15 or less, the schedule fired this session. When
      `run` is not null and its `age_s` is below 518400, a run was recorded
      less than six days ago, so stop. Say so, and say that Run now records
-     from 15 minutes after {{time}}. Otherwise go on to step 2.
+     when pressed more than 15 minutes after {{time}}. Otherwise go on to
+     step 2.
    - The count reads the clock, so on the night daylight saving time starts
      or ends it is off by an hour. A firing then may record, and Run now
      pressed in the repeated hour may stop; Run now an hour later records.
 
 ```sh
-date '+%u %H %M' | awk -v day={{day}} -v time={{time}} '{ split(time, t, ":"); print (($1 - day) * 1440 + ($2 - t[1]) * 60 + $3 - t[2] + 10080) % 10080 }'
+date '+%u %H %M' | awk -v day='{{day}}' -v time='{{time}}' 'day !~ /^[1-7]$/ || time !~ /^([01]?[0-9]|2[0-3]):[0-5][0-9]$/ { print "unknown"; next } { split(time, t, ":"); print (($1 - day) * 1440 + ($2 - t[1]) * 60 + $3 - t[2] + 10080) % 10080 }'
 ```
 
 2. Run `git -C {{checkout}} rev-parse HEAD` for the commit, and

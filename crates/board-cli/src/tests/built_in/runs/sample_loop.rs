@@ -472,6 +472,9 @@ enum Start {
     /// The session began `minutes` after the schedule's last time, with the
     /// prompt alone: the scheduled firing, a Run now press or a catch-up.
     After(u64),
+    /// The prompt has no known scheduled time, so its command printed
+    /// `unknown` in place of a count.
+    Unknown,
     /// A person started it, with the prompt's hand-start line above it.
     Hand,
 }
@@ -501,11 +504,17 @@ fn limit_after(step: &str, words: &str) -> u64 {
 
 /// The minutes the prompt's command counts from the last `day` at `time`
 /// to a clock that `date '+%u %H %M'` would print as `now`.
+fn minutes_since(now: &str, day: &str, time: &str) -> u64 {
+    count_since(now, day, time).parse().unwrap()
+}
+
+/// What the prompt's command prints for a clock that `date '+%u %H %M'`
+/// would print as `now`, with `day` and `time` in place of the placeholders.
 #[expect(
     clippy::disallowed_methods,
     reason = "the scheduled session runs the prompt's command in a shell, so the test runs it the same way"
 )]
-fn minutes_since(now: &str, day: &str, time: &str) -> u64 {
+fn count_since(now: &str, day: &str, time: &str) -> String {
     let command = block(&shipped_file("weekly-suite.md"), "sh");
     assert!(command.contains("date '+%u %H %M'"), "{command}");
     let command = command
@@ -517,23 +526,26 @@ fn minutes_since(now: &str, day: &str, time: &str) -> u64 {
         .output()
         .unwrap();
     assert!(ran.status.success(), "{}", text(&ran.stderr));
-    text(&ran.stdout).trim().parse().unwrap()
+    text(&ran.stdout).trim().to_owned()
 }
 
 /// Whether the prompt's step 1 stops a session started by `start`: only a
 /// session that began within the prompt's window after the schedule's time,
 /// which is the scheduled firing, stops while `runs latest` gives a run
-/// younger than the prompt's limit. A hand start, a Run now press and a
-/// catch-up never stop there.
+/// younger than the prompt's limit. A start more than the window after the
+/// time counts as by hand, as does a start with no known scheduled time and
+/// one whose message begins with the hand-start line; none of them stops.
 fn stops(board: &Fixture, start: Start) -> bool {
     let step = step_one();
     let limit = limit_after(&step, "`age_s` is below ");
     assert_eq!(limit, 6 * 24 * 60 * 60);
-    let window = limit_after(&step, "When the count is below ");
+    let window = limit_after(&step, "When the count is more than ");
     assert_eq!(window, 15);
     for branch in [
-        "When the count is 15 or more",
-        "When the count is below 15",
+        "When the count is more than 15",
+        "When the count is 15 or less",
+        "When the command prints `unknown`",
+        "counts as started by hand",
         "Otherwise go on to step 2",
     ] {
         assert!(step.contains(branch), "step 1 never says {branch}: {step}");
@@ -541,8 +553,8 @@ fn stops(board: &Fixture, start: Start) -> bool {
     assert!(step.contains(&format!("`{BY_HAND}`")), "{step}");
     assert!(step.contains("Run now"), "{step}");
     match start {
-        Start::Hand => false,
-        Start::After(minutes) if minutes >= window => false,
+        Start::Hand | Start::Unknown => false,
+        Start::After(minutes) if minutes > window => false,
         Start::After(_) => {
             let latest = board.call("runs.latest", &["--suite", SUITE]);
             (latest["run"]["age_s"].as_u64()).is_some_and(|age| age < limit)
@@ -557,6 +569,30 @@ fn the_prompt_counts_the_minutes_since_the_last_scheduled_time() {
     assert_eq!(minutes_since("3 08 59", "3", "09:00"), 7 * 24 * 60 - 1);
     assert_eq!(minutes_since("2 10 00", "3", "09:00"), 6 * 24 * 60 + 60);
     assert_eq!(minutes_since("1 00 05", "7", "23:55"), 10);
+}
+
+#[test]
+fn the_prompt_prints_unknown_when_it_has_no_scheduled_time() {
+    assert_eq!(count_since("3 09 07", "{{day}}", "{{time}}"), "unknown");
+    assert_eq!(count_since("3 09 07", "3", "{{time}}"), "unknown");
+    assert_eq!(count_since("3 09 07", "8", "09:00"), "unknown");
+    assert_eq!(count_since("3 09 07", "3", "9am"), "unknown");
+    assert_eq!(count_since("3 09 07", "3", "9:00"), "7");
+}
+
+#[test]
+fn a_start_more_than_15_minutes_late_counts_as_by_hand_and_records_within_six_days() {
+    let board = board();
+    week(&board, SUITE, "1", &["login"], &[("login", "fail")]);
+    assert_eq!(minutes_since("3 09 14", "3", "09:00"), 14);
+    assert!(stops(&board, Start::After(14)), "14 minutes late stops");
+    assert!(stops(&board, Start::After(15)), "15 minutes late stops");
+    assert_eq!(minutes_since("3 09 16", "3", "09:00"), 16);
+    assert!(!stops(&board, Start::After(16)), "16 minutes late records");
+    assert!(
+        !stops(&board, Start::Unknown),
+        "a start with no known scheduled time records"
+    );
 }
 
 /// The paths of `suite`'s runs in the board.
@@ -591,7 +627,7 @@ fn the_scheduled_firing_within_six_days_of_a_run_stops_and_run_now_records() {
         stops(&board, Start::After(4)),
         "a Run now run counts as recorded"
     );
-    assert!(!stops(&board, Start::After(15)), "Run now records again");
+    assert!(!stops(&board, Start::After(16)), "Run now records again");
 }
 
 #[test]
@@ -616,12 +652,16 @@ fn a_scheduled_firing_after_six_days_records_as_a_hand_start_does() {
 
 #[test]
 fn the_skill_says_how_to_fill_the_schedule_and_that_run_now_records() {
-    let skill = shipped_file("SKILL.md");
+    let skill = (shipped_file("SKILL.md").split_whitespace())
+        .collect::<Vec<_>>()
+        .join(" ");
     for needle in [
         "`{{day}}`",
         "`{{time}}`",
         &format!("`{BY_HAND}`"),
         "Run now records",
+        "more than 15 minutes after it counts as started by hand",
+        "no known scheduled time",
     ] {
         assert!(
             skill.contains(needle),
