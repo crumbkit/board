@@ -91,6 +91,13 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     } = PluginError::read_input("handoff", "show", input)?;
     let kind = kind.unwrap_or(Kind::Handoff);
     let subject = subject_of(&subject);
+    // The flag a suggested command needs to read this kind again; handoff
+    // is the default, so it needs none.
+    let kind_flag = if kind == Kind::Handoff {
+        String::new()
+    } else {
+        format!(" --kind {}", kind.name())
+    };
     let about: Vec<Held> = (held(host)?.records.into_iter())
         .filter(|held| held.current() && held.kind == Some(kind) && held.group == subject)
         .collect();
@@ -118,7 +125,7 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
                     ("roles", json!(roles)),
                 ],
                 format!(
-                    "run `board handoff show --subject {subject}` again with {}",
+                    "run `board handoff show --subject {subject}{kind_flag}` again with {}",
                     flags.join(" or ")
                 ),
             ));
@@ -133,7 +140,8 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
             ),
             &[("subject", json!(subject)), ("kind", json!(kind.name()))],
             format!(
-                "run `board handoff list --subject {subject}{role_flag} --all` to see every record"
+                "run `board handoff list --subject {subject}{kind_flag}{role_flag} --all` to see every \
+                 record"
             ),
         ));
     };

@@ -886,3 +886,93 @@ fn show_without_a_role_refuses_when_no_role_less_record_is_current_and_names_the
     let (admitted, _) = shown(&board, &["--subject", "/projects/lead", "--role", "lead"]);
     assert_eq!(admitted["title"], json!("Lead"));
 }
+
+#[test]
+fn show_of_a_role_state_without_a_role_hints_a_command_that_names_the_kind_and_reads_the_record() {
+    let board = board();
+    board.handoff(&[
+        "--kind",
+        "role-state",
+        "--subject",
+        "/projects/lead",
+        "--role",
+        "orchestrator",
+        "--title",
+        "Orchestrator state",
+        "--body",
+        "o\n",
+    ]);
+    let refused = board.refusal(
+        "handoff.show",
+        &["--subject", "/projects/lead", "--kind", "role-state"],
+    );
+    assert_eq!(refused["code"], json!("handoff::show::none"));
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(
+        hint.contains(
+            "board handoff show --subject /projects/lead --kind role-state` again with --role orchestrator"
+        ),
+        "{hint}"
+    );
+    let (admitted, _) = shown(
+        &board,
+        &[
+            "--subject",
+            "/projects/lead",
+            "--kind",
+            "role-state",
+            "--role",
+            "orchestrator",
+        ],
+    );
+    assert_eq!(admitted["title"], json!("Orchestrator state"));
+    let unheld = board.refusal(
+        "handoff.show",
+        &[
+            "--subject",
+            "/projects/lead",
+            "--kind",
+            "role-state",
+            "--role",
+            "worker",
+        ],
+    );
+    let hint = unheld["recovery"]["text"].as_str().unwrap();
+    assert!(
+        hint.contains(
+            "board handoff list --subject /projects/lead --kind role-state --role worker --all"
+        ),
+        "{hint}"
+    );
+}
+
+#[test]
+fn show_of_another_kind_without_a_role_prints_its_role_less_record_and_a_handoff_hint_names_no_kind()
+ {
+    let board = board();
+    board.handoff(&[
+        "--kind",
+        "research",
+        "--subject",
+        "/projects/board",
+        "--title",
+        "Research",
+        "--body",
+        "r\n",
+    ]);
+    let (admitted, _) = shown(
+        &board,
+        &["--subject", "/projects/board", "--kind", "research"],
+    );
+    assert_eq!(
+        (&admitted["title"], &admitted["role"]),
+        (&json!("Research"), &Value::Null)
+    );
+    board.handoff(&flags(&lead("Lead", "l\n")));
+    let refused = board.refusal("handoff.show", &["--subject", "/projects/lead"]);
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(
+        hint.contains("board handoff show --subject /projects/lead` again with --role lead"),
+        "{hint}"
+    );
+}
