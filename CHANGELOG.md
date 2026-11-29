@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.9 (2026-11-29)
+
 - A plugin call's string flag, and each item of a list flag, takes a value
   that starts with `-`, such as `board changes plan-amend --proves '- a
   line'`, which clap refused before as an unexpected argument. When the
@@ -75,14 +77,18 @@
   `board::json::too_large`; each writes nothing.
 - A board whose `min_board` names a build date at or after
   2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
-  reports a record there without one as `board::id::missing`. Board 0.1.8
-  and every build of main before this release are dated before that, so
-  such a board refuses their writes with `board::config::board_too_old`
-  rather than letting them drop ids. Two paths of a board that hold one id
-  are `board::id::duplicate` in any board. No board has its ids on yet:
-  `board id backfill`, which gives every record an id and sets `min_board`,
-  comes in the next release, so this release writes no id that a put was
-  not given.
+  reports a record there without one as `board::id::missing`. Board 0.1.8,
+  and every build of main before the ids change merged, cannot read `$id`
+  and is dated before that, so such a board refuses its writes with
+  `board::config::board_too_old` rather than letting it drop ids. Board
+  0.1.9 is also built before that date, so such a board refuses its writes
+  too. Two paths of a board that hold one id are `board::id::duplicate` in
+  any board. No board has its ids on yet: `board id backfill`, which gives
+  every record an id and sets `min_board`, comes in a later release built
+  on or after 2026-12-02, so this release writes no id that a put was not
+  given. Until the backfill runs, a board's `min_board` should not name a
+  build date at or after 2026-12-02, because `board check` would then
+  report every record as `board::id::missing`.
 - `board id find <id>...` prints the paths that hold each id, through the
   index, so a renamed record is found at its new path. `board get --json`
   prints a record's `id` beside its `record`, which leaves `$id` out, so a
