@@ -2,7 +2,7 @@
 //! a record of a type it accepts.
 
 use board_ops::{Host, PluginError, literal};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::board::{self, rows, text};
 use crate::refusal;
@@ -10,23 +10,30 @@ use crate::refusal;
 /// Refuses `reference` when nothing is there, or when `types` names some
 /// and it is a record of none of them.
 ///
-/// An entry the index holds at `reference` that `types` admits passes from
-/// the snapshot the call's queries already read. Anything else, such as a
-/// path beneath a link or a record of another type, goes through `refs`,
-/// which takes a snapshot of its own and gives the refusal.
+/// A reference at which the index holds exactly one entry, sound and not a
+/// pointer, that `types` admits passes from the snapshot the call's queries
+/// already read. Anything else goes through `refs`, which takes a snapshot
+/// of its own and gives the refusal: a path beneath a link, a link or mount
+/// whose target may be missing, a shadowed name, which has two entries, a
+/// degraded entry, or a record of another type.
 pub(crate) fn check_target(
     host: &dyn Host,
     reference: &str,
     types: &[&str],
 ) -> Result<(), PluginError> {
+    // Two rows at most, so a second entry at the same path, which makes
+    // the name ambiguous, is seen whatever its code or kind.
     let sql = format!(
-        "SELECT type FROM entries WHERE logical = {}",
+        "SELECT type, code IS NULL AND kind <> 'pointer' FROM entries WHERE logical = {} LIMIT 2",
         literal(reference)
     );
     let held = rows(host, &sql)?;
-    let admitted = (held.first()).is_some_and(|row| {
-        types.is_empty() || text(row.first()).is_some_and(|found| types.contains(&found))
-    });
+    let admitted = match held.as_slice() {
+        [row] if row.get(1).and_then(Value::as_i64) == Some(1) => {
+            types.is_empty() || text(row.first()).is_some_and(|found| types.contains(&found))
+        }
+        _ => false,
+    };
     if admitted {
         return Ok(());
     }

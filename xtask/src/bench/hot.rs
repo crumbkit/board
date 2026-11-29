@@ -167,7 +167,8 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
 
 /// What each capability row calls with. `changes.attach` attaches a task
 /// to `/changes/c1`, not `/changes/c0`, which the next, brief and advance
-/// rows read, so attaching never changes what they time.
+/// rows read, and [`timing_order`] times it after every other row, so
+/// attaching never changes what another row times.
 fn input(command: &str) -> &'static str {
     match command {
         "changes.attach" => r#"{"path": "/changes/c1", "task": "/todo/tasks/t0.md"}"#,
@@ -240,8 +241,9 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             }
         }
     };
-    let mut rows = Vec::with_capacity(budgets.len());
-    for budget in budgets {
+    let mut rows: Vec<Option<Row>> = budgets.iter().map(|_| None).collect();
+    for index in timing_order(budgets) {
+        let budget = &budgets[index];
         let timed = once(&budget.command).and_then(|()| {
             let mut times = Vec::with_capacity(RUNS);
             for _ in 0..RUNS {
@@ -252,12 +254,24 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             times.sort();
             Ok((percentile(&times, 50), percentile(&times, 90)))
         });
-        rows.push(Row {
+        rows[index] = Some(Row {
             budget: budget.clone(),
             timed,
         });
     }
-    Ok(rows)
+    Ok(rows.into_iter().flatten().collect())
+}
+
+/// The rows that write to the generated board.
+const WRITES: [&str; 1] = ["changes.attach"];
+
+/// The indexes of `budgets` in the order [`run`] times them: the table's
+/// order, with each row in [`WRITES`] moved after every other row, so no
+/// row reads a board that a writing row has changed.
+pub(crate) fn timing_order(budgets: &[Budget]) -> Vec<usize> {
+    let writes = |index: &usize| WRITES.contains(&budgets[*index].command.as_str());
+    let (written, read): (Vec<usize>, Vec<usize>) = (0..budgets.len()).partition(writes);
+    read.into_iter().chain(written).collect()
 }
 
 /// The `percent`th percentile of sorted `times` by nearest rank.
