@@ -3,8 +3,10 @@
 
 use std::ffi::OsStr;
 use std::fmt::Write as _;
+use std::fs::{DirBuilder, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,6 +15,9 @@ use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
 use crate::schema::{INDEX_VERSION, TABLES};
+
+/// The most bytes of the index file a connection maps into memory.
+const MMAP_BYTES: i64 = 1 << 30;
 
 /// How long to wait for another process's write before working in memory.
 pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
@@ -151,14 +156,30 @@ impl Index {
 }
 
 /// Creates the index file's directory and, when `reset`, deletes the file
-/// and `SQLite`'s journals beside it.
+/// and `SQLite`'s journals beside it. The index keeps the board's prose, so
+/// the directory is created readable only by its owner, or made so when it
+/// is there already, and the file is created readable only by its owner.
+/// `SQLite` gives each journal the mode of its database file.
 #[expect(
     clippy::disallowed_methods,
     reason = "board-index owns the cache's files"
 )]
 fn directory(file: &Path, reset: bool) -> io::Result<()> {
     if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
+        if let Some(cache) = parent.parent() {
+            std::fs::create_dir_all(cache)?;
+        }
+        match DirBuilder::new().mode(0o700).create(parent) {
+            // A directory an older build made may be readable by others,
+            // so it is made private too.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if std::fs::metadata(parent)?.permissions().mode() & 0o077 != 0 {
+                    std::fs::set_permissions(parent, Permissions::from_mode(0o700))?;
+                }
+            }
+            Err(error) => return Err(error),
+            Ok(()) => {}
+        }
     }
     if reset {
         for suffix in ["", "-wal", "-shm"] {
@@ -170,6 +191,12 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
             }
         }
     }
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(file)?;
     Ok(())
 }
 
@@ -267,6 +294,10 @@ fn prepare(connection: &mut Connection, wait: Duration) -> Result<bool, Prepared
     // A query's views fill temporary tables, about 3 ms faster in memory
     // than in a file on a board of 13,000 entries.
     connection.pragma_update(None, "temp_store", "MEMORY")?;
+    // A query reads pages through a memory map, so a warm read of the
+    // index costs no system call per page. On a board of 91,000 entries
+    // this took about 0.15 s off a three-word `board search`.
+    connection.pragma_update(None, "mmap_size", MMAP_BYTES)?;
     if confirm(&connection.transaction()?)? {
         return Ok(false);
     }
