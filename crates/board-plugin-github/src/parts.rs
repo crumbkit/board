@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::git::{error, git, git_adding, lossy, outgoing, run};
+use crate::git::{error, git, git_adding, lossy, outgoing};
 
 /// The short SHA that names a commit's or tag's parts, at a fixed length so
 /// part names never change.
@@ -45,9 +45,9 @@ static TAGGER: LazyLock<Regex> = LazyLock::new(|| {
 /// Named texts, sorted by name, as the boundary takes them.
 pub(crate) type Parts = BTreeMap<String, String>;
 
-/// A binary file left out of its commit's diff because its bytes are not
-/// text. No rule scans a skipped file's bytes, so text inside it, such as
-/// UTF-16 text, a database or an executable, is not checked.
+/// A binary font or image left out of its commit's diff. No rule scans a
+/// skipped file's bytes, so text inside it is not checked; every other
+/// binary file, such as a database or an archive, is scanned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Skipped {
@@ -128,9 +128,7 @@ pub(crate) fn ref_parts(
 
 /// Each commit's message, names, emails, headers, diff, binary paths and
 /// skipped paths, as parts named `commit.<short sha>.<field>`. The diff is
-/// git's text of every file but the binary ones whose decoded characters
-/// are not text,
-/// with no textconv or external diff and with file names unquoted, so a
+/// git's text of every file but the binary fonts and images, with no textconv or external diff and with file names unquoted, so a
 /// text file's lines are the bytes sent. The `skipped` part names the files
 /// left out. A text file's bytes that are not UTF-8 are
 /// `github::git::not_utf8`. A commit that changes a file Git LFS stores is
@@ -166,16 +164,10 @@ pub(crate) fn commit_parts(
         let object = git(host, at, &["cat-file", "commit", sha], "")?;
         let skipped = ["tree", "parent", "author", "committer"];
         parts.insert(format!("{prefix}headers"), headers(&object, &skipped));
-        let mut left_out = Vec::new();
-        for (path, binary) in &changed {
-            if !*binary {
-                continue;
-            }
-            let text = blob(host, at, sha, path)?;
-            if !is_text(&text) {
-                left_out.push(path.as_str());
-            }
-        }
+        let left_out: Vec<&str> = (changed.iter())
+            .filter(|(path, binary)| *binary && is_font_or_image(path))
+            .map(|(path, _)| path.as_str())
+            .collect();
         parts.insert(format!("{prefix}diff"), diff(host, at, sha, &left_out)?);
         let lines = |paths: Vec<&str>| -> String {
             paths.into_iter().flat_map(|path| [path, "\n"]).collect()
@@ -193,38 +185,27 @@ pub(crate) fn commit_parts(
     Ok((parts, left))
 }
 
-/// The bytes of `path` that the commit `sha` sends, each byte that is not
-/// UTF-8 replaced by U+FFFD. A file the commit deletes is read from the
-/// first parent. A blob that cannot be read is `github::git::failed`, so no
-/// file is skipped unread.
-fn blob(host: &dyn Host, at: &Path, sha: &str, path: &str) -> Result<String, PluginError> {
-    let new = format!("{sha}:{path}");
-    let present = run(host, at, &["cat-file", "-e", &new], "").code == 0;
-    let object = if present {
-        new
-    } else {
-        format!("{sha}^:{path}")
-    };
-    Ok(lossy(host, at, &["cat-file", "blob", &object], "")?.0)
-}
+/// The extensions of the binary files left out of a diff: fonts and images,
+/// whose compressed bytes match text rules by chance and rarely hold text.
+const FONTS_AND_IMAGES: [&str; 9] = [
+    "woff2", "woff", "ttf", "otf", "png", "jpg", "gif", "ico", "webp",
+];
 
-/// Whether `text`, a blob after lossy decoding, is text: NULs and U+FFFD
-/// make up at most a tenth of its characters. Text with a stray NUL or
-/// invalid byte is still text; random bytes, as in a compressed font, are
-/// mostly NULs and invalid sequences.
-fn is_text(text: &str) -> bool {
-    let total = text.chars().count();
-    let bad = (text.chars())
-        .filter(|c| matches!(c, '\0' | '\u{fffd}'))
-        .count();
-    bad * 10 <= total
+/// Whether `path`'s extension, compared without regard to ASCII case, is a
+/// font's or an image's. Only a file git counts as binary is left out for
+/// it, so a text file named like an image is still scanned.
+fn is_font_or_image(path: &str) -> bool {
+    (Path::new(path).extension()).is_some_and(|extension| {
+        (FONTS_AND_IMAGES.iter()).any(|known| extension.eq_ignore_ascii_case(known))
+    })
 }
 
 /// The commit's patch, with the bytes of every file but those in
 /// `left_out`, or `github::git::not_utf8` when a file git counts as text
 /// holds bytes that are not UTF-8, which could not be checked as sent. A
-/// binary file whose decoded characters are text is checked as sent; one that is not is
-/// left out, and is in the commit's `binary` and `skipped` parts.
+/// binary file other than a font or an image is read whole, each byte that
+/// is not UTF-8 replaced, and checked as sent; a font or an image is left
+/// out unread, and is in the commit's `binary` and `skipped` parts.
 fn diff(host: &dyn Host, at: &Path, sha: &str, left_out: &[&str]) -> Result<String, PluginError> {
     let excluded: Vec<String> = (left_out.iter())
         .map(|path| format!(":(exclude,literal){path}"))
@@ -369,40 +350,4 @@ fn refuse_lfs(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numstat_names_each_path_a_rename_by_its_target_and_binary_files_by_their_dashes() {
-        let numstat = "1\t0\ta.txt\0-\t-\timage.png\0\n0\t0\t\0old.txt\0new.txt\0";
-        assert_eq!(
-            changed(numstat),
-            [
-                ("a.txt".to_owned(), false),
-                ("image.png".to_owned(), true),
-                ("new.txt".to_owned(), false)
-            ]
-        );
-    }
-
-    #[test]
-    fn headers_keep_the_lines_not_skipped_with_their_continuations() {
-        let commit = "tree t\nparent p\nauthor a\ncommitter c\nencoding x\nmergetag object o\n \
-                      tag v1\n\nThe message\n";
-        assert_eq!(
-            headers(commit, &["tree", "parent", "author", "committer"]),
-            "encoding x\nmergetag object o\n tag v1\n"
-        );
-        assert_eq!(headers("tree t\n\nmessage\n", &["tree"]), "");
-    }
-
-    #[test]
-    fn headers_keep_a_carriage_return_before_a_line_feed_as_git_sends_it() {
-        let commit = "tree t\nencoding x\r\nmergetag a\r\n b\r\n\nThe message\n";
-        assert_eq!(
-            headers(commit, &["tree"]),
-            "encoding x\r\nmergetag a\r\n b\r\n"
-        );
-        assert_eq!(headers("tree t\nencoding x\n", &["tree"]), "encoding x\n");
-    }
-}
+mod tests;

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `board github push`, `pr-create` and the pre-push hook scan every binary
+  file a commit changes except fonts and images (`woff2`, `woff`, `ttf`,
+  `otf`, `png`, `jpg`, `gif`, `ico` and `webp`, in any case), so a token or
+  a private name inside a SQLite fixture, a PDF or a zip is refused. Since
+  0.1.2 such a file was left out when most of its bytes were NULs or not
+  UTF-8. `binary_skipped` and the hook's warning now list only fonts and
+  images.
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.
