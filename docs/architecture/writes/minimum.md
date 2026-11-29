@@ -17,22 +17,15 @@ mount. A mounted board that sets none is therefore still gated by the root.
 - a UTC timestamp, `"2026-11-13T10:00:00Z"` (any RFC 3339 timestamp with a
   zone, which the board reads with jiff);
 - an object, `{"version": "0.4.0", "built": "2026-11-13T10:00:00Z"}`, with
-  either key or both, and optionally `ids`.
+  either key or both.
 
 ## The `ids` key
 
-`"ids": true` in the object form turns the board's record ids on
-(docs/architecture/records/ids.md), and `"ids": false` or no key leaves them
-off. It is the only switch: a date names no ids. `ids` alone, without
-`version` or `built`, and an `ids` that is not true or false, are values this
-Board cannot read. A Board that writes an id board must read and keep `$id`,
-which the `built` date beside the key gates by build date and the key gates
-for every Board that predates it. A raise of `min_board` in an id board must
-keep `"ids": true`; a rewrite that drops it turns ids off, so new records get
-no id while records keep theirs, and Board does not check for it. A Board
-from before the key, which includes 0.1.9, reads a `min_board` that holds it
-as one it cannot read (below), so it refuses every write and sync to the
-board and still reads it, until it is upgraded.
+`"ids": true` turns record ids on, and nothing else does
+(docs/architecture/records/ids/on.md). A writer must keep `$id`. A raise of
+`min_board` must keep the key, or new records get no id. Board 0.1.9 and
+older cannot read the key, so they refuse every write and still read the
+board, as below.
 
 ## The build date
 
