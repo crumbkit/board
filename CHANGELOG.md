@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Up to five active changes of a kind per repository may be in build at
+  once, up from three; the sixth is refused with `changes::wip::full`.
+
 ## 0.1.8 (2026-11-29)
 
 - GitHub pull request and issue records have new types, `github/pull/v2`

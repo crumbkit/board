@@ -163,7 +163,7 @@ const CAPABILITIES: [Capability; 25] = [
     Capability {
         name: "advance",
         description: "Move the change to the next phase of its flow when every check of its gate \
-            that blocks passes; otherwise refuse and say what is missing and the remedy. Into build, refuse while three active changes of its kind \
+            that blocks passes; otherwise refuse and say what is missing and the remedy. Into build, refuse while five active changes of its kind \
             are in build for its mount, unless over_limit gives a reason, which the change \
             records and the output warns about. Into done, a change that records a pull request \
             moves only once GitHub reports it merged, read with gh, and records its merge \
@@ -292,7 +292,7 @@ const CAPABILITIES: [Capability; 25] = [
         name: "prototype",
         description: "Start a prototype that answers one question: add its task under a parent, \
             write its change in build on branch proto/<name>, and return its brief. It never \
-            lands. Refused while three active prototypes explore for its mount, unless \
+            lands. Refused while five active prototypes explore for its mount, unless \
             over_limit gives a reason.",
         run: prototype::prototype,
         input: input::<prototype::Input>,
@@ -325,7 +325,7 @@ const CAPABILITIES: [Capability; 25] = [
     },
     Capability {
         name: "resume",
-        description: "Move a paused change back to build, refused while three active changes of \
+        description: "Move a paused change back to build, refused while five active changes of \
             its kind are in build for its mount, unless over_limit gives a reason.",
         run: phases::resume,
         input: input::<phases::AdvanceInput>,
@@ -338,7 +338,7 @@ const CAPABILITIES: [Capability; 25] = [
         name: "reopen",
         description: "Move a change back to the build phase of its flow for a fix round, such as \
             from review, and record why. Refused when its flow has no build phase before where \
-            it stands, and while three active changes of its kind are in build for its mount, \
+            it stands, and while five active changes of its kind are in build for its mount, \
             unless over_limit gives a reason.",
         run: phases::reopen,
         input: input::<phases::ReopenInput>,

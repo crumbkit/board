@@ -5,7 +5,7 @@ use super::*;
 
 const CHANGE: &str = "/changes/t";
 /// The changes of one kind that may be active in build per repository.
-const WIP_LIMIT: usize = 3;
+const WIP_LIMIT: usize = 5;
 /// An active-days window wide enough to hold changes touched ten days ago.
 const WIDE: u64 = 30;
 
@@ -235,6 +235,7 @@ fn idle_changes_do_not_count_and_the_refusal_lists_each_with_its_action() {
     let board = Changes::new();
     ready(&board);
     idle(&board);
+    fill(&board, WIP_LIMIT - 3, &json!({}));
     assert_eq!(advanced(&board), "build");
     board.change_at(
         "changes/t.json",
@@ -433,7 +434,7 @@ fn mounts_of_one_repository_count_together_however_its_origin_is_written() {
     let other = board.repository("repos/c", Some("git@github.com:crumbkit/c.git"));
     let mut holding = board.building_in(&first, 1, "a");
     holding.extend(board.building_in(&second, 1, "b"));
-    holding.extend(board.building_in(&third, 1, "c"));
+    holding.extend(board.building_in(&third, WIP_LIMIT - 2, "c"));
     board.ready_in(&fourth);
     let refused = board.refusal("advance", &path());
     assert_eq!(refused["code"], "changes::wip::full");
