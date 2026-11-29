@@ -107,6 +107,14 @@
   When the listing is cut off, the note says to run `board ls <folder>
   --all`. A folder among several paths is still refused, and its hint now
   names `board ls`.
+- The changes skill's body holds about 2,270 words, down from about
+  3,750. It keeps when and why to take each step and what to do on each
+  refusal that needs judgement, and points to `board changes <word> --help`
+  and `plugins/changes/README.md` for flags, input shapes, the full approval
+  rules and the long refusal list. The skills word budget in `lint.toml`
+  comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
+  says `advance` leaves the change in its phase and sync ends no change,
+  where it said sync wrote nothing.
 
 ## 0.1.8 (2026-11-29)
 

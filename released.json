@@ -3905,6 +3905,32 @@
           "string"
         ]
       },
+      "output.synced": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.synced[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "to"
+          ]
+        ]
+      },
+      "output.synced[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.synced[].to": {
+        "type": [
+          "string"
+        ]
+      },
       "output.to": {
         "type": [
           "string"
@@ -4021,6 +4047,32 @@
         ]
       },
       "output.warning.unread.*": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.warnings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "detail"
+          ]
+        ]
+      },
+      "output.warnings[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings[].detail": {
         "type": [
           "string"
         ]
