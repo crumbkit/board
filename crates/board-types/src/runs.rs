@@ -85,6 +85,26 @@ pub struct Suite {
     /// What the suite is; a suite that tests nothing has no kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<SuiteKind>,
+    /// How a program runs the suite; a suite without one is run by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner: Option<Runner>,
+    /// The board path of the standard file the apply-standard skill audits
+    /// against, when `runner` is `apply-standard`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standard: Option<String>,
+}
+
+/// How a program runs a suite: `command` runs the suite's `command` in the
+/// checkout, and `apply-standard` audits the checkout against the suite's
+/// `standard`. A runner a later Board adds reads as `Other`, holding it as
+/// written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Runner {
+    Command,
+    ApplyStandard,
+    #[serde(untagged)]
+    Other(String),
 }
 
 /// What a suite is: a compliance check, a benchmark, an eval or a test. A
@@ -179,6 +199,9 @@ pub struct CaseResult {
     /// Board paths of files that back the result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<Vec<String>>,
+    /// The board path of the task that tracks the case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
 }
 
 /// What a case gave. An outcome a later Board adds reads as `Other`,

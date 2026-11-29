@@ -1,8 +1,11 @@
 //! The runs plugin through the binary: what `runs.latest` and `runs.trend`
 //! answer, and what the shipped schemas admit. These were the plugin's
-//! pytest parity suite.
+//! pytest parity suite. `sample_loop.rs` runs the suite-loop skill's weekly
+//! prompt.
 
 use super::*;
+
+mod sample_loop;
 
 const INVALID: Option<&str> = Some("board::record::invalid");
 
@@ -677,6 +680,80 @@ fn a_run_a_hook_wrote_names_the_plugin_and_hook_and_nothing_else() {
             ("/suites/a/runs/hooked", None),
             ("/suites/a/runs/prose", INVALID),
             ("/suites/a/runs/empty", INVALID),
+        ])
+    );
+}
+
+#[test]
+fn a_suites_runner_needs_the_field_it_runs_by_and_its_standard_must_exist() {
+    let board = board();
+    board
+        .write("standards/team.md", "# Team standard\n")
+        .write(
+            "suites/command.json",
+            &suite(&json!({"runner": "command", "command": "cargo test"})),
+        )
+        .write(
+            "suites/no-command.json",
+            &suite(&json!({"runner": "command", "standard": "/standards/team.md"})),
+        )
+        .write(
+            "suites/standard.json",
+            &suite(&json!({"runner": "apply-standard", "standard": "/standards/team.md"})),
+        )
+        .write(
+            "suites/no-standard.json",
+            &suite(&json!({"runner": "apply-standard", "command": "cargo test"})),
+        )
+        .write(
+            "suites/lost-standard.json",
+            &suite(&json!({"runner": "apply-standard", "standard": "/standards/gone.md"})),
+        )
+        .write("suites/by-hand.json", &suite(&json!({"runner": "by-hand"})))
+        .write(
+            "suites/unset.json",
+            &suite(&json!({"command": "cargo test"})),
+        );
+    assert_eq!(
+        board.checked("/suites/"),
+        codes(&[
+            ("/suites/command", None),
+            ("/suites/no-command", INVALID),
+            ("/suites/standard", None),
+            ("/suites/no-standard", INVALID),
+            ("/suites/lost-standard", Some("board::ref::dangling")),
+            ("/suites/by-hand", INVALID),
+            ("/suites/unset", None),
+        ])
+    );
+}
+
+#[test]
+fn a_results_task_is_a_path_to_a_task() {
+    let board = Fixture::enabling(&["runs", "tasks"]);
+    let task =
+        "---\n$type: \"tasks/task/v3\"\ntitle: \"a fails\"\nstatus: \"open\"\n---\n\nA note.\n";
+    let tracked = |task: &str| {
+        json!({"results": [
+            {"case": "a", "outcome": "fail", "note": "a timed out", "task": task},
+        ]})
+    };
+    board
+        .write("suites/a.json", &suite(&json!({})))
+        .write("tasks/a-fails.md", task)
+        .write("notes/a.md", "# Notes\n")
+        .write(
+            "suites/a/runs/tracked.json",
+            &day(1, &tracked("/tasks/a-fails.md")),
+        )
+        .write("suites/a/runs/words.json", &day(1, &tracked("the a task")))
+        .write("suites/a/runs/note.json", &day(1, &tracked("/notes/a.md")));
+    assert_eq!(
+        board.checked("/suites/a/runs/"),
+        codes(&[
+            ("/suites/a/runs/tracked", None),
+            ("/suites/a/runs/words", Some("board::ref::malformed")),
+            ("/suites/a/runs/note", Some("board::ref::wrong_type")),
         ])
     );
 }

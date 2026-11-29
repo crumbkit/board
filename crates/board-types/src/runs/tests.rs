@@ -20,6 +20,7 @@ fn bare() -> Run {
             note: None,
             trial: None,
             evidence: None,
+            task: None,
         }],
         dirty: None,
         finished: None,
@@ -185,14 +186,16 @@ fn result() -> impl Strategy<Value = CaseResult> {
     let notes = proptest::option::of(text());
     let evidence = proptest::option::of(proptest::collection::vec(text(), 0..2));
     let trial = proptest::option::of(any::<u32>());
-    (text(), outcome(), measures(), notes, trial, evidence).prop_map(
-        |(case, outcome, measures, note, trial, evidence)| CaseResult {
+    let task = proptest::option::of(text());
+    (text(), outcome(), measures(), notes, trial, evidence, task).prop_map(
+        |(case, outcome, measures, note, trial, evidence, task)| CaseResult {
             case,
             outcome,
             measures,
             note,
             trial,
             evidence,
+            task,
         },
     )
 }

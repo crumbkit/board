@@ -200,6 +200,7 @@ under the word that gives it. These are the refusals that need judgement.
 - `changes::ux::not_conformed`: fix each listed element, or file a
   `plans/question/v1` for one that cannot be built, then have a
   clean-context critic write a `changes/conformance/v1` for the new head.
+  A difference the owner already accepted names that answer in `accepted`.
 - `changes::data::not_signed`: run the understanding check and attach its
   record and the sign-off decision.
 - `changes::land::not_merged`: merge with `board github merge --change`, or

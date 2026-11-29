@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Board ships a `suite-loop` skill, which `board skills install` installs.
+  It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
+  suite, records the run, opens one task for each failing case, closes the
+  task when the case passes and drops it when the suite no longer lists the
+  case. The scheduled firing stops when a run was recorded less than six
+  days ago. A session that starts more than 15 minutes after the scheduled
+  time, such as Run now or a catch-up run, counts as started by hand and
+  records even within six days, and so does a session whose prompt has no
+  scheduled day and time filled in. A `runs/suite/v1` gains the optional
+  `runner` and `standard` fields, which say how a program runs the suite,
+  and a `runs/run/v1` result gains the optional `task` reference to the
+  task that tracks its case. The apply-standard skill writes `runner` and
+  `standard` for a standard file stored in the board.
 - `board search` matches every entry of the board and its mounts, not only
   typed records. A word matches a Markdown file's first heading and its
   prose after any frontmatter, a Markdown record's prose, and the text of a

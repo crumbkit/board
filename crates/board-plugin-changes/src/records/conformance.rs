@@ -1,7 +1,7 @@
 //! `changes/conformance/v1`, a critic's comparison of a built page with an
 //! agreed design.
 
-use board_plugin::shape::{CommitName, Prose, Record, Ref, Summary, Tag, Timestamp};
+use board_plugin::shape::{Accepts, CommitName, Prose, Record, Ref, Summary, Tag, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -13,8 +13,8 @@ use super::AnyChange;
 ///
 /// It lives at `/changes/<name>/conformance/<n>`. The review gate reads the
 /// newest record at the change's head for each mockup version: it passes
-/// when the record says `match` and every difference it lists has an owner
-/// answer, and otherwise shows each difference left.
+/// when every difference it lists has an owner answer, to its question or
+/// as its acceptance, and otherwise shows each difference left.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-board-folder" = "/changes/{change}/conformance/"))]
@@ -85,6 +85,12 @@ struct Difference {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref>")]
     question: Option<String>,
+    /// The owner's `plans/answer/v1` that accepted the difference, under
+    /// the change or under its repository's project. The difference stops
+    /// blocking once Board reads that answer, attached or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Ref<OwnerAnswer>>")]
+    accepted: Option<String>,
     /// What the build shows, when it shows the element.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Prose>")]
@@ -98,4 +104,12 @@ struct Difference {
 enum Gap {
     Missing,
     Different,
+}
+
+/// An answer of the owner's, which the plans plugin owns.
+#[derive(Debug)]
+enum OwnerAnswer {}
+
+impl Accepts for OwnerAnswer {
+    const TYPES: &'static [&'static str] = &["plans/answer/v1"];
 }

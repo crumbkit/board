@@ -958,6 +958,75 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
     assert_eq!(advanced(&board), "land");
 }
 
+#[test]
+fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_question_is_read() {
+    let board = Changes::new();
+    let (base, head) = reviewing(&board, &[]);
+    let plan = ux_plan(
+        &format!("### Mockups\n\n- {MOCKUP}, version v1\n\n### Neighbours\n\n- /changes/other\n"),
+        "None.",
+    );
+    let stored = board.read("changes/t.json")["plan"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches('/')
+        .to_owned();
+    let mut record = board.read(&format!("{stored}.json"));
+    board.write(
+        record["text"].as_str().unwrap().trim_start_matches('/'),
+        &plan,
+    );
+    record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
+    board.write(&format!("{stored}.json"), &record.to_string());
+    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("r/1.json", &approving(&head, &base));
+    board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
+    board.call("attach", &at(&json!({"ref": "/r/1"})));
+    let accepted = "/projects/x/answers/a1";
+    let conformance = json!({
+        "$type": "changes/conformance/v1", "change": CHANGE, "mockup": MOCKUP,
+        "version": "v1", "head": board.read("changes/t.json")["head"], "page": "http://localhost:3000/",
+        "at": "2026-11-19T10:00:00Z", "verdict": "differs",
+        "differences": [{"element": "title", "kind": "different", "expected": "Flows", "accepted": accepted}],
+    });
+    board.write("changes/t/conformance/1.json", &conformance.to_string());
+    board.call("attach", &at(&json!({"ref": "/changes/t/conformance/1"})));
+    let refused = board.refusal("advance", &path());
+    assert_eq!(refused["code"], "changes::ux::not_conformed");
+    assert!(
+        refused
+            .to_string()
+            .contains("changes::ux::acceptance_dangling"),
+        "{refused}"
+    );
+    let answer = json!({
+        "$type": "plans/answer/v1", "question": "/projects/x/questions/a1", "choice": "accept",
+        "words": "Accept it.", "answered": "2026-11-19T11:00:00Z", "by": {"person": PERSON},
+    });
+    board.write(
+        ".board/types/plans/answer/v1.schema.json",
+        r#"{"type": "object"}"#,
+    );
+    board.write("projects/x/answers/a1.json", &answer.to_string());
+    let unrelated = board.refusal("advance", &path());
+    assert!(
+        unrelated
+            .to_string()
+            .contains("changes::ux::acceptance_unrelated"),
+        "{unrelated}"
+    );
+    board.write(
+        ".board/types/plans/question/v1.schema.json",
+        r#"{"type": "object"}"#,
+    );
+    let question = json!({
+        "$type": "plans/question/v1", "question": "Accept the title?", "blocks": CHANGE,
+        "options": [{"id": "accept", "text": "Accept it"}],
+    });
+    board.write("projects/x/questions/a1.json", &question.to_string());
+    assert_eq!(advanced(&board), "land");
+}
+
 /// An understanding check of /changes/t's data, every question answered
 /// as the plan has it.
 fn understanding_record() -> Value {
