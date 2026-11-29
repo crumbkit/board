@@ -34,6 +34,7 @@ mod sync;
 mod trace;
 mod types;
 mod ui;
+mod upgrade;
 mod verdict;
 mod version;
 
@@ -89,6 +90,10 @@ pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced}
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::ui::{BindingError, Drawn, Failed, Page, PageError};
+pub use crate::upgrade::{
+    Applied, Applying, BREW_STEP, Behind, MachineState, Note, RELEASES_URL, Release, SchemaState,
+    Step, UpgradeCheck, UpgradeError, newest_release,
+};
 pub use crate::verdict::{Fault, SchemaFound};
 pub use crate::version::{
     MinBoard, Version, declare_build, running_release, take_undated_gate_notes,

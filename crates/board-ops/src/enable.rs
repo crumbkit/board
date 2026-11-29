@@ -18,6 +18,7 @@ use crate::put::{Expect, Failure, PutError, PutReport, Removal, Schemas};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
 use crate::types::{Held, schema_at, stamp};
+use crate::version::Version;
 
 /// What `plugin enable` wrote: each schema the board lacked or held
 /// otherwise, then `.board/board.json` when it did not name the plugin.
@@ -101,15 +102,8 @@ impl Board {
             let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Same(_) | Held::Linked => continue,
                 Held::Absent => Expect::Absent,
-                // No Board replaces a newer Board's schema, so an older one
-                // cannot downgrade a board.
-                Held::Newer(release) => {
-                    return Err(EnableError::Newer {
-                        name: name.clone(),
-                        record_type: record_type.clone(),
-                        release: release.to_string(),
-                    });
-                }
+                // No older Board downgrades a board.
+                Held::Newer(release) => return Err(EnableError::newer(name, record_type, release)),
                 Held::Annotated | Held::Other | Held::Unparsed(_) => {
                     replaced.push(record_type.schema_path());
                     Expect::Any
@@ -346,6 +340,14 @@ pub enum EnableError {
 }
 
 impl EnableError {
+    fn newer(name: &PluginName, record_type: &RecordType, release: Version) -> Self {
+        Self::Newer {
+            name: name.clone(),
+            record_type: record_type.clone(),
+            release: release.to_string(),
+        }
+    }
+
     pub fn code(&self) -> Code {
         match self {
             Self::Discovery(error) => error.code(),

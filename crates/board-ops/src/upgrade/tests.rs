@@ -1,0 +1,321 @@
+//! Finding the newest release, checking what a machine and a board need,
+//! and applying the board-side steps behind the notes every machine leaves.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+
+use board_scenario::{Item, Scenario};
+use jiff::civil::date;
+
+use super::*;
+use crate::tests::open;
+
+const TODAY: Date = date(2026, 11, 29);
+
+fn at(text: &str) -> jiff::Timestamp {
+    text.parse().unwrap()
+}
+
+/// An ask that answers `tags` and counts how often it was asked.
+fn asking<'a>(
+    tags: &[&str],
+    asked: &'a Cell<u32>,
+) -> impl Fn() -> Result<Vec<String>, String> + 'a {
+    let tags: Vec<String> = tags.iter().map(|tag| (*tag).to_owned()).collect();
+    move || {
+        asked.set(asked.get() + 1);
+        Ok(tags.clone())
+    }
+}
+
+fn offline() -> Result<Vec<String>, String> {
+    Err("could not resolve host: github.com".to_owned())
+}
+
+#[test]
+fn the_newest_release_is_the_greatest_release_tag_and_a_fresh_cache_answers_without_asking() {
+    let cache = tempfile::tempdir().unwrap();
+    let asked = Cell::new(0);
+    let ask = asking(
+        &["v0.1.8", "v0.1.10", "v0.1.9", "v0.2.0-rc1", "latest"],
+        &asked,
+    );
+    let now = at("2026-11-29T10:00:00Z");
+    let found = newest_release(Some(cache.path()), now, &ask).unwrap();
+    assert_eq!(found.version, "0.1.10");
+    assert!(!found.cached);
+    let later = at("2026-11-30T09:59:00Z");
+    let again = newest_release(Some(cache.path()), later, &ask).unwrap();
+    assert_eq!((again.version.as_str(), again.cached), ("0.1.10", true));
+    assert_eq!(asked.get(), 1, "a cache under 24 hours old answers");
+    let next_day = at("2026-11-30T10:01:00Z");
+    newest_release(Some(cache.path()), next_day, &ask).unwrap();
+    assert_eq!(asked.get(), 2, "a cache 24 hours old is asked again");
+}
+
+#[test]
+fn offline_a_cache_under_seven_days_answers_and_an_older_one_is_unreachable() {
+    let cache = tempfile::tempdir().unwrap();
+    let asked = Cell::new(0);
+    let now = at("2026-11-20T10:00:00Z");
+    newest_release(Some(cache.path()), now, &asking(&["v0.1.9"], &asked)).unwrap();
+    let six_days = at("2026-11-26T10:00:00Z");
+    let kept = newest_release(Some(cache.path()), six_days, &offline).unwrap();
+    assert_eq!((kept.version.as_str(), kept.cached), ("0.1.9", true));
+    let eight_days = at("2026-11-28T10:00:00Z");
+    let refused = newest_release(Some(cache.path()), eight_days, &offline).unwrap_err();
+    assert_eq!(refused.code(), Code::UpgradeReleaseUnreachable);
+    assert!(refused.to_string().contains("github.com"), "{refused}");
+    let none = newest_release(None, now, &offline).unwrap_err();
+    assert_eq!(none.code(), Code::UpgradeReleaseUnreachable);
+}
+
+const MANIFEST: &str = r#"{"$type": "board/plugin-manifest/v1", "name": "notes", "version": "1.0.0",
+  "description": "Notes.", "run": ["./run"], "types": ["notes/note/v1"]}"#;
+
+const SHIPPED: &str = r#"{"type": "object", "required": ["title"]}"#;
+
+const SCHEMA_AT: &str = ".board/types/notes/note/v1.schema.json";
+
+/// A board that enables notes and holds an older copy of its schema, with
+/// `min_board` set to `min_board`, and a plugins directory holding notes.
+fn behind(min_board: &str) -> (Scenario, Scenario, PathBuf) {
+    let board = Scenario::new();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes"], "min_board": {min_board}}}"#
+    );
+    board
+        .write(".board/board.json", Item::File(&config))
+        .write(SCHEMA_AT, Item::File(r#"{"type": "object"}"#));
+    let data = Scenario::new();
+    data.write("plugins/notes/plugin.json", Item::File(MANIFEST))
+        .write(
+            "plugins/notes/types/notes/note/v1.schema.json",
+            Item::File(SHIPPED),
+        );
+    let plugins = data.workdir().join("plugins");
+    (board, data, plugins)
+}
+
+fn running(board: &Scenario, version: &str) -> Board {
+    let mut opened = open(board);
+    opened.running(version, None);
+    opened
+}
+
+fn apply(board: &Board, plugins: &Path, machine: &str) -> Result<Applied, UpgradeError> {
+    let plugins = Plugins {
+        directory: Some(plugins),
+        ..Plugins::default()
+    };
+    board.upgrade_apply(&Applying {
+        plugins: &plugins,
+        cache: None,
+        commands: &[],
+        machine: Some(machine.to_owned()),
+        today: TODAY,
+    })
+}
+
+fn read(board: &Scenario, path: &str) -> String {
+    std::fs::read_to_string(board.workdir().join(path)).unwrap()
+}
+
+fn config(board: &Scenario) -> Value {
+    serde_json::from_str(&read(board, ".board/board.json")).unwrap()
+}
+
+#[test]
+fn apply_writes_only_its_note_while_another_machine_has_no_note_for_this_release() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-11-01-board-0.1.9-on-mini.md",
+        Item::File("# Board 0.1.9 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, ["mini"]);
+    assert_eq!(applied.raised, None);
+    assert_eq!(applied.enabled, Vec::<String>::new());
+    assert_eq!(
+        read(&board, SCHEMA_AT),
+        r#"{"type": "object"}"#,
+        "no schema is written"
+    );
+    assert_eq!(config(&board)["min_board"], "0.1.8");
+    let note = applied.note.unwrap();
+    assert_eq!(note, "/notes/2026-11-29-board-0.1.10-on-laptop.md");
+    let text = read(&board, &note[1..]);
+    assert!(
+        text.starts_with("# Board 0.1.10 is installed on laptop\n"),
+        "{text}"
+    );
+    assert!(text.contains("mini"), "{text}");
+    assert!(text.contains("board upgrade check"), "{text}");
+}
+
+#[test]
+fn once_every_machine_has_a_note_apply_raises_min_board_and_enables_with_a_stamp() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-11-28-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, Vec::<String>::new());
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(config(&board)["min_board"], "0.1.10");
+    let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
+    assert_eq!(schema["x-board-release"], "0.1.10");
+    assert_eq!(schema["required"], serde_json::json!(["title"]));
+    // A rerun finds the note for this machine and release, and writes nothing.
+    let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!((again.note, again.raised), (None, None));
+    assert_eq!(again.enabled, Vec::<String>::new());
+}
+
+#[test]
+fn a_machine_with_a_join_or_a_recent_note_is_waited_for_and_one_silent_for_ninety_days_is_not() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board
+        .write(
+            "notes/2026-08-01-board-0.1.5-on-old.md",
+            Item::File("# Board 0.1.5 is installed on old\n"),
+        )
+        .write(
+            "places/studio/ws/changes/c.json",
+            Item::File(r#"{"$type": "places/join/v1"}"#),
+        );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, ["studio"]);
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-08-01-board-0.1.5-on-old.md",
+        Item::File("# Board 0.1.5 is installed on old\n"),
+    );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, Vec::<String>::new());
+}
+
+#[test]
+fn apply_below_min_board_is_refused_before_any_write_and_at_it_runs() {
+    let (board, _data, plugins) = behind(r#""0.1.11""#);
+    let refused = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap_err();
+    assert_eq!(refused.code(), Code::ConfigBoardTooOld);
+    assert!(!board.workdir().join("notes").exists());
+    assert_eq!(read(&board, SCHEMA_AT), r#"{"type": "object"}"#);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["notes"]);
+}
+
+#[test]
+fn a_source_build_writes_its_note_and_never_a_schema_or_min_board() {
+    let (board, _data, plugins) = behind(r#""0.0.0""#);
+    let applied = apply(&running(&board, "0.0.0+abc"), &plugins, "laptop").unwrap();
+    assert_eq!((applied.raised, applied.enabled.len()), (None, 0));
+    assert_eq!(read(&board, SCHEMA_AT), r#"{"type": "object"}"#);
+    assert!(applied.note.is_some());
+}
+
+#[test]
+fn raising_min_board_keeps_the_build_date_it_names() {
+    let (board, _data, plugins) =
+        behind(r#"{"version": "0.1.8", "built": "2026-11-13T10:00:00Z"}"#);
+    apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.10", "built": "2026-11-13T10:00:00Z"})
+    );
+}
+
+fn check(board: &Board, plugins: &Path, newest: &str) -> UpgradeCheck {
+    let release = Release {
+        version: newest.to_owned(),
+        checked: "2026-11-29T10:00:00Z".to_owned(),
+        cached: false,
+    };
+    let machine = Some("laptop".to_owned());
+    (board.upgrade_check(Some(plugins), Ok(release), machine, TODAY)).unwrap()
+}
+
+#[test]
+fn check_names_the_install_step_when_a_newer_release_exists_and_none_when_current() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    let checked = check(&running(&board, "0.1.9"), &plugins, "0.1.10");
+    assert_eq!(checked.state, MachineState::Behind);
+    assert_eq!(checked.steps[0].command, BREW_STEP);
+    let current = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(current.state, MachineState::Current);
+    assert!(current.steps.iter().all(|step| step.command != BREW_STEP));
+}
+
+#[test]
+fn check_below_min_board_is_too_old_and_names_only_the_install_step() {
+    let (board, _data, plugins) = behind(r#""0.1.10""#);
+    let checked = check(&running(&board, "0.1.9"), &plugins, "0.1.10");
+    assert_eq!(checked.state, MachineState::TooOld);
+    let commands: Vec<&str> = (checked.steps.iter())
+        .map(|step| step.command.as_str())
+        .collect();
+    assert_eq!(commands, [BREW_STEP]);
+}
+
+#[test]
+fn check_lists_each_plugin_behind_and_whether_apply_waits_or_may_write() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-11-20-board-0.1.9-on-mini.md",
+        Item::File("# Board 0.1.9 is installed on mini\n"),
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.plugins.len(), 1);
+    assert_eq!(checked.plugins[0].plugin, "notes");
+    assert_eq!(
+        checked.plugins[0].schemas[0].code,
+        Code::PluginSchemaDiffers
+    );
+    assert_eq!(checked.schemas, SchemaState::Waiting);
+    assert_eq!(checked.waiting, ["mini"]);
+    let apply = |checked: &UpgradeCheck| {
+        (checked.steps.iter()).any(|step| step.command == "board upgrade apply")
+    };
+    assert!(apply(&checked));
+    board.write(
+        "notes/2026-11-21-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    assert_eq!(checked.schemas, SchemaState::Older);
+    assert!(apply(&checked));
+}
+
+#[test]
+fn check_prints_the_notes_of_the_last_fourteen_days_newest_first() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board
+        .write(
+            "notes/2026-11-14-a.md",
+            Item::File("# Older than 14 days\n"),
+        )
+        .write("notes/2026-11-15-b.md", Item::File("# Fourteen days old\n"))
+        .write("notes/2026-11-28-c.md", Item::File("# Yesterday\n"))
+        .write("notes/undated.md", Item::File("# No date\n"));
+    let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
+    let paths: Vec<&str> = (checked.notes.iter())
+        .map(|note| note.path.as_str())
+        .collect();
+    assert_eq!(paths, ["/notes/2026-11-28-c.md", "/notes/2026-11-15-b.md"]);
+    assert_eq!(checked.notes[0].text, "# Yesterday\n");
+    assert_eq!(checked.notes[0].date, "2026-11-28");
+}
+
+#[test]
+fn a_note_name_gives_its_date_version_and_machine_and_another_name_gives_none() {
+    let (day, version, machine) =
+        parse_note_name("2026-11-29-board-0.1.10-on-quokka-mini.md").unwrap();
+    assert_eq!(day, TODAY);
+    assert_eq!(version.to_string(), "0.1.10");
+    assert_eq!(machine, "quokka-mini");
+    assert!(parse_note_name("2026-11-29-a-plain-note.md").is_none());
+    assert!(parse_note_name("2026-11-29-board-0.1-on-mini.md").is_none());
+}

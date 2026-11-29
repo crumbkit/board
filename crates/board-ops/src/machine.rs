@@ -19,6 +19,11 @@ pub const MACHINE_VARIABLE: &str = "BOARD_MACHINE";
 /// The file whose first line names the machine, under `HOME`.
 pub const MACHINE_FILE: &str = ".config/board/machine";
 
+/// Runs a program with its arguments and gives what it printed on stdout,
+/// or none when it did not run or, when the third argument asks for a zero
+/// exit, exited otherwise.
+pub(crate) type Printed<'a> = &'a dyn Fn(&str, &[&str], bool) -> Option<String>;
+
 /// The label the first source that names anything gives, or none when no
 /// source names anything or that name makes no valid label. Each source is
 /// trimmed, and a blank one names nothing, so the next is read. The name is
@@ -49,10 +54,7 @@ pub fn machine_label(sources: impl IntoIterator<Item = Option<String>>) -> Optio
 /// did not run or, when its third argument asks for a zero exit, exited
 /// otherwise. A later source is read only when every earlier one names
 /// nothing. None when no source names a label.
-pub fn machine(
-    variable: &dyn Fn(&str) -> Option<String>,
-    printed: &dyn Fn(&str, &[&str], bool) -> Option<String>,
-) -> Option<String> {
+pub fn machine(variable: &dyn Fn(&str) -> Option<String>, printed: Printed<'_>) -> Option<String> {
     // Each source is read only when `machine_label` asks for it.
     let sources = once_with(|| variable(MACHINE_VARIABLE))
         .chain(once_with(|| {

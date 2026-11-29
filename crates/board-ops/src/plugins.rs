@@ -43,7 +43,7 @@ pub enum CallFailed {
     Schema {
         plugin: PluginName,
         shipped: Option<PathBuf>,
-        problem: SchemaProblem,
+        problem: Box<SchemaProblem>,
     },
     #[error("{}", crate::checkout::Refused::ProcessPlugin(.plugin).refusal().message)]
     AtCheckout { plugin: PluginName },

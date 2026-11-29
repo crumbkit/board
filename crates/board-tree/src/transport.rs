@@ -292,6 +292,47 @@ fn run(
     })
 }
 
+/// The tags the repository at `url` holds, by name without `refs/tags/`,
+/// as `git ls-remote --tags --refs <url>` lists them, within `deadline`.
+/// git runs with no repository of its own and asks for nothing. Why it
+/// gave none, such as an unreachable host, is the error.
+pub fn remote_tags(url: &str, deadline: Duration) -> Result<Vec<String>, String> {
+    let mut command = git();
+    command
+        .args(["ls-remote", "--tags", "--refs", "--", url])
+        .env("GIT_TERMINAL_PROMPT", "0");
+    let settings = RunOptions::new()
+        .stdout(Capture::whole(STDOUT))
+        .stderr(Capture::tail(STDERR))
+        .deadline(Instant::now() + deadline)
+        .escalation(Escalation::default().step(Signal::Terminate, GRACE));
+    let finished = crumbkit_process::run(command, &settings)
+        .map_err(|error| format!("git ls-remote did not run: {error}"))?;
+    let outcome = finished.outcome();
+    let (stdout, stderr) = finished.into_output();
+    let (stdout, stderr) = (stdout.into_bytes(), stderr.into_bytes());
+    match outcome {
+        Outcome::Ended(Status::Code(0)) => Ok(tags_listed(&stdout)),
+        Outcome::TimedOut => Err(format!(
+            "git ls-remote {url} gave no answer within {} s",
+            deadline.as_secs()
+        )),
+        _ => Err(format!(
+            "git ls-remote {url} failed: {}",
+            String::from_utf8_lossy(&stderr).trim()
+        )),
+    }
+}
+
+/// The tag names in `git ls-remote --tags --refs`' stdout: each line's
+/// ref after `refs/tags/`.
+fn tags_listed(stdout: &[u8]) -> Vec<String> {
+    (String::from_utf8_lossy(stdout).lines())
+        .filter_map(|line| line.split_once('\t')?.1.strip_prefix("refs/tags/"))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The command that starts git.
 #[expect(
     clippy::disallowed_methods,

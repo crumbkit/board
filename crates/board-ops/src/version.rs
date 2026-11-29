@@ -46,6 +46,13 @@ impl FromStr for Version {
     }
 }
 
+impl Version {
+    /// Whether this is a release, not a pre-release.
+    pub fn is_release(&self) -> bool {
+        self.release
+    }
+}
+
 fn not_a_version(text: &str) -> String {
     format!("{text:?} is not a version: a version is major.minor.patch, such as 0.4.0")
 }
@@ -116,7 +123,7 @@ impl Running {
     /// replaces. A published release is numbered above 0.0.0 and prints
     /// `+<commit>` as well, so the number decides: a source checkout is
     /// numbered 0.0.0 until a release is cut.
-    fn is_source(&self) -> bool {
+    pub(crate) fn is_source(&self) -> bool {
         self.version.numbers == [0, 0, 0]
     }
 }
@@ -195,6 +202,14 @@ enum Reading {
 }
 
 impl MinBoard {
+    /// The version this `min_board` names, if it names one.
+    pub(crate) fn version(&self) -> Option<Version> {
+        match &self.0 {
+            Reading::Named { version, .. } => *version,
+            Reading::Unreadable(_) => None,
+        }
+    }
+
     /// Whether this `min_board` names a build date at or after `since`, an
     /// RFC 3339 timestamp.
     pub(crate) fn built_since(&self, since: &str) -> bool {
@@ -239,7 +254,7 @@ impl MinBoard {
 
 /// What to install so that `running` satisfies the counts `min_board` names
 /// that it is older on.
-fn install(running: &Running, version: Option<Version>, built: Option<Built>) -> String {
+pub(crate) fn install(running: &Running, version: Option<Version>, built: Option<Built>) -> String {
     if running.is_source() {
         let mut steps = Vec::new();
         if let Some(version) = version {
