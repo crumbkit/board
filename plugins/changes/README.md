@@ -394,9 +394,10 @@ of `changes` still fails `review`.
   fields must be resent, with `considered` and `owed` when it has them. When
   every missing check that blocks is the owner's or a reviewer's,
   `waiting_on` names them and `ask` holds the question to put to them,
-  built from those checks' details and remedies. `amended` lists the headings each
-  `plan-amend` since the last full plan filled, stepping over an
-  amendment that only added paths, and is left out when there is none. `filled` lists, one line each, what "Filling" recorded or only
+  built from those checks' details and remedies. `amended` lists the
+  headings each `plan-amend` since the last full plan filled, stepping
+  over an amendment that only added paths, and is left out when there is
+  none. `filled` lists, one line each, what "Filling" recorded or only
   suggests, and is left out when there is neither. When the change has no
   task and exactly one open task has its title, the `task` check's remedy
   names `board changes attach --path <change> --task <that task>`.
@@ -711,22 +712,31 @@ of `changes` still fails `review`.
   not, because such a path lapses that approval (Flows says how
   `owner-approval` judges a revision). The owner chose this line in
   `/projects/board/answers/20261129T0312Z-a922` in his board. Board reads
-  the path inside the repository, split on `/`:
+  the path inside the repository, split on `/`, by name only:
 
+  - first, these are other paths whatever else they match: a path outside
+    the mount or with an empty, `.` or `..` segment; a path under a
+    directory named `bin`, `scripts`, `.github`, `.gitlab`, `.circleci`,
+    `.buildkite` or `.config`, which run the gates or configure CI, such
+    as `bin/test` and `.github/workflows/test.yml`; a path under a
+    directory named `skills` or `.claude`, whose Markdown instructs
+    agents; a file named `AGENTS.md`, `CLAUDE.md`, `SKILL.md` or
+    `STANDARDS.md` in any case and any directory, such as
+    `docs/CLAUDE.md`; and a file name that holds a GLOB character (`*`,
+    `?` or `[`), because a GLOB `*` also matches `/` and so `docs/**` can
+    reach `docs/skills/x/SKILL.md`. Add each file by its own path;
   - a CHANGELOG path's last segment is `CHANGELOG.md` or `CHANGELOG`;
   - a test path has a directory named `tests`, `test`, `__tests__` or
     `spec`, or a file name whose stem (the part before its first `.`) is
     `test` or `tests`, starts with `test_` or ends with `_test`, `_tests`
     or `_spec`, or that holds `.test.` or `.spec.`;
   - a doc path has a directory named `docs` or `doc`, or a file name that
-    ends in `.md` in any case, other than `AGENTS.md`, `CLAUDE.md` and
-    `SKILL.md` in any case, which instruct agents;
-  - any other path, a path outside the mount and a path with an empty,
-    `.` or `..` segment are other paths. Directory names compare exactly,
-    so `Docs/a.md` is a doc path by its `.md` and `Docs/a.rs` is not. A file
-    name that holds a GLOB character (`*`, `?` or `[`) counts only through
-    its directories, because a GLOB `*` also matches `/`: `tests/**` and
-    `docs/*` count, and `src/*_test.rs` and `src/*.md` do not.
+    ends in `.md` in any case;
+  - any other path is another path. Directory names compare exactly, so
+    `Docs/a.md` is a doc path by its `.md` and `Docs/a.rs` is not. Board
+    does not read the checkout, so a Markdown file that instructs agents
+    under another name, outside those directories, still counts as a
+    doc.
 
   Text goes under the heading
   when the plan's text has it with nothing under it, or after the text
@@ -739,9 +749,11 @@ of `changes` still fails `review`.
   `from`, the version it added to, and `sections`, the headings it filled.
   An amendment that only adds paths writes no amendment record, so the
   record's schema is unchanged, and the output's `amendment` names the
-  plan version it wrote;
-  `next` steps over its plan to the one before when it lists amendments,
-  since that plan differs from it only by having fewer paths.
+  plan version it wrote; `next` steps over its plan to the one before
+  when it lists amendments, since that plan differs from it only by
+  having fewer paths. A `plan` resend that keeps the text and every other
+  field and only adds paths looks the same, so `next` keeps listing the
+  amendments from before it.
   `next` lists, as `amended`, each amendment since the last plan `plan`
   wrote, oldest first, and the pull request body lists them under "Plan
   amendments", so the owner sees what was added after the plan was
@@ -1198,15 +1210,15 @@ revisions, the check is missing and quotes the refusal.
 Two limits apply. `owner-approval` is a check of the plan phase, so the
 lapse applies in full only while the change is in plan. The gate of each
 later phase carries the flow's owner-approval checks of earlier phases,
-with their `when`, and lists one only when it is missing: when no
-approval counts and at least one lapsed through an added path that is
-not a test, doc or CHANGELOG path. `next` then waits on the owner, and an
-approval of the current revision passes it. A plan rewritten in build,
-review or land in its Outcome, Out of scope, UX or Data text, or its
-answers, is not judged against the owner's approval again. And an
-answer's approval is judged against the approved revision's record and
-text as Board holds them now, so it trusts that no one edits a revision's
-files in place; only the Touch ID approval's digest notices such an edit.
+with their `when`, and lists one only when it is missing: when no approval
+counts and at least one lapsed through an added path that is not a test,
+doc or CHANGELOG path. `next` then waits on the owner, and an approval of
+the current revision passes it. A plan rewritten in build, review or land
+in its Outcome, Out of scope, UX or Data text, or its answers, is not
+judged against the owner's approval again. And an answer's approval is
+judged against the approved revision's record and text as Board holds them
+now, so it trusts that no one edits a revision's files in place; only the
+Touch ID approval's digest notices such an edit.
 
 The `mockups` check compares versions too. An agreement names the
 mockup when its URL or board path is in the decision's `urls`, `refs` or

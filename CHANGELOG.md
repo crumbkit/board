@@ -28,8 +28,11 @@
   approval of an earlier revision, with the warning
   `changes::amend::paths_added`. Any other path lapses that approval, with
   `changes::amend::approval_lapsed`. The plugin README defines which paths
-  count. An amendment that only adds paths writes no
-  `changes/amendment/v1`, so no record schema changes.
+  count: paths under `bin/`, `scripts/`, `.github/`, `skills/` or
+  `.claude/`, agent instruction files and globs are never among them. An
+  amendment that only adds paths writes no `changes/amendment/v1`, so no
+  record schema changes, and its output's `amendment` field names the new
+  plan version in place of an amendment record.
 - `owner-approval` treats a plan path added since the approved revision as
   a change in substance unless it is a test, doc or CHANGELOG path, however
   the path was added. Build, review and land carry the check from plan,

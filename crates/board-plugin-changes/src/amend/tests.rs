@@ -55,17 +55,18 @@ fn a_heading_inside_a_code_fence_is_not_filled_and_the_section_is_appended() {
 #[test]
 fn test_doc_and_changelog_paths_keep_the_approval_and_every_other_path_does_not() {
     use super::kind::Kind::{self, Changelog, Doc, Other, Test};
-    let cases: [(&str, Kind); 28] = [
+    let cases = [
         ("tests/a.rs", Test),
-        ("crates/x/tests/**", Test),
+        ("crates/x/tests/a.rs", Test),
         ("crates/x/src/amend/tests.rs", Test),
         ("src/foo_test.go", Test),
         ("src/test_foo.py", Test),
         ("src/a.test.ts", Test),
         ("spec/a.rb", Test),
         ("docs/x.rs", Doc),
-        ("docs/*", Doc),
+        ("docs/guide.md", Doc),
         ("README.md", Doc),
+        ("NOTES.MD", Doc),
         ("plugins/changes/README.md", Doc),
         ("CHANGELOG.md", Changelog),
         ("crates/x/CHANGELOG", Changelog),
@@ -74,11 +75,31 @@ fn test_doc_and_changelog_paths_keep_the_approval_and_every_other_path_does_not(
         ("src/contest.rs", Other),
         ("Docs/x.rs", Other),
         ("Tests/a.rs", Other),
+        // Files that run the gates or configure CI, whatever their name.
+        ("bin/test", Other),
+        ("scripts/test.sh", Other),
+        (".github/workflows/test.yml", Other),
+        (".github/workflows/ci.yml", Other),
+        (".config/nextest.toml", Other),
+        // Markdown that instructs agents, in any directory.
         ("plugins/changes/SKILL.md", Other),
-        ("AGENTS.md", Other),
         ("skills/x/skill.MD", Other),
-        ("NOTES.MD", Doc),
+        (
+            "plugins/runs/skills/apply-standard/sample-standard.md",
+            Other,
+        ),
+        (".claude/commands/ship.md", Other),
+        ("STANDARDS.md", Other),
+        ("AGENTS.md", Other),
         ("CLAUDE.md", Other),
+        ("tests/AGENTS.md", Other),
+        ("crates/x/tests/CLAUDE.md", Other),
+        ("docs/CLAUDE.md", Other),
+        ("docs/skills/x/SKILL.md", Other),
+        // A glob may reach any of those, so it is another path.
+        ("docs/**", Other),
+        ("docs/*", Other),
+        ("crates/x/tests/**", Other),
         ("src/test_*", Other),
         ("src/*_test.rs", Other),
         ("src/*.md", Other),

@@ -18,19 +18,36 @@ pub(crate) enum Kind {
 const TEST_DIRECTORIES: [&str; 4] = ["tests", "test", "__tests__", "spec"];
 /// The directory names that make every path under them a doc path.
 const DOC_DIRECTORIES: [&str; 2] = ["docs", "doc"];
-/// The Markdown files that instruct agents, so they count as other paths,
-/// in any case.
-const INSTRUCTIONS: [&str; 3] = ["AGENTS.md", "CLAUDE.md", "SKILL.md"];
+/// The Markdown files that instruct agents, so they count as other paths
+/// in any directory and in any case.
+const INSTRUCTIONS: [&str; 4] = ["AGENTS.md", "CLAUDE.md", "SKILL.md", "STANDARDS.md"];
+/// The directories whose files run the gates, configure CI or instruct
+/// agents, so every path under them is another path, whatever its name:
+/// `bin/test` runs the test gate, `.github/workflows/test.yml` is CI, and a
+/// skill package's or `.claude/`'s Markdown instructs agents.
+const CONTROLLING: [&str; 9] = [
+    "bin",
+    "scripts",
+    ".github",
+    ".gitlab",
+    ".circleci",
+    ".buildkite",
+    ".config",
+    ".claude",
+    "skills",
+];
 /// The characters a SQLite GLOB reads as a pattern. Its `*` matches `/`
 /// too, so a file name holding one can reach any file under its directory,
-/// such as `src/*.md` reaching `src/skills/x/SKILL.md`: such a name counts
-/// only through its directories.
+/// such as `docs/**` reaching `docs/skills/x/SKILL.md`: such a path is
+/// another path.
 const GLOB: [char; 3] = ['*', '?', '['];
 
 impl Kind {
     /// What the mounted `path` is to a change whose repository is mounted
-    /// at `mount`. A path outside the mount, or with a `.` or `..` segment,
-    /// is another path.
+    /// at `mount`. A path outside the mount, with a `.` or `..` segment,
+    /// under a [`CONTROLLING`] directory, naming an [`INSTRUCTIONS`] file or
+    /// holding a GLOB character in its file name is another path, before
+    /// any test, doc or CHANGELOG rule is read.
     pub(crate) fn of(mount: &str, path: &str) -> Self {
         let inside = format!("{}/", mount.trim_end_matches('/'));
         let Some(relative) = path.strip_prefix(&inside) else {
@@ -43,6 +60,11 @@ impl Kind {
         let Some((name, directories)) = segments.split_last() else {
             return Self::Other;
         };
+        let instructs = (INSTRUCTIONS.iter()).any(|each| each.eq_ignore_ascii_case(name));
+        let controlling = (directories.iter()).any(|each| CONTROLLING.contains(each));
+        if instructs || controlling || name.contains(GLOB) {
+            return Self::Other;
+        }
         if ["CHANGELOG.md", "CHANGELOG"].contains(name) {
             return Self::Changelog;
         }
@@ -52,14 +74,10 @@ impl Kind {
         if (directories.iter()).any(|each| DOC_DIRECTORIES.contains(each)) {
             return Self::Doc;
         }
-        if name.contains(GLOB) {
-            return Self::Other;
-        }
         let markdown = std::path::Path::new(name)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
-        let instructs = (INSTRUCTIONS.iter()).any(|each| each.eq_ignore_ascii_case(name));
-        if markdown && !instructs {
+        if markdown {
             return Self::Doc;
         }
         if test_named(name) {

@@ -170,7 +170,7 @@ fn routine_rewrites_keep_the_answer_and_the_detail_names_the_approved_revision()
     let cases = [
         (
             PLAN.to_owned(),
-            json!({"paths": ["/repos/x/tests/**", "/repos/x/docs/a.md", "/repos/x/CHANGELOG.md"]}),
+            json!({"paths": ["/repos/x/tests/a.rs", "/repos/x/docs/a.md", "/repos/x/CHANGELOG.md"]}),
             "its `paths`",
         ),
         (
