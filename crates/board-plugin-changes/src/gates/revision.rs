@@ -21,6 +21,8 @@ use super::{Approval, HEADING, Observed, Revision, sections};
 use crate::amend::kind::lapsing;
 use crate::flow::{self, Where};
 
+pub(crate) mod carried;
+
 /// The sections whose text an approval covers, by heading in lower case,
 /// with the heading as a reader writes it.
 const SUBSTANCE: [(&str, &str); 4] = [

@@ -389,12 +389,7 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    let mut checks = interpret(observed, observed.checks());
-    let carried = carried(observed.flow.as_ref(), &observed.change.phase);
-    checks.extend(
-        (interpret(observed, &carried).into_iter()).filter(|each| each.status == Status::Missing),
-    );
-    checks
+    revision::carried::after(observed, interpret(observed, observed.checks()))
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.
@@ -415,7 +410,7 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                     "the plan gives no typed answer for {}, which this check reads",
                     left_out.join(" and ")
                 )),
-                Ok(true) => match carried::owners_judged(observed, each) {
+                Ok(true) => match revision::carried::owners_judged(observed, each) {
                     Some(Ok(said)) => {
                         note = Some(said);
                         None
@@ -793,12 +788,10 @@ pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
 
 pub(crate) mod design;
 pub(crate) use design::{mockups, ux_missing};
-pub(crate) mod carried;
 pub(crate) mod kinds;
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;
-pub(crate) use carried::carried;
 mod when;
 pub(crate) use when::fails_unread;
 use when::{off_route, unanswered};

@@ -2,9 +2,19 @@
 //! carries, so an added path that is not a test, doc or CHANGELOG path
 //! brings the plan back to the owner after plan.
 
-use super::revision::{self, Standing};
-use super::{CheckKind, Observed, kinds};
-use crate::flow;
+use crate::flow::{self, Kind as CheckKind};
+use crate::gates::revision::{self, Standing};
+use crate::gates::{Check, Observed, Status, interpret, kinds};
+
+/// The phase's own checks `own`, then each carried check of the change's
+/// phase that is missing.
+pub(crate) fn after(observed: &Observed, mut own: Vec<Check>) -> Vec<Check> {
+    let carried = carried(observed.flow.as_ref(), &observed.change.phase);
+    own.extend(
+        (interpret(observed, &carried).into_iter()).filter(|each| each.status == Status::Missing),
+    );
+    own
+}
 
 /// The checks of the phases of `flow` before `phase` that count the
 /// owner's approval of the plan, such as the development flow's
@@ -38,7 +48,7 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 /// when no approval counts and at least one lapsed through an added path
 /// that is not a test, doc or CHANGELOG path. After plan, any other lapse,
 /// and a refusal to list the revisions, is not judged.
-pub(super) fn owners_judged(
+pub(crate) fn owners_judged(
     observed: &Observed,
     each: &flow::Check,
 ) -> Option<Result<String, String>> {
