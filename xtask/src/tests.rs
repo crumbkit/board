@@ -77,6 +77,14 @@ max_words = 6
 [plan_leaves]
 directory = "plan"
 max_words = 8
+[skills]
+directory = "plugins"
+max_words = 10
+max_description_words = 3
+[mod_context]
+directory = "plugins"
+max_words = 400
+per_item_words = 60
 [source]
 max_lines = 3
 [expect]
@@ -87,7 +95,7 @@ owners = ["src/sign.rs"]
 "#;
 
 /// The rules that record `CONFIG`'s word budgets, by path.
-pub(crate) const RULES: [(&str, &str); 5] = [
+pub(crate) const RULES: [(&str, &str); 7] = [
     (
         "rules/budgets/context.json",
         r#"{"applies_to": ["/AGENTS.md", "/CLAUDE.md"], "requirement": "At most 10 words."}"#,
@@ -108,6 +116,14 @@ pub(crate) const RULES: [(&str, &str); 5] = [
         "rules/budgets/plan_leaves.json",
         r#"{"paths": ["plan/*.md"], "requirement": "At most 8 words."}"#,
     ),
+    (
+        "rules/budgets/skills.json",
+        r#"{"paths": ["plugins/*/SKILL.md", "plugins/*/skills/*/SKILL.md"], "requirement": "A body of at most 10 words and a description of at most 3."}"#,
+    ),
+    (
+        "rules/budgets/mod_context.json",
+        r#"{"paths": ["plugins/*/claude-code/hooks/*"], "requirement": "At most 400 words, and 60 for each item."}"#,
+    ),
 ];
 
 fn within_every_budget() -> Fixture {
@@ -123,6 +139,10 @@ fn within_every_budget() -> Fixture {
         .write("docs/a.md", &words(20))
         .write("PLAN.md", &format!("[a](plan/a.md) {}", words(5)))
         .write("plan/a.md", &words(8))
+        .write(
+            "plugins/a/SKILL.md",
+            &format!("---\ndescription: {}\n---\n{}", words(3), words(10)),
+        )
         .write("src/lib.rs", "fn a() {}\n");
     fixture
 }
@@ -218,6 +238,55 @@ fn the_lint_fails_a_repository_whose_rule_disagrees_with_lint_toml_and_passes_it
         r#"{"applies_to": ["/PLAN.md"], "requirement": "At most 6 words."}"#,
     );
     assert!(crate::lint(twin.path()).unwrap().passed());
+}
+
+#[test]
+fn the_lint_fails_a_repository_whose_skill_is_over_budget_and_passes_its_twin() {
+    let fixture = within_every_budget();
+    fixture.write(
+        "plugins/a/skills/b/SKILL.md",
+        &format!("---\ndescription: {}\n---\n{}", words(3), words(11)),
+    );
+    let report = crate::lint(fixture.path()).unwrap();
+    assert_eq!(failed(&report), [CheckKind::Skills]);
+    let text = crate::report::render(&report);
+    assert!(
+        text.contains("plugins/a/skills/b/SKILL.md is over 10 words"),
+        "{text}"
+    );
+
+    let twin = within_every_budget();
+    twin.write(
+        "plugins/a/skills/b/SKILL.md",
+        &format!("---\ndescription: {}\n---\n{}", words(3), words(10)),
+    );
+    assert!(crate::lint(twin.path()).unwrap().passed());
+}
+
+#[test]
+fn the_lint_fails_a_repository_whose_mod_adds_context_without_the_helper() {
+    let fixture = within_every_budget();
+    fixture.write(
+        "plugins/a/claude-code/hooks/register.ts",
+        "on('prompt.context', ($, e, next) => next(e))\n",
+    );
+    let report = crate::lint(fixture.path()).unwrap();
+    assert_eq!(failed(&report), [CheckKind::ModContext]);
+}
+
+#[test]
+fn the_lint_refuses_a_lint_toml_without_a_skills_section_and_names_it() {
+    let fixture = within_every_budget();
+    let start = CONFIG.find("[skills]").unwrap();
+    let end = CONFIG.find("[mod_context]").unwrap();
+    fixture.write(
+        "lint.toml",
+        &format!("{}{}", &CONFIG[..start], &CONFIG[end..]),
+    );
+    let error = crate::lint(fixture.path()).unwrap_err();
+    assert_eq!(error.code(), "xtask::config::invalid");
+    let text = crate::report::render_failure(error.code(), &error);
+    assert!(text.contains("missing field `skills`"), "{text}");
 }
 
 #[test]

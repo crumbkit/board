@@ -17,6 +17,8 @@ pub(crate) struct Config {
     pub(crate) docs: DirectoryBudget,
     pub(crate) plan: FileBudget,
     pub(crate) plan_leaves: DirectoryBudget,
+    pub(crate) skills: SkillsBudget,
+    pub(crate) mod_context: ModContextBudget,
     pub(crate) source: SourceBudget,
     pub(crate) expect: ExpectBudget,
     pub(crate) signing: SigningConfig,
@@ -51,6 +53,33 @@ pub(crate) struct DirectoryBudget {
     pub(crate) max_words: usize,
 }
 
+/// The skills under `directory`: each `<plugin>/SKILL.md` and
+/// `<plugin>/skills/<skill>/SKILL.md`. Each body, the text after the front
+/// matter, holds at most `max_words`, and each front matter `description` at
+/// most `max_description_words`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkillsBudget {
+    pub(crate) directory: String,
+    pub(crate) max_words: usize,
+    pub(crate) max_description_words: usize,
+}
+
+/// The block each mod under `directory`, a `<plugin>/claude-code/`
+/// directory, adds to a session's context. The mod's own tests measure the
+/// block; this lint checks that their copy of the numbers agrees.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModContextBudget {
+    pub(crate) directory: String,
+    pub(crate) max_words: usize,
+    pub(crate) per_item_words: usize,
+}
+
+/// One word budget as its rule records it: the section, the files or GLOBs
+/// it names, and each of its numbers with its key, in lint.toml's order.
+pub(crate) type WordBudget = (&'static str, Vec<String>, Vec<(&'static str, usize)>);
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SourceBudget {
@@ -64,25 +93,54 @@ pub(crate) struct ExpectBudget {
 }
 
 impl Config {
-    /// Each section with a `max_words`: its name, the files or GLOB it
-    /// names, and the limit. A directory's GLOB matches every `.md` file below
-    /// it, because `*` matches `/` in `SQLite` GLOB.
-    pub(crate) fn word_budgets(&self) -> [(&'static str, Vec<String>, usize); 5] {
-        let context = self.context.entry.clone();
+    /// Each section with a `max_words`: its name, the files or GLOBs it
+    /// names, and its numbers. A directory's GLOB matches every `.md` file
+    /// below it, because `*` matches `/` in `SQLite` GLOB.
+    pub(crate) fn word_budgets(&self) -> [WordBudget; 7] {
+        let max = |max_words| vec![("max_words", max_words)];
         let index = &self.docs_index;
+        let skills = &self.skills;
+        let mods = &self.mod_context;
         [
-            ("context", context, self.context.max_words),
-            ("docs_index", vec![index.file.clone()], index.max_words),
+            (
+                "context",
+                self.context.entry.clone(),
+                max(self.context.max_words),
+            ),
+            ("docs_index", vec![index.file.clone()], max(index.max_words)),
             (
                 "docs",
                 vec![format!("{}/*.md", self.docs.directory)],
-                self.docs.max_words,
+                max(self.docs.max_words),
             ),
-            ("plan", vec![self.plan.file.clone()], self.plan.max_words),
+            (
+                "plan",
+                vec![self.plan.file.clone()],
+                max(self.plan.max_words),
+            ),
             (
                 "plan_leaves",
                 vec![format!("{}/*.md", self.plan_leaves.directory)],
-                self.plan_leaves.max_words,
+                max(self.plan_leaves.max_words),
+            ),
+            (
+                "skills",
+                vec![
+                    format!("{}/*/SKILL.md", skills.directory),
+                    format!("{}/*/skills/*/SKILL.md", skills.directory),
+                ],
+                vec![
+                    ("max_words", skills.max_words),
+                    ("max_description_words", skills.max_description_words),
+                ],
+            ),
+            (
+                "mod_context",
+                vec![format!("{}/*/claude-code/hooks/*", mods.directory)],
+                vec![
+                    ("max_words", mods.max_words),
+                    ("per_item_words", mods.per_item_words),
+                ],
             ),
         ]
     }

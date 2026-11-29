@@ -1,4 +1,5 @@
-//! Repository lints that clippy cannot express: the word budgets, the
+//! Repository lints that clippy cannot express: the word budgets, the skill
+//! budgets, the agreement of each mod's context budget with lint.toml, the
 //! source file length cap, the `#[expect]` ratchet, the signing literals'
 //! owners, and the budget rules' agreement with lint.toml. `bin/lint` runs it as
 //! `cargo xtask lint`; `lint.toml` holds every number it enforces. It also
@@ -123,6 +124,8 @@ fn lint(root: &Path) -> Result<Report, LintError> {
         &config.plan.file,
         &config.plan_leaves,
     )?);
+    checks.extend(budgets::skills(&root, &config.skills)?);
+    checks.push(budgets::mod_context(&root, &config.mod_context)?);
     checks.push(lines);
     checks.push(expects);
     checks.push(signing::check(&root, &config.signing)?);

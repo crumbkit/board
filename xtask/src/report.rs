@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::bench::against::{Arm, Compared, Verdict};
 use crate::bench::hot::Row;
 use crate::bench::{Timed, Took};
+use crate::budgets::MOD_HELPER;
 use crate::questions::Migrated;
 use crate::rules::Divergence;
 
@@ -100,6 +101,9 @@ pub(crate) enum CheckKind {
     Plan,
     PlanLeaf,
     PlanLinks,
+    Skills,
+    SkillDescriptions,
+    ModContext,
     SourceLines,
     Expect,
     Signing,
@@ -114,6 +118,9 @@ impl CheckKind {
             Self::Plan => "plan",
             Self::PlanLeaf => "plan-leaves",
             Self::PlanLinks => "plan-links",
+            Self::Skills => "skills",
+            Self::SkillDescriptions => "skill-descriptions",
+            Self::ModContext => "mod-context",
             Self::SourceLines => "source",
             Self::Expect => "expect",
             Self::Signing => "signing",
@@ -122,8 +129,14 @@ impl CheckKind {
 
     fn unit(self) -> &'static str {
         match self {
-            Self::Context | Self::DocsIndex | Self::Docs | Self::Plan | Self::PlanLeaf => "words",
-            Self::PlanLinks => "problems",
+            Self::Context
+            | Self::DocsIndex
+            | Self::Docs
+            | Self::Plan
+            | Self::PlanLeaf
+            | Self::Skills
+            | Self::SkillDescriptions => "words",
+            Self::PlanLinks | Self::ModContext => "problems",
             Self::SourceLines => "lines",
             Self::Expect => "attributes",
             Self::Signing => "literals",
@@ -133,10 +146,15 @@ impl CheckKind {
     /// The code a failure of this check carries.
     pub(crate) fn code(self) -> &'static str {
         match self {
-            Self::Context | Self::DocsIndex | Self::Docs | Self::Plan | Self::PlanLeaf => {
-                "xtask::budget::over_limit"
-            }
+            Self::Context
+            | Self::DocsIndex
+            | Self::Docs
+            | Self::Plan
+            | Self::PlanLeaf
+            | Self::Skills
+            | Self::SkillDescriptions => "xtask::budget::over_limit",
             Self::PlanLinks => "xtask::plan::index_differs",
+            Self::ModContext => "xtask::mod_context::differs",
             Self::SourceLines => "xtask::source::too_long",
             Self::Expect => "xtask::expect::count_changed",
             Self::Signing => "xtask::signing::outside_owner",
@@ -331,7 +349,7 @@ fn summarise(check: &Check) -> String {
         .iter()
         .take(SHOWN_PARTS)
         .map(|part| match check.kind {
-            CheckKind::PlanLinks | CheckKind::Signing => part.label.clone(),
+            CheckKind::PlanLinks | CheckKind::ModContext | CheckKind::Signing => part.label.clone(),
             _ => format!("{} {}", part.label, part.amount),
         })
         .collect();
@@ -363,6 +381,20 @@ fn advice(check: &Check) -> String {
              and keep the plan directory flat"
                 .to_owned()
         }
+        (CheckKind::Skills, Limit::AtMost(max)) => format!(
+            "{over} over {max} words in its body; move detail into a leaf file beside the SKILL.md \
+             that the skill links, or raise skills.max_words in lint.toml in a change that says why",
+            over = over(check, max),
+        ),
+        (CheckKind::SkillDescriptions, Limit::AtMost(max)) => format!(
+            "{over} over {max} words in its description; shorten it, or raise \
+             skills.max_description_words in lint.toml in a change that says why",
+            over = over(check, max),
+        ),
+        (CheckKind::ModContext, _) => format!(
+            "give each mod that adds a prompt.context block a copy of the other mods' \
+             {MOD_HELPER} that sets lint.toml's mod_context numbers, and a test that imports it"
+        ),
         (CheckKind::Docs, Limit::AtMost(max)) => format!(
             "{node} holds {used} words in its own .md files, over its limit of {max}; \
              move detail into a subdirectory of {node}, or raise docs.max_words in lint.toml \
@@ -374,6 +406,21 @@ fn advice(check: &Check) -> String {
             "trim the files above, or raise {}.max_words in lint.toml in a change that says why",
             check.kind.name().replace('-', "_")
         ),
+    }
+}
+
+/// The parts of `check` over `max`, such as `plugins/a/SKILL.md is` or
+/// `plugins/a/SKILL.md, plugins/b/SKILL.md are`.
+fn over(check: &Check, max: usize) -> String {
+    let over: Vec<&str> = check
+        .parts
+        .iter()
+        .filter(|part| part.amount > max)
+        .map(|part| part.label.as_str())
+        .collect();
+    match over.as_slice() {
+        [one] => format!("{one} is"),
+        many => format!("{} are", many.join(", ")),
     }
 }
 

@@ -1,4 +1,5 @@
-//! Counting words and finding `@path` imports and link targets in Markdown.
+//! Counting words, finding `@path` imports and link targets in Markdown,
+//! and reading a skill's front matter.
 
 /// The number of whitespace-separated words in `text`.
 pub(crate) fn count(text: &str) -> usize {
@@ -63,6 +64,45 @@ pub(crate) fn link_targets(text: &str) -> Vec<String> {
         }
     }
     targets
+}
+
+/// A Markdown file's YAML front matter and its body: the front matter is
+/// the lines between a first line of `---` and the next line of `---`, and
+/// the body is everything after that second line. A file that does not open
+/// and close its front matter is all body.
+pub(crate) fn front_matter(text: &str) -> (Option<&str>, &str) {
+    let Some(rest) = text
+        .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
+    else {
+        return (None, text);
+    };
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end_matches(['\r', '\n']) == "---" {
+            return (Some(&rest[..offset]), &rest[offset + line.len()..]);
+        }
+        offset += line.len();
+    }
+    (None, text)
+}
+
+/// The words of a front matter's top-level `description`: the text after
+/// its key and every more-indented line below it. A block indicator such as
+/// `>-` is not a word. `None` when there is no description.
+pub(crate) fn description_words(front: &str) -> Option<usize> {
+    let mut lines = front.lines();
+    let first = lines.find_map(|line| line.strip_prefix("description:"))?;
+    let first = first.trim();
+    let mut words = if matches!(first, ">" | ">-" | ">+" | "|" | "|-" | "|+") {
+        0
+    } else {
+        count(first)
+    };
+    for line in lines.take_while(|line| line.starts_with([' ', '\t']) || line.is_empty()) {
+        words += count(line);
+    }
+    Some(words)
 }
 
 /// `line` with every inline code span, and its backticks, replaced by a space.
