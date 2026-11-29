@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "anyOf": [
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "current"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "superseded_by"
+          ]
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "handoff",
+                "research",
+                "retro"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "role"
+          ]
+        }
+      ]
+    }
+  ],
+  "description": "`handoff/doc/v1`: the frontmatter of a Markdown handoff, research\nreport, retro or role state, whose body is what a session wrote.\n\nIt lives beside its subject, in `handoffs/`, `research/`, `retros/` or\n`roles/<role>/`, named `<UTC time>-<slug>.md`. `status` says whether it\nis the record to read: a later handoff or role state for the same kind,\nsubject and role marks it `superseded` and names itself in\n`superseded_by`. Never put a credential in one.",
+  "properties": {
+    "$type": {
+      "const": "handoff/doc/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who wrote it."
+    },
+    "kind": {
+      "description": "What the record is.",
+      "enum": [
+        "handoff",
+        "research",
+        "retro",
+        "role-state"
+      ],
+      "type": "string"
+    },
+    "role": {
+      "description": "The role whose state or handoff it holds; required for role state.",
+      "enum": [
+        "lead",
+        "orchestrator",
+        "asker",
+        "assistant",
+        "worker"
+      ],
+      "type": "string"
+    },
+    "status": {
+      "description": "`current` while it is the record to read, and `superseded` once a\nlater one replaced it.",
+      "enum": [
+        "current",
+        "superseded"
+      ],
+      "type": "string"
+    },
+    "subject": {
+      "description": "The project, change or task it concerns, such as /projects/lead.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "superseded_by": {
+      "description": "The record that replaced it; required when it is superseded.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "handoff/doc/v1"
+    },
+    "title": {
+      "description": "What the record is about.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    },
+    "written": {
+      "description": "When it was written.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "title",
+    "kind",
+    "subject",
+    "by",
+    "written",
+    "status"
+  ],
+  "title": "HandoffDoc",
+  "type": "object"
+}

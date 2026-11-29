@@ -64,3 +64,22 @@ fn only_a_record_type_other_than_the_config_takes_an_id() {
     assert!(takes_id(&"board/mount/v1".parse().unwrap()));
     assert!(!takes_id(&crate::CONFIG_TYPE.parse().unwrap()));
 }
+
+#[test]
+fn a_record_read_without_its_id_parses_as_a_type_that_denies_unknown_fields_and_one_with_it_does_not()
+ {
+    let held = serde_json::json!({"$type": "board/repo/v1", "remote": "example-org/lib", "$id": "01h8xgjwbwbkphmq0aqfj1kzy6"});
+    assert!(crate::Repo::from_value(&held).is_err());
+    let read = record_without_id(held.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        read,
+        serde_json::json!({"$type": "board/repo/v1", "remote": "example-org/lib"})
+    );
+    assert!(crate::Repo::from_value(&read).is_ok());
+    // A record without an id, or holding a malformed one, reads the same.
+    let plain = r#"{"$type": "board/repo/v1", "remote": "example-org/lib"}"#;
+    assert_eq!(record_without_id(plain.as_bytes()).unwrap(), read);
+    let malformed = r#"{"$type": "board/repo/v1", "remote": "example-org/lib", "$id": 3}"#;
+    assert_eq!(record_without_id(malformed.as_bytes()).unwrap(), read);
+    assert!(record_without_id(b"not json").is_err());
+}

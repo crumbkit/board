@@ -70,6 +70,36 @@
     "crates/board-plugin-github/types/github/pull/v2.schema.json": {
       "shape": "7024d78b1d8099defd0051804951f524ceda077a"
     },
+    "crates/board-plugin-handoff/types/handoff/doc/v1.schema.json": {
+      "shape": "62792536cb29c96e5ca1830c43bb716f5692e9ab",
+      "enums": {
+        "/allOf/0/anyOf/0/properties/status/enum": [
+          "current"
+        ],
+        "/allOf/1/anyOf/0/properties/kind/enum": [
+          "handoff",
+          "research",
+          "retro"
+        ],
+        "/properties/kind/enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ],
+        "/properties/role/enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ],
+        "/properties/status/enum": [
+          "current",
+          "superseded"
+        ]
+      }
+    },
     "crates/board-plugin-jira/types/jira/issue/v1.schema.json": {
       "shape": "000c951adec609ffde35d5108b90c4c37a73ff0d"
     },
@@ -10254,6 +10284,541 @@
         ]
       }
     },
+    "handoff.adopt": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path"
+          ]
+        ]
+      },
+      "input.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.dry_run": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ]
+      },
+      "input.path": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.path[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.person": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.program": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.role": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ]
+      },
+      "input.session": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.written": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "dry_run",
+            "files"
+          ]
+        ]
+      },
+      "output.dry_run": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.files[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "commit",
+            "frontmatter",
+            "notes",
+            "outcome",
+            "path",
+            "supersedes",
+            "why"
+          ]
+        ]
+      },
+      "output.files[].commit": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.files[].frontmatter": {
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "output.files[].notes": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.files[].notes[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files[].outcome": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "adopted",
+          "would_adopt",
+          "skipped"
+        ]
+      },
+      "output.files[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files[].supersedes": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.files[].supersedes[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files[].why": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "handoff.list": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.all": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ]
+      },
+      "input.role": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ]
+      },
+      "input.subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "records"
+          ]
+        ]
+      },
+      "output.records": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.records[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "kind",
+            "path",
+            "role",
+            "status",
+            "subject",
+            "superseded_by",
+            "title",
+            "written"
+          ]
+        ]
+      },
+      "output.records[].kind": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.records[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.records[].role": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.records[].status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.records[].subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.records[].superseded_by": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.records[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.records[].written": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "handoff.show": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "subject"
+          ]
+        ]
+      },
+      "input.kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ]
+      },
+      "input.role": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ]
+      },
+      "input.subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "also_current",
+            "body",
+            "by",
+            "kind",
+            "path",
+            "role",
+            "subject",
+            "title",
+            "written"
+          ]
+        ]
+      },
+      "output.also_current": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.also_current[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.body": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.by": {
+        "type": [
+          "null",
+          "object"
+        ]
+      },
+      "output.by.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.by.person": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.by.program": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.by.session": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.kind": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.role": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "handoff.write": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.body": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "handoff",
+          "research",
+          "retro",
+          "role-state"
+        ]
+      },
+      "input.person": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.program": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.role": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "lead",
+          "orchestrator",
+          "asker",
+          "assistant",
+          "worker"
+        ]
+      },
+      "input.session": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.subject": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.supersedes": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "commit",
+            "path",
+            "superseded",
+            "warnings"
+          ]
+        ]
+      },
+      "output.commit": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.superseded": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.superseded[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.warnings[]": {
+        "type": [
+          "string"
+        ]
+      }
+    },
     "jira.ref": {
       "input": {
         "type": [
@@ -19587,6 +20152,30 @@
     "github::tag::no_tagger",
     "github::tag::target_not_found",
     "github::tag::target_not_merged",
+    "handoff::adopt::raced",
+    "handoff::adopt::skipped",
+    "handoff::adopt::undated",
+    "handoff::board::refused",
+    "handoff::call::bad_input",
+    "handoff::call::unknown_capability",
+    "handoff::frontmatter::carried",
+    "handoff::frontmatter::unreadable",
+    "handoff::path::not_a_file",
+    "handoff::path::not_found",
+    "handoff::path::not_text",
+    "handoff::record::not_plain",
+    "handoff::settle::unsettled",
+    "handoff::show::none",
+    "handoff::show::several_current",
+    "handoff::supersedes::not_a_record",
+    "handoff::supersedes::not_current",
+    "handoff::write::incomplete",
+    "handoff::write::no_author",
+    "handoff::write::no_role",
+    "handoff::write::not_current",
+    "handoff::write::over_budget",
+    "handoff::write::raced",
+    "handoff::write::subject_relative",
     "jira::board::refused",
     "jira::call::bad_input",
     "jira::call::unknown_capability",
