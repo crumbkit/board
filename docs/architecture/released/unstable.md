@@ -98,7 +98,7 @@ reports an `owed_by` that names a v2 pull record as `board::ref::wrong_type`
 until `board plugin enable rules` replaces them. `github.ref` still lists
 the v1 types in its output's `type` enum, which it no longer reports.
 
-After 0.1.8, the rule rows of `rules.for-path`, `rules.for-paths` and
+After 0.1.9, the rule rows of `rules.for-path`, `rules.for-paths` and
 `rules.check` gained an optional `shadows`, the path of the repository's
 rule that a board rule hides, when those capabilities began reading the
 rules a mounted repository holds itself. released.json lists the added
