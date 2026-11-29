@@ -115,6 +115,20 @@
   comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
   says `advance` leaves the change in its phase and sync ends no change,
   where it said sync wrote nothing.
+- `board rm` refuses to remove a record while a typed reference field in
+  another record names it, with `board::rm::referenced`, and removes
+  nothing. The message names up to 20 referrers with the JSON pointer in
+  each and counts the rest, and the hint gives `board refs <path>` to list
+  them all. A reference from a record the same `rm -r` removes, or from the
+  record to itself, does not count. When only a Markdown link or a change's
+  `surfaced` list names the record, rm removes it, exits 0, and prints one
+  `warning: board::rm::referenced_softly` line per referrer on stderr; the
+  JSON report lists them in `warnings`. `board rm --leave-dangling` removes
+  without looking, and `board check` then reports each reference as
+  `board::ref::dangling`. When files appear beneath an `rm -r` directory
+  between its search and its lock three times running, rm refuses with
+  `board::rm::changed`. Removal lines of `put --batch` and removals a
+  plugin makes are not checked.
 
 ## 0.1.8 (2026-11-29)
 
