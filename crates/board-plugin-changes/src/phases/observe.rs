@@ -22,7 +22,10 @@ use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
-use crate::rules::{Found, current as current_rule, listed_by, names, obligations_in, on_plan};
+use crate::rules::{
+    Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
+    on_plan,
+};
 
 use super::plan_file;
 
@@ -115,7 +118,7 @@ pub(crate) fn observe_known(
             .flat_map(|each| named_rules(each, &filled))
             .collect();
         for rule in named {
-            let listed = listed_by(host, &rule, &found.edited)?;
+            let listed = listed_by(host, &rule, &found.change.mount, &found.edited)?;
             found.controlled.insert(rule, listed);
         }
     }
@@ -321,12 +324,12 @@ pub(crate) fn after_review<'a>(
         let (fixed, refused) = fixes(found, &kinds, &commit);
         let fixed: Vec<String> = fixed.into_iter().map(|(_, commit)| commit).collect();
         let walk = match after(host, &at, &commit, head) {
-            Ok(steps) => {
-                allowed(host, &rules, doc.as_deref(), &steps).map(|(allowed, absent)| {
+            Ok(steps) => allowed(host, &rules, &found.change.mount, doc.as_deref(), &steps).map(
+                |(allowed, absent)| {
                     accepted(&steps, &allowed, &fixed, &at.mount)
                         .map_err(|why| with_absent(with_refused(why, &refused), &absent))
-                })?
-            }
+                },
+            )?,
             Err(why) => Err(why),
         };
         walked.insert(commit, walk);
@@ -413,11 +416,13 @@ fn with_absent(why: String, absent: &[String]) -> String {
     )
 }
 
-/// The files of `steps` the `rules` list, with `doc`, and the rules the
-/// board does not hold.
+/// The files of `steps` the `rules` list, with `doc`, and the rules
+/// neither the board nor the repository mounted at `mount` holds, each
+/// named at every place it may be held.
 fn allowed(
     host: &dyn Host,
     rules: &[String],
+    mount: &str,
     doc: Option<&str>,
     steps: &[Step],
 ) -> Result<(BTreeSet<String>, Vec<String>), PluginError> {
@@ -430,9 +435,9 @@ fn allowed(
     let mut allowed: BTreeSet<String> = doc.map(str::to_owned).into_iter().collect();
     let mut absent = Vec::new();
     for rule in rules {
-        match listed_by(host, rule, &files)? {
+        match listed_by(host, rule, mount, &files)? {
             Some(listed) => allowed.extend(listed),
-            None => absent.push(rule.clone()),
+            None => absent.push(either_place(std::slice::from_ref(rule), mount)),
         }
     }
     Ok((allowed, absent))
@@ -564,14 +569,19 @@ fn planned_rules(
         .filter(|each| each.kind.known() == Some(&CheckKind::PlannedRulePaths))
         .flat_map(|each| named_rules(each, &filled))
         .collect();
-    for rule in named {
-        if listed_by(host, &rule, &[])?.is_some() {
-            found.held.insert(rule);
-        }
-    }
     match answered(host, &found.change, answer)? {
         Ok(rules) => found.on_planned = names(rules),
         Err(error) => found.on_planned_unread = Some(error.message.clone()),
+    }
+    for rule in named {
+        let Some(at) = held_at(host, &rule, &found.change.mount)? else {
+            continue;
+        };
+        // The repository's own copy reaches the plan as the rule it stands for.
+        if at != rule && found.on_planned.contains(&at) && !found.on_planned.contains(&rule) {
+            found.on_planned.push(rule.clone());
+        }
+        found.held.insert(rule);
     }
     Ok(())
 }

@@ -98,6 +98,16 @@ reports an `owed_by` that names a v2 pull record as `board::ref::wrong_type`
 until `board plugin enable rules` replaces them. `github.ref` still lists
 the v1 types in its output's `type` enum, which it no longer reports.
 
+After 0.1.9, the rule rows of `rules.for-path`, `rules.for-paths` and
+`rules.check` gained an optional `shadows`, the path of the repository's
+rule that a board rule hides, when those capabilities began reading the
+rules a mounted repository holds itself. released.json lists the added
+field, and the optional `warnings` list that `rules.for-path` and
+`rules.for-paths` gained for a mount Board cannot read. A rule row's `rule`
+can now name a path under a mount, such as
+`/repos/board/rules/one-resolver`, which a reader that looked rules up only
+under `/rules/` does not find there.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The
