@@ -143,8 +143,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             .clone()
             .or_else(|| old.and_then(|old| old.refines.clone())),
         priority: asked.priority.or_else(|| old.and_then(|old| old.priority)),
-        roles: (asked.roles.clone())
-            .unwrap_or_else(|| old.map(|old| old.roles.clone()).unwrap_or_default()),
+        roles: (asked.roles.clone()).unwrap_or_else(|| old.map_or_default(|old| old.roles.clone())),
     };
     let refined = match (&asked.refines, parent) {
         (Some(_), Some(parent)) => Some(parent),

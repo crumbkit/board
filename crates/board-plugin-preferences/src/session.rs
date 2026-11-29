@@ -35,8 +35,7 @@ pub(crate) struct Facets {
 /// letters and digits made one `-`, such as `studio` for `~/Code/studio`.
 pub(crate) fn board_name(root: Option<&Path>) -> String {
     let base = (root.and_then(Path::file_name))
-        .map(|name| name.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().to_lowercase());
     let mut name = String::new();
     for part in base
         .split(|c: char| !c.is_ascii_alphanumeric())

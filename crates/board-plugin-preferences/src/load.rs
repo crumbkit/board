@@ -259,9 +259,7 @@ pub(crate) fn line(row: &Applied, mark: bool) -> String {
 
 /// The block's first paragraph.
 fn header(facets: &Facets, role: Option<&str>, mark: bool) -> String {
-    let who = role
-        .map(|role| format!(", role {role}"))
-        .unwrap_or_default();
+    let who = role.map_or_default(|role| format!(", role {role}"));
     let read = if mark {
         "Read one's full text with `board get /preferences/<name>.md`, or with `board --personal get` \
          for one marked (personal)."
