@@ -56,13 +56,33 @@ pub(crate) fn place(board: &Board, context: &Context, printer: Printer, asked: &
 fn printed(printer: Printer, report: &WhereReport) -> Output {
     let kind = &report.kind;
     let (value, text) = match &report.placed {
-        Placed::Untyped { prefix, search } => {
+        Placed::Untyped {
+            prefix,
+            folder,
+            unfilled,
+            projects,
+            find,
+        } => {
             let said = match prefix {
                 Some(prefix) => format!("this board holds no schema for {prefix}"),
                 None => format!("Board has no type for {kind}"),
             };
-            let value = json!({"kind": kind, "type": null, "prefix": prefix, "search": search});
-            (value, format!("{kind}: {said}\nfind: {search}\n"))
+            let mut text = format!("{kind}: {said}\n");
+            if let Some(folder) = folder {
+                let _ = writeln!(text, "folder: {folder}");
+            }
+            unfilled_line(&mut text, unfilled, projects);
+            let _ = writeln!(text, "find: {find}");
+            let value = json!({
+                "kind": kind,
+                "type": null,
+                "prefix": prefix,
+                "folder": folder,
+                "unfilled": unfilled,
+                "projects": projects,
+                "find": find,
+            });
+            (value, text)
         }
         Placed::Typed {
             record_type,
@@ -79,13 +99,7 @@ fn printed(printer: Printer, report: &WhereReport) -> Output {
                 }
                 None => text.push_str("folder: none; the type declares none\n"),
             }
-            if !projects.is_empty() {
-                let _ = writeln!(
-                    text,
-                    "  pass --project to fill {{project}}; the nearest projects are {}",
-                    projects.join(", ")
-                );
-            }
+            unfilled_line(&mut text, unfilled, projects);
             let _ = writeln!(text, "write: {command}");
             let writer = writer
                 .as_ref()
@@ -103,4 +117,17 @@ fn printed(printer: Printer, report: &WhereReport) -> Output {
         }
     };
     printer.print(WHERE, Ok(render::said(value, text)))
+}
+
+/// The line under a folder whose `{project}` is unfilled: pass --project,
+/// and the nearest projects when there are any.
+fn unfilled_line(text: &mut String, unfilled: &[String], projects: &[String]) {
+    if !unfilled.iter().any(|name| name == "project") {
+        return;
+    }
+    text.push_str("  pass --project to fill {project}");
+    if !projects.is_empty() {
+        let _ = write!(text, "; the nearest projects are {}", projects.join(", "));
+    }
+    text.push('\n');
 }

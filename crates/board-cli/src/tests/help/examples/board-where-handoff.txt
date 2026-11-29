@@ -1,2 +1,4 @@
 handoff: Board has no type for handoff
-find: board search 'handoff'
+folder: /projects/{project}/
+  pass --project to fill {project}
+find: board about handoff

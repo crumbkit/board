@@ -1,2 +1,3 @@
-question: this board holds no schema for plans/question/
-find: board search 'question'
+question: plans/question/v1
+folder: /projects/board/questions/
+write: board put --new /projects/board/questions/

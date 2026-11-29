@@ -24,7 +24,7 @@ Waiting questions: 17
 | A mount name, such as `board` | The mount `/repos/<name>`, the project `/projects/<name>`, and each topic whose `repos` names a repository called `<name>`. |
 | A pull request, such as `crumbkit/board#12` | Each change whose `pulls` names `/gh/crumbkit/board/pulls/12`. |
 | A topic's title or alias, such as `Flare` | That topic, in any ASCII case. Its title and aliases are the words the sections match. |
-| Any other text | Words. A record matches when its title holds every word, in any ASCII case. |
+| Any other text | Words. A record matches when its title holds every word, in any ASCII case, as a substring, so `board` also matches `dashboard`. |
 
 The first line says what the subject resolved to. A mount name is also a
 word, and `about` reads it as the mount; the first line says so. A path or a
@@ -60,6 +60,8 @@ It never runs a plugin, so it prints the command for a change's next step
 and does not compute the step. Each section is one statement with the
 index's one-second limit; a statement that passes it fails its section, the
 other sections still print, and a warning on stderr names the failed one.
+The failed section's hint says to run the command again, since `about` takes
+no filter and the agent wrote no SQL.
 
 ## JSON
 

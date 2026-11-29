@@ -16,7 +16,8 @@
   writes it in this board. `--project` fills `{project}`, or the checkout
   the run started in does. A plugin capability names the types it writes in
   a `writes` list in its `_meta`; the plans, tasks, review and changes
-  plugins declare theirs. `--json` prints `board/where-report/v1`, which is
+  plugins declare theirs. A manifest whose `writes` is not a list of types
+  it ships is refused with `board::plugin::bad_manifest`. `--json` prints `board/where-report/v1`, which is
   not frozen yet.
 
 ## 0.1.8 (2026-11-29)

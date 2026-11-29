@@ -1,7 +1,5 @@
 //! `board about`: what is open on a subject, from the index alone.
 
-use std::time::{Duration, Instant};
-
 use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 
@@ -311,7 +309,7 @@ fn a_subject_that_resolves_to_nothing_names_the_nearest_paths_and_has_no_section
 }
 
 #[test]
-fn about_answers_within_its_budget_on_a_large_board() {
+fn about_counts_every_row_on_a_large_board() {
     let scenario = Scenario::board();
     for kind in TYPES {
         scenario.write(&format!(".board/types/{kind}.schema.json"), Item::File(ANY));
@@ -339,16 +337,12 @@ fn about_answers_within_its_budget_on_a_large_board() {
     let board = crate::tests::open(&scenario);
     // The first read builds the index, which `about` does not own.
     board.query("SELECT 1", 1, None, None).unwrap();
-    let started = Instant::now();
     let report = board
         .about("/projects/board", Some(ABOUT_ROWS), None)
         .unwrap();
-    let took = started.elapsed();
     assert_eq!(section(&report, Section::Decisions).1, 1000);
     let report = board.about("Board task", Some(ABOUT_ROWS), None).unwrap();
     assert_eq!(section(&report, Section::Tasks).1, 1000);
-    assert!(
-        took < Duration::from_secs(2),
-        "about took {took:?}, past its 2-second budget"
-    );
+    // The owner has set no budget for `about`, so this test times nothing;
+    // Board's timing log records how long each run takes.
 }

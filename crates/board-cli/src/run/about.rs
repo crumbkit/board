@@ -62,7 +62,24 @@ pub(crate) fn about(
     let limit = asked.page.limit();
     match board.about(&subject, limit, context.cache.as_deref()) {
         Ok(report) => printed(printer, &subject, &report),
-        Err(error) => render::refused(printer, super::search::unanswered(error.refusal())),
+        Err(error) => render::refused(printer, unanswered(error.refusal())),
+    }
+}
+
+/// What to try when one of `about`'s own statements runs past the index's
+/// limit. `about` takes no filters and the agent wrote no SQL, so there is
+/// nothing to narrow.
+pub(crate) const ABOUT_TIMEOUT_HINT: &str = "Board ran this query for `about` itself, so there is \
+    no filter or SQL to change; run the command again, and if the same section fails again, \
+    report the command and this message to Board's developers";
+
+/// `refusal` with `about`'s hint in place of `board query`'s when a
+/// statement ran longer than the index allows.
+pub(crate) fn unanswered(refusal: board_model::Refusal) -> board_model::Refusal {
+    if refusal.code == board_model::RefusalCode::Board(board_model::Code::QueryTimeout) {
+        refusal.with_hint(ABOUT_TIMEOUT_HINT)
+    } else {
+        refusal
     }
 }
 
@@ -213,7 +230,7 @@ fn printed(printer: Printer, subject: &str, report: &AboutReport) -> Output {
                 }));
             }
             Err(error) => {
-                let refusal = super::search::unanswered(error.refusal());
+                let refusal = unanswered(error.refusal());
                 let code = refusal.code.as_str().to_owned();
                 let _ = writeln!(
                     text,

@@ -1,2 +1,4 @@
-decision: this board holds no schema for plans/decision/
-find: board search 'decision'
+decision: plans/decision/v1
+folder: /projects/{project}/decisions/
+  pass --project to fill {project}
+write: board put --new --var project=<project>

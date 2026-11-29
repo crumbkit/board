@@ -18,26 +18,32 @@ The kind is a short type name that `board search` takes (`task`, `question`,
 such as `plans/decision`. `where` places the newest version whose schema the
 board holds.
 
-Any other word, such as `handoff`, names no type. `where` then says that
-Board has no type for it and prints `board search '<word>'`, which finds the
-typed records that hold the word. Markdown files such as handoffs are listed
-with `board ls` or `board about`.
+Any other word names no type. `where` then says that Board has no type for
+it and prints a command that finds its files. `handoff` and `research` sit in
+known folders, `/projects/{project}/` and `/projects/{project}/research/`, so
+with the project filled `where` prints `board ls <folder>`. Otherwise it
+prints `board about <word>`, which lists the Markdown files whose path holds
+the word.
 
 ## The folder
 
 The folder is the schema's `x-board-folder`. `--project <name>` fills its
 `{project}`. Without the flag, the checkout the run started in fills it when
 the board holds `/projects/<the mount's name>`. Otherwise the folder keeps
-`{project}`, and the three project folders whose names are fewest edits from
-the checkout's mount name print beside it. Other placeholders, such as
+`{project}` and `where` says to pass `--project`. When the run started in a
+checkout whose mount has no project folder, the three project folders whose
+names are fewest edits from the mount's name print beside it. Other placeholders, such as
 `{change}`, stay as they are. A type whose schema declares no folder says so.
 
 ## The command
 
 A plugin capability declares the types it writes in a `writes` list in its
-`_meta`, such as `["plans/question/v1"]` for `plans.ask`. `where` prints
-`board <plugin> <capability>` for the first enabled plugin, by name, that
-declares the type. Otherwise it prints `board put --new <folder>`, with a
+`_meta`, such as `["plans/question/v1"]` for `plans.ask`. Each entry must be
+a type the plugin ships in `types`; a list of another shape, an entry that is
+not a type, or a type the plugin does not ship refuses the manifest with
+`board::plugin::bad_manifest`. `where` prints `board <plugin> <capability>`
+for the enabled plugin that declares the type, preferring the plugin named
+for the type's namespace, then the first by name. Otherwise it prints `board put --new <folder>`, with a
 `--var` for each placeholder left unfilled, or `board put <path>` when the
 type declares no folder.
 
@@ -58,8 +64,9 @@ The built-in plugins declare:
 `board where --json <kind>` prints `board/where-report/v1`, which is not
 frozen yet. Its `data` holds `kind`, `type`, `folder`, `unfilled`,
 `projects`, `writer` (the `plugin` and `capability`, or null) and `command`.
-For a kind with no type, `type` is null, and `prefix` and `search` say why
-and what to run.
+For a kind with no type, `type` is null, `prefix` names the type prefix this
+board holds no schema for, if any, and `folder`, `unfilled`, `projects` and
+`find` say where its files sit and what to run.
 
 ## Examples
 

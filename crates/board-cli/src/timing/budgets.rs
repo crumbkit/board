@@ -36,8 +36,7 @@ const fn median(budget: Budget, ms: u64) -> Budget {
 /// checks and what a session's start runs, and half the first proposal for
 /// the rest. On 26 November he added the medians, `ls`, `changes.advance`
 /// and `changes.brief` (/projects/board/answers/20261125T0018Z-speed-check-live).
-/// The plan of `board about` added its 2-second budget.
-pub(crate) const BUDGETS: [Budget; 15] = [
+pub(crate) const BUDGETS: [Budget; 14] = [
     budget("get", 25, false),
     budget("put", 150, false),
     budget("query", 100, false),
@@ -52,5 +51,4 @@ pub(crate) const BUDGETS: [Budget; 15] = [
     median(budget("changes.next", 10_000, false), 2_000),
     median(budget("changes.advance", 10_000, false), 2_000),
     median(budget("changes.brief", 10_000, false), 2_000),
-    budget("about", 2_000, false),
 ];

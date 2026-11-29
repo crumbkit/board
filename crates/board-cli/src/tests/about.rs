@@ -1,6 +1,7 @@
 //! `board about` and `board where`: what is open on a subject, and where a
 //! kind of record goes.
 
+use board_model::{Code, Fields, Refusal};
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
@@ -141,13 +142,18 @@ fn where_names_the_capability_an_enabled_plugin_declares_it_writes() {
 }
 
 #[test]
-fn where_a_kind_with_no_type_names_a_search() {
+fn where_handoff_names_its_folder_and_a_command_that_finds_handoff_files() {
     let scenario = fixture(false);
     let output = board(&scenario, &["where", "handoff"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "handoff: Board has no type for handoff\nfind: board search 'handoff'\n"
+        "handoff: Board has no type for handoff\nfolder: /projects/{project}/\n  pass --project to fill {project}\nfind: board about handoff\n"
+    );
+    let output = board(&scenario, &["where", "handoff", "--project", "board"]);
+    assert_eq!(
+        text(&output.stdout),
+        "handoff: Board has no type for handoff\nfolder: /projects/board/\nfind: board ls /projects/board/\n"
     );
 }
 
@@ -199,4 +205,20 @@ fn every_writes_entry_names_a_type_its_plugin_ships() {
         })
         .collect();
     assert_eq!(declared, wanted);
+}
+
+#[test]
+fn an_about_timeout_says_to_run_it_again_and_names_no_search_filter() {
+    let timed_out = Refusal::new(
+        Code::QueryTimeout,
+        "the query ran longer than 1s",
+        &Fields::default(),
+    );
+    let refusal = crate::run::about_unanswered(timed_out);
+    let hint = refusal.hint.as_deref().unwrap();
+    assert!(hint.contains("run the command again"), "{hint}");
+    assert!(!hint.contains("type:task"), "{hint}");
+    assert!(!hint.contains("WHERE"), "{hint}");
+    let other = Refusal::new(Code::QueryInvalid, "near x", &Fields::default());
+    assert_eq!(crate::run::about_unanswered(other.clone()), other);
 }

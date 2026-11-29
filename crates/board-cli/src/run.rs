@@ -120,6 +120,8 @@ impl Cli {
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
 pub(crate) use about::ABOUT;
+#[cfg(test)]
+pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
 pub(crate) use placing::WHERE;
 pub(crate) use putting::Putting;

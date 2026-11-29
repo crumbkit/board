@@ -22,8 +22,18 @@ pub enum Placed {
     /// board holds, which `prefix` then names.
     Untyped {
         prefix: Option<String>,
-        /// The search that finds records of the kind by its name.
-        search: String,
+        /// The folder Board keeps the kind's files in, such as
+        /// `/projects/{project}/research/`, filled as far as it could be;
+        /// none for a kind Board knows no folder for.
+        folder: Option<String>,
+        /// The placeholders `folder` still holds.
+        unfilled: Vec<String>,
+        /// The nearest project folders, when `{project}` is unfilled.
+        projects: Vec<String>,
+        /// The command that finds the kind's files: `board ls` of the
+        /// folder, or `board about <kind>`, which finds Markdown files whose
+        /// path holds the word.
+        find: String,
     },
     /// The kind's newest type in this board.
     Typed {
@@ -92,27 +102,43 @@ impl Board {
             kind: kind.to_owned(),
             placed,
         };
-        let untyped = |prefix: Option<String>| Placed::Untyped {
-            prefix,
-            search: format!("board search '{}'", kind.replace('\'', r"'\''")),
-        };
-        let Some(prefix) = prefix_of(kind) else {
-            return Ok(report(untyped(None)));
-        };
+        let prefix = prefix_of(kind);
         let (view, newest, held) = retried(|| {
             let (view, _) = self.decided(cache)?;
-            let newest = self.newest(&view, &prefix)?;
+            let newest = match &prefix {
+                Some(prefix) => self.newest(&view, prefix)?,
+                None => None,
+            };
             let held = match project {
                 Some(_) => None,
                 None => self.checkout_project(&view)?,
             };
             Ok((view, newest, held))
         })?;
+        let project = project.map(str::to_owned).or(held);
         let Some(record_type) = newest else {
-            return Ok(report(untyped(Some(prefix))));
+            let known = KEPT_IN.iter().find(|(name, _)| *name == kind);
+            let (folder, unfilled) = match known {
+                Some((_, declared)) => {
+                    let (folder, unfilled) = fill(declared, project.as_deref());
+                    (Some(folder), unfilled)
+                }
+                None => (None, Vec::new()),
+            };
+            let projects = self.projects_for(&view, &unfilled)?;
+            let find = match &folder {
+                Some(folder) if unfilled.is_empty() => format!("board ls {folder}"),
+                _ => format!("board about {}", quoted(kind)),
+            };
+            return Ok(report(Placed::Untyped {
+                prefix,
+                folder,
+                unfilled,
+                projects,
+                find,
+            }));
         };
         let declared = self.declared_by(&record_type);
-        let project = project.map(str::to_owned).or(held);
         let (folder, unfilled) = match &declared {
             Some(declared) => {
                 let (folder, unfilled) = fill(declared, project.as_deref());
@@ -120,16 +146,9 @@ impl Board {
             }
             None => (None, Vec::new()),
         };
-        let projects = if unfilled.iter().any(|name| name == PROJECT) {
-            let hint = self.started_in().map(|started| {
-                let mount = started.mount.to_string();
-                mount.rsplit('/').next().unwrap_or_default().to_owned()
-            });
-            self.nearest_projects(&view, hint.as_deref().unwrap_or_default())?
-        } else {
-            Vec::new()
-        };
-        let writer = self.writer(&record_type, plugins)?;
+        let projects = self.projects_for(&view, &unfilled)?;
+        let found = self.plugin_find(plugins, None, &[])?;
+        let writer = writer_among(&found.plugins, &record_type);
         let command = command(writer.as_ref(), folder.as_deref(), &unfilled);
         Ok(report(Placed::Typed {
             record_type,
@@ -139,6 +158,25 @@ impl Board {
             writer,
             command,
         }))
+    }
+
+    /// The project folders nearest the name of the mount this run started
+    /// in, when `unfilled` holds `project`; none when it does not, or when
+    /// the run started in no checkout, which leaves no name to be near.
+    fn projects_for(
+        &self,
+        view: &board_index::View,
+        unfilled: &[String],
+    ) -> Result<Vec<String>, QueryError> {
+        if !unfilled.iter().any(|name| name == PROJECT) {
+            return Ok(Vec::new());
+        }
+        let Some(started) = self.started_in() else {
+            return Ok(Vec::new());
+        };
+        let mount = started.mount.to_string();
+        let hint = mount.rsplit('/').next().unwrap_or_default().to_owned();
+        self.nearest_projects(view, &hint)
     }
 
     /// The newest version of the types `prefix` starts, such as
@@ -194,25 +232,47 @@ impl Board {
         let schema: Value = parse_json(&read.bytes).ok()?;
         Some(schema.get("x-board-folder")?.as_str()?.to_owned())
     }
+}
 
-    /// The first enabled plugin, in name order, with a capability that
-    /// declares it writes `record_type`.
-    fn writer(
-        &self,
-        record_type: &RecordType,
-        plugins: Option<&Path>,
-    ) -> Result<Option<(String, String)>, DiscoveryError> {
-        let found = self.plugin_find(plugins, None, &[])?;
-        Ok((found.plugins.iter())
-            .filter(|plugin| plugin.enabled)
-            .find_map(|plugin| {
-                let capability = (plugin.manifest.capabilities.iter())
-                    .find(|capability| capability.writes().any(|t| t == record_type.as_str()))?;
-                Some((
-                    plugin.manifest.name.as_str().to_owned(),
-                    capability.name.as_str().to_owned(),
-                ))
-            }))
+/// The enabled plugin and capability of `found` that declare they write
+/// `record_type`. Of two such plugins, the one named for the type's
+/// namespace, whose schema the type is, comes first, then the first by
+/// name.
+pub(crate) fn writer_among(
+    found: &[crate::Found],
+    record_type: &RecordType,
+) -> Option<(String, String)> {
+    (found.iter())
+        .filter(|plugin| plugin.enabled)
+        .filter_map(|plugin| {
+            let capability = (plugin.manifest.capabilities.iter())
+                .find(|capability| capability.writes().any(|t| t == record_type.as_str()))?;
+            let name = plugin.manifest.name.as_str();
+            let foreign = name != record_type.namespace();
+            Some((
+                foreign,
+                name.to_owned(),
+                capability.name.as_str().to_owned(),
+            ))
+        })
+        .min()
+        .map(|(_, plugin, capability)| (plugin, capability))
+}
+
+/// The kinds Board names no type for whose files sit in a known folder.
+const KEPT_IN: [(&str, &str); 2] = [
+    ("handoff", "/projects/{project}/"),
+    ("research", "/projects/{project}/research/"),
+];
+
+/// `text` quoted for a shell when it holds anything but plain characters.
+fn quoted(text: &str) -> String {
+    if !text.is_empty()
+        && (text.chars()).all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
+    {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
 
