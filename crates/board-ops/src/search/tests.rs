@@ -1,5 +1,6 @@
 //! Searching a board's records with Board's search syntax.
 
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use board_scenario::{Item, Scenario};
@@ -468,6 +469,61 @@ fn a_file_with_no_heading_is_titled_by_its_file_name() {
     let report = search(&open(&scenario), "lighthouse", 50, None);
     assert_eq!(paths(&report.results), ["/notes/plain.md"]);
     assert_eq!(report.results[0].title.as_deref(), Some("plain.md"));
+}
+
+/// `board search` on `scenario` for `text`, through the index in `cache`,
+/// so a search after another reads the index the first one built.
+fn cached(scenario: &Scenario, cache: &Path, text: &str) -> Vec<String> {
+    let report = open(scenario)
+        .search(&statement(text), 50, None, Some(cache))
+        .unwrap();
+    report.results.into_iter().map(|hit| hit.path).collect()
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test deletes and renames files in the board's working tree"
+)]
+#[test]
+fn an_edited_or_deleted_file_stops_matching_its_old_words_and_a_renamed_file_is_found_at_its_new_path()
+ {
+    let scenario = documents();
+    let cache = tempfile::tempdir().unwrap();
+    assert_eq!(
+        cached(&scenario, cache.path(), "lighthouse"),
+        ["/notes/plain.md"]
+    );
+    assert_eq!(
+        cached(&scenario, cache.path(), "riverbank"),
+        ["/notes/offsite.md"]
+    );
+    assert_eq!(cached(&scenario, cache.path(), "aubergine").len(), 2);
+    scenario.write(
+        "notes/plain.md",
+        Item::Dated("No heading here, only an orchard.\n", later(50)),
+    );
+    let tree = scenario.workdir();
+    std::fs::remove_file(tree.join("notes/offsite.md")).unwrap();
+    std::fs::rename(
+        tree.join("data/settings.json"),
+        tree.join("data/colours.json"),
+    )
+    .unwrap();
+    assert_eq!(
+        cached(&scenario, cache.path(), "lighthouse"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        cached(&scenario, cache.path(), "orchard"),
+        ["/notes/plain.md"]
+    );
+    assert_eq!(
+        cached(&scenario, cache.path(), "riverbank"),
+        Vec::<String>::new()
+    );
+    let mut renamed = cached(&scenario, cache.path(), "type:doc aubergine");
+    renamed.sort();
+    assert_eq!(renamed, ["/data/colours", "/images/aubergine.png"]);
 }
 
 #[test]
