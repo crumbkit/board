@@ -18,6 +18,39 @@
   puts do, rather than building an index of the whole board in memory. An
   effect or an answer that holds an `$id` reads as its type, so `board
   answer` and a plugin's `board decide` work in such a board.
+||||||| 9f3702c8
+- Board ships a `suite-loop` skill, which `board skills install` installs.
+  It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
+  suite, records the run, opens one task for each failing case, closes the
+  task when the case passes and drops it when the suite no longer lists the
+  case. The scheduled firing stops when a run was recorded less than six
+  days ago. A session that starts more than 15 minutes after the scheduled
+  time, such as Run now or a catch-up run, counts as started by hand and
+  records even within six days, and so does a session whose prompt has no
+  scheduled day and time filled in. A `runs/suite/v1` gains the optional
+  `runner` and `standard` fields, which say how a program runs the suite,
+  and a `runs/run/v1` result gains the optional `task` reference to the
+  task that tracks its case. The apply-standard skill writes `runner` and
+  `standard` for a standard file stored in the board.
+- `board search` matches every entry of the board and its mounts, not only
+  typed records. A word matches a Markdown file's first heading and its
+  prose after any frontmatter, a Markdown record's prose, and the text of a
+  JSON file with no `$type`, up to 64 KiB of each; any other file matches by
+  its path. An untyped entry is titled by its first heading or its file
+  name, and the text output prints `doc` as its type. `type:doc` matches
+  entries with no `$type`, and `path:/notes` matches entries whose logical
+  path starts with the characters `/notes`; a value without a leading `/` is refused with
+  `relative_path`. Results of equal rank, and a query of filters alone,
+  come newest first. A `--after` cursor printed by an older build is
+  refused; run the search again. A word of three or more characters finds
+  its texts through `texts_fts`, a trigram index of the prose, and matches
+  a text in any Unicode case; a shorter word scans the prose. The index
+  directory is created with mode 0700, or set to 0700 when an older build
+  left it readable by others, and the index file and its journals with mode
+  0600, because the index keeps the board's prose. Every
+  connection to the index maps up to 1 GiB of the file into memory, so a
+  warm query reads its pages with no system call each. The index
+  format is 33, so the first run of this build builds a new index.
 
 ## 0.1.9 (2026-11-29)
 

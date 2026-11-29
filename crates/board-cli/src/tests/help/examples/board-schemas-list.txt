@@ -17,7 +17,7 @@ board/plugin-find-report/v2    output  document  The installed capabilities, or 
 board/plugin-enable-report/v2  output  document  What enabling a plugin wrote.
 board/call-report/v2           output  document  What a plugin's capability returned.
 board/query-report/v2          output  document  The rows a query returned.
-board/search-report/v1         output  document  The records a search matched, or with --filters the filters a search can use.
+board/search-report/v1         output  document  The entries a search matched, or with --filters the filters a search can use.
 board/about-report/v1          output  document  What a subject resolved to, and its open changes, waiting questions, newest decisions, open tasks, handoffs and research.
 board/where-report/v1          output  document  The folder a kind of record goes in, and the one command that writes it in this board.
 board/decide-report/v2         output  document  The capability admitted at a path, and the pending effect whose approval admitted it.

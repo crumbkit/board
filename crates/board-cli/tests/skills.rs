@@ -541,6 +541,7 @@ fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_in
             "plans",
             "rules",
             "share",
+            "suite-loop",
             "tasks"
         ]
     );
