@@ -165,9 +165,12 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
     Ok(())
 }
 
-/// What each capability row calls with.
+/// What each capability row calls with. `changes.attach` attaches a task
+/// to `/changes/c1`, not `/changes/c0`, which the next, brief and advance
+/// rows read, so attaching never changes what they time.
 fn input(command: &str) -> &'static str {
     match command {
+        "changes.attach" => r#"{"path": "/changes/c1", "task": "/todo/tasks/t0.md"}"#,
         "rules.check" => r#"{"path": "/"}"#,
         "rules.for-path" => r#"{"path": "/todo/tasks/t0.md"}"#,
         "tasks.available" => r#"{"repo": "/"}"#,

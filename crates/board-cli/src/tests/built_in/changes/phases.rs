@@ -1728,10 +1728,11 @@ fn an_open_task_beneath_a_mount_that_cannot_be_read_refuses_next_and_advance_nam
     }
 }
 
-/// `attach` reads the change and its plan, writes the reference and reads
-/// the plan back in one call. The fixture board does not commit on put, so
-/// HEAD stays where it was and only the put dropping the call's snapshots
-/// lets the read-back see the new reference.
+/// `attach` reads the change and its plan, writes the reference and counts
+/// it in one call, and a second attach in a later call reads the first one's
+/// reference. The fixture board does not commit on put, so HEAD stays where
+/// it was and only the put dropping the call's snapshots lets the second
+/// call see the new reference.
 #[test]
 fn attach_reads_back_each_reference_it_wrote_in_the_same_call() {
     let board = Changes::new();
@@ -1745,6 +1746,39 @@ fn attach_reads_back_each_reference_it_wrote_in_the_same_call() {
     assert_eq!(
         board.read("changes/t/plans/1.json")["records"],
         json!(["/tasks/a.md", "/tasks/b.md"])
+    );
+}
+
+/// An attach checks each target and counts what is attached from the View
+/// snapshot it read the change through, so it enters `snapshot` once,
+/// whether it attaches a task or a reference. It entered it three times
+/// when `refs` checked the target and a query after the put counted.
+#[test]
+fn attach_of_a_task_or_a_reference_reads_through_one_view_snapshot() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "plan", &json!({"records": []}));
+    board.write("tasks/a.md", &task("open"));
+    board.write("tasks/b.md", &task("open"));
+    let task = board.snapshots("attach", &at(&json!({"task": "/tasks/a.md"})));
+    let reference = board.snapshots("attach", &at(&json!({"ref": "/tasks/b.md"})));
+    assert_eq!((task, reference), (1, 1));
+    assert_eq!(board.read("changes/t.json")["task"], "/tasks/a.md");
+}
+
+/// A task in a mounted repository is checked through `refs`, because the
+/// board's own index holds no entry for it, and keeps its type check.
+#[test]
+fn attach_checks_the_type_of_a_target_reached_through_a_mount() {
+    let board = attaching_a_mounted_task();
+    board.call("attach", &at(&json!({"task": "/repos/notes/tasks/t.md"})));
+    assert_eq!(
+        board.read("changes/t.json")["task"],
+        "/repos/notes/tasks/t.md"
+    );
+    let refused = board.refusal("attach", &at(&json!({"pull": "/repos/notes/tasks/t.md"})));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["type"]),
+        (&json!("changes::ref::wrong_type"), &json!("tasks/task/v2"))
     );
 }
 
