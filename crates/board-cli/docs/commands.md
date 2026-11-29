@@ -9,13 +9,13 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those at or beneath a path; list and fail on the degraded ones
+- [`board check`](#board-check): Check every entry, or those beneath a path; fail on degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
-- [`board ls`](#board-ls): List the directory at a path, without following pointers inside it
+- [`board ls`](#board-ls): List the directory at a path
 - [`board log`](#board-log): List the commits that changed what a path names, newest first
 - [`board refs`](#board-refs): List the references each entry makes and the entries that reach it
-- [`board uri`](#board-uri): Print the board:// URI that names a record from any known board's clone
-- [`board put`](#board-put): Write the record on stdin at a path or --new name, or a .md file or one with --file
+- [`board uri`](#board-uri): Print the board:// URI that names a record
+- [`board put`](#board-put): Write the record on stdin, or a file, at a path
 - [`board rm`](#board-rm): Remove the file at a path
 - [`board sync`](#board-sync): Fetch the remote branch, merge it into this board, and push
 - [`board mount`](#board-mount): Work with mounts
@@ -27,8 +27,8 @@ Board: a fast, validated view of a git tree.
 - [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
 - [`board search`](#board-search): Find the records a query matches
-- [`board about`](#board-about): Print what is open on a subject, in one read of the index
-- [`board where`](#board-where): Print the folder a kind of record goes in and the command that writes it
+- [`board about`](#board-about): Print what is open on a subject
+- [`board where`](#board-where): Print where a kind of record goes and the command that writes it
 - [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1 until it is idle
 - [`board ui`](#board-ui): List kinds, print a slot, or open a page
 - [`board skills`](#board-skills): Install or list the skills Board ships
@@ -69,7 +69,7 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those at or beneath a path; list and fail on the degraded ones
+Check every entry, or those beneath a path; fail on degraded ones
 
 ### Arguments
 
@@ -110,7 +110,7 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board ls`
 
-List the directory at a path, without following pointers inside it
+List the directory at a path
 
 ### Arguments
 
@@ -162,7 +162,7 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board uri`
 
-Print the board:// URI that names a record from any known board's clone
+Print the board:// URI that names a record
 
 ### Arguments
 
@@ -172,7 +172,7 @@ Effects: read-only, closed-world.
 
 ## `board put`
 
-Write the record on stdin at a path or --new name, or a .md file or one with --file
+Write the record on stdin, or a file, at a path
 
 ### Arguments
 
@@ -444,7 +444,7 @@ Effects: read-only, closed-world.
 
 ## `board about`
 
-Print what is open on a subject, in one read of the index
+Print what is open on a subject
 
 ### Arguments
 
@@ -456,7 +456,7 @@ Effects: read-only, closed-world.
 
 ## `board where`
 
-Print the folder a kind of record goes in and the command that writes it
+Print where a kind of record goes and the command that writes it
 
 ### Arguments
 
