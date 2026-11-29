@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- The new built-in `handoff` plugin keeps handoffs, research reports, retros
+  and role state as `handoff/doc/v1` Markdown records beside their subject,
+  each `current` or `superseded`. `board handoff write` writes one, fills
+  `$type`, `by`, `written` and `status`, prints its path, and marks the
+  current handoff or role state with the same kind, subject and role
+  superseded in the same commit; a research report or retro supersedes
+  another only when `--supersedes` names it. `board handoff show` prints the
+  current record with its body, `board handoff list` lists the current ones
+  and `--all` adds the superseded. `board handoff adopt` gives existing
+  Markdown files the frontmatter where they lie, keeping each body byte for
+  byte below the frontmatter fields it carries into it, and `--dry-run`
+  prints what it would write with notes for the owner to check. Two writes,
+  or an adopt and a write, for one subject and role at once leave one
+  current record. The plugin's skill is `handoff-records`, so it installs
+  beside a home's own `handoff` skill. The board-handoff mod's prompt names
+  `board handoff write` only for a board that enables the handoff plugin.
+
+## 0.1.9 (2026-11-29)
+
 - A plugin call's string flag, and each item of a list flag, takes a value
   that starts with `-`, such as `board changes plan-amend --proves '- a
   line'`, which clap refused before as an unexpected argument. When the
@@ -21,23 +40,6 @@
   and `changes next` still never run gh and keep the warning.
 - `changes sync` writes a `changes/change/v1` change it ends as a v1, as
   `advance` does, where it wrote a v2 with no flow.
-- The new built-in `handoff` plugin keeps handoffs, research reports, retros
-  and role state as `handoff/doc/v1` Markdown records beside their subject,
-  each `current` or `superseded`. `board handoff write` writes one, fills
-  `$type`, `by`, `written` and `status`, prints its path, and marks the
-  current handoff or role state with the same kind, subject and role
-  superseded in the same commit; a research report or retro supersedes
-  another only when `--supersedes` names it. `board handoff show` prints the
-  current record with its body, `board handoff list` lists the current ones
-  and `--all` adds the superseded. `board handoff adopt` gives existing
-  Markdown files the frontmatter where they lie, keeping each body byte for
-  byte below the frontmatter fields it carries into it, and `--dry-run`
-  prints what it would write with notes for the owner to check. Two writes,
-  or an adopt and a write, for one subject and role at once leave one
-  current record. The plugin's
-  skill is `handoff-records`, so it installs beside a home's own `handoff`
-  skill. The board-handoff mod's prompt names `board handoff write` only for
-  a board that enables the handoff plugin.
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without
@@ -92,14 +94,18 @@
   `board::json::too_large`; each writes nothing.
 - A board whose `min_board` names a build date at or after
   2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
-  reports a record there without one as `board::id::missing`. Board 0.1.8
-  and every build of main before this release are dated before that, so
-  such a board refuses their writes with `board::config::board_too_old`
-  rather than letting them drop ids. Two paths of a board that hold one id
-  are `board::id::duplicate` in any board. No board has its ids on yet:
-  `board id backfill`, which gives every record an id and sets `min_board`,
-  comes in the next release, so this release writes no id that a put was
-  not given.
+  reports a record there without one as `board::id::missing`. Board 0.1.8,
+  and every build of main before the ids change merged, cannot read `$id`
+  and is dated before that, so such a board refuses its writes with
+  `board::config::board_too_old` rather than letting it drop ids. Board
+  0.1.9 is also built before that date, so such a board refuses its writes
+  too. Two paths of a board that hold one id are `board::id::duplicate` in
+  any board. No board has its ids on yet: `board id backfill`, which gives
+  every record an id and sets `min_board`, comes in a later release built
+  on or after 2026-12-02, so this release writes no id that a put was not
+  given. Until the backfill runs, a board's `min_board` should not name a
+  build date at or after 2026-12-02, because `board check` would then
+  report every record as `board::id::missing`.
 - `board id find <id>...` prints the paths that hold each id, through the
   index, so a renamed record is found at its new path. `board get --json`
   prints a record's `id` beside its `record`, which leaves `$id` out, so a
@@ -118,6 +124,37 @@
   When the listing is cut off, the note says to run `board ls <folder>
   --all`. A folder among several paths is still refused, and its hint now
   names `board ls`.
+- `cargo xtask lint` caps the words in each shipped skill's body and in
+  its front matter's `description`, with the `[skills]` budget in
+  `lint.toml`. It also checks that each mod that adds a block to a
+  session's context measures that block against the `[mod_context]`
+  budget, 400 fixed words and 60 per item. The attention, orders and rules
+  mods each gain a test that fails when their block is over budget.
+- The changes skill's body holds about 2,270 words, down from about
+  3,750. It keeps when and why to take each step and what to do on each
+  refusal that needs judgement, and points to `board changes <word> --help`
+  and `plugins/changes/README.md` for flags, input shapes, the full approval
+  rules and the long refusal list. The skills word budget in `lint.toml`
+  comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
+  says `advance` leaves the change in its phase and sync ends no change,
+  where it said sync wrote nothing.
+- Upgrading: the changes and plans skills changed in this release. On each
+  machine, run `board skills install` after installing 0.1.9, so the
+  installed copies take the new text.
+- `board rm` refuses to remove a record while a typed reference field in
+  another record names it, with `board::rm::referenced`, and removes
+  nothing. The message names up to 20 referrers with the JSON pointer in
+  each and counts the rest, and the hint gives `board refs <path>` to list
+  them all. A reference from a record the same `rm -r` removes, or from the
+  record to itself, does not count. When only a Markdown link or a change's
+  `surfaced` list names the record, rm removes it, exits 0, and prints one
+  `warning: board::rm::referenced_softly` line per referrer on stderr; the
+  JSON report lists them in `warnings`. `board rm --leave-dangling` removes
+  without looking, and `board check` then reports each reference as
+  `board::ref::dangling`. When files appear beneath an `rm -r` directory
+  between its search and its lock three times running, rm refuses with
+  `board::rm::changed`. Removal lines of `put --batch` and removals a
+  plugin makes are not checked.
 
 ## 0.1.8 (2026-11-29)
 
