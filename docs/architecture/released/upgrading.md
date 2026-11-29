@@ -17,16 +17,19 @@ prints:
 - the newest release, or `board::upgrade::release_unreachable`;
 - the board's `min_board`;
 - the machine's state: `current`, `behind` when a newer release exists or a
-  note in `/notes/` names one, or `too_old` when the running Board is below
-  `min_board`;
-- the board's schema state: `current`, `older` when apply replaces the
-  stored schemas, or `newer` when they differ while a note names a newer
-  release, so apply leaves them;
+  note that holds the guard (see Release stamps) names one, or `too_old`
+  when the running Board is below `min_board`;
+- the board's schema state: `current`, `older` when apply replaces at least
+  one plugin's stored schemas, or `newer` when every plugin whose schemas
+  differ is one that a note holding the guard planned to enable, so apply
+  leaves them all;
 - each machine that has left no note for the running release, which must
   install it before it writes the board again once apply raises `min_board`;
 - each enabled plugin whose stored schemas differ from the shipped ones;
 - the steps the session may take: the install step, `board skills install`,
   and `board upgrade apply`;
+- `notices`: what only the person may settle, in words that name no
+  command;
 - the notes in `/notes/` from the last 14 days, newest first.
 
 Check names `board upgrade apply` while the board holds older schemas, while
@@ -34,9 +37,9 @@ this machine has left no note for the running release, and, on a release
 build, while the board's `min_board` is below the running release. The last
 case is an apply that refused an enable or a migration, or stopped before it
 raised `min_board`; each later session's hook runs apply again until it goes
-through. While a note names a release newer than the running one, check
-names the install step and no apply, because apply on this machine would
-enable nothing. Check writes nothing to the board.
+through. While a note holds the guard, check names the install step, and
+names apply only while the schemas are `older`, because apply then runs no
+migration and leaves `min_board`. Check writes nothing to the board.
 
 Board finds the newest release with
 `git ls-remote --tags --refs https://github.com/crumbkit/board`, which
@@ -66,11 +69,13 @@ release and its skills are old. Check then names `board skills install`
 while a folder in `~/.claude/skills` that holds Board's `.board-skill`
 marker differs from the running Board's skill, or holds a skill it no
 longer ships (`crates/board-cli/src/run/upgrade.rs::skills_step`). When a
-folder that is not Board's also sits at a shipped skill's name, plain
-install refuses with `board::skills::not_board` and writes nothing, so check
-names `board skills install --force` instead and its reason names that
-folder, which `--force` moves to `~/.claude/skills/.board-backups`. A
-missing skill and any other skills directory are not checked.
+folder that is not Board's also sits at a shipped skill's name, install
+refuses with `board::skills::not_board` and writes nothing. Only the person
+may move that folder, so check names no install step. It adds a notice
+naming the folder, and the session-start block tells the agent to pass that
+notice to the person. Once the folder is gone, the next check names
+`board skills install`. A missing skill and any other skills directory are
+not checked.
 
 ## What apply does
 
@@ -87,17 +92,24 @@ On a release build, apply then takes these steps in order:
 1. It enables each plugin whose stored schemas differ, and each plugin that a
    release row names for a release above the old `min_board` and at or below
    the running one. A plugin whose schema a newer Board stamped is not
-   enabled; apply lists it as refused. While a note in `/notes/` names a
-   release newer than the running one, apply enables no plugin and lists
-   each as refused with `board::plugin::schema_newer`, because below 0.1.10
-   that release's schemas may be unstamped.
+   enabled; apply lists it as refused. While a note holds the guard, apply
+   lists each plugin that note planned to enable as refused with
+   `board::plugin::schema_newer`, and enables the rest. Below 0.1.10 it
+   writes this machine's note, naming the plugins it enables, before the
+   first enable.
 2. It runs those rows' migrations, and lists each record a migration refused
-   and each migration that failed.
-3. When nothing was refused, it raises `min_board` to the running release,
+   and each migration that failed. While a note holds the guard, it runs no
+   migration and lists each as refused, since the newer release may have
+   run it already.
+3. When nothing was refused and no note holds the guard, it raises
+   `min_board` to the running release,
    keeping any other key `min_board` names, such as `built` or `ids`. It
    reads `min_board` again first and writes nothing when that is already at
    or above the running release, as it is when another machine's raise
    arrived after the board was opened, so apply never lowers `min_board`.
+   When that fresh `min_board` is one this Board cannot read, apply refuses
+   with `board::put::stale` and leaves it, since it may be a newer
+   machine's.
 
 Apply waits for no other machine (the owner's answer,
 /projects/board/answers/20261129T1732Z-1533). Apply names each machine that
@@ -119,8 +131,11 @@ enables wrote. A record a migration refuses is listed in the note.
 
 Last, apply writes `/notes/<yyyy-mm-dd>-board-<version>-on-<machine>.md`,
 unless this machine already has a note for this release or a newer one. A
-rerun after a stale note write therefore writes the missing note. A source
-build writes its note and never a schema or `min_board`.
+rerun after a stale note write therefore writes the missing note. Each note
+has a `- Plugins to enable:` line. When apply wrote the note before its
+first enable, the note also says the apply has not finished, and the last
+step rewrites it; a rerun after a crash rewrites a note that still says so.
+A source build writes its note and never a schema or `min_board`.
 
 ## Release stamps
 
@@ -146,9 +161,32 @@ whose raise was withheld, because a migration refused or the process stopped
 first, leaves unstamped schemas on a board that still admits older writers.
 Without a guard, an older Board's apply would replace them, and the newer
 one's apply would replace them back, at every session start on both
-machines. The notes are that guard: the newer machine's apply writes a note
-naming its release, and an older Board that finds it enables nothing, and
-its check names the install step. Once `min_board` is 0.1.10, every writer
+machines. The notes are that guard (`crates/board-ops/src/upgrade/guard.rs`).
+Below 0.1.10 the newer machine's apply writes its note, naming its release
+and the plugins it enables, before its first enable, so a crash after an
+enable still leaves the note. A note holds the guard for a running release
+build when all of these are true:
+
+- it names a release newer than the running one;
+- the board's `min_board` is below 0.1.10 or unset, because at or above
+  0.1.10 stamps mark a newer release's schemas;
+- it is dated within the last 90 days;
+- it names a release at or below the newest tag check found, or it is
+  dated on or after the day of that check, since a release tagged after the
+  check can reach another machine first. Apply reads the newest release
+  from check's cache and asks no network.
+
+While a note holds the guard, an older Board's apply leaves the schemas of
+each plugin the note planned to enable, runs no migration and leaves
+`min_board`, and its check reports the machine `behind` and names the
+install step. A note without the `- Plugins to enable:` line holds the guard
+for every plugin. Each refusal the guard causes names the install step and
+the note: when that release was rolled back on every machine, the person
+removes the note, and apply then goes ahead. A note above every real
+release, or one more than 90 days old, holds no guard, so neither can stop
+applies for good. A newer apply that stopped after writing its note and
+before its first enable leaves the guard holding for schemas that are still
+older; its rerun enables them. Once `min_board` is 0.1.10, every writer
 runs 0.1.10 or newer, and the first newer release's apply stamps its
 schemas. A differing schema stamped by an older
 release, or unstamped, is still refused with `board::plugin::schema_differs`,
