@@ -3,20 +3,13 @@
 // that this machine has not shown before. Pure functions, so the tests can
 // pin every word.
 
+import type { Note, Upgrade } from '../types'
+
 /** The name of the context block the session's first message carries. */
 export const UPGRADE_BLOCK = 'boardUpgrade'
 
 /** The most words of a note's text the block shows; the rest is a `board get` away. */
 const NOTE_WORDS = 40
-
-/** A step `upgrade check` says the session may take, and why. */
-export type Step = { command: string; why: string }
-
-/** A note `upgrade check` listed: its path, blob, date and text. */
-export type Note = { path: string; blob: string; date: string; text: string }
-
-/** What the mod read from `upgrade check`: its steps and notes, or why it read nothing. */
-export type Upgrade = { kind: 'read'; steps: Step[]; notes: Note[] } | { kind: 'failed'; code: string; message: string }
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null

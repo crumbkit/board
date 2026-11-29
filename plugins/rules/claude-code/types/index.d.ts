@@ -34,6 +34,15 @@ export type Checked =
  */
 export type StateBadge = { label: string; value: string; problem: null } | { problem: string }
 
+/** A step `board upgrade check` says the session may take, and why. */
+export type Step = { command: string; why: string }
+
+/** A note `board upgrade check` listed: its path, blob, date and text. */
+export type Note = { path: string; blob: string; date: string; text: string }
+
+/** What the mod read from `board upgrade check`: its steps and notes, or why it read nothing. */
+export type Upgrade = { kind: 'read'; steps: Step[]; notes: Note[] } | { kind: 'failed'; code: string; message: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'board-rules': {
@@ -46,9 +55,9 @@ declare module 'claude-code' {
       /** Whether the main conversation's first message has carried the block. */
       sent: boolean
       /** What `board upgrade check` answered at session start; null until it answers. */
-      upgrade: import('../hooks/upgrade').Upgrade | null
+      upgrade: Upgrade | null
       /** The notes the upgrade block shows, which this machine had not shown before. */
-      upgradeNotes: import('../hooks/upgrade').Note[]
+      upgradeNotes: Note[]
     }
   }
 }

@@ -1,10 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
-import type { Checked, Rule, StateBadge } from '../types'
+import type { Checked, Note, Rule, StateBadge, Upgrade } from '../types'
 import type { Configured, Remembered } from './rules'
 import { SLOT, drawsInto, joinBand, keepOneBand } from './band'
-import type { Note, Upgrade } from './upgrade'
 import { UPGRADE_BLOCK, parseUpgrade, unshown, upgradeText } from './upgrade'
 import {
   BLOCK,
