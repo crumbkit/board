@@ -48,7 +48,14 @@ is the UTC time the write started and a slug of the title, so names sort by
 time and two writes of the same title a second apart do not collide.
 
 Records in a mounted repository are written through the mount, as any put
-is, so a handoff about a change in another board lands in that board.
+is, so a handoff about a change in another board lands in that board. A
+mounted board names its subjects from its own root, so `write`, its
+settling and `adopt` group records by the board that holds them as well as
+by kind, subject and role. A record lies in the board of the deepest mount
+above its path, or in the board itself. A write in the personal board for
+`/projects/lead` therefore supersedes only the personal board's own lead
+handoff, and its put writes nothing through a mount, even when a mounted
+notes repository holds a current `/projects/lead` handoff of its own.
 
 ## Which record is current
 
@@ -83,12 +90,17 @@ session that writes a record owns its body.
 - A superseded record names its replacement in `superseded_by`. A reader of
   an old path, such as `/projects/lead/handoff.md`, sees where to go.
 
-`show` prints the newest current record for a subject, kind and, when given,
-role. When the board holds more than one current record that matches, as
-after a write crashed between its two puts, it prints the newest, lists the
-others in `also_current`, and warns `handoff::show::several_current`.
-`list` reads the same index and prints the current records, or every record
-with `--all`.
+`show` prints the newest current record for a subject, kind and role; with
+no `--role`, the newest current record that has no role, in the board or
+its mounts. It lists the other current records with that subject, kind and
+role in `also_current`. When the board that holds the newest holds another
+of them, as after a write crashed between its two puts, it also warns
+`handoff::show::several_current`; one current record in each board is the
+normal state and gives no warning. With no `--role` and no current record
+without a role, `show` refuses as `handoff::show::none`, and its hint names
+the `--role` of each role that holds a current record. `list` reads the
+same index and prints the current records of the board and every mount, or
+every record with `--all`; each row's path shows which board holds it.
 
 Marking a record superseded edits two lines of its frontmatter: the
 `status` line and the `superseded_by` line, which it adds when missing.

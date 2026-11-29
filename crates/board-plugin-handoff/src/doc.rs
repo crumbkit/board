@@ -76,9 +76,15 @@ impl Front {
     }
 
     /// The key a later handoff or role state replaces this one under:
-    /// its kind, its subject as [`subject_of`] gives it, and its role.
-    pub(crate) fn key(&self) -> (Kind, String, Option<Role>) {
-        (self.kind, subject_of(&self.subject), self.role)
+    /// its kind, its subject as [`subject_of`] gives it, its role, and
+    /// `board`, the board that holds it as [`board_of`] names it.
+    pub(crate) fn key(&self, board: &str) -> Key {
+        (
+            self.kind,
+            subject_of(&self.subject),
+            self.role,
+            board.to_owned(),
+        )
     }
 }
 
@@ -236,10 +242,18 @@ pub(crate) fn superseded(text: &str, by: &str, path: &str) -> Result<String, Plu
     Ok(out.concat())
 }
 
+/// A group of records of which one is current: kind, subject, role, and
+/// the board that holds them.
+pub(crate) type Key = (Kind, String, Option<Role>, String);
+
 /// A record the board holds now.
 #[derive(Clone, Debug)]
 pub(crate) struct Held {
     pub(crate) path: String,
+    /// The board that holds it, as [`board_of`] names it. A mounted board
+    /// names subjects from its own root, so a subject groups records only
+    /// within one board.
+    pub(crate) board: String,
     pub(crate) blob: String,
     pub(crate) kind: Option<Kind>,
     /// The subject as the record names it.
@@ -258,18 +272,64 @@ impl Held {
     pub(crate) fn current(&self) -> bool {
         self.status == Some(Status::Current)
     }
+
+    /// Whether it is a current record of `key`'s group.
+    pub(crate) fn current_in(&self, key: &Key) -> bool {
+        let (kind, group, role, board) = key;
+        self.current()
+            && self.kind == Some(*kind)
+            && (&self.group, &self.role, &self.board) == (group, role, board)
+    }
 }
 
-/// Every `handoff/doc/v1` record in the board and its mounts, by path.
-pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
+/// The records the board holds now, and the logical path of each mount.
+pub(crate) struct Holdings {
+    pub(crate) records: Vec<Held>,
+    mounts: Vec<String>,
+}
+
+impl Holdings {
+    /// The board that holds `path`, as [`board_of`] names it.
+    pub(crate) fn board_of(&self, path: &str) -> String {
+        board_of(&self.mounts, path)
+    }
+}
+
+/// The board that holds `path`: the deepest of `mounts` above it, or `/`
+/// for the board itself.
+pub(crate) fn board_of(mounts: &[String], path: &str) -> String {
+    (mounts.iter())
+        .filter(|mount| {
+            path.strip_prefix(mount.trim_end_matches('/'))
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .max_by_key(|mount| mount.len())
+        .map_or_else(|| "/".to_owned(), Clone::clone)
+}
+
+/// The rows of `sql`, or the refusal of the query.
+fn rows(host: &dyn Host, sql: &str) -> Result<Vec<Vec<Value>>, PluginError> {
+    let report =
+        (host.query(sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
+    Ok(report.rows)
+}
+
+/// Every `handoff/doc/v1` record in the board and its mounts, by path,
+/// each with the board that holds it.
+pub(crate) fn held(host: &dyn Host) -> Result<Holdings, PluginError> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mounts: Vec<String> = rows(
+        host,
+        "SELECT logical FROM entries WHERE kind = 'pointer' AND logical IS NOT NULL",
+    )?
+    .iter()
+    .map(|row| text(&row[0]))
+    .collect();
     let sql = format!(
         "SELECT logical, blob, body FROM records WHERE type = {} ORDER BY logical",
         literal(HandoffDoc::TYPE)
     );
-    let report =
-        (host.query(&sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    Ok((report.rows.iter())
+    let records = (rows(host, &sql)?.iter())
         .map(|row| {
             let body: Value = (row[2].as_str())
                 .and_then(|body| serde_json::from_str(body).ok())
@@ -277,6 +337,7 @@ pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
             let read = |key: &str| body[key].as_str().map(str::to_owned);
             Held {
                 path: text(&row[0]),
+                board: board_of(&mounts, &text(&row[0])),
                 blob: text(&row[1]),
                 kind: read("kind").and_then(|kind| named(&kind, &Kind::ALL, Kind::name)),
                 subject: read("subject").unwrap_or_default(),
@@ -292,7 +353,8 @@ pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
                 superseded_by: read("superseded_by"),
             }
         })
-        .collect())
+        .collect();
+    Ok(Holdings { records, mounts })
 }
 
 /// The one of `all` whose name is `text`.

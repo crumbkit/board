@@ -20,10 +20,12 @@ handoff` yourself.
 ## Read the current one
 
 - `board handoff show --subject /projects/lead --role lead` prints the
-  current lead handoff with its body. Leave out `--role` to take the newest
-  of any role. Add `--kind role-state`, `research` or `retro` for another
+  current lead handoff with its body. Leave out `--role` to read the record
+  with no role; when none is current, `show` refuses and its hint names the
+  roles that hold one. Add `--kind role-state`, `research` or `retro` for another
   kind; the default is `handoff`.
-- `board handoff list` lists every current record by subject, kind and role.
+- `board handoff list` lists every current record by subject, kind and role,
+  in the board and its mounts; a row's path shows which board holds it.
   Narrow it with `--subject`, `--kind` and `--role`. `--all` adds the
   superseded ones.
 - A file an old resume line names, such as `/projects/lead/handoff.md`, may
@@ -45,7 +47,8 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - `by` is the session `BOARD_SESSION` or Claude Code names. Pass `--session
   local_<id>`, `--program`, `--person` or `--agent` to name the writer.
 - A handoff or role state marks the current record with the same kind,
-  subject and role superseded, in the same commit. A research report or
+  subject and role superseded, in the same commit. It supersedes only
+  records in the board it is written in, never one a mounted board holds. A research report or
   retro supersedes nothing unless `--supersedes <path>` names the record it
   replaces.
 - A role-state record needs `--role`, one of `lead`, `orchestrator`,
@@ -96,8 +99,8 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 - `handoff::write::no_role`: role state needs `--role`.
 - `handoff::write::over_budget` (a warning): a handoff over 8,000 bytes
   breaks /rules/handoff/lead-handoff-budget. Rewrite it as current state.
-- `handoff::show::none`: no current record matches; run the `list --all`
-  command its hint names.
+- `handoff::show::none`: no current record matches; run the command its
+  hint names, which adds `--role` when only records with a role are current.
 - `handoff::supersedes::not_a_record` and `not_current`: name a current
   `handoff/doc/v1` record, or adopt the file first.
 - `handoff::write::raced`: other writes kept changing the record this write
@@ -115,6 +118,6 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 - `handoff::adopt::undated` (a warning): the file names no date; pass
   `--written`.
 - `handoff::show::several_current` (a warning): show printed the newest of
-  several current records.
+  several current records with the same role in one board.
 - `handoff::path::not_found`, `not_a_file` and `not_text`: the path names
   no Markdown file.

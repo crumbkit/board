@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `board handoff write`, its settling and `board handoff adopt` group
+  records by the board that holds them as well as by kind, subject and
+  role. A write for `/projects/lead` in a board that mounts another board
+  with a current `/projects/lead` handoff now succeeds and leaves that
+  record current; before, its put tried to supersede the mounted record and
+  was refused with `board::put::through_mount`. `board handoff show` without
+  `--role` prints the newest current record that has no role, and warns
+  `handoff::show::several_current` only when one board holds two current
+  records with the same role. When only records with a role are current,
+  it refuses with `handoff::show::none`, whose hint names each role's
+  `--role`.
+
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.

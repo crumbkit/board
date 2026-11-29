@@ -1,5 +1,7 @@
 //! `show` and `list`: the records the board holds, read from its index.
 
+use std::collections::BTreeSet;
+
 use board_ops::{Host, PluginError};
 use board_plugin::shape::{Actor, BoardPath};
 use schemars::JsonSchema;
@@ -18,7 +20,7 @@ pub(crate) struct ShowInput {
     /// The project, change or task, such as /projects/lead.
     #[schemars(with = "BoardPath")]
     subject: String,
-    /// The role, such as lead; any role when left out.
+    /// The role, such as lead; the record with no role when left out.
     role: Option<Role>,
     /// The kind; handoff when left out.
     kind: Option<Kind>,
@@ -38,8 +40,8 @@ pub(crate) struct ShowOutput {
     written: String,
     /// The Markdown after the frontmatter, byte for byte.
     body: String,
-    /// Other records also marked current for the same subject and kind,
-    /// older than this one, such as one for another role.
+    /// Other records also marked current for the same subject, kind and
+    /// role, older than this one, such as one a mounted board holds.
     also_current: Vec<String>,
 }
 
@@ -89,12 +91,38 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     } = PluginError::read_input("handoff", "show", input)?;
     let kind = kind.unwrap_or(Kind::Handoff);
     let subject = subject_of(&subject);
-    let mut found: Vec<Held> = (held(host)?.into_iter())
+    let about: Vec<Held> = (held(host)?.records.into_iter())
         .filter(|held| held.current() && held.kind == Some(kind) && held.group == subject)
-        .filter(|held| role.is_none() || held.role == role)
+        .collect();
+    let mut found: Vec<Held> = (about.iter())
+        .filter(|held| held.role == role)
+        .cloned()
         .collect();
     newest_first(&mut found);
     let Some(newest) = found.first() else {
+        let roles: BTreeSet<&str> = (about.iter())
+            .filter_map(|held| held.role.map(Role::name))
+            .collect();
+        if role.is_none() && !roles.is_empty() {
+            let flags: Vec<String> = roles.iter().map(|role| format!("--role {role}")).collect();
+            return Err(hinted(
+                "handoff::show::none",
+                format!(
+                    "no current {} record for {subject} has no role; the roles {} hold one",
+                    kind.name(),
+                    roles.iter().copied().collect::<Vec<_>>().join(", ")
+                ),
+                &[
+                    ("subject", json!(subject)),
+                    ("kind", json!(kind.name())),
+                    ("roles", json!(roles)),
+                ],
+                format!(
+                    "run `board handoff show --subject {subject}` again with {}",
+                    flags.join(" or ")
+                ),
+            ));
+        }
         let role_flag = role.map_or_else(String::new, |role| format!(" --role {}", role.name()));
         return Err(hinted(
             "handoff::show::none",
@@ -110,17 +138,24 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         ));
     };
     let also: Vec<String> = found[1..].iter().map(|held| held.path.clone()).collect();
-    if !also.is_empty() {
+    // One current record in each board is the normal state; two in the
+    // board that holds the newest are not.
+    let twins: Vec<&str> = (found[1..].iter())
+        .filter(|held| held.board == newest.board)
+        .map(|held| held.path.as_str())
+        .collect();
+    if !twins.is_empty() {
         warn(
             host,
             "handoff::show::several_current",
             format!(
-                "{} other {} records for {subject} are current too; show prints the newest, {}",
-                also.len(),
+                "{} other {} records for {subject} are current too in the board that holds \
+                 the newest; show prints the newest, {}",
+                twins.len(),
                 kind.name(),
                 newest.path
             ),
-            &[("also_current", json!(also))],
+            &[("also_current", json!(twins))],
         );
     }
     let (text, _) = read(host, &newest.path)?;
@@ -151,7 +186,7 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     } = PluginError::read_input("handoff", "list", input)?;
     let all = all.unwrap_or(false);
     let subject = subject.as_deref().map(subject_of);
-    let mut found: Vec<Held> = (held(host)?.into_iter())
+    let mut found: Vec<Held> = (held(host)?.records.into_iter())
         .filter(|held| all || held.current())
         .filter(|held| {
             subject

@@ -641,7 +641,10 @@ fn adopt_keeps_each_body_byte_for_byte_makes_the_newest_current_and_skips_it_the
             ),
         ])
     );
-    let shown = board.call("handoff.show", &["--subject", "/projects/lead"]);
+    let shown = board.call(
+        "handoff.show",
+        &["--subject", "/projects/lead", "--role", "lead"],
+    );
     assert_eq!(shown["path"], json!("/projects/lead/handoff.md"));
     assert_eq!(shown["body"], json!(NEW));
     let again = board.call("handoff.adopt", &["--path", "/projects/lead/handoff.md"]);
@@ -683,4 +686,203 @@ fn adopt_skips_a_file_whose_subject_its_path_does_not_give() {
             &json!("2026-11-20T00:00:00Z")
         )
     );
+}
+
+/// The path in [`notes`] of its lead handoff, written before any other.
+const NOTES_LEAD: &str = "projects/lead/handoffs/20261101T000000Z-notes-lead.md";
+
+/// A typed handoff record about `/projects/lead` with `role`, written at
+/// `written`, current.
+fn typed(title: &str, role: Option<&str>, written: &str) -> String {
+    let role = role.map_or_else(String::new, |role| format!("role: \"{role}\"\n"));
+    format!(
+        "---\n$type: \"handoff/doc/v1\"\ntitle: \"{title}\"\nkind: \"handoff\"\n\
+         subject: \"/projects/lead\"\n{role}by: {{\"session\":\"local_cd34\"}}\n\
+         written: \"{written}\"\nstatus: \"current\"\n---\n{title}\n"
+    )
+}
+
+/// A second board that enables handoff and holds a current lead handoff
+/// for `/projects/lead` at [`NOTES_LEAD`], committed.
+fn notes() -> Fixture {
+    let notes = board();
+    notes.write(
+        NOTES_LEAD,
+        &typed("Notes lead", Some("lead"), "2026-11-01T00:00:00Z"),
+    );
+    notes.committing();
+    notes
+}
+
+/// `board` with `notes` mounted at `/repos/notes`, pinned to its HEAD and
+/// committed.
+fn mounting(board: &Fixture, notes: &Fixture) {
+    mount(board, "repos/notes.json", &notes.board, notes.head());
+    board.committing();
+}
+
+/// The status of the record at `path` as `handoff list --all` reads it.
+fn listed_status(board: &Fixture, path: &str) -> Value {
+    let all = board.call("handoff.list", &["--all"]);
+    (all["records"].as_array().unwrap().iter())
+        .find(|row| row["path"] == json!(path))
+        .map_or(Value::Null, |row| row["status"].clone())
+}
+
+#[test]
+fn a_write_supersedes_its_own_boards_handoff_and_leaves_a_mounted_boards_current() {
+    let notes = notes();
+    let board = board();
+    mounting(&board, &notes);
+    let mounted = format!("/repos/notes/{NOTES_LEAD}");
+    let pin = board.read("repos/notes.json");
+    let notes_head = notes.head();
+    let first = board.handoff(&flags(&lead("First", "one\n")));
+    assert_eq!(first["superseded"], json!([]));
+    let second = board.handoff(&flags(&lead("Second", "two\n")));
+    // The board's own record is superseded, as before.
+    assert_eq!(second["superseded"], json!([first["path"]]));
+    assert_eq!(
+        board.front(first["path"].as_str().unwrap())["status"],
+        json!("superseded")
+    );
+    // The mounted board's record stays current and nothing was written
+    // through the mount.
+    assert_eq!(listed_status(&board, &mounted), json!("current"));
+    assert_eq!(board.read("repos/notes.json"), pin);
+    assert_eq!(notes.head(), notes_head);
+    let listed = board.call("handoff.list", &["--subject", "/projects/lead"]);
+    let paths: Vec<&Value> = (listed["records"].as_array().unwrap().iter())
+        .map(|row| &row["path"])
+        .collect();
+    assert!(paths.contains(&&json!(mounted)), "{paths:?}");
+    assert!(paths.contains(&&second["path"]), "{paths:?}");
+}
+
+#[test]
+fn a_write_in_a_mounted_board_opened_as_itself_supersedes_that_boards_own_record() {
+    let notes = notes();
+    let board = board();
+    mounting(&board, &notes);
+    let written = notes.handoff(&flags(&lead("Notes next", "n\n")));
+    assert_eq!(written["superseded"], json!([format!("/{NOTES_LEAD}")]));
+    assert_eq!(notes.front(NOTES_LEAD)["status"], json!("superseded"));
+}
+
+#[test]
+fn adopt_ranks_records_per_board_and_leaves_a_mounted_boards_record_current() {
+    let notes = notes();
+    let board = with_plain_files();
+    mounting(&board, &notes);
+    let notes_head = notes.head();
+    let adopted = adopt(&board, &["--role", "lead"]);
+    let files = adopted["files"].as_array().unwrap();
+    assert_eq!(files[1]["path"], json!("/projects/lead/handoff.md"));
+    assert_eq!(files[1]["outcome"], json!("adopted"));
+    assert_eq!(
+        board.front("/projects/lead/handoff.md")["status"],
+        json!("current")
+    );
+    assert_eq!(
+        board.front("/projects/lead/handoffs/20261120T0900Z-old.md")["superseded_by"],
+        json!("/projects/lead/handoff.md")
+    );
+    assert_eq!(
+        listed_status(&board, &format!("/repos/notes/{NOTES_LEAD}")),
+        json!("current")
+    );
+    assert_eq!(notes.head(), notes_head);
+}
+
+/// `board --json call handoff.show` with `flags`: its output and the
+/// warnings it printed.
+fn shown(board: &Fixture, flags: &[&str]) -> (Value, String) {
+    let arguments: Vec<&str> = ["--json", "call", "handoff.show"]
+        .into_iter()
+        .chain(flags.iter().copied())
+        .collect();
+    let output = board.run(&arguments);
+    assert_eq!(output.code, 0, "{}", text(&output.stdout));
+    (
+        json(&output)["data"]["output"].clone(),
+        text(&output.stderr),
+    )
+}
+
+#[test]
+fn show_without_a_role_prints_the_role_less_record_when_a_workers_is_newer() {
+    let notes = board();
+    notes.write(
+        "projects/lead/handoffs/20261102T000000Z-notes.md",
+        &typed("Notes", None, "2026-11-02T00:00:00Z"),
+    );
+    notes.committing();
+    let board = board();
+    board
+        .write(
+            "projects/lead/handoffs/20261101T000000Z-plain.md",
+            &typed("Plain", None, "2026-11-01T00:00:00Z"),
+        )
+        .write(
+            "projects/lead/handoffs/20261103T000000Z-worker.md",
+            &typed("Worker", Some("worker"), "2026-11-03T00:00:00Z"),
+        );
+    mounting(&board, &notes);
+    let (output, warnings) = shown(&board, &["--subject", "/projects/lead"]);
+    // The mounted board's role-less record is newer, so show prints it, and
+    // one current record in each board is no reason to warn.
+    assert_eq!(
+        output["path"],
+        json!("/repos/notes/projects/lead/handoffs/20261102T000000Z-notes.md")
+    );
+    assert_eq!(output["role"], Value::Null);
+    assert!(!warnings.contains("several_current"), "{warnings}");
+    let (worker, _) = shown(&board, &["--subject", "/projects/lead", "--role", "worker"]);
+    assert_eq!(
+        worker["path"],
+        json!("/projects/lead/handoffs/20261103T000000Z-worker.md")
+    );
+}
+
+#[test]
+fn show_warns_when_two_role_less_records_are_current_in_one_board() {
+    let board = board();
+    board
+        .write(
+            "projects/lead/handoffs/20261101T000000Z-one.md",
+            &typed("One", None, "2026-11-01T00:00:00Z"),
+        )
+        .write(
+            "projects/lead/handoffs/20261102T000000Z-two.md",
+            &typed("Two", None, "2026-11-02T00:00:00Z"),
+        );
+    board.committing();
+    let (output, warnings) = shown(&board, &["--subject", "/projects/lead"]);
+    assert_eq!(
+        (&output["path"], &output["also_current"]),
+        (
+            &json!("/projects/lead/handoffs/20261102T000000Z-two.md"),
+            &json!(["/projects/lead/handoffs/20261101T000000Z-one.md"])
+        )
+    );
+    assert!(
+        warnings.contains("handoff::show::several_current"),
+        "{warnings}"
+    );
+}
+
+#[test]
+fn show_without_a_role_refuses_when_no_role_less_record_is_current_and_names_the_roles() {
+    let board = board();
+    board.handoff(&flags(&lead("Lead", "l\n")));
+    let mut worker = lead("Worker", "w\n");
+    worker[5] = "worker".to_owned();
+    board.handoff(&flags(&worker));
+    let refused = board.refusal("handoff.show", &["--subject", "/projects/lead"]);
+    assert_eq!(refused["code"], json!("handoff::show::none"));
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(hint.contains("--role lead"), "{hint}");
+    assert!(hint.contains("--role worker"), "{hint}");
+    let (admitted, _) = shown(&board, &["--subject", "/projects/lead", "--role", "lead"]);
+    assert_eq!(admitted["title"], json!("Lead"));
 }
