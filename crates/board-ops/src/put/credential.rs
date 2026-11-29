@@ -152,7 +152,10 @@ fn timestamp(run: &str) -> bool {
 
 /// The lines of `new`, from 1, that `old` does not hold anywhere.
 pub(crate) fn added<'a>(old: Option<&[u8]>, new: &'a str) -> Vec<(u64, &'a str)> {
-    let old = old.map(String::from_utf8_lossy).unwrap_or_default();
+    let old = match old {
+        Some(bytes) => String::from_utf8_lossy(bytes),
+        None => Cow::Borrowed(""),
+    };
     let held: HashSet<&str> = old.lines().collect();
     (1_u64..)
         .zip(new.lines())

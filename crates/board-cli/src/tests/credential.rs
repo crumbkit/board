@@ -83,6 +83,11 @@ fn a_batch_line_holding_a_token_refuses_the_batch_naming_the_line_and_never_the_
 #[test]
 fn a_put_that_needs_a_scan_with_gitleaks_missing_writes_and_warns() {
     let scenario = board();
+    // The put writes without committing, so it needs no git identity.
+    scenario.write(
+        ".board/board.json",
+        board_scenario::Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    );
     // A directory that holds no gitleaks, for PATH.
     let empty = tempfile::tempdir().unwrap();
     let empty = empty.path().to_path_buf();
