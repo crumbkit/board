@@ -17,7 +17,7 @@ impl Limit {
 }
 
 /// SQL `text` as a string literal, for the statement a built-in plugin gives
-/// [`Host::query`], which takes no parameters.
+/// [`Host::query`](super::Host::query), which takes no parameters.
 pub fn literal(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
