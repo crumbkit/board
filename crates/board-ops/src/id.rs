@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use board_model::{
-    Classified, Code, Fields, LogicalPath, RecordId, Refusal, Role, Source, canonical_json,
-    classify, frontmatter_with_id, with_id,
+    Classified, Code, Fields, LogicalPath, MAX_RECORD_BYTES, RecordId, Refusal, Role, Source,
+    canonical_json, classify, frontmatter_with_id, frontmatter_without_id, with_id,
 };
 use board_tree::Working;
 use serde_json::Value;
@@ -21,7 +21,14 @@ use crate::query::{QueryError, QueryReport};
 /// The build date at or after which a board's `min_board` turns its ids on:
 /// from then on a put gives each new record an id, and `check` reports a
 /// record without one. `board id backfill --apply` sets `min_board` to it.
-pub const IDS_SINCE: &str = "2026-11-29T00:00:00Z";
+///
+/// It is after the build date of every Board that cannot read `$id`: the
+/// v0.1.8 release, and every commit of main before the merge of the change
+/// that added ids, which lands before this date. A `min_board` at this date
+/// therefore refuses writes by each of those Boards, which would drop
+/// `$id` (docs/architecture/writes/minimum.md says what a date gate cannot
+/// catch: a build of an old branch made after the date).
+pub const IDS_SINCE: &str = "2026-12-02T00:00:00Z";
 
 /// How many more ids a put draws after the one it drew is held.
 pub(crate) const REDRAWS: usize = 3;
@@ -120,16 +127,21 @@ impl Board {
         self.cache = cache;
     }
 
-    /// Where the board's working tree holds each id, read through the
-    /// index after a refresh.
-    fn holders(&self) -> Result<Holders, RefreshError> {
+    /// Where the board's working tree holds each of `wanted`, read through
+    /// the index after a refresh. The refresh costs what a warm query's
+    /// does with the index kept under `cache`; without one, the index is
+    /// built in memory, as a query's is.
+    fn holders(&self, wanted: &HashSet<RecordId>) -> Result<Holders, RefreshError> {
         let index = self.index(self.cache.as_deref())?;
         let (holders, _, _) = transact(index, |writer| {
             let refresh = self.refresh(writer)?;
+            self.trace.borrow_mut().count("parsed", refresh.work.parsed);
             let mut holders = Holders::new();
             for entry in &refresh.entries {
-                let Some(id) =
-                    (refresh.facts.get(&entry.path)).and_then(|held| held.fact.id.clone())
+                let Some(id) = (refresh.facts.get(&entry.path))
+                    .and_then(|held| held.fact.id.as_ref())
+                    .filter(|id| wanted.contains(id))
+                    .cloned()
                 else {
                     continue;
                 };
@@ -172,18 +184,19 @@ impl Board {
                 }
             }
         }
-        let checking = decided
-            .iter()
-            .flatten()
-            .any(|(_, check)| *check != Check::Kept);
-        let holders = if checking {
-            self.holders().map_err(|source| {
-                Failure::Error(PutError::Id(Box::new(IdRefused::Unread {
-                    source: Box::new(source),
-                })))
-            })?
-        } else {
+        let wanted: HashSet<RecordId> = (decided.iter().flatten())
+            .filter(|(_, check)| *check != Check::Kept)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let unread = |source| {
+            Failure::Error(PutError::Id(Box::new(IdRefused::Unread {
+                source: Box::new(source),
+            })))
+        };
+        let mut holders = if wanted.is_empty() {
             Holders::new()
+        } else {
+            self.holders(&wanted).map_err(unread)?
         };
         let freed: HashSet<&str> = removed
             .iter()
@@ -194,7 +207,7 @@ impl Board {
             let Some((id, check)) = decision else {
                 continue;
             };
-            let held = |id: &RecordId| -> Option<String> {
+            let held = |holders: &Holders, id: &RecordId| -> Option<String> {
                 let elsewhere = (holders.get(id).into_iter().flatten())
                     .find(|(file, _)| *file != item.target.path && !freed.contains(file.as_str()));
                 elsewhere
@@ -203,9 +216,15 @@ impl Board {
             };
             if *check == Check::Fresh {
                 let mut tries = 0;
-                while held(id).is_some() {
+                while held(&holders, id).is_some() {
                     tries += 1;
                     if let Some(drawn) = (tries <= REDRAWS).then(|| (self.draw.0)()).flatten() {
+                        // A redrawn id is looked up alone: a fresh id is
+                        // held elsewhere about once in 2^64 draws.
+                        if !holders.contains_key(&drawn) {
+                            let looked = self.holders(&HashSet::from([drawn.clone()]));
+                            holders.extend(looked.map_err(unread)?);
+                        }
                         *id = drawn;
                     } else {
                         let path = item.path.clone();
@@ -214,27 +233,35 @@ impl Board {
                         break;
                     }
                 }
-            } else if let Some(holder) = held(id) {
+            } else if let Some(holder) = held(&holders, id) {
                 let (path, id) = (item.path.clone(), id.clone());
                 let error = IdRefused::Taken { path, id, holder };
                 refused.push((at, PutError::Id(Box::new(error))));
             }
             claimed.insert(id.clone(), &item.path);
         }
+        let written: Vec<Cow<'p, [u8]>> = (prepared.iter().zip(decided))
+            .map(|(item, decision)| written(item, decision.map(|(id, _)| id)))
+            .collect();
+        // The id adds bytes the put's own size check did not see.
+        for (at, (item, bytes)) in prepared.iter().zip(&written).enumerate() {
+            if bytes.len() > MAX_RECORD_BYTES && item.canonical.len() <= MAX_RECORD_BYTES {
+                let (path, bytes) = (item.path.clone(), bytes.len());
+                refused.push((at, PutError::TooLarge { path, bytes }));
+            }
+        }
         if !refused.is_empty() {
             refused.sort_by_key(|(at, _)| *at);
             return Err(Failure::Lines(refused));
         }
-        Ok((prepared.iter().zip(decided))
-            .map(|(item, decision)| written(item, decision.map(|(id, _)| id)))
-            .collect())
+        Ok(written)
     }
 
     /// The id `item` writes, and what must be checked of it, or `None`.
     fn decide_id(
         &self,
         item: &Prepared,
-        moved: &mut Vec<(RecordId, Value)>,
+        moved: &mut Vec<(RecordId, Vec<u8>)>,
     ) -> Result<Option<(RecordId, Check)>, IdRefused> {
         let stored = self.stored_id(&item.target.path);
         Ok(match (item.admitted.id.clone(), stored) {
@@ -249,9 +276,7 @@ impl Board {
             (Some(given), None) => Some((given, Check::Given)),
             (None, Some(stored)) => Some((stored, Check::Kept)),
             (None, None) => {
-                let found = moved
-                    .iter()
-                    .position(|(_, value)| *value == item.admitted.value);
+                let found = moved.iter().position(|(_, body)| *body == item.canonical);
                 match found {
                     Some(at) => Some((moved.remove(at).0, Check::Kept)),
                     None if self.ids_on() => (self.draw.0)().map(|id| (id, Check::Fresh)),
@@ -271,15 +296,21 @@ impl Board {
     }
 
     /// Each record that `removed` takes away and that holds an id, with its
-    /// value, which a record written in the same put with that value moves.
-    fn moved(&self, removed: &[Removal]) -> Vec<(RecordId, Value)> {
+    /// body apart from the id, which a record written in the same put with
+    /// that body moves: a JSON record's value in canonical form, and a
+    /// Markdown record's whole text without its `$id` line.
+    fn moved(&self, removed: &[Removal]) -> Vec<(RecordId, Vec<u8>)> {
         let read = |removal: &Removal| {
             let Ok(Working::Read(contents)) = self.repository().read_working(&removal.file) else {
                 return None;
             };
             let classified = classify(&removal.file, Some(&contents.bytes));
             let id = classified.id().cloned()?;
-            Some((id, value(classified)?))
+            let body = match Role::of(&removal.file) {
+                Some(Role::Markdown) => frontmatter_without_id(&contents.bytes)?,
+                _ => canonical_json(&value(classified)?).into_bytes(),
+            };
+            Some((id, body))
         };
         removed.iter().filter_map(read).collect()
     }

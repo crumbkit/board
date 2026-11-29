@@ -161,3 +161,38 @@ fn a_warm_lookup_among_thirty_thousand_records_costs_about_what_an_empty_query_d
     let budget = baseline * 3 + std::time::Duration::from_millis(100);
     assert!(looked <= budget, "{looked:?} against {baseline:?}");
 }
+
+/// The build dates of Boards that cannot read `$id`: the commit v0.1.8 was
+/// released from, the commit of the Board installed when ids were built
+/// (0.1.8+e647e020208c), and main's head when `IDS_SINCE` was set
+/// (3e0a80d4). Every build of main before this change's merge is dated at
+/// or before the last.
+const BUILT_WITHOUT_IDS: [&str; 3] = [
+    "2026-11-29T02:20:01Z",
+    "2026-11-29T04:26:43Z",
+    "2026-11-29T05:07:54Z",
+];
+
+/// The build `text` dated `built`, an RFC 3339 timestamp.
+fn running(text: &str, built: &str) -> crate::version::Running {
+    let seconds = built.parse::<jiff::Timestamp>().unwrap().as_second();
+    crate::version::Running::parse(text, Some(seconds)).unwrap()
+}
+
+#[test]
+fn a_board_whose_ids_are_on_refuses_writes_by_every_board_built_without_ids_and_admits_one_built_since()
+ {
+    let min_board: crate::version::MinBoard =
+        serde_json::from_str(&format!(r#"{{"built": "{IDS_SINCE}"}}"#)).unwrap();
+    for built in BUILT_WITHOUT_IDS {
+        for text in ["0.1.8+e647e020208c", "0.0.0+3e0a80d4"] {
+            let gate = min_board.gate(&running(text, built));
+            assert!(
+                matches!(gate, Some(board_tree::WriteGate::TooOld { .. })),
+                "{text} built {built}: {gate:?}"
+            );
+        }
+    }
+    let since = min_board.gate(&running("0.1.9+0000000", IDS_SINCE));
+    assert!(since.is_none(), "{since:?}");
+}

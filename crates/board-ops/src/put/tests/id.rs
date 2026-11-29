@@ -227,7 +227,7 @@ fn a_markdown_record_gets_its_id_in_its_frontmatter_and_keeps_it_on_a_rewrite() 
     let written = String::from_utf8(file(&scenario, "tasks/a.md").unwrap()).unwrap();
     assert_eq!(
         written,
-        format!("---\n$id: {id}\n$type: lr/task/v1\ntitle: t\n---\n# A\n")
+        format!("---\n$id: \"{id}\"\n$type: lr/task/v1\ntitle: t\n---\n# A\n")
     );
     let edited = "---\n$type: lr/task/v1\ntitle: u\n---\n# A\n";
     open(&scenario)
@@ -281,4 +281,115 @@ fn a_fresh_id_held_elsewhere_is_drawn_again_and_three_more_held_draws_exhaust_th
         .unwrap_err();
     assert_eq!(error.code(), Code::IdExhausted);
     assert_eq!(file(&scenario, "tasks/c.json"), None);
+}
+
+/// A task whose canonical form is 10 bytes under the largest record Board
+/// reads, so the `$id` a put adds takes it over.
+fn nearly_full() -> String {
+    let empty = r#"{"$type": "lr/task/v1", "title": ""}"#;
+    let room = board_model::MAX_RECORD_BYTES - 10;
+    let value: serde_json::Value = serde_json::from_str(empty).unwrap();
+    let pad = room - board_model::canonical_json(&value).as_str().len();
+    format!(
+        r#"{{"$type": "lr/task/v1", "title": "{}"}}"#,
+        "a".repeat(pad)
+    )
+}
+
+#[test]
+fn a_record_its_id_takes_over_the_largest_readable_size_is_refused_and_its_twin_without_ids_is_written()
+ {
+    let record = nearly_full();
+    let scenario = ids_board();
+    let error = put(&scenario, "/tasks/a", Expect::Absent, &record).unwrap_err();
+    assert_eq!(error, Code::JsonTooLarge);
+    assert_eq!(file(&scenario, "tasks/a.json"), None);
+    let plain = plain_board();
+    put(&plain, "/tasks/a", Expect::Absent, &record).unwrap();
+    let written = file(&plain, "tasks/a.json").unwrap();
+    assert_eq!(written.len(), board_model::MAX_RECORD_BYTES - 10);
+}
+
+#[test]
+fn a_batch_moves_a_markdown_records_id_only_to_a_file_with_its_body_too() {
+    let scenario = ids_board();
+    let text = "---\n$type: lr/task/v1\ntitle: t\n---\n# A\n";
+    open(&scenario)
+        .put_file(&path("/tasks/a.md"), Expect::Absent, text.as_bytes())
+        .unwrap();
+    let id = id_at(&scenario, "tasks/a.md").unwrap();
+    let line = |at: &str, text: &str| serde_json::json!({"path": at, "text": text}).to_string();
+    batch(
+        &scenario,
+        &[
+            remove_line("/tasks/a.md"),
+            line(
+                "/tasks/b.md",
+                "---\n$type: lr/task/v1\ntitle: t\n---\n# B\n",
+            ),
+            line("/tasks/c.md", text),
+        ],
+    )
+    .unwrap();
+    assert_eq!(id_at(&scenario, "tasks/c.md"), Some(id.clone()));
+    let other = id_at(&scenario, "tasks/b.md").expect("a new record gets an id");
+    assert_ne!(other, id, "another body is another record");
+}
+
+/// A warm put that gives a new record a fresh id among 30,000 records that
+/// hold ids costs about what a rewrite that keeps a stored id costs, which
+/// looks nothing up, plus one warm query: the refresh of the index kept
+/// under the board's cache, and a probe for the new id. The puts parse only
+/// the few records the puts before them wrote, where a put that built the
+/// index in memory would parse all 30,000 each time. The time budget is three times that plus 100 ms, so a
+/// busy machine, which slows both alike, does not fail it.
+#[test]
+fn a_warm_put_that_draws_an_id_among_thirty_thousand_records_costs_about_a_warm_query_more() {
+    let scenario = ids_board();
+    for folder in 0..30 {
+        for record in 0..1000 {
+            let id = RecordId::from_bits(folder * 1000 + record + 1);
+            let text = format!(r#"{{"$id": "{id}", "$type": "lr/task/v1", "title": "t"}}"#);
+            scenario.write(&format!("tasks/{folder}/{record}.json"), Item::File(&text));
+        }
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let mut board = open(&scenario);
+    board.index_in(Some(cache.path().to_path_buf()));
+    let time = |run: &mut dyn FnMut()| {
+        let started = std::time::Instant::now();
+        run();
+        started.elapsed()
+    };
+    let mut drawn = 0;
+    let mut fresh = || {
+        drawn += 1;
+        let at = path(&format!("/new/{drawn}"));
+        board.put(&at, Expect::Absent, task("").as_bytes()).unwrap();
+    };
+    fresh();
+    let _ = board.take_trace();
+    let looked = (0..3).map(|_| time(&mut fresh)).min().unwrap();
+    let parsed = board.take_trace().work.get("parsed").copied();
+    assert!(
+        parsed.unwrap_or(0) <= 10,
+        "the warm puts parsed {parsed:?} blobs"
+    );
+    let mut kept = || {
+        let at = path("/tasks/17/41");
+        board.put(&at, Expect::Any, task("").as_bytes()).unwrap();
+    };
+    let rewrite = (0..3).map(|_| time(&mut kept)).min().unwrap();
+    let mut empty = || {
+        board
+            .query("SELECT 1", 1, None, Some(cache.path()))
+            .unwrap();
+    };
+    let query = (0..3).map(|_| time(&mut empty)).min().unwrap();
+    let budget = (rewrite + query) * 3 + std::time::Duration::from_millis(100);
+    assert!(
+        looked <= budget,
+        "{looked:?} against a rewrite of {rewrite:?} and a query of {query:?}"
+    );
+    assert!(id_at(&scenario, "new/3.json").is_some());
 }

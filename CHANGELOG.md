@@ -6,18 +6,22 @@
   once, up from three; the sixth is refused with `changes::wip::full`.
 - A record can carry a stable id, `$id`: 26 lowercase Crockford base32
   characters that spell 128 random bits, beside `$type` in a JSON record and
-  first in a Markdown record's frontmatter. Board reads the id apart from the
-  record's value, so no schema names it, a schema with
-  `additionalProperties: false` admits it, and a command-line put never
-  drops it. A put keeps the id a record holds when the body leaves `$id`
-  out, and a `put --batch` that removes a record and writes the same value
-  at another path moves the id with it. A put that gives another id is
+  quoted on the first line of a Markdown record's frontmatter. Board reads
+  the id apart from the record's value, so no schema names it, a schema
+  with `additionalProperties: false` admits it, and a command-line put
+  never drops it. A put keeps the id a record holds when the body leaves
+  `$id` out, and a `put --batch` that removes a record and writes the same
+  body at another path moves the id with it. A put that gives another id is
   refused with `board::id::changed`, an id another path holds with
-  `board::id::taken`, and an id that is not 26 such characters with
-  `board::id::malformed`; each writes nothing.
-- A board whose `min_board` names a build date at or after 2026-11-29 gives
-  each new record a fresh id, and `board check` reports a record there
-  without one as `board::id::missing`. Two paths of a board that hold one id
+  `board::id::taken`, an id that is not 26 such characters with
+  `board::id::malformed`, and a record its id takes past 16 MiB with
+  `board::json::too_large`; each writes nothing.
+- A board whose `min_board` names a build date at or after
+  2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
+  reports a record there without one as `board::id::missing`. Board 0.1.8
+  and every build of main before this release are dated before that, so
+  such a board refuses their writes with `board::config::board_too_old`
+  rather than letting them drop ids. Two paths of a board that hold one id
   are `board::id::duplicate` in any board. No board has its ids on yet:
   `board id backfill`, which gives every record an id and sets `min_board`,
   comes in the next release, so this release writes no id that a put was

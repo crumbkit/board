@@ -50,8 +50,10 @@ pub fn frontmatter(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
     value(yaml).map(Some)
 }
 
-/// The Markdown file `bytes` with `$id: <id>` as the first line of its
+/// The Markdown file `bytes` with `$id: "<id>"` as the first line of its
 /// frontmatter, or `None` when it has no frontmatter that claims a `$type`.
+/// The id is quoted, so YAML never reads one that spells a number, such as
+/// `0x` and hexadecimal digits, as anything but a string.
 pub fn frontmatter_with_id(bytes: &[u8], id: &crate::RecordId) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes).ok()?;
     claimed(text)?;
@@ -67,7 +69,35 @@ pub fn frontmatter_with_id(bytes: &[u8], id: &crate::RecordId) -> Option<Vec<u8>
         ("---\n", rest.strip_prefix("---\n")?)
     };
     let end = &open[3..];
-    Some(format!("{bom}{open}{}: {id}{end}{after}", crate::ID_KEY).into_bytes())
+    Some(format!("{bom}{open}{}: \"{id}\"{end}{after}", crate::ID_KEY).into_bytes())
+}
+
+/// The Markdown file `bytes` without the lines of its frontmatter that set
+/// `$id`, or `None` when it has no frontmatter that claims a `$type`: what
+/// the file says apart from its id.
+pub fn frontmatter_without_id(bytes: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let (yaml, after) = claimed(text)?;
+    // The block opens after the byte order mark and the first line, and
+    // `after` follows its closing line.
+    let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let head = text.len() - unmarked.len()
+        + if unmarked.starts_with("---\r\n") {
+            5
+        } else {
+            4
+        };
+    let close = &text[head + yaml.len()..text.len() - after.len()];
+    let mut kept = String::with_capacity(text.len());
+    kept.push_str(&text[..head]);
+    for line in yaml.split_inclusive('\n') {
+        if !line.starts_with(crate::ID_KEY) || !line[crate::ID_KEY.len()..].starts_with(':') {
+            kept.push_str(line);
+        }
+    }
+    kept.push_str(close);
+    kept.push_str(after);
+    Some(kept.into_bytes())
 }
 
 /// A container being built: its items, or its members and the key whose

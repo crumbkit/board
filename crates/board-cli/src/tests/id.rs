@@ -8,8 +8,14 @@ use super::{board, board_cached, board_with, json, text};
 const ONE: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
 const TWO: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
 
-/// The test board with ids on, set not to commit.
+/// The test board with ids on, set not to commit. This test's process runs
+/// as a Board built at `IDS_SINCE`, which such a board admits: this build is
+/// dated before it, as every build from before ids landed is.
 fn ids_board() -> Scenario {
+    // Each test runs in its own process, so the build declared here binds
+    // only this test.
+    let since = board_ops::IDS_SINCE.parse::<jiff::Timestamp>().unwrap();
+    board_ops::declare_build("0.1.9+ids", Some(since.as_second()));
     let scenario = board();
     let config = format!(
         r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"built": "{}"}}}}"#,

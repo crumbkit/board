@@ -163,7 +163,6 @@ impl Context {
         let known = || self.known();
         let (mut board, prefix) = board_ops::open_at(start, home, cache, known, at, through)?;
         board.built_by(crate::timing::DECIDER);
-        board.index_in(self.cache.clone());
         Ok((board, prefix))
     }
 }

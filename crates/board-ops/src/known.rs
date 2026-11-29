@@ -234,7 +234,24 @@ pub fn open(
 /// known boards that mount one repository are not ambiguous; without
 /// `--checkout`, a board's own tree still opens as itself when `through`
 /// names that board.
+///
+/// The board's puts read the index kept under `cache`, as its queries do,
+/// when a put must learn which ids the board holds.
 pub fn open_at(
+    start: &Path,
+    home: Option<&Path>,
+    cache: Option<&Path>,
+    known: impl FnOnce() -> Result<KnownBoards, Box<Refusal>>,
+    at: MountsAt,
+    through: Option<&Path>,
+) -> Result<(Board, Option<Prefix>), Box<Refusal>> {
+    let (mut board, prefix) = opened_at(start, home, cache, known, at, through)?;
+    board.index_in(cache.map(Path::to_path_buf));
+    Ok((board, prefix))
+}
+
+/// [`open_at`], before the board learns its cache.
+fn opened_at(
     start: &Path,
     home: Option<&Path>,
     cache: Option<&Path>,
