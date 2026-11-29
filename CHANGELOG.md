@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Up to five active changes of a kind per repository may be in build at
+  once, up from three; the sixth is refused with `changes::wip::full`.
 - `board about <subject>` prints, in one read of the index, what is open on
   a subject: the open changes, each with the `board changes next --path`
   command for its next step, the questions no answer names, the five newest

@@ -193,8 +193,8 @@ blocks is missing.
    `advance` into done, which `board github merge --change` runs, or
    `sync`, closes it through `tasks.done` once the pull request merges.
    Never close such a task yourself before the merge.
-7. At most three active build changes per repository are in `build`, and
-   apart from them three active prototypes exploring. Mounts of one
+7. At most five active build changes per repository are in `build`, and
+   apart from them five active prototypes exploring. Mounts of one
    repository count together; `repository` in the refusal names it, and
    `unread` lists any mount whose origin git could not read. A change is
    active when a

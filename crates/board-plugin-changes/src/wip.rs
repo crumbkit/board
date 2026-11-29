@@ -1,4 +1,4 @@
-//! The soft limit on work in progress: three active changes of a kind in
+//! The soft limit on work in progress: five active changes of a kind in
 //! build, per repository.
 //!
 //! A change's repository is the clone Board says its mount reads, keyed by
@@ -37,7 +37,7 @@ use crate::{refusal, to_value};
 
 /// The most active changes of a kind in build per repository before a move
 /// into build needs a reason.
-const WIP_LIMIT: usize = 3;
+const WIP_LIMIT: usize = 5;
 /// How many days a change stays active after its last touch, commit or
 /// run, unless the variable below says otherwise.
 const ACTIVE_DAYS: u32 = 3;
