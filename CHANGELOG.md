@@ -30,7 +30,7 @@
   against a schema both sides changed is judged without its `$id`, so a
   schema that denies unknown fields no longer lists every such record
   with an id in `failing`, and a guarded sync, such as autosync's, no
-  longer refuses with `board::sync::conflicted` because of it.
+  longer names such a record among the paths it refuses on.
 
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
