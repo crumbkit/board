@@ -10,7 +10,6 @@ use board_plugin::shape::Open;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::check::under;
 use crate::glob;
 use crate::records::{Checker, Kind, Provides, ShowAt, Slot, rule_types};
 
@@ -390,21 +389,10 @@ pub(crate) const MOUNTS: &str = "SELECT e.logical, m.target FROM mounts m \
     JOIN entries e ON e.source = m.source AND e.path = m.path \
     WHERE m.target IS NOT NULL AND e.logical IS NOT NULL";
 
-/// Every mount in the board, by display path.
-pub(crate) fn mounts(host: &dyn Host) -> Result<Vec<LogicalPath>, PluginError> {
-    let pairs: Vec<(String, String)> = string_pairs(host, MOUNTS)?;
-    let mut mounts: Vec<LogicalPath> = (pairs.into_iter())
-        .filter_map(|(path, _)| path.parse().ok())
-        .collect();
-    mounts.sort();
-    mounts.dedup();
-    Ok(mounts)
-}
-
-/// The rules the mounts in `read` hold themselves, as `check`, `for-path`
-/// and `for-paths` apply them beside the board's: each valid one by its
-/// logical path, its patterns read from its mount's root; each one Board
-/// marks degraded, with its code; and each board rule that hides a
+/// The rules the mounts in `holding` hold themselves, as `check`,
+/// `for-path` and `for-paths` apply them beside the board's: each valid one
+/// by its logical path, its patterns read from its mount's root; each one
+/// Board marks degraded, with its code; and each board rule that hides a
 /// repository's copy of itself, with that copy's path.
 #[derive(Default)]
 pub(crate) struct Own {
@@ -426,79 +414,98 @@ impl Own {
     }
 }
 
-/// The mounts of `mounts` that hold `path`: it is the mount or lies
-/// beneath it.
-pub(crate) fn holding<'a>(
-    mounts: &'a [LogicalPath],
-    path: &'a LogicalPath,
-) -> impl Iterator<Item = &'a LogicalPath> + 'a {
-    mounts.iter().filter(move |mount| under(path, mount))
+/// Which mounts' own rules to read: each mount that holds one of `holding`,
+/// display paths, and each mount whose display path starts with one of
+/// `beneath`, as text. With `held`, a mount in `beneath` is read only when
+/// some mount holds one of `holding`.
+pub(crate) struct Mounts<'a> {
+    pub(crate) holding: &'a [String],
+    pub(crate) beneath: &'a [String],
+    pub(crate) held: bool,
 }
 
-/// The mounts of `mounts` whose files `pattern`, a GLOB pattern without
-/// its leading `/`, can match, by its literal prefix: each mount that holds
-/// the prefix, and each that lies beneath it.
-pub(crate) fn reachable<'a>(
-    mounts: &'a [LogicalPath],
-    pattern: &'a str,
-) -> impl Iterator<Item = &'a LogicalPath> + 'a {
-    let prefix = glob::prefix(pattern);
-    mounts.iter().filter(move |mount| {
-        let root = format!("{}/", mount.as_str().trim_start_matches('/'));
-        root.starts_with(prefix) || prefix.starts_with(&root)
-    })
+/// `path` and each path above it, `/` left out: `/a`, `/a/b` and so on.
+fn ancestors(path: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut at = String::new();
+    for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+        at.push('/');
+        at.push_str(segment);
+        found.push(at.clone());
+    }
+    found
 }
 
-/// The rules each of `read`, mounts among `mounts`, holds itself. A rule
-/// belongs to the deepest mount that holds it, so one a nested mount holds
-/// is read only when that mount is in `read`. A rule the mount holds at
+/// The rules the mounts `read` names hold themselves, in one query. A rule
+/// belongs to the mount whose content holds it, so a rule a nested mount
+/// holds is read only when that mount is read. A rule the mount holds at
 /// `<mount>/rules/<rest>` is left out when `board` holds
 /// `/rules/<mount name>/<rest>`, which hides it. A rule registered against
 /// a workflow stage is left out, as [`controls`] leaves it out. No query is
-/// made when `read` is empty.
+/// made when `read` names no path.
 pub(crate) fn own(
     host: &dyn Host,
-    read: &BTreeSet<LogicalPath>,
-    mounts: &[LogicalPath],
+    read: &Mounts<'_>,
     board: &BTreeMap<String, Control>,
 ) -> Result<Own, PluginError> {
     let mut own = Own::default();
-    if read.is_empty() {
+    let mut above: Vec<String> = (read.holding.iter())
+        .flat_map(|path| ancestors(path))
+        .collect();
+    above.sort();
+    above.dedup();
+    if above.is_empty() && read.beneath.is_empty() {
         return Ok(own);
     }
-    // A range on `logical`, so the query reads the index: `0` follows `/`.
-    let under: Vec<String> = (read.iter())
-        .map(|mount| {
-            let (beneath, after) = (
-                literal(&format!("{}/", mount.as_str())),
-                literal(&format!("{}0", mount.as_str())),
-            );
-            format!("(logical > {beneath} AND logical < {after})")
-        })
+    // Each part names its mounts through an index on `logical`.
+    let mount = "SELECT e.logical, m.target FROM entries e JOIN mounts m \
+                 ON e.source = m.source AND e.path = m.path WHERE m.target IS NOT NULL AND";
+    let holding = if above.is_empty() {
+        "0".to_owned()
+    } else {
+        let listed: Vec<String> = above.iter().map(|path| literal(path)).collect();
+        format!("e.logical IN ({})", listed.join(", "))
+    };
+    let beneath: Vec<String> = (read.beneath.iter())
+        .map(|prefix| starting(prefix))
         .collect();
+    let beneath = if beneath.is_empty() {
+        "0".to_owned()
+    } else {
+        beneath.join(" OR ")
+    };
+    let guard = if read.held {
+        " AND EXISTS (SELECT 1 FROM above)"
+    } else {
+        ""
+    };
     let sql = format!(
-        "SELECT logical, body, status, code FROM records WHERE type IN {} \
-         AND source != 'worktree' AND ({}) ORDER BY logical",
+        "WITH above(logical, target) AS ({mount} {holding}), \
+         held(logical, target) AS (SELECT * FROM above UNION \
+         {mount} ({beneath}){guard}) \
+         SELECT r.logical, r.body, r.status, r.code, h.logical FROM held h \
+         JOIN records r ON r.source = h.target AND r.logical > h.logical || '/' \
+         AND r.logical < h.logical || '0' WHERE r.type IN {} ORDER BY r.logical",
         rule_types!(),
-        under.join(" OR ")
     );
     for row in rows(host, &sql)?.rows {
-        let [Value::String(logical), body, status, code] = &row[..] else {
-            continue;
-        };
-        let Ok(path) = logical.parse::<LogicalPath>() else {
-            continue;
-        };
-        let Some(mount) = (mounts.iter())
-            .filter(|mount| under_strictly(&path, mount))
-            .max_by_key(|mount| mount.segments().count())
+        let [
+            Value::String(logical),
+            body,
+            status,
+            code,
+            Value::String(mount),
+        ] = &row[..]
         else {
             continue;
         };
-        if !read.contains(mount) {
+        let Ok(mount) = mount.parse::<LogicalPath>() else {
+            continue;
+        };
+        if own.controls.contains_key(logical) {
             continue;
         }
-        if let Some(board_copy) = board_copy(logical, mount)
+        if let Some(board_copy) = board_copy(logical, &mount)
             && board.contains_key(&board_copy)
         {
             own.shadows.insert(board_copy, logical.clone());
@@ -517,15 +524,25 @@ pub(crate) fn own(
         }
         if let Some(control) = record.and_then(|record| Control::deserialize(&record).ok()) {
             own.controls
-                .insert(logical.clone(), from_mount(control, mount));
+                .insert(logical.clone(), from_mount(control, &mount));
         }
     }
+    own.degraded.dedup();
     Ok(own)
 }
 
-/// Whether `path` lies beneath `mount`, and is not the mount itself.
-fn under_strictly(path: &LogicalPath, mount: &LogicalPath) -> bool {
-    path != mount && under(path, mount)
+/// An SQL condition that `e.logical` starts with `prefix`, as a range an
+/// index can read when the prefix ends in an ASCII character.
+fn starting(prefix: &str) -> String {
+    let lower = literal(prefix);
+    match prefix.chars().last() {
+        Some(last) if last.is_ascii() && last != '\u{7f}' => {
+            let next = char::from(u8::try_from(last).expect("an ASCII character is one byte") + 1);
+            let upper = literal(&format!("{}{next}", &prefix[..prefix.len() - 1]));
+            format!("(e.logical >= {lower} AND e.logical < {upper})")
+        }
+        _ => format!("substr(e.logical, 1, length({lower})) = {lower}"),
+    }
 }
 
 /// Whether a record Board marks degraded with `code` is still read, as

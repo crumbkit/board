@@ -417,15 +417,14 @@ fn own_under(
     if *scope == LogicalPath::root() {
         return Ok(index::Own::default());
     }
-    let mounts = index::mounts(host)?;
-    if index::holding(&mounts, scope).next().is_none() {
-        return Ok(index::Own::default());
-    }
-    let read: BTreeSet<LogicalPath> = (mounts.iter())
-        .filter(|mount| under(scope, mount) || under(mount, scope))
-        .cloned()
-        .collect();
-    index::own(host, &read, &mounts, board)
+    let asked = [scope.to_string()];
+    let beneath = [format!("{scope}/")];
+    let read = index::Mounts {
+        holding: &asked,
+        beneath: &beneath,
+        held: true,
+    };
+    index::own(host, &read, board)
 }
 
 /// Each budget control and each version control among `applying`,
@@ -601,6 +600,8 @@ fn sources<'a>(
     if own {
         read.insert(LogicalPath::root(), None);
     }
+    // Rules share most of their files, so each file is placed once.
+    let files: BTreeSet<&LogicalPath> = files.collect();
     for file in files {
         let deepest = (mounts.iter())
             .filter(|(mount, _)| under(file, mount))

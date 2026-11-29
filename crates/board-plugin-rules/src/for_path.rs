@@ -72,10 +72,13 @@ struct Applying {
 pub(crate) fn for_path(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { path } = PluginError::read_input("rules", "for-path", input)?;
     let mut controls = index::controls(host)?;
-    let mounts = index::mounts(host)?;
-    let asked = logical(&path)?;
-    let read = index::holding(&mounts, &asked).cloned().collect();
-    let mut own = index::own(host, &read, &mounts, &controls)?;
+    let asked = [logical(&path)?.to_string()];
+    let read = index::Mounts {
+        holding: &asked,
+        beneath: &[],
+        held: false,
+    };
+    let mut own = index::own(host, &read, &controls)?;
     let applying = applying(host, &path, &own.controls)?;
     own.merge_into(&mut controls);
     let controls = (applying.into_iter())

@@ -355,7 +355,7 @@ fn for_path_makes_one_refs_call_and_reads_no_file() {
     assert_eq!(
         host.queries(),
         3,
-        "controls, mounts and the patterns matching the path; no mount holds it, so no own rules"
+        "controls, the rules of the mounts that hold the path, and the patterns matching it"
     );
     let controls: Vec<&Value> = (output["rules"].as_array().unwrap().iter())
         .map(|item| &item["rule"])

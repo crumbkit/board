@@ -214,6 +214,16 @@ fn check_at_a_mount_measures_its_own_budget_and_check_at_the_root_lists_only_the
         ["/rules/app/one-resolver", "/rules/rust/short"],
         "{root}"
     );
+    let above = board.call("rules.check", &["--path", "/repos"]);
+    let rows: Vec<&str> = (["measured", "stated"].iter())
+        .flat_map(|list| above[list].as_array().unwrap())
+        .map(|row| row["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        rows,
+        ["/rules/app/one-resolver", "/rules/rust/short"],
+        "no mount holds /repos, so it reads no repository's rules: {above}"
+    );
 }
 
 #[test]
@@ -240,4 +250,44 @@ fn a_degraded_own_rule_fails_check_at_its_mount_and_for_path_leaves_it_out() {
     let rules = refused["fields"]["rules"].to_string();
     assert!(rules.contains("/repos/app/rules/small"), "{refused}");
     assert_eq!(board.call("rules.check", &[])["passed"], true);
+}
+
+#[test]
+fn a_rule_a_nested_mount_holds_belongs_to_that_mount_and_runs_from_its_root() {
+    let board = board();
+    let (library, at) = repository(
+        &["rules"],
+        &[
+            ("src/lib.rs", "pub fn f() {}".to_owned()),
+            (
+                "rules/lib.json",
+                rule("Keep the library small.", &["src/*"], &json!({})),
+            ),
+        ],
+    );
+    let (app, commit) = repository(
+        &["rules"],
+        &[
+            ("src/main.rs", "fn main() {}".to_owned()),
+            (
+                "repos/lib.json",
+                board_scenario::seed::mount_of(&library.path(), at),
+            ),
+        ],
+    );
+    mount(&board, "repos/app.json", &app, commit);
+    assert_eq!(
+        applying(&board, "/repos/app/src/main.rs"),
+        Vec::<String>::new(),
+        "the library's rule on src/* does not reach the app's src"
+    );
+    assert_eq!(
+        applying(&board, "/repos/app/repos/lib/src/lib.rs"),
+        ["/repos/app/repos/lib/rules/lib"]
+    );
+    let output = board.call("rules.check", &["--path", "/repos/app"]);
+    let stated: Vec<&str> = (output["stated"].as_array().unwrap().iter())
+        .map(|row| row["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(stated, ["/repos/app/repos/lib/rules/lib"], "{output}");
 }

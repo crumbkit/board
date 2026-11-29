@@ -90,17 +90,22 @@ struct Applying {
 pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { paths } = PluginError::read_input("rules", "for-paths", input)?;
     let mut controls = index::controls(host)?;
-    let mounts = index::mounts(host)?;
-    let mut read = BTreeSet::new();
+    let (mut holding, mut beneath) = (Vec::new(), Vec::new());
     for path in &paths {
         if path.contains(['*', '?', '[']) {
-            let pattern = path.strip_prefix('/').unwrap_or(path);
-            read.extend(index::reachable(&mounts, pattern).cloned());
-        } else if let Ok(file) = path.parse::<LogicalPath>() {
-            read.extend(index::holding(&mounts, &file).cloned());
+            let prefix = glob::prefix(path);
+            holding.push(prefix.to_owned());
+            beneath.push(prefix.to_owned());
+        } else {
+            holding.push(path.clone());
         }
     }
-    let mut own = index::own(host, &read, &mounts, &controls)?;
+    let read = index::Mounts {
+        holding: &holding,
+        beneath: &beneath,
+        held: false,
+    };
+    let mut own = index::own(host, &read, &controls)?;
     let mut reached: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for path in paths.iter().filter(|path| seen.insert(*path)) {
