@@ -18,6 +18,7 @@ use crate::flow::{self, Kind as CheckKind, of_change};
 use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
 use crate::gates::remedy::{fill, unfilled, values};
+use crate::gates::revision::carried::carried;
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
@@ -85,11 +86,16 @@ pub(crate) fn observe_known(
     flow: Option<flow::Flow>,
     known: Option<Known>,
 ) -> Result<Observed, PluginError> {
-    let wanted = reads(
+    let mut wanted = reads(
         (flow.as_ref())
             .and_then(|flow| flow.phase(&change.phase))
             .map_or(&[], |phase| phase.checks.as_slice()),
     );
+    // The owner-approval checks of earlier phases that the gate carries. A
+    // caller that passes `known` judges through `interpret`, never `gate`.
+    if known.is_none() {
+        wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
+    }
     let mut found = match known {
         Some(known) => given(host, path, change, flow, &wanted, known)?,
         None => unknown(host, path, change, flow, &wanted)?,

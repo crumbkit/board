@@ -551,6 +551,12 @@ fn check_paths(path: &str, mount: &str, paths: &[String], kind: Kind) -> Result<
             [("path", json!(path))],
         ));
     }
+    outside_mount(path, mount, paths)
+}
+
+/// Refuses any of `paths` outside the change's mount, as
+/// `changes::plan::outside_mount`.
+pub(crate) fn outside_mount(path: &str, mount: &str, paths: &[String]) -> Result<(), PluginError> {
     let inside = format!("{}/", mount.trim_end_matches('/'));
     let outside: Vec<&str> = (paths.iter())
         .filter(|planned| !planned.starts_with(&inside))
