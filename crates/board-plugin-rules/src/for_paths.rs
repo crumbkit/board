@@ -94,8 +94,9 @@ struct Applying {
 ///
 /// The controls are read once and the files once, whatever the number of
 /// paths: one `refs` call places every file path, one query lists the files
-/// the paths can reach, and each pattern and file is matched with them in
-/// Rust, as `check` matches its patterns.
+/// the paths can reach, or one for each 400 folders the patterns name, and
+/// each pattern and file is matched with them in Rust, as `check` matches
+/// its patterns.
 pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { paths } = PluginError::read_input("rules", "for-paths", input)?;
     let mut controls = index::controls(host)?;
@@ -266,7 +267,13 @@ struct File {
     full: String,
 }
 
-/// The files the asked paths can reach, read in one query: each file
+/// The most SELECTs [`Listed::read`] joins with UNION ALL in one statement.
+/// `SQLite` refuses a compound SELECT of more than 500 terms, so more
+/// folders than this are read in one statement for each `ARMS` of them.
+const ARMS: usize = 400;
+
+/// The files the asked paths can reach, read in one query for each
+/// [`ARMS`] folders: each file
 /// under a pattern's literal prefix, cut back to its folder, each file in
 /// the board's own tree with no display path, when a pattern is asked, and
 /// each file a file path names, by its source and path.
@@ -340,7 +347,10 @@ impl Listed {
         }
         let mut seen = BTreeSet::new();
         let mut files = Vec::new();
-        for row in index::rows(host, &arms.join(" UNION ALL "))?.rows {
+        let rows = (arms.chunks(ARMS))
+            .map(|chunk| Ok(index::rows(host, &chunk.join(" UNION ALL "))?.rows))
+            .collect::<Result<Vec<_>, PluginError>>()?;
+        for row in rows.into_iter().flatten() {
             let Ok(
                 [
                     logical,

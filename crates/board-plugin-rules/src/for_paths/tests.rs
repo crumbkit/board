@@ -284,9 +284,17 @@ fn library(files: &[(&str, &str)]) -> (Scenario, String) {
 /// A board with rules on files and on patterns, by `applies_to`, two
 /// version rules, an obligation, a link to `docs`, and a mounted repository
 /// at /repos/app with rules of its own, one of which the board's
-/// /rules/app/one hides.
-fn board() -> (Scenario, Scenario, Recording) {
+/// /rules/app/one hides and which mounts /repos/app/repos/inner in turn.
+/// It also holds a file whose name differs from another only by case, a
+/// file whose path is malformed, and rules whose paths name a folder or
+/// use a character set or `?`.
+fn board() -> (Scenario, Scenario, Scenario, Recording) {
+    let (inner, inner_pointer) = library(&[
+        ("lib/x.rs", "// v1.4"),
+        ("rules/inner.json", &rule(&json!({"paths": ["lib/*"]}))),
+    ]);
     let (library, pointer) = library(&[
+        ("repos/inner.json", &inner_pointer),
         ("src/main.rs", "fn main() {} // v1.1"),
         ("docs/a.md", "Docs."),
         ("rules/small.json", &rule(&json!({"paths": ["src/*"]}))),
@@ -336,16 +344,29 @@ fn board() -> (Scenario, Scenario, Recording) {
             "rules/new.json",
             rule(&json!({"paths": ["crates/new/*.rs"]})),
         ),
+        ("docs/Upper.md", "Upper v1.5.".to_owned()),
+        ("docs/hidden\u{200b}name.md", "Hidden.".to_owned()),
+        (
+            "rules/folder.json",
+            rule(&json!({"paths": ["crates/store"]})),
+        ),
+        ("rules/slash.json", rule(&json!({"paths": ["docs/"]}))),
+        ("rules/set.json", rule(&json!({"paths": ["docs/[ab].md"]}))),
+        (
+            "rules/one-char.json",
+            rule(&json!({"paths": ["docs/?.md"], "checker": pinned()})),
+        ),
+        ("rules/case.json", rule(&json!({"paths": ["docs/U*"]}))),
     ];
     let files: Vec<(&str, &str)> = (files.iter())
         .map(|(path, text)| (*path, text.as_str()))
         .collect();
     let (scenario, host) = enabling(&["rules"], &files);
-    (scenario, library, host)
+    (scenario, library, inner, host)
 }
 
 /// The asked sets the tests compare the two readings over.
-const ASKED: [&[&str]; 8] = [
+const ASKED: [&[&str]; 15] = [
     &["/docs/a.md"],
     &["/alias/a.md", "/docs/new.md", "/docs/new.txt"],
     &["/crates/store/**", "/crates/store/src/lib.rs"],
@@ -364,15 +385,51 @@ const ASKED: [&[&str]; 8] = [
         "/alias/b.md",
         "/docs/a.md/beneath",
     ],
+    &[
+        "/docs/[ab].md",
+        "/docs/[^a].md",
+        "/crates/[s]tore/**",
+        "/docs/[A-Z]*",
+    ],
+    &[
+        "/docs/?.md",
+        "/docs/??.md",
+        "/crates/stor?/**",
+        "/rules/?ase*",
+    ],
+    &[
+        "/DOCS/a.md",
+        "/docs/A.md",
+        "/Docs/**",
+        "/docs/upper.md",
+        "/docs/Upper.md",
+    ],
+    &["/docs/hidden*", "/docs/*name.md", "/**/*.md"],
+    &[
+        "/repos/app/repos/inner/**",
+        "/repos/app/repos/inner/lib/x.rs",
+        "/repos/app/repos/*/lib/*",
+    ],
+    &["/crates/store", "/crates/store/**", "/docs", "/docs/"],
+    &[
+        "/rules/do*",
+        "/repos/ap*",
+        "/alias.j*",
+        "/rules/app.js*",
+        "/repos/app/rules/sm*",
+    ],
 ];
 
 #[test]
 fn for_paths_gives_the_answer_the_per_path_reading_gave_for_every_kind_of_rule_and_path() {
-    let (_scenario, _library, host) = board();
+    let (_scenario, _library, _inner, host) = board();
     for paths in ASKED {
         let input = json!({ "paths": paths });
-        let before = per_path::for_paths(&host, &input).unwrap();
-        let after = for_paths(&host, &input).unwrap();
+        let outcome = |given: Result<Value, PluginError>| {
+            given.map_err(|refused| format!("{}: {}", refused.code, refused.message))
+        };
+        let before = outcome(per_path::for_paths(&host, &input));
+        let after = outcome(for_paths(&host, &input));
         assert_eq!(after, before, "{paths:?}");
     }
     let whole = for_paths(&host, &json!({"paths": ASKED[6]})).unwrap();
@@ -382,16 +439,22 @@ fn for_paths_gives_the_answer_the_per_path_reading_gave_for_every_kind_of_rule_a
     assert_eq!(
         rules,
         [
+            "/repos/app/repos/inner/rules/inner",
             "/repos/app/rules/named",
             "/repos/app/rules/pinned",
             "/repos/app/rules/small",
             "/rules/app/one",
+            "/rules/case",
             "/rules/docs",
+            "/rules/folder",
             "/rules/manifests",
             "/rules/named",
             "/rules/new",
+            "/rules/one-char",
             "/rules/owed",
             "/rules/rust",
+            "/rules/set",
+            "/rules/slash",
             "/rules/versions",
         ],
         "{whole}"
@@ -400,7 +463,7 @@ fn for_paths_gives_the_answer_the_per_path_reading_gave_for_every_kind_of_rule_a
 
 #[test]
 fn a_version_rule_counts_the_versions_its_files_pin_and_a_shadowing_rule_names_what_it_hides() {
-    let (_scenario, _library, host) = board();
+    let (_scenario, _library, _inner, host) = board();
     let output = for_paths(
         &host,
         &json!({"paths": ["/docs/**", "/crates/*/Cargo.toml", "/repos/app/**"]}),
@@ -435,7 +498,7 @@ fn reads(host: &Recording, paths: &[String]) -> (usize, usize) {
 
 #[test]
 fn two_paths_and_fifty_paths_make_the_same_number_of_queries_and_refs_calls() {
-    let (_scenario, _library, host) = board();
+    let (_scenario, _library, _inner, host) = board();
     let two = ["/docs/a.md".to_owned(), "/crates/store/**".to_owned()];
     let fifty: Vec<String> = (0..25)
         .flat_map(|at| [format!("/docs/new-{at}.md"), format!("/crates/c{at}/**")])
@@ -447,7 +510,7 @@ fn two_paths_and_fifty_paths_make_the_same_number_of_queries_and_refs_calls() {
 
 #[test]
 fn only_patterns_make_no_refs_call_and_only_files_make_one() {
-    let (_scenario, _library, host) = board();
+    let (_scenario, _library, _inner, host) = board();
     assert_eq!(reads(&host, &["/crates/**".to_owned()]).1, 0);
     assert_eq!(reads(&host, &["/docs/a.md".to_owned()]).1, 1);
 }
@@ -455,7 +518,7 @@ fn only_patterns_make_no_refs_call_and_only_files_make_one() {
 #[test]
 fn a_pattern_whose_prefix_holds_no_file_reaches_a_rule_its_paths_could_match_and_so_does_one_with_a_file()
  {
-    let (_scenario, _library, host) = board();
+    let (_scenario, _library, _inner, host) = board();
     let input = json!({"paths": ["/crates/new/src/**"]});
     let output = for_paths(&host, &input).unwrap();
     assert!(
@@ -478,4 +541,34 @@ fn a_pattern_whose_prefix_holds_no_file_reaches_a_rule_its_paths_could_match_and
         json!(["/crates/new/src/**"]),
         "{output}"
     );
+}
+
+/// `count` patterns, each in a folder of its own under /crates.
+fn folders(count: usize) -> Vec<String> {
+    (0..count).map(|at| format!("/crates/c{at}/**")).collect()
+}
+
+#[test]
+fn seven_hundred_patterns_in_distinct_folders_give_the_answer_the_per_path_reading_gave() {
+    let (_scenario, _library, _inner, host) = board();
+    let mut paths = folders(700);
+    paths.push("/crates/store/**".to_owned());
+    let input = json!({ "paths": paths });
+    let before = per_path::for_paths(&host, &input).unwrap();
+    let (queries, _) = reads(&host, &paths);
+    let after = for_paths(&host, &input).unwrap();
+    assert_eq!(after, before);
+    let (few, _) = reads(&host, &folders(3));
+    assert_eq!(queries, few + 1, "700 folders take one more listing than 3");
+}
+
+#[test]
+fn three_patterns_in_distinct_folders_give_the_answer_the_per_path_reading_gave() {
+    let (_scenario, _library, _inner, host) = board();
+    let mut paths = folders(3);
+    paths.push("/crates/store/**".to_owned());
+    let input = json!({ "paths": paths });
+    let before = per_path::for_paths(&host, &input).unwrap();
+    let after = for_paths(&host, &input).unwrap();
+    assert_eq!(after, before);
 }
