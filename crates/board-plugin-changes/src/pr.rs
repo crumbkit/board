@@ -234,8 +234,8 @@ fn accepted_line(observed: &Observed, report: &Map<String, Value>) -> String {
     if !others.is_empty() {
         let _ = write!(
             line,
-            "; accepted after it, editing only record paths or the lifecycle doc or cleanly \
-             merging main: {}",
+            "; accepted after it, editing only record paths or a Markdown lifecycle doc or \
+             cleanly merging main: {}",
             others.join(", ")
         );
     }
