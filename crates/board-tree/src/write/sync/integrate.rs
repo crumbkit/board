@@ -407,7 +407,7 @@ impl Repository {
 
     /// The records the local side added or changed since `base` that
     /// fail a schema both sides changed, as the remote's schema reads
-    /// them: their paths in the repository.
+    /// them without their `$id`: their paths in the repository.
     fn failing_records(
         &self,
         clashes: &[merge::SchemaClash],
@@ -446,7 +446,9 @@ impl Repository {
                 let Some(bytes) = self.read_blob(model_id(&entry.0))? else {
                     continue;
                 };
-                let Ok(record) = parse_json(&bytes) else {
+                // Judged without `$id`, as `classify`, `put` and `check`
+                // judge a record.
+                let Ok(record) = board_model::record_without_id(&bytes) else {
                     continue;
                 };
                 let is_type = record.get("$type").and_then(|tag| tag.as_str());

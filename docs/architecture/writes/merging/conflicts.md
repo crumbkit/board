@@ -22,6 +22,14 @@ matters when two clones merged each other's conflict, so the record that
 survived came from the other clone's point of view. A record whose path holds
 neither side's blob, for example after a frontmatter merge, keeps the `kept`
 it was written with.
+Correcting `kept` keeps the record's `$id` exactly as it was, and changes
+nothing else. A malformed `$id` is kept too, for `board check` to report as
+`board::id::malformed`.
+
+A local record that sync judges against a schema both sides changed is
+judged without its `$id`, as `put` and `board check` judge it, so a schema
+that denies unknown fields does not list a record in `failing` only because
+it holds an id.
 
 Entries under `conflicts/` are never the subject of a conflict. When both
 sides hold different bytes at one `conflicts/` path, the remote's are kept,

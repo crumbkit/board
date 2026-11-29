@@ -293,6 +293,109 @@ fn local_records_that_fail_a_schema_the_remote_changed_are_reported() {
     assert_eq!(synced.failing, ["r.json"]);
 }
 
+/// A schema for `t/x/v1` that denies unknown fields and caps `n` at `max`.
+fn closed_schema(max: u32) -> String {
+    format!(
+        r#"{{"type":"object","additionalProperties":false,"properties":{{"$type":{{"type":"string"}},"n":{{"type":"integer","maximum":{max}}}}}}}"#
+    )
+}
+
+/// A `t/x/v1` record holding `n`, and `$id` when `id` is set.
+fn closed_record(n: u32, id: bool) -> String {
+    if id {
+        format!(r#"{{"$id":"01h8xgjwbwbkphmq0aqfj1kzy6","$type":"t/x/v1","n":{n}}}"#)
+    } else {
+        format!(r#"{{"$type":"t/x/v1","n":{n}}}"#)
+    }
+}
+
+/// Two clones that each change the closed schema of `r.json`'s type, the
+/// first to cap `n` at 5 and push, the second to cap it at 200 and write
+/// `r.json` holding `n`. The second is left unsynced.
+fn clashing_schemas(n: u32, id: bool) -> (Scenario, Scenario, Scenario) {
+    let (remote, one, two) = pair(&[
+        (".board/types/t/x/v1.schema.json", &closed_schema(100)),
+        ("r.json", &closed_record(1, id)),
+    ]);
+    commit_here(
+        &one,
+        &[
+            (".board/types/t/x/v1.schema.json", &closed_schema(5)),
+            ("r.json", &closed_record(1, id)),
+        ],
+    );
+    sync(&one, true);
+    let local = commit_here(
+        &two,
+        &[
+            (".board/types/t/x/v1.schema.json", &closed_schema(200)),
+            ("r.json", &closed_record(n, id)),
+        ],
+    );
+    two.track(local);
+    (remote, one, two)
+}
+
+/// Syncs `clone` guarded on `main`, so that it refuses on any conflict.
+fn guarded(clone: &Scenario) -> Result<Synced, crate::SyncError> {
+    let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+    let mut guard = crate::Guard {
+        branch: "main".to_owned(),
+        before_push: &mut push,
+    };
+    clone.open().sync_guarded(
+        false,
+        &mut guard,
+        Deadline::after(GIT_DEADLINE),
+        Duration::ZERO,
+    )
+}
+
+#[test]
+fn a_local_record_holding_an_id_that_meets_a_closed_schema_both_sides_changed_is_not_failing() {
+    for id in [true, false] {
+        let (_remote, _one, two) = clashing_schemas(3, id);
+        // The schema clash is a conflict of its own, so a guarded sync
+        // refuses naming the schema and never the record.
+        let refused = guarded(&two).unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        let crate::SyncError::Conflicted { paths, .. } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(paths, &[".board/types/t/x/v1.schema.json"], "id {id}");
+        let synced = sync(&two, false);
+        assert!(synced.merged);
+        assert_eq!(synced.failing, Vec::<String>::new(), "id {id}");
+    }
+}
+
+#[test]
+fn a_local_record_holding_an_id_that_breaks_a_closed_schema_both_sides_changed_is_failing() {
+    for id in [true, false] {
+        let (_remote, _one, two) = clashing_schemas(50, id);
+        let refused = guarded(&two).unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        let crate::SyncError::Conflicted { paths, .. } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(
+            paths,
+            &[".board/types/t/x/v1.schema.json", "r.json"],
+            "id {id}"
+        );
+        let synced = sync(&two, false);
+        assert_eq!(synced.failing, ["r.json"], "id {id}");
+    }
+}
+
 #[test]
 fn a_text_file_both_sides_changed_in_different_places_keeps_both_changes_without_a_record() {
     let (_remote, one, two) = pair(&[("daily.md", "a\nb\nc\nd\ne\nf\ng\n")]);

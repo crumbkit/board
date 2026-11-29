@@ -891,6 +891,73 @@ fn a_conflict_record_that_names_the_side_the_merged_file_does_not_hold_is_correc
     );
 }
 
+/// [`record`] with `held` as its top-level `$id`, as a board whose ids
+/// are on writes it.
+fn record_with_id(kept: Side, a: &str, b: &str, held: &serde_json::Value) -> String {
+    let mut value = board_model::parse_json(record(kept, a, b).as_bytes()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .insert(board_model::ID_KEY.to_owned(), held.clone());
+    board_model::canonical_json(&value)
+        .into_bytes()
+        .into_iter()
+        .map(char::from)
+        .collect()
+}
+
+/// The merged `conflicts/x.json` after merging a stale record that says the
+/// remote's `b` was kept, when only the local side changed the file to `a`.
+fn settled(stale: &str) -> String {
+    let fixture = Fixture::new();
+    let (_, files) = fixture.merge(
+        &[("a.json", "b")],
+        &[("a.json", "a"), ("conflicts/x.json", "other")],
+        &[("a.json", "b"), ("conflicts/x.json", stale)],
+    );
+    assert_eq!(files[1].0, "conflicts/x.json");
+    files[1].1.clone()
+}
+
+#[test]
+fn a_stale_conflict_record_holding_an_id_is_corrected_and_keeps_the_same_id() {
+    let held = serde_json::json!("01h8xgjwbwbkphmq0aqfj1kzy6");
+    let corrected = settled(&record_with_id(Side::Remote, "a", "b", &held));
+    assert_eq!(corrected, record_with_id(Side::Local, "a", "b", &held));
+    // Its twin without an id is corrected as before ids.
+    let plain = settled(&record(Side::Remote, "a", "b"));
+    assert_eq!(plain, record(Side::Local, "a", "b"));
+}
+
+#[test]
+fn a_stale_conflict_record_holding_a_malformed_id_is_corrected_and_keeps_that_value() {
+    for held in [
+        serde_json::json!(3),
+        serde_json::json!("not-an-id"),
+        serde_json::json!({"id": "01h8xgjwbwbkphmq0aqfj1kzy6"}),
+    ] {
+        let corrected = settled(&record_with_id(Side::Remote, "a", "b", &held));
+        assert_eq!(
+            corrected,
+            record_with_id(Side::Local, "a", "b", &held),
+            "{held}"
+        );
+    }
+}
+
+#[test]
+fn a_conflict_record_holding_an_id_that_names_the_side_the_merged_file_holds_is_left_alone() {
+    let fixture = Fixture::new();
+    let held = serde_json::json!("01h8xgjwbwbkphmq0aqfj1kzy6");
+    let right = record_with_id(Side::Remote, "a", "b", &held);
+    let (_, files) = fixture.merge(
+        &[],
+        &[("a.json", "b")],
+        &[("a.json", "b"), ("conflicts/x.json", &right)],
+    );
+    assert_eq!(files[1], file("conflicts/x.json", &right));
+}
+
 #[test]
 fn a_conflict_record_that_names_the_side_the_merged_file_holds_is_left_alone() {
     let fixture = Fixture::new();
