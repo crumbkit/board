@@ -19,6 +19,7 @@ mod id;
 mod index;
 mod init;
 mod known;
+mod machine;
 mod mount;
 mod placing;
 mod plugins;
@@ -63,6 +64,9 @@ pub use crate::init::{InitError, InitReport, PERSONAL_PLUGINS, init};
 pub use crate::known::{
     KnownBoards, MountsAt, Naming, Prefix, asker, enabling, entered, open, open_at, unopened,
     uri_of,
+};
+pub use crate::machine::{
+    MACHINE_FILE, MACHINE_VARIABLE, machine, machine_in, machine_label, printed_by,
 };
 pub use crate::mount::{MountError, MountUpdateReport, quoted};
 pub use crate::placing::{Placed, WhereError, WhereReport};
