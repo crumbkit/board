@@ -12,7 +12,7 @@ use board_model::Code;
 use board_ops::PutError;
 
 use crate::doc::{
-    Front, GIVEN, Held, actor, carried, file_name, folder, held, named, now, order, read, split,
+    Front, GIVEN, Held, actor, carried, folder, free_path, held, named, now, order, read, split,
     subject_of, superseded, unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
@@ -126,11 +126,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let body = carried(&parts, &dropped) + parts.body;
     let by = writer(host, &given, &mut warnings);
     let written = now(host);
-    let path = format!(
-        "{}{}",
-        folder(&subject, kind, role),
-        file_name(&written, &title)
-    );
+    let base = folder(&subject, kind, role);
     let front = Front {
         title,
         kind,
@@ -158,7 +154,13 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     // when another session writes for the same subject at once; the put is
     // then refused as stale and the write reads the board again.
     let mut tries = 0;
+    let mut path;
     let (olds, report) = loop {
+        // A record written with the same title in the same second holds
+        // the plain name, so this one takes the next free suffix.
+        path = free_path(&base, &front.written, &front.title, &|taken| {
+            read(host, taken).is_ok()
+        });
         let olds = replaced(host, &front, given.supersedes.as_deref())?;
         let mut lines = vec![json!({"path": path, "expect": "none", "text": text})];
         for old in &olds {

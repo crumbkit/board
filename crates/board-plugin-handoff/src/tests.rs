@@ -11,7 +11,9 @@ use serde_json::json;
 
 use super::*;
 use crate::adopt::{Inferred, date_in, heading, infer, moment_of};
-use crate::doc::{Front, carried, file_name, folder, slug, split, subject_of, superseded};
+use crate::doc::{
+    Front, carried, file_name, folder, free_path, slug, split, subject_of, superseded,
+};
 use crate::records::{Kind, Role, Status};
 use crate::write::raced;
 
@@ -375,4 +377,21 @@ fn a_put_refused_because_a_record_changed_under_it_asks_for_the_write_again() {
     );
     let other = board_ops::PutError::TooManyLines;
     assert_eq!(raced(&other, "write").code, "handoff::board::refused");
+}
+
+#[test]
+fn a_record_whose_name_is_taken_in_the_same_second_gets_the_next_free_suffix() {
+    let taken = [
+        "/p/handoffs/20261125T004748Z-lead.md",
+        "/p/handoffs/20261125T004748Z-lead-2.md",
+    ];
+    let is_taken = |path: &str| taken.contains(&path);
+    assert_eq!(
+        free_path("/p/handoffs/", "2026-11-25T00:47:48Z", "Lead", &is_taken),
+        "/p/handoffs/20261125T004748Z-lead-3.md"
+    );
+    assert_eq!(
+        free_path("/p/handoffs/", "2026-11-25T00:47:49Z", "Lead", &is_taken),
+        "/p/handoffs/20261125T004749Z-lead.md"
+    );
 }

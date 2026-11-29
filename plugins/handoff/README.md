@@ -17,6 +17,10 @@ Board has the plugin built in, so nothing is installed:
 
 This writes the schema it ships to `.board/types/handoff/`.
 
+Enabling the plugin is the owner's step. A session never runs it; until
+the owner has enabled the plugin in a board, a session there records its
+state as the home's own handoff skill says.
+
 ## Records
 
 A `handoff/doc/v1` record is the frontmatter of a Markdown file. Its body

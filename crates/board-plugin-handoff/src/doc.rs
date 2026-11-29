@@ -390,6 +390,27 @@ pub(crate) fn file_name(written: &str, title: &str) -> String {
     format!("{stamp}-{}.md", slug(title))
 }
 
+/// The path in `folder` of a record titled `title` written at `written`,
+/// named as [`file_name`] names it, or with `-2`, `-3` and so on after its
+/// slug when `taken` says another record already holds that path, as when
+/// two writes of one title land in the same second.
+pub(crate) fn free_path(
+    folder: &str,
+    written: &str,
+    title: &str,
+    taken: &dyn Fn(&str) -> bool,
+) -> String {
+    let first = format!("{folder}{}", file_name(written, title));
+    let stem = first.strip_suffix(".md").unwrap_or(&first).to_owned();
+    let mut path = first;
+    let mut suffix = 2;
+    while taken(&path) {
+        path = format!("{stem}-{suffix}.md");
+        suffix += 1;
+    }
+    path
+}
+
 /// `title` in lowercase ASCII letters and digits joined by `-`, at most
 /// [`SLUG_CHARS`] characters; `untitled` when nothing is left.
 pub(crate) fn slug(title: &str) -> String {

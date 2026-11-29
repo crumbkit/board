@@ -301,6 +301,25 @@ fn a_second_handoff_supersedes_the_first_in_one_commit_and_another_roles_does_no
 }
 
 #[test]
+fn two_writes_with_one_title_in_quick_succession_get_two_paths_and_the_second_supersedes_the_first()
+{
+    let board = board();
+    let first = board.handoff(&flags(&lead("Same", "one\n")));
+    let second = board.handoff(&flags(&lead("Same", "two\n")));
+    let (first, second) = (
+        first["path"].as_str().unwrap(),
+        second["path"].as_str().unwrap(),
+    );
+    assert_ne!(first, second);
+    // Written in the same second, the second takes the next suffix.
+    if first[..first.len() - "-same.md".len()] == second[..first.len() - "-same.md".len()] {
+        assert!(second.ends_with("-same-2.md"), "{second}");
+    }
+    assert_eq!(board.front(first)["superseded_by"], json!(second));
+    assert_eq!(board.front(second)["status"], json!("current"));
+}
+
+#[test]
 fn a_research_write_supersedes_nothing_unless_it_names_the_report_it_replaces() {
     let board = board();
     let research = |title: &str, more: &[&str]| {

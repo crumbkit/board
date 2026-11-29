@@ -50,7 +50,6 @@
   current record. The plugin's skill is `handoff-records`, so it installs
   beside a home's own `handoff` skill. The board-handoff mod's prompt names
   `board handoff write` only for a board that enables the handoff plugin.
-||||||| 9f3702c8
 
 ## 0.1.9 (2026-11-29)
 
