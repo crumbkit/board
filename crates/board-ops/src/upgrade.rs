@@ -317,7 +317,7 @@ impl Board {
     /// Below 0.1.10 no stamp marks the schemas a release wrote, so there a
     /// release build writes its note, naming the plugins it enables, before
     /// its first enable, and rewrites it at the end. While such a note names
-    /// a newer release ([`guard::holds`]), apply lists each plugin that note
+    /// a newer release (`guard::holds`), apply lists each plugin that note
     /// planned to enable as refused and leaves it, runs no migration, and
     /// leaves `min_board`.
     pub fn upgrade_apply(&self, applying: &Applying<'_>) -> Result<Applied, UpgradeError> {
