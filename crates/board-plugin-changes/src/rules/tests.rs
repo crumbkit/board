@@ -304,3 +304,31 @@ fn one_answer_gives_the_obligations_by_their_stored_path_and_every_rule_in_its_r
     assert_eq!(names(&found), ["/rules/owed", "/rules/style"]);
     assert_eq!(host.calls_to("rules.for-paths"), 1);
 }
+
+#[test]
+fn a_rule_named_for_the_change_s_repository_has_a_copy_in_that_repository() {
+    assert_eq!(
+        mount_copy("/rules/board/record-paths", "/repos/board").as_deref(),
+        Some("/repos/board/rules/record-paths")
+    );
+    assert_eq!(
+        mount_copy("/controls/board/a/b", "/repos/board/").as_deref(),
+        Some("/repos/board/rules/a/b")
+    );
+    assert_eq!(
+        mount_copy("/rules/other/record-paths", "/repos/board"),
+        None
+    );
+    assert_eq!(mount_copy("/rules/board/record-paths", ""), None);
+    assert_eq!(
+        places("/rules/board/record-paths", "/repos/board"),
+        [
+            "/rules/board/record-paths",
+            "/repos/board/rules/record-paths"
+        ]
+    );
+    assert_eq!(
+        places("/rules/imposed/x", "/repos/board"),
+        ["/rules/imposed/x"]
+    );
+}

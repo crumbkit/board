@@ -45,6 +45,7 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
             "changes/plan/v1",
             "changes/prototype/v1",
             "changes/reopen/v1",
+            "changes/settings/v1",
             "changes/stop/v1",
             "changes/understanding/v1"
         ]
@@ -128,15 +129,17 @@ const OWED_AND_ASK: [&str; 7] = [
 /// The input properties of `next`.
 const NEXT: [&str; 2] = ["next.path", "next.through"];
 /// The input properties of `plan-amend`.
-const PLAN_AMEND: [&str; 3] = [
+const PLAN_AMEND: [&str; 4] = [
     "plan-amend.path",
     "plan-amend.proves",
     "plan-amend.does_not_prove",
+    "plan-amend.paths",
 ];
 
-/// A caller that sends `plan-amend` JSON, such as a plugin, has a `paths`
-/// or `owed` key refused by the input schema, so only the owner's
-/// `changes plan` widens a plan's scope.
+/// A caller that sends `plan-amend` JSON, such as a plugin, has an `owed`
+/// key refused by the input schema, so only the owner's `changes plan`
+/// adds an owed entry; `paths` is listed since the owner's answer
+/// /projects/board/answers/20261129T0312Z-a922.
 #[test]
 fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
     let manifest = manifest();
@@ -153,7 +156,7 @@ fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
         .keys())
     .map(String::as_str)
     .collect();
-    assert_eq!(keys, ["does_not_prove", "path", "proves"]);
+    assert_eq!(keys, ["does_not_prove", "path", "paths", "proves"]);
 }
 
 #[test]
@@ -457,4 +460,35 @@ fn the_understanding_schema_wants_each_recheck_to_name_its_point_as_a_slug() {
         refused.contains("\"Flow Version\" does not match"),
         "{refused}"
     );
+}
+
+#[test]
+fn the_settings_schema_takes_a_wip_limit_of_at_least_one_and_refuses_any_other() {
+    let schema = board_validate::Schema::compile(
+        serde_json::from_str(include_str!("../types/changes/settings/v1.schema.json")).unwrap(),
+    )
+    .unwrap();
+    let settings = |limit: Option<Value>| {
+        let mut record = json!({"$type": "changes/settings/v1"});
+        if let Some(limit) = limit {
+            record["wip_limit"] = limit;
+        }
+        record
+    };
+    for limit in [json!(1), json!(5), json!(5.0), json!(u32::MAX)] {
+        assert!(
+            schema.validate(&settings(Some(limit.clone()))).is_ok(),
+            "{limit}"
+        );
+    }
+    for refused in [
+        settings(Some(json!("five"))),
+        settings(Some(json!(0))),
+        settings(Some(json!(-2))),
+        settings(Some(json!(5.5))),
+        settings(Some(json!(u64::from(u32::MAX) + 1))),
+        settings(None),
+    ] {
+        assert!(schema.validate(&refused).is_err(), "{refused}");
+    }
 }

@@ -5,13 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::LogicalPath;
 use board_ops::{Host, PluginError, literal};
-use board_plugin::shape::{LogicalGlob, Prose};
+use board_plugin::shape::{BoardPath, LogicalGlob, Prose};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::check::read;
 use crate::for_path;
+use crate::glob;
 use crate::index::{self, Control, FILES};
 use crate::overlap::overlap;
 use crate::records::{Checker, RULE_TYPES};
@@ -34,6 +35,10 @@ pub(crate) struct Input {
 #[schemars(rename = "ForPathsOutput")]
 pub(crate) struct Output {
     rules: Vec<Applying>,
+    /// Each mount whose own rules Board could not read, coded as Board
+    /// codes the mount; left out when it read every one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<index::Warning>,
 }
 
 /// A control, its summary, or else its requirement's first sentence cut
@@ -58,9 +63,19 @@ struct Applying {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    shadows: Option<String>,
 }
 
-/// Each readable control that applies to one of the paths.
+/// Each readable control that applies to one of the paths: the board's
+/// own, and those each mount that holds a file, or that a pattern's
+/// literal prefix holds or reaches into, holds itself, with their `paths`
+/// read from the mount's root. A board rule at `/rules/<mount name>/<rest>`
+/// hides the mount's rule at `<mount>/rules/<rest>`, and names it in
+/// `shadows`.
 ///
 /// A path with no `*`, `?` or `[` is a file, matched as `for-path` matches
 /// it. Any other path is a pattern. A pattern reaches a control whose
@@ -79,6 +94,22 @@ struct Applying {
 pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { paths } = PluginError::read_input("rules", "for-paths", input)?;
     let mut controls = index::controls(host)?;
+    let (mut holding, mut beneath) = (Vec::new(), Vec::new());
+    for path in &paths {
+        if path.contains(['*', '?', '[']) {
+            let prefix = glob::prefix(path);
+            holding.push(prefix.to_owned());
+            beneath.push(prefix.to_owned());
+        } else {
+            holding.push(path.clone());
+        }
+    }
+    let read = index::Mounts {
+        holding: &holding,
+        beneath: &beneath,
+        held: false,
+    };
+    let mut own = index::own(host, &read, &controls)?;
     let mut reached: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for path in paths.iter().filter(|path| seen.insert(*path)) {
@@ -86,21 +117,28 @@ pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginE
             let pattern = path.strip_prefix('/').unwrap_or(path);
             let mut applying = globbed(host, pattern)?;
             applying.extend(
-                (controls.iter())
+                (controls.iter().chain(&own.controls))
                     .filter(|(_, control)| {
                         (control.paths.iter().flatten()).any(|glob| overlap(pattern, glob))
                     })
                     .map(|(logical, _)| logical.clone()),
             );
+            applying.extend(
+                (own.controls.iter())
+                    .filter(|(_, control)| !named(control, pattern).is_empty())
+                    .map(|(logical, _)| logical.clone()),
+            );
             applying
         } else {
-            for_path::applying(host, path)?
+            for_path::applying(host, path, &own.controls)?
         };
         for control in applying {
             reached.entry(control).or_default().push(path.clone());
         }
     }
-    let mut found = versions_found(host, &reached, &controls)?;
+    let owned: BTreeSet<String> = own.controls.keys().cloned().collect();
+    own.merge_into(&mut controls);
+    let mut found = versions_found(host, &reached, &controls, &owned)?;
     let controls = (reached.into_iter())
         .filter_map(|(logical, matched)| {
             let control = controls.remove(&logical)?;
@@ -108,14 +146,26 @@ pub(crate) fn for_paths(host: &dyn Host, input: &Value) -> Result<Value, PluginE
                 close: control.kind().close(&logical),
                 owed_by: control.owed(),
                 versions_found: found.remove(&logical),
+                shadows: own.shadowed(&logical),
                 rule: logical,
                 summary: (control.summary).unwrap_or_else(|| summary(&control.requirement)),
                 matched,
             })
         })
         .collect();
-    let output = Output { rules: controls };
+    let output = Output {
+        rules: controls,
+        warnings: own.warnings(),
+    };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
+}
+
+/// The paths `control`'s `applies_to` names that `pattern` matches.
+fn named(control: &Control, pattern: &str) -> Vec<String> {
+    (control.applies_to.iter().flatten())
+        .filter(|target| glob::glob(pattern, target.trim_start_matches('/')))
+        .cloned()
+        .collect()
 }
 
 /// The records in the board's own tree that `pattern` reaches through the
@@ -146,6 +196,7 @@ fn versions_found(
     host: &dyn Host,
     reached: &BTreeMap<String, Vec<String>>,
     controls: &BTreeMap<String, Control>,
+    own: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, usize>, PluginError> {
     let mut files: BTreeMap<&str, BTreeSet<LogicalPath>> = BTreeMap::new();
     let mut unknown: BTreeSet<&str> = BTreeSet::new();
@@ -166,7 +217,11 @@ fn versions_found(
                 if empty[pattern] {
                     unknown.insert(logical);
                 }
-                reaching.extend(matched_files(host, logical, pattern)?);
+                if own.contains(logical) {
+                    reaching.extend(own_files(host, &controls[logical], pattern)?);
+                } else {
+                    reaching.extend(matched_files(host, logical, pattern)?);
+                }
             } else if let Ok(file) = path.parse() {
                 reaching.insert(file);
             } else {
@@ -203,6 +258,32 @@ fn matches_nothing(host: &dyn Host, pattern: &str) -> Result<bool, PluginError> 
     );
     let first: Vec<String> = index::first_strings(host, &sql)?;
     Ok(first.is_empty())
+}
+
+/// The files `pattern` matches that one of the `paths` of `control`, a
+/// rule a mount holds, matches, by display path, and those its
+/// `applies_to` names that `pattern` matches. Its patterns are matched in
+/// Rust, since they run from the board's root only once Board reads them.
+fn own_files(
+    host: &dyn Host,
+    control: &Control,
+    pattern: &str,
+) -> Result<Vec<LogicalPath>, PluginError> {
+    let sql = format!(
+        "SELECT logical, full FROM {FILES} WHERE full GLOB {} AND logical IS NOT NULL",
+        literal(pattern)
+    );
+    let planned: Vec<(String, String)> = index::string_pairs(host, &sql)?;
+    let mut found: BTreeSet<LogicalPath> = (planned.into_iter())
+        .filter(|(_, full)| (control.paths.iter().flatten()).any(|glob| glob::glob(glob, full)))
+        .filter_map(|(file, _)| file.parse().ok())
+        .collect();
+    found.extend(
+        named(control, pattern)
+            .iter()
+            .filter_map(|file| file.parse().ok()),
+    );
+    Ok(found.into_iter().collect())
 }
 
 /// The files `pattern` matches that one of `control`'s `paths` matches, by

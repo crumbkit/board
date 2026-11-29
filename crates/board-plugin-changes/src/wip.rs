@@ -1,10 +1,13 @@
-//! The soft limit on work in progress: five active changes of a kind in
-//! build, per repository.
+//! The soft limit on work in progress: how many active changes of a kind
+//! may be in build per repository.
 //!
 //! A change's repository is the clone Board says its mount reads, keyed by
 //! that clone's origin in its stored form, so two mounts of one repository
 //! count together. A clone whose origin git cannot read is keyed by its
 //! path, and a mount Board cannot resolve by the mount itself.
+//!
+//! The limit is the `wip_limit` of the board's `/settings/changes` record,
+//! or 5 when the board has none.
 //!
 //! Build changes and prototypes are counted apart. A change counts while it
 //! is active: within the last `BOARD_CHANGES_ACTIVE_DAYS` days, 3 by
@@ -20,24 +23,35 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use board_ops::{Host, Origin, PluginError, literal};
+use board_plugin::shape::Record;
 use board_repos::Date;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::board::{self, rows, text};
+use crate::board::{self, readable, rows, text};
 use crate::change::{
     OWN, attached, change_types, kind_in, parsed, prototypes, referenced_in_walk, today,
 };
 use crate::diff::git;
 use crate::gates::RUN_TYPE;
-use crate::records::{BUILD, ChangeRecord, Kind};
+use crate::records::{BUILD, ChangeRecord, Kind, SETTINGS_PATH, SettingsRecord};
 use crate::{refusal, to_value};
 
+/// The default WIP limit as a literal, so that `WIP_LIMIT` and the
+/// capability descriptions, which `concat!` builds, name one number.
+macro_rules! default_wip_limit {
+    () => {
+        5
+    };
+}
+pub(crate) use default_wip_limit;
+
 /// The most active changes of a kind in build per repository before a move
-/// into build needs a reason.
-const WIP_LIMIT: usize = 5;
+/// into build needs a reason, when the board's `/settings/changes` does not
+/// say.
+const WIP_LIMIT: usize = default_wip_limit!();
 /// How many days a change stays active after its last touch, commit or
 /// run, unless the variable below says otherwise.
 const ACTIVE_DAYS: u32 = 3;
@@ -229,6 +243,101 @@ fn in_build(host: &dyn Host) -> Result<Vec<(String, ChangeRecord)>, PluginError>
         .filter(|row| board::readable(row.get(1)))
         .filter_map(|row| Some((text(row.first())?.to_owned(), parsed(row.get(2))?)))
         .collect())
+}
+
+/// The WIP limit: the `wip_limit` of the board's `/settings/changes`, or
+/// `WIP_LIMIT` when nothing is there.
+///
+/// Anything there that is not a readable `changes/settings/v1` whose
+/// `wip_limit` is a whole number from 1 to 4,294,967,295, such as a file
+/// that does not parse, one with no `$type`, a record of another type or one
+/// Board marks degraded, is `changes::wip::bad_limit`, so a bad file never
+/// stands for the default.
+pub(crate) fn wip_limit(host: &dyn Host) -> Result<usize, PluginError> {
+    let sql = format!(
+        "SELECT e.kind, e.type, e.code, b.body FROM entries AS e \
+         LEFT JOIN bodies AS b ON b.blob = e.blob WHERE e.logical = {} ORDER BY e.path LIMIT 1",
+        literal(SETTINGS_PATH)
+    );
+    let found = rows(host, &sql)?;
+    found.first().map_or(Ok(WIP_LIMIT), |row| {
+        limit_in(&Held {
+            kind: text(row.first()),
+            record_type: text(row.get(1)),
+            code: row.get(2),
+            body: &board::body(row.get(3)),
+        })
+    })
+}
+
+/// What Board holds at `/settings/changes`: the entry's kind, its record
+/// type, its `code` column and its body.
+pub(crate) struct Held<'a> {
+    pub(crate) kind: Option<&'a str>,
+    pub(crate) record_type: Option<&'a str>,
+    pub(crate) code: Option<&'a Value>,
+    pub(crate) body: &'a Map<String, Value>,
+}
+
+/// A `wip_limit` as a whole number from 1 to `u32::MAX`, written as an
+/// integer or as a number with no fraction, such as 5.0, which JSON Schema
+/// also counts as an integer.
+fn whole(value: &Value) -> Option<usize> {
+    let number = value.as_u64().or_else(|| {
+        let float = value.as_f64()?;
+        (float.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&float))
+            .then(|| format!("{float:.0}").parse().ok())
+            .flatten()
+    })?;
+    let number = u32::try_from(number).ok().filter(|number| *number >= 1)?;
+    usize::try_from(number).ok()
+}
+
+/// The WIP limit what Board holds at `/settings/changes` sets, or
+/// `changes::wip::bad_limit`.
+pub(crate) fn limit_in(held: &Held<'_>) -> Result<usize, PluginError> {
+    let value = held.body.get("wip_limit");
+    let shown = value.map_or_else(|| "missing".to_owned(), Value::to_string);
+    let code = text(held.code);
+    let why = if held.kind != Some("record") {
+        let kind = held.kind.unwrap_or("unknown");
+        code.map_or_else(
+            || format!("is a {kind} file with no $type, not a record"),
+            |code| format!("is a {kind} file that Board reads with {code}, not a record"),
+        )
+    } else if held.record_type != Some(SettingsRecord::TYPE) {
+        format!(
+            "holds a {} record, not a {}",
+            held.record_type.unwrap_or("typeless"),
+            SettingsRecord::TYPE
+        )
+    } else if !readable(held.code) {
+        format!(
+            "is degraded with {}, and its wip_limit is {shown}",
+            code.unwrap_or_default()
+        )
+    } else {
+        if let Some(limit) = value.and_then(whole) {
+            return Ok(limit);
+        }
+        format!("has wip_limit {shown}")
+    };
+    Err(refusal(
+        "changes::wip::bad_limit",
+        format!(
+            "{SETTINGS_PATH} {why}, so the WIP limit is not known; write a {} there whose \
+             wip_limit is a whole number of at least 1, such as {WIP_LIMIT}, or remove it for \
+             {WIP_LIMIT}",
+            SettingsRecord::TYPE
+        ),
+        [
+            ("path", json!(SETTINGS_PATH)),
+            ("kind", json!(held.kind)),
+            ("type", json!(held.record_type)),
+            ("code", json!(code)),
+            ("value", value.cloned().unwrap_or(Value::Null)),
+        ],
+    ))
 }
 
 /// The days a change stays active, from `BOARD_CHANGES_ACTIVE_DAYS`, or
@@ -479,13 +588,14 @@ pub(crate) fn admit(
     kind: Kind,
     moving: &Move<'_>,
 ) -> Result<Option<Limit>, PluginError> {
+    let wip_limit = wip_limit(host)?;
     let prototypes = prototypes(host)?;
     let candidates: Vec<(String, ChangeRecord)> = (in_build(host)?.into_iter())
         .filter(|(other, held)| {
             other != path && held.phase == BUILD && kind_in(&prototypes, other) == kind
         })
         .collect();
-    if candidates.len() < WIP_LIMIT {
+    if candidates.len() < wip_limit {
         return Ok(None);
     }
     let mut mounts: Vec<String> = (candidates.iter())
@@ -503,7 +613,7 @@ pub(crate) fn admit(
     let others: Vec<(String, ChangeRecord)> = (candidates.into_iter())
         .filter(|(_, held)| key(&held.mount) == repository)
         .collect();
-    if others.len() < WIP_LIMIT {
+    if others.len() < wip_limit {
         return Ok(None);
     }
     let (commits, runs) = (committed(host, path, &others)?, finished(host, &others)?);
@@ -527,7 +637,7 @@ pub(crate) fn admit(
         })
         .collect();
     let (active, idle) = split(&newest, today(host), moving.days);
-    if active.len() < WIP_LIMIT {
+    if active.len() < wip_limit {
         return Ok(None);
     }
     let limit = Limit {
@@ -538,7 +648,7 @@ pub(crate) fn admit(
             .filter_map(|(mount, each)| Some((mount.clone(), each.unread.clone()?)))
             .collect(),
         kind,
-        limit: WIP_LIMIT,
+        limit: wip_limit,
         active_days: moving.days,
         active: active.clone(),
         idle: (idle.iter())
@@ -564,7 +674,7 @@ pub(crate) fn admit(
         code: "changes::wip::full".to_owned(),
         message: format!(
             "{} {what} active in the last {} days are in build for {repository}, the limit of \
-             {WIP_LIMIT} ({}), so {path} waits; finish, pause or drop one, deal with the idle \
+             {wip_limit} ({}), so {path} waits; finish, pause or drop one, deal with the idle \
              ones in `idle`, or go ahead and record why with `{}`",
             active.len(),
             moving.days,

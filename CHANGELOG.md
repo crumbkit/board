@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A board sets its WIP limit in a `changes/settings/v1` record at
+  `/settings/changes`, whose `wip_limit` replaces the default of five; a
+  bad record refuses moves into build with `changes::wip::bad_limit`.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
@@ -22,6 +25,21 @@
   `board::repo::duplicate_remote` for repo and repository records that
   hold an `$id`, which it skipped before, and a clone finds its board
   through a repo record that holds one.
+- Sync reads conflict records and records of a type whose schema both
+  sides changed when they hold an `$id`. When two clones merge each
+  other's conflict, sync now corrects the `kept` of a conflict record
+  that holds an `$id`, and keeps that `$id`, well-formed or not; before,
+  such a record was skipped and kept a stale `kept`. A local record judged
+  against a schema both sides changed is judged without its `$id`, so a
+  schema that denies unknown fields no longer lists every such record
+  with an id in `failing`, and a guarded sync, such as autosync's, no
+  longer names such a record among the paths it refuses on.
+- In a board whose ids are on, sync gives each conflict record it writes
+  under `conflicts/` a fresh `$id`, so `board check` no longer reports it as
+  `board::id::missing`, and a conflict record without an `$id` whose `kept`
+  sync corrects gets one too. The record keeps the name it had without an
+  `$id`, and a record already at its path is still kept as it is. In a board
+  whose ids are off, sync writes the same bytes as before.
 
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
@@ -55,6 +73,28 @@
   connection to the index maps up to 1 GiB of the file into memory, so a
   warm query reads its pages with no system call each. The index
   format is 33, so the first run of this build builds a new index.
+- `rules for-path`, `rules for-paths` and `rules check` also list the
+  rules a mounted repository holds itself, such as
+  `/repos/board/rules/one-resolver`, beside the board's own. Each such rule
+  belongs to the deepest mount that holds it, and its `paths` run from
+  that mount's root. `for-path` reads the mounts that hold the asked path,
+  `for-paths` the mounts each file or each pattern's literal prefix can
+  reach, and `check --path P` the mounts that hold P and those nested
+  beneath it, so `check --path /` lists the same rules as before. When the
+  board holds `/rules/<mount name>/<rest>` and the mount holds
+  `<mount>/rules/<rest>`, only the board's copy is listed, and its new
+  `shadows` field names the repository's copy. A repository's rule Board
+  marks degraded fails `check` at its mount with `rules::rule::degraded`,
+  as a board rule does, and `for-path` leaves it out. When Board cannot
+  read a mount it would read, the answer adds a warning coded as Board
+  codes the mount, such as `board::mount::commit_missing`, and `check` does
+  not pass; `for-path` and `for-paths` gain an optional `warnings` list.
+- The changes gates that name a rule `/rules/{repo}/<name>`, such as
+  `lifecycle-declared`, `lifecycle-paths`, `not-small` and the review
+  check's record paths, read the board's copy when the board holds one and
+  otherwise the copy at `<mount>/rules/<name>` in the change's repository.
+  A passing check that finds neither names both places. A board copy that
+  Board marks degraded is never replaced by the repository's copy.
 - The new built-in `handoff` plugin keeps handoffs, research reports, retros
   and role state as `handoff/doc/v1` Markdown records beside their subject,
   each `current` or `superseded`. `board handoff write` writes one, fills
@@ -71,6 +111,25 @@
   current record. The plugin's skill is `handoff-records`, so it installs
   beside a home's own `handoff` skill. The board-handoff mod's prompt names
   `board handoff write` only for a board that enables the handoff plugin.
+- `board changes plan-amend --paths <path>` adds a path to the change's
+  plan without a rewrite. The flag repeats, takes a mounted path or one
+  inside the repository, and may stand alone or beside `--proves` and
+  `--does-not-prove`. A test, doc or CHANGELOG path keeps the owner's
+  approval of an earlier revision, with the warning
+  `changes::amend::paths_added`. Any other path lapses that approval, with
+  `changes::amend::approval_lapsed`. The plugin README defines which paths
+  count: paths under `bin/`, `scripts/`, `.github/`, `skills/`,
+  `.claude/` or another root dot-directory, scripts and configuration
+  files, agent instruction files and any glob are never among them, and
+  the test-name rule reads only source-language files. An
+  amendment that only adds paths writes no `changes/amendment/v1`, so no
+  record schema changes, and its output's `amendment` field names the new
+  plan version in place of an amendment record.
+- `owner-approval` treats a plan path added since the approved revision as
+  a change in substance unless it is a test, doc or CHANGELOG path, however
+  the path was added. Build, review and land carry the check from plan,
+  and `next` waits on the owner there only when such a path lapsed the
+  approval, or when Board cannot list the plan's revisions to tell.
 
 ## 0.1.9 (2026-11-29)
 

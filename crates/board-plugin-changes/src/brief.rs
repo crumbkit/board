@@ -404,7 +404,8 @@ fn missing_rules(host: &dyn Host, observed: &Observed) -> Result<Vec<Warning>, P
             "nothing guards".to_owned()
         };
         for rule in named_rules(check, &filled) {
-            if listed_by(host, &rule, &[])?.is_none() {
+            let mount = &observed.change.mount;
+            if listed_by(host, &rule, mount, &[])?.is_none() {
                 said.push(Warning {
                     code: "changes::brief::no_rule",
                     detail: format!(

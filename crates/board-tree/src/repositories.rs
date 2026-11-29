@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use board_model::{Board, Location, Mount, Moved, ObjectId, Source};
 
-use crate::git::{Contents, GitError, ObjectReads, Repository};
+use crate::git::{Contents, GitError, IdDraw, ObjectReads, Repository};
 use crate::worktree::Reader;
 use crate::write::{Lock, WriteError};
 
@@ -187,6 +187,14 @@ impl Repositories {
     /// lifts the earlier setting when `gate` is `None`.
     pub fn gate_writes(&mut self, gate: Option<WriteGate>) {
         self.gate = gate;
+    }
+
+    /// Gives each record a sync of the board's repository writes an id
+    /// from `draw` from now on, and gives none when `draw` is `None`.
+    /// board-ops gives the draw puts use exactly when the board's ids are
+    /// on.
+    pub fn give_ids(&mut self, draw: Option<IdDraw>) {
+        self.root.give_ids(draw);
     }
 
     /// Whether this run may write: it may not while a mount is read at a
