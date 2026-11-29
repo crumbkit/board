@@ -45,6 +45,10 @@ declare module 'claude-code' {
       state: StateBadge[]
       /** Whether the main conversation's first message has carried the block. */
       sent: boolean
+      /** What `board upgrade check` answered at session start; null until it answers. */
+      upgrade: import('../hooks/upgrade').Upgrade | null
+      /** The notes the upgrade block shows, which this machine had not shown before. */
+      upgradeNotes: import('../hooks/upgrade').Note[]
     }
   }
 }

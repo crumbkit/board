@@ -63,11 +63,17 @@ type Answers = {
   stored?: Record<string, unknown>
   /** The clock's time at the start. */
   now?: number
+  /** What `board upgrade check --json` prints; a report with no step and no note when absent. */
+  upgrade?: { exitCode: number; stdout: string }
+  /** The shown notes file's text at the start; none when absent. */
+  shown?: string
 }
 
 const CONFIG = '/home/me/.config/board/config.json'
 const BADGES = '/home/me/.config/board/badges.json'
 const PERSONAL = '/home/me/Code/board'
+const SHOWN = '/home/me/.local/state/board/notes-shown.json'
+const QUIET = JSON.stringify({ schema: 'board/upgrade-check-report/v1', data: { steps: [], notes: [] }, failures: [] })
 
 /** Stands in for the engine beneath the plugin: git, board, the tool list, the status line and the transcript. */
 function engine(on: On, answers: Answers) {
@@ -87,8 +93,16 @@ function engine(on: On, answers: Answers) {
     value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   })
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? answers.host : undefined }))
-  on('fs.exists', (_, e) => ({ value: e.path === BADGES ? answers.badges !== undefined : e.path === CONFIG && answers.config !== undefined }))
+  const written: Record<string, string> = answers.shown === undefined ? {} : { [SHOWN]: answers.shown }
+  on('fs.write', (_, e) => {
+    written[e.path] = e.text
+    return { value: undefined }
+  })
+  on('fs.exists', (_, e) => ({
+    value: e.path in written || (e.path === BADGES ? answers.badges !== undefined : e.path === CONFIG && answers.config !== undefined),
+  }))
   on('fs.read', (_, e) => {
+    if (e.path in written) return { value: written[e.path] }
     if (e.path === CONFIG && answers.config !== undefined) return { value: answers.config }
     if (e.path === BADGES && answers.badges !== undefined && answers.badges !== 'unreadable') return { value: answers.badges }
     throw new Error(`EACCES: ${e.path}`)
@@ -112,6 +126,10 @@ function engine(on: On, answers: Answers) {
       if (!String(e.argv[2]).includes('$HOME/.local/bin')) throw new Error('the badge command ran without the board PATH')
       if (command === 'hangs') throw new Error('timed out')
       return command === 'fails' ? run(1, 'x\n') : run(0, command)
+    }
+    if (line.includes('upgrade check')) {
+      const upgrade = answers.upgrade ?? { exitCode: 0, stdout: QUIET }
+      return run(upgrade.exitCode, upgrade.stdout)
     }
     if (line.includes('rules.check')) {
       events.push('check')
@@ -146,7 +164,7 @@ function engine(on: On, answers: Answers) {
   on('ui.render', ($, e) => $.ui.resolve(e).Box({}))
   on('prompt.context', (_, e) => ({ blocks: e.blocks }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  return { events, detached, appended, logs, clock, store, release: (answer: { exitCode: number; stdout: string }) => release(answer) }
+  return { events, detached, appended, logs, clock, store, written, release: (answer: { exitCode: number; stdout: string }) => release(answer) }
 }
 
 const begin = ($: Engine) => $.session.start({ cwd: `${ROOT}/src`, surface: 'terminal', isInteractive: true })
@@ -283,6 +301,42 @@ test('session start checks the repository root once, and the first message carri
   expect(events).toEqual(['check'])
   expect(context.blocks.map(b => b.name)).toEqual(['claudeMd', 'boardRules'])
   expect(context.blocks[1]?.text).toContain('/rules/example/readme')
+})
+
+const UPGRADING = JSON.stringify({
+  schema: 'board/upgrade-check-report/v1',
+  data: {
+    steps: [{ command: 'board upgrade apply', why: 'this machine has left no note for Board 0.1.10; apply writes it' }],
+    notes: [{ path: '/notes/2026-11-29-board-0.1.10-on-mini.md', blob: 'b1', date: '2026-11-29', text: '# Board 0.1.10 is installed on mini\n' }],
+  },
+  failures: [],
+})
+
+test('the first message carries the upgrade block once per note, and a quiet check adds no block', async ($, on) => {
+  const { clock, written } = engine(on, { upgrade: { exitCode: 0, stdout: UPGRADING } })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks.map(b => b.name)).toEqual(['boardRules', 'boardUpgrade'])
+  expect(context.blocks[1]?.text).toContain('`board upgrade apply`')
+  expect(context.blocks[1]?.text).toContain('/notes/2026-11-29-board-0.1.10-on-mini.md: Board 0.1.10 is installed on mini')
+  expect(JSON.parse(written[SHOWN] ?? '[]')).toEqual(['b1'])
+})
+
+test('a note this machine showed before is left out of the next session, and its step stays', async ($, on) => {
+  const { clock } = engine(on, { upgrade: { exitCode: 0, stdout: UPGRADING }, shown: '["b1"]' })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  const block = context.blocks.find(b => b.name === 'boardUpgrade')?.text ?? ''
+  expect(block).toContain('`board upgrade apply`')
+  expect(block).not.toContain('/notes/')
+})
+
+test('an upgrade check that fails names its code in the block', async ($, on) => {
+  const refused = JSON.stringify({ code: 'board::upgrade::release_unreachable', message: 'offline' })
+  const { clock } = engine(on, { upgrade: { exitCode: 1, stdout: refused } })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks.find(b => b.name === 'boardUpgrade')?.text).toContain('board::upgrade::release_unreachable')
 })
 
 test('session start starts the speed check detached at the repository root, once', async ($, on) => {
