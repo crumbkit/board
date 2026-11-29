@@ -20,15 +20,17 @@ tree, and the far record's stable id (docs/architecture/records/ids.md).
 The reference stores no copy of the far record's title or status.
 `foreign.resolve` reads them on each call through a mount of the far
 board's repository, found by the `origin` the index's `probes` table
-stores for each mounted repository, and `Host::locate` finds the id in
+stores for each mounted repository, or read from the clone when a Board
+that keeps no decisions left no probe, and `Host::locate` finds the id in
 that mount. Nothing a resolve reads is written, so a far title never
 enters this board's history.
 
 ## The creator's words pass the boundary
 
-The title, slug and description are the only words a foreign reference
-stores, and the creator writes them. `foreign.add` runs `boundary.check`
-in the personal board on them, as action `foreign.add` to `board:<remote>`,
+A foreign reference stores the creator's title, slug, description and
+url, and the far board's remote, which names the repository record that
+the same batch may write. `foreign.add` runs `boundary.check` in the
+personal board on all five, as action `foreign.add` to `board:<remote>`,
 before its one batch write, so a boundary can keep names out of a board
 whose remote others read.
 

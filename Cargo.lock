@@ -299,6 +299,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-scenario",
  "board-validate",
  "schemars",
  "serde",

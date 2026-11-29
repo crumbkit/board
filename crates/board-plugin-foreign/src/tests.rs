@@ -119,3 +119,77 @@ fn a_title_makes_a_slug_of_its_ascii_letters_and_digits() {
     assert_eq!(add::slug("日本"), "");
     assert_eq!(add::slug(&"a".repeat(80)).len(), 60);
 }
+
+/// A board opened as a Board with no build string opens, which keeps no
+/// decisions and so stores no probe of a mounted repository.
+fn opened(scenario: &board_scenario::Scenario) -> board_ops::Board {
+    let mut board = board_ops::Board::open(scenario.workdir(), None).unwrap();
+    board.build_in(&[&Foreign]);
+    board
+}
+
+/// With no probe row for the mount, as a Board built outside a git
+/// checkout leaves the index, resolve reads the mounted clone's origin
+/// itself and still finds the far record.
+#[test]
+fn resolve_reads_a_mounts_origin_from_its_clone_when_the_index_holds_no_probe() {
+    use board_scenario::{Item, Scenario};
+    let far = Scenario::new();
+    let item = r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "notes/item/v1", "title": "Release Board", "status": "open"}"#;
+    let commit = far.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        (
+            ".board/types/notes/item/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+        ("items/release.json", item),
+    ]);
+    far.write(
+        ".git/config",
+        Item::Appended("[remote \"origin\"]\n\turl = git@github.com:octo/notes.git\n"),
+    );
+    let near = Scenario::new();
+    near.write(
+        ".board/board.json",
+        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
+    )
+    .write(
+        "repos/notes.json",
+        Item::File(&board_scenario::seed::mount_of(&far.path(), commit)),
+    )
+    .write(
+        "repositories/octo/notes.json",
+        Item::File(r#"{"$type": "board/repo/v2", "remote": "octo/notes"}"#),
+    )
+    .write(
+        "foreign/release.json",
+        Item::File(
+            r#"{"$type": "foreign/ref/v1", "title": "Release", "board": "/repositories/octo/notes", "id": "01h8xgjwbwbkphmq0aqfj1kzy6"}"#,
+        ),
+    );
+    let board = opened(&near);
+    board
+        .plugin_enable(None, None, &"foreign".parse().unwrap(), &[])
+        .unwrap();
+    let board = opened(&near);
+    let probes = board
+        .query("SELECT count(*) FROM probes", 1, None, None)
+        .unwrap();
+    assert_eq!(probes.rows, [[json!(0)]], "the index holds no probe");
+    let target: board_plugin::Target = "foreign.resolve".parse().unwrap();
+    let input = json!({"paths": ["/foreign/release"]}).to_string();
+    let answer = board
+        .call(&target, input.as_bytes(), &board_ops::Plugins::default())
+        .map_err(|failed| failed.refusal())
+        .unwrap();
+    assert_eq!(
+        answer.output["rows"][0],
+        json!({
+            "path": "/foreign/release",
+            "state": "resolved",
+            "read": "/repos/notes/items/release",
+            "title": "Release Board",
+            "status": "open",
+        })
+    );
+}

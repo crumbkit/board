@@ -285,7 +285,7 @@ fn add_refuses_a_target_in_its_own_board_and_names_a_typed_ref() {
 }
 
 #[test]
-fn add_refuses_a_target_with_no_id_and_names_the_backfill() {
+fn add_refuses_a_target_with_no_id_and_says_ids_come_with_the_backfill() {
     let boards = Boards::with(
         &[
             ("tasks/old.md", task(None, "Old task", "open")),
@@ -299,7 +299,7 @@ fn add_refuses_a_target_with_no_id_and_names_the_backfill() {
         refused["recovery"]["text"]
             .as_str()
             .unwrap()
-            .contains("board id backfill --apply"),
+            .contains("record-ids backfill"),
         "{refused}"
     );
     assert_eq!(boards.file("foreign/old.json"), None);
@@ -320,9 +320,9 @@ fn add_refuses_a_target_whose_clone_has_no_origin() {
     boards.call("add", &adding("Release", "/repos/notes/tasks/release.md"));
 }
 
-#[test]
-fn add_refuses_a_title_a_boundary_rule_forbids_and_writes_nothing() {
-    let boards = Boards::new();
+/// A boundary in the personal board that checks every part `foreign.add`
+/// sends against a rule forbidding names such as `acme-123`.
+fn forbid_names(boards: &Boards) {
     boards
         .personal
         .write("private/names.txt", "acme-\\d{3}\n")
@@ -346,6 +346,12 @@ fn add_refuses_a_title_a_boundary_rule_forbids_and_writes_nothing() {
             })
             .to_string(),
         );
+}
+
+#[test]
+fn add_refuses_a_title_a_boundary_rule_forbids_and_writes_nothing() {
+    let boards = Boards::new();
+    forbid_names(&boards);
     let refused = boards.refused(
         "add",
         &json!({"title": "Work for acme-123", "url": "https://example.com/a"}),
@@ -362,6 +368,99 @@ fn add_refuses_a_title_a_boundary_rule_forbids_and_writes_nothing() {
         "add",
         &json!({"title": "Work for the client", "url": "https://example.com/a"}),
     );
+}
+
+#[test]
+fn add_refuses_a_url_a_boundary_rule_forbids_and_writes_nothing() {
+    let boards = Boards::new();
+    forbid_names(&boards);
+    let refused = boards.refused(
+        "add",
+        &json!({"title": "Ticket", "url": "https://example.com/browse/acme-123"}),
+    );
+    assert_eq!(refused["fields"]["code"], "boundary::check::failed");
+    assert_eq!(boards.file("foreign/ticket.json"), None);
+    boards.call(
+        "add",
+        &json!({"title": "Ticket", "url": "https://example.com/browse/release"}),
+    );
+}
+
+#[test]
+fn add_refuses_a_target_whose_remote_a_boundary_rule_forbids_and_writes_nothing() {
+    let boards = Boards::with(
+        &[("tasks/release.md", task(Some(ID), "Release Board", "open"))],
+        Some("git@github.com:octo/acme-123-notes.git"),
+    );
+    forbid_names(&boards);
+    let refused = boards.refused("add", &adding("Release", "/repos/notes/tasks/release.md"));
+    assert_eq!(refused["fields"]["code"], "boundary::check::failed");
+    assert_eq!(boards.file("foreign/release.json"), None);
+    assert_eq!(boards.file("repositories/octo/acme-123-notes.json"), None);
+    git(
+        boards.far.workdir(),
+        &["remote", "set-url", "origin", ORIGIN],
+    );
+    boards.call("add", &adding("Release", "/repos/notes/tasks/release.md"));
+}
+
+#[test]
+fn sharing_a_reference_copies_its_repository_record_and_never_the_far_title() {
+    let boards = Boards::new();
+    boards.call("add", &adding("Release", "/repos/notes/tasks/release.md"));
+    for plugin in ["share"] {
+        let enabled = boards.personal.run(&["plugin", "enable", plugin]);
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    }
+    let team = Scenario::new();
+    let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
+    team.write(".board/board.json", Item::File(config));
+    let first = team.commit(&[(".board/board.json", config)]);
+    team.track(first).identified();
+    boards
+        .personal
+        .write("team.json", &mount_of(&team.path(), first));
+    let shared = boards.personal.run(&[
+        "--json",
+        "call",
+        "share.to",
+        "--path",
+        "/foreign/release",
+        "--to",
+        "/team",
+        "--yes",
+    ]);
+    assert_eq!(shared.code, 0, "{}", text(&shared.stdout));
+    let files = team.head().unwrap().files;
+    assert!(
+        files.contains_key("foreign/release.json"),
+        "{:?}",
+        files.keys()
+    );
+    let repository: Value = serde_json::from_slice(&files["repositories/octo/notes.json"]).unwrap();
+    assert_eq!(
+        repository,
+        json!({"$type": "board/repo/v2", "remote": "octo/notes"})
+    );
+    for (path, bytes) in &files {
+        assert!(
+            !String::from_utf8_lossy(bytes).contains("Release Board"),
+            "{path} holds the far title"
+        );
+    }
+    let checked = boards
+        .personal
+        .run(&["--json", "check", "--healthy", "--all"]);
+    let report = json(&checked);
+    let team_codes: Vec<&Value> = (report["data"].as_array().unwrap().iter())
+        .filter(|entry| {
+            entry["logical"].as_str().is_some_and(|logical| {
+                logical.starts_with("/team/foreign") || logical.starts_with("/team/repositories")
+            })
+        })
+        .map(|entry| &entry["code"])
+        .collect();
+    assert_eq!(team_codes, [&Value::Null, &Value::Null], "{report}");
 }
 
 #[test]

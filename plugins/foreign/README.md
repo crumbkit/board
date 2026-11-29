@@ -60,12 +60,16 @@ reference copies the repository record it names and never the far title.
   `--target`, a record in a mounted board such as
   `/repos/notes/tasks/release.md`, it reads the record's id and the
   `origin` of the clone that holds it, and stores the repository record's
-  path and the id. The same batch writes `/repositories/<remote>` when this
-  board lacks it. Before it writes, it runs `boundary.check` in the
+  path and the id. The target must hold an `$id`, and records get ids
+  only from the record-ids backfill, which a later Board release brings,
+  so until then `--target` is refused with `foreign::add::no_id`. The same
+  batch writes `/repositories/<remote>` when this board lacks it. Before it writes, it runs `boundary.check` in the
   personal board with action `foreign.add`, destination `board:<remote>`
   of this board's clone (or `board:<directory>` when the clone has no
-  origin), and the parts `foreign.title`, `foreign.slug` and, when given,
-  `foreign.description`. It gives `path`, `unchanged` and `written`, the
+  origin), and as parts every word it writes: `foreign.title`,
+  `foreign.slug`, and when given `foreign.description`, `foreign.url` and
+  `foreign.remote`, the far board's remote that names the repository
+  record. It gives `path`, `unchanged` and `written`, the
   paths it wrote. A reference that already stands for the same target,
   the same board and id or the same page, is returned with `unchanged:
   true`, and so is the same named thing at the same slug.
@@ -81,12 +85,14 @@ reference copies the repository record it names and never the far title.
 
 1. It reads the `remote` of the `board` record.
 2. It finds the mounts whose repository's `origin`, as the index's
-   `probes` table stores it, names that remote, and takes the first by
+   `probes` table stores it or else as the mounted clone gives it, names
+   that remote, and takes the first by
    mount path. With none, the state is `unmounted`.
 3. It looks up `id` in that mount with `Host::locate`. No path gives
    `missing`, which covers a deleted record. Two paths give `ambiguous`,
-   which happens after a copy made outside Board, until `board id backfill
-   --apply` repairs it. A record that is degraded, or a repository record
+   which happens after a copy made outside Board, until one copy is
+   removed; `board check` in that board reports it as
+   `board::id::duplicate`. A record that is degraded, or a repository record
    that does not read, gives `unreadable`.
 4. Otherwise the state is `resolved`, with the record's current path,
    title and status. A rename or a move of the far record keeps it
@@ -100,15 +106,15 @@ A reference with no `board` is `url_only` when it has a `url`, and
 - `foreign::add::own_board`: the target is in this board's own tree. Name
   it with a typed reference instead.
 - `foreign::add::not_found`: nothing is at the target.
-- `foreign::add::no_id`: the target holds no `$id`. Run `board id backfill
-  --apply` in its board, then `board mount update` here.
+- `foreign::add::no_id`: the target holds no `$id`. Records get ids only
+  from the record-ids backfill, which a later Board release brings.
 - `foreign::add::no_remote`: the target's clone has no `origin` that names
   a repository.
 - `foreign::add::taken`: something else is at `/foreign/<slug>`.
 - `foreign::add::unnamed`: the title holds no ASCII letter or digit, so
   give `--name`.
-- `foreign::boundary::refused`: the boundary refused the title, slug or
-  description; `fields.code` holds the boundary's code, such as
+- `foreign::boundary::refused`: the boundary refused the title, slug,
+  description, url or remote; `fields.code` holds the boundary's code, such as
   `boundary::check::failed`.
 - `foreign::repo::occupied`: a file at the repository record's path is
   not that record.

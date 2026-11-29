@@ -4,9 +4,10 @@
 //! the far record keeps it resolved. Nothing read is written.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use board_model::{LogicalPath, ObjectId, RecordId, Source, repo_identity};
-use board_ops::{Host, Limit, PluginError, literal};
+use board_model::{LogicalPath, ObjectId, RecordId, Source, origin_identity, repo_identity};
+use board_ops::{Host, Limit, Origin, PluginError, literal};
 use board_plugin::shape::{BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -219,22 +220,31 @@ fn remotes(
 /// The source of each repository this board mounts, by its remote in
 /// identity form: the first mount by path when several read one
 /// repository. A mount's origin is the one the index stored when it opened
-/// the mounted repository.
+/// the mounted repository, or, when the index stored none, as a Board
+/// that keeps no decisions leaves it, the origin read from the clone.
 fn mounted(host: &dyn Host) -> Result<BTreeMap<String, String>, PluginError> {
-    let sql = "SELECT DISTINCT m.target, p.origin FROM mounts AS m \
+    let sql = "SELECT DISTINCT m.target, s.repository, p.origin, \
+               m.source = 'worktree' AS top, m.path FROM mounts AS m \
                JOIN sources AS s ON s.source = m.target \
-               JOIN probes AS p ON p.path = s.repository \
-               WHERE m.target IN (SELECT source FROM temp.reached) AND p.origin IS NOT NULL \
-               ORDER BY m.source = 'worktree' DESC, m.path";
+               LEFT JOIN probes AS p ON p.path = s.repository \
+               WHERE m.target IN (SELECT source FROM temp.reached) \
+               ORDER BY top DESC, m.path";
     let rows = (host.query(sql, Limit::ALL))
         .map_err(|error| refused("query", &error.refusal()))?
         .rows;
     let mut mounted = BTreeMap::new();
     for row in rows {
-        let [Value::String(source), Value::String(origin)] = row.as_slice() else {
+        let [Value::String(source), Value::String(repository), origin, ..] = row.as_slice() else {
             continue;
         };
-        if let Ok(remote) = repo_identity(origin) {
+        let remote = match origin.as_str() {
+            Some(origin) => repo_identity(origin).ok(),
+            None => match host.clone_origin(Path::new(repository)) {
+                Origin::Url(url) => origin_identity(&url).ok(),
+                _ => None,
+            },
+        };
+        if let Some(remote) = remote {
             mounted
                 .entry(remote.as_str().to_owned())
                 .or_insert_with(|| source.clone());

@@ -7,8 +7,11 @@
   page, or a thing that is only named. `board foreign add --title <t>
   --target <path>` names a record in a mounted board by its repository
   record and its stable id, never its path, and writes the repository
-  record when the board lacks it. The boundary checks the title and slug
-  before anything is written. `board foreign resolve` reads each
+  record when the board lacks it. `--target` works only for a record that
+  has an id, and records get ids only from the record-ids backfill, which
+  a later release brings, so until then a reference names a page or a
+  named thing. The boundary checks the title, slug, description, url and
+  the far board's remote before anything is written. `board foreign resolve` reads each
   reference's far record live, so a rename or a move there keeps it
   resolved, and `board foreign list` lists them with how many local
   records name each.

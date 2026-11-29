@@ -94,7 +94,12 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         return Ok(output(held, true, Vec::new()));
     }
     taken(host, &path)?;
-    check(host, &input, &slug)?;
+    check(
+        host,
+        &input,
+        &slug,
+        target.as_ref().map(|far| far.remote.as_str()),
+    )?;
     let mut lines = vec![json!({"path": path, "expect": "none", "record": record})];
     let mut written = vec![path.clone()];
     if let Some(far) = &target
@@ -180,8 +185,9 @@ fn far(host: &dyn Host, target: &str) -> Result<Far, PluginError> {
                 &[("target", target)],
             ),
             format!(
-                "run `board id backfill --apply` in the board at {}, then `board mount update` \
-                 here, and run this again",
+                "the records of the board at {} get ids only from the record-ids backfill, \
+                 which a later Board release brings; until that board has ids, write the \
+                 reference with --url or as a named thing, without --target",
                 board.repository.display()
             ),
         ));
@@ -275,14 +281,26 @@ fn taken(host: &dyn Host, path: &str) -> Result<(), PluginError> {
     }
 }
 
-/// Runs the boundary on the creator's words: the title, the slug and the
-/// description, as action `foreign.add` to this board.
-fn check(host: &dyn Host, input: &Input, slug: &str) -> Result<(), PluginError> {
+/// Runs the boundary on every word the call writes: the title, the slug,
+/// the description and the url, and the far board's remote, which names
+/// the repository record, as action `foreign.add` to this board.
+fn check(
+    host: &dyn Host,
+    input: &Input,
+    slug: &str,
+    remote: Option<&str>,
+) -> Result<(), PluginError> {
     let mut parts = Map::new();
     parts.insert("foreign.title".to_owned(), json!(input.title));
     parts.insert("foreign.slug".to_owned(), json!(slug));
-    if let Some(description) = &input.description {
-        parts.insert("foreign.description".to_owned(), json!(description));
+    for (name, value) in [
+        ("foreign.description", input.description.as_deref()),
+        ("foreign.url", input.url.as_deref()),
+        ("foreign.remote", remote),
+    ] {
+        if let Some(value) = value {
+            parts.insert(name.to_owned(), json!(value));
+        }
     }
     let to = destination(host);
     let check = json!({
