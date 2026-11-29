@@ -319,3 +319,26 @@ fn a_note_name_gives_its_date_version_and_machine_and_another_name_gives_none() 
     assert!(parse_note_name("2026-11-29-a-plain-note.md").is_none());
     assert!(parse_note_name("2026-11-29-board-0.1-on-mini.md").is_none());
 }
+
+#[test]
+fn apply_on_an_unnamed_machine_is_refused_before_any_write_and_a_named_one_writes() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    let opened = running(&board, "0.1.10");
+    let plugins = Plugins {
+        directory: Some(&plugins),
+        ..Plugins::default()
+    };
+    let mut applying = Applying {
+        plugins: &plugins,
+        cache: None,
+        commands: &[],
+        machine: None,
+        today: TODAY,
+    };
+    let refused = opened.upgrade_apply(&applying).unwrap_err();
+    assert_eq!(refused.code(), Code::UpgradeMachineUnnamed);
+    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert!(!board.workdir().join("notes").exists());
+    applying.machine = Some("mini".to_owned());
+    assert!(opened.upgrade_apply(&applying).unwrap().note.is_some());
+}

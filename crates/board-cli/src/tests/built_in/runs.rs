@@ -432,7 +432,7 @@ fn board_lists_runs_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("runs");
     assert_eq!(shipped.len(), 2, "suite and run");
     for (path, text) in shipped {
-        assert_eq!(board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
     }
 }
 

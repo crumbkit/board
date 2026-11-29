@@ -606,13 +606,28 @@ impl Board {
     /// Runs each migration that a release above `floor` names, recording
     /// what it refused or why it failed.
     fn migrate_all(&self, applying: &Applying<'_>, floor: Option<Version>, applied: &mut Applied) {
+        // The enables changed `.board/board.json`, which this board read
+        // when it opened, so the migrations run in the board opened again.
+        let opened = self.open_beside(self.repository().path());
+        let board = match opened {
+            Ok(mut board) => {
+                board.built_in = self.built_in;
+                board
+            }
+            Err(error) => {
+                applied
+                    .refused
+                    .push(format!("{}: {error}", error.code().as_str()));
+                return;
+            }
+        };
         for row in rows_since(floor, self.running.version) {
             for (target, input) in row.migrate {
                 let Ok(parsed) = target.parse::<Target>() else {
                     continue;
                 };
                 applied.migrated.push((*target).to_owned());
-                match self.call(&parsed, input.as_bytes(), applying.plugins) {
+                match board.call(&parsed, input.as_bytes(), applying.plugins) {
                     Ok(report) => {
                         let refused = report.output.get("refused").and_then(Value::as_array);
                         for each in refused.into_iter().flatten() {
@@ -684,8 +699,8 @@ fn note_text(
     head: &str,
 ) -> String {
     let from = before.map_or_else(
-        || "no earlier note".to_owned(),
-        |before| format!("Board {before}"),
+        || "This machine left no earlier note.".to_owned(),
+        |before| format!("This machine's last note was for Board {before}."),
     );
     let list = |items: &[String]| {
         if items.is_empty() {
@@ -696,7 +711,7 @@ fn note_text(
     };
     let mut text = format!(
         "# Board {running} is installed on {machine}\n\n\
-         `board upgrade apply` ran on {machine} at board commit {head}. This machine's last note was for {from}.\n\n\
+         `board upgrade apply` ran on {machine} at board commit {head}. {from}\n\n\
          - min_board raised to: {}\n\
          - Plugins enabled: {}\n\
          - Migrations run: {}\n\

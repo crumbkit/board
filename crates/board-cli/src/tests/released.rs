@@ -39,6 +39,8 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// command timing budgets run silently in their first week, because what
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
+/// `upgrade check`'s and `upgrade apply`'s reports stay unfrozen until one
+/// release has been applied through them on every machine.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
@@ -46,6 +48,8 @@ const UNFROZEN: &[&str] = &[
     "board/timing-check-report/v2",
     "board/about-report/v1",
     "board/where-report/v1",
+    "board/upgrade-check-report/v1",
+    "board/upgrade-apply-report/v1",
 ];
 
 /// Whether `name`, a schema file's path or a report's `schema`, is one that
@@ -1080,6 +1084,75 @@ fn samples() -> Vec<(String, Value)> {
         .collect()
 }
 
+/// The reports of `upgrade check`, once with the newest release and once
+/// unreachable, and of an `upgrade apply` that waits, each holding every
+/// optional field.
+fn upgraded(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
+    use board_ops::{Applied, Behind, MachineState, Note, Release, SchemaState, Step};
+    let checked = |newest| board_ops::UpgradeCheck {
+        running: "0.1.10".to_owned(),
+        source: false,
+        newest,
+        min_board: Some("version 0.1.8 or newer".to_owned()),
+        machine: Some("mini".to_owned()),
+        state: MachineState::Behind,
+        schemas: SchemaState::Waiting,
+        plugins: vec![Behind {
+            plugin: "rules".to_owned(),
+            schemas: vec![board_ops::SchemaProblem {
+                record_type: "rules/rule/v1".parse().unwrap(),
+                path: ".board/types/rules/rule/v1.schema.json".to_owned(),
+                code: board_model::Code::PluginSchemaDiffers,
+                newer: None,
+            }],
+        }],
+        waiting: vec!["studio".to_owned()],
+        steps: vec![Step {
+            command: board_ops::BREW_STEP.to_owned(),
+            why: "Board 0.1.11 is released".to_owned(),
+        }],
+        notes: vec![Note {
+            path: "/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned(),
+            blob: board_model::ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567")
+                .unwrap(),
+            date: "2026-11-29".to_owned(),
+            text: "# Board 0.1.10 is installed on mini\n".to_owned(),
+        }],
+    };
+    let release = Release {
+        version: "0.1.11".to_owned(),
+        checked: "2026-11-29T10:00:00Z".to_owned(),
+        cached: true,
+    };
+    let unreachable = board_ops::UpgradeError::Unreachable {
+        reason: "offline".to_owned(),
+    };
+    let applied = Applied {
+        machine: "mini".to_owned(),
+        raised: Some("0.1.10".to_owned()),
+        enabled: vec!["rules".to_owned()],
+        migrated: vec!["github.migrate".to_owned()],
+        refused: vec!["github.migrate: /gh/a/b/pulls/1".to_owned()],
+        note: Some("/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned()),
+        waiting: vec!["studio".to_owned()],
+    };
+    let words = ["upgrade", "check"];
+    vec![
+        (
+            words.to_vec(),
+            crate::run::upgrade::check(printer(&words), &checked(Ok(release))),
+        ),
+        (
+            words.to_vec(),
+            crate::run::upgrade::check(printer(&words), &checked(Err(unreachable.refusal()))),
+        ),
+        (
+            vec!["upgrade", "apply"],
+            crate::run::upgrade::apply(printer(&["upgrade", "apply"]), &applied),
+        ),
+    ]
+}
+
 /// The reports of `serve`, `ui open`, `answer`, and of a `put` and a
 /// `plugin enable` that hold every optional field, from the functions that
 /// render them.
@@ -1137,6 +1210,7 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     rendered.push((vec!["plugin", "enable"], enable));
     let answer = render::answer(printer(&["answer"]), &answered);
     rendered.push((vec!["answer"], answer));
+    rendered.extend(upgraded(&printer));
     rendered
 }
 

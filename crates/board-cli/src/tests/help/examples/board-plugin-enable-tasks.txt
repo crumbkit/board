@@ -1,5 +1,5 @@
-wrote /.board/types/tasks/task/v2.schema 4efcc5d6cc4dbe9576cac1c17f3b7ca382697c74
-wrote /.board/types/tasks/task/v3.schema 2a65d214ec2fffaf38b7cf3aeccb8c9d3927567c
+wrote /.board/types/tasks/task/v2.schema 690f5b0170446e18a6c237b2c994d2f129f39c9e
+wrote /.board/types/tasks/task/v3.schema 41a9cd070590c349cd3a071a5a09c3c30a0f3774
 wrote /.board/board 892e4294231c82127504d3cd17a6b29d09329489
-committed 0acabc34b2c8085ad7aa44ff80d17d6276324cc3
+committed b23668079974b5a820e20c84668d0ff0fd60c905
 enabled tasks

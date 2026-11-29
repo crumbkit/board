@@ -1,0 +1,287 @@
+//! `board upgrade check` and `board upgrade apply`
+//! (docs/architecture/upgrading.md).
+
+use std::fmt::Write as _;
+use std::time::{Duration, SystemTime};
+
+use board_model::Code;
+use board_ops::{
+    Applied, Applying, Board, RELEASES_URL, Settings, UpgradeCheck, Variables, machine_in,
+    newest_release,
+};
+use clap::Subcommand;
+use serde_json::{Value, json};
+
+use crate::config::Context;
+use crate::render::{self, Printer};
+use crate::report::Output;
+
+/// `board upgrade --help` after its options.
+pub(super) const HELP: &str = "\
+check says what this machine and this board need after a Board release.
+apply takes the board-side steps and leaves this machine's note in /notes/.
+Board never installs itself: run the install step check prints.
+
+Examples:
+  board upgrade check
+  board upgrade apply";
+
+/// How long `git ls-remote` may take to list Board's releases.
+const ASK: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum UpgradeCommand {
+    /// Print what this machine's Board and this board's plugin schemas need.
+    #[command(after_help = "\
+Prints the running Board, the newest release, the board's min_board, each
+enabled plugin whose stored schemas are older, the steps this session may
+take, and the notes in /notes/ from the last 14 days. The newest release
+comes from `git ls-remote --tags --refs https://github.com/crumbkit/board`,
+kept for 24 hours in $XDG_CACHE_HOME/board/release.json. Offline, a cache
+under 7 days answers; otherwise the release is
+board::upgrade::release_unreachable and the rest still prints. Check writes
+nothing to the board.
+
+--json prints board/upgrade-check-report/v1.
+
+Examples:
+  board upgrade check
+  board upgrade check --json")]
+    Check,
+    /// Take the board-side steps of a release and leave this machine's note.
+    #[command(after_help = "\
+Refuses before any write when this Board is below min_board. Once every
+machine that left a note within 90 days or has a places join has a note
+for this release or a newer one, apply raises min_board to this release,
+enables each plugin whose schemas the board holds older, and runs the
+release's migrations. Last it writes /notes/<date>-board-<version>-on-<machine>.md
+unless that machine already has one for this release. While a machine has
+no note, apply writes only the note and warns with
+board::upgrade::schemas_waiting. A source build never writes a schema or
+min_board.
+
+--json prints board/upgrade-apply-report/v1.
+
+Examples:
+  board upgrade apply
+  board upgrade apply --json")]
+    Apply,
+}
+
+/// The variables a machine label is read from, and the one that finds
+/// `scutil` and `hostname`.
+const MACHINE_SOURCES: [&str; 3] = [board_ops::MACHINE_VARIABLE, "HOME", "PATH"];
+
+/// What a machine label is read from: the run's variables, and the
+/// programs it runs with them.
+fn settings(context: &Context) -> Settings {
+    let environment = &context.environment;
+    Settings {
+        now: SystemTime::now(),
+        day_start: None,
+        utc_offset: environment.utc_offset,
+        caller: None,
+        environment: Variables(
+            (MACHINE_SOURCES.iter())
+                .filter_map(|name| {
+                    Some(((*name).to_owned(), environment.inherited.get(name)?.clone()))
+                })
+                .collect(),
+        ),
+        cache_home: context.cache.clone(),
+    }
+}
+
+/// Today in the run's time zone.
+fn today(context: &Context) -> jiff::civil::Date {
+    let offset = jiff::tz::Offset::from_seconds(context.environment.utc_offset)
+        .unwrap_or(jiff::tz::Offset::UTC);
+    jiff::Timestamp::now()
+        .to_zoned(offset.to_time_zone())
+        .date()
+}
+
+/// Runs `command` against `board`.
+pub(super) fn run(
+    board: &Board,
+    context: &Context,
+    printer: Printer,
+    command: &UpgradeCommand,
+) -> Output {
+    let machine = machine_in(&settings(context));
+    match command {
+        UpgradeCommand::Check => {
+            let ask = || board_tree::remote_tags(RELEASES_URL, ASK);
+            let newest = newest_release(context.cache.as_deref(), jiff::Timestamp::now(), &ask);
+            let plugins = context.plugins.as_deref();
+            match board.upgrade_check(plugins, newest, machine, today(context)) {
+                Ok(checked) => check(printer, &checked),
+                Err(error) => render::refused(printer, error.refusal()),
+            }
+        }
+        UpgradeCommand::Apply => {
+            let commands = crate::alias::commands();
+            let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
+            let plugins = super::plugins(context);
+            let applying = Applying {
+                plugins: &plugins,
+                cache: context.cache.as_deref(),
+                commands: &commands,
+                machine,
+                today: today(context),
+            };
+            match board.upgrade_apply(&applying) {
+                Ok(applied) => apply(printer, &applied),
+                Err(error) => render::refused(printer, error.refusal()),
+            }
+        }
+    }
+}
+
+/// `upgrade check`: the machine's and the board's state, each step, and
+/// each recent note.
+pub(crate) fn check(printer: Printer, checked: &UpgradeCheck) -> Output {
+    let mut text = format!(
+        "Board {} runs on {}",
+        checked.running,
+        checked.machine.as_deref().unwrap_or("an unnamed machine")
+    );
+    if checked.source {
+        text.push_str(", a source build");
+    }
+    match &checked.newest {
+        Ok(release) => {
+            let _ = write!(
+                text,
+                "; the newest release is {} (checked {})",
+                release.version, release.checked
+            );
+        }
+        Err(refusal) => {
+            let _ = write!(text, "; {}: {}", refusal.code.as_str(), refusal.message);
+        }
+    }
+    let _ = writeln!(
+        text,
+        "\nmin_board: {}",
+        checked.min_board.as_deref().unwrap_or("none")
+    );
+    let _ = writeln!(
+        text,
+        "machine: {}\nschemas: {}",
+        checked.state.as_str(),
+        checked.schemas.as_str()
+    );
+    if !checked.waiting.is_empty() {
+        let _ = writeln!(
+            text,
+            "no note for Board {} from: {}",
+            checked.running,
+            checked.waiting.join(", ")
+        );
+    }
+    for behind in &checked.plugins {
+        for problem in &behind.schemas {
+            let _ = writeln!(
+                text,
+                "plugin {}: {} {}",
+                behind.plugin,
+                problem.path,
+                problem.code.as_str()
+            );
+        }
+    }
+    for step in &checked.steps {
+        let _ = writeln!(text, "step: {}\n  {}", step.command, step.why);
+    }
+    for note in &checked.notes {
+        let _ = writeln!(text, "note {}:", note.path);
+        for line in note.text.lines() {
+            let _ = writeln!(text, "  {line}");
+        }
+    }
+    let newest = checked.newest.as_ref().ok().map(|release| {
+        json!({"version": release.version, "checked": release.checked, "cached": release.cached})
+    });
+    let unreachable = (checked.newest.as_ref().err())
+        .map(|refusal| json!({"code": refusal.code.as_str(), "message": refusal.message}));
+    let plugins: Vec<Value> = (checked.plugins.iter())
+        .map(|behind| {
+            let schemas: Vec<Value> = (behind.schemas.iter())
+                .map(|problem| {
+                    json!({"type": problem.record_type, "path": problem.path, "code": problem.code.as_str()})
+                })
+                .collect();
+            json!({"plugin": behind.plugin, "schemas": schemas})
+        })
+        .collect();
+    let steps: Vec<Value> = (checked.steps.iter())
+        .map(|step| json!({"command": step.command, "why": step.why}))
+        .collect();
+    let notes: Vec<Value> = (checked.notes.iter())
+        .map(|note| {
+            json!({"path": note.path, "blob": note.blob.to_string(), "date": note.date, "text": note.text})
+        })
+        .collect();
+    let value = json!({
+        "running": checked.running,
+        "source": checked.source,
+        "newest": newest,
+        "unreachable": unreachable,
+        "min_board": checked.min_board,
+        "machine": checked.machine,
+        "state": checked.state.as_str(),
+        "schemas": checked.schemas.as_str(),
+        "waiting": checked.waiting,
+        "plugins": plugins,
+        "steps": steps,
+        "notes": notes,
+    });
+    printer.print(render::UPGRADE_CHECK, Ok(render::said(value, text)))
+}
+
+/// `upgrade apply`: what it raised, enabled, ran and wrote, with a warning
+/// naming each machine it waits for.
+pub(crate) fn apply(printer: Printer, applied: &Applied) -> Output {
+    let mut text = String::new();
+    if let Some(raised) = &applied.raised {
+        let _ = writeln!(text, "raised min_board to {raised}");
+    }
+    for name in &applied.enabled {
+        let _ = writeln!(text, "enabled {name}");
+    }
+    for target in &applied.migrated {
+        let _ = writeln!(text, "ran {target}");
+    }
+    for refused in &applied.refused {
+        let _ = writeln!(text, "refused {refused}");
+    }
+    match &applied.note {
+        Some(note) => {
+            let _ = writeln!(text, "wrote {note}");
+        }
+        None if text.is_empty() => text.push_str("nothing to apply\n"),
+        None => {}
+    }
+    let value = json!({
+        "machine": applied.machine,
+        "raised": applied.raised,
+        "enabled": applied.enabled,
+        "migrated": applied.migrated,
+        "refused": applied.refused,
+        "note": applied.note,
+        "waiting": applied.waiting,
+    });
+    let notes = (!applied.waiting.is_empty()).then(|| {
+        render::Note::Always(format!(
+            "warning: {}: {} left no note for this release, so apply wrote no schema; each runs `board upgrade check` and `board upgrade apply`",
+            Code::UpgradeSchemasWaiting.as_str(),
+            applied.waiting.join(", ")
+        ))
+    });
+    printer.noted(
+        render::UPGRADE_APPLY,
+        render::said(value, text),
+        notes.into_iter().collect(),
+    )
+}

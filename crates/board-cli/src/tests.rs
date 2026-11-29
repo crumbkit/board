@@ -2637,3 +2637,4 @@ mod repo;
 mod search;
 mod sync;
 mod types;
+mod upgrade;

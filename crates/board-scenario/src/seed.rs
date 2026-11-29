@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 31] = [
+pub const NOT_REPRODUCED: [(Code, &str); 35] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -57,6 +57,27 @@ pub const NOT_REPRODUCED: [(Code, &str); 31] = [
         Code::ConfigMinBoardUnreadable,
         "the board's min_board must be a value this Board cannot read, which a newer Board wrote; \
          board-ops/src/version/tests.rs reads a key and a form it does not know",
+    ),
+    (
+        Code::PluginSchemaNewer,
+        "the board's schema must be stamped with a release newer than the running Board, and the \
+         fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and \
+         board-ops/src/enable/tests.rs stamp a newer release",
+    ),
+    (
+        Code::UpgradeReleaseUnreachable,
+        "upgrade check must fail to reach github.com with no cache under 7 days old; \
+         board-ops/src/upgrade/tests.rs asks offline",
+    ),
+    (
+        Code::UpgradeSchemasWaiting,
+        "it is a warning that upgrade apply prints while another machine has left no note, never a \
+         refusal; board-ops/src/upgrade/tests.rs writes another machine's older note",
+    ),
+    (
+        Code::UpgradeMachineUnnamed,
+        "every source of the machine label must name nothing, and scutil and hostname answer on \
+         every Mac; board-ops/src/upgrade/tests.rs applies with no label",
     ),
     (
         Code::PutHeadMoved,
@@ -145,6 +166,7 @@ const SERVED: &str = "the server gives it to an HTTP request, never to a command
 
 const PUT: &str = "put refuses a write with it; check writes nothing";
 const PLUGIN: &str = "a plugin command gives it; check runs no plugin";
+const UPGRADE: &str = "upgrade check or apply gives it; check reads no release and writes no note";
 const QUERY: &str = "query gives it; check runs no query";
 const SKILLS: &str = "skills install and list give it; check reads no skills directory";
 const SETTINGS: &str =
@@ -155,7 +177,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 102] = [
+pub const NOT_CHECKED: [(Code, &str); 106] = [
     (Code::IdChanged, PUT),
     (Code::IdTaken, PUT),
     (Code::IdExhausted, PUT),
@@ -301,6 +323,10 @@ pub const NOT_CHECKED: [(Code, &str); 102] = [
     (Code::PluginNotEnabled, PLUGIN),
     (Code::PluginSchemaMissing, PLUGIN),
     (Code::PluginSchemaDiffers, PLUGIN),
+    (Code::PluginSchemaNewer, PLUGIN),
+    (Code::UpgradeReleaseUnreachable, UPGRADE),
+    (Code::UpgradeSchemasWaiting, UPGRADE),
+    (Code::UpgradeMachineUnnamed, UPGRADE),
     (Code::PluginAmbiguous, PLUGIN),
     (Code::PluginDuplicate, PLUGIN),
     (Code::PluginAliasConflict, PLUGIN),
