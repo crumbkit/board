@@ -184,6 +184,7 @@ impl Board {
             cache: None,
         };
         board.gate_writes();
+        board.give_ids();
         Ok(board)
     }
 
@@ -221,6 +222,14 @@ impl Board {
     fn gate_writes(&mut self) {
         let gate = (self.config.min_board.as_ref()).and_then(|minimum| minimum.gate(&self.running));
         self.repositories.gate_writes(gate);
+    }
+
+    /// Gives each record a sync writes an id from the draw puts use when
+    /// this board's ids are on, and none when they are off
+    /// (docs/architecture/records/ids/on.md).
+    pub(crate) fn give_ids(&mut self) {
+        let draw = self.ids_on().then(|| self.draw.0.clone());
+        self.repositories.give_ids(draw);
     }
 
     /// Marks every commit this board makes from now on as a bulk one,
