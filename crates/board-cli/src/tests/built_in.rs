@@ -907,6 +907,7 @@ mod autosync;
 mod boundary;
 mod changes;
 mod evals;
+mod foreign;
 mod github;
 mod init;
 mod jira;

@@ -7,6 +7,7 @@ missing  boundary             skills/boundary
 missing  changes              skills/changes
 missing  evals                skills/evals
 missing  flow                 skills/flow
+missing  foreign              skills/foreign
 missing  github               skills/github
 missing  jira                 skills/jira
 missing  map                  skills/map

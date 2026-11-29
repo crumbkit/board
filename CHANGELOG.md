@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The new `foreign` plugin writes foreign references, `foreign/ref/v1`
+  records at `/foreign/<slug>` that stand for a record in another board, a
+  page, or a thing that is only named. `board foreign add --title <t>
+  --target <path>` names a record in a mounted board by its repository
+  record and its stable id, never its path, and writes the repository
+  record when the board lacks it. The boundary checks the title and slug
+  before anything is written. `board foreign resolve` reads each
+  reference's far record live, so a rename or a move there keeps it
+  resolved, and `board foreign list` lists them with how many local
+  records name each.
+- A priorities entry's `covers` may name a foreign reference, and
+  `board priorities list` shows its resolved row. The `priorities/list/v1`
+  schema gains the type in place. A board that still holds the earlier
+  copy of that schema refuses priorities calls with
+  `board::plugin::schema_differs` until it holds the new one.
+
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without

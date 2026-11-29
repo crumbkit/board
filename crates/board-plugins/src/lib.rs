@@ -15,6 +15,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_changes::Changes,
     #[cfg(feature = "evals")]
     &board_plugin_evals::Evals,
+    #[cfg(feature = "foreign")]
+    &board_plugin_foreign::Foreign,
     #[cfg(feature = "github")]
     &board_plugin_github::Github,
     #[cfg(feature = "jira")]

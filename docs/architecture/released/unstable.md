@@ -32,6 +32,13 @@ single entry, so an approval written before it lapses and is asked again.
 A board whose `.board/types/` holds the 0.1.5 copy refuses a decision that
 carries `decides` until `board plugin enable` replaces it.
 
+After 0.1.8, `covers` in `priorities/list/v1` gained `foreign/ref/v1` in
+place, beside the task and change types, because the release had few
+users and an entry needs to cover work kept in another board. A board
+whose `.board/types/` holds the 0.1.8 copy reports a covered foreign
+reference as `board::ref::wrong_type` until `board plugin enable
+priorities` replaces it.
+
 After 0.1.1, the `blocks` of `plans/question/v1` and the `subject` of
 `artifacts/artifact/v1` gained `tasks/task/v3` in place, beside
 `tasks/task/v2`, because `tasks add` writes v3 tasks and the release had few
