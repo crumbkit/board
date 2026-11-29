@@ -18,7 +18,7 @@ use crate::board::config_file;
 use crate::enable::EnableError;
 use crate::plugins::{PluginState, Plugins, SchemaProblem};
 use crate::put::{Expect, PutError};
-use crate::version::{MinBoard, Running, Version, install};
+use crate::version::{MinBoard, Running, STAMPS_FROM, Version, install};
 use crate::{Board, CallFailed};
 
 mod release;
@@ -41,19 +41,20 @@ const NOTES: &str = "notes";
 const PLACES: &str = "places";
 
 /// The step that installs the newest release built with Homebrew.
-pub const BREW_STEP: &str = "brew upgrade crumbkit/tap/board && board skills install";
+pub const BREW_STEP: &str = crate::version::BREW_STEP;
 
 /// What a release brings to a board: the plugins `apply` enables, and the
 /// capability calls it runs then, each with its input, for a board that
 /// had not been upgraded to that release.
-struct Row {
-    release: &'static str,
-    enable: &'static [&'static str],
-    migrate: &'static [(&'static str, &'static str)],
+#[derive(Debug)]
+pub struct ReleaseRow {
+    pub release: &'static str,
+    pub enable: &'static [&'static str],
+    pub migrate: &'static [(&'static str, &'static str)],
 }
 
 /// The board-side steps of each release that has any, oldest first.
-const ROWS: &[Row] = &[Row {
+pub const RELEASE_ROWS: &[ReleaseRow] = &[ReleaseRow {
     release: "0.1.8",
     enable: &["rules", "changes", "github"],
     migrate: &[("github.migrate", r#"{"apply": true}"#)],
@@ -78,13 +79,11 @@ impl MachineState {
     }
 }
 
-/// Whether the board holds every enabled plugin's shipped schemas, holds
-/// older ones that `apply` waits to replace until every machine has left a
-/// note for this release, or holds older ones that `apply` may replace now.
+/// Whether the board holds every enabled plugin's shipped schemas, or
+/// older ones that `apply` replaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SchemaState {
     Current,
-    Waiting,
     Older,
 }
 
@@ -92,7 +91,6 @@ impl SchemaState {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Current => "current",
-            Self::Waiting => "waiting",
             Self::Older => "older",
         }
     }
@@ -154,15 +152,15 @@ pub struct Applied {
     pub enabled: Vec<String>,
     /// Each capability apply ran as a migration.
     pub migrated: Vec<String>,
-    /// What a migration left as it is, or why it failed, by capability.
+    /// What a migration left as it is, or why it failed, by capability, and
+    /// each plugin whose schema a newer Board stamped. While it lists
+    /// anything, apply leaves `min_board` as it is.
     pub refused: Vec<String>,
     /// The note apply wrote, or none when this machine already has one.
     pub note: Option<String>,
-    /// Each machine that has left no note for this release.
+    /// Each machine that has left no note for this release, which must
+    /// install it before it writes the board again.
     pub waiting: Vec<String>,
-    /// Whether apply wrote no schema because a machine in `waiting` has no
-    /// note and `min_board` is below 0.1.10.
-    pub held: bool,
 }
 
 /// What `apply` reads besides the board: where plugins are installed and
@@ -175,6 +173,8 @@ pub struct Applying<'a> {
     pub commands: &'a [&'a str],
     pub machine: Option<String>,
     pub today: Date,
+    /// The board-side steps of each release, `RELEASE_ROWS` but in tests.
+    pub rows: &'a [ReleaseRow],
 }
 
 /// The notes' file names, read as `<date>-board-<version>-on-<machine>.md`.
@@ -255,10 +255,10 @@ impl Board {
             (_, Ok(release)) if release_newer(release, &running) => MachineState::Behind,
             _ => MachineState::Current,
         };
-        let schemas = match () {
-            () if behind.is_empty() => SchemaState::Current,
-            () if self.may_write_schemas(&waiting) => SchemaState::Older,
-            () => SchemaState::Waiting,
+        let schemas = if behind.is_empty() {
+            SchemaState::Current
+        } else {
+            SchemaState::Older
         };
         let mut steps = Vec::new();
         if state != MachineState::Current {
@@ -307,16 +307,15 @@ impl Board {
         })
     }
 
-    /// `board upgrade apply`: checks `min_board` and the machines first,
-    /// and writes nothing when this Board is below `min_board`. Once every
-    /// other machine has left a note for this release or a newer one, it
-    /// raises `min_board` to this release, enables each plugin whose
-    /// schemas the board holds older and each that a release since the old
-    /// `min_board` names, and runs that release's migrations. Last, it
-    /// writes this machine's note, unless one for this release is there.
-    /// While a machine has left no note, it names that machine in
-    /// `waiting`, and writes the note alone unless `min_board` is already
-    /// at or above 0.1.10, when it enables and migrates without raising.
+    /// `board upgrade apply`: writes nothing when this Board is below
+    /// `min_board`. A release build enables each plugin whose schemas the
+    /// board holds older and each that a release since the old `min_board`
+    /// names, and runs those releases' migrations. When every one went
+    /// through, it raises `min_board` to this release. Last, it writes this
+    /// machine's note, unless one for this release is there. Each machine
+    /// that has left no note for this release is named in `waiting`; it
+    /// installs this release before it writes the board again. A source
+    /// build writes only its note.
     pub fn upgrade_apply(&self, applying: &Applying<'_>) -> Result<Applied, UpgradeError> {
         match self.min_board_gate() {
             Some(WriteGate::TooOld {
@@ -346,14 +345,21 @@ impl Board {
         };
         let before = (read.newest.get(&machine)).map(|(version, _)| *version);
         let floor = self.min_board_version();
-        if self.may_raise(&waiting) && floor.is_none_or(|floor| floor < running) {
-            self.raise_min_board(&running)?;
-            applied.raised = Some(running.to_string());
-        }
-        applied.held = !self.may_write_schemas(&waiting);
-        if !applied.held {
-            self.enable_all(applying, floor, &mut applied)?;
+        let release = !self.running.is_source();
+        let raising = (release && floor.is_none_or(|floor| floor < running)).then_some(running);
+        if release {
+            // A schema is stamped when min_board, once raised, admits only
+            // Boards that tolerate a stamp.
+            let stamps = raising.or(floor).is_some_and(|floor| floor >= STAMPS_FROM);
+            self.enable_all(applying, floor, stamps, &mut applied)?;
             self.migrate_all(applying, floor, &mut applied);
+        }
+        // min_board is raised last, and only when every enable and migration
+        // went through, so a rerun after a partial apply still reads the old
+        // floor and takes the same release rows.
+        if let Some(release) = raising.filter(|_| applied.refused.is_empty()) {
+            self.raise_min_board(&release)?;
+            applied.raised = Some(release.to_string());
         }
         let noted = (read.newest.get(&machine)).is_some_and(|(version, _)| *version >= running);
         if !noted {
@@ -376,21 +382,6 @@ impl Board {
     /// The version the board's `min_board` names, if any.
     fn min_board_version(&self) -> Option<Version> {
         self.config().min_board.as_ref().and_then(MinBoard::version)
-    }
-
-    /// Whether `apply` may raise `min_board` to this release: this is a
-    /// release build, and every machine that `waiting` does not name has a
-    /// note for this release or a newer one.
-    fn may_raise(&self, waiting: &[String]) -> bool {
-        !self.running.is_source() && waiting.is_empty()
-    }
-
-    /// Whether `apply` may write schemas: it may raise `min_board`, so
-    /// every machine runs this release or a newer one, or `min_board`
-    /// already admits only Boards that tolerate a newer stamped schema.
-    fn may_write_schemas(&self, waiting: &[String]) -> bool {
-        let admits = (self.config().min_board.as_ref()).is_some_and(MinBoard::admits_stamps);
-        self.may_raise(waiting) || (!self.running.is_source() && admits)
     }
 
     /// Each enabled plugin whose stored schemas are missing or older.
@@ -500,24 +491,38 @@ impl Board {
         &self,
         applying: &Applying<'_>,
         floor: Option<Version>,
+        stamps: bool,
         applied: &mut Applied,
     ) -> Result<(), UpgradeError> {
         let mut names: BTreeSet<String> = (self.behind(applying.plugins.directory)?.into_iter())
             .map(|behind| behind.plugin)
             .collect();
-        for row in rows_since(floor, self.running.version) {
+        for row in rows_since(applying.rows, floor, self.running.version) {
             names.extend(row.enable.iter().map(|name| (*name).to_owned()));
         }
         for name in names {
             let Ok(plugin) = name.parse::<PluginName>() else {
                 continue;
             };
-            let report = self.plugin_enable(
+            let enabled = self.plugin_enable_with(
                 applying.plugins.directory,
                 applying.cache,
                 &plugin,
                 applying.commands,
-            )?;
+                stamps,
+            );
+            let report = match enabled {
+                // No older Board replaces a newer one's schema, so the
+                // plugin is listed and min_board stays.
+                Err(error @ EnableError::Newer { .. }) => {
+                    let code = error.code().as_str();
+                    applied
+                        .refused
+                        .push(format!("plugin {name}: {code}: {error}"));
+                    continue;
+                }
+                enabled => enabled?,
+            };
             if !report.put.writes.is_empty() || !report.removed.is_empty() {
                 applied.enabled.push(name);
             }
@@ -543,7 +548,7 @@ impl Board {
                 return;
             }
         };
-        for row in rows_since(floor, self.running.version) {
+        for row in rows_since(applying.rows, floor, self.running.version) {
             for (target, input) in row.migrate {
                 let Ok(parsed) = target.parse::<Target>() else {
                     continue;
@@ -577,8 +582,12 @@ impl Board {
 }
 
 /// Each row for a release above `floor` and at or below `running`.
-fn rows_since(floor: Option<Version>, running: Version) -> impl Iterator<Item = &'static Row> {
-    ROWS.iter().filter(move |row| {
+fn rows_since(
+    rows: &[ReleaseRow],
+    floor: Option<Version>,
+    running: Version,
+) -> impl Iterator<Item = &ReleaseRow> {
+    rows.iter().filter(move |row| {
         row.release
             .parse::<Version>()
             .is_ok_and(|release| release <= running && floor.is_none_or(|floor| release > floor))
@@ -637,21 +646,16 @@ fn note_text(
          - min_board raised to: {}\n\
          - Plugins enabled: {}\n\
          - Migrations run: {}\n\
-         - Records a migration refused: {}\n",
+         - Refused: {}\n",
         applied.raised.as_deref().unwrap_or("unchanged"),
         list(&applied.enabled),
         list(&applied.migrated),
         list(&applied.refused),
     );
     if !applied.waiting.is_empty() {
-        let wait = if applied.held {
-            " The plugins' schemas wait until each has one."
-        } else {
-            ""
-        };
         let _ = writeln!(
             text,
-            "- Machines with no note for Board {running}: {}.{wait}",
+            "- Machines with no note for Board {running}, each of which installs it before it writes the board again: {}",
             applied.waiting.join(", ")
         );
     }

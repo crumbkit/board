@@ -412,9 +412,7 @@ fn generic(code: Code) -> &'static str {
         Code::ConfigMinBoardUnreadable => {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
         }
-        Code::UpgradeReleaseUnreachable
-        | Code::UpgradeSchemasWaiting
-        | Code::UpgradeMachineUnnamed => upgrade::generic(code),
+        Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
             "choose a board with `board -C <dir> check`, naming one of the boards listed, or leave one mount or repo record of this repository among the boards in `$XDG_CONFIG_HOME/board/config.json`"
         }

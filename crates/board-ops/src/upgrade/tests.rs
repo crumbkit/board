@@ -104,6 +104,16 @@ fn running(board: &Scenario, version: &str) -> Board {
 }
 
 fn apply(board: &Board, plugins: &Path, machine: &str) -> Result<Applied, UpgradeError> {
+    apply_rows(board, plugins, machine, RELEASE_ROWS)
+}
+
+/// Applies with the release rows `rows` in place of Board's own.
+fn apply_rows(
+    board: &Board,
+    plugins: &Path,
+    machine: &str,
+    rows: &[ReleaseRow],
+) -> Result<Applied, UpgradeError> {
     let plugins = Plugins {
         directory: Some(plugins),
         ..Plugins::default()
@@ -114,7 +124,118 @@ fn apply(board: &Board, plugins: &Path, machine: &str) -> Result<Applied, Upgrad
         commands: &[],
         machine: Some(machine.to_owned()),
         today: TODAY,
+        rows,
     })
+}
+
+/// The board of `behind`, where mini has left a note for 0.1.10, so a
+/// 0.1.10 apply on laptop waits for no machine.
+fn noted() -> (Scenario, Scenario, PathBuf) {
+    let (board, data, plugins) = behind(r#""0.1.8""#);
+    board.write(
+        "notes/2026-11-28-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    (board, data, plugins)
+}
+
+#[test]
+fn once_apply_raises_min_board_an_older_board_reads_and_its_writes_name_the_install_step() {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(config(&board)["min_board"], "0.1.10");
+    let older = running(&board, "0.1.9");
+    assert!(
+        older.get(&"/.board/board".parse().unwrap()).is_ok(),
+        "reads still work"
+    );
+    let path: LogicalPath = "/tasks/a".parse().unwrap();
+    let refused = older.put(&path, Expect::Any, b"{}").unwrap_err();
+    assert_eq!(refused.code(), Code::ConfigBoardTooOld);
+    let message = refused.to_string();
+    assert!(message.contains(BREW_STEP), "{message}");
+    assert!(
+        Code::ConfigBoardTooOld
+            .hint(&board_model::Fields::default())
+            .contains("board upgrade check")
+    );
+}
+
+#[test]
+fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again() {
+    let (board, data, plugins) = noted();
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &["extra"],
+        migrate: &[],
+    }];
+    let failed = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap_err();
+    assert_eq!(failed.code(), Code::PluginNotInstalled, "{failed}");
+    assert_eq!(
+        config(&board)["min_board"],
+        "0.1.8",
+        "min_board is raised last"
+    );
+    let manifest = (MANIFEST.replace(r#""name": "notes""#, r#""name": "extra""#))
+        .replace("notes/note/v1", "extra/thing/v1");
+    data.write("plugins/extra/plugin.json", Item::File(&manifest))
+        .write(
+            "plugins/extra/types/extra/thing/v1.schema.json",
+            Item::File(SHIPPED),
+        );
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows);
+    let applied = applied.unwrap();
+    assert!(applied.enabled.contains(&"extra".to_owned()), "{applied:?}");
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(config(&board)["min_board"], "0.1.10");
+}
+
+#[test]
+fn a_migration_that_fails_is_listed_keeps_min_board_and_runs_again_on_a_rerun() {
+    let (board, _data, plugins) = noted();
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &[],
+        migrate: &[("notes.migrate", r#"{"apply": true}"#)],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert_eq!(applied.migrated, ["notes.migrate"]);
+    assert!(
+        applied
+            .refused
+            .iter()
+            .any(|line| line.starts_with("notes.migrate: ")),
+        "{applied:?}"
+    );
+    assert_eq!(applied.raised, None);
+    assert_eq!(config(&board)["min_board"], "0.1.8");
+    let note = applied.note.unwrap();
+    assert!(read(&board, &note[1..]).contains("notes.migrate: "));
+    let again = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert_eq!(again.migrated, ["notes.migrate"], "the rerun runs it again");
+    assert_eq!(again.raised, None);
+}
+
+#[test]
+fn a_schema_a_newer_board_stamped_is_refused_in_the_list_and_keeps_min_board() {
+    let (board, _data, plugins) = noted();
+    board.write(
+        SCHEMA_AT,
+        Item::File(r#"{"type": "object", "x-board-release": "0.2.0"}"#),
+    );
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &["notes"],
+        migrate: &[],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert!(
+        (applied.refused.iter()).any(|line| line.contains("board::plugin::schema_newer")),
+        "{applied:?}"
+    );
+    assert_eq!(applied.raised, None);
+    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert!(applied.note.is_some(), "the note is still written");
 }
 
 fn read(board: &Scenario, path: &str) -> String {
@@ -126,23 +247,19 @@ fn config(board: &Scenario) -> Value {
 }
 
 #[test]
-fn apply_writes_only_its_note_while_another_machine_has_no_note_for_this_release() {
+fn apply_raises_min_board_while_another_machine_has_no_note_and_names_it_in_the_note() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board.write(
         "notes/2026-11-01-board-0.1.9-on-mini.md",
         Item::File("# Board 0.1.9 is installed on mini\n"),
     );
     let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    // The owner chose no waiting rule: mini installs 0.1.10 before it
+    // writes the board again.
     assert_eq!(applied.waiting, ["mini"]);
-    assert!(applied.held);
-    assert_eq!(applied.raised, None);
-    assert_eq!(applied.enabled, Vec::<String>::new());
-    assert_eq!(
-        read(&board, SCHEMA_AT),
-        r#"{"type": "object"}"#,
-        "no schema is written"
-    );
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(config(&board)["min_board"], "0.1.10");
     let note = applied.note.unwrap();
     assert_eq!(note, "/notes/2026-11-29-board-0.1.10-on-laptop.md");
     let text = read(&board, &note[1..]);
@@ -150,12 +267,15 @@ fn apply_writes_only_its_note_while_another_machine_has_no_note_for_this_release
         text.starts_with("# Board 0.1.10 is installed on laptop\n"),
         "{text}"
     );
-    assert!(text.contains("mini"), "{text}");
+    assert!(
+        text.contains("installs it before it writes the board again: mini"),
+        "{text}"
+    );
     assert!(text.contains("board upgrade check"), "{text}");
 }
 
 #[test]
-fn once_every_machine_has_a_note_apply_raises_min_board_and_enables_with_a_stamp() {
+fn apply_raises_min_board_and_enables_with_a_stamp_and_a_rerun_writes_nothing() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board.write(
         "notes/2026-11-28-board-0.1.10-on-mini.md",
@@ -176,21 +296,11 @@ fn once_every_machine_has_a_note_apply_raises_min_board_and_enables_with_a_stamp
 }
 
 #[test]
-fn with_min_board_at_0_1_10_apply_enables_with_a_stamp_while_a_machine_has_no_note_and_keeps_min_board()
- {
+fn with_min_board_at_0_1_10_apply_raises_it_and_enables_with_a_stamp() {
     let (board, _data, plugins) = behind(r#""0.1.10""#);
-    board.write(
-        "notes/2026-11-01-board-0.1.10-on-mini.md",
-        Item::File("# Board 0.1.10 is installed on mini\n"),
-    );
     let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
-    // Every Board that min_board admits tolerates a newer stamp, so apply
-    // need not wait for mini, but only notes raise min_board.
-    assert_eq!(applied.waiting, ["mini"]);
-    assert!(!applied.held);
-    assert_eq!(applied.raised, None);
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
     assert_eq!(applied.enabled, ["notes"]);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
     assert_eq!(schema["x-board-release"], "0.1.11");
     let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
@@ -198,7 +308,7 @@ fn with_min_board_at_0_1_10_apply_enables_with_a_stamp_while_a_machine_has_no_no
 }
 
 #[test]
-fn a_release_below_0_1_10_raises_min_board_once_every_machine_has_a_note_and_enables_unstamped() {
+fn a_release_below_0_1_10_raises_min_board_and_enables_unstamped() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board.write(
         "notes/2026-11-28-board-0.1.9-on-mini.md",
@@ -299,7 +409,7 @@ fn check_below_min_board_is_too_old_and_names_only_the_install_step() {
 }
 
 #[test]
-fn check_lists_each_plugin_behind_and_whether_apply_waits_or_may_write() {
+fn check_lists_each_plugin_behind_and_each_machine_with_no_note() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board.write(
         "notes/2026-11-20-board-0.1.9-on-mini.md",
@@ -312,7 +422,7 @@ fn check_lists_each_plugin_behind_and_whether_apply_waits_or_may_write() {
         checked.plugins[0].schemas[0].code,
         Code::PluginSchemaDiffers
     );
-    assert_eq!(checked.schemas, SchemaState::Waiting);
+    assert_eq!(checked.schemas, SchemaState::Older);
     assert_eq!(checked.waiting, ["mini"]);
     let apply = |checked: &UpgradeCheck| {
         (checked.steps.iter()).any(|step| step.command == "board upgrade apply")
@@ -323,7 +433,7 @@ fn check_lists_each_plugin_behind_and_whether_apply_waits_or_may_write() {
         Item::File("# Board 0.1.10 is installed on mini\n"),
     );
     let checked = check(&running(&board, "0.1.10"), &plugins, "0.1.10");
-    assert_eq!(checked.schemas, SchemaState::Older);
+    assert_eq!(checked.waiting, Vec::<String>::new());
     assert!(apply(&checked));
 }
 
@@ -372,6 +482,7 @@ fn apply_on_an_unnamed_machine_is_refused_before_any_write_and_a_named_one_write
         commands: &[],
         machine: None,
         today: TODAY,
+        rows: RELEASE_ROWS,
     };
     let refused = opened.upgrade_apply(&applying).unwrap_err();
     assert_eq!(refused.code(), Code::UpgradeMachineUnnamed);

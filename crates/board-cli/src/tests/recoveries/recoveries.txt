@@ -990,7 +990,6 @@ codes that no start provokes:
   board::config::min_board_unreadable: the board's min_board must be a value this Board cannot read, which a newer Board wrote; board-ops/src/version/tests.rs reads a key and a form it does not know
   board::plugin::schema_newer: the board's schema must be stamped with a release newer than the running Board, and the fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and board-ops/src/enable/tests.rs stamp a newer release
   board::upgrade::release_unreachable: upgrade check must fail to reach github.com with no cache under 7 days old; board-ops/src/upgrade/tests.rs asks offline
-  board::upgrade::schemas_waiting: it is a warning that upgrade apply prints while another machine has left no note, never a refusal; board-ops/src/upgrade/tests.rs writes another machine's older note
   board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names

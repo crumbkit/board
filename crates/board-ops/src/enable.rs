@@ -78,6 +78,19 @@ impl Board {
         name: &PluginName,
         commands: &[&str],
     ) -> Result<EnableReport, EnableError> {
+        self.plugin_enable_with(plugins, cache, name, commands, self.stamps())
+    }
+
+    /// `plugin_enable`, stamping each schema it writes when `stamps` is
+    /// true, as `upgrade apply` decides before it raises `min_board`.
+    pub(crate) fn plugin_enable_with(
+        &self,
+        plugins: Option<&Path>,
+        cache: Option<&Path>,
+        name: &PluginName,
+        commands: &[&str],
+        stamps: bool,
+    ) -> Result<EnableReport, EnableError> {
         // A former name enables the renamed plugin under the name given, which
         // a board's `plugins` reaches it by (docs/plugins/calling/commands.md).
         let named = |installed: &Installed| {
@@ -109,7 +122,6 @@ impl Board {
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
         let reader = &mut self.repository().reader();
         let running = &self.running.version;
-        let stamps = self.stamps();
         for (record_type, shipped) in &found.schemas {
             let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Same(_) | Held::Linked => continue,

@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 35] = [
+pub const NOT_REPRODUCED: [(Code, &str); 34] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -68,11 +68,6 @@ pub const NOT_REPRODUCED: [(Code, &str); 35] = [
         Code::UpgradeReleaseUnreachable,
         "upgrade check must fail to reach github.com with no cache under 7 days old; \
          board-ops/src/upgrade/tests.rs asks offline",
-    ),
-    (
-        Code::UpgradeSchemasWaiting,
-        "it is a warning that upgrade apply prints while another machine has left no note, never a \
-         refusal; board-ops/src/upgrade/tests.rs writes another machine's older note",
     ),
     (
         Code::UpgradeMachineUnnamed,
@@ -177,7 +172,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 106] = [
+pub const NOT_CHECKED: [(Code, &str); 105] = [
     (Code::IdChanged, PUT),
     (Code::IdTaken, PUT),
     (Code::IdExhausted, PUT),
@@ -325,7 +320,6 @@ pub const NOT_CHECKED: [(Code, &str); 106] = [
     (Code::PluginSchemaDiffers, PLUGIN),
     (Code::PluginSchemaNewer, PLUGIN),
     (Code::UpgradeReleaseUnreachable, UPGRADE),
-    (Code::UpgradeSchemasWaiting, UPGRADE),
     (Code::UpgradeMachineUnnamed, UPGRADE),
     (Code::PluginAmbiguous, PLUGIN),
     (Code::PluginDuplicate, PLUGIN),

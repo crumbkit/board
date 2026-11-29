@@ -53,7 +53,6 @@ codes! {
     ConfigBoardTooOld => "board::config::board_too_old",
     ConfigMinBoardUnreadable => "board::config::min_board_unreadable",
     UpgradeReleaseUnreachable => "board::upgrade::release_unreachable",
-    UpgradeSchemasWaiting => "board::upgrade::schemas_waiting",
     UpgradeMachineUnnamed => "board::upgrade::machine_unnamed",
     SchemaInvalid => "board::schema::invalid",
     SchemaDiffers => "board::schema::differs",

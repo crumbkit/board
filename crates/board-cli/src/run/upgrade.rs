@@ -4,7 +4,6 @@
 use std::fmt::Write as _;
 use std::time::{Duration, SystemTime};
 
-use board_model::Code;
 use board_ops::{
     Applied, Applying, Board, RELEASES_URL, Settings, UpgradeCheck, Variables, machine_in,
     newest_release,
@@ -50,16 +49,14 @@ Examples:
     Check,
     /// Take the board-side steps of a release and leave this machine's note.
     #[command(after_help = "\
-Refuses before any write when this Board is below min_board. Once every
-machine that left a note within 90 days or has a places join has a note
-for this release or a newer one, apply raises min_board to this release,
-enables each plugin whose schemas the board holds older, and runs the
-release's migrations. Last it writes /notes/<date>-board-<version>-on-<machine>.md
-unless that machine already has one for this release. While a machine has
-no note and min_board is below 0.1.10, apply writes only the note and warns
-with board::upgrade::schemas_waiting. Board stamps a schema with its release
-only once min_board is at or above 0.1.10. A source build never writes a
-schema or min_board.
+Refuses before any write when this Board is below min_board. Otherwise it
+enables each plugin whose schemas the board holds older, runs the release's
+migrations, and then raises min_board to this release unless an enable or a
+migration refused. Last it writes /notes/<date>-board-<version>-on-<machine>.md
+unless that machine already has one for this release. A machine with no
+note for this release installs it before it writes the board again. Board
+stamps a schema with its release only once min_board is at or above 0.1.10.
+A source build writes only its note.
 
 --json prints board/upgrade-apply-report/v1.
 
@@ -130,6 +127,7 @@ pub(super) fn run(
                 commands: &commands,
                 machine,
                 today: today(context),
+                rows: board_ops::RELEASE_ROWS,
             };
             match board.upgrade_apply(&applying) {
                 Ok(applied) => apply(printer, &applied),
@@ -272,12 +270,11 @@ pub(crate) fn apply(printer: Printer, applied: &Applied) -> Output {
         "refused": applied.refused,
         "note": applied.note,
         "waiting": applied.waiting,
-        "held": applied.held,
     });
-    let notes = applied.held.then(|| {
+    let raised = applied.raised.as_deref();
+    let notes = (raised.filter(|_| !applied.waiting.is_empty())).map(|raised| {
         render::Note::Always(format!(
-            "warning: {}: {} left no note for this release, so apply wrote no schema; each runs `board upgrade check` and `board upgrade apply`",
-            Code::UpgradeSchemasWaiting.as_str(),
+            "note: {} left no note for Board {raised}, so each installs it before it writes this board again; `board upgrade check` there prints the step",
             applied.waiting.join(", ")
         ))
     });

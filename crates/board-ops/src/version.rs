@@ -46,6 +46,10 @@ impl FromStr for Version {
     }
 }
 
+/// The step that installs the newest release built with Homebrew, which a
+/// refusal of a release build names.
+pub(crate) const BREW_STEP: &str = "brew upgrade crumbkit/tap/board && board skills install";
+
 /// The first release whose Board runs a call against a schema stamped by a
 /// newer release instead of refusing it. Board stamps a schema only once a
 /// board's `min_board` is at or above it, since an older writer refuses a
@@ -288,7 +292,7 @@ pub(crate) fn install(running: &Running, version: Option<Version>, built: Option
         let mut steps = Vec::new();
         if let Some(version) = version {
             steps.push(format!(
-                "install a release of version {version} or newer (README.md, \"Installing a release\")"
+                "install a release of version {version} or newer (README.md, \"Installing a release\"): `{BREW_STEP}`"
             ));
         }
         if let Some(built) = built {
