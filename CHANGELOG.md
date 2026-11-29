@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- A plugin call's string flag, and each item of a list flag, takes a value
+  that starts with `-`, such as `board changes plan-amend --proves '- a
+  line'`, which clap refused before as an unexpected argument. When the
+  next word is `--` or one of the command's flags, as in `--title --json`
+  or `--title --open=false`, the line is still refused as
+  `board::cli::usage` naming `--title` as the flag without a value.
+- `board github pr-create --path /changes/<name>` runs as `--change
+  /changes/<name>`, with `note: github pr-create reads --path as --change`
+  on stderr. A line that gives both flags is still refused.
+- `board changes advance` runs `changes sync` first when the last sync
+  was before today and some open change has a pull request to read, so
+  pull request state no longer waits for someone to act on
+  `changes::sync::stale`. Its gh calls take at most 30 seconds. The output
+  lists the changes that sync ended in `synced`. When gh fails, or the
+  sync runs out of time, the advance still runs and its `warnings` carry
+  `changes::sync::gh_failed` or `changes::sync::stale`. `changes open`
+  and `changes next` still never run gh and keep the warning.
+- `changes sync` writes a `changes/change/v1` change it ends as a v1, as
+  `advance` does, where it wrote a v2 with no flow.
 - The new built-in `handoff` plugin keeps handoffs, research reports, retros
   and role state as `handoff/doc/v1` Markdown records beside their subject,
   each `current` or `superseded`. `board handoff write` writes one, fills
@@ -18,7 +37,6 @@
   skill is `handoff-records`, so it installs beside a home's own `handoff`
   skill. The board-handoff mod's prompt names `board handoff write` only for
   a board that enables the handoff plugin.
-
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without

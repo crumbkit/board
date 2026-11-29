@@ -23,6 +23,9 @@ pub(super) struct Lookup {
     from: HashMap<At, Vec<usize>>,
     to: HashMap<At, Vec<usize>>,
     targets: OnceCell<Targets>,
+    /// The places of the references whose resolution followed each
+    /// pointer record, built when a run first asks.
+    through: OnceCell<HashMap<At, Vec<usize>>>,
 }
 
 /// What `refs` reads about a reference's target, by the target's identity.
@@ -58,6 +61,28 @@ impl Lookup {
     /// The places of the references that resolve to the object.
     pub(super) fn to(&self, source: &Source, path: &str) -> &[usize] {
         Self::listed(&self.to, source, path)
+    }
+
+    /// The places of the references whose resolution followed the pointer
+    /// record at the object, in the snapshot's order. A reference that
+    /// dangles followed nothing, so it is never one of them.
+    pub(super) fn through(&self, snapshot: &Snapshot, source: &Source, path: &str) -> &[usize] {
+        let through = self.through.get_or_init(|| {
+            let mut through: HashMap<At, Vec<usize>> = HashMap::new();
+            for (n, referenced) in snapshot.references.iter().enumerate() {
+                let Some(reached) = &referenced.reached.location else {
+                    continue;
+                };
+                let followed: HashSet<At> = (reached.pointers.iter())
+                    .map(|pointer| (pointer.board.source.clone(), pointer.path.clone()))
+                    .collect();
+                for at in followed {
+                    through.entry(at).or_default().push(n);
+                }
+            }
+            through
+        });
+        Self::listed(through, source, path)
     }
 
     /// The object's code when `snapshot` decided it degraded.

@@ -91,6 +91,29 @@ impl Root {
         Ok(files)
     }
 
+    /// The directories directly inside the directory named relative to the
+    /// root, in sorted order. A missing directory holds none, and a symlink
+    /// is not followed.
+    pub(crate) fn subdirectories(&self, relative: &str) -> Result<Vec<PathBuf>, FilesError> {
+        let directory = self.0.join(relative);
+        if !directory.is_dir() {
+            return Ok(Vec::new());
+        }
+        let unreadable = |source| FilesError::Unreadable {
+            path: directory.clone(),
+            source,
+        };
+        let mut directories = Vec::new();
+        for entry in std::fs::read_dir(&directory).map_err(unreadable)? {
+            let entry = entry.map_err(unreadable)?;
+            if entry.file_type().map_err(unreadable)?.is_dir() {
+                directories.push(entry.path());
+            }
+        }
+        directories.sort();
+        Ok(directories)
+    }
+
     /// Every `.rs` file below the root, skipping `target` and hidden
     /// directories, in sorted order.
     pub(crate) fn rust_sources(&self) -> Result<Vec<PathBuf>, FilesError> {

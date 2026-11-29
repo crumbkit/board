@@ -680,6 +680,14 @@ pub(crate) struct LastSync {
     command: &'static str,
 }
 
+impl LastSync {
+    /// Whether the last sync was before today, or never, while sync has a
+    /// change to read.
+    pub(crate) fn stale(&self) -> bool {
+        self.stale
+    }
+}
+
 /// The key Board's cache keeps this board's sync day under: the SHA-256 of
 /// the board's repository path, the one `board refs /` gives, or none when
 /// the host names no board. It reads the path without a snapshot.

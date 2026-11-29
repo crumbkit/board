@@ -18,8 +18,12 @@ removes every file beneath a directory.
 - It removes a file that is untracked or edited on disk. It first writes
   the file into git's object store, so `git cat-file -p <blob>` restores
   the blob it reports.
-- References to the removed file are not checked. `check` reports them as
-  dangling.
+- It refuses to remove a record that a typed reference field outside the
+  removal names, with `board::rm::referenced`, and warns of a Markdown link
+  or a change's `surfaced` list that names it; `--leave-dangling` skips the
+  check. [removing/README.md](removing/README.md) says how.
+- A removal line of `put --batch` is checked as rm checks a file, but
+  without the referrer search ([removing/README.md](removing/README.md)).
 - It passes the effects check as op `rm`; see
   [effects.md](effects.md).
 - It commits as a put does, only the removed path, with the message
@@ -49,16 +53,4 @@ removes every file beneath a directory.
   the logical `path` and the `blob` removed. Text prints
   `removed <path> <blob>`. `absent`, when not empty, lists the paths
   `--ignore-unmatch` found absent; text prints `absent <path>`.
-
-## In a batch
-
-- A `put --batch` line `{"path": ..., "expect": ..., "remove": true}`
-  removes its file, checked as `rm` checks it. `"ignore_unmatch": true`
-  makes a missing path absent, as `--ignore-unmatch` does.
-- A line that removes and also holds `record` or `text` is
-  `board::put::invalid`. So is `ignore_unmatch` on a line that does not
-  remove. So is a removal of a file another line writes.
-- A removal line through a mount is refused. A batch through a mount holds
-  no removal.
-- Writes and removals share one commit. Its message counts each kind, such
-  as `board put --batch (1 records, 1 removals)`.
+  `warnings` lists the referrers rm warned of.

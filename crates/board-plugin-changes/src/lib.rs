@@ -168,13 +168,15 @@ const CAPABILITIES: [Capability; 25] = [
             records and the output warns about. Into done, a change that records a pull request \
             moves only once GitHub reports it merged, read with gh, and records its merge \
             commit. A change already done is left as it is and the call succeeds with outcome \
-            already_done.",
+            already_done. When the last sync was before today, it first runs the sync for at \
+            most 30 seconds, lists the changes that sync ended in synced, and warns when the \
+            sync fails.",
         run: phases::advance,
         input: input::<phases::AdvanceInput>,
         output: output::<phases::Advanced>,
         hints: [false, true, false, true],
         env: &ADVANCE_ENV,
-        timeout: None,
+        timeout: Some(NESTED_TIMEOUT),
     },
     Capability {
         name: "open",

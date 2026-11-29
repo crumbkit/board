@@ -23,10 +23,10 @@ use crate::records::{
     TASK_TYPES, is_final,
 };
 use crate::stop::{Shown, holds, reached, stop_reached};
-use crate::sync::require_merged;
+use crate::sync::{Ended, Stale, require_merged, sync_if_stale};
 use crate::tasks::{at_merge, close_at_merge, refuse_owed, refuse_unmerged};
 use crate::wip::{Limit, Move, active_days, admit};
-use crate::{PLUGIN, refusal, to_value};
+use crate::{PLUGIN, Warning, refusal, to_value};
 
 mod ahead;
 mod moves;
@@ -205,7 +205,10 @@ pub(crate) struct Moved {
 /// moves nothing, `outcome` `already_done`, `from` and `to` both done,
 /// `merge_commit_url` when the change records its merge, and `line`, which
 /// says so; and what Board recorded for the change before it read the
-/// gate, as `next` says it in `filled`.
+/// gate, as `next` says it in `filled`. When the last sync was before
+/// today, `advance` ran the sync first: `synced` lists each change that
+/// sync ended, and `warnings` says why it left the day of the last sync as
+/// it was, with `changes::sync::gh_failed` or `changes::sync::stale`.
 #[derive(Debug, Serialize, JsonSchema)]
 pub(crate) struct Advanced {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -216,6 +219,10 @@ pub(crate) struct Advanced {
     merge_commit_url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    synced: Option<Vec<Ended>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<Warning>,
 }
 
 impl From<Moved> for Advanced {
@@ -226,6 +233,8 @@ impl From<Moved> for Advanced {
             moved,
             merge_commit_url: None,
             line: None,
+            synced: None,
+            warnings: Vec::new(),
         }
     }
 }
@@ -260,6 +269,8 @@ fn already_done(path: String, change: &ChangeRecord) -> Advanced {
         },
         merge_commit_url: merged,
         line: Some(line),
+        synced: None,
+        warnings: Vec::new(),
     }
 }
 
@@ -610,15 +621,40 @@ pub(crate) fn final_phase(path: &str, phase: &str, why: String) -> PluginError {
 
 pub(crate) fn advance(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let AdvanceInput { path, over_limit } = PluginError::read_input(PLUGIN, "advance", input)?;
-    let filled = crate::fill::missing(host, &path)?;
-    // Each refusal after the fill says what the fill wrote, since that
-    // write stays.
-    advance_filled(host, &path, over_limit.as_deref(), &filled).map_err(|mut error| {
-        if !filled.is_empty() {
-            error.fields.insert("filled".to_owned(), json!(filled));
+    // The sync writes before the change is read, so a change it ended reads
+    // as ended. Each refusal after it says what it ended, since that stays.
+    let stale = sync_if_stale(host);
+    let named = |mut error: PluginError| {
+        if !stale.ended.is_empty() {
+            error.fields.insert("synced".to_owned(), json!(stale.ended));
+        }
+        if !stale.warnings.is_empty() {
+            error
+                .fields
+                .insert("warnings".to_owned(), json!(stale.warnings));
         }
         error
-    })
+    };
+    let filled = crate::fill::missing(host, &path).map_err(named)?;
+    // Each refusal after the fill says what the fill wrote, since that
+    // write stays.
+    let advanced =
+        advance_filled(host, &path, over_limit.as_deref(), &filled).map_err(|mut error| {
+            if !filled.is_empty() {
+                error.fields.insert("filled".to_owned(), json!(filled));
+            }
+            named(error)
+        })?;
+    Ok(to_value(with_sync(advanced, stale)))
+}
+
+/// `advanced` with what the sync that ran first did, when one ran.
+fn with_sync(advanced: Advanced, stale: Stale) -> Advanced {
+    Advanced {
+        synced: stale.ran.then_some(stale.ended),
+        warnings: stale.warnings,
+        ..advanced
+    }
 }
 
 /// What `advance` does once the fill has run, which `filled` names.
@@ -627,12 +663,12 @@ fn advance_filled(
     path: &str,
     over_limit: Option<&str>,
     filled: &[String],
-) -> Result<Value, PluginError> {
+) -> Result<Advanced, PluginError> {
     let path = path.to_owned();
     let (mut change, blob) = read(host, &path)?;
     let phase = change.phase.clone();
     if phase == DONE {
-        return Ok(to_value(already_done(path, &change)));
+        return Ok(already_done(path, &change));
     }
     if is_final(&phase) {
         return Err(final_phase(
@@ -725,13 +761,13 @@ fn advance_filled(
     }
     let change = touch(host, change);
     write(host, &path, &blob, &change)?;
-    Ok(to_value(Advanced::from(Moved {
+    Ok(Advanced::from(Moved {
         path,
         from: phase,
         to,
         warning: limit,
         filled: filled.to_vec(),
-    })))
+    }))
 }
 
 /// The command that moves the change at `path` on.
