@@ -154,7 +154,7 @@ impl Board {
             .write_all(lock, &prepared, &removed, &message)
             .map_err(|failure| match failure {
                 Failure::Error(error) => EnableError::Put(error),
-                Failure::Stale(_) => EnableError::Changed { name: name.clone() },
+                Failure::Lines(_) => EnableError::Changed { name: name.clone() },
             })?;
         Ok(EnableReport {
             name: name.clone(),

@@ -9,7 +9,7 @@ use board_model::{Role, pointer};
 use super::*;
 
 /// Each sample's name and the bytes of a JSON file.
-const SAMPLES: [(&str, &str); 18] = [
+const SAMPLES: [(&str, &str); 21] = [
     ("link", r#"{"$type": "board/mount/v1", "path": "/x"}"#),
     (
         "relative link",
@@ -40,6 +40,15 @@ const SAMPLES: [(&str, &str); 18] = [
     ),
     ("commented", "{\"a\": 1, // a\n}"),
     ("commented record", "{\"$type\": \"lr/task/v1\", // a\n}"),
+    (
+        "record id",
+        r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "lr/task/v1"}"#,
+    ),
+    ("bad id", r#"{"$id": "x", "$type": "lr/task/v1"}"#),
+    (
+        "link id",
+        r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "board/mount/v1", "path": "/x"}"#,
+    ),
 ];
 
 /// What the index stores for each sample: the kind and code
@@ -63,6 +72,9 @@ bare repo: pointer board::mount::invalid | board::mount::invalid
 repository: record - | none
 commented: json - | none
 commented record: json board::json::parse | none
+record id: record - | none
+bad id: record board::id::malformed | none
+link id: pointer - | pointer
 ";
 
 #[test]
@@ -83,7 +95,7 @@ fn what_the_index_stores_for_a_json_file_changes_only_with_its_format() {
     }
     assert_eq!(
         (answers.as_str(), INDEX_VERSION),
-        (STORED, 31),
+        (STORED, 32),
         "what classify or pointer() answers changed: an index of the current \
          format may hold the old answers, so bump INDEX_VERSION, then update \
          STORED and the version here"

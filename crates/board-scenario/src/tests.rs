@@ -75,7 +75,10 @@ fn a_board_holds_the_bare_config_and_nothing_else_in_it() {
     let bytes = fs::read(scenario.workdir().join(".board/board.json")).unwrap();
     let classified = board_model::classify(".board/board.json", Some(&bytes));
     assert_eq!(classified.code, None);
-    let board_model::Content::Record { record_type, value } = classified.content else {
+    let board_model::Content::Record {
+        record_type, value, ..
+    } = classified.content
+    else {
         panic!("the config is no record: {classified:?}");
     };
     assert_eq!(record_type.as_str(), board_model::CONFIG_TYPE);

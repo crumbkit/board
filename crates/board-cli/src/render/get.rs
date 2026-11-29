@@ -19,8 +19,8 @@ after a `==> <path> <==` line, in order. A refused path does not stop the
 others; the exit code is 1.
 
 --json prints board/get-report/v2: `data` holds each file read and `failures`
-each path refused, by `index`. A file has its location, blob, `text` (or
-`base64`), and its `record` or a `code` saying why not.
+each path refused, by `index`. A file has its location, blob, `text` or
+`base64`, `record` and `id`, or in their place a `code`.
 
 At most 10000 paths. Past 64 MiB of output, one board::output::over_budget
 names the paths `left_out`.
@@ -91,7 +91,7 @@ pub(super) const LEAF: Leaf = Leaf::new(&["get"]).document(GET);
 
 /// One file in a `board/get-report/v2`: where it is, its blob, its stored
 /// bytes as `text` when they are UTF-8 and as `base64` when they are not,
-/// and its `record` or the `code` that says why it is not one.
+/// and its `record` and `id` or the `code` that says why it is not one.
 #[derive(Serialize, JsonSchema)]
 struct FileAnswer {
     #[schemars(with = "Value")]
@@ -101,6 +101,10 @@ struct FileAnswer {
     content: Bytes,
     #[serde(skip_serializing_if = "Option::is_none")]
     record: Option<Value>,
+    /// The record's stable id, which `record` leaves out, so a get followed
+    /// by a put keeps it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<String>,
 }
@@ -120,6 +124,7 @@ impl FileAnswer {
             blob,
             content: Bytes::new(report.bytes),
             record,
+            id: report.id.map(String::from),
             code,
         }
     }

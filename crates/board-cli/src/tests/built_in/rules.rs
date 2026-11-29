@@ -544,3 +544,17 @@ fn a_control_with_one_dangling_reference_still_applies_to_the_others() {
     );
     assert_eq!(applying(&board, "/AGENTS.md"), ["/controls/kept"]);
 }
+
+#[test]
+fn for_path_and_check_read_a_control_alike_when_it_holds_an_id() {
+    let board = board();
+    board.write("AGENTS.md", "Rules.\n").write(
+        "controls/kept.json",
+        &control("R.", &json!({"applies_to": ["/AGENTS.md"]})),
+    );
+    board.reads_alike_with_ids(
+        &["controls/kept.json"],
+        "rules.for-path",
+        &["--path", "/AGENTS.md"],
+    );
+}

@@ -20,6 +20,9 @@ pub struct File<R = IgnoredAny> {
     pub content: Content,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<R>,
+    /// The record's stable id, which `record` leaves out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
 }

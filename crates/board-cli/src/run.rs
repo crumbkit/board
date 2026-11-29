@@ -15,6 +15,7 @@ use board_plugin::{Limits, Target};
 mod about;
 mod checkout;
 mod history;
+mod id;
 mod lookup;
 mod mount;
 mod placing;
@@ -49,6 +50,7 @@ use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
+use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -264,6 +266,9 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
+    /// Find records by id.
+    #[command(subcommand, after_help = id::HELP)]
+    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -280,7 +285,7 @@ Examples:
         after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
     )]
     Type(TypeCommand),
-    /// Call a plugin's capability with flags or JSON on stdin.
+    /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
         after_help = "\
@@ -651,6 +656,7 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
+        Command::Id(asked) => id::run(board, printer, cache, asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)

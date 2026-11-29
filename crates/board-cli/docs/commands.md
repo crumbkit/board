@@ -20,9 +20,10 @@ Board: a fast, validated view of a git tree.
 - [`board sync`](#board-sync): Merge the remote branch into this board and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
+- [`board id`](#board-id): Find records by id
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
-- [`board call`](#board-call): Call a plugin's capability with flags or JSON on stdin
+- [`board call`](#board-call): Call a plugin's capability
 - [`board decide`](#board-decide): Ask the owner to admit a plugin's capability
 - [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
@@ -282,6 +283,24 @@ Write a repository's record under /repositories, once
 
 Effects: additive, idempotent, closed-world.
 
+## `board id`
+
+Find records by id
+
+### Commands
+
+- [`board id find`](#board-id-find): Print the path of each record that holds each id
+
+## `board id find`
+
+Print the path of each record that holds each id
+
+### Arguments
+
+- `<IDS>`: Each id to find, such as 01h8xgjwbwbkphmq0aqfj1kzy6. Required. Takes more than one value.
+
+Effects: read-only, closed-world.
+
 ## `board plugin`
 
 Work with plugins
@@ -379,7 +398,7 @@ Effects: additive, not idempotent, closed-world.
 
 ## `board call`
 
-Call a plugin's capability with flags or JSON on stdin
+Call a plugin's capability
 
 ### Arguments
 

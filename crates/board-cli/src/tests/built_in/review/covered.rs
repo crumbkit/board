@@ -937,3 +937,18 @@ fn git_diff_tree_failing_inside_the_patch_id_pipeline_is_refused_and_named() {
     );
     assert!(message.contains(": fatal: bad object; "), "{message}");
 }
+
+#[test]
+fn covered_reads_a_committed_report_alike_when_it_holds_an_id() {
+    let repo = Repo::new();
+    let (_, head, path) = reviewed(&repo);
+    let file = format!("{}.json", path.trim_start_matches('/'));
+    alike_with_ids(
+        &[&file],
+        |file| std::fs::read_to_string(repo.root().join(file)).unwrap(),
+        |file, text| {
+            repo.commit(file, text);
+        },
+        || covered(&repo, &["--head", &head]),
+    );
+}

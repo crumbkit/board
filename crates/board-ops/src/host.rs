@@ -9,7 +9,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordType, Refusal,
+    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal,
+    Source,
 };
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Signers, Target};
@@ -27,7 +28,7 @@ use crate::query::{MAX_LIMIT, QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
 use crate::sync::{Guard, SyncError, Synced};
-use crate::{Board, OpenError};
+use crate::{Board, Located, OpenError};
 
 mod built_in;
 mod error;
@@ -36,6 +37,7 @@ mod settings;
 pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
+use settings::cache_place;
 pub use settings::{Settings, Variables};
 
 /// A plugin compiled into Board, which runs in Board's own process.
@@ -87,6 +89,11 @@ pub trait Plugin: Sync {
 pub trait Host {
     /// Runs `sql` as `board query` does, returning at most `limit` rows.
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError>;
+    /// Each of `ids` with the paths in `source` that hold it, read as
+    /// [`Host::query`] reads (docs/architecture/records/ids.md).
+    fn locate(&self, ids: &[RecordId], source: &Source) -> Result<Vec<Located>, QueryError> {
+        crate::id::locate_with(ids, source, |sql| self.query(sql, Limit::ALL))
+    }
     /// Answers `paths` as `board refs` does, each in order, through one
     /// snapshot, reading each reference's target at `fields`, JSON
     /// pointers, as `board refs --field` does.
@@ -336,14 +343,6 @@ pub trait Host {
     ) -> Result<(), OwnerWriteError> {
         Err(OwnerWriteError::NotOffered)
     }
-}
-
-/// `place` under the settings' cache home, when there is one and `place`
-/// is relative names only, none of them `.` or `..`.
-fn cache_place(settings: &Settings, place: &str) -> Option<PathBuf> {
-    let plain = !place.is_empty()
-        && (place.split('/')).all(|name| !name.is_empty() && name != "." && name != "..");
-    plain.then(|| settings.cache_home.as_ref().map(|home| home.join(place)))?
 }
 
 /// A process a built-in plugin runs through [`Host::run`]: its program,

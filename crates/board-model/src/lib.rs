@@ -8,6 +8,7 @@ mod effect;
 mod fields;
 mod flow;
 mod frontmatter;
+mod id;
 mod json;
 mod location;
 mod markdown;
@@ -36,7 +37,10 @@ pub use crate::effect::{
 };
 pub use crate::fields::{Fields, Found, Known, Lined};
 pub use crate::flow::flow_version;
-pub use crate::frontmatter::{Feature, FrontmatterError, frontmatter};
+pub use crate::frontmatter::{
+    Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
+};
+pub use crate::id::{ID_CHARS, ID_KEY, IdError, RecordId, take_id, takes_id, with_id};
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
 pub use crate::markdown::{links, reached};
