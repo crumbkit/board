@@ -136,17 +136,19 @@ fn a_malformed_id_degrades_the_record_and_a_well_formed_twin_does_not() {
 
 /// A repository record of `remote`, holding `id` when one is given.
 fn repository(remote: &str, id: Option<&str>) -> String {
-    let id = id
-        .map(|id| format!(r#", "$id": "{id}""#))
-        .unwrap_or_default();
+    let id = match id {
+        Some(id) => format!(r#", "$id": "{id}""#),
+        None => String::new(),
+    };
     format!(r#"{{"$type": "board/repo/v2", "remote": "{remote}"{id}}}"#)
 }
 
 /// A repo record of `remote`, holding `id` when one is given.
 fn repo(remote: &str, id: Option<&str>) -> String {
-    let id = id
-        .map(|id| format!(r#", "$id": "{id}""#))
-        .unwrap_or_default();
+    let id = match id {
+        Some(id) => format!(r#", "$id": "{id}""#),
+        None => String::new(),
+    };
     format!(r#"{{"$type": "board/repo/v1", "remote": "{remote}"{id}}}"#)
 }
 
