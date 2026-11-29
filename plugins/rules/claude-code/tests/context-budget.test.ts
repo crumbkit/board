@@ -5,7 +5,8 @@ import { ITEMS, MAX_WORDS, PER_ITEM_WORDS, measure, overBudget, words } from './
 
 // These hold the rules block to lint.toml's [mod_context] budget, measured
 // on five rules of each kind the block lists, as long as a repository's own
-// rules. They also prove how tests/context-budget.ts measures a block, which
+// rules, with a budget that could not read a file, a version rule with a pin
+// behind and a warning. They also prove how tests/context-budget.ts measures a block, which
 // every mod that adds one keeps an identical copy of.
 
 const ROOT = '/work/crumbkit'
@@ -18,9 +19,10 @@ const LEAVES = {
   budget: 'words',
   used: 1221,
   max: 1300,
-  files: [],
+  files: ['/work/crumbkit/plan/runs.md', '/work/crumbkit/plan/map.md'],
+  unreadable: [{ file: '/work/crumbkit/plan/rules.md', code: 'board::path::shadowed' }],
 }
-const RUST = { rule: '/rules/toolchains/rust', requirement: 'Pin the latest stable Rust in rust-toolchain.toml.', at_least: '1.99.1', files: [], behind: [] }
+const RUST = { rule: '/rules/toolchains/rust', requirement: 'Pin the latest stable Rust in rust-toolchain.toml.', at_least: '1.99.1', files: ['/work/crumbkit/rust-toolchain.toml'], behind: [{ file: '/work/crumbkit/rust-toolchain.toml', line: 2, found: '1.98.0' }] }
 const SMALL = {
   rule: '/rules/crumbkit/stay-small',
   kind: 'standing',
@@ -43,6 +45,10 @@ const OWED = {
     "`board rm /rules/crumbkit/docs-owed-9 -m '<message naming the work>'`; merging the work does not clear it.",
 }
 const TONE = { rule: '/rules/crumbkit/tone', kind: 'standing', requirement: 'Write plain declarative sentences.', files: 0, paths: [], purpose: 'p', state: 'described' }
+// A warning rules.check gives beside the rules, which the block prints once.
+const WARNINGS = [
+  { code: 'board::ref::unreadable', detail: '/rules/crumbkit/stay-small names /projects/crumbkit/notes.md, which the index cannot read yet' },
+]
 const RULES = [
   { measured: [LEAVES] },
   { versions: [RUST] },
@@ -53,9 +59,9 @@ const RULES = [
 
 /** The block for the rules at `items`, as remembered from an earlier check. */
 function block(items: number[]): string | null {
-  const output = { measured: [] as object[], versions: [] as object[], stated: [] as object[] }
+  const output = { measured: [] as object[], versions: [] as object[], stated: [] as object[], warnings: WARNINGS }
   for (const rule of items.flatMap(index => RULES[index] ?? [])) {
-    for (const [key, list] of Object.entries(rule)) output[key as keyof typeof output].push(...list)
+    for (const [key, list] of Object.entries(rule)) output[key as 'measured' | 'versions' | 'stated'].push(...list)
   }
   const checked = parseCheck(ROOT, 0, report(output), '')
   if (checked === null || checked.kind !== 'read') return checked === null ? null : contextText(checked)

@@ -473,7 +473,7 @@ fn mod_budget() -> ModContextBudget {
 
 const HOOK: &str = "on('prompt.context', async ($, e, next) => next(e))\n";
 const HELPER: &str = "export const MAX_WORDS = 400\nexport const PER_ITEM_WORDS = 60\n";
-const TEST: &str = "import { measure } from './context-budget'\n";
+const TEST: &str = "import { measure, overBudget } from './context-budget'\nexpect(overBudget(measure(block))).toBeNull()\n";
 
 /// A repository with a mod at `plugins/<name>/claude-code` that adds a
 /// context block, carries the helper and has a test that imports it.
@@ -587,10 +587,67 @@ fn a_mod_whose_tests_never_import_the_helper_fails_and_its_twin_that_does_passes
     let check = mod_context(&fixture.root(), &mod_budget()).unwrap();
     assert_eq!(
         problems(&check),
-        ["no test in plugins/a/claude-code/tests imports ./context-budget"]
+        [
+            "no test in plugins/a/claude-code/tests imports ./context-budget and calls overBudget or measure"
+        ]
     );
     let twin = Fixture::new();
     with_mod(&twin, "a");
     twin.write("plugins/a/claude-code/tests/other.test.tsx", TEST);
+    assert!(mod_context(&twin.root(), &mod_budget()).unwrap().passed());
+}
+
+#[test]
+fn a_hook_that_registers_its_block_in_double_quotes_is_found() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "plugins/a/claude-code/hooks/register.ts",
+        "on(\"prompt.context\", ($, e, next) => next(e))\n",
+    );
+    let check = mod_context(&fixture.root(), &mod_budget()).unwrap();
+    assert_eq!(
+        problems(&check),
+        [
+            "no test in plugins/a/claude-code/tests imports ./context-budget and calls overBudget or measure",
+            "plugins/a/claude-code adds a prompt.context block but has no tests/context-budget.ts",
+        ]
+    );
+}
+
+#[test]
+fn a_test_may_import_the_helper_in_double_quotes_or_with_its_extension() {
+    for import in [
+        "import { overBudget } from \"./context-budget\"",
+        "import { overBudget } from './context-budget.ts'",
+        "import { overBudget } from \"./context-budget.ts\"",
+    ] {
+        let fixture = Fixture::new();
+        with_mod(&fixture, "a");
+        fixture.write(
+            "plugins/a/claude-code/tests/context-budget.test.ts",
+            &format!("{import}\nexpect(overBudget(measure(block))).toBeNull()\n"),
+        );
+        let check = mod_context(&fixture.root(), &mod_budget()).unwrap();
+        assert!(check.passed(), "{import}: {:?}", check.parts);
+    }
+}
+
+#[test]
+fn a_test_that_imports_the_helper_but_never_measures_fails_and_its_twin_that_measures_passes() {
+    let fixture = Fixture::new();
+    with_mod(&fixture, "a");
+    fixture.write(
+        "plugins/a/claude-code/tests/context-budget.test.ts",
+        "import { words } from './context-budget'\nexpect(words('a')).toBe(1)\n",
+    );
+    let check = mod_context(&fixture.root(), &mod_budget()).unwrap();
+    assert_eq!(
+        problems(&check),
+        [
+            "no test in plugins/a/claude-code/tests imports ./context-budget and calls overBudget or measure"
+        ]
+    );
+    let twin = Fixture::new();
+    with_mod(&twin, "a");
     assert!(mod_context(&twin.root(), &mod_budget()).unwrap().passed());
 }

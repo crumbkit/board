@@ -164,8 +164,19 @@ pub(crate) fn skills(root: &Root, budget: &SkillsBudget) -> Result<[Check; 2], F
 /// measure its block against, relative to the mod's directory.
 pub(crate) const MOD_HELPER: &str = "tests/context-budget.ts";
 
-/// The text that registers a context block in a mod's hooks.
-const CONTEXT_HOOK: &str = "'prompt.context'";
+/// The texts that register a context block in a mod's hooks.
+const CONTEXT_HOOKS: [&str; 2] = ["'prompt.context'", "\"prompt.context\""];
+
+/// The texts that import the helper in a mod's tests.
+const HELPER_IMPORTS: [&str; 4] = [
+    "'./context-budget'",
+    "\"./context-budget\"",
+    "'./context-budget.ts'",
+    "\"./context-budget.ts\"",
+];
+
+/// The helper's functions, one of which a test calls to measure its block.
+const HELPER_CALLS: [&str; 2] = ["overBudget(", "measure("];
 
 /// One check that every mod under the budget's directory that adds a
 /// context block carries [`MOD_HELPER`], that every copy is the same text and
@@ -212,7 +223,7 @@ pub(crate) fn mod_context(root: &Root, budget: &ModContextBudget) -> Result<Chec
         }
         if !imports_helper(root, &directory)? {
             problems.push(format!(
-                "no test in {directory}/tests imports ./context-budget"
+                "no test in {directory}/tests imports ./context-budget and calls overBudget or measure"
             ));
         }
         parts.extend(problems.into_iter().map(|problem| Part::new(problem, 1)));
@@ -229,7 +240,8 @@ fn adds_context(root: &Root, directory: &str) -> Result<bool, FilesError> {
     let hooks = format!("{directory}/hooks");
     for extension in ["ts", "tsx"] {
         for path in root.files_with_extension(&hooks, extension)? {
-            if files::read(&path)?.contains(CONTEXT_HOOK) {
+            let text = files::read(&path)?;
+            if CONTEXT_HOOKS.iter().any(|hook| text.contains(hook)) {
                 return Ok(true);
             }
         }
@@ -238,7 +250,8 @@ fn adds_context(root: &Root, directory: &str) -> Result<bool, FilesError> {
 }
 
 /// Whether a `*.test.ts` or `*.test.tsx` file of the mod at `directory`
-/// imports the helper.
+/// imports the helper and calls the function that measures a block or the
+/// one that judges it.
 fn imports_helper(root: &Root, directory: &str) -> Result<bool, FilesError> {
     let tests = format!("{directory}/tests");
     for extension in ["ts", "tsx"] {
@@ -246,7 +259,13 @@ fn imports_helper(root: &Root, directory: &str) -> Result<bool, FilesError> {
             let is_test = path
                 .file_stem()
                 .is_some_and(|stem| stem.to_string_lossy().ends_with(".test"));
-            if is_test && files::read(&path)?.contains("'./context-budget'") {
+            if !is_test {
+                continue;
+            }
+            let text = files::read(&path)?;
+            if HELPER_IMPORTS.iter().any(|import| text.contains(import))
+                && HELPER_CALLS.iter().any(|call| text.contains(call))
+            {
                 return Ok(true);
             }
         }

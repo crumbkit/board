@@ -5,7 +5,8 @@ import type { Order } from '../types'
 import { ITEMS, measure, overBudget, words } from './context-budget'
 
 // These hold the pinned orders block to lint.toml's [mod_context] budget,
-// measured on five orders as long as the ones an owner pins.
+// measured on five orders as long as the ones an owner pins and one order
+// left out.
 
 const BOARD = 'the personal board'
 const order = (name: string, text: string): Order => ({
@@ -37,10 +38,15 @@ const ORDERS = [
   order('reviews', 'Before you merge a change to how Board signs, have two reviewers who did not write it approve it.'),
 ]
 
+// An order pinned orders left out, which the block names in its own section.
+const LEFT_OUT = [
+  { path: '/orders/old-reviews', code: 'attention::order::expired', message: 'the order expired on 2026-10-01' },
+]
+
 test('the block for five pinned orders keeps its fixed text and each order within the mod_context budget', () => {
   expect(ORDERS.length).toBe(ITEMS)
   const block = (items: number[]) =>
-    contextText({ kind: 'read', board: BOARD, orders: items.flatMap(index => ORDERS[index] ?? []), leftOut: [] })
+    contextText({ kind: 'read', board: BOARD, orders: items.flatMap(index => ORDERS[index] ?? []), leftOut: LEFT_OUT })
   expect(overBudget(measure(block))).toBeNull()
 })
 
