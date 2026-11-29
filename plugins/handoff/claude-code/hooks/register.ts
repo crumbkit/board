@@ -58,7 +58,8 @@ const handoffLine = (answer: string) => answer.split('\n').map(l => l.trim()).fi
 
 const message = (why: string) =>
   `Account usage or your context is near its limit: ${why}. Follow the handoff skill now, before anything else. ` +
-  'Commit and push every branch in each checkout you used, record state in the board, and end your reply with the one-line handoff ' +
+  'Commit and push every branch in each checkout you used, record state in the board as the handoff skill says ' +
+  '(with `board handoff write` only where `board plugin list` shows the handoff plugin enabled), and end your reply with the one-line handoff ' +
   '(`handoff: <board path> — resume: <command>`) and then READY TO ARCHIVE.'
 
 type Mem = {
