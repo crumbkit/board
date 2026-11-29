@@ -450,7 +450,7 @@ fn board_lists_plans_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
     let shipped = shipped("plans");
     assert_eq!(shipped.len(), 3, "question, answer and decision");
     for (path, text) in shipped {
-        assert_eq!(board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
     }
 }
 

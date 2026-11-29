@@ -408,16 +408,20 @@ pub(crate) fn conflicts(
     }
 }
 
-/// The commits of `steps`, when each edits only files in `allowed`, is a
-/// clean merge or is one of the `fixed` commits, whole or abbreviated, or
-/// else why the first that does not fails. A commit that edits a file
-/// outside the directory the mount shows fails, even a fixed one.
+/// The commits of `steps`, when each edits only files in `allowed` or the
+/// lifecycle `doc` when it is a Markdown file, is a clean merge or is one of
+/// the `fixed` commits, whole or abbreviated, or else why the first that
+/// does not fails. A commit that edits a file outside the directory the
+/// mount shows fails, even a fixed one. A lifecycle doc of any other kind,
+/// such as a Rust source file, holds code, so editing it needs a review.
 pub(crate) fn accepted(
     steps: &[Step],
     allowed: &BTreeSet<String>,
+    doc: Option<&str>,
     fixed: &[String],
     mount: &str,
 ) -> Result<Vec<String>, String> {
+    let kept = doc.filter(|doc| markdown(doc));
     let mut commits = Vec::new();
     for step in steps {
         match step {
@@ -439,13 +443,25 @@ pub(crate) fn accepted(
                     continue;
                 }
                 let other: Vec<&str> = (files.iter())
-                    .filter(|file| !allowed.contains(*file))
+                    .filter(|file| !allowed.contains(*file) && kept != Some(file.as_str()))
                     .map(String::as_str)
                     .collect();
                 if !other.is_empty() {
+                    let refused_doc = doc.filter(|doc| other.contains(doc));
+                    let kind = if refused_doc.is_some() {
+                        "a Markdown lifecycle doc"
+                    } else {
+                        "the lifecycle doc"
+                    };
+                    let source = refused_doc.map_or_default(|doc| {
+                        format!(
+                            "; {doc} is the lifecycle doc, which keeps a review only when it \
+                                 is a Markdown file"
+                        )
+                    });
                     return Err(format!(
                         "the later commit {commit} edits {}, which is neither a record path nor \
-                         the lifecycle doc, and no changes/fix/v1 names it; review the head",
+                         {kind}, and no changes/fix/v1 names it{source}; review the head",
                         other.join(", ")
                     ));
                 }
@@ -463,6 +479,14 @@ pub(crate) fn accepted(
         }
     }
     Ok(commits)
+}
+
+/// Whether `path` names a Markdown file, which is the only kind of lifecycle
+/// doc that keeps a review valid.
+fn markdown(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "md")
 }
 
 /// Why the diff of `head` from `follow` could not be read: only a git that

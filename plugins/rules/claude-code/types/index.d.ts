@@ -34,6 +34,26 @@ export type Checked =
  */
 export type StateBadge = { label: string; value: string; problem: null } | { problem: string }
 
+/** A step `board upgrade check` says the session may take, and why. */
+export type Step = { command: string; why: string }
+
+/** A note `board upgrade check` listed: its path, blob, date and text. */
+export type Note = { path: string; blob: string; date: string; text: string }
+
+/**
+ * What the mod read from `board upgrade check`: its steps, its notices for
+ * the person, which name no command, and its notes, whether
+ * Board is a source build, the machine's label and state, or why it read nothing.
+ */
+export type Upgrade =
+  | { kind: 'read'; steps: Step[]; notices: string[]; notes: Note[]; source: boolean; machine: string | null; state: string }
+  | { kind: 'failed'; code: string; message: string }
+
+/** What `board upgrade apply` did when the session-start hook ran it, or why it failed. */
+export type Applied =
+  | { kind: 'applied'; raised: string | null; enabled: string[]; migrated: string[]; refused: string[]; note: string | null; waiting: string[] }
+  | { kind: 'failed'; code: string; message: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'board-rules': {
@@ -45,6 +65,12 @@ declare module 'claude-code' {
       state: StateBadge[]
       /** Whether the main conversation's first message has carried the block. */
       sent: boolean
+      /** What `board upgrade check` answered at session start; null until it answers. */
+      upgrade: Upgrade | null
+      /** The notes the upgrade block shows, which this machine had not shown before. */
+      upgradeNotes: Note[]
+      /** What `board upgrade apply` did when the hook ran it; null when it did not run. */
+      upgradeApplied: Applied | null
     }
   }
 }

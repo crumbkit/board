@@ -1,15 +1,15 @@
 PATH                 ABOUT
 board                Board: a fast, validated view of a git tree.
 board init           Make this git repository a board
-board check          Check every entry, or those at or beneath a path; fail on degraded ones
+board check          Check every entry, or those under a path; fail on degraded ones
 board get            Print the file at each path, following pointers
 board ls             List the directory at each path
 board log            List the commits that changed what a path names
 board refs           List each entry's references and what reaches it
-board uri            Print the board:// URI that names a record
+board uri            Print a record's board:// URI
 board put            Write the record on stdin, or a file, at a path
 board rm             Remove the file at a path
-board sync           Merge the remote branch into this board and push
+board sync           Merge the remote branch and push
 board mount          Work with mounts
 board mount add      Mount a local clone at a path that holds nothing yet
 board mount update   Advance the mount at a path, which is not followed, to its `follow` ref

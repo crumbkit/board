@@ -278,7 +278,7 @@ fn given(
 /// For each commit that a record a `records` check of `checks` counts
 /// covers, other than the change's head: the commits after it to the head
 /// when each edits only paths its `unchanged_by` rules list or the
-/// change's lifecycle doc, cleanly merges the branch the mount follows, or
+/// change's lifecycle doc when it is a Markdown file, cleanly merges the branch the mount follows, or
 /// is a fix commit a counted `changes/fix/v1` names, or else why not.
 pub(crate) fn after_review<'a>(
     host: &dyn Host,
@@ -330,12 +330,12 @@ pub(crate) fn after_review<'a>(
         let (fixed, refused) = fixes(found, &kinds, &commit);
         let fixed: Vec<String> = fixed.into_iter().map(|(_, commit)| commit).collect();
         let walk = match after(host, &at, &commit, head) {
-            Ok(steps) => allowed(host, &rules, &found.change.mount, doc.as_deref(), &steps).map(
-                |(allowed, absent)| {
-                    accepted(&steps, &allowed, &fixed, &at.mount)
+            Ok(steps) => {
+                allowed(host, &rules, &found.change.mount, &steps).map(|(allowed, absent)| {
+                    accepted(&steps, &allowed, doc.as_deref(), &fixed, &at.mount)
                         .map_err(|why| with_absent(with_refused(why, &refused), &absent))
-                },
-            )?,
+                })?
+            }
             Err(why) => Err(why),
         };
         walked.insert(commit, walk);
@@ -410,26 +410,26 @@ fn with_refused(why: String, refused: &[String]) -> String {
 }
 
 /// `why` with the rules `absent` names, which the board does not hold, so
-/// only clean merges and the lifecycle doc count.
+/// only clean merges and a Markdown lifecycle doc count.
 fn with_absent(why: String, absent: &[String]) -> String {
     if absent.is_empty() {
         return why;
     }
     format!(
-        "{why}; no rule {} exists, so only clean merges of main and the lifecycle doc count; \
+        "{why}; no rule {} exists, so only clean merges of main and a Markdown lifecycle doc \
+         count; \
          write the rule",
         absent.join(" or ")
     )
 }
 
-/// The files of `steps` the `rules` list, with `doc`, and the rules
+/// The files of `steps` the `rules` list, and the rules
 /// neither the board nor the repository mounted at `mount` holds, each
 /// named at every place it may be held.
 fn allowed(
     host: &dyn Host,
     rules: &[String],
     mount: &str,
-    doc: Option<&str>,
     steps: &[Step],
 ) -> Result<(BTreeSet<String>, Vec<String>), PluginError> {
     let files: Vec<String> = (steps.iter())
@@ -438,7 +438,7 @@ fn allowed(
             Step::Merge { .. } => Vec::new(),
         })
         .collect();
-    let mut allowed: BTreeSet<String> = doc.map(str::to_owned).into_iter().collect();
+    let mut allowed = BTreeSet::new();
     let mut absent = Vec::new();
     for rule in rules {
         match listed_by(host, rule, mount, &files)? {

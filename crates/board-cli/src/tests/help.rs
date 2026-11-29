@@ -80,7 +80,15 @@ const NO_COMMIT: &str = "the fixture board has no commit of its own, so its sync
 const NO_HOME: &str = "the example names a clone in the home directory, and the example runs have no HOME; tests.rs runs it with one";
 /// tests/repo.rs runs `repo add --from` in a clone with a hosted origin.
 const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its origin, which names no repository; tests/repo.rs runs `repo add --from` on a clone with a hosted one";
+/// `upgrade check` asks github.com for the newest release, and both name
+/// this machine and today; tests/upgrade.rs here runs them with a fixed
+/// machine and a release cache.
+const UPGRADES: &str = "the command names this machine and today, and check asks github.com for the newest release; tests/upgrade.rs runs both with a fixed machine and a release cache";
 const ALLOW: &[Allow] = &[
+    Allow::example("upgrade check", &[], UPGRADES),
+    Allow::example("upgrade check", &["--json"], UPGRADES),
+    Allow::example("upgrade apply", &[], UPGRADES),
+    Allow::example("upgrade apply", &["--json"], UPGRADES),
     Allow::example("repo add", &["--from", "."], LOCAL_ORIGIN),
     Allow::example("mount add", &["/team", "~/team-board"], NO_HOME),
     Allow::example(

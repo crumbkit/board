@@ -495,6 +495,38 @@ fn a_plugin_whose_schema_differs_is_called_once_enable_replaces_the_schema() {
 }
 
 #[test]
+fn a_schema_a_newer_board_stamped_is_called_with_a_warning_and_an_older_stamp_is_refused() {
+    let fixture = shipping_a_schema();
+    let at = ".board/types/tasks/note/v1.schema.json";
+    let stamped = |release: &str| {
+        json!({"type": "object", "additionalProperties": true, "x-board-release": release})
+            .to_string()
+    };
+    fixture.board.write(at, Item::File(&stamped("9.0.0")));
+    let called = fixture.call("--capability due", r#"{"n": 1}"#).unwrap();
+    assert!(
+        (called.warnings.iter()).any(|warning| warning
+            .starts_with("board::plugin::schema_newer: ")
+            && warning.contains("9.0.0")
+            && warning.contains("board upgrade check")),
+        "{:?}",
+        called.warnings
+    );
+    fixture.board.write(at, Item::File(&stamped("0.0.0")));
+    assert_eq!(
+        fixture.refused("--capability due", r#"{"n": 1}"#),
+        Board(Code::PluginSchemaDiffers)
+    );
+    // The shipped schema with any stamp is the same schema.
+    fixture.board.write(
+        at,
+        Item::File(r#"{"type": "object", "x-board-release": "9.0.0"}"#),
+    );
+    let called = fixture.call("--capability due", r#"{"n": 1}"#).unwrap();
+    assert_eq!(called.warnings, Vec::<String>::new());
+}
+
+#[test]
 fn input_that_is_not_strict_json_or_fails_the_schema_is_refused_before_the_plugin_runs() {
     let fixture = Fixture::tasks(RECORDING);
     for input in ["{", r#"{"n": 1, "n": 2}"#, r#"{"n": "one"}"#, "{}"] {

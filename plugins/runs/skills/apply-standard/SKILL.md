@@ -22,6 +22,9 @@ can be compared with it.
 - The board must enable the runs plugin.
 - When `board put` refuses the suite with `board::record::unknown_type`, run
   `board -C <board> plugin enable runs`.
+- When `board put` refuses the suite with `board::record::invalid` for a
+  field this skill names, the board's copy of the schema is older: run
+  `board -C <board> upgrade apply`, which replaces older schemas.
 - Do not write the schema file that Board's hint names by hand.
   `board plugin enable runs` writes both of the plugin's schemas.
 
