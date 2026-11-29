@@ -33,7 +33,7 @@ mod built_in;
 mod error;
 mod memo;
 mod settings;
-pub use built_in::BuiltIn;
+pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
 pub(crate) use memo::Memo;
 pub use settings::{Settings, Variables};
@@ -44,16 +44,10 @@ pub trait Plugin: Sync {
     fn manifest(&self) -> Manifest;
     /// The schema it ships for each type its manifest declares.
     fn schemas(&self) -> Vec<(RecordType, Value)>;
-    /// `input` to `capability`, parsed and before its input schema judges
-    /// it, in the shape the capability takes, with a warning for each field
-    /// it moved or dropped, or why the input cannot take that shape. The
-    /// default leaves every input as given.
-    fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
-        let _ = capability;
-        Ok(Reshaped {
-            input,
-            warnings: Vec::new(),
-        })
+    /// `input` to `capability` in the shape it takes, before its input
+    /// schema judges it ([`Reshaped`]), or why it cannot take that shape.
+    fn reshape(&self, _: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        Ok(Reshaped::given(input))
     }
     /// Runs `capability` with `input`, which its input schema admitted.
     /// Board checks what it returns as it checks a process plugin's reply.
@@ -87,14 +81,6 @@ pub trait Plugin: Sync {
     fn get_notes(&self) -> &'static [crate::GetNote] {
         &[]
     }
-}
-
-/// A built-in capability's input after [`Plugin::reshape`], and a warning
-/// for each field it moved or dropped, which the call's report carries.
-#[derive(Debug)]
-pub struct Reshaped {
-    pub input: Value,
-    pub warnings: Vec<String>,
 }
 
 /// What Board offers a built-in plugin while it runs a capability.

@@ -56,10 +56,7 @@ impl Plugin for Plans {
     fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
         match capability.as_str() {
             "ask" => ask::reshape(input),
-            _ => Ok(Reshaped {
-                input,
-                warnings: Vec::new(),
-            }),
+            _ => Ok(Reshaped::given(input)),
         }
     }
 

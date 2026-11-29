@@ -72,12 +72,7 @@ struct Answer {
 /// `plans/question/v1` does not hold is dropped, with a warning for each.
 /// A flat question without `question` text or `by` is refused with why.
 pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
-    let as_given = |input| {
-        Ok(Reshaped {
-            input,
-            warnings: Vec::new(),
-        })
-    };
+    let as_given = |input| Ok(Reshaped::given(input));
     let Value::Object(mut fields) = input else {
         return as_given(input);
     };

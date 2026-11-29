@@ -24,9 +24,24 @@ An input property that is a list of strings is a flag given once for each
 item, in order: `board call tasks.add --title t --after /tasks/a.md --after
 /tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
 none` alone sends an empty list. A list of objects, such as `considered` on
-`changes.plan`, has no flag. A call with a flag reads nothing on stdin, so
-input that needs a list of objects goes on stdin whole, lists of strings
-included.
+`changes.plan`, has no flag. It goes on stdin, beside the other flags or
+in place of them.
+
+## Flags and stdin
+
+With no flag, Board reads the whole input as JSON on stdin when the schema
+admits a property that is not a flag. Beside a flag, or for a capability
+whose schema admits only flag properties, Board reads stdin only when a poll
+of up to 100 ms finds data, so an unclosed pipe cannot hold the call up.
+When stdin holds a JSON object, each flag replaces stdin's field of the same
+name, and stderr gets one line naming the fields merged, such as
+`note: Board merged stdin's field question with the flag --project`. Stdin
+that is not a JSON object is left unread, and a `bad_input` refusal says
+why; one that starts as an object and does not parse is refused as
+`board::plugin::bad_input`. A built-in capability may reshape a near-miss
+input before its schema judges it, such as `plans.ask` reading a
+question's fields given at the top level, and the call's warnings name
+each field it moved or dropped.
 
 A flag whose property has `"format": "board-path"` may be given relative to
 the run's prefix, such as `--path docs` from inside a mounted repository;
