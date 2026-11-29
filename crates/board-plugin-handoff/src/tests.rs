@@ -11,8 +11,9 @@ use serde_json::json;
 
 use super::*;
 use crate::adopt::{Inferred, date_in, heading, infer, moment_of};
+use crate::doc::board::board_of;
 use crate::doc::{
-    Front, board_of, carried, file_name, folder, free_path, slug, split, subject_of, superseded,
+    Front, carried, file_name, folder, free_path, slug, split, subject_of, superseded,
 };
 use crate::records::{Kind, Role, Status};
 use crate::write::raced;

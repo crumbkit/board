@@ -12,9 +12,9 @@ use serde_json::{Map, Value, json};
 use crate::records::{HandoffDoc, Kind, Role, Status};
 use crate::{SESSION_VARIABLES, refusal};
 
-mod board;
+pub(crate) mod board;
 
-pub(crate) use board::{Held, Key, board_of, held, named, read};
+pub(crate) use board::{Held, Key, held, named, read};
 
 /// The most characters of a title a file name keeps.
 const SLUG_CHARS: usize = 60;
@@ -81,7 +81,7 @@ impl Front {
 
     /// The key a later handoff or role state replaces this one under:
     /// its kind, its subject as [`subject_of`] gives it, its role, and
-    /// `board`, the board that holds it as [`board_of`] names it.
+    /// `board`, the board that holds it as [`board::board_of`] names it.
     pub(crate) fn key(&self, board: &str) -> Key {
         (
             self.kind,
