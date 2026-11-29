@@ -47,8 +47,10 @@ holds that file, and `/tasks/fix` when it does not. The file name
 is the UTC time the write started and a slug of the title, so names sort by
 time and two writes of the same title a second apart do not collide.
 
-Records in a mounted repository are written through the mount, as any put
-is, so a handoff about a change in another board lands in that board. A
+A put through a repository mount is refused with
+`board::put::through_mount`, as any put through a mount is, so `write` and
+`adopt` cannot place a record in a mounted board. To write a handoff about
+a change in another board, run the write in that board's own checkout. A
 mounted board names its subjects from its own root, so `write`, its
 settling and `adopt` group records by the board that holds them as well as
 by kind, subject and role. A record lies in the board of the deepest mount
