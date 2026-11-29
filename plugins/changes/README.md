@@ -427,7 +427,7 @@ of `changes` still fails `review`.
   Sync reads the pull request of a change in the board's own tree that is
   past its plan, not ended and records one. `next` is stale only for such a
   change, and `open` only when some open change is one. Neither runs gh, so both work
-  offline.
+  offline. `advance` runs the sync first instead, as below.
 - Filling: `next` and `advance` record, before they read the gate, what a
   change in a phase that is not final or paused lacks and Board can find.
   A change with no route takes the route its mount's CODEOWNERS gives, as
@@ -513,6 +513,19 @@ of `changes` still fails `review`.
   `changes::phase::final`, which points to `open` and `start`. `advance` on
   a change already `done` succeeds and writes nothing, with
   `outcome: already_done`, its `merge_commit_url` and a `line` that says so.
+- A stale board: before it reads the change, `advance` runs the sync when
+  the last sync was before today and sync has a pull request to read, the
+  test by which `open` reports `stale`. Its gh calls take at most 30
+  seconds in all, in place of sync's 540. The output's `synced` lists each
+  change that sync ended, as `{path, to}`, and is left out when no sync
+  ran. A sync that finishes records today, as `sync` does. One cut short
+  at its 30 seconds writes the moves it made, records no day, and adds
+  `changes::sync::stale` to `warnings` with the reason. One that gh fails,
+  or whose write is refused, writes nothing and adds
+  `changes::sync::gh_failed` or `changes::sync::stale`. None of these
+  refuses the advance, which then reads its change: one the sync ended is
+  `already_done`, or refused with `changes::phase::final`, and a refusal
+  carries `synced` and `warnings` in its fields.
 - `reflow --path /changes/<name> --flow <name>` moves the change to the
   current version of the flow named, the board's own or a shipped one,
   writing that version when the board lacks it, and returns `path`, `flow`

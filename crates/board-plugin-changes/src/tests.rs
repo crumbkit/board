@@ -73,7 +73,8 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
                     "GITHUB_TOKEN",
                     "GH_CONFIG_DIR"
                 ],
-                None
+                // Its sync of a stale board reads gh for up to 30 seconds.
+                Some(120)
             ),
             ("open", vec![], None),
             ("owed", vec![], None),

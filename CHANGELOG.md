@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `board changes advance` runs `changes sync` first when the last sync
+  was before today and some open change has a pull request to read, so
+  pull request state no longer waits for someone to act on
+  `changes::sync::stale`. Its gh calls take at most 30 seconds. The output
+  lists the changes that sync ended in `synced`. When gh fails, or the
+  sync runs out of time, the advance still runs and its `warnings` carry
+  `changes::sync::gh_failed` or `changes::sync::stale`. `changes open`
+  and `changes next` still never run gh and keep the warning.
+- `changes sync` writes a `changes/change/v1` change it ends as a v1, as
+  `advance` does, where it wrote a v2 with no flow.
 - A plugin call given flags and `--stdin`, or a lone `-`, reads the JSON
   object on stdin to its end and sets each flag over it, so a flag replaces
   stdin's field of the same name. stderr names the fields merged. Without
