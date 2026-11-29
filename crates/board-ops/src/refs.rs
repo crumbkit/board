@@ -158,6 +158,27 @@ impl Board {
         Ok((answers, answering.snapshot))
     }
 
+    /// Each reference that reaches each of `targets`, matched by identity
+    /// as `refs` matches the records in `to`, so one through a link or a
+    /// mount counts too. One snapshot, checked against the index under
+    /// `cache`, answers every target.
+    pub(crate) fn reaching(
+        &self,
+        targets: &[&Location],
+        cache: Option<&Path>,
+    ) -> Result<Vec<Vec<Referenced>>, RefsError> {
+        let index = self.index(cache).map_err(CheckError::from)?;
+        let snapshot = self.snapshot(index, None, Need::Refs)?;
+        let lookup = Lookup::new(&snapshot);
+        let reaching = |target: &&Location| {
+            let (source, physical) = (&target.board.source, target.path.as_str());
+            (lookup.to(source, physical).iter())
+                .map(|n| snapshot.references[*n].clone())
+                .collect()
+        };
+        Ok(targets.iter().map(reaching).collect())
+    }
+
     fn answering<'a>(
         &'a self,
         absent: Absent,

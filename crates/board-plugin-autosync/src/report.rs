@@ -417,6 +417,7 @@ mod tests {
                 absent: Vec::new(),
                 commit: None,
                 mended: Vec::new(),
+                referenced_softly: Vec::new(),
             })
         }
 

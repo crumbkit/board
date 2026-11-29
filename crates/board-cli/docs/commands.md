@@ -214,6 +214,9 @@ Remove the file at a path
 - `--expect <EXPECT>`: The blob the file must hold
 - `-r`, `--recursive`: Remove every file beneath a directory
 - `--ignore-unmatch`: Report a path that names nothing as absent
+- `--leave-dangling`: Remove a record other records name.
+
+  Without this flag, rm refuses with `board::rm::referenced` when a typed reference field outside the removal names a path it removes. With it, rm removes without looking, and board check then reports each reference as `board::ref::dangling`.
 - `-m`, `--message <TEXT>`: The commit message.
 
   The removal's commit takes this message as written. Without it, the message is `board rm <PATH>`, or `board rm -r <PATH>` with -r.

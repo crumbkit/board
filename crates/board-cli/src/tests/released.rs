@@ -1239,6 +1239,13 @@ fn full_put() -> PutReport {
                 unfilled: Vec::new(),
             },
         }],
+        referenced_softly: vec![board_ops::Named {
+            path: "/tasks/a".parse().unwrap(),
+            by: vec![board_ops::Referrer {
+                path: "/notes/n.md".to_owned(),
+                at: vec!["/tasks/a".to_owned()],
+            }],
+        }],
     }
 }
 

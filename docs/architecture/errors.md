@@ -24,6 +24,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `query` | `timeout`: the statement ran past 1 s (`board query`, `board search`) or 5 s (a Board command's own query) |
 | `refs` | `target_changed`: with `--field`, a target's file changed after the check, so its values were not read |
 | `put` | `stale`, `locked`, `through_mount`, `symlink`, `invalid`, `not_a_file` (a `--file` path names a directory or ends `.json`), `nul` (a file's text holds NUL), `no_identity`, `head_moved`, `failed` (the file could not be written), and the `--new` and `--bulk` codes in architecture/paths/writes.md |
+| `rm` | `directory`, `referenced` (harmful), `referenced_softly` (warns); see architecture/writes/removing.md |
 | `sync` | `no_remote`, `failed` (git refused the fetch or push), `edited`, `gave_up`, `timeout` (past 60 s), `rewound`, `shallow`, `merging`; see docs/architecture/writes.md |
 | `attachment` | `missing`: `get --fetch` found nothing at the record's location; `mismatch`: the bytes there hash to another digest |
 | `plugin`, `skills` | see docs/plugins.md |

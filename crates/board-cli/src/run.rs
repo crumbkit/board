@@ -225,10 +225,10 @@ Examples:
     Put(Putting),
     /// Remove the file at a path.
     #[command(after_help = "\
-The path names one file: a record, a file such as /notes/plan.md, or a
-link or mount record. A path through a link removes the file it leads to.
--r removes a link beneath as itself and refuses a symlink. Each removal is
-one commit unless .board/board.json sets `commit_on_put` to false.
+The path names one file; through a link, the file it leads to. -r
+removes a link beneath as itself and refuses a symlink. rm refuses a
+record a typed reference names. Each removal is one commit unless
+`commit_on_put` is false.
 
 Examples:
   board rm /tasks/a
@@ -639,7 +639,7 @@ fn command(
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
-        Command::Rm(asked) => remove::remove(board, printer, prefix, asked),
+        Command::Rm(asked) => remove::remove(board, printer, (prefix, cache), asked),
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),

@@ -5,7 +5,9 @@ use board_scenario::{Item, Scenario};
 use board_tree::LOCK_WAIT;
 
 use super::{board, committing, file, path, put};
-use crate::put::{Expect, PutError, PutReport, Removing, Unmatched};
+use crate::put::{
+    Expect, MAX_LISTED, Named, PutError, PutReport, Referrer, Referrers, Removing, Unmatched,
+};
 use crate::tests::{open, task};
 
 fn rm(scenario: &Scenario, at: &str, expect: Expect) -> Result<PutReport, PutError> {
@@ -18,7 +20,8 @@ fn removing(
     removing: Removing,
     unmatched: Unmatched,
 ) -> Result<PutReport, PutError> {
-    open(scenario).remove_waiting(&path(at), removing, unmatched, None, LOCK_WAIT)
+    let referrers = Referrers::Check(None);
+    open(scenario).remove_waiting(&path(at), removing, unmatched, referrers, None, LOCK_WAIT)
 }
 
 fn paths(report: &PutReport) -> Vec<String> {
@@ -84,6 +87,7 @@ fn a_removal_given_a_message_commits_with_it_as_written_and_one_without_keeps_th
             &path("/tasks/a"),
             Removing::File(Expect::Any),
             Unmatched::Refuse,
+            Referrers::Check(None),
             Some(message),
             LOCK_WAIT,
         )
@@ -313,4 +317,231 @@ fn a_batch_removal_line_with_ignore_unmatch_reports_an_absent_path_and_one_witho
         refused_lines(batch(&scenario, &(writing + &removal("/tasks/zz")))),
         [(1, Code::PutInvalid), (2, Code::PathNotFound)]
     );
+}
+
+/// A change type whose `surfaced` list and `tasks` list hold typed
+/// references, as the changes plugin's do.
+const CHANGE_SCHEMA: &str = r#"{
+  "type": "object",
+  "properties": {
+    "surfaced": {"type": "array", "items": {"type": "string", "format": "board-ref"}},
+    "tasks": {"type": "array", "items": {"type": "string", "format": "board-ref"}}
+  }
+}"#;
+
+fn change(fields: &str) -> String {
+    format!(r#"{{"$type": "changes/change/v2"{fields}}}"#)
+}
+
+/// The board, able to hold a change of `CHANGE_SCHEMA`'s type.
+fn changing() -> Scenario {
+    let scenario = board();
+    scenario.write(
+        ".board/types/changes/change/v2.schema.json",
+        Item::File(CHANGE_SCHEMA),
+    );
+    scenario
+}
+
+fn referenced(result: Result<PutReport, PutError>) -> Vec<Named> {
+    match result.unwrap_err() {
+        PutError::Referenced { named } => named,
+        other => panic!("not referenced: {other}"),
+    }
+}
+
+fn referrer(path: &str, at: &[&str]) -> Referrer {
+    Referrer {
+        path: path.to_owned(),
+        at: at.iter().map(|at| (*at).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn a_record_a_typed_reference_names_is_refused_naming_the_referrer_and_without_one_is_removed() {
+    let scenario = board();
+    scenario
+        .write(
+            "tasks/a.json",
+            Item::File(&task(r#", "project": "/projects/p""#)),
+        )
+        .write(
+            "tasks/b.json",
+            Item::File(&task(r#", "project": "/projects/p", "see": "/projects/p""#)),
+        );
+    let refused = rm(&scenario, "/projects/p", Expect::Any);
+    let error = refused.as_ref().unwrap_err();
+    assert_eq!(error.code(), Code::RmReferenced);
+    assert_eq!(error.fields(), Fields::at(&path("/projects/p")));
+    assert_eq!(
+        error.to_string(),
+        "rm removed nothing: /projects/p is named by 2 records it does not remove: \
+         /tasks/a at /project, /tasks/b at /project and /see"
+    );
+    assert_eq!(
+        referenced(refused),
+        [Named {
+            path: path("/projects/p"),
+            by: vec![
+                referrer("/tasks/a", &["/project"]),
+                referrer("/tasks/b", &["/project", "/see"]),
+            ],
+        }]
+    );
+    assert!(file(&scenario, "projects/p.json").is_some());
+    let report = rm(&scenario, "/tasks/a", Expect::Any).unwrap();
+    assert_eq!(paths(&report), ["/tasks/a"]);
+    assert_eq!(report.referenced_softly, Vec::new());
+}
+
+#[test]
+fn a_record_named_through_a_link_is_refused_naming_the_referrer() {
+    let scenario = board();
+    scenario
+        .write(
+            "links/l.json",
+            Item::File(r#"{"$type": "board/mount/v1", "path": "/projects/p"}"#),
+        )
+        .write("tasks/a.json", Item::File(&task(r#", "see": "/links/l""#)));
+    let named = referenced(rm(&scenario, "/projects/p", Expect::Any));
+    assert_eq!(named[0].by, [referrer("/tasks/a", &["/see"])]);
+    assert!(file(&scenario, "projects/p.json").is_some());
+}
+
+#[test]
+fn leaving_dangling_removes_a_named_record_and_check_then_reports_the_reference_dangling() {
+    let scenario = board();
+    scenario.write(
+        "tasks/a.json",
+        Item::File(&task(r#", "project": "/projects/p""#)),
+    );
+    let board = open(&scenario);
+    let report = board
+        .remove_waiting(
+            &path("/projects/p"),
+            Removing::File(Expect::Any),
+            Unmatched::Refuse,
+            Referrers::LeaveDangling,
+            None,
+            LOCK_WAIT,
+        )
+        .unwrap();
+    assert_eq!(paths(&report), ["/projects/p"]);
+    assert_eq!(report.referenced_softly, Vec::new());
+    assert_eq!(file(&scenario, "projects/p.json"), None);
+    let checked = open(&scenario).check(None, None).unwrap();
+    let task = (checked.entries.iter())
+        .find(|entry| entry.path == "tasks/a.json")
+        .unwrap();
+    assert_eq!(task.status, board_tree::Status::Degraded(Code::RefDangling));
+}
+
+#[test]
+fn a_record_only_a_markdown_link_or_a_surfaced_list_names_is_removed_with_its_referrers() {
+    let scenario = changing();
+    scenario
+        .write("notes/n.md", Item::File("See [p](/projects/p)."))
+        .write(
+            "changes/c.json",
+            Item::File(&change(r#", "surfaced": ["/tasks/x", "/projects/p"]"#)),
+        );
+    let report = rm(&scenario, "/projects/p", Expect::Any).unwrap();
+    assert_eq!(paths(&report), ["/projects/p"]);
+    assert_eq!(file(&scenario, "projects/p.json"), None);
+    assert_eq!(
+        report.referenced_softly,
+        [Named {
+            path: path("/projects/p"),
+            by: vec![
+                referrer("/changes/c", &["/surfaced/1"]),
+                referrer("/notes/n.md", &["/projects/p"]),
+            ],
+        }]
+    );
+}
+
+#[test]
+fn a_change_naming_a_record_outside_its_surfaced_list_is_refused_and_inside_it_is_not() {
+    let scenario = changing();
+    scenario.write(
+        "changes/c.json",
+        Item::File(&change(r#", "tasks": ["/projects/p"]"#)),
+    );
+    let named = referenced(rm(&scenario, "/projects/p", Expect::Any));
+    assert_eq!(named[0].by, [referrer("/changes/c", &["/tasks/0"])]);
+    // The same list in a type that is not a change refuses too.
+    scenario
+        .write(
+            "changes/c.json",
+            Item::File(&change(r#", "surfaced": ["/projects/p"]"#)),
+        )
+        .write(
+            ".board/types/lr/other/v1.schema.json",
+            Item::File(CHANGE_SCHEMA),
+        )
+        .write(
+            "others/o.json",
+            Item::File(r#"{"$type": "lr/other/v1", "surfaced": ["/projects/p"]}"#),
+        );
+    let named = referenced(rm(&scenario, "/projects/p", Expect::Any));
+    assert_eq!(named[0].by, [referrer("/others/o", &["/surfaced/0"])]);
+    scenario.write("others/o.json", Item::Deleted);
+    let report = rm(&scenario, "/projects/p", Expect::Any).unwrap();
+    assert_eq!(
+        report.referenced_softly[0].by,
+        [referrer("/changes/c", &["/surfaced/0"])]
+    );
+}
+
+#[test]
+fn a_recursive_removal_of_records_that_name_only_each_other_and_themselves_removes_them() {
+    let scenario = board();
+    scenario
+        .write("tasks/a.json", Item::File(&task(r#", "see": "/tasks/b""#)))
+        .write("tasks/b.json", Item::File(&task(r#", "see": "/tasks/b""#)))
+        .write(
+            "tasks/c.json",
+            Item::File(&task(r#", "project": "/projects/p""#)),
+        );
+    let report = removing(&scenario, "/tasks", Removing::Beneath, Unmatched::Refuse).unwrap();
+    assert_eq!(paths(&report), ["/tasks/a", "/tasks/b", "/tasks/c"]);
+    assert_eq!(report.referenced_softly, Vec::new());
+    scenario
+        .write("tasks/a.json", Item::File(&task(r#", "see": "/tasks/b""#)))
+        .write("tasks/b.json", Item::File(&task("")))
+        .write("other/d.json", Item::File(&task(r#", "see": "/tasks/a""#)));
+    let named = referenced(removing(
+        &scenario,
+        "/tasks",
+        Removing::Beneath,
+        Unmatched::Refuse,
+    ));
+    assert_eq!(
+        named,
+        [Named {
+            path: path("/tasks/a"),
+            by: vec![referrer("/other/d", &["/see"])],
+        }]
+    );
+    assert!(file(&scenario, "tasks/b.json").is_some());
+}
+
+#[test]
+fn a_refusal_names_twenty_referrers_and_counts_the_rest() {
+    let scenario = board();
+    for n in 0..MAX_LISTED + 3 {
+        let record = task(r#", "project": "/projects/p""#);
+        scenario.write(&format!("tasks/t{n:02}.json"), Item::File(&record));
+    }
+    let error = rm(&scenario, "/projects/p", Expect::Any).unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("is named by 23 records it does not remove: /tasks/t00 at /project"),
+        "{message}"
+    );
+    assert!(
+        message.contains("/tasks/t19 at /project, and 3 more"),
+        "{message}"
+    );
+    assert!(!message.contains("/tasks/t20"), "{message}");
 }

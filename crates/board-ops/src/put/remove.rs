@@ -1,14 +1,27 @@
 //! `board rm`: removing the file a logical path names, or every file
 //! beneath it (docs/architecture/writes/removing.md).
 
+use std::collections::{BTreeMap, HashSet};
+use std::fmt::{self, Write as _};
+use std::path::Path;
 use std::time::Duration;
 
-use board_model::{BINARY_NAME, Code, LogicalPath};
+use board_model::{BINARY_NAME, Code, Location, LogicalPath, Source};
 use board_tree::{Lock, Removes, Resolver, Target, WriteError};
 
 use super::{Expect, Failure, PutError, PutReport, Removal};
 use crate::board::Board;
 use crate::effects::Change;
+use crate::read::read_at;
+use crate::snapshot::Referenced;
+
+/// How many referrers of one removed path a refusal or warning names; it
+/// counts the rest.
+pub const MAX_LISTED: usize = 20;
+
+/// The record types whose `surfaced` list names a record without making rm
+/// refuse to remove it.
+const SURFACING: [&str; 2] = ["changes/change/v1", "changes/change/v2"];
 
 /// What `board rm` removes at a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +30,36 @@ pub enum Removing {
     File(Expect),
     /// Every file beneath the directory the path names, as `rm -r` does.
     Beneath,
+}
+
+/// What `board rm` does about the records that would still name what it
+/// removes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Referrers<'a> {
+    /// Refuses the removal while a typed reference field outside it names
+    /// a path it removes, and warns of a change's `surfaced` list or a
+    /// Markdown link that does, reading the index kept under the cache
+    /// directory when one is given.
+    Check(Option<&'a Path>),
+    /// Removes without looking, as `--leave-dangling` asks.
+    LeaveDangling,
+}
+
+/// A path a removal removes and the referrers outside it that name it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub path: LogicalPath,
+    pub by: Vec<Referrer>,
+}
+
+/// A record or Markdown file that names a removed path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Referrer {
+    /// Its logical path, or its path in its board when it has none.
+    pub path: String,
+    /// Each JSON pointer, or each Markdown link's destination as written,
+    /// whose reference reaches the removed path.
+    pub at: Vec<String>,
 }
 
 /// What a removal of a path that names nothing does.
@@ -32,8 +75,30 @@ impl Board {
     /// Takes the lock, waiting up to `wait`, and removes what `removing`
     /// says at `path`, with one commit when `commit_on_put` is set. The
     /// commit's message is `message` when given, and otherwise names the
-    /// command, as `board rm <path>`.
+    /// command, as `board rm <path>`. Before it takes the lock, it finds
+    /// the records outside the removal that name what it removes, as
+    /// `referrers` says, so a slow search holds no other writer.
     pub fn remove_waiting(
+        &self,
+        path: &LogicalPath,
+        removing: Removing,
+        unmatched: Unmatched,
+        referrers: Referrers<'_>,
+        message: Option<&str>,
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        let softly = match referrers {
+            Referrers::Check(cache) => self.referrers(path, removing, cache)?,
+            Referrers::LeaveDangling => Vec::new(),
+        };
+        let report = self.remove_locked(path, removing, unmatched, message, wait)?;
+        Ok(PutReport {
+            referenced_softly: softly,
+            ..report
+        })
+    }
+
+    fn remove_locked(
         &self,
         path: &LogicalPath,
         removing: Removing,
@@ -119,6 +184,139 @@ impl Board {
             blob,
         })
     }
+}
+
+impl Board {
+    /// The paths the removal of `path` would remove that only a change's
+    /// `surfaced` list or a Markdown link outside it names, with those
+    /// referrers. A typed reference field outside the removal that names
+    /// one refuses it as [`PutError::Referenced`]. A path the removal
+    /// cannot resolve has no referrers here, and the removal refuses it
+    /// under the lock as before.
+    fn referrers(
+        &self,
+        path: &LogicalPath,
+        removing: Removing,
+        cache: Option<&Path>,
+    ) -> Result<Vec<Named>, PutError> {
+        let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
+        let targets = match removing {
+            Removing::File(_) => {
+                (view.removal_target(path)).map(|(target, _)| vec![(path.clone(), target.location)])
+            }
+            Removing::Beneath => (view.removal_targets(path)).map(|targets| {
+                (targets.into_iter())
+                    .map(|(logical, target, _)| (logical, target.location))
+                    .collect()
+            }),
+        };
+        let Ok(targets) = targets else {
+            return Ok(Vec::new());
+        };
+        let removed: HashSet<(&Source, &str)> = (targets.iter())
+            .map(|(_, location)| (&location.board.source, location.path.as_str()))
+            .collect();
+        let locations: Vec<&Location> = targets.iter().map(|(_, location)| location).collect();
+        let reaching =
+            (self.reaching(&locations, cache)).map_err(|error| PutError::Refs(Box::new(error)))?;
+        let (mut hard, mut soft) = (Vec::new(), Vec::new());
+        for ((logical, _), reaching) in targets.iter().zip(reaching) {
+            let left = reaching.into_iter().filter(|referenced| {
+                !removed.contains(&(&referenced.source, referenced.path.as_str()))
+            });
+            let (mut typed, mut listed) = (Vec::new(), Vec::new());
+            for referenced in left {
+                if self.softly(&mut view, &referenced) {
+                    listed.push(referenced);
+                } else {
+                    typed.push(referenced);
+                }
+            }
+            if !typed.is_empty() {
+                hard.push(named(logical, typed));
+            } else if !listed.is_empty() {
+                soft.push(named(logical, listed));
+            }
+        }
+        if hard.is_empty() {
+            Ok(soft)
+        } else {
+            Err(PutError::Referenced { named: hard })
+        }
+    }
+
+    /// Whether `referenced` leaves rm free to remove what it names: it is a
+    /// Markdown link, or an entry of a change's `surfaced` list. A
+    /// referrer whose type cannot be read counts as a typed field.
+    fn softly(&self, view: &mut Resolver<'_, '_>, referenced: &Referenced) -> bool {
+        let reached = &referenced.reached;
+        if reached.link {
+            return true;
+        }
+        if !reached.pointer.starts_with("/surfaced/") {
+            return false;
+        }
+        let Some(logical) = &referenced.logical else {
+            return false;
+        };
+        let record = (self.locate_in(view, logical).ok())
+            .and_then(|location| read_at(view, location, logical, true).ok())
+            .and_then(|report| report.record.ok());
+        let kind = record
+            .as_ref()
+            .and_then(|record| record.get("$type")?.as_str());
+        kind.is_some_and(|kind| SURFACING.contains(&kind))
+    }
+}
+
+/// `path` and its referrers in `reaching`, one for each record or file, in
+/// path order.
+fn named(path: &LogicalPath, reaching: Vec<Referenced>) -> Named {
+    let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for referenced in reaching {
+        let shown = (referenced.logical.as_ref()).map_or(referenced.path, ToString::to_string);
+        by.entry(shown)
+            .or_default()
+            .push(referenced.reached.pointer);
+    }
+    Named {
+        path: path.clone(),
+        by: (by.into_iter())
+            .map(|(path, at)| Referrer { path, at })
+            .collect(),
+    }
+}
+
+impl fmt::Display for Referrer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} at {}", self.path, self.at.join(" and "))
+    }
+}
+
+/// Each of `named` with up to [`MAX_LISTED`] of its referrers and how many
+/// there are, as a refusal's message names them.
+pub(super) fn listed(named: &[Named]) -> String {
+    let mut text = String::new();
+    for (n, named) in named.iter().enumerate() {
+        if n > 0 {
+            text.push_str("; ");
+        }
+        let count = named.by.len();
+        let records = if count == 1 { "record" } else { "records" };
+        let _ = write!(
+            text,
+            "{} is named by {count} {records} it does not remove: ",
+            named.path
+        );
+        let shown: Vec<String> = (named.by.iter().take(MAX_LISTED))
+            .map(ToString::to_string)
+            .collect();
+        text.push_str(&shown.join(", "));
+        if count > MAX_LISTED {
+            let _ = write!(text, ", and {} more", count - MAX_LISTED);
+        }
+    }
+    text
 }
 
 impl Unmatched {
