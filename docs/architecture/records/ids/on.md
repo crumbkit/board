@@ -10,10 +10,11 @@ one as `board::id::missing`. A sync gives each conflict record it writes an
 id from the same draw, and gives one to an id-less conflict record whose
 `kept` it corrects (docs/architecture/writes/merging/conflicts.md). The
 clone's own config decides, as for a put: until the clone's `min_board`
-holds the key, its syncs write conflict records without ids. A date alone turns nothing on, even one at or
-after `IDS_SINCE` in crates/board-ops/src/id.rs, so a raise of `min_board`
-for another reason leaves ids as they were. The backfill turns ids on by
-writing both keys, `{"built": "<IDS_SINCE or later>", "ids": true}`.
+holds the key, its syncs write conflict records without ids. A date alone
+turns nothing on, even one at or after `IDS_SINCE` in
+crates/board-ops/src/id.rs, so a raise of `min_board` for another reason
+leaves ids as they were. The backfill turns ids on by writing both keys,
+`{"built": "<IDS_SINCE or later>", "ids": true}`.
 
 `IDS_SINCE` is after the build date of every build that cannot read `$id`,
 so the date refuses their writes. The date cannot catch two cases: a build
