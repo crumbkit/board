@@ -1912,7 +1912,7 @@ fn a_review_survives_a_later_commit_that_edits_only_a_record_path_and_not_one_th
         without["detail"]
             .as_str()
             .unwrap()
-            .contains("no rule /rules/x/record-paths exists"),
+            .contains("no rule /rules/x/record-paths or /repos/x/rules/record-paths exists"),
         "{without}"
     );
     record_paths(&board);

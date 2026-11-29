@@ -390,8 +390,8 @@ fn controlled_paths_pass_when_no_named_rule_exists_and_say_so_and_miss_an_edit_a
     assert_eq!(none.status, Status::Pass);
     assert_eq!(
         none.detail,
-        "no rule /rules/x/ui-paths exists, so the board names no such paths and the check \
-         passes"
+        "no rule /rules/x/ui-paths or /repos/x/rules/ui-paths exists, so the board names no \
+         such paths and the check passes"
     );
     found.controlled.insert(
         "/rules/x/ui-paths".to_owned(),
@@ -585,8 +585,8 @@ fn planned_controlled_says_no_rule_exists_when_the_board_holds_none() {
     assert_eq!(status, Status::Pass);
     assert_eq!(
         detail,
-        "no rule /rules/x/lifecycle-paths exists, so the board names no such paths and the \
-         check passes"
+        "no rule /rules/x/lifecycle-paths or /repos/x/rules/lifecycle-paths exists, so the \
+         board names no such paths and the check passes"
     );
 }
 

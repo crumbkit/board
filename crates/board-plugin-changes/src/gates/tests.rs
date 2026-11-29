@@ -1254,8 +1254,8 @@ fn lifecycle_declared_passes_and_says_no_rule_exists_when_the_board_holds_none()
         change.check("lifecycle-declared"),
         (
             "pass",
-            "no rule /rules/x/lifecycle-paths exists, so the board names no such paths and \
-             the check passes"
+            "no rule /rules/x/lifecycle-paths or /repos/x/rules/lifecycle-paths exists, so the \
+             board names no such paths and the check passes"
                 .to_owned()
         )
     );

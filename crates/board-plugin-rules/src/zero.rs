@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use board_ops::Host;
 use board_plugin::Target;
-use board_plugin::shape::Prose;
+use board_plugin::shape::{BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -44,6 +44,11 @@ pub(crate) struct Zeroed {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
 }
 
 impl Zeroed {
@@ -111,6 +116,7 @@ pub(crate) fn zeroed(
                 show: control.show(),
                 close: control.kind().close(logical),
                 owed_by: control.owed(),
+                shadows: None,
             })
         })
         .collect()

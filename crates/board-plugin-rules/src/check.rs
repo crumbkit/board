@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::{Code, LogicalPath};
 use board_ops::{Absent, Host, PluginError, RefsError};
-use board_plugin::shape::{self, Prose};
+use board_plugin::shape::{self, BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -151,6 +151,11 @@ pub(crate) struct Pinned {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
 }
 
 /// A version a file pins, and its line: in `behind`, one older than the
@@ -185,6 +190,11 @@ pub(crate) struct Checked {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
     #[serde(flatten)]
     pub(crate) each: Option<EachFile>,
 }
@@ -251,6 +261,11 @@ struct Stated {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    shadows: Option<String>,
     /// `described` for a rule with no checker, which only a reader judges;
     /// left out for one with a checker `check` does not measure.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -299,7 +314,16 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     }
     let scope = scope(host, path.as_deref().unwrap_or("/"))?;
     let root = scope == LogicalPath::root();
-    let controls = index::controls(host)?;
+    let mut controls = index::controls(host)?;
+    let mut mounted = own_under(host, &scope, &controls)?;
+    let (own_unread, own_broken): (Vec<_>, Vec<_>) = (std::mem::take(&mut mounted.degraded)
+        .into_iter())
+    .partition(|(_, code)| code.as_str() == Some(Code::RefUnreadable.as_str()));
+    if !own_broken.is_empty() {
+        return Err(degraded(&own_broken));
+    }
+    let unread: Vec<_> = unread.into_iter().chain(own_unread).collect();
+    mounted.merge_into(&mut controls);
     let Reached {
         files,
         unnamed,
@@ -342,6 +366,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 show: control.show(),
                 close: control.kind().close(logical),
                 owed_by: control.owed(),
+                shadows: None,
                 paths: control.paths.clone().unwrap_or_default(),
                 files: files[logical].len()
                     + if root {
@@ -353,6 +378,21 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         })
         .collect();
     let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
+    let mut measured_controls = measured_controls;
+    let (mut versions, mut zeros, mut stated): (Vec<Pinned>, Vec<zero::Zeroed>, Vec<Stated>) =
+        (versions, zeros, stated);
+    for row in &mut measured_controls {
+        row.shadows = mounted.shadowed(&row.rule);
+    }
+    for row in &mut versions {
+        row.shadows = mounted.shadowed(&row.rule);
+    }
+    for row in &mut zeros {
+        row.shadows = mounted.shadowed(&row.rule);
+    }
+    for row in &mut stated {
+        row.shadows = mounted.shadowed(&row.rule);
+    }
     let output = Output {
         passed: all_read && passed(&measured_controls, &versions, &zeros),
         measured: measured_controls,
@@ -364,6 +404,28 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         checkout,
     };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
+}
+
+/// The rules the mounts holding `scope` hold themselves, with those of
+/// each mount nested beneath `scope`. Under a path that lies in no mount,
+/// such as `/`, none, and no query is made for them.
+fn own_under(
+    host: &dyn Host,
+    scope: &LogicalPath,
+    board: &BTreeMap<String, Control>,
+) -> Result<index::Own, PluginError> {
+    if *scope == LogicalPath::root() {
+        return Ok(index::Own::default());
+    }
+    let mounts = index::mounts(host)?;
+    if index::holding(&mounts, scope).next().is_none() {
+        return Ok(index::Own::default());
+    }
+    let read: BTreeSet<LogicalPath> = (mounts.iter())
+        .filter(|mount| under(scope, mount) || under(mount, scope))
+        .cloned()
+        .collect();
+    index::own(host, &read, &mounts, board)
 }
 
 /// Each budget control and each version control among `applying`,
@@ -516,11 +578,6 @@ pub(crate) fn read(
         .collect())
 }
 
-/// Each mount in the board by its display path, and the commit read there.
-pub(crate) const MOUNTS: &str = "SELECT e.logical, m.target FROM mounts m \
-    JOIN entries e ON e.source = m.source AND e.path = m.path \
-    WHERE m.target IS NOT NULL AND e.logical IS NOT NULL";
-
 /// The sources `files` came from: for each, the deepest mount it lies
 /// beneath, or the board's own tree, which `own` also adds. A file reached
 /// through several paths, such as a commit mounted in two places, is
@@ -531,7 +588,7 @@ fn sources<'a>(
     files: impl Iterator<Item = &'a LogicalPath>,
     own: bool,
 ) -> Result<Vec<Read>, PluginError> {
-    let mounts: Vec<(String, String)> = index::string_pairs(host, MOUNTS)?;
+    let mounts: Vec<(String, String)> = index::string_pairs(host, index::MOUNTS)?;
     let mounts: Vec<(LogicalPath, board_model::ObjectId)> = (mounts.into_iter())
         .filter_map(|(path, commit)| {
             Some((
@@ -610,7 +667,7 @@ fn unmeasured(
 
 /// The commit the mount at `mount` is read at.
 fn pin_of(host: &dyn Host, mount: &LogicalPath) -> Option<board_model::ObjectId> {
-    let mounts: Vec<(String, String)> = index::string_pairs(host, MOUNTS).ok()?;
+    let mounts: Vec<(String, String)> = index::string_pairs(host, index::MOUNTS).ok()?;
     (mounts.into_iter())
         .find(|(path, _)| path == mount.as_str())
         .and_then(|(_, commit)| board_model::ObjectId::from_hex(&commit))
@@ -661,6 +718,7 @@ fn checked(
         show: control.show(),
         close: control.kind().close(logical),
         owed_by: control.owed(),
+        shadows: None,
         each: None,
     };
     if per == Per::Total {
@@ -734,6 +792,7 @@ fn pinned(
         show: control.show(),
         close: control.kind().close(logical),
         owed_by: control.owed(),
+        shadows: None,
     })
 }
 

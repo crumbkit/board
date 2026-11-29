@@ -975,7 +975,10 @@ the change to the development flow. Its `lifecycle-recorded` check at build,
 `lifecycle-paths` at review and `lifecycle-paths-at-land` refuse a diff that
 edits a path the `lifecycle-paths` rule lists until Board reads a
 `changes/lifecycle/v1` at `/changes/<name>/lifecycle`, so the builder writes
-that record and the change stays small. `flow-authoring` writes a flow, on
+that record and the change stays small. A check that names a rule
+`/rules/{repo}/<name>` reads the board's copy when the board holds one, and
+otherwise the copy at `<mount>/rules/<name>` in the change's repository; a
+check that finds neither passes and names both places. `flow-authoring` writes a flow, on
 `--mount /` or the mount it is for: interview the owner, draft the flow at
 `<change>/draft`, dry-run it with `run --sandbox`, and adopt it at
 `/flows/<name>` once the owner signs a decision naming the draft and the

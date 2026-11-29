@@ -354,8 +354,8 @@ fn for_path_makes_one_refs_call_and_reads_no_file() {
     let output = for_path(&host, &json!({"path": "/docs/a.md"})).unwrap();
     assert_eq!(
         host.queries(),
-        2,
-        "controls and the patterns matching the path"
+        3,
+        "controls, mounts and the patterns matching the path; no mount holds it, so no own rules"
     );
     let controls: Vec<&Value> = (output["rules"].as_array().unwrap().iter())
         .map(|item| &item["rule"])

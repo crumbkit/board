@@ -7,7 +7,7 @@
 //! each rule's path is compared in its `/rules/` form and looked up in both.
 
 use board_ops::{Host, PluginError, literal};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::board::{body, call_or_refusal, readable, refused, rows, text};
 use crate::refusal;
@@ -174,26 +174,97 @@ pub(crate) fn obligations_in(host: &dyn Host, found: &[Found]) -> Result<Vec<Fou
         .collect())
 }
 
-/// The files of `edited`, by logical path, that the rule at `rule` lists in
-/// its `paths` or `applies_to`, or none when the board holds no rule there,
-/// under either prefix, that Board reads.
-pub(crate) fn listed_by(
-    host: &dyn Host,
-    rule: &str,
-    edited: &[String],
-) -> Result<Option<Vec<String>>, PluginError> {
+/// Where the repository mounted at `mount` holds its own copy of the rule
+/// named `rule`: `<mount>/rules/<rest>` for a rule named
+/// `/rules/<mount name>/<rest>`, and none for any other name.
+pub(crate) fn mount_copy(rule: &str, mount: &str) -> Option<String> {
+    let mount = mount.trim_end_matches('/');
+    let name = crate::change::name_in(mount);
+    let rest = current(rule)
+        .strip_prefix(&format!("{}{name}/", MOVED.1))?
+        .to_owned();
+    (!name.is_empty() && !mount.is_empty()).then(|| format!("{mount}/rules/{rest}"))
+}
+
+/// The places a rule named `rule` may be held, for a change on `mount`:
+/// the board's copy, then the repository's own, when the name has one.
+pub(crate) fn places(rule: &str, mount: &str) -> Vec<String> {
+    let mut places = vec![current(rule)];
+    places.extend(mount_copy(rule, mount));
+    places
+}
+
+/// The rule named `rule` as a change on `mount` reads it: the board's copy,
+/// under either prefix, when Board reads one, else the repository's own
+/// copy at [`mount_copy`], with the mount its patterns run from. None when
+/// Board reads neither.
+fn resolved(host: &dyn Host, rule: &str, mount: &str) -> Result<Option<Resolved>, PluginError> {
     // `/rules/` sorts after `/controls/`, so a migrated rule wins.
     let sql = format!(
-        "SELECT code, body FROM records WHERE logical IN ({}) AND type IN ({}) ORDER BY \
+        "SELECT code, body, logical FROM records WHERE logical IN ({}) AND type IN ({}) ORDER BY \
          logical DESC",
         stored_at(rule).join(", "),
         rule_types()
     );
     let found = rows(host, &sql)?;
-    let Some(row) = found.first().filter(|row| readable(row.first())) else {
+    if let Some(row) = found.first().filter(|row| readable(row.first())) {
+        return Ok(Some(Resolved {
+            at: current(text(row.get(2)).unwrap_or(rule)),
+            record: body(row.get(1)),
+            from: None,
+        }));
+    }
+    let Some(copy) = mount_copy(rule, mount) else {
         return Ok(None);
     };
-    let record = body(row.get(1));
+    let sql = format!(
+        "SELECT code, body FROM records WHERE logical = {} AND type IN ({})",
+        literal(&copy),
+        rule_types()
+    );
+    let found = rows(host, &sql)?;
+    Ok(
+        (found.first().filter(|row| readable(row.first()))).map(|row| Resolved {
+            record: body(row.get(1)),
+            at: copy,
+            from: Some(mount.trim_end_matches('/').to_owned()),
+        }),
+    )
+}
+
+/// A rule a gate names, as [`resolved`] found it: where it is held, its
+/// record, and the mount its patterns run from when the repository holds
+/// it.
+struct Resolved {
+    at: String,
+    record: Map<String, Value>,
+    from: Option<String>,
+}
+
+/// Where the rule named `rule` is held for a change on `mount`, in its
+/// `/rules/` form: the board's copy, else the repository's own, else none.
+pub(crate) fn held_at(
+    host: &dyn Host,
+    rule: &str,
+    mount: &str,
+) -> Result<Option<String>, PluginError> {
+    Ok(resolved(host, rule, mount)?.map(|found| found.at))
+}
+
+/// The files of `edited`, by logical path, that the rule named `rule` lists
+/// in its `paths` or `applies_to`, or none when Board reads no such rule.
+/// The rule is the board's, under either prefix, or else the copy that the
+/// repository mounted at `mount` holds at [`mount_copy`], whose `paths`
+/// and `applies_to` run from the mount.
+pub(crate) fn listed_by(
+    host: &dyn Host,
+    rule: &str,
+    mount: &str,
+    edited: &[String],
+) -> Result<Option<Vec<String>>, PluginError> {
+    let Some(Resolved { record, from, .. }) = resolved(host, rule, mount)? else {
+        return Ok(None);
+    };
     let list = |key: &str| -> Vec<String> {
         (record
             .get(key)
@@ -203,7 +274,15 @@ pub(crate) fn listed_by(
         .filter_map(|each| each.as_str().map(str::to_owned))
         .collect()
     };
-    let (patterns, named) = (list("paths"), list("applies_to"));
+    let (mut patterns, mut named) = (list("paths"), list("applies_to"));
+    if let Some(from) = &from {
+        let root = from.trim_start_matches('/');
+        patterns = patterns
+            .iter()
+            .map(|each| format!("{root}/{each}"))
+            .collect();
+        named = named.iter().map(|each| format!("{from}{each}")).collect();
+    }
     if edited.is_empty() {
         return Ok(Some(Vec::new()));
     }

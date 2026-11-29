@@ -13798,6 +13798,11 @@
           "string"
         ]
       },
+      "output.measured[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
       "output.measured[].show": {
         "type": [
           "string"
@@ -13942,6 +13947,11 @@
           "string"
         ]
       },
+      "output.stated[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
       "output.stated[].show": {
         "type": [
           "string"
@@ -14054,6 +14064,11 @@
         ]
       },
       "output.versions[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.versions[].shadows": {
         "type": [
           "string"
         ]
@@ -14209,6 +14224,11 @@
       "output.zeros[].run": {
         "type": [
           "null",
+          "string"
+        ]
+      },
+      "output.zeros[].shadows": {
+        "type": [
           "string"
         ]
       },
@@ -14581,6 +14601,11 @@
           "string"
         ]
       },
+      "output.rules[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
       "output.rules[].show": {
         "type": [
           "string"
@@ -14661,6 +14686,11 @@
         ]
       },
       "output.rules[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].shadows": {
         "type": [
           "string"
         ]
