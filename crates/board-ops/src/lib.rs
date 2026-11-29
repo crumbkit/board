@@ -2,6 +2,7 @@
 //! (docs/architecture.md, Commands). `board-cli` only parses arguments,
 //! reads configuration and prints.
 
+mod about;
 pub mod agent;
 mod alias;
 mod attachment;
@@ -18,6 +19,7 @@ mod index;
 mod init;
 mod known;
 mod mount;
+mod placing;
 mod plugins;
 mod put;
 mod query;
@@ -38,6 +40,7 @@ pub use board_index::{
     source_name, stamp_timing, take_unmarked, timing_stamped,
 };
 
+pub use crate::about::{ABOUT_ROWS, AboutReport, NEAREST, Resolved, Row, Section, SectionRows};
 pub use crate::attachment::{FetchError, MAX_INLINE_BYTES};
 pub use crate::board::{Backend, Board, Config, OpenError, StartedIn, Store};
 pub use crate::check::{CheckError, CheckReport, Checked, Detail};
@@ -59,6 +62,7 @@ pub use crate::known::{
     uri_of,
 };
 pub use crate::mount::{MountError, MountUpdateReport, quoted};
+pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
     CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
     SchemaProblem,

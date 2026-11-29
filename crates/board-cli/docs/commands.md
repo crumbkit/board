@@ -27,6 +27,8 @@ Board: a fast, validated view of a git tree.
 - [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
 - [`board search`](#board-search): Find the records a query matches
+- [`board about`](#board-about): Print what is open on a subject, in one read of the index
+- [`board where`](#board-where): Print the folder a kind of record goes in and the command that writes it
 - [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1 until it is idle
 - [`board ui`](#board-ui): List kinds, print a slot, or open a page
 - [`board skills`](#board-skills): Install or list the skills Board ships
@@ -437,6 +439,29 @@ Find the records a query matches
 - `--after <CURSOR>`: Start after the result this cursor names, which the last page printed as `next`
 - `--limit <N>`: Print at most this many rows, up to 1000. Default: `50`.
 - `--all`: Print every row
+
+Effects: read-only, closed-world.
+
+## `board about`
+
+Print what is open on a subject, in one read of the index
+
+### Arguments
+
+- `<SUBJECT>`: The subject: a path such as /projects/board, a mount name such as board, a pull request as owner/repo#12, a topic's title or alias, or words. Required. Takes more than one value.
+- `--limit <N>`: Print at most this many rows, up to 1000. Default: `5`.
+- `--all`: Print every row
+
+Effects: read-only, closed-world.
+
+## `board where`
+
+Print the folder a kind of record goes in and the command that writes it
+
+### Arguments
+
+- `<KIND>`: The kind: a short type such as decision, question or task, a type such as plans/decision/v1, or another word such as handoff. Required.
+- `--project <NAME>`: The project that fills {project} in the folder, such as board
 
 Effects: read-only, closed-world.
 

@@ -11,10 +11,12 @@ pub(crate) use board_ops::entered;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
+mod about;
 mod checkout;
 mod history;
 mod lookup;
 mod mount;
+mod placing;
 mod putting;
 mod remove;
 mod repo;
@@ -117,7 +119,9 @@ impl Cli {
 /// How many entries a listing shows (STANDARDS.md 23).
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
+pub(crate) use about::ABOUT;
 pub(crate) use board_ops::Prefix;
+pub(crate) use placing::WHERE;
 pub(crate) use putting::Putting;
 pub(crate) use search::SEARCH;
 #[cfg(test)]
@@ -331,6 +335,12 @@ Examples:
     /// Find the records a query matches.
     #[command(after_help = search::SEARCH_HELP)]
     Search(search::Searching),
+    /// Print what is open on a subject, in one read of the index.
+    #[command(after_help = about::ABOUT_HELP)]
+    About(about::Abouting),
+    /// Print the folder a kind of record goes in and the command that writes it.
+    #[command(after_help = placing::WHERE_HELP)]
+    Where(placing::Placing),
     /// Serve this board's pages on 127.0.0.1 until it is idle.
     #[command(after_help = crate::ui::SERVE_HELP)]
     Serve {
@@ -651,6 +661,8 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
+        Command::About(asked) => about::about(board, context, printer, &asked),
+        Command::Where(asked) => placing::place(board, context, printer, &asked),
         Command::Type(command) => crate::stdin::type_add(command, board, printer, stdin),
         Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
         Command::Call { target, capability } => {

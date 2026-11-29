@@ -550,7 +550,8 @@ fn a_recorded_check_writes_the_suite_and_a_run_once_an_hour_and_a_check_without_
         &std::fs::read(scenario.workdir().join(format!("{}.json", &run[1..]))).unwrap(),
     )
     .unwrap();
-    assert_eq!(written["results"].as_array().unwrap().len(), 14);
+    // One result per command budget.
+    assert_eq!(written["results"].as_array().unwrap().len(), 15);
     assert!(written["measures"]["over_budget"].is_u64(), "{written}");
     let setup = written["setup"].as_str().unwrap();
     assert!(

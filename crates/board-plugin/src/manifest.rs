@@ -296,6 +296,22 @@ pub struct Capability {
     pub env: Vec<VariableName>,
 }
 
+/// The key of a capability's `_meta` that lists the record types it writes,
+/// such as `["plans/question/v1"]` for `plans.ask`, which `board where`
+/// names as the command that writes a type.
+pub const WRITES: &str = "writes";
+
+impl Capability {
+    /// The record types the capability's `_meta` says it writes, in order;
+    /// none when it says none, or says it in another shape.
+    pub fn writes(&self) -> impl Iterator<Item = &str> {
+        (self.meta.get(WRITES).and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    }
+}
+
 impl Manifest {
     /// Parses the manifest in the directory named `directory`.
     pub fn parse(directory: &str, bytes: &[u8]) -> Result<Self, ManifestError> {

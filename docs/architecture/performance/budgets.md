@@ -143,7 +143,8 @@ budget also holds their p50 to it. The owner set the first eleven on 23
 November 2026: 100 ms for queries, checks and the commands a session's
 start runs, and half the first proposal for the rest. On 26 November he
 added the medians and the `ls`, `changes.advance` and `changes.brief` rows
-(/projects/board/answers/20261125T0018Z-speed-check-live). A call is named
+(/projects/board/answers/20261125T0018Z-speed-check-live). The plan of
+`board about` added its row. A call is named
 by its capability. `tasks.available` is judged as it usually runs, syncing
 notes repositories; the bench rows time it with `--repo /`.
 
@@ -163,6 +164,7 @@ notes repositories; the bench rows time it with `--repo /`.
 | `changes.next` | 10,000 ms | 2,000 ms | no |
 | `changes.advance` | 10,000 ms | 2,000 ms | no |
 | `changes.brief` | 10,000 ms | 2,000 ms | no |
+| `about` | 2,000 ms | - | no |
 
 A command over three times its budget, or a session-start command whose
 run is killed, counts as far too slow.

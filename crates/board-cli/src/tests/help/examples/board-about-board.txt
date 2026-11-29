@@ -1,0 +1,7 @@
+board: the words board
+Open changes: 0
+Waiting questions: 0
+Newest decisions: 0
+Open tasks: 0
+Handoffs: 0
+Research: 0

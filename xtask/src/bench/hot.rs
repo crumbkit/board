@@ -209,6 +209,13 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             "query" => (board.query("SELECT count(*) FROM entries", 1, None, Some(warm.path())))
                 .map(drop)
                 .map_err(|e| e.code().to_string()),
+            "about" => (board.about(
+                "/projects/p0",
+                Some(board_ops::ABOUT_ROWS),
+                Some(warm.path()),
+            ))
+            .map(drop)
+            .map_err(|e| e.code().to_string()),
             "put" => {
                 puts += 1;
                 let path: LogicalPath = format!("/put/hot{puts}")

@@ -1,0 +1,2 @@
+question: this board holds no schema for plans/question/
+find: board search 'question'
