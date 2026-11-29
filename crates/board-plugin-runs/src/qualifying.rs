@@ -61,12 +61,17 @@ pub(crate) fn qualifying(host: &dyn Host, suite: &str) -> Result<Qualifying, Plu
             hint: None,
         });
     }
-    let prefix = literal(&format!("{suite}/runs/"));
+    // The paths under `<suite>/runs/` are those from it up to `<suite>/runs0`,
+    // since `0` is the character after `/`, so the index on `logical`
+    // answers the range. The `+` keeps SQLite from reading the type index
+    // instead, which walks every run in the board.
     let report = rows(
         host,
         &format!(
-            "SELECT logical, code, body FROM records WHERE type = {} \
-             AND substr(logical, 1, length({prefix})) = {prefix}",
+            "SELECT logical, code, body FROM records \
+             WHERE logical >= {} AND logical < {} AND +type = {}",
+            literal(&format!("{suite}/runs/")),
+            literal(&format!("{suite}/runs0")),
             literal(RunRecord::TYPE)
         ),
     )?;
