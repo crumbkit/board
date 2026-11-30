@@ -193,3 +193,27 @@ fn a_suite_that_changes_before_the_write_refuses_the_batch_and_nothing_is_writte
         }
     }
 }
+
+#[test]
+fn a_zero_rule_of_either_rule_version_names_its_suite_as_compliance() {
+    let rule = |version: &str, suite: &str| {
+        json!({
+            "$type": format!("rules/rule/{version}"),
+            "summary": "No refusals.",
+            "checker": {"check": "zero", "suite": suite},
+        })
+        .to_string()
+    };
+    let (_scenario, host) = board(&[
+        ("rules/old.json", rule("v1", "/suites/old-one")),
+        ("rules/new.json", rule("v2", "/suites/new-one")),
+    ]);
+    let neighbours = Neighbours::read(&host).unwrap();
+    for suite in ["/suites/old-one", "/suites/new-one"] {
+        assert_eq!(
+            neighbours.classify(suite, "Run it."),
+            Some((SuiteKind::Compliance, ChosenBy::ZeroRule)),
+            "{suite}"
+        );
+    }
+}
