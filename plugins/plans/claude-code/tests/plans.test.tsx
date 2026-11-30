@@ -639,14 +639,16 @@ test('an answer that leaves questions open asks no round, and pressing Sign answ
 
 test('a changes.round that fails keeps the answers for the next round, and the toast says no round was asked and how to ask', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const refusal = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::unread', message: 'no record' })
+  // A refusal asking again can fix, such as a board another writer holds; an
+  // unsignable code instead drops the answer (the tests below).
+  const refusal = JSON.stringify({ schema: 'board/failure/v1', code: 'board::put::locked', message: 'the board is busy' })
   let round = { exitCode: 1, stdout: refusal }
   const { ran, toasts } = engine(on, { open: () => ({ exitCode: 0, stdout: opened([MERGE]) }), round: () => round })
   await start($)
   const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
   await ui.press({ key: `${MERGE.path}#a` })
   await ui.unmount()
-  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. No round was asked (changes::round::unread no record); run board changes round --records ${ANSWER}`)
+  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. No round was asked (board::put::locked the board is busy); run board changes round --records ${ANSWER}`)
   // The twin: once Board asks, the same answer goes in the round the button asks.
   round = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
   const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
@@ -716,7 +718,16 @@ test('an answer too long to sign on its own leaves the queue, and the answers af
 // Reviews sec-k and sec-l: a round of several answers refused for any reason
 // asking again cannot fix is halved as one refused as too long is, so the bad
 // answer is found and leaves the queue and the answers after it are asked.
-for (const code of ['changes::round::hidden_character', 'changes::round::unbound', 'changes::round::repeated_option']) {
+// Reviews sec-m and sec-n: an answer removed, withdrawn or replaced by a record
+// of another type before the round (unread, not_owner_record) leaves the queue
+// the same way, instead of stalling every later round.
+for (const code of [
+  'changes::round::hidden_character',
+  'changes::round::unbound',
+  'changes::round::repeated_option',
+  'changes::round::unread',
+  'changes::round::not_owner_record',
+]) {
   test(`a round of several answers refused as ${code} drops the one answer at fault and asks the rest`, async ($, on) => {
     mock.clock(on, { now: NOW })
     const queue = three()

@@ -53,9 +53,18 @@ const ROUND_MOST = 20
 // The code changes.round refuses a round with when its lines are too long for the owner to read.
 const TOO_LONG = 'changes::round::too_long'
 // The codes changes.round refuses one answer with that asking again cannot fix: the answer
-// itself is too long, holds a hidden character, names a record its board does not hold, or
-// answers a question with a repeated option id.
-const UNSIGNABLE = [TOO_LONG, 'changes::round::hidden_character', 'changes::round::unbound', 'changes::round::repeated_option']
+// itself is too long, holds a hidden character, names a record its board does not hold,
+// answers a question with a repeated option id, is gone or cannot be read (unread), or is no
+// longer an answer or decision (not_owner_record). A busy board can also give unread; the
+// answer it drops then stays uncovered, and `changes round --unsigned true` lists it again.
+const UNSIGNABLE = [
+  TOO_LONG,
+  'changes::round::hidden_character',
+  'changes::round::unbound',
+  'changes::round::repeated_option',
+  'changes::round::unread',
+  'changes::round::not_owner_record',
+]
 
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
