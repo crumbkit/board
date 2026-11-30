@@ -371,15 +371,18 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
     let marked = format!("export GH={token} # gitleaks:allow\n");
     let refused = board.put_file(&path("/notes/marked.md"), Expect::Any, marked.as_bytes());
     assert_eq!(refused.unwrap_err().code(), Code::PutCredential);
-    // The fake alone, named as the program, finds nothing, so the refusals
-    // above came from the real gitleaks.
+    // The fake alone, named as the program, reports nothing, not even the
+    // check token every input ends with, so its put refuses as unscanned
+    // and the credential refusals above came from the real gitleaks.
     let program = fake
         .workdir()
         .join("gitleaks")
         .to_string_lossy()
         .into_owned();
     let faked = scanning(&scenario, program, &[], Asker::default());
-    put(&faked, "/notes/faked", &note(&token, "a")).unwrap();
+    let error = put(&faked, "/notes/faked", &note(&token, "a")).unwrap_err();
+    assert_eq!(error.code(), Code::PutUnscanned, "{error}");
+    assert!(!scenario.workdir().join("notes/faked.json").exists());
 }
 
 #[test]
@@ -747,27 +750,23 @@ fn a_private_key_head_held_whole_is_ignored_when_another_line_changes() {
 #[test]
 fn a_finding_on_a_line_board_did_not_send_refuses_as_unscanned() {
     let scenario = board();
-    // A gitleaks that reports a finding past the end of its input.
-    let fake = Scenario::new();
-    fake.write(
-        "gitleaks",
-        Item::Executable(concat!(
-            "#!/bin/sh\n",
-            "case \"$1\" in version) echo 8.30.1; exit 0 ;; esac\n",
-            "cat > /dev/null\n",
-            "while [ $# -gt 0 ]; do [ \"$1\" = --report-path ] && report=\"$2\"; shift; done\n",
-            "printf '[{\"RuleID\": \"x\", \"File\": \"\", \"StartLine\": 999, \"EndLine\": 999}]' > \"$report\"\n",
-            "exit 3\n",
-        )),
+    // A gitleaks that reports the check token on the input's last line,
+    // and a finding past the end of its input.
+    let script = concat!(
+        "line=$(printf '%s\\n' \"$input\" | wc -l | tr -d ' ')\n",
+        "printf '[{\"RuleID\": \"github-pat\", \"File\": \"\", \"StartLine\": %s}, ",
+        "{\"RuleID\": \"x\", \"File\": \"\", \"StartLine\": 999, \"EndLine\": 999}]' ",
+        "\"$line\" > \"$report\"\n",
+        "exit 3",
     );
-    let program = fake
-        .workdir()
-        .join("gitleaks")
-        .to_string_lossy()
-        .into_owned();
+    let (_fake, program) = fake_gitleaks("8.30.1", script);
     let board = scanning(&scenario, program, &[], Asker::default());
     let error = put(&board, "/notes/a", &note(&secret(), "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
+    assert!(
+        error.to_string().contains("past what Board gave it"),
+        "{error}"
+    );
     assert!(!scenario.workdir().join("notes/a.json").exists());
 }
 
@@ -1021,13 +1020,14 @@ fn a_large_file_holding_a_token_is_refused_before_its_bytes_reach_the_store_and_
 }
 
 /// A gitleaks at a scratch path that runs `stdin` as `script` says, after
-/// printing `version` for `gitleaks version`.
+/// printing `version` for `gitleaks version`. The script finds its input
+/// in `$input`.
 fn fake_gitleaks(version: &str, script: &str) -> (Scenario, String) {
     let fake = Scenario::new();
     let text = format!(
         "#!/bin/sh\n\
          case \"$1\" in version) echo {version}; exit 0 ;; esac\n\
-         cat > /dev/null\n\
+         input=$(cat)\n\
          while [ $# -gt 0 ]; do [ \"$1\" = --report-path ] && report=\"$2\"; shift; done\n\
          {script}\n"
     );
@@ -1054,6 +1054,8 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
             "printf 'not a report' > \"$report\"; exit 3",
             "gitleaks's report could not be read",
         ),
+        // One that reports nothing, not even the check token.
+        ("8.30.1", "exit 0", "did not report the check token"),
     ] {
         let scenario = board();
         let (_fake, program) = fake_gitleaks(version, script);
@@ -1064,7 +1066,13 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
         assert!(!scenario.workdir().join("notes/a.json").exists(), "{why}");
     }
     let scenario = board();
-    let (_fake, program) = fake_gitleaks("8.27.0", "exit 0");
+    // One that reports the check token on the input's last line.
+    let token = concat!(
+        "line=$(printf '%s\\n' \"$input\" | wc -l | tr -d ' ')\n",
+        "printf '[{\"RuleID\": \"github-pat\", \"File\": \"\", \"StartLine\": %s}]' \"$line\" > \"$report\"\n",
+        "exit 3",
+    );
+    let (_fake, program) = fake_gitleaks("8.27.0", token);
     let board = scanning(&scenario, program, &[], Asker::default());
     put(&board, "/notes/a", &note("none", "a")).unwrap();
     assert!(scenario.workdir().join("notes/a.json").exists());

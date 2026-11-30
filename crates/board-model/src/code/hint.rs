@@ -571,7 +571,7 @@ fn generic(code: Code) -> &'static str {
             "remove the value at the line the message names; for a test value, use a placeholder gitleaks allows or build it at run time; to store it anyway, put that one path again with `--allow-credential <rule>`, outside a batch, which needs the owner's Touch ID approval"
         }
         Code::PutUnscanned => {
-            "install gitleaks 8.27.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks, or run the put again; nothing was written"
+            "install gitleaks 8.27.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks, or run the put again; when the message says gitleaks skipped the input, change the first lines of the written file or the commit message so they no longer look like a file type, such as an archive or a disk image; nothing was written"
         }
         Code::PutBulkReason => {
             "give --bulk one line of 1 to 80 characters that says why the commit touches many files, such as `--bulk 'migrate flows'`"

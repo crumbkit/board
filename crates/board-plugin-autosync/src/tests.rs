@@ -709,3 +709,75 @@ fn a_repository_whose_log_encoding_is_utf16_has_its_messages_scanned_as_utf8_and
         crate::scan::Scanned::Clean
     );
 }
+
+/// Removes `file` on `parent` in the repository at `at`, with `message`,
+/// as `board rm -m` commits, and returns the commit's id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn removed(at: &Path, parent: &str, file: &str, message: &str) -> String {
+    let git = |arguments: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(at)
+            .args(arguments)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    git(&["checkout", "-q", "--detach", parent]);
+    git(&["rm", "-q", "--", file]);
+    git(&["commit", "-q", "-m", message]);
+    git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_pushed_removal_whose_message_has_a_signature_at_an_offset_and_a_token_fails_the_scan_and_its_twins_are_held_and_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // `DICM` at byte 128 of the names scan's input, which starts with the
+    // lead line and then this message.
+    let pad = "y".repeat(128 - board_ops::gitleaks::LEAD.len());
+    let skipped = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &format!("{pad}DICM\n\ndrop {token}"),
+    );
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &skipped)),
+        crate::scan::Scanned::Failed(crate::scan::ScanFailure::Skipped)
+    );
+    let held = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &format!("{pad}none\n\ndrop {token}"),
+    );
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].line, 3, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = removed(at, &base, "notes/a.md", &format!("{pad}none\n\ndrop a"));
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}

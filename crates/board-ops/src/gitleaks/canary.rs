@@ -1,0 +1,104 @@
+//! The check token every `gitleaks stdin` input ends with, so a scan
+//! proves it read its input. gitleaks scans nothing and exits 0 when the
+//! first bytes it reads match a file type it does not read, and some types
+//! are matched at a fixed offset (`DICM` at byte 128, `ustar` at 257,
+//! `CD001` at 32769), so no first line Board adds can rule every skip out.
+//! A report that lacks the token is a skipped input.
+
+use super::{LEAD, Reported};
+
+/// The characters of the token's random part.
+const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/// How many random characters follow the token's prefix, as gitleaks's
+/// `github-pat` rule needs.
+const RANDOM: usize = 36;
+
+/// A token gitleaks's `github-pat` rule reports, made for one scan: its
+/// prefix from two pieces, so no source line holds one, and 36 random
+/// characters, so no input can know it. `None` when the system gives no
+/// random bytes.
+fn fresh() -> Option<String> {
+    let mut token = ["gh", "p_"].concat();
+    let mut drawn = [0_u8; 64];
+    while token.len() < 4 + RANDOM {
+        getrandom::fill(&mut drawn).ok()?;
+        // 248 is the largest multiple of 62 a byte holds, so every
+        // character is as likely as every other.
+        for byte in drawn.into_iter().filter(|byte| *byte < 248) {
+            if token.len() < 4 + RANDOM {
+                token.push(char::from(ALPHABET[usize::from(byte) % ALPHABET.len()]));
+            }
+        }
+    }
+    Some(token)
+}
+
+/// One scan's input as gitleaks reads it: [`LEAD`], the input, and a line
+/// holding a fresh check token, with the line the token is on.
+pub struct Checked {
+    bytes: Vec<u8>,
+    /// From 1, in what gitleaks reads.
+    line: u64,
+}
+
+/// Shows only the token's line: the bytes may hold a credential.
+impl std::fmt::Debug for Checked {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        (formatter.debug_struct("Checked"))
+            .field("line", &self.line)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Checked {
+    /// `input` between [`LEAD`] and a fresh check token, or `None` when no
+    /// token can be made.
+    pub fn new(input: &[u8]) -> Option<Self> {
+        let token = fresh()?;
+        let mut bytes = Vec::with_capacity(LEAD.len() + input.len() + token.len() + 2);
+        bytes.extend_from_slice(LEAD.as_bytes());
+        bytes.extend_from_slice(input);
+        if !bytes.ends_with(b"\n") {
+            bytes.push(b'\n');
+        }
+        let before = (bytes.iter()).fold(0_u64, |lines, byte| lines + u64::from(*byte == b'\n'));
+        let line = before.saturating_add(1);
+        bytes.extend_from_slice(token.as_bytes());
+        bytes.push(b'\n');
+        Some(Self { bytes, line })
+    }
+
+    /// What gitleaks reads on stdin.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The findings of `found` in the input, each line numbered as in the
+    /// input after [`LEAD`], or `None` when no finding is on the token's
+    /// line, so gitleaks skipped the input. A finding on the lead line is
+    /// numbered 0.
+    #[must_use]
+    pub fn found(&self, found: Vec<Reported>) -> Option<Vec<Reported>> {
+        let (token, input): (Vec<Reported>, Vec<Reported>) = found
+            .into_iter()
+            .partition(|finding| finding.line == self.line);
+        if token.is_empty() {
+            return None;
+        }
+        Some(unlead(input))
+    }
+}
+
+/// `found`, from an input that started with [`LEAD`], each line numbered
+/// as in the input after it; a finding on the lead line is numbered 0.
+fn unlead(found: Vec<Reported>) -> Vec<Reported> {
+    (found.into_iter())
+        .map(|finding| Reported {
+            line: finding.line.saturating_sub(1),
+            end_line: finding.end_line.saturating_sub(1),
+            ..finding
+        })
+        .collect()
+}

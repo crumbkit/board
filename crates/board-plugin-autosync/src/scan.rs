@@ -102,6 +102,9 @@ pub(crate) enum ScanFailure {
     TimedOut,
     Exited(Option<i32>),
     Unreadable,
+    /// The names scan's report lacks the check token its input ends with,
+    /// so gitleaks skipped the messages and paths.
+    Skipped,
 }
 
 impl ScanFailure {
@@ -112,6 +115,7 @@ impl ScanFailure {
             Self::Exited(Some(code)) => format!("gitleaks exited with {code}"),
             Self::Exited(None) => "gitleaks was stopped by a signal".to_owned(),
             Self::Unreadable => "gitleaks's report could not be read".to_owned(),
+            Self::Skipped => "gitleaks did not report the check token Board ends the commit messages and paths with, so it skipped them; a message's first bytes may look like a file type gitleaks does not read".to_owned(),
         }
     }
 }
@@ -229,8 +233,10 @@ impl Scan {
     /// The findings in the messages of the commits `range` names in
     /// `board`, and in the paths each touches, from `gitleaks stdin` at nice
     /// 10, run in `scratch`, where its report goes, after
-    /// [`board_ops::gitleaks::LEAD`], so no message can make gitleaks read
-    /// the input as a program and skip it. A finding names its commit, `commit
+    /// [`board_ops::gitleaks::LEAD`] and before a check token
+    /// ([`board_ops::gitleaks::Checked`]). A report that lacks the token
+    /// fails as [`ScanFailure::Skipped`], so a message whose bytes make
+    /// gitleaks skip its input stops the push. A finding names its commit, `commit
     /// message` or `file name` for its file, and its line among that
     /// commit's message lines or paths; it holds neither text. A line
     /// ending `gitleaks:allow` is not let through.
@@ -266,6 +272,8 @@ impl Scan {
         if input.is_empty() {
             return Ok(Vec::new());
         }
+        let checked =
+            board_ops::gitleaks::Checked::new(input.as_bytes()).ok_or(ScanFailure::Unreadable)?;
         let report = scratch.join("names.json");
         let arguments: Vec<String> = [
             "-n",
@@ -289,7 +297,7 @@ impl Scan {
                 program: NICE,
                 arguments: &arguments,
                 directory: Some(scratch),
-                input: &board_ops::gitleaks::led(input.as_bytes()),
+                input: checked.bytes(),
                 deadline: self.deadline,
                 added: &[],
             },
@@ -298,14 +306,16 @@ impl Scan {
         let reported = match ran {
             Err(ProcessError::NotStarted { .. }) => return Err(ScanFailure::NotStarted),
             Err(_) => return Err(ScanFailure::TimedOut),
-            Ok(exited) if exited.code == Some(0) => return Ok(Vec::new()),
+            // Every input holds the check token, so a clean exit is a skip.
+            Ok(exited) if exited.code == Some(0) => return Err(ScanFailure::Skipped),
             Ok(exited) if exited.code == Some(FOUND) => {
                 board_ops::gitleaks::read_report(&report).filter(|found| !found.is_empty())
             }
             Ok(exited) => return Err(ScanFailure::Exited(exited.code)),
         };
         let reported = reported.ok_or(ScanFailure::Unreadable)?;
-        (board_ops::gitleaks::unlead(reported).into_iter())
+        let reported = checked.found(reported).ok_or(ScanFailure::Skipped)?;
+        (reported.into_iter())
             .map(|found| {
                 let at = (found.line.checked_sub(1)).and_then(|at| usize::try_from(at).ok());
                 let (commit, file, line) = at

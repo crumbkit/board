@@ -388,3 +388,75 @@ fn a_refused_command_line_prints_no_token_and_quotes_a_plain_value_as_given() {
         assert!(shown.contains(plain), "{line:?}: {shown}");
     }
 }
+
+#[test]
+fn an_unknown_flag_whose_token_sits_after_a_signature_gitleaks_skips_is_never_printed_and_its_twin_shows_only_the_token_cut()
+ {
+    let (scenario, token) = (uncommitted(), secret());
+    let marker = "plain7marker";
+    let ran = scanned(
+        scenario.workdir(),
+        gitleaks(),
+        None,
+        &["put", "/tasks/a", &format!("--{marker}")],
+        b"",
+    );
+    let stderr = text(&ran.stderr);
+    assert!(ran.stdout.is_empty(), "{}", text(&ran.stdout));
+    let at = stderr.find(marker).expect("clap quotes the flag");
+    // `DICM` at byte 128 of the redaction's input, which is the lead line
+    // and then stderr.
+    let pad = "y".repeat(128 - board_ops::gitleaks::LEAD.len() - at - marker.len());
+    for (signature, whole) in [("DICM", true), ("none", false)] {
+        let flag = format!("--{marker}{pad}{signature}{token}");
+        let ran = scanned(
+            scenario.workdir(),
+            gitleaks(),
+            None,
+            &["put", "/tasks/a", &flag],
+            b"",
+        );
+        let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+        assert_ne!(ran.code, 0, "{shown}");
+        assert!(!shown.contains(&token), "{signature}: {shown}");
+        assert!(!shown.contains(&token[4..]), "{signature}: {shown}");
+        // A text gitleaks skips is shown as `*` whole; its twin keeps all
+        // but the token.
+        assert_eq!(!shown.contains(&pad), whole, "{signature}: {shown}");
+    }
+}
+
+#[test]
+fn a_put_with_no_cache_folder_is_refused_as_unscanned_and_its_twin_with_one_writes() {
+    let scenario = uncommitted();
+    let environment = || board_plugin::Environment {
+        gitleaks: Some(gitleaks()),
+        ..board_plugin::Environment::default()
+    };
+    let record = task("a", "plain");
+    let arguments = ["put", "/tasks/a"];
+    let ran = board_environment(
+        scenario.workdir(),
+        None,
+        None,
+        environment(),
+        &arguments,
+        record.as_bytes(),
+    );
+    assert_ne!(ran.code, 0);
+    assert!(
+        text(&ran.stderr).contains("board::put::unscanned"),
+        "{}",
+        text(&ran.stderr)
+    );
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
+    let ran = scanned(
+        scenario.workdir(),
+        gitleaks(),
+        None,
+        &arguments,
+        record.as_bytes(),
+    );
+    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
+    assert!(scenario.workdir().join("tasks/a.json").exists());
+}

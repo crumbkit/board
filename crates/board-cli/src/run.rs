@@ -447,8 +447,9 @@ pub(super) fn run_typed(
 /// `output`, when the run failed, with each span gitleaks finds a
 /// credential in shown as `*`, whichever command refused, so no refusal
 /// prints one, such as a value clap quotes from `--expect`
-/// (docs/architecture/writes/credentials/scan.md). A run that cannot scan,
-/// with no cache directory, prints it as it is.
+/// (docs/architecture/writes/credentials/scan.md). A run with no cache
+/// directory cannot run gitleaks, so it shows as `*` each word the
+/// prefilter passes.
 fn shown(context: &Context, mut output: Output) -> Output {
     if output.code == 0 {
         return output;

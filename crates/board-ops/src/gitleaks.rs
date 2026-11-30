@@ -15,29 +15,16 @@ use board_plugin::child::{Process, ProcessError};
 /// input; 8.19 to 8.26 numbered each 10 KB chunk's lines from 1.
 pub const OLDEST: (u64, u64, u64) = (8, 27, 0);
 
-/// The first line of every `gitleaks stdin` input, since gitleaks 8.30.1
-/// scans nothing when stdin starts like a program or a bzip2, zip or PDF
-/// file. [`unlead`] takes it out of each finding's line.
+/// The first line of every `gitleaks stdin` input. gitleaks 8.30.1 scans
+/// nothing when stdin starts like a program or a bzip2, zip or PDF file,
+/// and this line lets an input that starts that way be scanned. It cannot
+/// stop every skip, since gitleaks also matches file types at fixed
+/// offsets further in, so every input also ends with a check token
+/// ([`Checked`]) whose absence from the report refuses the scan.
 pub const LEAD: &str = "board\n";
 
-/// `input` after [`LEAD`], as gitleaks reads it.
-#[must_use]
-pub fn led(input: &[u8]) -> Vec<u8> {
-    [LEAD.as_bytes(), input].concat()
-}
-
-/// `found`, from an input that started with [`LEAD`], each line numbered
-/// as in the input after it; a finding on the lead line is numbered 0.
-#[must_use]
-pub fn unlead(found: Vec<Reported>) -> Vec<Reported> {
-    (found.into_iter())
-        .map(|finding| Reported {
-            line: finding.line.saturating_sub(1),
-            end_line: finding.end_line.saturating_sub(1),
-            ..finding
-        })
-        .collect()
-}
+mod canary;
+pub use canary::Checked;
 
 /// The variables that would point gitleaks at another config.
 pub const HIDDEN: [&str; 2] = ["GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"];
@@ -135,6 +122,14 @@ pub enum Unscanned {
     TimedOut,
     Exited(Option<i32>),
     Unreadable,
+    /// gitleaks's report lacks the check token the input ends with, so it
+    /// skipped the input, as it does when the input's first bytes look
+    /// like a file type it does not read.
+    Skipped,
+    /// The run knows no cache folder to scan in.
+    NoCache,
+    /// The system gave no random bytes for the check token.
+    Unchecked,
 }
 
 impl Unscanned {
@@ -150,6 +145,9 @@ impl Unscanned {
             Self::Exited(Some(code)) => format!("gitleaks exited with {code}"),
             Self::Exited(None) => "gitleaks was stopped by a signal".to_owned(),
             Self::Unreadable => "gitleaks's report could not be read".to_owned(),
+            Self::Skipped => "gitleaks did not report the check token Board ends its input with, so it skipped the input; its first bytes may look like a file type gitleaks does not read".to_owned(),
+            Self::NoCache => "Board knows no cache folder to scan in; set HOME or XDG_CACHE_HOME".to_owned(),
+            Self::Unchecked => "Board could not make the random check token a scan ends with".to_owned(),
         }
     }
 }
@@ -163,8 +161,9 @@ pub struct Gitleaks {
     pub program: String,
     /// The variables gitleaks sees; [`HIDDEN`] is dropped.
     pub environment: Vec<(String, OsString)>,
-    /// Where each scan's `scan-` scratch directory goes.
-    pub state: PathBuf,
+    /// Where each scan's `scan-` scratch directory goes; with none, every
+    /// scan is refused as [`Unscanned::NoCache`].
+    pub state: Option<PathBuf>,
     pub deadline: Duration,
     /// Set when `gitleaks version` has passed. The scans that share this
     /// value run the check until it passes once, so a run of Board pays
@@ -173,8 +172,9 @@ pub struct Gitleaks {
 }
 
 impl Gitleaks {
-    /// The deadline of one scan.
-    pub const DEADLINE: Duration = Duration::from_secs(10);
+    /// The deadline of one scan, long enough for a loaded machine; tests
+    /// pass their own.
+    pub const DEADLINE: Duration = Duration::from_secs(30);
 
     /// Runs `program` with `environment`, scratch directories in `state`,
     /// and `deadline` for each process.
@@ -187,7 +187,23 @@ impl Gitleaks {
         Self {
             program,
             environment,
-            state,
+            state: Some(state),
+            deadline,
+            checked: Arc::default(),
+        }
+    }
+
+    /// Runs `program` as [`Gitleaks::new`] does, for a run that knows no
+    /// cache folder, so every scan refuses and nothing is written unscanned.
+    pub fn without_cache(
+        program: String,
+        environment: Vec<(String, OsString)>,
+        deadline: Duration,
+    ) -> Self {
+        Self {
+            program,
+            environment,
+            state: None,
             deadline,
             checked: Arc::default(),
         }
@@ -234,14 +250,18 @@ impl Gitleaks {
     /// in an empty scratch directory, so no gitleaks file in a board can
     /// widen what passes. It ignores `gitleaks:allow` comments, so only the
     /// owner's approval lets a credential through. The input goes after
-    /// [`LEAD`], and lines come back numbered as in `input`.
+    /// [`LEAD`] and before a check token ([`Checked`]), and lines come back
+    /// numbered as in `input`, without the token's finding. A report that
+    /// lacks the token refuses as [`Unscanned::Skipped`].
     pub fn stdin(&self, input: &[u8]) -> Result<Vec<Reported>, Unscanned> {
+        let state = self.state.as_deref().ok_or(Unscanned::NoCache)?;
+        let checked = Checked::new(input).ok_or(Unscanned::Unchecked)?;
         // A directory a killed scan left goes first. One newer than ten
         // minutes may be another put's scan, so it stays; failing to remove
         // one does not stop this scan.
-        let _ = board_index::remove_scratch_older(&self.state, SCRATCH, Duration::from_secs(600));
-        let scratch = board_index::scratch_directory(&self.state, SCRATCH)
-            .map_err(|_| Unscanned::Unreadable)?;
+        let _ = board_index::remove_scratch_older(state, SCRATCH, Duration::from_secs(600));
+        let scratch =
+            board_index::scratch_directory(state, SCRATCH).map_err(|_| Unscanned::Unreadable)?;
         let directory = scratch.path();
         if self.checked.get().is_none() {
             self.check(directory)?;
@@ -261,12 +281,13 @@ impl Gitleaks {
             &report.display().to_string(),
         ]
         .map(str::to_owned);
-        let scanned = match self.run(&arguments, directory, &led(input)) {
+        let scanned = match self.run(&arguments, directory, checked.bytes()) {
             Err(ProcessError::NotStarted { .. }) => Err(Unscanned::NotStarted),
             Err(_) => Err(Unscanned::TimedOut),
-            Ok(exited) if exited.code == Some(0) => Ok(Vec::new()),
+            // Every input holds the check token, so a clean exit is a skip.
+            Ok(exited) if exited.code == Some(0) => Err(Unscanned::Skipped),
             Ok(exited) if exited.code == Some(FOUND) => match read_report(&report) {
-                Some(found) if !found.is_empty() => Ok(unlead(found)),
+                Some(found) if !found.is_empty() => checked.found(found).ok_or(Unscanned::Skipped),
                 _ => Err(Unscanned::Unreadable),
             },
             Ok(exited) => Err(Unscanned::Exited(exited.code)),
@@ -290,7 +311,37 @@ impl Gitleaks {
     /// `U+` escapes, can end before it starts. The span shown runs one byte
     /// past its end, so it covers the match whether a release counts from 1
     /// or 2, and to the end of its last line when its end comes first.
+    ///
+    /// When gitleaks skips the texts read together ([`Unscanned::Skipped`]),
+    /// each is redacted alone, and one it still skips is shown as `*` whole,
+    /// since nothing proves what it holds.
     pub fn redact(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+        let before = texts.to_vec();
+        match self.redact_together(texts) {
+            Err(Unscanned::Skipped) => {
+                for text in texts.iter_mut() {
+                    let mut alone = [std::mem::take(text)];
+                    let redacted = self.redact_together(&mut alone);
+                    let [shown] = alone;
+                    *text = match redacted {
+                        Err(Unscanned::Skipped) => REDACTED.to_owned(),
+                        Err(other) => {
+                            *text = shown;
+                            return Err(other);
+                        }
+                        Ok(_) => shown,
+                    };
+                }
+            }
+            redacted => {
+                redacted?;
+            }
+        }
+        Ok(texts != before.as_slice())
+    }
+
+    /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
+    fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
             let (input, starts) = joined(texts);

@@ -119,10 +119,9 @@ pub(super) fn mending(context: &Context) -> Mending {
 /// the environment names, which is `board_ops::gitleaks::TRUSTED` on the
 /// command line and never one found on `PATH`, in scratch directories
 /// under the cache, allowing the rules `--allow-credential` names. With no
-/// cache directory, or in a test that names no gitleaks, nothing is
-/// scanned.
+/// cache directory every scan refuses as unscanned, so nothing is written
+/// unscanned. In a test that names no gitleaks, nothing is scanned.
 pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Credentials> {
-    let cache = context.cache.as_ref()?;
     let environment = &context.environment;
     let program = environment
         .gitleaks
@@ -133,13 +132,17 @@ pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Crede
     let variables = (passed.into_iter())
         .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
         .collect();
-    Some(Credentials {
-        gitleaks: Gitleaks::new(
+    let gitleaks = match &context.cache {
+        Some(cache) => Gitleaks::new(
             program,
             variables,
             cache.join("board").join("gitleaks"),
             Gitleaks::DEADLINE,
         ),
+        None => Gitleaks::without_cache(program, variables, Gitleaks::DEADLINE),
+    };
+    Some(Credentials {
+        gitleaks,
         allowed: allowed.to_vec(),
     })
 }
