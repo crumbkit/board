@@ -245,6 +245,8 @@ fn the_adopt_check_needs_one_owner_decision_whose_refs_name_both_the_draft_and_t
             &json!({"refs": ["/changes/author/draft", "/evals/trial"], "by": {"person": PERSON}}),
         ),
     );
+    assert_eq!(gate_of(&board, AUTHOR)[0].1, "missing");
+    board.sign(&["/changes/author/adopted"]);
     let gate = gate_of(&board, AUTHOR);
     assert_eq!(
         (gate[0].1.as_str(), gate[1].2.as_str()),

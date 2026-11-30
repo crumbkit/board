@@ -144,7 +144,13 @@ fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signe
     let older = signed(&named, &revisions, &answers, |shown| {
         Ok((plan_of(shown) != "/changes/t/plans/2").then(report))
     });
-    assert_eq!(older, Approval::Signed("/changes/t/plans/1".to_owned()));
+    assert_eq!(
+        older,
+        Approval::Signed {
+            revision: "/changes/t/plans/1".to_owned(),
+            answer: "/a/1".to_owned()
+        }
+    );
     let none = signed(&named, &revisions, &answers, |_| Ok(None));
     assert_eq!(none, Approval::None);
     let personal = signed(&named, &revisions, &answers, |_| {

@@ -23,6 +23,7 @@ use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
+use crate::round::{self, Rounds};
 use crate::rules::{
     Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
     on_plan,
@@ -155,7 +156,7 @@ pub(crate) fn observe_known(
     }
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
-            .map_err(|refusal| format!("{} {}", refusal.code, refusal.message));
+            .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
         found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {
@@ -165,7 +166,29 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Accepted) {
         found.accepted = accepted_answers(host, &found.records)?;
     }
+    if wanted.contains(&Read::Covered) {
+        covered(host, &mut found)?;
+    }
     Ok(found)
+}
+
+/// Adds to `found` the answers and decisions the owner signed: those an
+/// approved round in the personal board names with their current content,
+/// and the answer a signed `changes.approve` followed when a check read
+/// that approval, or why Board could not read the rounds.
+fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
+    let root = match (host.board_root(), &found.board) {
+        (None, Some(root)) => round::root_of(std::path::Path::new(root)),
+        _ => round::host_root(host)?,
+    };
+    let candidates = round::candidates(&found.records, &found.accepted);
+    let signed = Rounds::read(host).and_then(|rounds| rounds.cover(&root, &candidates));
+    match signed {
+        Ok(signed) => found.covered = signed,
+        Err(why) => found.covered_unread = Some(why),
+    }
+    found.covered.extend(round::approved(&found.approval));
+    Ok(())
 }
 
 /// What Board reads at each path a difference of a conformance record in

@@ -20,6 +20,7 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
             &json!({"decision": "Agreed.", "refs": [RECORD], "by": {"person": PERSON}}),
         ),
     );
+    board.sign(&["/decisions/data"]);
     board.change_at(
         "changes/t.json",
         "land",

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, QUESTION_TYPE, names_whole, owner_choices};
 use super::{
-    NO_HEAD, Observed, objects, owner_answered, pattern, same_commit, signed_decisions, strings,
+    NO_HEAD, Observed, objects, owner_gave, pattern, same_commit, signed_decisions, strings,
 };
 use crate::change::{NOT_FOUND, name_in};
 use crate::plan::answers::Ux;
@@ -344,13 +344,14 @@ fn difference(each: &Map<String, Value>) -> String {
 
 /// Whether the owner has answered the question a difference names, so the
 /// difference no longer blocks: an attached plans/answer/v1 for it that
-/// names a person or the owner's surface that wrote it.
+/// the owner signed (`gates::owner_gave`).
 fn cleared(observed: &Observed, each: &Map<String, Value>) -> bool {
     let Some(question) = each.get("question").and_then(Value::as_str) else {
         return false;
     };
-    (observed.records.of_type(ANSWER_TYPE)).any(|(_, answer)| {
-        answer.get("question").and_then(Value::as_str) == Some(question) && owner_answered(answer)
+    (observed.records.of_type(ANSWER_TYPE)).any(|(path, answer)| {
+        answer.get("question").and_then(Value::as_str) == Some(question)
+            && owner_gave(observed, path)
     })
 }
 
@@ -377,11 +378,11 @@ fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)>
             format!("the record there is a {kind}, not a {ANSWER_TYPE}"),
         ));
     }
-    if !owner_answered(body) {
+    if !owner_gave(observed, path) {
         return Some((
             "changes::ux::acceptance_not_owner",
-            "the answer names no person in by.person and no surface of the owner's in \
-             written_by, so the owner did not give it"
+            "no round the owner signed names the answer with its current content, so the owner \
+             did not give it; ask the owner to sign it with `board changes round`"
                 .to_owned(),
         ));
     }

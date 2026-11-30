@@ -8,9 +8,8 @@ use std::collections::BTreeSet;
 use super::remedy::{Values, fill, unfilled};
 use super::revision::{self, NONE, Standing, TOUCH_ID, meeting};
 use super::{
-    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, owner_answered,
-    owner_signed, reviewed_head, route_missing, same_commit, signed_decisions, strings,
-    task_missing, unset,
+    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, owner_gave,
+    reviewed_head, route_missing, same_commit, signed_decisions, strings, task_missing, unset,
 };
 use board_plugin::shape::Record;
 
@@ -272,10 +271,11 @@ fn names(observed: &Observed, target: &Target, each: &str) -> bool {
     }
 }
 
-/// Whether the record `body` meets every condition of `rules`, with the
-/// change's `head` when they name one.
+/// Whether the record `body` at `path` meets every condition of `rules`,
+/// with the change's `head` when they name one.
 pub(super) fn meets(
     observed: &Observed,
+    path: &str,
     body: &Map<String, Value>,
     rules: &Where,
     head: Option<&str>,
@@ -295,12 +295,7 @@ pub(super) fn meets(
         (finding.get("severity").and_then(Value::as_str))
             .is_some_and(|severity| severities.iter().any(|each| each.as_str() == severity))
     });
-    let signed = rules.owner_signed != Some(true)
-        || if answer {
-            owner_answered(body)
-        } else {
-            owner_signed(body)
-        };
+    let signed = rules.owner_signed != Some(true) || owner_gave(observed, path);
     let refs = if answer {
         chose_change(observed, body)
     } else {
@@ -332,14 +327,14 @@ fn passed_after(observed: &Observed, each: &flow::Check) -> Option<String> {
     let head = observed.change.head.as_deref()?;
     let kind = each.record_type.as_deref()?;
     let records = || observed.records.of_type(kind);
-    if records().any(|(_, body)| {
-        meets(observed, body, rules, Some(head), false)
+    if records().any(|(path, body)| {
+        meets(observed, path, body, rules, Some(head), false)
             && same_commit(reviewed_head(body).as_ref(), head)
     }) {
         return None;
     }
     records()
-        .filter(|(_, body)| meets(observed, body, rules, Some(head), false))
+        .filter(|(path, body)| meets(observed, path, body, rules, Some(head), false))
         .find_map(|(path, body)| {
             let commits = accepted_after(observed, body, rules)?.as_ref().ok()?;
             let shown: Vec<&str> = commits.iter().map(String::as_str).collect();
@@ -401,7 +396,7 @@ pub(super) fn chosen_option<'a>(
 /// option it chose.
 pub(super) fn owner_choices(observed: &Observed) -> impl Iterator<Item = (&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter(|(_, body)| owner_answered(body))
+        .filter(|(path, _)| owner_gave(observed, path))
         .filter_map(|(path, body)| Some((path, chosen_option(observed, body)?)))
 }
 
@@ -516,7 +511,7 @@ pub(super) fn owners_judged(
     let passing = meeting(observed, each, rules, None).filter(|(path, _, _)| !lapsed(path));
     let count = counted(passing, each);
     // The owner's Touch ID approval counts once.
-    let signed = matches!(observed.approval, Approval::Signed(_)) && !lapsed(TOUCH_ID);
+    let signed = matches!(observed.approval, Approval::Signed { .. }) && !lapsed(TOUCH_ID);
     let count = count + usize::from(signed);
     let min = each.min.map_or(1, |min| min as usize);
     if count >= min {
@@ -573,7 +568,7 @@ fn records_detail(
         format!(" whose refs name {}", targets.join(" and "))
     };
     let signed = if rules.owner_signed == Some(true) {
-        " that the owner signed with by.person"
+        " that a round the owner signed names"
     } else {
         ""
     };
@@ -656,13 +651,14 @@ pub(super) fn understood_missing(observed: &Observed, each: &flow::Check) -> Opt
     };
     if !signed && !answered() {
         return Some(format!(
-            "no attached plans/decision/v1 the owner signed with by.person references an \
-             attached {UNDERSTANDING_TYPE} of this change's {}, nor does an attached answer \
-             from the owner choose an option naming the change and that record{}; run the \
-             understanding-check skill, then have the owner sign a decision with by.person whose \
-             refs name its record, or answer the question `board changes ask` files",
+            "no attached plans/decision/v1 that a round the owner signed names references an \
+             attached {UNDERSTANDING_TYPE} of this change's {}, nor does such an answer choose \
+             an option naming the change and that record{}{}; run the understanding-check \
+             skill, then have the owner answer the question `board changes ask` files and sign \
+             the answer with `board changes round`",
             subject_word(subject),
-            unnamed_records(observed, &understood)
+            unnamed_records(observed, &understood),
+            super::rounds_unread(observed)
         ));
     }
     let wanted = each.rechecks? as usize;

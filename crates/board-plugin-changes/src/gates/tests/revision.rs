@@ -256,9 +256,8 @@ fn a_decision_whose_refs_name_the_current_revision_approves_only_when_it_decides
     assert_eq!(status, Status::Missing);
     assert!(
         detail.starts_with(
-            "no plans/decision/v1 that the owner signed with by.person whose refs name \
-             /changes/t and that decides a revision of the plan, such as /changes/t/plans/1, is \
-             attached"
+            "no plans/decision/v1 whose refs name /changes/t and that decides a revision of the \
+             plan, such as /changes/t/plans/1, is attached"
         ),
         "{detail}"
     );
@@ -479,7 +478,10 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
         &stores(),
         &json!({"paths": ["/repos/x/tests/a.rs"]}),
     );
-    let signed = || Approval::Signed(EARLIER.to_owned());
+    let signed = || Approval::Signed {
+        revision: EARLIER.to_owned(),
+        answer: "/a/1".to_owned(),
+    };
     assert_eq!(
         approval(&none, signed()),
         (
@@ -501,7 +503,13 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
     );
     let current = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
     assert_eq!(
-        approval(&current, Approval::Signed(CURRENT.to_owned())),
+        approval(
+            &current,
+            Approval::Signed {
+                revision: CURRENT.to_owned(),
+                answer: "/a/1".to_owned()
+            }
+        ),
         (Status::Pass, String::new())
     );
 }
@@ -511,7 +519,13 @@ fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
     let text = PLAN.replace("A suite stops.", "A suite stops and retries.");
     let given = answered_earlier(&text, &stores(), &json!({}));
     assert_eq!(
-        approval(&given, Approval::Signed(CURRENT.to_owned())),
+        approval(
+            &given,
+            Approval::Signed {
+                revision: CURRENT.to_owned(),
+                answer: "/a/1".to_owned()
+            }
+        ),
         (Status::Pass, String::new())
     );
 }

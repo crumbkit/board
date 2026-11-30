@@ -69,6 +69,10 @@ struct Given {
     /// The records Board reads at the paths a difference's `accepted`
     /// names, attached or not.
     accepted: Records,
+    /// The answers and decisions a round the owner signed covers; none
+    /// covers every attached or accepted answer and decision, as once the
+    /// owner signs them.
+    covered: Option<Vec<&'static str>>,
 }
 
 /// The version of the development flow shipped before plans gave typed
@@ -106,6 +110,7 @@ fn given(phase: &'static str) -> Given {
         rechecks: None,
         revisions: None,
         accepted: Vec::new(),
+        covered: None,
     }
 }
 
@@ -145,6 +150,17 @@ impl Given {
     fn accepted(mut self, accepted: Records) -> Self {
         self.accepted = accepted;
         self
+    }
+
+    /// A round the owner signed covers only `paths`.
+    fn covered(mut self, paths: Vec<&'static str>) -> Self {
+        self.covered = Some(paths);
+        self
+    }
+
+    /// No round the owner signed covers any record.
+    fn uncovered(self) -> Self {
+        self.covered(Vec::new())
     }
 
     fn plan(mut self, plan: Option<&str>) -> Self {
@@ -237,6 +253,13 @@ impl Given {
                 ((*rule).to_owned(), Some(files))
             })
             .collect();
+        observed.covered = match &self.covered {
+            Some(paths) => paths.iter().map(|each| (*each).to_owned()).collect(),
+            None => (self.records.iter().chain(&self.accepted))
+                .filter(|(_, (kind, _))| ["plans/answer/v1", "plans/decision/v1"].contains(kind))
+                .map(|(path, _)| (*path).to_owned())
+                .collect(),
+        };
         observed.revisions = self.revisions.clone().unwrap_or_else(|| {
             let attached: Vec<&str> = self.records.iter().map(|(path, _)| *path).collect();
             let record = json!({
@@ -315,25 +338,27 @@ fn statuses(pairs: &[(&str, &'static str)]) -> BTreeMap<String, &'static str> {
 /// The person a fixture decision of the owner's names in `by`.
 pub(crate) const PERSON: &str = "pat";
 
-/// The four ways a decision says who wrote it, each with whether an owner
-/// check counts it: a `by` of a program and session only, an empty
-/// person, a hook's stub that names a person, and the owner's.
+/// The four ways a decision says who wrote it: a `by` of a program and
+/// session only, an empty person, a hook's stub that names a person, and
+/// the owner's. Each is a claim any writer can make, so an owner check
+/// counts each alike once a round the owner signed covers it, as the
+/// fixture's does, and none that no round covers.
 fn signers() -> [(&'static str, Value, bool); 4] {
     [
         (
             "no person",
             json!({"by": {"program": "claude-code", "session": "s"}}),
-            false,
+            true,
         ),
         (
             "empty person",
             json!({"by": {"person": "", "program": "claude-code"}}),
-            false,
+            true,
         ),
         (
             "hook stub",
             json!({"by": {"person": PERSON}, "written_by": "hook"}),
-            false,
+            true,
         ),
         ("the owner's", json!({"by": {"person": PERSON}}), true),
     ]
@@ -345,21 +370,20 @@ pub(crate) fn judged(counts: impl Fn(&Value) -> bool) -> [Vec<(&'static str, boo
     compared(signers(), counts)
 }
 
-/// The ways an answer says who wrote it, each with whether an owner check
-/// counts it: one that names a person, or a surface of the owner's in
-/// `written_by`, counts; one with neither, or with either not a string,
-/// does not.
+/// The ways an answer says who wrote it. Each is a claim any writer can
+/// make, so an owner check counts each alike once a round the owner signed
+/// covers it, as the fixture's does.
 fn answerers() -> [(&'static str, Value, bool); 8] {
     [
         (
             "no person",
             json!({"by": {"program": "claude-code", "session": "s"}}),
-            false,
+            true,
         ),
         (
             "empty person",
             json!({"by": {"person": "", "program": "claude-code"}}),
-            false,
+            true,
         ),
         (
             "the pane's",
@@ -372,16 +396,16 @@ fn answerers() -> [(&'static str, Value, bool); 8] {
             true,
         ),
         ("the owner's", json!({"by": {"person": PERSON}}), true),
-        ("a person not a string", json!({"by": {"person": 1}}), false),
+        ("a person not a string", json!({"by": {"person": 1}}), true),
         (
             "written_by not a string",
             json!({"by": {"session": "s"}, "written_by": ["plans/pane-answer"]}),
-            false,
+            true,
         ),
         (
             "empty written_by",
             json!({"by": {"session": "s"}, "written_by": ""}),
-            false,
+            true,
         ),
     ]
 }
@@ -404,13 +428,12 @@ fn compared<const N: usize>(
 
 /// What the owner-approval check of the fixture change says when nothing
 /// passes it.
-const UNMET: &str = "no plans/decision/v1 that the owner signed with by.person whose refs name \
-     /changes/t and that decides a revision of the plan, such as /changes/t/plans/1, is \
-     attached, nor a plans/answer/v1 from the owner (one that names `by.person`, or was written \
-     through the owner's questions pane, Board.app or /ask) that chose the `approve` option of \
-     an attached question blocking /changes/t, whose text names /changes/t and a revision of the \
-     plan, as the question `board changes ask` files does, nor the owner's Touch ID approval of \
-     changes.approve for the current plan";
+const UNMET: &str = "no plans/decision/v1 whose refs name /changes/t and that decides a \
+     revision of the plan, such as /changes/t/plans/1, is attached, nor a plans/answer/v1 that \
+     chose the `approve` option of an attached question blocking /changes/t, whose text names \
+     /changes/t and a revision of the plan, as the question `board changes ask` files does, that \
+     a round the owner signed names with its current content, nor the owner's Touch ID approval \
+     of changes.approve for the current plan";
 
 /// `body` with each of `fields` over it.
 pub(crate) fn by(mut body: Value, fields: &Value) -> Value {
@@ -586,8 +609,6 @@ fn the_owners_answer_whose_chosen_option_names_the_change_meets_owner_approval()
     }
     // The other option, though the answer's words name the change.
     assert_eq!(approval(answer(PATH, "b", &owners)), unmet);
-    let program = json!({"by": {"program": "claude-code"}});
-    assert_eq!(approval(answer(PATH, "approve", &program)), unmet);
     // The answer alone, without its question attached.
     let alone = answer(PATH, "approve", &owners).split_off(1);
     assert_eq!(approval(alone), unmet);
@@ -1021,11 +1042,11 @@ fn data_that_is_not_none_needs_a_decision_referencing_this_changes_understanding
     );
     assert_eq!(
         detail(&plan, "data-signed", Vec::new()),
-        "no attached plans/decision/v1 the owner signed with by.person references an attached \
-         changes/understanding/v1 of this change's data, nor does an attached answer from the \
-         owner choose an option naming the change and that record; run the understanding-check \
-         skill, then have the owner sign a decision with by.person whose refs name its record, or \
-         answer the question `board changes ask` files"
+        "no attached plans/decision/v1 that a round the owner signed names references an \
+         attached changes/understanding/v1 of this change's data, nor does such an answer choose \
+         an option naming the change and that record; run the understanding-check skill, then \
+         have the owner answer the question `board changes ask` files and sign the answer with \
+         `board changes round`"
     );
     let routed = (given("plan").prose().plan(Some(&plan))).with(json!({"route": "owner"}));
     assert_eq!(routed.code("data-signed"), "changes::data::not_signed");

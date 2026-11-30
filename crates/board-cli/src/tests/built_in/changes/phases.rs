@@ -36,6 +36,7 @@ fn signed_data(board: &Changes) -> [&'static str; 2] {
         "decisions/data.json",
         &decision(&json!({"refs": [understood]})),
     );
+    board.sign(&["/decisions/data"]);
     [understood, "/decisions/data"]
 }
 
@@ -213,6 +214,7 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
         "decisions/owner.json",
         &decision(&json!({"refs": [CHANGE], "decides": "/changes/t/plans/1"})),
     );
+    board.sign(&["/decisions/owner"]);
     let data = signed_data(&board);
     board.change_at(
         "changes/t.json",
@@ -823,6 +825,7 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_a_decisio
         "changes::ux::not_agreed"
     );
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.sign(&["/decisions/ux"]);
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     assert_eq!(advanced(&board), "build");
 }
@@ -861,6 +864,7 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
         "words": "Agree it.", "answered": "2026-11-01T10:01:00Z", "by": {"person": PERSON},
     });
     board.write("answers/ux.json", &answer.to_string());
+    board.sign(&["/answers/ux"]);
     board.call("attach", &at(&json!({"ref": "/answers/ux"})));
     assert_eq!(
         board.refusal("advance", &path())["code"],
@@ -874,6 +878,7 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
 fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_written() {
     let board = Changes::new();
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.sign(&["/decisions/ux"]);
     planned_change(
         &board,
         &ux_plan(&format!("### Mockups\n\n- {MOCKUP}, version v1"), "None."),
@@ -901,6 +906,7 @@ fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_writ
 fn advance_refuses_a_mockup_with_no_version_and_moves_on_once_the_plan_names_one() {
     let board = Changes::new();
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.sign(&["/decisions/ux"]);
     let listed = |item: &str| {
         ux_plan(
             &format!("### Mockups\n\n- {item}\n\n### Neighbours\n\n- /changes/other\n"),
@@ -941,6 +947,7 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     board.call("attach", &at(&json!({"ref": "/r/1"})));
@@ -979,6 +986,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     board.call("attach", &at(&json!({"ref": "/r/1"})));
@@ -1008,6 +1016,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         r#"{"type": "object"}"#,
     );
     board.write("projects/x/answers/a1.json", &answer.to_string());
+    board.sign(&["/projects/x/answers/a1"]);
     let unrelated = board.refusal("advance", &path());
     assert!(
         unrelated
@@ -1075,6 +1084,11 @@ fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_und
         &at(&json!({"ref": "/changes/t/understanding/data"})),
     );
     board.call("attach", &at(&json!({"ref": "/decisions/data"})));
+    assert_eq!(
+        board.refusal("advance", &path())["code"],
+        "changes::data::not_signed"
+    );
+    board.sign(&["/decisions/data"]);
     assert_eq!(advanced(&board), "build");
 }
 

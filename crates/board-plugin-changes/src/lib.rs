@@ -26,6 +26,7 @@ mod prototype;
 mod ready;
 mod records;
 mod repo;
+mod round;
 mod rules;
 mod run;
 mod start;
@@ -115,7 +116,7 @@ fn output<T: JsonSchema>() -> Value {
 /// Every capability, in the order the manifest lists them. A capability
 /// that rewrites a field of a change, or ends it, is destructive; one that
 /// adds a task or reads GitHub reaches the open world.
-const CAPABILITIES: [Capability; 25] = [
+const CAPABILITIES: [Capability; 26] = [
     Capability {
         name: "start",
         description: "Create a change in the first phase of its flow, its plan to fill in and, \
@@ -465,6 +466,25 @@ const CAPABILITIES: [Capability; 25] = [
         run: approve::approve,
         input: input::<phases::PathInput>,
         output: output::<approve::Output>,
+        hints: [false, false, true, false],
+        env: &[],
+        timeout: None,
+    },
+    Capability {
+        name: "round",
+        description: "Ask the owner to sign, with one Touch ID, a round of at most 20 answers \
+            and decisions, given as records, each a path in this board or through its mounts. \
+            Each item names the board that holds the record, its path there, its type, the \
+            SHA-256 of its canonical JSON and one line the owner reads; the same list asks with \
+            the same effect id. Owner checks count an answer or a decision only when an \
+            approved round names it with its current content, or a signed approve followed it. \
+            Writes only the pending effect in the personal board, and refuses a record it \
+            cannot read, one that is not an answer or a decision, an empty list and more than \
+            20. unsigned lists the attached answers and decisions of this board's open changes \
+            that no signature covers, and writes nothing.",
+        run: round::round,
+        input: input::<round::Input>,
+        output: output::<round::Output>,
         hints: [false, false, true, false],
         env: &[],
         timeout: None,

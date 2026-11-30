@@ -359,12 +359,12 @@ pub(super) fn meeting<'a>(
     let owners = answers_count(each);
     let answers = owners.then(|| observed.records.of_type(ANSWER_TYPE));
     (observed.records.of_type(kind))
-        .filter(move |(_, body)| meets(observed, body, rules, head, false))
+        .filter(move |(path, body)| meets(observed, path, body, rules, head, false))
         .filter(move |(_, body)| !owners || approved(observed, body, false).is_some())
         .map(|(path, body)| (path, body, false))
         .chain(
             (answers.into_iter().flatten())
-                .filter(move |(_, body)| meets(observed, body, rules, head, true))
+                .filter(move |(path, body)| meets(observed, path, body, rules, head, true))
                 .map(|(path, body)| (path, body, true)),
         )
 }
@@ -385,8 +385,8 @@ pub(super) fn approvals(
             Some((path.to_owned(), standing(observed, revision)))
         })
         .collect();
-    if let Approval::Signed(signed) = &observed.approval {
-        let standing = standing(observed, signed.clone());
+    if let Approval::Signed { revision, .. } = &observed.approval {
+        let standing = standing(observed, revision.clone());
         judged.push((TOUCH_ID.to_owned(), standing));
     }
     judged
@@ -404,16 +404,16 @@ pub(super) fn unmet(observed: &Observed) -> String {
             refusal.code.as_str(),
             refusal.message
         ),
-        Approval::None | Approval::Signed(_) => String::new(),
+        Approval::None | Approval::Signed { .. } => String::new(),
     };
+    let rounds = super::rounds_unread(observed);
     format!(
-        "no plans/decision/v1 that the owner signed with by.person whose refs name {path} and \
-         that decides a revision of the plan, such as {plan}, is attached, nor a {ANSWER_TYPE} \
-         from the owner (one that names `by.person`, or was written through the owner's \
-         questions pane, Board.app or /ask) that chose the `approve` option of an attached \
-         question blocking {path}, whose text names {path} and a revision of the plan, as the \
-         question `board changes ask` files does, nor the owner's Touch ID approval of \
-         changes.approve for the current plan{unread}"
+        "no plans/decision/v1 whose refs name {path} and that decides a revision of the plan, \
+         such as {plan}, is attached, nor a {ANSWER_TYPE} that chose the `approve` option of an \
+         attached question blocking {path}, whose text names {path} and a revision of the plan, \
+         as the question `board changes ask` files does, that a round the owner signed names \
+         with its current content, nor the owner's Touch ID approval of changes.approve for the \
+         current plan{unread}{rounds}"
     )
 }
 

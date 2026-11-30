@@ -89,18 +89,21 @@ fn approval(personal: &Personal) -> (String, String) {
 }
 
 #[test]
-fn the_panes_answer_to_an_option_naming_the_change_passes_owner_approval_and_its_twin_does_not() {
+fn the_panes_signed_answer_to_an_option_naming_the_change_passes_owner_approval_and_its_twin_does_not()
+ {
     let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
     let output = answered(&personal, &["--written_by", "plans/pane-answer"]);
     assert_eq!(output["attached"], json!({"change": "/changes/t"}));
+    personal.sign(&[ANSWER]);
     assert_eq!(approval(&personal).0, "pass");
     let twin = asked("Approve the plan.");
     answered(&twin, &["--written_by", "plans/pane-answer"]);
+    twin.sign(&[ANSWER]);
     assert_eq!(approval(&twin).0, "missing");
 }
 
-/// Records the owner's decision with `board plans decide` and `flags`, and
-/// attaches it to the change.
+/// Records the owner's decision with `board plans decide` and `flags`,
+/// attaches it to the change, and has the owner sign a round of it.
 fn decided(personal: &Personal, flags: &[&str]) {
     let mut given = vec![
         "plans",
@@ -133,6 +136,7 @@ fn decided(personal: &Personal, flags: &[&str]) {
     ];
     let attached = personal.run(&attach);
     assert_eq!(attached.code, 0, "{}", text(&attached.stderr));
+    personal.sign(&[&path]);
 }
 
 /// The owner's decision that `board plans decide` writes with `--decides`
@@ -355,8 +359,9 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
-            "the owner approved plans/1 with Touch ID, and the current plan changes its `paths`, \
-             adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner again"
+            "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
+             `paths`, adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner \
+             again"
         ),
         "{detail}"
     );
@@ -366,8 +371,8 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
-            "the owner approved plans/1 with Touch ID, and the current plan changes its Data \
-             section; ask the owner again"
+            "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
+             Data section; ask the owner again"
         ),
         "{detail}"
     );
@@ -377,6 +382,7 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_
 fn a_plan_revised_through_changes_plan_after_the_panes_answer_makes_owner_approval_missing() {
     let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
     answered(&personal, &["--written_by", "plans/pane-answer"]);
+    personal.sign(&[ANSWER]);
     assert_eq!(approval(&personal), ("pass".to_owned(), String::new()));
     revise(
         &personal,
@@ -469,6 +475,12 @@ fn ask_files_and_attaches_one_question_whose_answer_passes_approval_and_data_sig
         ],
     );
     assert_eq!(code, 0, "{document}");
+    assert_eq!(approval(&personal).0, "missing");
+    let answer = document["data"]["output"]["answer"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    personal.sign(&[&answer]);
     assert_eq!(approval(&personal).0, "pass");
     let (_, next) = called(&personal, "changes.next", &["--path", "/changes/t"]);
     let gate = next["data"]["output"]["gate"].as_array().unwrap();
@@ -546,4 +558,148 @@ fn ask_files_one_question_per_plan_so_a_revised_plan_is_asked_again() {
     assert_ne!(revised["path"], first["path"]);
     let approve = revised["approve"].as_str().unwrap();
     assert!(approve.contains("/changes/t/plans/2"), "{approve}");
+}
+
+/// The review's exploit: an agent answers its own change's approval
+/// question with `--written_by plans/pane-answer`, or names a person, and
+/// owner-approval stays missing; the owner's signed round of the answer
+/// passes it, and an edit of the answer after the round makes it missing.
+#[test]
+fn a_labelled_answer_leaves_owner_approval_missing_until_the_owner_signs_a_round_of_it() {
+    for label in [["--written_by", "plans/pane-answer"], ["--person", "pat"]] {
+        let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+        answered(&personal, &label);
+        let (status, detail) = approval(&personal);
+        assert_eq!(status, "missing", "{label:?}: {detail}");
+        personal.sign(&[ANSWER]);
+        assert_eq!(approval(&personal).0, "pass", "{label:?}");
+        let mut edited = personal.record(ANSWER).unwrap();
+        edited["words"] = json!("Changed after the round.");
+        personal.write("projects/a/answers/q.json", &edited.to_string());
+        assert_eq!(approval(&personal).0, "missing", "{label:?}");
+    }
+}
+
+/// `changes.round` refuses an empty list, more than 20 records, a path
+/// that holds nothing and a record that is not an answer or a decision,
+/// each before it writes an effect; a good list writes one pending effect,
+/// and asking again with the same list gives the same id.
+#[test]
+fn round_refuses_each_bad_list_and_writes_no_effect_and_a_good_list_asks_once() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    let many: Vec<String> = (0..21)
+        .map(|n| format!("/projects/a/answers/{n}"))
+        .collect();
+    let mut over = Vec::new();
+    for each in &many {
+        over.extend(["--records", each.as_str()]);
+    }
+    let cases: [(&[&str], &str); 4] = [
+        (&[], "changes::round::empty"),
+        (&over, "changes::round::too_many"),
+        (
+            &["--records", "/projects/a/answers/none"],
+            "changes::round::unread",
+        ),
+        (&["--records", QUESTION], "changes::round::not_owner_record"),
+    ];
+    for (flags, code) in cases {
+        let (exit, refused) = called(&personal, "changes.round", flags);
+        assert_ne!(exit, 0, "{code}: {refused}");
+        assert_eq!(refused["code"], code, "{refused}");
+        assert_eq!(personal.pending(), Vec::<String>::new(), "{code}");
+    }
+    let (exit, first) = called(&personal, "changes.round", &["--records", ANSWER]);
+    assert_eq!(exit, 0, "{first}");
+    let output = &first["data"]["output"];
+    assert_eq!(output["state"], "asked", "{output}");
+    let item = &output["items"][0];
+    assert_eq!(
+        (&item["path"], &item["type"]),
+        (&json!(ANSWER), &json!("plans/answer/v1"))
+    );
+    assert!(
+        item["digest"].as_str().unwrap().starts_with("sha256:"),
+        "{item}"
+    );
+    let effect = output["effect"].as_str().unwrap().to_owned();
+    assert_eq!(personal.pending(), std::slice::from_ref(&effect));
+    let again = called(&personal, "changes.round", &["--records", ANSWER]).1;
+    assert_eq!(again["data"]["output"]["effect"], effect.as_str());
+    assert_eq!(personal.pending(), std::slice::from_ref(&effect));
+}
+
+/// `--unsigned true` lists the attached answer no signature covers, and
+/// leaves it out once the owner signs a round of it; it writes nothing.
+#[test]
+fn unsigned_lists_an_attached_answer_until_a_round_covers_it() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let listed = |personal: &Personal| {
+        let (code, document) = called(personal, "changes.round", &["--unsigned", "true"]);
+        assert_eq!(code, 0, "{document}");
+        document["data"]["output"]["unsigned"][0]["changes"].clone()
+    };
+    assert_eq!(
+        listed(&personal),
+        json!([{"change": "/changes/t", "records": [ANSWER]}])
+    );
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    personal.sign(&[ANSWER]);
+    assert_eq!(listed(&personal), json!([]));
+}
+
+/// The owner's signed changes.approve covers the answer it followed, so
+/// one answer naming the change and its data understanding check passes
+/// data-signed with no round.
+#[test]
+fn a_signed_approve_covers_the_answer_it_followed_for_data_signed_without_a_round() {
+    let personal = asked("Approve the plan.");
+    let understood = "/changes/t/understanding/data";
+    let record = json!({
+        "$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data",
+        "questions": [{"question": "Q?", "answer": "A.", "design": "A."}],
+    });
+    personal.write("changes/t/understanding/data.json", &record.to_string());
+    let attach = [
+        "call",
+        "changes.attach",
+        "--path",
+        "/changes/t",
+        "--ref",
+        understood,
+    ];
+    assert_eq!(personal.run(&attach).code, 0);
+    let input = json!({"path": "/changes/t", "project": "a", "by": {"session": "local_0a1b"}});
+    let ran = personal.run_in(
+        personal.board.workdir(),
+        &["--json", "call", "changes.ask"],
+        &input.to_string(),
+    );
+    let filed = json(&ran)["data"]["output"].clone();
+    let question = filed["path"].as_str().unwrap();
+    let (code, document) = called(
+        &personal,
+        "plans.answer",
+        &["--path", question, "--option", "approve"],
+    );
+    assert_eq!(code, 0, "{document}");
+    let signed_off = |personal: &Personal| {
+        let (_, next) = called(personal, "changes.next", &["--path", "/changes/t"]);
+        let gate = next["data"]["output"]["gate"].as_array().unwrap().clone();
+        (gate.into_iter())
+            .find(|each| each["check"] == "data-signed")
+            .unwrap()["status"]
+            .clone()
+    };
+    assert_eq!(signed_off(&personal), "missing");
+    let asked = called(&personal, "changes.approve", &["--path", "/changes/t"]).1;
+    let effect = asked["data"]["output"]["effect"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    personal.answer(&effect, "approve");
+    assert_eq!(signed_off(&personal), "pass");
+    assert_eq!(approval(&personal).0, "pass");
 }

@@ -293,19 +293,20 @@ fn the_owners_answer_to_the_builders_question_clears_that_difference() {
         answer(&json!({"person": PERSON})),
     ]);
     assert_eq!(answered.statuses()["design-conformance"], "pass");
-    let by_agent = at_review(vec![
+    let uncovered = at_review(vec![
         ("/c/1", conformance(&unbuilt())),
-        answer(&json!({"program": "claude-code", "session": "s"})),
-    ]);
+        answer(&json!({"person": PERSON})),
+    ])
+    .uncovered();
     assert_eq!(
-        by_agent.code("design-conformance"),
+        uncovered.code("design-conformance"),
         "changes::ux::not_conformed"
     );
 }
 
 /// The table of who wrote an answer, run through the answer that clears
-/// a difference: an answer naming a person, or written through a surface
-/// of the owner's, clears it.
+/// a difference: once a round the owner signed covers it, any label
+/// clears it.
 #[test]
 fn an_answer_from_any_surface_of_the_owners_clears_the_difference_it_answers() {
     let [got, wanted] = answered(|fields| {
@@ -397,12 +398,10 @@ fn the_owners_answer_whose_chosen_option_names_the_mockup_agrees_it() {
              chosen option, in its attached question, names them: {MOCKUP}"
         ),
     );
-    let agent = json!({"program": "claude-code", "session": "s"});
-    assert_eq!(
-        agreeing(asked(&text, "agree", &agent)),
-        unagreed,
-        "no person"
-    );
+    let uncovered = at_plan(&named_version())
+        .records(asked(&text, "agree", &owner))
+        .uncovered();
+    assert_eq!(uncovered.check("mockups"), unagreed, "no round covers it");
     let alone = asked(&text, "agree", &owner).split_off(1);
     assert_eq!(agreeing(alone), unagreed, "the question is not attached");
     assert_eq!(
@@ -731,23 +730,12 @@ fn an_acceptance_that_is_not_the_owners_answer_here_fails_with_its_code() {
             json!({"decision": "Accept.", "by": owner()}),
         ),
     );
-    let agent = json!({"program": "claude-code", "session": "s"});
     let cases = [
         (ACCEPTED, Vec::new(), "changes::ux::acceptance_dangling"),
         (
             ACCEPTED,
             vec![decision],
             "changes::ux::acceptance_not_answer",
-        ),
-        (
-            ACCEPTED,
-            vec![accepting(ACCEPTED, &agent)],
-            "changes::ux::acceptance_not_owner",
-        ),
-        (
-            ACCEPTED,
-            vec![accepting(ACCEPTED, &json!({"person": ""}))],
-            "changes::ux::acceptance_not_owner",
         ),
         (
             elsewhere,
@@ -933,4 +921,69 @@ fn a_question_board_does_not_read_names_boards_code() {
     );
     let read = given.accepted_held(vec![accepting(ACCEPTED, &owner())]);
     assert_eq!(read.statuses()["design-conformance"], "pass");
+}
+
+/// A waiver decision the owner's words name, an answer that clears a
+/// difference, and an acceptance, each labelled as the owner's: no round
+/// the owner signed covers them, so they count for nothing, and covered
+/// each passes.
+#[test]
+fn an_uncovered_waiver_clearance_or_acceptance_counts_for_nothing_and_a_covered_one_passes() {
+    let waiver = (
+        "/d/waive",
+        (
+            "plans/decision/v1",
+            json!({"decision": "Waived.", "refs": ["/changes/t#design-conformance"], "by": owner()}),
+        ),
+    );
+    let decided = || at_review(vec![("/c/1", conformance(&unbuilt())), waiver.clone()]);
+    assert_eq!(
+        decided().uncovered().statuses()["design-conformance"],
+        "missing"
+    );
+    assert_eq!(
+        decided().covered(vec!["/d/waive"]).statuses()["design-conformance"],
+        "pass"
+    );
+    let cleared = || at_review(vec![("/c/1", conformance(&unbuilt())), answer(&owner())]);
+    assert_eq!(
+        cleared().uncovered().code("design-conformance"),
+        "changes::ux::not_conformed"
+    );
+    assert_eq!(
+        cleared().covered(vec!["/q/1/answer"]).statuses()["design-conformance"],
+        "pass"
+    );
+    let accepted = || {
+        at_review(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+        )])
+        .accepted_held(vec![accepting(ACCEPTED, &owner())])
+    };
+    let (status, detail) = accepted().uncovered().check("design-conformance");
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains("(changes::ux::acceptance_not_owner)"),
+        "{detail}"
+    );
+    assert_eq!(
+        accepted()
+            .covered(vec![ACCEPTED])
+            .check("design-conformance"),
+        ("pass", String::new())
+    );
+}
+
+/// The owner's answer agreeing the mockup, with `by.person` set, agrees
+/// nothing until a round the owner signed covers it.
+#[test]
+fn an_uncovered_answer_agreeing_the_mockup_agrees_nothing_and_a_covered_one_agrees_it() {
+    let text = format!("Agree the screenshots at {MOCKUP} version {VERSION} as the mockup");
+    let agreeing = || at_plan(&named_version()).records(asked(&text, "agree", &owner()));
+    assert_eq!(agreeing().uncovered().check("mockups").0, "missing");
+    assert_eq!(
+        agreeing().covered(vec!["/a/m"]).check("mockups"),
+        ("pass", String::new())
+    );
 }

@@ -226,7 +226,12 @@ fn signed(
     for (revision, content) in revisions {
         for (answer, option) in answers {
             match decided(&shown(observed, revision, content, answer, option)) {
-                Ok(Some(_)) => return Approval::Signed(revision.clone()),
+                Ok(Some(_)) => {
+                    return Approval::Signed {
+                        revision: revision.clone(),
+                        answer: (*answer).to_owned(),
+                    };
+                }
                 Ok(None) => {}
                 Err(refusal) if refusal.code.as_str() == Code::SettingsNoPersonal.as_str() => {
                     return Approval::None;

@@ -899,6 +899,27 @@ impl Personal {
         let answered = self.run(&["answer", effect, answer]);
         assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
     }
+
+    /// Asks the owner to sign a round of `records` with `changes.round`,
+    /// and approves it as the owner: the round's effect id.
+    fn sign(&self, records: &[&str]) -> String {
+        // The `=` form, which the plans pane passes for each answer.
+        let flags: Vec<String> = records
+            .iter()
+            .map(|each| format!("--records={each}"))
+            .collect();
+        let mut arguments = vec!["--json", "call", "changes.round"];
+        arguments.extend(flags.iter().map(String::as_str));
+        let asked = self.run(&arguments);
+        let document = json(&asked);
+        assert_eq!(asked.code, 0, "{document}");
+        let effect = document["data"]["output"]["effect"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        self.answer(&effect, "approve");
+        effect
+    }
 }
 
 /// A board that does not commit.

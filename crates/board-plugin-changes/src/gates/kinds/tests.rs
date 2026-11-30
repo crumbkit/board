@@ -39,7 +39,17 @@ fn observed(fields: &Value, records: &[(&str, &str, Value)]) -> Observed {
     let mut found = Observed::new(PATH, change, Kind::Build, records);
     found.plan = Some("# T\n\n## UX\n\nNo UI change: it is headless.\n".to_owned());
     found.plan_file = Some("/changes/t/plans/1.md".to_owned());
+    // A round the owner signed covers every answer and decision attached.
+    found.covered = (records_of(&found).into_iter()).collect();
     found
+}
+
+/// The answers and decisions attached to `found`.
+fn records_of(found: &Observed) -> Vec<String> {
+    (found.records.records.iter())
+        .filter(|(_, (kind, _))| ["plans/answer/v1", "plans/decision/v1"].contains(&kind.as_str()))
+        .map(|(path, _)| path.clone())
+        .collect()
 }
 
 /// The checks of `checks`, a JSON list, as a flow holds them.
@@ -173,11 +183,40 @@ fn records_whose_refs_must_name_an_attached_type_and_be_owner_signed() {
     };
     let [got, wanted] = judged(|fields| found(fields).1 == Status::Pass);
     assert_eq!(got, wanted);
+    let decided = (
+        "/d",
+        "plans/decision/v1",
+        json!({"refs": ["/evals/e"], "by": {"person": PERSON}}),
+    );
+    let mut uncovered = observed(&json!({}), &[eval, decided]);
+    uncovered.covered.clear();
     assert_eq!(
-        found(&json!({"by": {"program": "claude-code"}})).2,
-        "no plans/decision/v1 that the owner signed with by.person whose refs name an attached \
+        run(&uncovered, list).remove(0).2,
+        "no plans/decision/v1 that a round the owner signed names whose refs name an attached \
          evals/eval/v1 is attached"
     );
+}
+
+/// Plan test 2: a decision naming the owner in `by.person` fails a check
+/// whose `where` names `owner_signed`, such as flow-authoring's owner
+/// confirmation, until a round the owner signed covers it.
+#[test]
+fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_it() {
+    let list = json!([{
+        "id": "adopted", "kind": "records", "type": "plans/decision/v1",
+        "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}
+    }]);
+    let flow = ("/flows/f", "changes/flow/v1", json!({}));
+    let eval = ("/evals/e", "evals/eval/v1", json!({}));
+    let decided = (
+        "/d",
+        "plans/decision/v1",
+        json!({"refs": ["/flows/f", "/evals/e"], "by": {"person": PERSON}}),
+    );
+    let mut found = observed(&json!({}), &[flow, eval, decided]);
+    assert_eq!(run(&found, list.clone())[0].1, Status::Pass);
+    found.covered.clear();
+    assert_eq!(run(&found, list)[0].1, Status::Missing);
 }
 
 #[test]
@@ -205,18 +244,18 @@ fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_he
     let refused = [
         (
             json!({"owner_signed": true, "refs": ["evals/eval/v1"]}),
-            "no plans/decision/v1 that the owner signed with by.person whose refs name an \
+            "no plans/decision/v1 that a round the owner signed names whose refs name an \
              attached evals/eval/v1 is attached"
                 .to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": []}),
-            "no plans/decision/v1 that the owner signed with by.person is attached".to_owned(),
+            "no plans/decision/v1 that a round the owner signed names is attached".to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": ["plan", "change"], "at_head": "range"}),
             format!(
-                "no attached plans/decision/v1 that the owner signed with by.person covers \
+                "no attached plans/decision/v1 that a round the owner signed names covers \
                  {HEAD} whose refs name the plan or the change and the change"
             ),
         ),
@@ -467,24 +506,28 @@ fn a_stored_check_that_names_github_issue_v1_counts_a_v2_ticket_and_a_v2_check_n
 }
 
 #[test]
-fn a_waivable_check_passes_only_on_a_decision_naming_it_that_names_a_person_and_no_hook_wrote() {
+fn a_waivable_check_passes_only_on_a_decision_naming_it_that_a_round_covers() {
     let list = json!([{"id": "suite-run", "kind": "run", "scope": "full", "waivable": true}]);
-    let found = |fields: &Value| {
+    let decision = |fields: &Value| {
         let decided = (
             "/d/w",
             "plans/decision/v1",
             by(json!({"refs": ["/changes/t#suite-run"]}), fields),
         );
-        first(&observed(&json!({"head": HEAD}), &[decided]), list.clone())
+        observed(&json!({"head": HEAD}), &[decided])
     };
+    let found = |fields: &Value| first(&decision(fields), list.clone());
     let [got, wanted] = judged(|fields| found(fields).status == Status::Pass);
     assert_eq!(got, wanted);
-    let missing = found(&json!({"by": {"program": "claude-code"}}));
+    let mut uncovered = decision(&json!({"by": {"person": PERSON}}));
+    uncovered.covered.clear();
+    let missing = first(&uncovered, list.clone());
+    assert_eq!(missing.status, Status::Missing);
     assert!(
         missing
             .remedy
             .unwrap()
-            .contains("he signs with by.person whose refs name /changes/t#suite-run"),
+            .contains("a plans/decision/v1 whose refs name /changes/t#suite-run"),
         "the remedy says how to waive the check"
     );
     let waived = found(&json!({"by": {"person": PERSON}}));
@@ -514,17 +557,26 @@ fn a_waivable_check_passes_on_the_owners_answer_whose_chosen_option_names_it() {
         (waived.status, waived.detail),
         (Status::Pass, "the owner waived it in /a/w".to_owned())
     );
-    let agent = json!({"by": {"program": "claude-code"}});
-    assert_eq!(
-        found("Waive /changes/t#suite-run", &agent).status,
-        Status::Missing
+    let options = json!([{"id": "w", "text": "Waive /changes/t#suite-run"}]);
+    let mut uncovered = observed(
+        &json!({"head": HEAD}),
+        &[
+            ("/q/w", "plans/question/v1", json!({"options": options})),
+            (
+                "/a/w",
+                "plans/answer/v1",
+                by(json!({"question": "/q/w", "choice": "w"}), &owner),
+            ),
+        ],
     );
+    uncovered.covered.clear();
+    assert_eq!(first(&uncovered, list.clone()).status, Status::Missing);
     let other = found("Waive /changes/t#suite-runs", &owner);
     assert_eq!(other.status, Status::Missing);
     assert!(
         other.remedy.unwrap().contains(
-            "or with an attached plans/answer/v1 from the owner whose chosen option, in its \
-             attached question, names /changes/t#suite-run"
+            "or with a plans/answer/v1 whose chosen option, in its attached question, names \
+             /changes/t#suite-run"
         ),
         "the remedy names the answer route"
     );

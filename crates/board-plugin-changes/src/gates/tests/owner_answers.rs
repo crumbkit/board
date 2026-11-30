@@ -1,6 +1,8 @@
-//! The owner-approval check counts the owner's answer from any surface of
-//! the owner's, and the owner's Touch ID approval of `changes.approve` for
-//! the current plan. Each refusal has an admitted twin.
+//! The owner-approval check counts an answer or a decision only when a
+//! round the owner signed covers it, whatever its `by.person` and
+//! `written_by` claim, and the owner's Touch ID approval of
+//! `changes.approve` for the current plan. Each refusal has an admitted
+//! twin.
 
 use board_model::{Code, Fields, Refusal};
 use serde_json::json;
@@ -24,41 +26,14 @@ fn approval_with(records: super::Records, approval: Approval) -> (Status, String
 }
 
 #[test]
-fn the_panes_answer_passes_owner_approval_and_its_twin_with_neither_writer_nor_person_does_not() {
-    let pane = json!({"by": {"session": "local_1"}, "written_by": "plans/pane-answer"});
-    let passed = approval_with(answer(PATH, "approve", &pane), Approval::None);
-    assert_eq!(passed, (Status::Pass, String::new()));
-    let unnamed = json!({"by": {"session": "local_1"}});
-    let unmet = approval_with(answer(PATH, "approve", &unnamed), Approval::None);
-    assert_eq!(unmet, (Status::Missing, UNMET.to_owned()));
-    let ask = json!({"by": {"person": PERSON}, "written_by": "claude-code/ask"});
-    let asked = approval_with(answer(PATH, "approve", &ask), Approval::None);
-    assert_eq!(asked.0, Status::Pass);
-}
-
-#[test]
-fn a_decision_written_by_a_hook_still_does_not_pass_owner_approval_though_an_answer_would() {
-    let decision = |fields: serde_json::Value| {
-        let mut body = json!({
-            "refs": [PATH], "decides": "/changes/t/plans/1", "by": {"person": PERSON},
-        });
-        for (key, value) in fields.as_object().unwrap() {
-            body[key] = value.clone();
-        }
-        vec![("/d", ("plans/decision/v1", body))]
-    };
-    let hooked = approval_with(decision(json!({"written_by": "hook"})), Approval::None);
-    assert_eq!(hooked.0, Status::Missing);
-    let owners = approval_with(decision(json!({})), Approval::None);
-    assert_eq!(owners.0, Status::Pass);
-}
-
-#[test]
 fn the_owners_signed_approval_passes_owner_approval_and_no_approval_does_not() {
     assert_eq!(
         approval_with(
             Vec::new(),
-            Approval::Signed("/changes/t/plans/1".to_owned())
+            Approval::Signed {
+                revision: "/changes/t/plans/1".to_owned(),
+                answer: "/a/1".to_owned()
+            }
         ),
         (Status::Pass, String::new())
     );
@@ -167,10 +142,133 @@ fn an_option_without_the_understanding_checks_path_fails_data_signed_and_names_i
     assert!(
         detail.ends_with(&format!(
             "; the owner's answer /a/1 names {PATH} but not {}; run the understanding-check \
-             skill, then have the owner sign a decision with by.person whose refs name its \
-             record, or answer the question `board changes ask` files",
+             skill, then have the owner answer the question `board changes ask` files and sign \
+             the answer with `board changes round`",
             super::UNDERSTOOD
         )),
         "{detail}"
+    );
+}
+
+/// The review's exploit: an approving answer labelled as written through
+/// the owner's pane, or naming the owner in `by.person`, with no round the
+/// owner signed, leaves owner-approval missing; in a signed round it passes.
+#[test]
+fn a_labelled_answer_no_round_covers_leaves_owner_approval_missing_and_a_covered_one_passes() {
+    let labels = [
+        json!({"by": {"session": "local_1"}, "written_by": "plans/pane-answer"}),
+        json!({"by": {"person": PERSON}}),
+        json!({"by": {"person": PERSON}, "written_by": "claude-code/ask"}),
+    ];
+    for label in labels {
+        let change = || {
+            (approving("plan").with(json!({"route": "owner"})))
+                .records(answer(PATH, "approve", &label))
+        };
+        assert_eq!(
+            change().uncovered().check("owner-approval"),
+            ("missing", UNMET.to_owned()),
+            "{label}"
+        );
+        assert_eq!(
+            change().covered(vec!["/a/1"]).check("owner-approval"),
+            ("pass", String::new()),
+            "{label}"
+        );
+    }
+}
+
+/// An unlabelled answer counts once a round the owner signed covers it,
+/// since only the signature says the owner gave it.
+#[test]
+fn an_unlabelled_answer_a_round_covers_passes_owner_approval_and_uncovered_does_not() {
+    let unnamed = json!({"by": {"session": "local_1"}});
+    let change = || {
+        (approving("plan").with(json!({"route": "owner"})))
+            .records(answer(PATH, "approve", &unnamed))
+    };
+    assert_eq!(
+        change().covered(vec!["/a/1"]).check("owner-approval").0,
+        "pass"
+    );
+    assert_eq!(change().uncovered().check("owner-approval").0, "missing");
+}
+
+/// A decision that names the owner in `by.person` and decides the plan
+/// passes owner-approval only when a round covers it.
+#[test]
+fn a_decision_naming_the_owner_passes_owner_approval_only_when_a_round_covers_it() {
+    let body = json!({
+        "refs": [PATH], "decides": "/changes/t/plans/1", "by": {"person": PERSON},
+    });
+    let change = || {
+        (approving("plan").with(json!({"route": "owner"})))
+            .records(vec![("/d", ("plans/decision/v1", body.clone()))])
+    };
+    assert_eq!(change().uncovered().check("owner-approval").0, "missing");
+    assert_eq!(
+        change().covered(vec!["/d"]).check("owner-approval").0,
+        "pass"
+    );
+}
+
+/// One combined answer naming the change, its understanding check and
+/// each mockup passes none of the three owner checks until a round covers
+/// it, and all three once it does.
+#[test]
+fn an_uncovered_combined_answer_passes_none_of_the_owner_checks_and_covered_passes_all() {
+    let approve = format!(
+        "Approve {PATH} as planned in {PATH}/plans/1, with the data in {} and the mockups {} and \
+         `/artifacts/m2`.",
+        super::UNDERSTOOD,
+        super::MOCKUP
+    );
+    let checks = combined(&approve).uncovered().statuses();
+    for id in ["owner-approval", "data-signed", "mockups"] {
+        assert_eq!(checks[id], "missing", "{id}: {checks:?}");
+    }
+    let checks = combined(&approve).covered(vec!["/a/1"]).statuses();
+    for id in ["owner-approval", "data-signed", "mockups"] {
+        assert_eq!(checks[id], "pass", "{id}: {checks:?}");
+    }
+}
+
+/// Owner checks read the owner's rounds, and a check that counts nothing
+/// the owner gave does not.
+#[test]
+fn every_owner_check_reads_the_rounds_and_a_check_of_the_agents_does_not() {
+    let observed = given("plan").observed();
+    assert!(reads(observed.checks()).contains(&Read::Covered));
+    let checks: Vec<crate::flow::Check> = serde_json::from_value(json!([
+        {"id": "head", "kind": "field", "field": "head"},
+        {"id": "suite-run", "kind": "run", "scope": "full"},
+    ]))
+    .unwrap();
+    assert!(!reads(&checks).contains(&Read::Covered));
+    let waivable: Vec<crate::flow::Check> = serde_json::from_value(json!([
+        {"id": "suite-run", "kind": "run", "scope": "full", "waivable": true},
+    ]))
+    .unwrap();
+    assert!(reads(&waivable).contains(&Read::Covered));
+}
+
+/// Why Board could not read the rounds is named in the missing check.
+#[test]
+fn a_missing_owner_approval_names_why_board_could_not_read_the_rounds() {
+    let mut observed = (approving("plan").with(json!({"route": "owner"})))
+        .records(answer(PATH, "approve", &json!({"by": {"person": PERSON}})))
+        .uncovered()
+        .observed();
+    observed.covered_unread = Some("board::query::refused the index is busy".to_owned());
+    let check = (gate(&observed).into_iter())
+        .find(|each| each.check == "owner-approval")
+        .unwrap();
+    assert_eq!(check.status, Status::Missing);
+    assert!(
+        check.detail.ends_with(
+            "; Board could not read the owner's rounds: board::query::refused the index is busy"
+        ),
+        "{}",
+        check.detail
     );
 }

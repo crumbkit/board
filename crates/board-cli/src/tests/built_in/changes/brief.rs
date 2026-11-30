@@ -890,6 +890,8 @@ fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
     assert!(spent(&unagreed) <= BRIEF_WORDS, "{unagreed}");
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
     board.call("attach", &json!({"path": CHANGE, "ref": "/decisions/ux"}));
+    assert_eq!(not_agreed(&brief(&board)), Some(json!(detail)));
+    board.sign(&["/decisions/ux"]);
     let agreed = brief(&board);
     assert_eq!(agreed["mockups"], json!([MOCKUP]), "{agreed}");
     assert_eq!(not_agreed(&agreed), None, "{agreed}");
