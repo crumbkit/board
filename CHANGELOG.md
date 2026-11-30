@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `board call changes.open` and every changes word that reads a change's
+  attached records answer faster: the gather of those records looks up
+  each named path instead of reading every record on the board. The output
+  is unchanged.
 - A commit after a review that edits the change's lifecycle doc keeps the
   review counting only when the doc is a Markdown file. When the lifecycle
   record names another kind of file as its doc, such as a crate's

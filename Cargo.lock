@@ -267,6 +267,7 @@ dependencies = [
  "board-plugin",
  "board-plugin-github",
  "board-repos",
+ "board-scenario",
  "board-tree",
  "board-validate",
  "regex",
