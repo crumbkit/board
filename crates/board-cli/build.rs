@@ -130,14 +130,19 @@ fn main() {
     skills();
 }
 
+/// The directory in a plugin whose files its own skill ships, the leaves the
+/// skill sends its reader to.
+const GUIDE: &str = "guide";
+
 /// A file a skill ships: its path within the skill and its path on disk.
 type Shipped = (PathBuf, PathBuf);
 
 /// Each skill the plugins this build enables ship, as its name, its
 /// plugin's directory name, its directory and each file's path within the
 /// skill and path on disk. A plugin's own skill, `plugins/<plugin>/SKILL.md`,
-/// is named after the plugin and ships its `SKILL.md`, its `README.md` and
-/// the plugin's rows of `SHIPPED_DOCS`; a skill in
+/// is named after the plugin and ships its `SKILL.md`, its `README.md`,
+/// every file under its `guide/` directory as `guide/<path>`, and the
+/// plugin's rows of `SHIPPED_DOCS`; a skill in
 /// `plugins/<plugin>/skills/<skill>/` ships every file in its directory.
 /// A row of `SHIPPED_DOCS` whose document is missing fails the build.
 fn found(plugins: &Path) -> Vec<(String, String, PathBuf, Vec<Shipped>)> {
@@ -162,6 +167,12 @@ fn found(plugins: &Path) -> Vec<(String, String, PathBuf, Vec<Shipped>)> {
                     ));
                 }
                 files.push((shipped.into(), file));
+            }
+            let mut guide = Vec::new();
+            every_file(&plugin.join(GUIDE), &mut guide);
+            for file in guide {
+                let within = file.strip_prefix(&plugin).unwrap_or(&file).to_owned();
+                files.push((within, file));
             }
             found.push((name.to_owned(), name.to_owned(), plugin.clone(), files));
         }

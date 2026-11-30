@@ -59,9 +59,6 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - A subject that is a file, such as a task's `/tasks/fix.md`, keeps its
   records in `/tasks/fix/`. The record names the subject as given, and
   `/tasks/fix.md` and `/tasks/fix` find the same records.
-- Give the body as `--body <text>` or `--body=<text>`. To send it as JSON
-  instead, pipe `{"body": "..."}` and add `--stdin`; the flags replace the
-  fields of the same name.
 
 ## Adopt plain files
 
@@ -93,31 +90,14 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 - A file that already has typed frontmatter is skipped, so running adopt
   again is safe.
 
-## Codes
+## Codes that need judgement
 
-- `handoff::write::incomplete`: give `--kind`, `--subject` and `--title`.
-- `handoff::write::no_role`: role state needs `--role`.
-- `handoff::write::over_budget` (a warning): a handoff over 8,000 bytes
-  breaks /rules/handoff/lead-handoff-budget. Rewrite it as current state.
-- `handoff::show::none`: no current record matches; run the command its
-  hint names, which adds `--role` when only records with a role are current.
-- `handoff::supersedes::not_a_record` and `not_current`: name a current
-  `handoff/doc/v1` record, or adopt the file first.
-- `handoff::write::raced`: other writes kept changing the record this write
-  replaces, and nothing was written. Run the same write again.
-- `handoff::adopt::raced`: another write changed a file adopt meant to
-  write. Run the same adopt again; it skips the files already typed.
-- `handoff::settle::unsettled` (a warning): more than one record may still
-  be current; run the `list` its hint names.
+A refusal's or warning's message names its next step. These need more:
+
+- `handoff::write::over_budget` (a warning): rewrite the handoff as current
+  state within 8,000 bytes, and leave dated history to git.
 - `handoff::write::not_current` (a warning): another session wrote a newer
-  record for the same subject and role at the same moment. Read the one
-  current now with the `show` its hint names.
-- `handoff::frontmatter::carried` (a warning): fields moved into the body.
-- `handoff::adopt::skipped` (a warning): the file is not Markdown, already
-  typed, or its kind or subject is unknown; the `why` says which.
-- `handoff::adopt::undated` (a warning): the file names no date; pass
-  `--written`.
+  record for the same subject and role. Read it before you act on yours.
 - `handoff::show::several_current` (a warning): show printed the newest of
-  several current records with the same role in one board.
-- `handoff::path::not_found`, `not_a_file` and `not_text`: the path names
-  no Markdown file.
+  several current records; read the others with `list` before you rely on
+  it.
