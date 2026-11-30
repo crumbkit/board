@@ -102,7 +102,8 @@ pub(crate) enum Unbuilt {
 /// The item for the record at `inner` in `holder`, the board whose root is
 /// `root`: its type, the digest of its content and, for an answer, the
 /// digest of the question it names and the text of the option it chose, both
-/// as `holder` reads them, and the line the owner reads.
+/// as `holder` reads them, the question's path as the answer's `question`
+/// field gives it, and the line the owner reads.
 pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, Unbuilt> {
     let failed = |error: PluginError| Unbuilt::Unread(error.code);
     let found = referenced(holder, &[inner.to_owned()]).map_err(failed)?;
@@ -137,6 +138,9 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
         path: inner.to_owned(),
         digest: digest(&body),
         question: asked.as_ref().filter(|_| answer).map(digest),
+        question_path: (body.get("question").and_then(Value::as_str))
+            .filter(|_| answer)
+            .map(str::to_owned),
         chosen: (answer.then(|| chosen(&body, asked.as_ref())))
             .flatten()
             .map(str::to_owned),
