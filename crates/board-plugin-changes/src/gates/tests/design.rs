@@ -42,7 +42,22 @@ fn conformance(fields: &Value) -> (&'static str, Value) {
     ("changes/conformance/v1", body)
 }
 
-fn at_review(records: Vec<(&'static str, (&'static str, Value))>) -> Given {
+/// The question the builder files about the unbuilt difference, whose
+/// `accept` option accepts it and whose `fix` option asks for it built.
+fn builders_question() -> (&'static str, (&'static str, Value)) {
+    let options = json!([
+        {"id": "accept", "text": "Accept the graph as built."},
+        {"id": "fix", "text": "Build the graph first."},
+    ]);
+    let question = json!({"question": "Skip the graph?", "options": options});
+    ("/q/1", ("plans/question/v1", question))
+}
+
+/// The change at review with `records` and the builder's question attached.
+fn at_review(mut records: Vec<(&'static str, (&'static str, Value))>) -> Given {
+    if !records.iter().any(|(path, _)| *path == "/q/1") {
+        records.push(builders_question());
+    }
     (given("review")
         .answers(answers())
         .plan(Some(&named_version())))
@@ -269,7 +284,7 @@ fn answer(by: &Value) -> (&'static str, (&'static str, Value)) {
         "/q/1/answer",
         (
             "plans/answer/v1",
-            json!({"question": "/q/1", "words": "Skip it.", "by": by}),
+            json!({"question": "/q/1", "choice": "accept", "words": "Skip it.", "by": by}),
         ),
     )
 }
@@ -310,7 +325,7 @@ fn the_owners_answer_to_the_builders_question_clears_that_difference() {
 #[test]
 fn an_answer_from_any_surface_of_the_owners_clears_the_difference_it_answers() {
     let [got, wanted] = answered(|fields| {
-        let mut body = json!({"question": "/q/1", "words": "Skip it."});
+        let mut body = json!({"question": "/q/1", "choice": "accept", "words": "Skip it."});
         for (key, value) in fields.as_object().unwrap() {
             body[key] = value.clone();
         }
@@ -329,7 +344,7 @@ fn an_answer_to_another_question_clears_nothing() {
         "/q/2/answer",
         (
             "plans/answer/v1",
-            json!({"question": "/q/2", "words": "Fine.", "by": {"person": PERSON}}),
+            json!({"question": "/q/2", "choice": "accept", "words": "Fine.", "by": {"person": PERSON}}),
         ),
     );
     let found = at_review(vec![("/c/1", conformance(&unbuilt())), other]);
@@ -341,7 +356,7 @@ fn an_answer_to_another_question_clears_nothing() {
         "/q/1/answer",
         (
             "plans/answer/v1",
-            json!({"question": "/q/1", "words": "Fine.", "by": {"person": PERSON}}),
+            json!({"question": "/q/1", "choice": "accept", "words": "Fine.", "by": {"person": PERSON}}),
         ),
     );
     let cleared = at_review(vec![("/c/1", conformance(&unbuilt())), own]);
@@ -986,4 +1001,78 @@ fn an_uncovered_answer_agreeing_the_mockup_agrees_nothing_and_a_covered_one_agre
         agreeing().covered(vec!["/a/m"]).check("mockups"),
         ("pass", String::new())
     );
+}
+
+/// Review C's probe and review D's low finding: an answer to the
+/// difference's question that chose any option but `accept`, such as
+/// `fix`, clears nothing, and neither does an answer to a question that
+/// defines no `accept` option; the answer that chose `accept` clears it.
+#[test]
+fn only_an_answer_that_chose_the_accept_option_clears_a_difference() {
+    let chose = |choice: &str| {
+        (
+            "/q/1/answer",
+            (
+                "plans/answer/v1",
+                json!({"question": "/q/1", "choice": choice, "by": owner()}),
+            ),
+        )
+    };
+    let fix = at_review(vec![("/c/1", conformance(&unbuilt())), chose("fix")]);
+    assert_eq!(fix.code("design-conformance"), "changes::ux::not_conformed");
+    let options = json!([{"id": "yes", "text": "Yes."}, {"id": "no", "text": "No."}]);
+    let other = (
+        "/q/1",
+        (
+            "plans/question/v1",
+            json!({"question": "Skip the graph?", "options": options}),
+        ),
+    );
+    let undefined = at_review(vec![
+        ("/c/1", conformance(&unbuilt())),
+        other,
+        chose("accept"),
+    ]);
+    assert_eq!(
+        undefined.code("design-conformance"),
+        "changes::ux::not_conformed"
+    );
+    let accepted = at_review(vec![("/c/1", conformance(&unbuilt())), chose("accept")]);
+    assert_eq!(accepted.statuses()["design-conformance"], "pass");
+}
+
+/// Review C's probe: the owner's answer to the plan-approval question,
+/// whether it chose `approve` or `revise`, accepts no difference, because
+/// it did not choose an `accept` option; his answer that chose `accept`
+/// does.
+#[test]
+fn an_answer_that_did_not_choose_accept_accepts_no_difference_and_one_that_did_does() {
+    for choice in ["approve", "revise"] {
+        let options = json!([
+            {"id": "approve", "text": "Approve /changes/t as planned in /changes/t/plans/1."},
+            {"id": "revise", "text": "Revise the plan, then ask again."},
+        ]);
+        let question = json!({"question": "Do you approve the plan?", "blocks": "/changes/t", "options": options});
+        let answer = json!({"question": QUESTION, "choice": choice, "by": owner()});
+        let found = at_review(vec![(
+            "/c/1",
+            conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+        )])
+        .accepted(vec![
+            (QUESTION, ("plans/question/v1", question)),
+            (ACCEPTED, ("plans/answer/v1", answer)),
+        ]);
+        let (status, detail) = found.check("design-conformance");
+        assert_eq!(status, "missing", "{choice}");
+        assert!(
+            detail.contains("changes::ux::acceptance_not_accepting"),
+            "{detail}"
+        );
+    }
+    let admitted = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(admitted.statuses()["design-conformance"], "pass");
 }

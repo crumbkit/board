@@ -10,13 +10,17 @@ use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, QUESTION_TYPE, names_whole, owner_choices};
 use super::{
-    NO_HEAD, Observed, objects, owner_gave, pattern, same_commit, signed_decisions, strings,
+    NO_HEAD, Observed, objects, option_of, owner_gave, pattern, same_commit, signed_decisions,
+    strings,
 };
 use crate::change::{NOT_FOUND, name_in};
 use crate::plan::answers::Ux;
 
 /// The record type of a critic's comparison of a build with a design.
 pub(crate) const CONFORMANCE_TYPE: &str = "changes/conformance/v1";
+/// The id of the option of a question about a difference that accepts the
+/// difference as built. Only an answer that chose it clears or accepts one.
+pub(crate) const ACCEPT: &str = "accept";
 
 /// How a UX section says it lists no mockups, at its start, without case.
 static NO_UI: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^no ui change\b[\s.:,;-]*\w"));
@@ -342,9 +346,10 @@ fn difference(each: &Map<String, Value>) -> String {
     )
 }
 
-/// Whether the owner has answered the question a difference names, so the
-/// difference no longer blocks: an attached plans/answer/v1 for it that
-/// the owner signed (`gates::owner_gave`).
+/// Whether the owner has accepted the difference in answering the
+/// question it names, so it no longer blocks: an attached plans/answer/v1
+/// for it that the owner signed (`gates::owner_gave`) and that chose the
+/// question's [`ACCEPT`] option.
 fn cleared(observed: &Observed, each: &Map<String, Value>) -> bool {
     let Some(question) = each.get("question").and_then(Value::as_str) else {
         return false;
@@ -352,7 +357,22 @@ fn cleared(observed: &Observed, each: &Map<String, Value>) -> bool {
     (observed.records.of_type(ANSWER_TYPE)).any(|(path, answer)| {
         answer.get("question").and_then(Value::as_str) == Some(question)
             && owner_gave(observed, path)
+            && accepts(observed, answer)
     })
+}
+
+/// Whether `answer` chose the [`ACCEPT`] option of the question it
+/// answers, which Board reads attached or at a path a difference names, and
+/// which gives that id to one option only.
+fn accepts(observed: &Observed, answer: &Map<String, Value>) -> bool {
+    let field = |key| answer.get(key).and_then(Value::as_str);
+    let (Some(question), Some(ACCEPT)) = (field("question"), field("choice")) else {
+        return false;
+    };
+    (observed.accepted.get(question))
+        .or_else(|| observed.records.get(question))
+        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .is_some_and(|(_, asked)| option_of(asked, ACCEPT).is_some())
 }
 
 /// Why the answer a difference names as `accepted` does not settle it: the
@@ -412,6 +432,15 @@ fn unaccepted(observed: &Observed, path: &str) -> Option<(&'static str, String)>
                 "the answer's question {question} is not a {QUESTION_TYPE} whose blocks names \
                  {}{unread}",
                 observed.path
+            ),
+        ));
+    }
+    if !accepts(observed, body) {
+        return Some((
+            "changes::ux::acceptance_not_accepting",
+            format!(
+                "the answer did not choose the `{ACCEPT}` option of its question {question}, so \
+                 it does not accept the difference"
             ),
         ));
     }

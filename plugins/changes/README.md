@@ -1383,9 +1383,10 @@ exists, and the reviewer judges what it says. A critic with a clean context writ
 the built page with Playwright, compares it with the named version of the
 mockup, and lists each missing or different element, with `verdict` `match`
 only when none is. A builder that cannot build an element stops and files a
-`plans/question/v1` in place of a substitute and names it in the
-difference's `question`; the owner's `plans/answer/v1` to it clears that
-difference. When the owner has already accepted a difference, the critic
+`plans/question/v1` in place of a substitute, with an option whose id is
+`accept`, and names it in the difference's `question`; the owner's
+`plans/answer/v1` to it that chose `accept` clears that difference, and an
+answer that chose another option clears nothing. When the owner has already accepted a difference, the critic
 names the answer in the difference's `accepted`. The gate reads that path,
 attached or not, and the difference stops blocking when Board reads a
 `plans/answer/v1` there that the owner signed, as the question route counts
@@ -1398,8 +1399,9 @@ Otherwise the detail names the difference and one code:
 `changes::ux::acceptance_not_answer` for another type,
 `changes::ux::acceptance_not_owner` when no round the owner signed names
 the answer with its current content, `changes::ux::acceptance_elsewhere` outside the change and
-its project, and `changes::ux::acceptance_unrelated` when its question does
-not block the change. When Board holds the answer or its question but cannot
+its project, `changes::ux::acceptance_unrelated` when its question does
+not block the change, and `changes::ux::acceptance_not_accepting` when the
+answer did not choose its question's `accept` option. When Board holds the answer or its question but cannot
 read it, the detail adds Board's code.
 The newest record at the head, by its `at`, decides each
 mockup version. `design-conformance` is waivable, so an owner's decision
@@ -1734,7 +1736,10 @@ them. Run again, it finds the same open question and attaches it once.
 owner to sign with one Touch ID up to 20 answers and decisions, each named by
 its board, its path and the SHA-256 of its content. It refuses before writing
 with `changes::round::empty`, `changes::round::too_many`,
-`changes::round::unread` or `changes::round::not_owner_record`, and otherwise
+`changes::round::unread`, `changes::round::not_owner_record`,
+`changes::round::repeated_option` (an answer's question gives two options
+one id) or `changes::round::too_long` (a line too long to show whole, or
+lines the owner cannot read in the signer's time), and otherwise
 returns `at`, `effect`, `state` (`asked`, `approved` or `refused`) and the
 `items`. The same list gives the same effect, which the owner approves with
 `board answer <effect> approve` in the effects band or Board.app.
