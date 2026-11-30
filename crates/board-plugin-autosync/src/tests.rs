@@ -737,7 +737,21 @@ fn removed(at: &Path, parent: &str, file: &str, message: &str) -> String {
     };
     git(&["checkout", "-q", "--detach", parent]);
     git(&["rm", "-q", "--", file]);
-    git(&["commit", "-q", "-m", message]);
+    // The message goes on stdin: Linux refuses one argument over 128 KiB.
+    let mut commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(["commit", "-q", "-F", "-"])
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut commit.stdin.take().unwrap(), message.as_bytes()).unwrap();
+    assert!(commit.wait().unwrap().success());
     git(&["rev-parse", "HEAD"])
 }
 
