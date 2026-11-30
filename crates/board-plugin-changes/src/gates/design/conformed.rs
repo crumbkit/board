@@ -3,7 +3,8 @@
 //! difference it lists stops blocking because the owner accepted it in
 //! answering the question it names, or in the answer its `accepted` names,
 //! and the accepting option's `clears` names the difference by the
-//! conformance record that lists it and its `id`.
+//! conformance record that lists it and its `id`. A record that gives two
+//! differences one `id` clears none of them.
 
 use std::collections::BTreeMap;
 
@@ -115,6 +116,22 @@ fn names_difference(
         return false;
     };
     meant(observed, answer).clears.contains(&(listed, id)) && binds(observed, path, listed)
+}
+
+/// The code of a difference left blocking because its record repeats an id.
+const REPEATED: &str = "changes::ux::repeated_difference";
+
+/// The first difference id `record` gives to more than one difference. The
+/// record's schema says each id is unique but cannot check it, so a record
+/// that repeats one clears nothing: otherwise one `clears` entry the owner
+/// read as one difference would settle every difference with that id.
+fn repeated_difference(record: &Map<String, Value>) -> Option<&str> {
+    let ids: Vec<&str> = (objects(record, "differences"))
+        .filter_map(|each| each.get("id")?.as_str())
+        .collect();
+    (ids.iter().enumerate())
+        .find(|(at, id)| ids[..*at].contains(id))
+        .map(|(_, id)| *id)
 }
 
 /// Why an acceptance whose `clears` does not name a difference does not
@@ -301,8 +318,18 @@ pub(crate) fn built_missing(
             ));
             continue;
         };
+        let repeated = repeated_difference(record);
         let listed: Vec<String> = (objects(record, "differences"))
-            .filter_map(|each| unsettled(observed, listed, each))
+            .filter_map(|each| match repeated {
+                Some(id) => Some(format!(
+                    "{} ({REPEATED}): {listed} gives the id {id} to more \
+                     than one difference, so no acceptance clears any difference it lists; have \
+                     the critic write a new conformance record whose differences have distinct \
+                     ids",
+                    difference(each)
+                )),
+                None => unsettled(observed, listed, each),
+            })
             .collect();
         let says_match = record.get("verdict").and_then(Value::as_str) == Some("match");
         if !listed.is_empty() {

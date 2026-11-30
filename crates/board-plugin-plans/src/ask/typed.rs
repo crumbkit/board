@@ -25,8 +25,8 @@ struct Named<'a> {
 }
 
 /// `Ok` when every typed field of `question`'s options names a record of
-/// the type the field takes, and each `clears` entry a difference its
-/// conformance record lists; otherwise the refusal for the first that does
+/// the type the field takes, and each `clears` entry the one difference its
+/// conformance record lists with that id; otherwise the refusal for the first that does
 /// not.
 pub(crate) fn checked(host: &dyn Host, question: &Map<String, Value>) -> Result<(), PluginError> {
     let named = named(question);
@@ -75,12 +75,27 @@ pub(crate) fn checked(host: &dyn Host, question: &Map<String, Value>) -> Result<
             .and_then(Value::as_array)
             .into_iter())
         .flatten()
-        .any(|difference| difference.get("id").and_then(Value::as_str) == Some(id));
-        if !listed {
+        .filter(|difference| difference.get("id").and_then(Value::as_str) == Some(id))
+        .count();
+        if listed == 0 {
             return Err(refused(
                 "unknown_difference",
                 &each,
                 format!("{} lists no difference with the id {id}", each.path),
+            ));
+        }
+        // The owner reads one id, so it must name one difference; the
+        // changes gate clears nothing in a record that repeats an id.
+        if listed > 1 {
+            return Err(refused(
+                "repeated_difference",
+                &each,
+                format!(
+                    "{} gives the id {id} to {listed} differences, so clearing it would settle \
+                     differences the owner does not read about; have the critic write a new \
+                     conformance record whose differences have distinct ids",
+                    each.path
+                ),
             ));
         }
     }

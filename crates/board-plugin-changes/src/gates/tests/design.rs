@@ -1228,3 +1228,46 @@ fn a_difference_with_no_id_is_cleared_by_no_answer_and_its_twin_with_an_id_is() 
     ]);
     assert_eq!(cleared.statuses()["design-conformance"], "pass");
 }
+
+/// A record whose two differences `first` and `second` both name the
+/// builder's question, the second a login form that posts over http.
+fn two_differences(first: &str, second: &str) -> Value {
+    let listed = json!([
+        {"id": first, "element": "graph", "kind": "missing", "expected": "a node per phase", "question": "/q/1"},
+        {"id": second, "element": "login form", "kind": "different", "expected": "posts over https", "built": "posts over http", "question": "/q/1"},
+    ]);
+    json!({"verdict": "differs", "differences": listed})
+}
+
+/// Reviews sec-k and sec-l: a conformance record that gives two
+/// differences the same id clears nothing, so one `clears` entry naming
+/// that id cannot settle a difference the owner did not read about; the
+/// twin record with distinct ids, each named in `clears`, passes.
+#[test]
+fn a_conformance_record_that_repeats_a_difference_id_clears_nothing_and_its_twin_with_distinct_ids_does()
+ {
+    let repeated = at_review(vec![
+        ("/c/1", conformance(&two_differences("graph", "graph"))),
+        answer(&json!({"person": PERSON})),
+    ]);
+    let (status, detail) = repeated.check("design-conformance");
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains("changes::ux::repeated_difference"),
+        "{detail}"
+    );
+    assert!(detail.contains("login form"), "{detail}");
+    let clears = json!([
+        {"conformance": "/c/1", "difference": "graph"},
+        {"conformance": "/c/1", "difference": "login"},
+    ]);
+    let distinct = at_review(vec![
+        ("/c/1", conformance(&two_differences("graph", "login"))),
+        builders_question_with(&clears, &json!({})),
+        answer(&json!({"person": PERSON})),
+    ]);
+    assert_eq!(
+        distinct.check("design-conformance"),
+        ("pass", String::new())
+    );
+}

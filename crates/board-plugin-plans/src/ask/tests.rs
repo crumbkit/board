@@ -538,6 +538,12 @@ fn typed_board() -> (board_scenario::Scenario, Board) {
             record(json!({"$type": "changes/conformance/v1", "differences": [{"id": "graph"}]})),
         ),
         (
+            "changes/t/conformance/2",
+            record(
+                json!({"$type": "changes/conformance/v1", "differences": [{"id": "graph"}, {"id": "graph"}]}),
+            ),
+        ),
+        (
             "changes/t/understanding/data",
             record(json!({"$type": "changes/understanding/v1", "change": "/changes/t"})),
         ),
@@ -562,8 +568,8 @@ fn typed(typed: &Value) -> Value {
 }
 
 /// Test 13: `plans.ask` refuses an `approves` that names no plan revision, a
-/// `clears` that names a difference id its conformance record does not list,
-/// and a `refs` entry of another type or with nothing there, and files
+/// `clears` that names a difference id its conformance record does not list
+/// or gives to two differences, and a `refs` entry of another type or with nothing there, and files
 /// nothing. Each twin is filed as a `plans/question/v2` holding the typed
 /// fields.
 #[test]
@@ -585,6 +591,11 @@ fn a_typed_field_naming_the_wrong_record_is_refused_and_its_twin_is_filed_as_a_v
         (
             json!({"clears": clears("table")}),
             "plans::ask::unknown_difference",
+            json!({"clears": clears("graph")}),
+        ),
+        (
+            json!({"clears": [{"conformance": "/changes/t/conformance/2", "difference": "graph"}]}),
+            "plans::ask::repeated_difference",
             json!({"clears": clears("graph")}),
         ),
         (
