@@ -29,6 +29,7 @@ requests = ["dep:board-plugin-requests"]
 review = ["dep:board-plugin-review"]
 rules = ["dep:board-plugin-rules"]
 runs = ["dep:board-plugin-runs"]
+schedules = ["dep:board-plugin-schedules"]
 service-map = ["dep:board-plugin-service-map"]
 share = ["dep:board-plugin-share"]
 tasks = ["dep:board-plugin-tasks"]
@@ -57,6 +58,7 @@ board-plugin-requests = { workspace = true, optional = true }
 board-plugin-review = { workspace = true, optional = true }
 board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
+board-plugin-schedules = { workspace = true, optional = true }
 board-plugin-service-map = { workspace = true, optional = true }
 board-plugin-share = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }

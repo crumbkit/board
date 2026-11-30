@@ -965,6 +965,7 @@ mod prompts;
 mod review;
 mod rules;
 mod runs;
+mod schedules;
 mod service_map;
 mod share;
 mod tasks;

@@ -357,6 +357,20 @@
   the path was added. Build, review and land carry the check from plan,
   and `next` waits on the owner there only when such a path lapsed the
   approval, or when Board cannot list the plan's revisions to tell.
+- The new built-in `schedules` plugin stores schedules and their runs.
+  `board schedules add` writes `/schedules/<name>` with one cadence (a cron
+  expression in an IANA zone, an interval from a start, or one moment), a
+  grace, and one action (a prompt, a task or a plugin call). `board
+  schedules ran` records a run under `/schedules/<name>/runs/` with its
+  outcome, `ok`, `failed` or `skipped`, for the latest slot unless `--due`
+  names one. `board schedules due` gives each schedule's state at `--at`,
+  `missed`, `due`, `ok` or `done`, with its latest slot and its latest run,
+  missed rows first, and with `--apply true` keeps one open task for each
+  missed schedule until a run is recorded. Board never fires a schedule;
+  a harness reads `due` and records each run. A board that holds no
+  schedule is unchanged.
+- Record schemas gain the shared shapes `Cron`, `Duration`, `TimeZone` and
+  `CallName`.
 
 ## 0.1.9 (2026-11-29)
 
