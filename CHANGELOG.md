@@ -16,23 +16,44 @@
 - Past plan, an approval no round covers yet still lapses when a revision
   adds a path that is not a test, doc or CHANGELOG path, and a change with
   no approving answer or decision attached at all waits on the owner.
-- A round, and a signed `changes.approve`, also binds the plan revision an
-  approving answer or decision names, by its record and the SHA-256 of its
-  text, so editing the approved plan in place after the owner signs voids
-  the approval. It binds each understanding check, flow draft, eval and
-  mockup version the record names, found as the gates find a path, so a
-  path written next to `!`, `?` or inside `<…>` is bound too.
+- Owner checks read what an answer means only from typed fields of the
+  option it chose. `plans.ask` writes a `plans/question/v2`, whose options
+  may carry `approves` (the plan revision choosing it approves), `clears`
+  (each UX difference it accepts, by conformance record and difference
+  `id`) and `refs` (the understanding checks, flow drafts, evals and mockup
+  versions it concerns), and refuses a field that names no record, a record
+  of another type or an unknown difference id with
+  `plans::ask::unread_reference`, `wrong_reference` or `unknown_difference`.
+  `plans.answer` and the questions pane write a `plans/answer/v2`. A
+  decision approves or signs off only what its `decides` names.
+  `changes ask` fills `approves` and `refs` itself. No gate searches an
+  option's, a question's or a decision's text for a path any more, except
+  a waiver's `<change>#<check>`, so an answer to a `plans/question/v1`
+  approves, clears and agrees nothing.
+- A round, and a signed `changes.approve`, binds the plan revision an
+  answer's `approves` or a decision's `decides` names, by its record and
+  the SHA-256 of its text, and the understanding check, flow draft, eval,
+  mockup version or conformance record its typed fields name, so editing
+  any of them after the owner signs voids the approval. An approval counts
+  only when its round binds the revision it approves. A typed field that
+  names a record the board holding the answer does not hold refuses the
+  round with `changes::round::unbound`.
 - A round's lines hold at most 1,200 characters together, which the owner
   can read in the signer's 20 seconds, so a long list takes several rounds.
-  Each line shows who wrote its record, and `changes round` refuses a record
-  whose shown text holds a control, bidirectional or zero-width character
-  with `changes::round::hidden_character`.
+  Each line shows who wrote its record and the chosen option's typed fields
+  in full, and `changes round` refuses a record whose shown text holds a
+  character Board's paths refuse as hidden, such as a control,
+  bidirectional or zero-width character, with
+  `changes::round::hidden_character`. `changes approve` refuses an answer
+  the owner could not read whole with `changes::approve::too_long` or
+  `changes::approve::hidden_character`. The questions pane drops an answer
+  no round can name on its own from its queue, so the answers after it are
+  still asked.
 - A conformance difference clears only when the owner's signed answer chose
   the `accept` option of a question that blocks the change and whose
-  question or chosen option names the difference's element. The builder's
-  question about an element it cannot build therefore needs an option with
-  the id `accept`, and a question whose answer chose another id, such as
-  `keep`, clears nothing. The detail names why a difference still blocks
+  `clears` names the conformance record and the difference's new optional
+  `id`. A question whose answer chose another id, such as `keep`, clears
+  nothing. The detail names why a difference still blocks
   with a `changes::ux::question_*` or `changes::ux::acceptance_*` code.
 - A rule can hold a docs tree to a word or byte budget for each folder
   level, and can require that each repository it names holds one of its

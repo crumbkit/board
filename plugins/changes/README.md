@@ -1114,8 +1114,8 @@ evaluated by kind:
 | `run` | an attached run of the change's suite with `scope` is clean, passing and on `head` |
 | `paths` | the diff edits only the plan's paths |
 | `tasks` | every attached task but the change's own is done or dropped, or is named under the plan's `## Closes at merge` heading, which Board closes when the pull request merges; each path that section names is the change's own task or an attached task. Only a level-two `## Closes at merge` heading counts, running to the next heading of level one or two; lines in a fenced code block are not read; a path counts as a whole word, bare, in backticks or as a Markdown link's target. The detail of a passing check names the named tasks still open, which close at merge |
-| `understood` | a decision the owner signed references an attached understanding check of this change's `subject`, or the option the owner's attached answer chose names both the change and that record; with `rechecks`, each such check also holds rechecks of that many points, and the latest recheck of every point matches |
-| `mockups` | the `agreed` part: each mockup under UX is named by a decision the owner signed, or by the chosen option of the owner's attached answer in its attached question; the `neighbours` part: UX lists its neighbours; the `versioned` part: each mockup item names a version, as `version <id>` or a `/artifacts/<id>/versions/<id>` path; the `built` part: for each mockup version the plan names, the newest `changes/conformance/v1` at `head` lists no difference left unsettled, where the owner's answer to a difference's `question`, or the answer its `accepted` names, settles it, and the detail lists each element left; both `agreed` and `neighbours` when `part` is left out |
+| `understood` | a decision the owner signed whose `decides` names an attached understanding check of this change's `subject`, or an answer the owner signed whose chosen option, in a `plans/question/v2`, names that record in its `refs`, each bound by the round that covers it; with `rechecks`, each such check also holds rechecks of that many points, and the latest recheck of every point matches |
+| `mockups` | the `agreed` part: a version record of each mockup under UX, `/artifacts/<id>/versions/<id>`, is the `decides` of a decision the owner signed or in the `refs` of the chosen option of the owner's attached answer, bound by the round that covers it; the `neighbours` part: UX lists its neighbours; the `versioned` part: each mockup item names a version, as `version <id>` or a `/artifacts/<id>/versions/<id>` path; the `built` part: for each mockup version the plan names, the newest `changes/conformance/v1` at `head` lists no difference left unsettled, where the owner's answer to a difference's `question`, or the answer its `accepted` names, settles it, and the detail lists each element left; both `agreed` and `neighbours` when `part` is left out |
 | `considered` | each path in the change's `surfaced` that still reaches something is in the plan's `uses` or its `considered` field |
 | `obligations` | no obligation rule applies to the plan's paths, except those in the plan's `owed` field; a board without the rules plugin enabled has none |
 | `rule-paths` | the diff edits no file that the rules in `rules` list in their `paths` or `applies_to`; the detail names at most ten such files and counts the rest |
@@ -1140,26 +1140,27 @@ can make it pass. A check with `blocks: false` is reported but never
 refuses `advance`. A missing check carries a `remedy`: the flow's, or else
 its kind's own. A `waivable` check passes when an attached
 `plans/decision/v1` that the owner signed names `<change>#<id>` in its
-`refs`, or when the owner's attached `plans/answer/v1` chose an option, in
-its attached question, whose text names `<change>#<id>`. Its detail names
+`refs`, or when the owner's attached answer chose an option, in its
+attached question, whose text names `<change>#<id>`; waivers are the one
+owner check that still reads an option's text. Its detail names
 the decision or the answer; its remedy says so. A path followed by `#`,
 or by `?` or `.` and a letter or digit, is a longer name, so a waiver
 option approves no plan and `.../m1.png` does not name `.../m1`. A `board-ref`
 with a `#` fragment resolves to the path before it, and a fragment after
 `/` alone is malformed.
 
-The `mockups` check and a waiver read only which paths the chosen option
-names, never its wording. So only the option that agrees a mockup or
-waives a check may name the mockup's URL or board path or `<change>#<id>`,
-and an option such as "Revise <mockup URL>" agrees the mockup.
-`owner-approval` reads the option id instead, so an option that names the
-mockup, `/changes/<name>` and a plan revision approves no plan unless it is
-the `approve` option of the approval question. Tests in
-`gates/tests/design.rs` pin both cases. Leave the bare change path out of
-an agreeing or waiving option all the same, for two reasons: `data-signed`
-counts a chosen option that names the change and an understanding record,
-and `changes.approve` offers Touch ID after any answer whose chosen option
-names the change.
+Owner checks read what an answer means only from the typed fields of the
+`plans/question/v2` option it chose: `approves` names the plan revision it
+approves, `clears` names each UX difference it accepts by conformance
+record and id, and `refs` names the understanding checks, flow drafts,
+evals and mockup versions it concerns. A decision approves or signs off
+only what its `decides` names. No owner check other than a waiver searches
+an option's, a question's or a decision's text for a path, so an option
+such as "Revise <mockup URL>" whose `refs` name the mockup's version agrees
+it, and an option whose text names a plan revision but has no `approves`
+approves nothing. An answer to a `plans/question/v1`, whose options have
+none of these fields, approves, clears and concerns nothing. Tests in
+`gates/tests/typed.rs` and `gates/tests/design.rs` pin these cases.
 
 Every owner check (`owner_signed`, `understood`, `mockups`, a waiver, and a
 UX acceptance or clearance) reads one rule. An answer or a decision counts
@@ -1173,12 +1174,12 @@ change's plans; a decision the plan lists only in `uses` signs nothing.
 
 A `records` check of `plans/decision/v1` with `owner_signed` and no
 `at_head`, whose `refs` list is not empty and names only `plan` or `change`,
-also counts an attached `plans/answer/v1` that the owner signed. Its
-`question` must also be attached, and
-that question's option whose `id` is the answer's `choice` must name the
-change's path whole in its `text`, such as `/changes/timeout`. A longer
-path, such as `/changes/timeout-two` or `/team/changes/timeout`, does not
-count. The answer's `words` are not read. The answer meets the check's
+also counts an attached answer that the owner signed. Its `question` must
+also be attached and block the change, and that question's option whose
+`id` is the answer's `choice` must name a revision of the change's plan in
+its `approves`, exactly `<change>/plans/<id>`, which the round that covers
+the answer binds. A longer path, such as `/changes/t/plans/1-x/y`, does
+not count. The answer's `words` are not read. The answer meets the check's
 `refs` condition. A decision still needs `refs` that name the plan or the
 change. Such a check's remedy says to ask the owner with the question
 `changes ask` files, to attach the question and the answer with
@@ -1187,12 +1188,15 @@ to sign the answer with `board --personal changes round --records <path>`.
 
 Such a check also counts the owner's Touch ID approval of a plan revision.
 `changes.approve --path <change>` refuses with `changes::approve::not_chosen`
-unless an attached answer chose an option that names the change. Otherwise it
+unless an attached answer chose an option whose `approves` names a revision
+of the change's plan, and with `changes::approve::too_long` or
+`changes::approve::hidden_character` when that answer's line, as a round
+shows it, has a part too long to read whole or a hidden character. Otherwise it
 asks Board's `decide` for the capability `changes.approve` at the change's
 path, which writes a pending effect in the personal board. The Touch ID
 statement shows the change, the plan it names, the plan's title, a SHA-256
 of the plan record and its text, the last attached answer whose chosen
-option names the change, and that option's text. The digest leaves out the
+option approves a revision of the plan, and that option's text. The digest leaves out the
 plan record's `records`, so attaching a record keeps the approval; any other
 edit to the record or its text, on disk or through `put`, needs a new one.
 It returns the answer's path, the effect's id and `asked`, `approved` or
@@ -1210,16 +1214,18 @@ it approves the plan and covers no answer.
 Only an explicit approval of the plan counts, and each names the revision
 of the plan it approves, a record under `<change>/plans/`. A decision
 approves the plan only when its refs name the change and its `decides`
-names the revision it approves, such as the current plan's path or its
-`.md` file. A decision that decides anything else, such as a section of
+names the revision it approves exactly, such as the current plan's path or
+its `.md` file. A decision that decides anything else, such as a section of
 the plan, a question or an understanding check, approves nothing, though
 its refs or words name the current revision, and so does a decision with
-no `decides`. An answer approves the plan only when it chose the `approve`
-option of an attached question whose `blocks` is the change, and that
-option names the change and a revision, as the question `changes ask`
-files does ("Approve <change> as planned in <change>/plans/<id>"). A
-choice to revise, and a choice in any other question, approves nothing,
-even when its option names the change and the current revision. Record
+no `decides`. An answer approves the plan only when it chose an option of
+an attached `plans/question/v2` whose `blocks` is the change, and that
+option's `approves` names the revision exactly, as the question
+`changes ask` files does. A choice to revise, a choice in any other
+question, and an option whose text alone names the current revision
+approve nothing. Either approval counts only when the round that covers it
+binds the revision, so an edit of the revision in place after the owner
+signs stops it counting. Record
 the owner's reply to that question with `plans answer`, never as a
 decision. A Touch ID approval approves the revision whose digest
 it signed; `next` tries each revision, newest first.
@@ -1258,15 +1264,13 @@ record and text as Board holds them now, so it trusts that no one edits a
 revision's files in place; only the Touch ID approval's digest notices
 such an edit.
 
-The `mockups` check compares versions too. An agreement names the
-mockup when its URL or board path is in the decision's `urls`, `refs` or
-words, or in the chosen option's text. An agreement that names one mockup
-names each version its words give as `version <id>`, or as a
-`/versions/<id>` path, anywhere in them; one that names several mockups
-names only the version written right after each mockup.
-An agreement naming versions counts only when one is the version the
+The `mockups` check compares versions too. An agreement names a version
+record, `/artifacts/<id>/versions/<version>`, in a decision's `decides` or
+an option's `refs`. It agrees the mockup whose artifact path is
+`/artifacts/<id>`, or whose URL's last path segment is `<id>`, in that
+version only. An agreement counts only when its version is the one the
 plan's Mockups item names; otherwise the check is missing and names both.
-An agreement that names no version counts, and the passing detail says so.
+A decision's `urls` and words, and an option's text, agree nothing.
 
 Only a signature proves the owner chose. An answer's `by` and
 `written_by`, and a decision's `by.person`, are claims any writer can make,
@@ -1345,7 +1349,7 @@ The development flow's gates:
 
 | Leaving | Checks |
 | --- | --- |
-| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` that a round the owner signed names, whose `refs` name the change and whose `decides` names a revision of the plan, or an attached `plans/answer/v1` that a round the owner signed names and that chose the `approve` option of an attached question blocking the change, whose text names the change and a revision of the plan, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
+| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` that a round the owner signed names, whose `refs` name the change and whose `decides` names a revision of the plan, or an attached answer that a round the owner signed names and binds, whose chosen option, in an attached question blocking the change, names a revision of the plan in its `approves`, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
 | build | `head`; `suite-run`, waivable; `tasks` |
 | review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc` when it is a Markdown file, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `obligations-settled`, with the escape heading `Obligations left owed` |
 | land | `test-sections`, What the tests prove and What the tests do not prove; `pull-request`; `rechecks`, which does not block, rechecks of two points, the latest recheck of each matching, when the plan answers `data` stored; `lifecycle-paths-at-land` and `lifecycle-none-paths-at-land`, the two review checks of `/rules/{repo}/lifecycle-paths` again, so each re-reads the diff at the recorded head and a record removed after review is gated |
@@ -1384,26 +1388,29 @@ exists, and the reviewer judges what it says. A critic with a clean context writ
 the built page with Playwright, compares it with the named version of the
 mockup, and lists each missing or different element, with `verdict` `match`
 only when none is. A builder that cannot build an element stops and files a
-`plans/question/v1` in place of a substitute, with an option whose id is
-`accept`, whose `blocks` names the change and whose question or `accept`
-option names the difference's element, and names it in the difference's
-`question`; the owner's signed `plans/answer/v1` to it that chose `accept`
-clears that difference, and an answer that chose another option clears
-nothing. One acceptance clears only the differences whose element its
-question or chosen option names, ignoring case, so it cannot clear a
-difference the owner did not read about, or one in another change. When an
+`plans/question/v2` in place of a substitute, whose `blocks` names the
+change and whose option with the id `accept` lists in `clears` the
+conformance record and the difference's `id`, and names it in the
+difference's `question`; the owner's signed answer to it that chose
+`accept` clears that difference, and an answer that chose another option
+clears nothing. One acceptance clears only the differences its `clears`
+names, which the round shows in full and binds with the conformance
+record, so it cannot clear a difference the owner did not see, one added to
+the record later, or one in another change. A difference with no `id`
+cannot be cleared this way. When an
 answer to the question leaves a difference blocking, the detail names one
 code: `changes::ux::question_not_owner` when no round the owner signed names
 it with its current content, `changes::ux::question_unrelated` when the
 question does not block the change, `changes::ux::question_not_accepting`
 when it did not choose `accept`, and `changes::ux::question_unnamed` when
-neither the question nor the chosen option names the element. When the owner has already accepted a difference, the critic
+the chosen option's `clears` does not name the difference's record and
+id, or the difference has no `id`. When the owner has already accepted a difference, the critic
 names the answer in the difference's `accepted`. The gate reads that path,
 attached or not, and the difference stops blocking when Board reads a
-`plans/answer/v1` there that the owner signed, as the question route counts
-an owner's answer, under the change's own folder
-or under `/projects/<repo>/` for the change's repository, answering a
-`plans/question/v1` whose `blocks` names the change. A record whose
+answer there that the owner signed, as the question route counts an
+owner's answer, under the change's own folder or under `/projects/<repo>/`
+for the change's repository, answering a question whose `blocks` names the
+change. A record whose
 differences are all settled this way passes whatever its `verdict` says.
 Otherwise the detail names the difference and one code:
 `changes::ux::acceptance_dangling` when Board reads nothing there,
@@ -1413,8 +1420,8 @@ the answer with its current content, `changes::ux::acceptance_elsewhere` outside
 its project, `changes::ux::acceptance_unrelated` when its question does
 not block the change, `changes::ux::acceptance_not_accepting` when the
 answer did not choose its question's `accept` option, and
-`changes::ux::acceptance_unnamed` when neither its question nor the chosen
-option names the difference's element. When Board holds the answer or its question but cannot
+`changes::ux::acceptance_unnamed` when the chosen option's `clears` does
+not name the difference's record and id. When Board holds the answer or its question but cannot
 read it, the detail adds Board's code.
 The newest record at the head, by its `at`, decides each
 mockup version. `design-conformance` is waivable, so an owner's decision
@@ -1739,17 +1746,20 @@ committed schemas.
 ## Asking the owner and what is owed after the merge
 
 `changes.ask`, with `path`, `project` and `by`, the asking session or person,
-on stdin, files one `plans/question/v1` through `plans.ask` and attaches it to the change. Its
-approving option names the change, each attached data understanding check
-and each mockup the plan lists with its version, so one answer passes
-`owner-approval`, `data-signed` and `mockups`. Its other option names none of
-them. Run again, it finds the same open question and attaches it once.
+on stdin, files one `plans/question/v2` through `plans.ask` and attaches it
+to the change. Its approving option's `approves` names the current plan
+revision, and its `refs` name each attached data understanding check and
+the version record of each mockup the plan lists that Board holds, so one
+answer passes `owner-approval`, `data-signed` and `mockups`. Its other
+option has none of these fields. Run again, it finds the same open question and attaches it once.
 
 `changes.round --records <path>...`, run in the personal board, asks the
 owner to sign with one Touch ID up to 20 answers and decisions, each named by
 its board, its path and the SHA-256 of its content. It refuses before writing
 with `changes::round::empty`, `changes::round::too_many`,
 `changes::round::unread`, `changes::round::not_owner_record`,
+`changes::round::unbound` (a typed field names a record the board holding
+the answer or decision does not hold),
 `changes::round::repeated_option` (an answer's question gives two options
 one id), `changes::round::too_long` (a line too long to show whole, or
 lines that together pass 1,200 characters, which the owner cannot read in

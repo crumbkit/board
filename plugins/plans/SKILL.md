@@ -100,7 +100,7 @@ in. `<project>` names what the record concerns, such as the repository
 
        board -C <board> plans answer --path /projects/<project>/questions/<id> --option <id> --words "<the owner's words>"
 
-   It writes the `plans/answer/v1` at `/projects/<project>/answers/<id>`,
+   It writes the `plans/answer/v2` at `/projects/<project>/answers/<id>`,
    with the question's id. `--option none` with `--words` records an answer
    that chooses no option. The question's stored `status` stays `open`.
    `board -C <board> get` of the question prints a line on stderr that

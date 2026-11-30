@@ -20,19 +20,21 @@ board's mounts, and reads the record there. Each item names:
 - `board`: the root of the board that holds the record, with symbolic links
   resolved, so one board has one name however a caller reaches it;
 - `path`: the record's path in that board;
-- `type`: `plans/answer/v1` or `plans/decision/v1`;
+- `type`: `plans/answer/v1`, `plans/answer/v2` or `plans/decision/v1`;
 - `digest`: `sha256:` and the SHA-256 of the record's canonical JSON;
 - `question` and `chosen`, for an answer: the SHA-256 of the question the
   answer names, read in the same board, and the text of the option it chose
   there. The owner checks read an answer's meaning from its question (what
-  it `blocks` and the text of the chosen option), so the round binds the
-  question as well as the answer. A question that gives two options the
+  it `blocks` and the typed fields of the chosen option), so the round
+  binds the question as well as the answer. A question that gives two options the
   same id has no chosen option: `changes round` refuses an answer to it,
   no item matches one, and no gate reads either option;
 - `line`: what the owner reads. An answer's line gives the chosen option's
-  id and text, the answer's words, the question's `blocks` and who wrote
-  the answer in full, as `chose [approve]: <text> / words: <words> /
-  blocks: <change> / by: <by and written_by> / asked: <question>`, and cuts
+  id and text, its `approves`, its `clears` as `<conformance>#<id>` and its
+  `refs`, the answer's words, the question's `blocks` and who wrote the
+  answer in full, as `chose [approve]: <text> / approves: <revision> /
+  clears: <record>#<id> / refs: <paths> / words: <words> / blocks: <change>
+  / by: <by and written_by> / asked: <question>`, and cuts
   only the question, to at most 160 characters with its label. A
   decision's line gives what it `decides`, its `refs`, its `urls`, its
   text and who wrote it, all in full. The `by` part shows each part of the
@@ -41,17 +43,21 @@ board's mounts, and reads the record there. Each item names:
   most 600 characters, its label included, and the whole line at most
   1,200, so a line never hides text a gate reads; a record with a longer
   part is refused rather than cut. The cut question keeps at least 60
-  characters. A record whose shown text holds a control character other
-  than whitespace, or a Unicode format character such as a bidirectional
-  override or isolate, a zero-width space or joiner, a soft hyphen or a
-  byte-order mark, is refused, because the owner could read other text
-  than a gate reads;
-- `bound`: each record of these types that a decision's `decides`, `refs`
-  or `urls` name, or that a path in its text names, or that the chosen
-  option of an answer names, found as the gates find a path in that text
-  (`names_whole`: a path next to `!`, `?`, `<`, `{` or any other
-  character that cannot join a path counts), with the SHA-256 of its
-  canonical JSON without the fields later work adds:
+  characters. A record whose shown text holds a character that
+  `board_model::is_hidden` names, a control character other than
+  whitespace, a Unicode format character such as a bidirectional override
+  or isolate, a zero-width space, a soft hyphen or a byte-order mark, a
+  line or paragraph separator, or a Hangul filler, is refused, because the
+  owner could read other text than a gate reads. The zero-width joiner and
+  non-joiner are admitted, as in Board's paths;
+- `bound`: each record of these types that a typed field names, with the
+  SHA-256 of its canonical JSON without the fields later work adds. The
+  typed fields are the chosen option's `approves`, the conformance record
+  of each `clears` entry and its `refs`, in a `plans/question/v2`, and a
+  decision's `decides` and `refs`. A `plans/question/v1` option has none
+  of them, so an answer to it binds nothing. Each field holds one whole
+  logical path, so a path that holds a space is bound like any other, and
+  no text is searched for a path:
 
   | Type | Left out of the digest | Read by |
   | --- | --- | --- |
@@ -60,15 +66,19 @@ board's mounts, and reads the record there. Each item names:
   | `changes/flow/v1` | nothing | flow adoption |
   | `evals/eval/v1` | `decision`, which records the adoption | flow adoption |
   | `artifacts/version/v1` | nothing | mockups |
+  | `changes/conformance/v1` | nothing, so a difference added later needs a new signature | UX acceptance and clearance |
 
   For a plan revision the item also binds its text, by the text's path and
   the SHA-256 of its bytes, so an edit of the approved plan's record or its
   `.md` in place stops the item counting; a path to the `.md` binds the
   revision beside it too. Rewriting a bound record after the round, or
   writing one where the round found none, stops the item counting, while
-  a recheck or an attached record added later does not. Other records an
-  item names, such as the change itself or a task, change routinely and
-  stay bound by path.
+  a recheck or an attached record added later does not. A path an answer's
+  typed field or a decision's `decides` names that the board holding the
+  record does not hold refuses the item with `changes::round::unbound`, so
+  a record a gate reads is never left unbound. A decision's `refs`, which
+  may name the change itself or a task, change routinely and stay bound by
+  path where the board does not hold a record of a type the table lists.
 
 The round asks Board's existing `decide` for the capability `changes.round`
 at `/rounds/<id>` in the personal board, showing `{"round": [items]}`. The
@@ -91,10 +101,11 @@ several rounds.
 | `changes::round::empty` | no path is given |
 | `changes::round::too_many` | more than 20 different paths are given, because the owner reads the whole list in the signer's 20 seconds |
 | `changes::round::unread` | a path reaches no record, or Board cannot read it, or Board cannot read the owner's rounds for `--unsigned` |
-| `changes::round::not_owner_record` | a record is not a `plans/answer/v1` or a `plans/decision/v1` |
+| `changes::round::not_owner_record` | a record is not a `plans/answer/v1`, a `plans/answer/v2` or a `plans/decision/v1` |
 | `changes::round::repeated_option` | an answer's question gives two options the same id |
 | `changes::round::too_long` | a part of a line shown in full passes 600 characters, or the lines of the round together pass 1,200, which the owner cannot read in the signer's 20 seconds |
 | `changes::round::hidden_character` | a part of a line holds a control, bidirectional, zero-width or other format character |
+| `changes::round::unbound` | an answer's typed field or a decision's `decides` names a path the board holding the record does not hold, or one that is not a logical path |
 
 Board stores a round at `/rounds/<id>` rather than at a time, as the plan
 first said, because the same list then asks at the same path and gets the
@@ -112,9 +123,19 @@ When the answer it records empties its list, it runs `changes.round` once
 with every recorded path, at most 20, and its toast says the round waits
 for one Touch ID in the effects band. While recorded answers wait for a
 round, the pane shows a "Sign answers" button that asks the same round.
-When `changes.round` fails, the answers stay recorded for the next round,
-and the toast gives Board's code and the `board changes round` command
-that asks again.
+When `changes.round` refuses a round as too long, the pane asks again with
+half the answers and keeps the rest for the next round. When it refuses one
+answer on its own as `too_long`, `hidden_character`, `unbound` or
+`repeated_option`, which asking again cannot fix, that answer leaves the
+queue, the toast names it, and the answers after it are still asked. When
+`changes.round` fails otherwise, the answers stay recorded for the next
+round, and the toast gives Board's code and the `board changes round`
+command that asks again.
+
+`changes.approve` shows the owner the answer it follows as a round line
+does, and refuses with `changes::approve::too_long` or
+`changes::approve::hidden_character` before it asks, so the Touch ID
+statement never covers an answer the owner could not read whole.
 
 ## States
 
@@ -143,7 +164,9 @@ a mount is named by the mounted board's root and its path there, as
 `changes round` names it. An item matches a record when its board, path and
 digest match and, for an answer, the question the gate reads for it (the
 attached record at the path its `question` names) has the item's question
-digest and chosen option text.
+digest and chosen option text. Only an item of this board's root binds
+records for the gates: `Observed::bound` maps each covered path to the
+paths its item binds, and `gates::typed::binds` reads it.
 
 For each round with a matching item, observe then checks the round as
 `changes round` would have built it:
@@ -190,11 +213,24 @@ on the owner as in plan.
 
 A conformance difference that names a `question` stops blocking only when
 an attached answer to it that a round the owner signed names chose the
-question's `accept` option, the question `blocks` the change, and the
-question or the chosen option names the difference's element. So one
-acceptance clears only the differences the owner read about in this
-change. A difference whose `accepted` names an answer needs the same
-naming. The detail names the code that says why a difference still blocks
+question's `accept` option, the question `blocks` the change, the
+difference has an `id`, and the chosen option's `clears` names the
+conformance record and that id, which the round binds. So one acceptance
+clears only the differences its line shows. A difference whose `accepted`
+names an answer needs the same `clears` entry.
+
+## What an approval approves
+
+An answer approves a plan revision only through its chosen option's
+`approves`, which must name `<change>/plans/<id>` exactly, with an id of
+letters, digits, `-` and `_`, and only when the round that covers the
+answer binds that revision. A decision approves or signs off only the
+record its `decides` names: a plan revision (or its `.md` text), an
+understanding check, or a mockup version, each bound by its round. An
+answer signs off data or agrees a mockup through its option's `refs`,
+bound the same way. An answer to a `plans/question/v1`, and a decision
+with no `decides`, approve, clear and sign off nothing until they are asked
+again as a `plans/question/v2`. The detail names the code that says why a difference still blocks
 (`changes::ux::question_*` and `changes::ux::acceptance_*`, listed in
 plugins/changes/README.md).
 
@@ -229,7 +265,12 @@ plugins/changes/README.md).
 - `crates/board-plugin-changes/src/round/tests.rs::an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rewritten`
 - `crates/board-plugin-changes/src/round/tests.rs::an_answer_stops_counting_once_the_plan_revision_it_approves_is_edited_in_place`
 - `crates/board-plugin-changes/src/round/tests.rs::a_decision_stops_counting_once_the_plan_revision_it_decides_is_edited_in_place`
-- `crates/board-plugin-changes/src/round/tests.rs::an_option_naming_a_record_next_to_any_punctuation_binds_it_as_the_gates_find_it`
+- `crates/board-plugin-changes/src/round/tests.rs::an_option_naming_a_record_whose_path_holds_a_space_binds_it_and_its_text_binds_nothing`
+- `crates/board-plugin-changes/src/round/tests.rs::an_option_naming_a_record_its_board_does_not_hold_is_unbound_and_its_held_twin_builds`
+- `crates/board-plugin-changes/src/round/tests.rs::a_decision_deciding_a_record_its_board_does_not_hold_is_unbound_and_refs_alone_build`
+- `crates/board-plugin-changes/src/round/tests.rs::an_acceptance_stops_counting_once_the_conformance_record_it_clears_gains_a_difference`
+- `crates/board-plugin-changes/src/gates/tests/typed.rs`
+- `crates/board-plugin-changes/src/approve/tests.rs::approve_refuses_an_answer_the_owner_cannot_read_whole_and_follows_its_plain_twin`
 - `crates/board-plugin-changes/src/round/tests.rs::a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritten`
 - `crates/board-plugin-changes/src/round/tests.rs::a_record_whose_shown_text_holds_a_hidden_character_is_refused_and_its_twin_builds`
 - `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_with_no_approving_record_waits_on_the_owner_and_one_with_an_answer_does_not`
@@ -245,6 +286,8 @@ plugins/changes/README.md).
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::unsigned_lists_an_attached_answer_until_a_round_covers_it`
 - `plugins/plans/claude-code/tests/plans.test.tsx`, "a changes.round that
   fails keeps the answers for the next round"
+- `plugins/plans/claude-code/tests/plans.test.tsx`, "an answer too long to
+  sign on its own leaves the queue"
 
 ## Invariants
 
@@ -252,14 +295,20 @@ plugins/changes/README.md).
   signed `changes.approve` statement, names its path with its current
   content, and, for an answer, its question's current content, and the
   current content of each record it binds: the plan revision it approves
-  and that revision's text, and each understanding check, flow draft, eval
-  and mockup version it names.
+  and that revision's text, and each understanding check, flow draft, eval,
+  mockup version and conformance record it names.
+- No gate reads an option's text, a question's text or a decision's text
+  for a path, a revision or a difference; only the typed fields `approves`,
+  `clears`, `refs` and `decides` say what a record approves, clears or
+  signs off.
 - An item names its board root, path, type, digest, and for an answer its
   `question` digest and `chosen` text, its `line`, and its `bound` records;
   a round counts only when every one of these, rebuilt from the current
   records, is what the owner signed.
 - What an item does not bind stays bound by path only: the change record
   itself, tasks, and any other record type the table above does not list.
+  A typed field that names a record the holding board does not hold
+  refuses the item.
 - A round counts only when every item it names, rebuilt from the current
   records, is the item the owner was shown.
 - A round's effect id covers the board root, path, type and digest of every

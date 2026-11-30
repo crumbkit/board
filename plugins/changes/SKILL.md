@@ -108,11 +108,11 @@ in full what each word reads, writes and refuses, under "Capabilities".
    approval lapses when a later revision changes the plan's `answers` or
    its Outcome, Out of scope, UX or Data section; ask again with
    `changes ask`. As a reviewer, flag a routine rewrite that alters what
-   the owner approved. When you write an
-   option by hand that agrees a mockup or waives a check
-   (`/changes/<name>#<check id>`), name the mockup or the check only in that
-   option, and leave the bare change path out of it, because those checks
-   read which paths the chosen option names and never its words. The
+   the owner approved. Owner checks read an option's typed fields, never
+   its words: `approves` names a plan revision, `clears` a UX difference by
+   conformance record and `id`, and `refs` an understanding check, flow,
+   eval or mockup version. Only a waiver still names
+   `/changes/<name>#<check id>` in its option text. The
    README's approval and waiver paragraphs under "Flows" give the exact
    rules. Agents record `rechecks`; no signature covers them. After a change
    lands, `changes owed` lists the rechecks it still owes, and `changes
@@ -167,7 +167,7 @@ and follow the returned brief's `steps` and `stopping`. Without `--inline`,
 it starts the agent that `BOARD_AGENT` or `agent` in
 `~/.config/board/config.json` names, in a worktree for the change. An
 agent running unattended ends with `changes stop`: `reached` at the stop;
-`waiting` after writing the `ask` as a `plans/question/v1` whose `blocks`
+`waiting` after writing the `ask` as a question whose `blocks`
 names the change, passed as `--question`; `refused`, `budget` or `error`
 otherwise. Then it exits 0. An agent never moves its own stop; only the
 person who started the run moves it, by starting a later run. The
@@ -201,8 +201,8 @@ under the word that gives it. These are the refusals that need judgement.
   `changes pr` lists it in the pull request body, so do not rewrite the
   plan for it.
 - `changes::ux::not_conformed`: fix each listed element, or for one that
-  cannot be built file a `plans/question/v1` that blocks the change, names
-  the element and has an option with id `accept`, which alone clears it.
+  cannot be built file a question that blocks the change whose `accept`
+  option's `clears` names the difference's record and `id`.
   Then have a clean-context critic write a `changes/conformance/v1` for the
   new head. A difference the owner already accepted names that answer in
   `accepted`.
