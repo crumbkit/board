@@ -11,8 +11,14 @@ pub const MOST_ENTRIES: usize = 7;
 /// The most records one entry covers.
 pub const MOST_COVERS: usize = 20;
 
-/// The record types an entry may cover.
-pub const COVERED_TYPES: [&str; 3] = ["changes/change/v2", "tasks/task/v2", "tasks/task/v3"];
+/// The record types an entry may cover. A foreign reference stands for
+/// work outside this board.
+pub const COVERED_TYPES: [&str; 4] = [
+    "changes/change/v2",
+    "tasks/task/v2",
+    "tasks/task/v3",
+    "foreign/ref/v1",
+];
 
 /// `priorities/list/v1`: the owner's priorities, ranked, in two horizons.
 /// An entry's rank is its place in its list, highest first. Sharing a
@@ -48,8 +54,9 @@ pub struct Entry {
     /// What the priority is, in one line.
     #[schemars(with = "Summary")]
     pub title: String,
-    /// The tasks and changes in this board that the priority covers. It
-    /// may be empty when the work lives in another board.
+    /// The tasks, changes and foreign references in this board that the
+    /// priority covers. Work in another board is covered through a foreign
+    /// reference that stands for it.
     #[schemars(schema_with = "covers")]
     pub covers: Vec<String>,
     /// The day the owner last confirmed the entry. It is left out until

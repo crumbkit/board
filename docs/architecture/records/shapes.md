@@ -73,7 +73,7 @@ needs to know.
 
 16. A reference field that must name a file in the record's own board
     carries `"x-board-local": true` beside `format: board-ref`, on `items`
-    for a list. Only `tasks/task/v3`'s `refs` carries it. The record stays
+    for a list, as on `foreign/ref/v1`'s `board`. The record stays
     valid, and `board check` and `board put` mark it degraded with
     `board::ref::through_mount` when such a reference resolves through a
     mount, naming the field and the mount. That code is one of

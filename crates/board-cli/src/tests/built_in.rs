@@ -915,6 +915,7 @@ mod autosync;
 mod boundary;
 mod changes;
 mod evals;
+mod foreign;
 mod github;
 mod handoff;
 mod init;
