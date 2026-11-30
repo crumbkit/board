@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::PLUGIN;
 use crate::dates::Defer;
 use crate::records::TASK_TYPES;
-use crate::task::model;
+use crate::task::{Through, Unavailable, model, status_through};
 use crate::tree::{Forest, Node, Nodes, forest, waits_on};
 
 /// What the query reads of each Markdown file under a `tasks/` directory
@@ -98,6 +98,14 @@ pub(crate) struct Task {
     pub(crate) refs: Vec<String>,
 }
 
+/// Each task that stands for a far task, by its path, with the board path
+/// of the foreign reference it names.
+pub(crate) type Standing = BTreeMap<String, String>;
+
+/// What [`followed`] read of each far task, by the path of the task that
+/// stands for it.
+pub(crate) type Throughs = BTreeMap<String, Through>;
+
 /// The tasks in `roots`, in every status, and how many of their files are
 /// degraded or hold a value the model cannot read. A task file is degraded
 /// whatever its status when it is no task record, when check
@@ -105,8 +113,19 @@ pub(crate) struct Task {
 /// the board's schema admitted. A date-time without an offset is local
 /// time, `offset` seconds east of UTC.
 pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, usize) {
+    let (tasks, degraded, _) = read_standing(rows, roots, offset);
+    (tasks, degraded)
+}
+
+/// [`read`], with the tasks among them that stand for a far task.
+pub(crate) fn read_standing(
+    rows: &[Row],
+    roots: &[String],
+    offset: i32,
+) -> (Vec<Task>, usize, Standing) {
     let mut tasks = Vec::new();
     let mut degraded = 0;
+    let mut standing = Standing::new();
     for [repo, path, code, body] in rows {
         let at = root(&shown(repo));
         if !roots.contains(&at) {
@@ -127,6 +146,9 @@ pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, u
         };
         let brief = task.brief.map(|path| repo.board_path(&path));
         let refs = task.refs.iter().map(|path| repo.board_path(path)).collect();
+        if let Some(stands_for) = &task.stands_for {
+            standing.insert(path.clone(), repo.board_path(stands_for));
+        }
         tasks.push(Task {
             path,
             title: task.title,
@@ -145,7 +167,7 @@ pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, u
             repo: at,
         });
     }
-    (tasks, degraded)
+    (tasks, degraded, standing)
 }
 
 /// The most of a task's `refs` a listed row shows; `refs_total` counts
@@ -158,6 +180,43 @@ impl Task {
         let shown = self.refs.iter().take(SHOWN_REFS).cloned().collect();
         (shown, self.refs.len())
     }
+}
+
+/// The most foreign references one `foreign.resolve` call takes.
+const RESOLVED_AT_ONCE: usize = 200;
+
+/// Reads, through `foreign.resolve`, the far task that each task of
+/// `standing` stands for, and sets that task's `status` in `tasks` to the
+/// one [`status_through`] shows. It makes one call for every 200 such
+/// tasks, and none when no task stands for anything. A call that fails
+/// leaves each of its tasks `{unavailable: <code>}` and its own status.
+pub(crate) fn followed(host: &dyn Host, tasks: &mut [Task], standing: &Standing) -> Throughs {
+    let target: board_plugin::Target = "foreign.resolve"
+        .parse()
+        .expect("foreign.resolve is <plugin>.<capability>");
+    let asked: Vec<(&String, &String)> = standing.iter().collect();
+    let mut throughs = Throughs::new();
+    for chunk in asked.chunks(RESOLVED_AT_ONCE) {
+        let paths: Vec<&String> = chunk.iter().map(|(_, reference)| *reference).collect();
+        let rows = (host.call(&target, &serde_json::json!({"paths": paths})))
+            .map_err(|refusal| refusal.code.as_str().to_owned())
+            .and_then(|report| Through::rows(&report.output, chunk.len()));
+        for (place, (path, _)) in chunk.iter().enumerate() {
+            let through = match &rows {
+                Ok(rows) => rows[place].clone(),
+                Err(code) => Through::Unavailable(Unavailable {
+                    unavailable: code.clone(),
+                }),
+            };
+            throughs.insert((*path).clone(), through);
+        }
+    }
+    for task in tasks.iter_mut() {
+        if let Some(through) = throughs.get(&task.path) {
+            task.status = status_through(&task.status, through);
+        }
+    }
+    throughs
 }
 
 /// The root of the repo that holds the board path `path`: the mount whose

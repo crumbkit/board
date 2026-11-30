@@ -79,7 +79,8 @@ needs to know.
     mount, naming the field and the mount. That code is one of
     `TREE_CODES`, so a plugin still reads the record, as it reads one with
     a dangling reference. A crossing between boards is an exchange message
-    (docs/guide/exchange.md), and the record names its own copy.
+    (docs/guide/exchange.md), and the record names its own copy. A task
+    tracks another board's task through a local `foreign/ref/v1`.
 
 `xtask/tests/shapes.rs` checks rules 1, 2, 5, 10, 11, 12 and 14 on every
 committed record schema. It lists the schemas that break rules 1 to 12

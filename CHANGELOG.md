@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A task can stand for a task in another board. `board tasks add --title
+  <t> --stands-for <path>`, with the far task's path through a mount,
+  writes a foreign reference to it with `foreign.add`, or reuses the one
+  there is, and writes the task in the board's own tree with a new
+  optional `stands_for` field naming it. `board tasks available` and
+  `board tasks tree` give each task a `through` row read live with
+  `foreign.resolve`: the far task's state, path, title and status, or
+  `{"unavailable": <code>}` when the resolve fails. A stand-in's status
+  follows the far task's until it is marked done or dropped locally.
+  `tasks/task/v3` gains `stands_for` in place, and a board that still
+  holds the earlier copy of that schema refuses a task that carries it
+  until it holds the new one.
 - The new `foreign` plugin writes foreign references, `foreign/ref/v1`
   records at `/foreign/<slug>` that stand for a record in another board, a
   page, or a thing that is only named. `board foreign add --title <t>

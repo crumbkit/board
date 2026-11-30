@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use board_model::shown_remote;
+use board_model::{Refusal, shown_remote};
 use board_ops::{Host, Limit, Origin, PluginError};
 use board_repos::{Listed, Repo, covering};
 use schemars::JsonSchema;
@@ -239,4 +239,70 @@ pub(crate) fn reason_needed(host: &dyn Host, found: &[Listed], title: &str) -> P
         ],
         &hint,
     )
+}
+
+/// The refusal of `--stands-for` on a task for `repo`, a notes repo: a
+/// stand-in task lives in the board's own tree, beside the foreign
+/// reference it names.
+pub(crate) fn not_local(repo: &str) -> PluginError {
+    hinted(
+        "tasks::stands_for::not_local",
+        format!(
+            "a task that stands for another board's task lives in this board's own tree, beside \
+             its foreign reference in /foreign/, so it cannot be written to {repo}"
+        ),
+        [("repo", json!(repo))],
+        "run it again without --repo, or with --repo /",
+    )
+}
+
+/// Writes, with `foreign.add`, a foreign reference titled `title` to the
+/// record at `target` in a mounted board, or finds the one there is, and
+/// gives its path. A refusal of `foreign.add` is
+/// `tasks::stands_for::refused`, with its code in `fields.code`; any other
+/// refusal of the call is `tasks::board::refused`.
+pub(crate) fn stand_in(host: &dyn Host, title: &str, target: &str) -> Result<String, PluginError> {
+    let call: board_plugin::Target = "foreign.add"
+        .parse()
+        .expect("foreign.add is <plugin>.<capability>");
+    let report = (host.call(&call, &json!({"title": title, "target": target})))
+        .map_err(|refusal| passed_on(&refusal))?;
+    (report.output.get("path").and_then(Value::as_str))
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            hinted(
+                "tasks::foreign::bad_output",
+                format!("foreign.add gave no path for {target}"),
+                [("target", json!(target))],
+                "run `board foreign list` to see the foreign references there are",
+            )
+        })
+}
+
+/// `refusal` as this call's own. Board admits only a plugin's own codes
+/// from it, so the foreign plugin's refusal is `tasks::stands_for::refused`
+/// with its message and hint, and its code in `fields.code`; Board's own
+/// refusal of the call is `tasks::board::refused`.
+fn passed_on(refusal: &Refusal) -> PluginError {
+    let code = refusal.code.as_str();
+    if !code.starts_with("foreign::") {
+        return PluginError::board_refused(PLUGIN, "call foreign.add", refusal);
+    }
+    let mut fields = refusal.fields.clone();
+    for added in ["plugin", "stderr"] {
+        fields.remove(added);
+    }
+    if let Some(cause) = fields.remove("code") {
+        fields.insert("cause".to_owned(), cause);
+    }
+    fields.insert("code".to_owned(), json!(code));
+    PluginError {
+        code: "tasks::stands_for::refused".to_owned(),
+        message: format!(
+            "foreign.add refused the task's foreign reference: {}",
+            refusal.message
+        ),
+        fields,
+        hint: refusal.hint.clone(),
+    }
 }

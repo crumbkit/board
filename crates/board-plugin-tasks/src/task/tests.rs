@@ -116,3 +116,60 @@ fn a_v3_task_reads_its_refs_and_refuses_a_kind_and_a_v2_task_refuses_refs() {
     assert_eq!(model(&v3(json!({"refs": most})), 0), Err(1));
     assert_eq!(model(&v3(json!({"refs": [5]})), 0), Err(1));
 }
+
+#[test]
+fn a_v3_task_reads_what_it_stands_for_and_a_v2_task_or_a_value_that_is_no_path_is_refused() {
+    let v3 = |extra: Value| {
+        let mut record = task(extra);
+        record["$type"] = json!("tasks/task/v3");
+        record
+    };
+    let read = model(&v3(json!({"stands_for": "/foreign/release"})), 0).unwrap();
+    assert_eq!(read.stands_for.as_deref(), Some("/foreign/release"));
+    assert_eq!(model(&v3(json!({})), 0).unwrap().stands_for, None);
+    assert_eq!(model(&v3(json!({"stands_for": ["/foreign/a"]})), 0), Err(1));
+    assert_eq!(
+        model(&task(json!({"stands_for": "/foreign/release"})), 0),
+        Err(1)
+    );
+}
+
+fn through(state: &str, status: Option<&str>) -> Through {
+    Through::Read(Reached {
+        state: state.to_owned(),
+        read: Some("/repos/notes/tasks/release.md".to_owned()),
+        title: Some("Release Board".to_owned()),
+        status: status.map(str::to_owned),
+    })
+}
+
+#[test]
+fn a_local_done_or_dropped_status_wins_over_the_far_tasks() {
+    for own in ["done", "dropped"] {
+        assert_eq!(status_through(own, &through("resolved", Some("open"))), own);
+    }
+}
+
+#[test]
+fn an_open_task_takes_the_far_status_once_resolved_and_keeps_its_own_otherwise() {
+    assert_eq!(
+        status_through("open", &through("resolved", Some("done"))),
+        "done"
+    );
+    assert_eq!(
+        status_through("open", &through("resolved", Some("open"))),
+        "open"
+    );
+    assert_eq!(status_through("open", &through("resolved", None)), "open");
+    for state in ["unmounted", "missing", "ambiguous", "unreadable"] {
+        assert_eq!(
+            status_through("open", &through(state, Some("done"))),
+            "open",
+            "{state}"
+        );
+    }
+    let unavailable = Through::Unavailable(Unavailable {
+        unavailable: "foreign::ref::not_found".to_owned(),
+    });
+    assert_eq!(status_through("open", &unavailable), "open");
+}
