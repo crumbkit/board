@@ -518,6 +518,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-plugin-service-map"
+version = "0.0.0"
+dependencies = [
+ "board-model",
+ "board-ops",
+ "board-plugin",
+ "board-scenario",
+ "board-validate",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "board-plugin-share"
 version = "0.0.0"
 dependencies = [
@@ -583,6 +597,7 @@ dependencies = [
  "board-plugin-review",
  "board-plugin-rules",
  "board-plugin-runs",
+ "board-plugin-service-map",
  "board-plugin-share",
  "board-plugin-tasks",
  "board-plugin-topics",

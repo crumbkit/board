@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "Provider": {
+      "description": "Who provides a need: a repository by its origin key, or a contract that\nnames the provider.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The origin key of the repository that provides the need.",
+          "properties": {
+            "repo": {
+              "description": "The provider's origin key, such as `github.com/acme/dispatcher`.",
+              "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "repo"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The contract that names the provider, which no catalogue resolves\nyet.",
+          "properties": {
+            "contract": {
+              "description": "The contract's name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "contract"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Variable": {
+      "additionalProperties": false,
+      "description": "A provided variable of a starmap file whose bind names a need.",
+      "properties": {
+        "file": {
+          "description": "The starmap file, relative to the repository's checkout.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The variable's name, such as `DISPATCHER_URL`.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether the starmap file requires the variable in local mode.",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "The process whose starmap file declares the variable.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "unit",
+        "file",
+        "required"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`service-map/need/v1`: one `[needs.<name>]` table of a repository's\n`mxv.toml`, at `/service-map/repos/<origin key>/needs/<name>`.",
+  "properties": {
+    "$type": {
+      "const": "service-map/need/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "consumer": {
+      "description": "The origin key of the repository that declares the need, such as\n`github.com/acme/harness`.",
+      "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
+      "type": "string"
+    },
+    "file": {
+      "description": "The file of the table, relative to the repository's checkout.",
+      "type": "string"
+    },
+    "from": {
+      "description": "The port, route, unit or socket of the provider that the need uses.",
+      "type": "string"
+    },
+    "line": {
+      "description": "The line, counted from 1, of the table's name.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "provider": {
+      "$ref": "#/$defs/Provider",
+      "description": "The repository or the contract that provides the need."
+    },
+    "variables": {
+      "description": "Each provided variable of the repository's starmap files whose bind\nnames the need.",
+      "items": {
+        "$ref": "#/$defs/Variable"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "$type",
+    "consumer",
+    "file",
+    "line",
+    "provider",
+    "from",
+    "variables"
+  ],
+  "title": "Need",
+  "type": "object"
+}
