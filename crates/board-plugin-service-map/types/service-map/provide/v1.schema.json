@@ -52,7 +52,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`service-map/provide/v1`: one port, route, unit or socket that a need's\n`from` can name in a repository, at\n`/service-map/repos/<origin key>/provides/<name>`.",
+  "description": "`service-map/provide/v1`: one port, route, unit or socket that a need's\n`from` can name in a repository, at\n`/service-map/repos/<remote>/provides/<name>`.",
   "properties": {
     "$type": {
       "const": "service-map/provide/v1",
@@ -64,7 +64,7 @@
       "description": "What it is."
     },
     "repo": {
-      "description": "The origin key of the repository that provides it.",
+      "description": "The remote of the repository that provides it, in identity form.",
       "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
       "type": "string"
     },

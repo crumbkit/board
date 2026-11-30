@@ -99,10 +99,10 @@ fn compiled(index: usize) -> board_validate::Schema {
 pub(crate) fn need(fields: &Value) -> Value {
     let mut record = json!({
         "$type": "service-map/need/v1",
-        "consumer": "github.com/acme/harness",
+        "consumer": "acme/harness",
         "file": "mxv.toml",
         "line": 9,
-        "provider": {"repo": "github.com/acme/dispatcher"},
+        "provider": {"repo": "acme/dispatcher"},
         "from": "http",
         "variables": [
             {"name": "DISPATCHER_URL", "unit": "runner", "file": "starmap.toml", "required": true}
@@ -123,7 +123,7 @@ fn the_need_schema_refuses_an_unknown_field_a_value_or_two_providers_and_admits_
         .unwrap();
     for refused in [
         need(&json!({"value": "postgres://example"})),
-        need(&json!({"provider": {"repo": "github.com/acme/dispatcher", "contract": "billing"}})),
+        need(&json!({"provider": {"repo": "acme/dispatcher", "contract": "billing"}})),
         need(
             &json!({"variables": [{"name": "X", "unit": "runner", "file": "starmap.toml", "required": true, "secret": "op://vault/item"}]}),
         ),
@@ -140,7 +140,7 @@ fn the_need_schema_refuses_an_unknown_field_a_value_or_two_providers_and_admits_
 #[test]
 fn the_provide_schema_refuses_an_unknown_kind_and_admits_each_of_mxvs_four() {
     let schema = compiled(1);
-    let provide = |kind: &str| json!({"$type": "service-map/provide/v1", "repo": "github.com/acme/dispatcher", "kind": kind, "unit": "dispatcher"});
+    let provide = |kind: &str| json!({"$type": "service-map/provide/v1", "repo": "acme/dispatcher", "kind": kind, "unit": "dispatcher"});
     for kind in ["port", "route", "unit", "socket"] {
         schema.validate(&provide(kind)).unwrap();
     }

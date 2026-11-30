@@ -97,7 +97,7 @@ const CAPABILITIES: [Capability; 2] = [
     Capability {
         name: "publish",
         description: "Read each repository's needs and provides with `mxv needs` and write them \
-            as records under /service-map/repos/<origin key>/, replacing what that repository \
+            as records under /service-map/repos/<remote>/, replacing what that repository \
             had, in one commit. It reads each --repo directory, the checkout of every repository \
             the board mounts under /repos with --mounted, or the caller's directory when neither \
             is given. mxv's warnings and each directory mxv cannot read are passed on as \
@@ -111,7 +111,7 @@ const CAPABILITIES: [Capability; 2] = [
         name: "list",
         description: "List each published need with its consumer, provider, from and status: \
             met, unknown_from, unpublished or contract; and each published provide that no need \
-            names. --repo narrows it to the needs and provides of one origin key. It writes \
+            names. --repo narrows it to the needs and provides of one repository. It writes \
             nothing and runs nothing.",
         run: list::list,
         input: input::<list::Input>,

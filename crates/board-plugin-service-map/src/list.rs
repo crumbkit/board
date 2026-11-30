@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use board_model::repo_identity;
 use board_ops::{Host, PluginError};
 use board_plugin::shape::{Record, Remote};
 use schemars::JsonSchema;
@@ -18,7 +19,7 @@ use crate::records::{Kind, Need, Provide, Provider};
 #[serde(default, deny_unknown_fields)]
 #[schemars(rename = "ListInput")]
 pub(crate) struct Input {
-    /// Only the needs this origin key declares or is named by, and its provides, such as github.com/acme/harness; every repository's when left out.
+    /// Only the needs this repository declares or is named by, and its provides, by its remote or origin key, such as example-org/app or github.com/example-org/app; every repository's when left out.
     #[schemars(with = "Option<Remote>")]
     repo: Option<String>,
 }
@@ -40,7 +41,7 @@ pub(crate) struct Listed {
     path: String,
     consumer: String,
     name: String,
-    provider: Value,
+    provider: Provider,
     from: String,
     status: Status,
 }
@@ -63,7 +64,7 @@ pub(crate) enum Status {
     Met,
     /// The provider is published and does not provide `from`.
     UnknownFrom,
-    /// No record of the provider is published.
+    /// No record of the provider, need or provide, is published.
     Unpublished,
     /// A contract names the provider, and no catalogue resolves contracts.
     Contract,
@@ -73,12 +74,17 @@ pub(crate) enum Status {
 /// each need its status.
 pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { repo } = PluginError::read_input("service-map", "list", input)?;
+    // A remote with no identity form names no published repository, so it
+    // is kept as given and matches nothing.
+    let repo = repo.map(|repo| repo_identity(&repo).map_or(repo, |remote| remote.to_string()));
+    let mut published: BTreeSet<String> = BTreeSet::new();
     let mut needs: Vec<(String, String, Need)> = Vec::new();
     let mut offered_by: BTreeMap<String, BTreeMap<String, (String, Kind)>> = BTreeMap::new();
     for held in board::held(host, &[Need::TYPE, Provide::TYPE], paths::ROOT)? {
         let Some((origin, side, name)) = paths::read(&held.path) else {
             continue;
         };
+        published.insert(origin.to_owned());
         let read = held.body.as_ref().and_then(|body| match side {
             Side::Needs => Need::deserialize(body).ok().map(Either::Need),
             Side::Provides => Provide::deserialize(body).ok().map(Either::Provide),
@@ -108,10 +114,10 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     for (path, name, need) in needs {
         let status = match &need.provider {
             Provider::Contract(_) => Status::Contract,
+            Provider::Repo(provider) if !published.contains(provider) => Status::Unpublished,
             Provider::Repo(provider) => match offered_by.get(provider) {
-                None => Status::Unpublished,
                 Some(offered) if offered.contains_key(&need.from) => Status::Met,
-                Some(_) => Status::UnknownFrom,
+                _ => Status::UnknownFrom,
             },
         };
         if let Provider::Repo(provider) = &need.provider {
@@ -126,8 +132,7 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
                 path,
                 consumer: need.consumer,
                 name,
-                provider: serde_json::to_value(&need.provider)
-                    .expect("a provider is one string under one key"),
+                provider: need.provider,
                 from: need.from,
                 status,
             });

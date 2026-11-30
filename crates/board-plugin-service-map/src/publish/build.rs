@@ -1,9 +1,15 @@
 //! The records one row of mxv's document gives, by path: a need record
 //! for each need and a provide record for each provide, with a warning for
 //! each one that makes no board path.
+//!
+//! mxv names a repository by its origin key, such as
+//! `github.com/example-org/app`. A record names it by Board's identity form
+//! of that key, which [`repo_identity`] computes (`example-org/app` for
+//! GitHub), so a record joins with the board's repository records.
 
 use std::collections::BTreeMap;
 
+use board_model::repo_identity;
 use board_ops::Host;
 use board_plugin::shape::Tag;
 use serde_json::{Value, json};
@@ -13,28 +19,61 @@ use crate::mxv::{NeedRow, ProvideRow, Row};
 use crate::paths::{self, Side};
 use crate::records::{Kind, Need, Provide, Provider, Socket, Variable};
 
-/// The records `row` gives, by path, or none when its origin key makes no
-/// record path. A need or provide whose name makes none is left out with a
-/// warning, and so is a second provide of one name.
-pub(super) fn records(host: &dyn Host, row: &Row) -> Option<BTreeMap<String, Value>> {
-    if paths::record(&row.origin, Side::Needs, "x").is_none() {
+/// `row` with its origin key replaced by the key's identity form, or none,
+/// with a warning, when the key has no identity form or the form makes no
+/// record path.
+pub(super) fn identified(host: &dyn Host, row: &Row) -> Option<Row> {
+    let identity = repo_identity(&row.origin)
+        .ok()
+        .map(|remote| remote.as_str().to_owned())
+        .filter(|origin| paths::record(origin, Side::Needs, "x").is_some());
+    let Some(origin) = identity else {
         warn(
             host,
             &refusal(
                 "service-map::repo::bad_origin",
                 format!(
-                    "mxv gave {} the origin key {}, which makes no board path, so publish skips it",
+                    "mxv gave {} the origin key {}, which names no repository Board can store, \
+                     so publish skips it",
                     row.dir, row.origin
                 ),
                 &[("dir", json!(row.dir)), ("origin", json!(row.origin))],
             ),
         );
         return None;
-    }
+    };
+    Some(Row {
+        origin,
+        ..row.clone()
+    })
+}
+
+/// The records `row`, whose origin is already in identity form, gives, by
+/// path. A need whose provider has no identity form, and a need or provide
+/// whose name makes no path, are left out with a warning, and so is a
+/// second provide of one name.
+pub(super) fn records(host: &dyn Host, row: &Row) -> BTreeMap<String, Value> {
     let mut wanted = BTreeMap::new();
     for need in &row.needs {
         let provider = match (&need.repo, &need.contract) {
-            (Some(repo), _) => Provider::Repo(repo.clone()),
+            (Some(repo), _) => {
+                let Ok(remote) = repo_identity(repo) else {
+                    warn(
+                        host,
+                        &refusal(
+                            "service-map::repo::bad_origin",
+                            format!(
+                                "{}'s need {} names the provider {repo}, which names no \
+                                 repository Board can store, so publish leaves it out",
+                                row.origin, need.name
+                            ),
+                            &[("origin", json!(repo)), ("name", json!(need.name))],
+                        ),
+                    );
+                    continue;
+                };
+                Provider::Repo(remote.as_str().to_owned())
+            }
             (None, Some(contract)) => Provider::Contract(contract.clone()),
             (None, None) => {
                 warn(
@@ -81,7 +120,7 @@ pub(super) fn records(host: &dyn Host, row: &Row) -> Option<BTreeMap<String, Val
             wanted.insert(path, provide_record(&row.origin, provide));
         }
     }
-    Some(wanted)
+    wanted
 }
 
 fn path_of(host: &dyn Host, row: &Row, side: Side, name: &str) -> Option<String> {

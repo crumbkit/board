@@ -5,8 +5,10 @@
 - Board has a built-in `service-map` plugin. `board service-map publish`
   reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
   later) and writes them as `service-map/need/v1` and
-  `service-map/provide/v1` records under `/service-map/repos/<origin key>/`,
-  replacing that repository's records in one commit. `--repo <dir>` names a
+  `service-map/provide/v1` records under `/service-map/repos/<remote>/`,
+  where `<remote>` is the repository's remote in Board's identity form,
+  such as `example-org/app` for a GitHub remote, replacing that
+  repository's records in one commit. `--repo <dir>` names a
   checkout, and `--mounted` reads the checkout of every repository the
   board mounts under `/repos`. `board service-map list` prints each need
   with its status, `met`, `unknown_from`, `unpublished` or `contract`, and

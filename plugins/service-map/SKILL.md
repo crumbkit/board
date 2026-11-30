@@ -20,12 +20,13 @@ description: 'Publishes each repository''s needs and provides from mxv into the 
 
 - Run `board service-map list`. Each need has its `consumer`, `provider`,
   `from` and `status`. `unclaimed` lists each provide that no need names.
-- Add `--repo <origin key>`, such as `--repo github.com/acme/harness`, for
-  the needs that repository declares or is named by, and its own provides.
+- Add `--repo <remote>`, such as `--repo example-org/harness` or
+  `--repo github.com/example-org/harness`, for the needs that repository
+  declares or is named by, and its own provides.
 - `met`: the provider is published and provides `from`.
 - `unknown_from`: the provider is published but does not provide `from`.
   Tell the person that the consumer names something the provider lacks.
-- `unpublished`: no record of the provider is published. Publish the
+- `unpublished`: no record of the provider, need or provide, is published. Publish the
   provider's checkout, or tell the person it is not on this machine.
 - `contract`: a contract names the provider, and nothing resolves contracts
   yet.
@@ -36,11 +37,21 @@ description: 'Publishes each repository''s needs and provides from mxv into the 
   person to install or upgrade mxv to the release the hint names.
 - `service-map::mxv::unread` (a warning): mxv could not read the directory
   it names, for the mxv code it gives. That repository's records are
-  unchanged. Tell the person the message.
+  unchanged. A null `dir` is a failure of mxv's run. Tell the person the
+  message.
 - `service-map::mxv::warned` (a warning): mxv refused or ignored a table of
   that repository's `mxv.toml`. Tell the person the file, line and message.
 - `service-map::mount::no_checkout` (a warning): the mount has no checkout
   on this machine, so it was skipped.
+- `service-map::provides::duplicate` (a warning): the repository provides
+  two things of one name, so the first is kept.
+- `service-map::repo::bad_origin`, `service-map::repo::bad_name` or
+  `service-map::repo::no_provider` (a warning): mxv gave a remote or a name
+  that Board cannot store, or a need with no provider, so it was left out.
+  Tell the person to fix that table of the repository's `mxv.toml` or its
+  `origin` remote.
+- `service-map::repo::twice` (a warning): two directories are checkouts of
+  one repository, so the first was read.
 - `service-map::publish::no_directory`: pass `--repo` with an absolute
   directory, or run from inside the checkout.
 - Any other code: tell the person the message.

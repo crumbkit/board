@@ -4,9 +4,9 @@
 
 use super::*;
 
-const NEED: &str = "/service-map/repos/github.com/acme/harness/needs/dispatcher-http";
-const PORT: &str = "/service-map/repos/github.com/acme/dispatcher/provides/http";
-const UNIT: &str = "/service-map/repos/github.com/acme/dispatcher/provides/dispatcher";
+const NEED: &str = "/service-map/repos/acme/harness/needs/dispatcher-http";
+const PORT: &str = "/service-map/repos/acme/dispatcher/provides/http";
+const UNIT: &str = "/service-map/repos/acme/dispatcher/provides/dispatcher";
 
 /// mxv 0.9.0's refusal of `mxv needs`.
 const OLD: &str = r#"{"schema":"mxv/failure/v1","code":"mxv::cli::usage","message":"unrecognized subcommand 'needs'","fields":{"subcommand":"needs"},"recovery":{"kind":"run","call":"mxv -h"}}"#;
@@ -103,7 +103,7 @@ fn publish_writes_records_board_check_admits_and_list_shows_the_need_met() {
     );
     assert_eq!(
         published["data"]["output"]["repos"][1],
-        json!({"origin": "github.com/acme/dispatcher", "dir": "/w/dispatcher", "needs": 0, "provides": 2, "written": 2, "removed": 0})
+        json!({"origin": "acme/dispatcher", "dir": "/w/dispatcher", "needs": 0, "provides": 2, "written": 2, "removed": 0})
     );
     assert_eq!(
         map.board.checked("/service-map/"),

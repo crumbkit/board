@@ -22,20 +22,24 @@ Board has the plugin built in, so nothing is installed:
 
 ## Records
 
-Each record lives under its repository's origin key, the host and path of
-the checkout's `origin` remote as mxv prints it, such as
-`github.com/acme/harness`. A record's name is the last segment of its path.
+Each record lives under its repository's remote in Board's identity form,
+the form a `board/repo/v2` record holds. mxv prints the host and path of the
+checkout's `origin` remote, such as `github.com/example-org/harness`, and
+`publish` turns it into the identity form: `example-org/harness` for a
+GitHub remote, or the host and path for any other host, such as
+`gitlab.com/example-org/harness`. A record's name is the last segment of its
+path.
 
 `service-map/need/v1` is one need, at
-`/service-map/repos/<origin key>/needs/<name>`:
+`/service-map/repos/<remote>/needs/<name>`:
 
 ```json
 {
   "$type": "service-map/need/v1",
-  "consumer": "github.com/acme/harness",
+  "consumer": "example-org/harness",
   "file": "mxv.toml",
   "line": 9,
-  "provider": {"repo": "github.com/acme/dispatcher"},
+  "provider": {"repo": "example-org/dispatcher"},
   "from": "http",
   "variables": [
     {"name": "DISPATCHER_URL", "unit": "runner", "file": "starmap.toml", "required": true}
@@ -43,7 +47,7 @@ the checkout's `origin` remote as mxv prints it, such as
 }
 ```
 
-- `provider` is `{"repo": <origin key>}` or `{"contract": <name>}`.
+- `provider` is `{"repo": <remote>}` or `{"contract": <name>}`.
 - `from` is the port, route, unit or socket of the provider that the need
   uses.
 - `variables` lists each provided variable of the repository's starmap files
@@ -51,12 +55,12 @@ the checkout's `origin` remote as mxv prints it, such as
   mode requires it.
 
 `service-map/provide/v1` is one thing a need's `from` can name, at
-`/service-map/repos/<origin key>/provides/<name>`:
+`/service-map/repos/<remote>/provides/<name>`:
 
 ```json
 {
   "$type": "service-map/provide/v1",
-  "repo": "github.com/acme/dispatcher",
+  "repo": "example-org/dispatcher",
   "kind": "socket",
   "unit": "dispatcher",
   "socket": {"path": "run/db.sock", "file": "mxv.toml", "line": 21}
@@ -90,15 +94,19 @@ field a later mxv adds never reaches a record.
   it.
 - Prints `repos`, each with its `origin`, `dir`, counts of `needs` and
   `provides`, and how many records it `written` and `removed`; `unread`, each
-  directory mxv could not read; and the `commit`, or null when nothing
+  directory mxv could not read, with a null `dir` for a failure that names
+  no directory; and the `commit`, or null when nothing
   changed.
 
-`list [--repo <origin key>]`:
+`list [--repo <remote>]`:
 
+- `--repo` takes the remote in identity form or as mxv prints it, such as
+  `example-org/harness` or `github.com/example-org/harness`.
 - Prints `needs`, each with its `path`, `consumer`, `name`, `provider`,
   `from` and `status`, in path order, and `unclaimed`, each provide no need
   names.
-- `status` is `met`, `unknown_from`, `unpublished` or `contract`.
+- `status` is `met`, `unknown_from`, `unpublished` or `contract`. A
+  provider is published when any record of it, need or provide, is.
 - Writes nothing and runs nothing.
 
 ## Refusals and warnings
@@ -124,8 +132,9 @@ Each of these is a warning, and the call still publishes the rest:
 - `service-map::repo::twice`: two directories are checkouts of one origin;
   the first is read.
 - `service-map::repo::bad_origin`, `service-map::repo::bad_name` and
-  `service-map::repo::no_provider`: mxv printed an origin key or a name that
-  makes no board path, or a need with no repo or contract; it is left out.
+  `service-map::repo::no_provider`: mxv printed an origin key, or a need's
+  repo, that has no identity form or makes no board path, a name that makes
+  no board path, or a need with no repo or contract; it is left out.
 - `service-map::provides::duplicate`: see Records.
 - `service-map::record::unreadable` (from `list`): a record under
   `/service-map/` that the plugin cannot read is left out.

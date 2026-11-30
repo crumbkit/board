@@ -12,7 +12,7 @@ const ROOT: &str = "/service-map/repos";
 
 /// A provide of the dispatcher.
 fn provide(kind: &str) -> Value {
-    json!({"$type": "service-map/provide/v1", "repo": "github.com/acme/dispatcher", "kind": kind, "unit": "dispatcher"})
+    json!({"$type": "service-map/provide/v1", "repo": "acme/dispatcher", "kind": kind, "unit": "dispatcher"})
 }
 
 /// A host whose board holds four needs of the harness, one built to give
@@ -20,8 +20,8 @@ fn provide(kind: &str) -> Value {
 /// harness's `runner` unit.
 fn published() -> Real {
     let host = Real::new();
-    let harness = format!("{ROOT}/github.com/acme/harness");
-    let dispatcher = format!("{ROOT}/github.com/acme/dispatcher");
+    let harness = format!("{ROOT}/acme/harness");
+    let dispatcher = format!("{ROOT}/acme/dispatcher");
     host.write(
         &format!("{harness}/needs/dispatcher-http"),
         &need(&json!({})),
@@ -32,7 +32,7 @@ fn published() -> Real {
     );
     host.write(
         &format!("{harness}/needs/cache"),
-        &need(&json!({"provider": {"repo": "github.com/acme/cache"}, "from": "redis"})),
+        &need(&json!({"provider": {"repo": "acme/cache"}, "from": "redis"})),
     );
     host.write(
         &format!("{harness}/needs/billing"),
@@ -45,7 +45,7 @@ fn published() -> Real {
     );
     host.write(
         &format!("{harness}/provides/runner"),
-        &json!({"$type": "service-map/provide/v1", "repo": "github.com/acme/harness", "kind": "unit", "unit": "runner"}),
+        &json!({"$type": "service-map/provide/v1", "repo": "acme/harness", "kind": "unit", "unit": "runner"}),
     );
     host
 }
@@ -79,10 +79,10 @@ fn list_gives_each_need_met_unknown_from_unpublished_or_contract() {
     assert_eq!(
         output["needs"][2],
         json!({
-            "path": format!("{ROOT}/github.com/acme/harness/needs/dispatcher-http"),
-            "consumer": "github.com/acme/harness",
+            "path": format!("{ROOT}/acme/harness/needs/dispatcher-http"),
+            "consumer": "acme/harness",
             "name": "dispatcher-http",
-            "provider": {"repo": "github.com/acme/dispatcher"},
+            "provider": {"repo": "acme/dispatcher"},
             "from": "http",
             "status": "met",
         })
@@ -101,8 +101,8 @@ fn list_names_each_provide_no_need_names_and_leaves_out_one_a_need_names() {
     assert_eq!(
         output["unclaimed"],
         json!([
-            {"path": format!("{ROOT}/github.com/acme/dispatcher/provides/dispatcher"), "repo": "github.com/acme/dispatcher", "name": "dispatcher", "kind": "unit"},
-            {"path": format!("{ROOT}/github.com/acme/harness/provides/runner"), "repo": "github.com/acme/harness", "name": "runner", "kind": "unit"},
+            {"path": format!("{ROOT}/acme/dispatcher/provides/dispatcher"), "repo": "acme/dispatcher", "name": "dispatcher", "kind": "unit"},
+            {"path": format!("{ROOT}/acme/harness/provides/runner"), "repo": "acme/harness", "name": "runner", "kind": "unit"},
         ])
     );
 }
@@ -110,25 +110,55 @@ fn list_names_each_provide_no_need_names_and_leaves_out_one_a_need_names() {
 #[test]
 fn repo_narrows_the_list_to_the_needs_one_repository_declares_or_is_named_by_and_its_provides() {
     let host = published();
-    let provider = list(&host, &json!({"repo": "github.com/acme/dispatcher"})).unwrap();
+    let provider = list(&host, &json!({"repo": "acme/dispatcher"})).unwrap();
     assert_eq!(
         statuses(&provider),
         ["dispatcher-http met", "queue unknown_from"]
     );
     assert_eq!(provider["unclaimed"].as_array().unwrap().len(), 1);
-    let consumer = list(&host, &json!({"repo": "github.com/acme/harness"})).unwrap();
+    let consumer = list(&host, &json!({"repo": "acme/harness"})).unwrap();
     assert_eq!(consumer["needs"].as_array().unwrap().len(), 4);
     assert_eq!(consumer["unclaimed"][0]["name"], "runner");
-    let none = list(&host, &json!({"repo": "github.com/acme/other"})).unwrap();
+    let none = list(&host, &json!({"repo": "acme/other"})).unwrap();
     assert_eq!(none, json!({"needs": [], "unclaimed": []}));
+}
+
+#[test]
+fn a_provider_with_needs_but_no_provides_is_published_so_its_need_is_unknown_from() {
+    let host = published();
+    host.write(
+        &format!("{ROOT}/acme/cache/needs/dispatcher-http"),
+        &need(&json!({"consumer": "acme/cache"})),
+    );
+    let output = list(&host, &json!({"repo": "acme/harness"})).unwrap();
+    assert!(
+        statuses(&output).contains(&"cache unknown_from".to_owned()),
+        "{output}"
+    );
+    // The twin: a provider with no record at all is unpublished.
+    let output = list(&published(), &json!({"repo": "acme/harness"})).unwrap();
+    assert!(
+        statuses(&output).contains(&"cache unpublished".to_owned()),
+        "{output}"
+    );
+}
+
+#[test]
+fn a_listed_needs_provider_has_the_record_providers_schema() {
+    let manifest = crate::manifest();
+    let list = (manifest["capabilities"].as_array().unwrap().iter())
+        .find(|capability| capability["name"] == "list")
+        .unwrap();
+    let provider = &list["outputSchema"]["$defs"]["ListedNeed"]["properties"]["provider"];
+    assert_eq!(provider["$ref"], "#/$defs/Provider", "{provider}");
 }
 
 #[test]
 fn a_need_record_list_cannot_read_is_left_out_with_a_warning_and_its_twin_is_listed() {
     let host = published();
     host.write(
-        &format!("{ROOT}/github.com/acme/harness/needs/broken"),
-        &json!({"$type": "service-map/need/v1", "consumer": "github.com/acme/harness"}),
+        &format!("{ROOT}/acme/harness/needs/broken"),
+        &json!({"$type": "service-map/need/v1", "consumer": "acme/harness"}),
     );
     let output = list(&host, &json!({})).unwrap();
     assert_eq!(output["needs"].as_array().unwrap().len(), 4);

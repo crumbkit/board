@@ -9,11 +9,11 @@ use super::host::{Answer, Real, document};
 use super::need;
 use crate::publish::publish;
 
-const HARNESS_NEED: &str = "/service-map/repos/github.com/acme/harness/needs/dispatcher-http";
-const HARNESS_QUEUE: &str = "/service-map/repos/github.com/acme/harness/needs/queue";
-const HARNESS_UNIT: &str = "/service-map/repos/github.com/acme/harness/provides/runner";
-const DISPATCHER_PORT: &str = "/service-map/repos/github.com/acme/dispatcher/provides/http";
-const DISPATCHER_UNIT: &str = "/service-map/repos/github.com/acme/dispatcher/provides/dispatcher";
+const HARNESS_NEED: &str = "/service-map/repos/acme/harness/needs/dispatcher-http";
+const HARNESS_QUEUE: &str = "/service-map/repos/acme/harness/needs/queue";
+const HARNESS_UNIT: &str = "/service-map/repos/acme/harness/provides/runner";
+const DISPATCHER_PORT: &str = "/service-map/repos/acme/dispatcher/provides/http";
+const DISPATCHER_UNIT: &str = "/service-map/repos/acme/dispatcher/provides/dispatcher";
 
 /// The harness's need of the dispatcher's `http` port, as mxv prints it.
 fn dispatcher_http() -> Value {
@@ -75,15 +75,15 @@ fn publish_writes_each_need_with_its_variables_and_each_provide_at_the_origin_ke
     assert_eq!(
         output["repos"],
         json!([
-            {"origin": "github.com/acme/harness", "dir": "/w/harness", "needs": 1, "provides": 1, "written": 2, "removed": 0},
-            {"origin": "github.com/acme/dispatcher", "dir": "/w/dispatcher", "needs": 0, "provides": 2, "written": 2, "removed": 0},
+            {"origin": "acme/harness", "dir": "/w/harness", "needs": 1, "provides": 1, "written": 2, "removed": 0},
+            {"origin": "acme/dispatcher", "dir": "/w/dispatcher", "needs": 0, "provides": 2, "written": 2, "removed": 0},
         ])
     );
     assert_eq!(output["unread"], json!([]));
     assert_eq!(host.record(HARNESS_NEED).unwrap(), need(&json!({})));
     assert_eq!(
         host.record(DISPATCHER_PORT).unwrap(),
-        json!({"$type": "service-map/provide/v1", "repo": "github.com/acme/dispatcher", "kind": "port", "unit": "dispatcher"})
+        json!({"$type": "service-map/provide/v1", "repo": "acme/dispatcher", "kind": "port", "unit": "dispatcher"})
     );
     assert_eq!(host.record(DISPATCHER_UNIT).unwrap()["kind"], json!("unit"));
     assert_eq!(
@@ -104,11 +104,11 @@ fn each_written_record_is_one_its_types_schema_admits() {
     }));
     host.needs(&document(&[harness(&[dispatcher_http()]), socket], &[]));
     publish(&host, &both()).unwrap();
-    let held = host.record("/service-map/repos/github.com/acme/dispatcher/provides/db");
+    let held = host.record("/service-map/repos/acme/dispatcher/provides/db");
     assert_eq!(
         held.unwrap(),
         json!({
-            "$type": "service-map/provide/v1", "repo": "github.com/acme/dispatcher",
+            "$type": "service-map/provide/v1", "repo": "acme/dispatcher",
             "kind": "socket", "unit": "dispatcher",
             "socket": {"path": "run/db.sock", "file": "mxv.toml", "line": 21},
         })
@@ -119,8 +119,8 @@ fn each_written_record_is_one_its_types_schema_admits() {
     assert!(!report.degraded(), "{:?}", report.entries);
     // The twin: a provide of a kind mxv never prints is degraded.
     host.write(
-        "/service-map/repos/github.com/acme/dispatcher/provides/jobs",
-        &json!({"$type": "service-map/provide/v1", "repo": "github.com/acme/dispatcher", "kind": "queue"}),
+        "/service-map/repos/acme/dispatcher/provides/jobs",
+        &json!({"$type": "service-map/provide/v1", "repo": "acme/dispatcher", "kind": "queue"}),
     );
     let board = board_ops::Board::open(host.board.workdir(), None).unwrap();
     assert!(board.check(Some(&scope), None).unwrap().degraded());
@@ -141,7 +141,7 @@ fn a_later_publish_removes_the_need_a_repository_dropped_in_the_same_commit_and_
     let output = publish(&host, &json!({"repo": ["/w/harness"]})).unwrap();
     assert_eq!(
         output["repos"],
-        json!([{"origin": "github.com/acme/harness", "dir": "/w/harness", "needs": 1, "provides": 1, "written": 0, "removed": 1}])
+        json!([{"origin": "acme/harness", "dir": "/w/harness", "needs": 1, "provides": 1, "written": 0, "removed": 1}])
     );
     assert_eq!(host.record(HARNESS_QUEUE), None);
     assert!(host.record(HARNESS_NEED).is_some());
@@ -185,7 +185,7 @@ fn a_publish_that_changes_nothing_writes_nothing_and_one_that_changes_a_need_rep
 #[test]
 fn a_record_of_another_type_under_a_repositorys_directory_is_left_alone() {
     let host = Real::new();
-    let note = "/service-map/repos/github.com/acme/harness/needs/readme";
+    let note = "/service-map/repos/acme/harness/needs/readme";
     host.write(note, &json!({"$type": "notes/note/v1"}));
     host.needs(&document(&[harness(&[])], &[]));
     publish(&host, &json!({"repo": ["/w/harness"]})).unwrap();
@@ -223,7 +223,7 @@ fn a_failure_of_one_directory_publishes_the_other_and_passes_the_failure_on() {
     });
     host.needs(&document(&[harness(&[dispatcher_http()])], &[failure]));
     let output = publish(&host, &json!({"repo": ["/w/harness", "/w/plain"]})).unwrap();
-    assert_eq!(output["repos"][0]["origin"], "github.com/acme/harness");
+    assert_eq!(output["repos"][0]["origin"], "acme/harness");
     assert_eq!(
         output["unread"],
         json!([{"dir": "/w/plain", "code": "mxv::needs::no_origin", "message": "the checkout at /w/plain has no origin key"}])
@@ -255,7 +255,7 @@ fn each_warning_mxv_gives_a_row_is_a_warning_of_publish_with_mxvs_code() {
         warnings[0].starts_with("service-map::mxv::warned: ")
             && warnings[0].contains("mxv::needs::service_keys")
             && warnings[0].contains("mxv.toml:30")
-            && warnings[0].contains("github.com/acme/harness"),
+            && warnings[0].contains("acme/harness"),
         "{warnings:?}"
     );
 }
@@ -406,6 +406,112 @@ fn mounted_reads_the_checkout_of_each_mount_and_skips_one_missing_here_with_a_wa
             .iter()
             .any(|line| line.starts_with("service-map::mount::no_checkout: ")
                 && line.contains("/repos/gone")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_github_origin_key_is_stored_as_owner_and_name_and_list_by_owner_and_name_finds_it() {
+    let host = Real::new();
+    host.needs(&document(
+        &[harness(&[dispatcher_http()]), dispatcher()],
+        &[],
+    ));
+    publish(&host, &both()).unwrap();
+    let held = host.record(HARNESS_NEED).unwrap();
+    assert_eq!(
+        (&held["consumer"], &held["provider"]),
+        (&json!("acme/harness"), &json!({"repo": "acme/dispatcher"}))
+    );
+    assert_eq!(
+        host.record(DISPATCHER_PORT).unwrap()["repo"],
+        "acme/dispatcher"
+    );
+    for asked in ["acme/dispatcher", "github.com/acme/dispatcher"] {
+        let listed = crate::list::list(&host, &json!({"repo": asked})).unwrap();
+        assert_eq!(listed["needs"][0]["path"], HARNESS_NEED, "{asked}");
+        assert_eq!(listed["needs"][0]["status"], "met", "{asked}");
+    }
+}
+
+#[test]
+fn an_origin_key_on_another_host_keeps_its_host_in_the_path() {
+    let host = Real::new();
+    let mut row = harness(&[]);
+    row["origin"] = json!("gitlab.com/acme/harness");
+    host.needs(&document(&[row], &[]));
+    let output = publish(&host, &json!({"repo": ["/w/harness"]})).unwrap();
+    assert_eq!(output["repos"][0]["origin"], "gitlab.com/acme/harness");
+    let unit = "/service-map/repos/gitlab.com/acme/harness/provides/runner";
+    assert_eq!(
+        host.record(unit).unwrap()["repo"],
+        "gitlab.com/acme/harness"
+    );
+}
+
+#[test]
+fn an_origin_key_with_no_repository_identity_is_skipped_with_a_warning_and_its_twin_publishes() {
+    let host = Real::new();
+    let mut local = harness(&[]);
+    local["origin"] = json!("/srv/git/harness");
+    host.needs(&document(&[local, dispatcher()], &[]));
+    let output = publish(&host, &both()).unwrap();
+    assert_eq!(output["repos"].as_array().unwrap().len(), 1);
+    assert_eq!(output["repos"][0]["origin"], "acme/dispatcher");
+    assert_eq!(host.paths(), [DISPATCHER_UNIT, DISPATCHER_PORT]);
+    let warnings = host.warnings.borrow();
+    assert!(
+        warnings.len() == 1
+            && warnings[0].starts_with("service-map::repo::bad_origin: ")
+            && warnings[0].contains("/srv/git/harness"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_need_whose_provider_has_no_repository_identity_is_left_out_with_a_warning_and_its_twin_is_kept()
+ {
+    let host = Real::new();
+    let mut local = queue();
+    local["repo"] = json!("/srv/git/dispatcher");
+    host.needs(&document(&[harness(&[dispatcher_http(), local])], &[]));
+    let output = publish(&host, &json!({"repo": ["/w/harness"]})).unwrap();
+    assert_eq!(output["repos"][0]["needs"], 1);
+    assert!(host.record(HARNESS_NEED).is_some());
+    assert_eq!(host.record(HARNESS_QUEUE), None);
+    let warnings = host.warnings.borrow();
+    assert!(
+        warnings.len() == 1
+            && warnings[0].starts_with("service-map::repo::bad_origin: ")
+            && warnings[0].contains("/srv/git/dispatcher"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_failure_that_names_no_directory_is_reported_as_a_failure_of_the_run_and_its_twin_names_its_directory()
+ {
+    let host = Real::new();
+    let keyless = json!({"code": "mxv::needs::internal", "message": "mxv stopped"});
+    let keyed = json!({"key": "/w/plain", "code": "mxv::needs::no_origin", "message": "no origin"});
+    host.needs(&document(&[harness(&[])], &[keyless, keyed]));
+    let output = publish(&host, &json!({"repo": ["/w/harness", "/w/plain"]})).unwrap();
+    assert_eq!(
+        output["unread"],
+        json!([
+            {"dir": null, "code": "mxv::needs::internal", "message": "mxv stopped"},
+            {"dir": "/w/plain", "code": "mxv::needs::no_origin", "message": "no origin"},
+        ])
+    );
+    let warnings = host.warnings.borrow();
+    assert!(
+        warnings[0].starts_with("service-map::mxv::unread: ")
+            && warnings[0].contains("names no directory")
+            && !warnings[0].contains("read  ("),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[1].contains("could not read /w/plain"),
         "{warnings:?}"
     );
 }

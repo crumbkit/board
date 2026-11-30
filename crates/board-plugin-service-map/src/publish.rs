@@ -30,7 +30,7 @@ pub(crate) struct Input {
     mounted: bool,
 }
 
-/// What the call published: each repository it read, by origin key, and
+/// What the call published: each repository it read, by its remote in identity form, and
 /// each directory it could not read, with the commit it wrote, if any.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +41,7 @@ pub(crate) struct Output {
     commit: Option<String>,
 }
 
-/// One repository: its origin key, the directory mxv read, how many needs
+/// One repository: its remote in identity form, the directory mxv read, how many needs
 /// and provides it now has, and how many records this call wrote and
 /// removed.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -55,11 +55,12 @@ pub(crate) struct Published {
     removed: usize,
 }
 
-/// A directory that was not read, with the code that says why.
+/// A directory that was not read, with the code that says why. `dir` is
+/// null when mxv's failure names no directory, a failure of the run.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Unread {
-    dir: String,
+    dir: Option<String>,
     code: String,
     message: String,
 }
@@ -83,15 +84,22 @@ pub(crate) fn publish(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let document = mxv::needs(host, &directories)?;
     let unread: Vec<Unread> = (document.failures.iter())
         .map(|failure| {
-            let dir = failure.key.clone().unwrap_or_default();
+            let dir = failure.key.clone();
+            let message = match &dir {
+                Some(dir) => format!(
+                    "mxv could not read {dir} ({}): {}; its records are unchanged",
+                    failure.code, failure.message
+                ),
+                None => format!(
+                    "mxv reported a failure of its run that names no directory ({}): {}",
+                    failure.code, failure.message
+                ),
+            };
             warn(
                 host,
                 &refusal(
                     "service-map::mxv::unread",
-                    format!(
-                        "mxv could not read {dir} ({}): {}; its records are unchanged",
-                        failure.code, failure.message
-                    ),
+                    message,
                     &[("dir", json!(dir)), ("code", json!(failure.code))],
                 ),
             );
@@ -106,6 +114,9 @@ pub(crate) fn publish(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let mut repos = Vec::new();
     let mut origins = BTreeSet::new();
     for row in &document.data {
+        let Some(row) = &build::identified(host, row) else {
+            continue;
+        };
         for warning in &row.warnings {
             let place = warning.line.map_or_else(
                 || warning.file.clone(),
@@ -143,9 +154,7 @@ pub(crate) fn publish(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
             );
             continue;
         }
-        let Some(wanted) = build::records(host, row) else {
-            continue;
-        };
+        let wanted = build::records(host, row);
         let (mut replaced, published) = replace(host, row, &wanted)?;
         lines.append(&mut replaced);
         repos.push(published);

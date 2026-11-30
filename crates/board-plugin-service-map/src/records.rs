@@ -10,15 +10,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// `service-map/need/v1`: one `[needs.<name>]` table of a repository's
-/// `mxv.toml`, at `/service-map/repos/<origin key>/needs/<name>`.
+/// `mxv.toml`, at `/service-map/repos/<remote>/needs/<name>`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Need {
     /// The record's type.
     #[serde(rename = "$type")]
     pub tag: Tag<Self>,
-    /// The origin key of the repository that declares the need, such as
-    /// `github.com/acme/harness`.
+    /// The remote of the repository that declares the need, in identity
+    /// form, such as `example-org/app`.
     #[schemars(with = "Remote")]
     pub consumer: String,
     /// The file of the table, relative to the repository's checkout.
@@ -38,14 +38,15 @@ impl Record for Need {
     const TYPE: &'static str = "service-map/need/v1";
 }
 
-/// Who provides a need: a repository by its origin key, or a contract that
+/// Who provides a need: a repository by its remote, or a contract that
 /// names the provider.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Provider {
-    /// The origin key of the repository that provides the need.
+    /// The remote of the repository that provides the need.
     Repo(
-        /// The provider's origin key, such as `github.com/acme/dispatcher`.
+        /// The provider's remote in identity form, such as
+        /// `example-org/dispatcher`.
         #[schemars(with = "Remote")]
         String,
     ),
@@ -73,14 +74,14 @@ pub struct Variable {
 
 /// `service-map/provide/v1`: one port, route, unit or socket that a need's
 /// `from` can name in a repository, at
-/// `/service-map/repos/<origin key>/provides/<name>`.
+/// `/service-map/repos/<remote>/provides/<name>`.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Provide {
     /// The record's type.
     #[serde(rename = "$type")]
     pub tag: Tag<Self>,
-    /// The origin key of the repository that provides it.
+    /// The remote of the repository that provides it, in identity form.
     #[schemars(with = "Remote")]
     pub repo: String,
     /// What it is.

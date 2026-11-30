@@ -1,14 +1,14 @@
 {
   "$defs": {
     "Provider": {
-      "description": "Who provides a need: a repository by its origin key, or a contract that\nnames the provider.",
+      "description": "Who provides a need: a repository by its remote, or a contract that\nnames the provider.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The origin key of the repository that provides the need.",
+          "description": "The remote of the repository that provides the need.",
           "properties": {
             "repo": {
-              "description": "The provider's origin key, such as `github.com/acme/dispatcher`.",
+              "description": "The provider's remote in identity form, such as\n`example-org/dispatcher`.",
               "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
               "type": "string"
             }
@@ -65,7 +65,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`service-map/need/v1`: one `[needs.<name>]` table of a repository's\n`mxv.toml`, at `/service-map/repos/<origin key>/needs/<name>`.",
+  "description": "`service-map/need/v1`: one `[needs.<name>]` table of a repository's\n`mxv.toml`, at `/service-map/repos/<remote>/needs/<name>`.",
   "properties": {
     "$type": {
       "const": "service-map/need/v1",
@@ -73,7 +73,7 @@
       "type": "string"
     },
     "consumer": {
-      "description": "The origin key of the repository that declares the need, such as\n`github.com/acme/harness`.",
+      "description": "The remote of the repository that declares the need, in identity\nform, such as `example-org/app`.",
       "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
       "type": "string"
     },

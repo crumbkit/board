@@ -1,6 +1,7 @@
-//! Where the records live: `/service-map/repos/<origin key>/needs/<name>`
-//! and `/service-map/repos/<origin key>/provides/<name>`. An origin key
-//! holds slashes, such as `github.com/acme/harness`, so a record's path is
+//! Where the records live: `/service-map/repos/<remote>/needs/<name>` and
+//! `/service-map/repos/<remote>/provides/<name>`, where `<remote>` is the
+//! repository's remote in identity form. A remote holds slashes, such as
+//! `example-org/app` or `gitlab.com/group/sub/app`, so a record's path is
 //! read back by its last two segments.
 
 use board_model::LogicalPath;
@@ -24,7 +25,8 @@ impl Side {
     }
 }
 
-/// The directory of `origin`'s records, ending in `/`.
+/// The directory of `origin`'s records, where `origin` is a remote in
+/// identity form, ending in `/`.
 pub(crate) fn repository(origin: &str) -> String {
     format!("{ROOT}{origin}/")
 }
@@ -39,7 +41,7 @@ pub(crate) fn record(origin: &str, side: Side, name: &str) -> Option<String> {
     (read == (origin, side, name)).then(|| parsed.to_string())
 }
 
-/// The origin key, side and name that `path` names, or none when it is not
+/// The remote, side and name that `path` names, or none when it is not
 /// a record path of this plugin's.
 pub(crate) fn read(path: &str) -> Option<(&str, Side, &str)> {
     let rest = path.strip_prefix(ROOT)?;
