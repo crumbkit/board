@@ -89,6 +89,8 @@ test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count a
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/its context holds 280,000 tokens, at or over its limit of 280,000/)
   expect(submitted[0]).toMatch(/handoff skill/)
+  // A board that has not enabled the handoff plugin refuses the command, so the prompt names it only for one that has.
+  expect(submitted[0]).toMatch(/record state in the board as the handoff skill says \(with `board handoff write` only where `board plugin list` shows the handoff plugin enabled\)/)
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!)).toMatchObject({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })
 })

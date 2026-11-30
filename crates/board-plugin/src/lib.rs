@@ -7,6 +7,7 @@ mod choose;
 mod former;
 mod installed;
 mod manifest;
+pub mod mounted;
 mod process;
 mod protocol;
 pub mod shape;

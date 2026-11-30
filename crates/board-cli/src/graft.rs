@@ -102,11 +102,23 @@ struct Flag {
     parser: ValueParser,
     /// Whether the property is a logical path, given relative to the prefix.
     path: bool,
-    /// Whether the property is boolean, so the flag may be given bare.
-    boolean: bool,
-    /// Whether the property is an array of strings, so the flag may be
-    /// given more than once, each value one item.
-    many: bool,
+    /// What the property holds, which decides how the flag takes values.
+    holds: Holds,
+}
+
+/// What a flag's property holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// A string, whose value may start with `-`, as a Markdown list item
+    /// does.
+    Text,
+    /// An array of strings, so the flag may be given more than once, each
+    /// value one item, which may start with `-`.
+    List,
+    /// A boolean, so the flag may be given bare.
+    Boolean,
+    /// An integer or a number, which may be negative.
+    Number,
 }
 
 /// One value of an array flag: an item, or `none`, which given alone
@@ -306,7 +318,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
     let open = document.get("additionalProperties") != Some(&Value::Bool(false))
         || document.get("patternProperties").is_some();
     // A list may still come on stdin, as it did before it was a flag.
-    let listed = flags.iter().any(|flag| flag.many);
+    let listed = flags.iter().any(|flag| flag.holds == Holds::List);
     let help = match rest.as_slice() {
         [] if open || listed => STDIN.to_owned(),
         [] => NO_STDIN.to_owned(),
@@ -420,20 +432,31 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                     .map(|choice| choice.as_str().map(str::to_owned))
                     .collect()
             });
-            let parser: ValueParser = match (kind, choices) {
-                ("array", choices) => Items {
-                    name: name.clone(),
-                    choices,
-                    path,
-                }
-                .into(),
-                ("string", Some(choices)) => Choices(choices).into(),
-                ("string", None) => StringValueParser::new().map(Value::from).into(),
-                ("integer", _) => clap::value_parser!(i64).map(Value::from).into(),
-                ("number", _) => StringValueParser::new()
-                    .try_map(|text| text.parse::<serde_json::Number>().map(Value::from))
+            let (parser, holds): (ValueParser, Holds) = match (kind, choices) {
+                ("array", choices) => (
+                    Items {
+                        name: name.clone(),
+                        choices,
+                        path,
+                    }
                     .into(),
-                ("boolean", _) => BoolValueParser::new().map(Value::from).into(),
+                    Holds::List,
+                ),
+                ("string", choices) => (Text(choices).into(), Holds::Text),
+                ("integer", _) => (
+                    clap::value_parser!(i64).map(Value::from).into(),
+                    Holds::Number,
+                ),
+                ("number", _) => (
+                    StringValueParser::new()
+                        .try_map(|text| text.parse::<serde_json::Number>().map(Value::from))
+                        .into(),
+                    Holds::Number,
+                ),
+                ("boolean", _) => (
+                    BoolValueParser::new().map(Value::from).into(),
+                    Holds::Boolean,
+                ),
                 _ => return None,
             };
             let help = property
@@ -461,20 +484,19 @@ fn flags(capability: &Capability) -> Vec<Flag> {
                 help: format!("{help}{added}"),
                 parser,
                 path,
-                boolean,
-                many,
+                holds,
             })
         })
         .collect()
 }
 
-/// A string flag whose property's `enum` lists `.0`, all strings. Help and
-/// `commands list` show them, and it takes any string, so the input schema
-/// judges the value as it judges stdin.
+/// A string flag, whose property's `enum`, if any, lists `.0`, all strings.
+/// Help and `commands list` show them, and it takes any string, so the
+/// input schema judges the value as it judges stdin.
 #[derive(Clone)]
-struct Choices(Vec<String>);
+struct Text(Option<Vec<String>>);
 
-impl TypedValueParser for Choices {
+impl TypedValueParser for Text {
     type Value = Value;
 
     fn parse_ref(
@@ -489,8 +511,9 @@ impl TypedValueParser for Choices {
     }
 
     fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        let choices = self.0.as_ref()?;
         Some(Box::new(
-            self.0
+            choices
                 .iter()
                 .map(|choice| PossibleValue::new(choice.clone())),
         ))
@@ -498,7 +521,7 @@ impl TypedValueParser for Choices {
 }
 
 /// An array flag's value: one item of the property `name`, whose `enum`, if
-/// any, lists `choices`, as [`Choices`] takes a string, or `none`. An item of
+/// any, lists `choices`, as [`Text`] takes a string, or `none`. An item of
 /// paths that holds a comma is refused, because each path is its own value.
 #[derive(Clone)]
 struct Items {
@@ -544,6 +567,94 @@ impl TypedValueParser for Items {
     }
 }
 
+/// Rewrites `arguments` so each text flag of `found`, a string or a list of
+/// strings, that a word starting with `-` follows is given as
+/// `--<flag>=<word>`, so clap reads the word as its value, as in
+/// `--proves '- a line'`. A word that is `--` or names a flag the leaf
+/// takes, its own or a global one, alone or as
+/// `--<flag>=<value>`, is left to clap, which refuses the text flag as
+/// given without a value. A value already given as `--<flag>=<value>`
+/// and the words after `--` stay as given. Returns Board's command tree
+/// `root` with `found` grafted below `call`.
+pub(crate) fn joined(
+    found: Option<&Grafted>,
+    root: Command,
+    arguments: &mut Vec<OsString>,
+) -> Command {
+    let command = command(found.map_or(&[], std::slice::from_ref), root);
+    join(found, &command, arguments);
+    command
+}
+
+/// [`joined`]'s rewrite of `arguments` against `command`.
+fn join(found: Option<&Grafted>, command: &Command, arguments: &mut Vec<OsString>) {
+    let Some(Grafted {
+        name,
+        offered: Some((_, flags, ..)),
+        ..
+    }) = found
+    else {
+        return;
+    };
+    let text = |word: &str| {
+        let name = word.strip_prefix("--");
+        (flags.iter())
+            .filter(|flag| matches!(flag.holds, Holds::Text | Holds::List))
+            .any(|flag| name == Some(flag.name.as_str()))
+    };
+    let call = command.find_subcommand("call");
+    let leaf = call.and_then(|call| call.find_subcommand(name));
+    let globals = [Some(command), call].into_iter().flatten();
+    let globals =
+        globals.flat_map(|command| command.get_arguments().filter(|arg| arg.is_global_set()));
+    let known: Vec<&Arg> = globals
+        .chain(leaf.into_iter().flat_map(Command::get_arguments))
+        .collect();
+    // clap adds help to every command when it builds the tree.
+    let flag = |word: &str| {
+        if word == "--" {
+            return true;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let long = long.split_once('=').map_or(long, |(long, _)| long);
+            return long == "help" || known.iter().any(|arg| arg.get_long() == Some(long));
+        }
+        let mut short = word.strip_prefix('-').unwrap_or_default().chars();
+        match (short.next(), short.next()) {
+            (Some(short), None) => {
+                short == 'h' || known.iter().any(|arg| arg.get_short() == Some(short))
+            }
+            _ => false,
+        }
+    };
+    // The leaf's words start after its target, the first word after `call`
+    // that names one, as `find` reads it.
+    let Some(after) = arguments.iter().position(|word| word == "call") else {
+        return;
+    };
+    let Some(start) = (arguments.iter().enumerate().skip(after + 1))
+        .find(|(_, word)| word.to_str() == Some(name.as_str()))
+        .map(|(at, _)| at + 1)
+    else {
+        return;
+    };
+    let mut at = start;
+    while at + 1 < arguments.len() {
+        let (Some(word), Some(next)) = (arguments[at].to_str(), arguments[at + 1].to_str()) else {
+            at += 1;
+            continue;
+        };
+        if word == "--" {
+            return;
+        }
+        if text(word) && next.starts_with('-') && !flag(next) {
+            let together = format!("{word}={next}");
+            arguments.splice(at..=at + 1, [OsString::from(together)]);
+        }
+        at += 1;
+    }
+}
+
 /// Board's command tree, with each of `grafted` below `call`. A target
 /// that no installed plugin offers takes any words, help among them, so
 /// the run reaches Board's refusal of the target.
@@ -563,11 +674,11 @@ pub(crate) fn command(grafted: &[Grafted], root: Command) -> Command {
                         .allow_negative_numbers(true)
                         .help(flag.help.clone());
                     // A bare boolean flag reads as `true`, as `--flag true` does.
-                    let arg = if flag.boolean {
+                    let arg = if flag.holds == Holds::Boolean {
                         arg.num_args(0..=1)
                             .default_missing_value("true")
                             .value_name(TRUE_OR_FALSE)
-                    } else if flag.many {
+                    } else if flag.holds == Holds::List {
                         arg.action(ArgAction::Append)
                     } else {
                         arg

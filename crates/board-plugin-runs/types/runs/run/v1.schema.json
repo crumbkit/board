@@ -68,7 +68,7 @@
           ]
         }
       ],
-      "description": "What one case gave in a run. A case that did not pass has a `note`.\n\n`trial` numbers repeated trials of one case, from 1. `evidence` references files in the board that back the\nresult, such as a log an eval kept.",
+      "description": "What one case gave in a run. A case that did not pass has a `note`.\n\n`trial` numbers repeated trials of one case, from 1. `evidence` references files in the board that back the\nresult, such as a log an eval kept. `task` names the task that tracks\nthe case, such as the one the weekly loop opened when the case failed.",
       "if": {
         "properties": {
           "outcome": {
@@ -129,6 +129,15 @@
           ],
           "title": "Outcome",
           "type": "string"
+        },
+        "task": {
+          "format": "board-ref",
+          "title": "Task",
+          "type": "string",
+          "x-board-type": [
+            "tasks/task/v2",
+            "tasks/task/v3"
+          ]
         },
         "trial": {
           "minimum": 1,

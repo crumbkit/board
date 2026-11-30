@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::Board;
 use crate::put::{Expect, Failure, Prepared, PutError, PutReport};
 use crate::verdict::Admitted;
+use crate::version::Version;
 
 impl Board {
     /// Compiles `bytes` as the schema of `record_type`, then writes it to
@@ -26,8 +27,13 @@ impl Board {
         let lock = self.repositories().lock(LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let reader = &mut self.repository().reader();
-        let (Some(prepared), _) =
-            Self::prepare_type(&lock, (&mut view, reader), record_type, bytes)?
+        let (Some(prepared), _) = Self::prepare_type(
+            &lock,
+            (&mut view, reader),
+            record_type,
+            bytes,
+            &self.running.version,
+        )?
         else {
             return Ok(PutReport::new(Vec::new(), None));
         };
@@ -54,6 +60,7 @@ impl Board {
         (view, reader): (&mut Resolver<'_, '_>, &mut Reader<'_>),
         record_type: &RecordType,
         bytes: &[u8],
+        running: &Version,
     ) -> Result<(Option<Prepared>, Schema), TypeError> {
         let record_type = record_type.clone();
         if record_type.is_reserved() {
@@ -80,12 +87,12 @@ impl Board {
         let Ok(path) = schema_at(&record_type) else {
             return Err(TypeError::TooLong { record_type });
         };
-        let (expect, held) = match Self::held(reader, &record_type, &schema)? {
+        let (expect, held) = match Self::held(reader, &record_type, &schema, running)? {
             Held::Absent => (Expect::Absent, None),
             Held::Same(bytes) => (Expect::Any, Some(bytes)),
             Held::Linked => return Ok((None, compiled)),
             Held::Annotated => (Expect::Any, None),
-            Held::Other => return Err(TypeError::Differs { record_type }),
+            Held::Newer(_) | Held::Other => return Err(TypeError::Differs { record_type }),
             Held::Unparsed(source) => {
                 return Err(TypeError::Held {
                     record_type,
@@ -98,20 +105,35 @@ impl Board {
         Ok((Some(prepared), compiled))
     }
 
-    /// How the working tree holds `schema` for `record_type`.
+    /// How the working tree holds `schema` for `record_type`, as a Board
+    /// of the release `running` compares it. Neither schema's top-level
+    /// `x-board-release`, the release of the Board that wrote it, counts.
+    /// One that differs and is stamped with a release newer than `running`
+    /// is a newer Board's.
     pub(crate) fn held(
         reader: &mut Reader<'_>,
         record_type: &RecordType,
         schema: &Value,
+        running: &Version,
     ) -> Result<Held, WriteError> {
         let (working, linked) = reader.read_through(&record_type.schema_path())?;
+        let schema = &without(schema, &[RELEASE_KEY]);
         Ok(match working {
             Working::Missing => Held::Absent,
             Working::Read(contents) => match parse_json(&contents.bytes) {
-                Ok(held) if held == *schema && linked => Held::Linked,
-                Ok(held) if held == *schema => Held::Same(contents.bytes),
-                Ok(held) if unfoldered(&held) == unfoldered(schema) => Held::Annotated,
-                Ok(_) => Held::Other,
+                Ok(held) => {
+                    let release = stamped(&held).filter(|release| release > running);
+                    let held = without(&held, &[RELEASE_KEY]);
+                    match release {
+                        _ if held == *schema && linked => Held::Linked,
+                        _ if held == *schema => Held::Same(contents.bytes),
+                        Some(release) => Held::Newer(release),
+                        None if without(&held, &[FOLDER_KEY]) == without(schema, &[FOLDER_KEY]) => {
+                            Held::Annotated
+                        }
+                        None => Held::Other,
+                    }
+                }
                 Err(error) => Held::Unparsed(error),
             },
             Working::TooLarge => Held::Other,
@@ -149,24 +171,49 @@ pub(crate) fn schema_at(record_type: &RecordType) -> Result<LogicalPath, PathErr
     LogicalPath::of_physical(&record_type.schema_path())
 }
 
-/// `schema` without its top-level `x-board-folder`.
-fn unfoldered(schema: &Value) -> Value {
+/// The top-level key of a schema that names the folder its records go in.
+const FOLDER_KEY: &str = "x-board-folder";
+
+/// The top-level key `plugin enable` stamps each schema it writes with: the
+/// release of the Board that wrote it, which no comparison counts.
+pub(crate) const RELEASE_KEY: &str = "x-board-release";
+
+/// `schema` without each of its top-level `keys`.
+fn without(schema: &Value, keys: &[&str]) -> Value {
     let mut schema = schema.clone();
     if let Some(object) = schema.as_object_mut() {
-        object.remove("x-board-folder");
+        for key in keys {
+            object.remove(*key);
+        }
+    }
+    schema
+}
+
+/// The release `schema` is stamped with, when it names one this Board reads.
+pub(crate) fn stamped(schema: &Value) -> Option<Version> {
+    schema.get(RELEASE_KEY)?.as_str()?.parse().ok()
+}
+
+/// `schema` stamped with `release`.
+pub(crate) fn stamp(schema: &Value, release: &Version) -> Value {
+    let mut schema = schema.clone();
+    if let Some(object) = schema.as_object_mut() {
+        object.insert(RELEASE_KEY.to_owned(), Value::String(release.to_string()));
     }
     schema
 }
 
 /// How the board holds a type's schema: not at all, as an equal schema
 /// with the file's bytes, as an equal schema through a symlink, as one that
-/// differs only in its top-level `x-board-folder`, as another one, or as a
-/// file that is not JSON.
+/// differs only in its top-level `x-board-folder`, as another one that a
+/// newer Board stamped with its release, as another one, or as a file that
+/// is not JSON.
 pub(crate) enum Held {
     Absent,
     Same(Vec<u8>),
     Linked,
     Annotated,
+    Newer(Version),
     Other,
     Unparsed(JsonError),
 }

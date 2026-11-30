@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use board_model::{
-    Canonical, Change, Code, Kind, LogicalPath, ObjectId, RecordId, RecordType, Role, Source,
+    Canonical, Change, Code, Kind, LogicalPath, ObjectId, RecordId, RecordType, Role, Source, Text,
 };
 use board_tree::{MountPoint, TreeRow, TreeRows};
 use rusqlite::types::{ToSqlOutput, ValueRef};
@@ -234,6 +234,16 @@ impl Writer {
         self.connection()
             .prepare_cached("INSERT OR IGNORE INTO main.bodies (blob, body) VALUES (?1, ?2)")?
             .execute(params![blob.to_string(), body.as_str()])?;
+        Ok(())
+    }
+
+    /// Stores `text`, what search reads in the file `blob` holds.
+    pub fn put_text(&self, blob: ObjectId, text: &Text) -> Result<(), IndexError> {
+        self.connection()
+            .prepare_cached(
+                "INSERT OR IGNORE INTO main.texts (blob, heading, body) VALUES (?1, ?2, ?3)",
+            )?
+            .execute(params![blob.to_string(), text.heading, text.body])?;
         Ok(())
     }
 

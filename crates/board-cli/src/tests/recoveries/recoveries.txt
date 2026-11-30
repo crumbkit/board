@@ -687,6 +687,11 @@ board rm /projects
   run board ls /projects
     exits 0
 
+board rm /projects/p
+  fails with board::rm::referenced
+  run board refs /projects/p
+    exits 0
+
 board put --new /projects
   fails with board::put::not_a_folder
   run board put --new /projects/
@@ -793,6 +798,8 @@ board tk due
 
 board call journal.due
   fails with board::plugin::schema_differs
+  run board upgrade apply
+    exits 0
   run board plugin enable journal
     exits 0
 
@@ -981,6 +988,9 @@ codes that no start provokes:
   board::put::no_identity: whether git has an identity depends on the machine's configuration; board-cli/tests/identity.rs runs board in a child process with an empty HOME
   board::config::board_too_old: the running Board must be older than the board's min_board, by version or by build date, which is a build from source's only gate; board-ops/src/version/tests.rs names an older version and date
   board::config::min_board_unreadable: the board's min_board must be a value this Board cannot read, which a newer Board wrote; board-ops/src/version/tests.rs reads a key and a form it does not know
+  board::plugin::schema_newer: the board's schema must be stamped with a release newer than the running Board, and the fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and board-ops/src/enable/tests.rs stamp a newer release
+  board::upgrade::release_unreachable: upgrade check must fail to reach github.com with no cache under 7 days old; board-ops/src/upgrade/tests.rs asks offline
+  board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names
   board::refs::target_changed: a target must change between the check and the read of its fields; board-cli/src/tests/refs.rs changes one between two answers
@@ -1003,6 +1013,8 @@ codes that no start provokes:
   board::serve::failed: serve fails only when the system refuses a port, a file or random bytes; board-serve/src/tests.rs runs the server
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
+  board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
+  board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
   board::settings::asked: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
   board::settings::refused: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
 

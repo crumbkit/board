@@ -337,6 +337,7 @@ impl Host for Racing {
             absent: Vec::new(),
             commit: None,
             mended: Vec::new(),
+            referenced_softly: Vec::new(),
         })
     }
 

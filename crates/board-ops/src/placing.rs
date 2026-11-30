@@ -277,10 +277,11 @@ fn quoted(text: &str) -> String {
 }
 
 /// The type prefix `kind` names: a short type's, a type's without its
-/// version, or a whole type's with it; none for any other word.
+/// version, or a whole type's with it; none for `doc`, which names the
+/// entries with no `$type`, and for any other word.
 fn prefix_of(kind: &str) -> Option<String> {
     if let Some(short) = TYPES.iter().find(|short| short.name == kind) {
-        return Some(short.prefix.to_owned());
+        return short.prefix.map(str::to_owned);
     }
     if kind.parse::<RecordType>().is_ok() {
         let (prefix, _) = kind.rsplit_once('/')?;

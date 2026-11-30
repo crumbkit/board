@@ -1,19 +1,19 @@
-//! `check`: the controls that apply under a path, each budget and version
-//! rule measured against the files it applies to, and each zero rule
-//! against its suite's latest run.
+//! `check`: the controls that apply under a path, each budget, version and
+//! pattern rule applied to the files it covers, and each zero rule against
+//! its suite's latest run.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_model::{Code, LogicalPath};
+use board_model::LogicalPath;
 use board_ops::{Absent, Host, PluginError, RefsError};
-use board_plugin::shape::{self, Prose};
+use board_plugin::shape::{self, BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::index::{self, Control};
 use crate::logical;
-use crate::records::{Checker, Kind, Measure, Per, ShowAt, Version};
+use crate::records::{Kind, Measure, Per, ShowAt, Version};
 use crate::version;
 use crate::zero;
 
@@ -29,8 +29,8 @@ pub(crate) struct Input {
 /// The controls that apply under the path, by the control's path, each
 /// budget and version rule measured over the files under the path.
 /// `passed` is false when a budget is over its max, a file pins a version
-/// older than a rule's, a file is unreadable, or a zero rule's state is not
-/// `zero`.
+/// older than a rule's, a pattern matches a file, a file is unreadable, or
+/// a zero rule's state is not `zero`.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
@@ -39,6 +39,9 @@ pub(crate) struct Output {
     measured: Vec<Checked>,
     versions: Vec<Pinned>,
     zeros: Vec<zero::Zeroed>,
+    /// Each pattern rule with `paths`, its pattern file applied to the
+    /// files it covers under the path.
+    patterns: Vec<patterns::Patterned>,
     stated: Vec<Stated>,
     read: Vec<Read>,
     /// What Board wrote nothing about but wants read: for now, a standing
@@ -51,14 +54,7 @@ pub(crate) struct Output {
     checkout: Option<Unmeasured>,
 }
 
-/// Something `check` says of a control without failing it.
-#[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Warning {
-    code: &'static str,
-    #[schemars(with = "Prose")]
-    detail: String,
-}
+pub(crate) use crate::index::Warning;
 
 /// A checkout of a mounted repository that Board ran from, whose HEAD is
 /// not the commit the check read there or which has uncommitted changes to
@@ -151,6 +147,11 @@ pub(crate) struct Pinned {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
 }
 
 /// A version a file pins, and its line: in `behind`, one older than the
@@ -185,6 +186,11 @@ pub(crate) struct Checked {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
     #[serde(flatten)]
     pub(crate) each: Option<EachFile>,
 }
@@ -251,6 +257,11 @@ struct Stated {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    shadows: Option<String>,
     /// `described` for a rule with no checker, which only a reader judges;
     /// left out for one with a checker `check` does not measure.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,10 +286,11 @@ fn path_or_null(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 ///
 /// Under `/`, every control applies, even one that reaches no file. Under
 /// another path, only those reaching a file there do. A control with a
-/// budget or version rule is measured over its files under the path alone,
-/// so another repository's files never decide one repository's check; any
-/// other, such as one with a pattern or judged rule, is stated, with its
-/// patterns and the number of its files under the path. A zero rule that
+/// budget or version rule, or a pattern rule naming `paths`, is applied to
+/// its files under the path alone, so another repository's files never
+/// decide one repository's check; any other, such as one with a judged
+/// rule, is stated, with its patterns and the number of its files under
+/// the path. A zero rule that
 /// applies is measured through one `runs.latest` call for its suite. A path that names
 /// a link or mount is checked where it leads. A budget over its max, a pin
 /// older than a version rule's and a file Board cannot read are reported in
@@ -292,14 +304,21 @@ fn path_or_null(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
 /// however many controls reach it.
 pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let Input { path } = PluginError::read_input("rules", "check", input)?;
-    let (unread, broken): (Vec<_>, Vec<_>) = (index::degraded(host)?.into_iter())
-        .partition(|(_, code)| code.as_str() == Some(Code::RefUnreadable.as_str()));
+    let (unread, broken): (Vec<_>, Vec<_>) =
+        (index::degraded(host)?.into_iter()).partition(index::ref_unreadable);
     if !broken.is_empty() {
         return Err(degraded(&broken));
     }
     let scope = scope(host, path.as_deref().unwrap_or("/"))?;
     let root = scope == LogicalPath::root();
-    let controls = index::controls(host)?;
+    let mut controls = index::controls(host)?;
+    let mut mounted = index::own_at(host, &scope, &controls)?;
+    let (own_unread, own_broken): (Vec<_>, Vec<_>) =
+        (mounted.degraded.drain(..)).partition(index::ref_unreadable);
+    if !own_broken.is_empty() {
+        return Err(degraded(&own_broken));
+    }
+    mounted.merge_into(&mut controls);
     let Reached {
         files,
         unnamed,
@@ -307,9 +326,9 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         applying,
     } = reach(host, &scope, &controls)?;
     let applying: Vec<&String> = applying.iter().collect();
-    let (measured_controls, versions) =
-        measure_files(host, &applying, &controls, &files, &unreadable)?;
-    let zeros = zero::zeroed(host, &applying, &controls);
+    let (mut measured_controls, mut versions, mut patterned) =
+        file_rows(host, &applying, &controls, &files, &unreadable)?;
+    let mut zeros = zero::zeroed(host, &applying, &controls);
     let own = root && (applying.iter()).any(|logical| unnamed.contains_key(*logical));
     let read = sources(
         host,
@@ -319,18 +338,18 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let mut warnings: Vec<Warning> = (applying.iter())
         .filter(|logical| controls[**logical].owed_though_standing())
         .map(|logical| Warning {
-            code: "rules::rule::owed_by_standing",
+            code: "rules::rule::owed_by_standing".to_owned(),
             detail: format!(
                 "the control {logical} is standing and names owed_by, which only an obligation \
                  uses; set its kind to obligation or delete owed_by"
             ),
         })
         .collect();
-    let unread = unreadable_controls(host, &unread)?;
-    let all_read = unread.is_empty();
-    warnings.extend(unread);
+    let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
+    let all_read = unread.is_empty() && mounted.unread.is_empty();
+    warnings.extend(unread.into_iter().chain(mounted.warnings()));
     let stated = (applying.into_iter())
-        .filter(|logical| !controls[*logical].measured())
+        .filter(|logical| !controls[*logical].measured() && !patterns::reads(&controls[*logical]))
         .map(|logical| {
             let control = &controls[logical];
             Stated {
@@ -342,6 +361,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 show: control.show(),
                 close: control.kind().close(logical),
                 owed_by: control.owed(),
+                shadows: mounted.shadowed(logical),
                 paths: control.paths.clone().unwrap_or_default(),
                 files: files[logical].len()
                     + if root {
@@ -353,11 +373,27 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         })
         .collect();
     let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
+    let rows = (measured_controls
+        .iter_mut()
+        .map(|row| (&row.rule, &mut row.shadows)))
+    .chain(versions.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
+    .chain(zeros.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
+    .chain(
+        patterned
+            .iter_mut()
+            .map(|row| (&row.rule, &mut row.shadows)),
+    );
+    for (rule, shadows) in rows {
+        *shadows = mounted.shadowed(rule);
+    }
     let output = Output {
-        passed: all_read && passed(&measured_controls, &versions, &zeros),
+        passed: all_read
+            && passed(&measured_controls, &versions, &zeros)
+            && patterned.iter().all(patterns::Patterned::passed),
         measured: measured_controls,
         versions,
         zeros,
+        patterns: patterned,
         stated,
         read,
         warnings,
@@ -366,83 +402,12 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
 }
 
-/// Each budget control and each version control among `applying`,
-/// measured over its files under the path, which are each read once. A
-/// file the index marks degraded is not read; it and each file Board
-/// cannot read go in the control's `unreadable`.
-pub(crate) fn measure_files(
-    host: &dyn Host,
-    applying: &[&String],
-    controls: &BTreeMap<String, Control>,
-    files: &BTreeMap<String, BTreeSet<LogicalPath>>,
-    unreadable: &BTreeMap<String, Vec<Unreadable>>,
-) -> Result<(Vec<Checked>, Vec<Pinned>), PluginError> {
-    let read_by: Vec<&String> = (applying.iter().copied())
-        .filter(|logical| controls[*logical].reads_files())
-        .collect();
-    // A degraded file is degraded for every control that reaches it.
-    let skipped: BTreeMap<&str, &Unreadable> = (read_by.iter())
-        .filter_map(|logical| unreadable.get(*logical))
-        .flatten()
-        .map(|item| (item.file.as_str(), item))
-        .collect();
-    let distinct: BTreeSet<&LogicalPath> = (read_by.iter())
-        .flat_map(|logical| &files[*logical])
-        .filter(|path| !skipped.contains_key(path.as_str()))
-        .collect();
-    let reads = read(host, distinct)?;
-    let (mut budgets, mut versions) = (Vec::new(), Vec::new());
-    for logical in read_by {
-        let (control, reached) = (&controls[logical], &files[logical]);
-        let marked = unreadable.get(logical).map_or(&[][..], Vec::as_slice);
-        let (texts, failed) = texts(reached, marked, &skipped, &reads);
-        match &control.checker {
-            Some(Checker::Budget(budget)) => {
-                if let Some(known) = budget.known() {
-                    budgets.push(checked(logical, control, known, budget.max, &texts, failed));
-                }
-            }
-            Some(Checker::Version(rule)) => {
-                versions.push(pinned(logical, control, rule, &texts, failed)?);
-            }
-            _ => {}
-        }
-    }
-    Ok((budgets, versions))
-}
-
 /// Whether every budget is met, no pin is behind, every file was read and
 /// every zero rule's measures are 0.
 fn passed(budgets: &[Checked], versions: &[Pinned], zeros: &[zero::Zeroed]) -> bool {
     budgets.iter().all(Checked::passed)
         && (versions.iter()).all(|item| item.behind.is_empty() && item.unreadable.is_empty())
         && (zeros.iter()).all(zero::Zeroed::passed)
-}
-
-/// The bytes of each of `reached` that was read, and each file that was
-/// not: those `marked` degraded for this control, those `skipped` as
-/// degraded for any, and those whose read failed, by file.
-fn texts<'a>(
-    reached: &'a BTreeSet<LogicalPath>,
-    marked: &[Unreadable],
-    skipped: &BTreeMap<&str, &Unreadable>,
-    reads: &'a BTreeMap<LogicalPath, Result<Vec<u8>, String>>,
-) -> (Vec<(&'a LogicalPath, &'a [u8])>, Vec<Unreadable>) {
-    let mut failed = marked.to_vec();
-    let mut texts = Vec::new();
-    for path in reached {
-        match reads.get(path) {
-            Some(Ok(data)) => texts.push((path, data.as_slice())),
-            Some(Err(code)) => failed.push(Unreadable {
-                file: path.to_string(),
-                code: Some(code.clone()),
-            }),
-            None => failed.extend(skipped.get(path.as_str()).map(|item| (*item).clone())),
-        }
-    }
-    failed.sort_by(|a, b| a.file.cmp(&b.file));
-    failed.dedup_by(|a, b| a.file == b.file);
-    (texts, failed)
 }
 
 /// The display path `path` resolves to, through any link or mount.
@@ -516,11 +481,6 @@ pub(crate) fn read(
         .collect())
 }
 
-/// Each mount in the board by its display path, and the commit read there.
-pub(crate) const MOUNTS: &str = "SELECT e.logical, m.target FROM mounts m \
-    JOIN entries e ON e.source = m.source AND e.path = m.path \
-    WHERE m.target IS NOT NULL AND e.logical IS NOT NULL";
-
 /// The sources `files` came from: for each, the deepest mount it lies
 /// beneath, or the board's own tree, which `own` also adds. A file reached
 /// through several paths, such as a commit mounted in two places, is
@@ -531,7 +491,7 @@ fn sources<'a>(
     files: impl Iterator<Item = &'a LogicalPath>,
     own: bool,
 ) -> Result<Vec<Read>, PluginError> {
-    let mounts: Vec<(String, String)> = index::string_pairs(host, MOUNTS)?;
+    let mounts: Vec<(String, String)> = index::string_pairs(host, index::MOUNTS)?;
     let mounts: Vec<(LogicalPath, board_model::ObjectId)> = (mounts.into_iter())
         .filter_map(|(path, commit)| {
             Some((
@@ -544,6 +504,8 @@ fn sources<'a>(
     if own {
         read.insert(LogicalPath::root(), None);
     }
+    // Rules share most of their files, so each file is placed once.
+    let files: BTreeSet<&LogicalPath> = files.collect();
     for file in files {
         let deepest = (mounts.iter())
             .filter(|(mount, _)| under(file, mount))
@@ -610,7 +572,7 @@ fn unmeasured(
 
 /// The commit the mount at `mount` is read at.
 fn pin_of(host: &dyn Host, mount: &LogicalPath) -> Option<board_model::ObjectId> {
-    let mounts: Vec<(String, String)> = index::string_pairs(host, MOUNTS).ok()?;
+    let mounts: Vec<(String, String)> = index::string_pairs(host, index::MOUNTS).ok()?;
     (mounts.into_iter())
         .find(|(path, _)| path == mount.as_str())
         .and_then(|(_, commit)| board_model::ObjectId::from_hex(&commit))
@@ -661,6 +623,7 @@ fn checked(
         show: control.show(),
         close: control.kind().close(logical),
         owed_by: control.owed(),
+        shadows: None,
         each: None,
     };
     if per == Per::Total {
@@ -734,6 +697,7 @@ fn pinned(
         show: control.show(),
         close: control.kind().close(logical),
         owed_by: control.owed(),
+        shadows: None,
     })
 }
 
@@ -755,10 +719,14 @@ fn degraded(broken: &[(String, Value)]) -> PluginError {
     }
 }
 
+mod patterns;
 mod reach;
+mod readings;
 mod unread;
 
 pub(crate) use reach::{Reached, reach};
+use readings::file_rows;
+pub(crate) use readings::measure_files;
 use unread::unreadable_controls;
 #[cfg(test)]
 pub(crate) use unread::{TargetState, target_state, unread_detail};

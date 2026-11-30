@@ -105,6 +105,22 @@ fn an_amend_fills_an_empty_test_heading_in_place_and_refuses_one_that_holds_text
     );
 }
 
+/// A Markdown list item given as `--proves '- a line'` is the section's
+/// text, hyphen kept, not a flag.
+#[test]
+fn an_amend_given_a_list_item_as_a_flag_writes_it_with_its_hyphen() {
+    let board = Changes::new();
+    planned(&board, PLAN);
+    let output = board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "proves": "- a line", "does_not_prove": "-x"}),
+    );
+    assert_eq!(
+        text_of(&board, &output["path"]),
+        format!("{PLAN}\n## {PROVES}\n\n- a line\n\n## {DOES_NOT_PROVE}\n\n-x\n")
+    );
+}
+
 #[test]
 fn an_amend_with_no_test_section_is_refused_and_one_with_a_section_is_written() {
     let board = Changes::new();
@@ -119,19 +135,13 @@ fn an_amend_with_no_test_section_is_refused_and_one_with_a_section_is_written() 
     assert_eq!(amendments(&board), 1);
 }
 
-/// The owner's answer /projects/board/answers/20261126T1601Z-004a lets an
-/// agent add only the test sections: a path or an owed entry still needs
-/// the owner's plan resend, so `plan-amend` takes neither.
+/// An owed entry still needs the owner's plan resend
+/// (/projects/board/answers/20261126T1601Z-004a), so `plan-amend` takes
+/// none, and the same call without it is written.
 #[test]
-fn an_amend_that_adds_a_path_or_an_owed_entry_is_refused_and_one_with_a_section_is_written() {
+fn an_amend_that_adds_an_owed_entry_is_refused_and_one_with_a_section_is_written() {
     let board = Changes::new();
     let first = planned(&board, PLAN);
-    let refused = board.refusal(
-        "plan-amend",
-        &json!({"path": CHANGE, "paths": "/repos/x/extra.rs", "proves": "It stops."}),
-    );
-    assert_eq!(refused["code"], "board::cli::usage", "{refused}");
-    assert_eq!(refused["fields"]["argument"], "--paths", "{refused}");
     let refused = board.refusal(
         "plan-amend",
         &json!({"path": CHANGE, "owed": "/rules/x/owed", "proves": "It stops."}),
@@ -149,42 +159,166 @@ fn an_amend_that_adds_a_path_or_an_owed_entry_is_refused_and_one_with_a_section_
     assert_eq!(amendments(&board), 1);
 }
 
-/// `plan-amend` takes every input as a flag, so Board reads no JSON on
-/// stdin for it without `--stdin`: a `paths` or `owed` key there is refused
-/// as `board::plugin::bad_input` with a hint at `--stdin`, and nothing is
-/// written, and the same text as flags without the key is written.
+/// The owner's answer /projects/board/answers/20261129T0312Z-a922: added
+/// test and doc paths keep his approval, with a warning that names them.
+/// A path inside the repository is read under the change's mount.
 #[test]
-fn an_amend_on_stdin_with_a_paths_or_owed_key_is_refused_as_bad_input_and_the_same_flags_without_it_are_written()
+fn an_amend_adds_test_and_doc_paths_keeps_every_other_byte_and_warns_that_they_were_added() {
+    let board = Changes::new();
+    let first = planned(&board, PLAN);
+    let before = at(&board, &first["path"]);
+    let output = board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["/repos/x/tests/a.rs", "docs/b.md", "/repos/x/**"]}),
+    );
+    let plan = &output["path"];
+    assert_ne!(plan, &first["path"]);
+    assert_eq!(board.read("changes/t.json")["plan"], *plan);
+    assert_eq!(text_of(&board, plan), PLAN);
+    let mut expected = before.clone();
+    expected["text"] = output["text"].clone();
+    expected["paths"] = json!(["/repos/x/**", "/repos/x/tests/a.rs", "/repos/x/docs/b.md"]);
+    assert_eq!(at(&board, plan), expected);
+    assert_eq!(
+        output["paths"],
+        json!(["/repos/x/tests/a.rs", "/repos/x/docs/b.md"])
+    );
+    // No amendment record is written, so `amendment` names the plan.
+    assert_eq!(output["amendment"], *plan);
+    assert_eq!(output["sections"], json!([]));
+    assert_eq!(amendments(&board), 0);
+    assert_eq!(
+        output["warnings"],
+        json!([{
+            "code": "changes::amend::paths_added",
+            "detail": format!(
+                "the plan of {CHANGE} now lists /repos/x/tests/a.rs and /repos/x/docs/b.md; \
+                 they are test, doc or CHANGELOG paths, so an owner approval of an earlier \
+                 revision still counts"
+            ),
+        }])
+    );
+    assert_eq!(at(&board, &first["path"]), before);
+}
+
+/// Any other added path lapses an owner approval of an earlier revision,
+/// and the warning names it apart from the test path beside it.
+#[test]
+fn an_amend_that_adds_a_source_path_warns_that_the_owners_approval_lapses() {
+    let board = Changes::new();
+    planned(&board, PLAN);
+    let output = board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["src/main.rs", "tests/a.rs"], "proves": "It stops."}),
+    );
+    assert_eq!(
+        output["paths"],
+        json!(["/repos/x/src/main.rs", "/repos/x/tests/a.rs"])
+    );
+    assert_eq!(output["sections"], json!([PROVES]));
+    assert_eq!(amendments(&board), 1);
+    let warnings = output["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{output}");
+    assert_eq!(warnings[0]["code"], "changes::amend::approval_lapsed");
+    let detail = warnings[0]["detail"].as_str().unwrap();
+    assert!(
+        detail.starts_with(&format!(
+            "the plan of {CHANGE} now lists /repos/x/src/main.rs and /repos/x/tests/a.rs; \
+             /repos/x/src/main.rs is not a test, doc or CHANGELOG path, so an owner approval of \
+             an earlier revision no longer counts"
+        )),
+        "{detail}"
+    );
+    assert!(
+        detail.contains(&format!("board changes ask --path {CHANGE}")),
+        "{detail}"
+    );
+}
+
+/// A path outside the change's mount is refused as `changes plan` refuses
+/// it, and paths the plan already lists add nothing; neither writes, and
+/// the same call with a new path inside the mount is written.
+#[test]
+fn an_amend_with_a_path_outside_the_mount_or_only_listed_paths_is_refused_and_a_new_path_is_written()
  {
     let board = Changes::new();
     let first = planned(&board, PLAN);
-    for (key, value) in [
-        ("paths", json!(["/repos/x/extra.rs"])),
-        ("owed", json!(["/rules/x/owed"])),
-    ] {
-        let mut given = json!({"path": CHANGE, "proves": "It stops."});
-        given[key] = value;
-        let refused = board.refusal_stdin("plan-amend", &given);
-        assert_eq!(
-            refused["code"], "board::plugin::bad_input",
-            "{key}: {refused}"
-        );
-        let hint = refused["recovery"]["text"].as_str().unwrap();
-        assert!(
-            hint.contains(
-                "Board did not read stdin, because changes.plan-amend takes every input as a \
-                 flag and reads stdin only with --stdin or -"
-            ),
-            "{key}: {hint}"
-        );
-    }
-    assert_eq!(amendments(&board), 0);
+    let refused = board.refusal(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["/repos/y/tests/a.rs"]}),
+    );
+    assert_eq!(refused["code"], "changes::plan::outside_mount", "{refused}");
+    assert_eq!(refused["fields"]["paths"], json!(["/repos/y/tests/a.rs"]));
+    let refused = board.refusal(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["/repos/x/**"]}),
+    );
+    assert_eq!(refused["code"], "changes::amend::nothing", "{refused}");
     assert_eq!(board.read("changes/t.json")["plan"], first["path"]);
     let output = board.call(
         "plan-amend",
+        &json!({"path": CHANGE, "paths": ["/repos/x/tests/a.rs"]}),
+    );
+    assert_eq!(board.read("changes/t.json")["plan"], output["path"]);
+}
+
+/// A paths-only amendment writes no amendment record, and `next` still
+/// lists the heading amendment before it; a `changes plan` resend ends the
+/// list.
+#[test]
+fn next_lists_a_heading_amendment_across_a_paths_only_amendment_and_none_after_a_resend() {
+    let board = Changes::new();
+    let first = planned(&board, PLAN);
+    let proved = board.call(
+        "plan-amend",
         &json!({"path": CHANGE, "proves": "It stops."}),
     );
-    assert_eq!(at(&board, &output["path"])["paths"], json!(PATHS));
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["tests/a.rs"]}),
+    );
+    let next = board.call("next", &json!({"path": CHANGE}));
+    assert_eq!(
+        next["amended"],
+        json!([{"path": proved["amendment"], "from": first["path"], "sections": [PROVES]}])
+    );
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    board.call_stdin(
+        "plan",
+        &json!({"path": CHANGE, "text": PLAN, "paths": PATHS, "answers": answers()}),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    board.call(
+        "plan-amend",
+        &json!({"path": CHANGE, "paths": ["tests/b.rs"]}),
+    );
+    let next = board.call("next", &json!({"path": CHANGE}));
+    assert!(next.get("amended").is_none(), "{next}");
+}
+
+/// `plan-amend` reads JSON on stdin, as a call with a list flag such as
+/// `--paths` does, and its schema names no `owed`: an `owed` key there is
+/// refused as `board::plugin::bad_input` and nothing is written, and the
+/// same input without the key is written, with its `paths` added.
+#[test]
+fn an_amend_on_stdin_with_an_owed_key_is_refused_as_bad_input_and_the_same_input_without_it_is_written()
+ {
+    let board = Changes::new();
+    let first = planned(&board, PLAN);
+    let given = json!({"path": CHANGE, "proves": "It stops.", "owed": ["/rules/x/owed"]});
+    let refused = board.refusal_stdin("plan-amend", &given);
+    assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+    assert_eq!(amendments(&board), 0);
+    assert_eq!(board.read("changes/t.json")["plan"], first["path"]);
+    let output = board.call_stdin(
+        "plan-amend",
+        &json!({"path": CHANGE, "proves": "It stops.", "paths": ["tests/a.rs"]}),
+    );
+    assert_eq!(
+        at(&board, &output["path"])["paths"],
+        json!(["/repos/x/**", "/repos/x/tests/a.rs"])
+    );
     assert_eq!(amendments(&board), 1);
 }
 

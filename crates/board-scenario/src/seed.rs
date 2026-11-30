@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 29] = [
+pub const NOT_REPRODUCED: [(Code, &str); 34] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -57,6 +57,22 @@ pub const NOT_REPRODUCED: [(Code, &str); 29] = [
         Code::ConfigMinBoardUnreadable,
         "the board's min_board must be a value this Board cannot read, which a newer Board wrote; \
          board-ops/src/version/tests.rs reads a key and a form it does not know",
+    ),
+    (
+        Code::PluginSchemaNewer,
+        "the board's schema must be stamped with a release newer than the running Board, and the \
+         fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and \
+         board-ops/src/enable/tests.rs stamp a newer release",
+    ),
+    (
+        Code::UpgradeReleaseUnreachable,
+        "upgrade check must fail to reach github.com with no cache under 7 days old; \
+         board-ops/src/upgrade/tests.rs asks offline",
+    ),
+    (
+        Code::UpgradeMachineUnnamed,
+        "every source of the machine label must name nothing, and scutil and hostname answer on \
+         every Mac; board-ops/src/upgrade/tests.rs applies with no label",
     ),
     (
         Code::PutHeadMoved,
@@ -124,6 +140,16 @@ pub const NOT_REPRODUCED: [(Code, &str); 29] = [
         "a run prints it as a warning and refuses nothing; board-cli/src/tests.rs \
          runs ls under an unwritable cache root and a writable one",
     ),
+    (
+        Code::RmReferencedSoftly,
+        "rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs \
+         removes a record a Markdown link names and one nothing names",
+    ),
+    (
+        Code::RmChanged,
+        "files must be added beneath an rm -r directory between each of its 3 searches and the lock; \
+         board-ops/src/put/tests/removing.rs adds one before every lock and one before the first",
+    ),
 ];
 
 /// Why the guarded sync's refusals are not provoked through `board sync`.
@@ -135,6 +161,7 @@ const SERVED: &str = "the server gives it to an HTTP request, never to a command
 
 const PUT: &str = "put refuses a write with it; check writes nothing";
 const PLUGIN: &str = "a plugin command gives it; check runs no plugin";
+const UPGRADE: &str = "upgrade check or apply gives it; check reads no release and writes no note";
 const QUERY: &str = "query gives it; check runs no query";
 const SKILLS: &str = "skills install and list give it; check reads no skills directory";
 const SETTINGS: &str =
@@ -145,7 +172,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 99] = [
+pub const NOT_CHECKED: [(Code, &str); 105] = [
     (Code::IdChanged, PUT),
     (Code::IdTaken, PUT),
     (Code::IdExhausted, PUT),
@@ -266,6 +293,18 @@ pub const NOT_CHECKED: [(Code, &str); 99] = [
         Code::RmDirectory,
         "rm refuses a directory with it; check removes nothing",
     ),
+    (
+        Code::RmReferenced,
+        "rm refuses to remove a record that a typed reference names with it; check removes nothing",
+    ),
+    (
+        Code::RmReferencedSoftly,
+        "rm warns with it as it removes a record that a link or a surfaced list names; check removes nothing",
+    ),
+    (
+        Code::RmChanged,
+        "rm refuses with it when files keep changing while it searches for referrers; check removes nothing",
+    ),
     (Code::SettingsAsked, SETTINGS),
     (Code::SettingsRefused, SETTINGS),
     (Code::SettingsFromPlugin, SETTINGS),
@@ -279,6 +318,9 @@ pub const NOT_CHECKED: [(Code, &str); 99] = [
     (Code::PluginNotEnabled, PLUGIN),
     (Code::PluginSchemaMissing, PLUGIN),
     (Code::PluginSchemaDiffers, PLUGIN),
+    (Code::PluginSchemaNewer, PLUGIN),
+    (Code::UpgradeReleaseUnreachable, UPGRADE),
+    (Code::UpgradeMachineUnnamed, UPGRADE),
     (Code::PluginAmbiguous, PLUGIN),
     (Code::PluginDuplicate, PLUGIN),
     (Code::PluginAliasConflict, PLUGIN),

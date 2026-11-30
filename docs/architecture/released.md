@@ -16,7 +16,11 @@ must read the records and reports of a later one, so:
 - a report or capability keeps every field, and a capability field its type;
   no input becomes required; a field may be added;
 - a code is never renamed or removed; a code may be added;
-- `plugin enable` reports each schema it replaced, in `replaced`.
+- `plugin enable` reports each schema it replaced, in `replaced`, and
+  stamps each schema it writes with `x-board-release` once `min_board` is at
+  or above 0.1.10; a Board that finds a schema stamped by a newer release
+  runs the call against it with `board::plugin::schema_newer`
+  ([released/upgrading.md](released/upgrading.md)).
 
 ## released.json
 
@@ -36,5 +40,5 @@ capability.
 
 A release writes the file with that test under `SNAPSHOTS=overwrite`,
 then checks it under `RELEASED=all`, which fails unless the file lists
-everything the checkout ships. It lists 0.1.8 and main's additions,
+everything the checkout ships. It lists 0.1.9 and main's additions,
 except the [unstable interfaces](released/unstable.md).

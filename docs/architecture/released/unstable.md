@@ -32,12 +32,20 @@ single entry, so an approval written before it lapses and is asked again.
 A board whose `.board/types/` holds the 0.1.5 copy refuses a decision that
 carries `decides` until `board plugin enable` replaces it.
 
-After 0.1.8, `covers` in `priorities/list/v1` gained `foreign/ref/v1` in
+After 0.1.9, `covers` in `priorities/list/v1` gained `foreign/ref/v1` in
 place, beside the task and change types, because the release had few
 users and an entry needs to cover work kept in another board. A board
-whose `.board/types/` holds the 0.1.8 copy reports a covered foreign
+whose `.board/types/` holds the 0.1.9 copy reports a covered foreign
 reference as `board::ref::wrong_type` until `board plugin enable
 priorities` replaces it.
+
+After 0.1.8, `runs/suite/v1` gained an optional `runner` and `standard`,
+and each result of `runs/run/v1` an optional `task`, in place, because the
+release had few users. The suite-loop skill's weekly run reads them. A
+suite without `runner` is run by hand, and a result without `task` names
+no task, so every stored record still validates. A board whose
+`.board/types/` holds the 0.1.8 copies refuses a suite or a run that
+carries them until `board plugin enable runs` replaces them.
 
 After 0.1.1, the `blocks` of `plans/question/v1` and the `subject` of
 `artifacts/artifact/v1` gained `tasks/task/v3` in place, beside
@@ -96,6 +104,16 @@ rule stays valid. A board whose `.board/types/` holds the older copies
 reports an `owed_by` that names a v2 pull record as `board::ref::wrong_type`
 until `board plugin enable rules` replaces them. `github.ref` still lists
 the v1 types in its output's `type` enum, which it no longer reports.
+
+After 0.1.9, the rule rows of `rules.for-path`, `rules.for-paths` and
+`rules.check` gained an optional `shadows`, the path of the repository's
+rule that a board rule hides, when those capabilities began reading the
+rules a mounted repository holds itself. released.json lists the added
+field, and the optional `warnings` list that `rules.for-path` and
+`rules.for-paths` gained for a mount Board cannot read. A rule row's `rule`
+can now name a path under a mount, such as
+`/repos/board/rules/one-resolver`, which a reader that looked rules up only
+under `/rules/` does not find there.
 
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first

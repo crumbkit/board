@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use board_ops::Host;
 use board_plugin::Target;
-use board_plugin::shape::Prose;
+use board_plugin::shape::{BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -44,6 +44,11 @@ pub(crate) struct Zeroed {
     /// What left an obligation owed; left out when it names nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) owed_by: Option<String>,
+    /// The repository's rule that this board rule hides, by its path; left
+    /// out when it hides none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) shadows: Option<String>,
 }
 
 impl Zeroed {
@@ -76,21 +81,25 @@ pub(crate) enum State {
     Unreadable,
 }
 
-/// Each zero rule among `applying`, judged against its suite's latest run.
+/// Each zero rule among `applying`, judged against its suite's latest run,
+/// which one `runs.latest` call gives for every rule on that suite.
 pub(crate) fn zeroed(
     host: &dyn Host,
     applying: &[&String],
     controls: &BTreeMap<String, Control>,
 ) -> Vec<Zeroed> {
+    let mut answers: BTreeMap<&str, Result<Value, String>> = BTreeMap::new();
     (applying.iter())
         .filter_map(|logical| {
             let control = &controls[*logical];
             let Some(Checker::Zero(rule)) = &control.checker else {
                 return None;
             };
-            let (run, code) = match latest(host, &rule.suite) {
-                Ok(run) => (run, None),
-                Err(code) => (Value::Null, Some(code)),
+            let answer =
+                (answers.entry(rule.suite.as_str())).or_insert_with(|| latest(host, &rule.suite));
+            let (run, code) = match answer {
+                Ok(run) => (run.clone(), None),
+                Err(code) => (Value::Null, Some(code.clone())),
             };
             let measures: Vec<Measured> = (rule.measures.iter())
                 .map(|name| Measured {
@@ -111,6 +120,7 @@ pub(crate) fn zeroed(
                 show: control.show(),
                 close: control.kind().close(logical),
                 owed_by: control.owed(),
+                shadows: None,
             })
         })
         .collect()

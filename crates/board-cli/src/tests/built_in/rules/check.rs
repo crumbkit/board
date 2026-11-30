@@ -744,7 +744,7 @@ fn a_control_at_a_malformed_path_fails_the_check_naming_its_file_and_its_twin_at
 }
 
 #[test]
-fn a_pattern_or_judged_control_is_stated_and_a_budget_beside_it_is_measured() {
+fn a_judged_control_is_stated_a_pattern_control_is_applied_and_a_budget_beside_them_is_measured() {
     let board = board();
     board
         .write("docs/a.md", "one two")
@@ -770,13 +770,14 @@ fn a_pattern_or_judged_control_is_stated_and_a_budget_beside_it_is_measured() {
             "controls/short.json",
             &budget("Short.", &["docs/*.md"], &words(2)),
         );
+    let output = check(&board, &[]);
     assert_eq!(
-        names(&check(&board, &[])),
-        named(
-            &["/controls/short"],
-            &["/controls/names", "/controls/plain"]
-        )
+        names(&output),
+        named(&["/controls/short"], &["/controls/plain"])
     );
+    assert_eq!(output["patterns"][0]["rule"], "/controls/names");
+    assert_eq!(output["patterns"][0]["files"], 1);
+    assert_eq!(output["patterns"][0]["findings"], json!([]));
 }
 
 #[test]

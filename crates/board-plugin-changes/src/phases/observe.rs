@@ -11,17 +11,22 @@ use crate::approve::approval;
 use crate::board::{self, get_text};
 use crate::change::{
     NOT_FOUND, Referenced, attached, current, kind_of, listed, plan_at, pull_of, referenced,
-    revisions, whole_record_at,
+    referenced_in_walk, revisions, whole_record_at,
 };
 use crate::diff::{Step, accepted, after, edited, mounted, outside};
 use crate::flow::{self, Kind as CheckKind, of_change};
+use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
 use crate::gates::remedy::{fill, unfilled, values};
+use crate::gates::revision::carried::carried;
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
-use crate::rules::{Found, current as current_rule, listed_by, names, obligations_in, on_plan};
+use crate::rules::{
+    Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
+    on_plan,
+};
 
 use super::plan_file;
 
@@ -81,11 +86,16 @@ pub(crate) fn observe_known(
     flow: Option<flow::Flow>,
     known: Option<Known>,
 ) -> Result<Observed, PluginError> {
-    let wanted = reads(
+    let mut wanted = reads(
         (flow.as_ref())
             .and_then(|flow| flow.phase(&change.phase))
             .map_or(&[], |phase| phase.checks.as_slice()),
     );
+    // The owner-approval checks of earlier phases that the gate carries. A
+    // caller that passes `known` judges through `interpret`, never `gate`.
+    if known.is_none() {
+        wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
+    }
     let mut found = match known {
         Some(known) => given(host, path, change, flow, &wanted, known)?,
         None => unknown(host, path, change, flow, &wanted)?,
@@ -114,7 +124,7 @@ pub(crate) fn observe_known(
             .flat_map(|each| named_rules(each, &filled))
             .collect();
         for rule in named {
-            let listed = listed_by(host, &rule, &found.edited)?;
+            let listed = listed_by(host, &rule, &found.change.mount, &found.edited)?;
             found.controlled.insert(rule, listed);
         }
     }
@@ -152,7 +162,42 @@ pub(crate) fn observe_known(
         let checks = found.checks();
         found.after_review = after_review(host, &found, checks)?;
     }
+    if wanted.contains(&Read::Accepted) {
+        found.accepted = accepted_answers(host, &found.records)?;
+    }
     Ok(found)
+}
+
+/// What Board reads at each path a difference of a conformance record in
+/// `records` names as `accepted`, and at each question those answers name.
+fn accepted_answers(host: &dyn Host, records: &Referenced) -> Result<Referenced, PluginError> {
+    let mut found = referenced_in_walk(host, &accepted_paths(records))?;
+    let questions: Vec<String> = (found.records.iter())
+        .filter_map(|(_, (_, body))| body.get("question").and_then(Value::as_str))
+        .filter(|question| found.get(question).is_none())
+        .map(str::to_owned)
+        .collect();
+    let asked = referenced_in_walk(host, &questions)?;
+    found.records.extend(asked.records);
+    found.unreadable.extend(asked.unreadable);
+    found.unreadable_types.extend(asked.unreadable_types);
+    Ok(found)
+}
+
+/// Each path a difference of a conformance record in `records` names as
+/// `accepted`, once, in order.
+fn accepted_paths(records: &Referenced) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for (_, body) in records.of_type(CONFORMANCE_TYPE) {
+        for each in objects(body, "differences") {
+            if let Some(path) = each.get("accepted").and_then(Value::as_str)
+                && !paths.iter().any(|seen| seen == path)
+            {
+                paths.push(path.to_owned());
+            }
+        }
+    }
+    paths
 }
 
 /// What the change's gate reads of the change, its attached records, the
@@ -233,7 +278,7 @@ fn given(
 /// For each commit that a record a `records` check of `checks` counts
 /// covers, other than the change's head: the commits after it to the head
 /// when each edits only paths its `unchanged_by` rules list or the
-/// change's lifecycle doc, cleanly merges the branch the mount follows, or
+/// change's lifecycle doc when it is a Markdown file, cleanly merges the branch the mount follows, or
 /// is a fix commit a counted `changes/fix/v1` names, or else why not.
 pub(crate) fn after_review<'a>(
     host: &dyn Host,
@@ -286,8 +331,8 @@ pub(crate) fn after_review<'a>(
         let fixed: Vec<String> = fixed.into_iter().map(|(_, commit)| commit).collect();
         let walk = match after(host, &at, &commit, head) {
             Ok(steps) => {
-                allowed(host, &rules, doc.as_deref(), &steps).map(|(allowed, absent)| {
-                    accepted(&steps, &allowed, &fixed, &at.mount)
+                allowed(host, &rules, &found.change.mount, &steps).map(|(allowed, absent)| {
+                    accepted(&steps, &allowed, doc.as_deref(), &fixed, &at.mount)
                         .map_err(|why| with_absent(with_refused(why, &refused), &absent))
                 })?
             }
@@ -365,24 +410,26 @@ fn with_refused(why: String, refused: &[String]) -> String {
 }
 
 /// `why` with the rules `absent` names, which the board does not hold, so
-/// only clean merges and the lifecycle doc count.
+/// only clean merges and a Markdown lifecycle doc count.
 fn with_absent(why: String, absent: &[String]) -> String {
     if absent.is_empty() {
         return why;
     }
     format!(
-        "{why}; no rule {} exists, so only clean merges of main and the lifecycle doc count; \
+        "{why}; no rule {} exists, so only clean merges of main and a Markdown lifecycle doc \
+         count; \
          write the rule",
         absent.join(" or ")
     )
 }
 
-/// The files of `steps` the `rules` list, with `doc`, and the rules the
-/// board does not hold.
+/// The files of `steps` the `rules` list, and the rules
+/// neither the board nor the repository mounted at `mount` holds, each
+/// named at every place it may be held.
 fn allowed(
     host: &dyn Host,
     rules: &[String],
-    doc: Option<&str>,
+    mount: &str,
     steps: &[Step],
 ) -> Result<(BTreeSet<String>, Vec<String>), PluginError> {
     let files: Vec<String> = (steps.iter())
@@ -391,12 +438,12 @@ fn allowed(
             Step::Merge { .. } => Vec::new(),
         })
         .collect();
-    let mut allowed: BTreeSet<String> = doc.map(str::to_owned).into_iter().collect();
+    let mut allowed = BTreeSet::new();
     let mut absent = Vec::new();
     for rule in rules {
-        match listed_by(host, rule, &files)? {
+        match listed_by(host, rule, mount, &files)? {
             Some(listed) => allowed.extend(listed),
-            None => absent.push(rule.clone()),
+            None => absent.push(either_place(std::slice::from_ref(rule), mount)),
         }
     }
     Ok((allowed, absent))
@@ -528,14 +575,19 @@ fn planned_rules(
         .filter(|each| each.kind.known() == Some(&CheckKind::PlannedRulePaths))
         .flat_map(|each| named_rules(each, &filled))
         .collect();
-    for rule in named {
-        if listed_by(host, &rule, &[])?.is_some() {
-            found.held.insert(rule);
-        }
-    }
     match answered(host, &found.change, answer)? {
         Ok(rules) => found.on_planned = names(rules),
         Err(error) => found.on_planned_unread = Some(error.message.clone()),
+    }
+    for rule in named {
+        let Some(at) = held_at(host, &rule, &found.change.mount)? else {
+            continue;
+        };
+        // The repository's own copy reaches the plan as the rule it stands for.
+        if at != rule && found.on_planned.contains(&at) && !found.on_planned.contains(&rule) {
+            found.on_planned.push(rule.clone());
+        }
+        found.held.insert(rule);
     }
     Ok(())
 }

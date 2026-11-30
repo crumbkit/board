@@ -15,6 +15,7 @@ changes = ["dep:board-plugin-changes"]
 evals = ["dep:board-plugin-evals"]
 foreign = ["dep:board-plugin-foreign"]
 github = ["dep:board-plugin-github"]
+handoff = ["dep:board-plugin-handoff"]
 jira = ["dep:board-plugin-jira"]
 map = ["dep:board-plugin-map"]
 notes = ["dep:board-plugin-notes"]
@@ -28,6 +29,7 @@ requests = ["dep:board-plugin-requests"]
 review = ["dep:board-plugin-review"]
 rules = ["dep:board-plugin-rules"]
 runs = ["dep:board-plugin-runs"]
+service-map = ["dep:board-plugin-service-map"]
 share = ["dep:board-plugin-share"]
 tasks = ["dep:board-plugin-tasks"]
 topics = ["dep:board-plugin-topics"]
@@ -41,6 +43,7 @@ board-plugin-changes = { workspace = true, optional = true }
 board-plugin-evals = { workspace = true, optional = true }
 board-plugin-foreign = { workspace = true, optional = true }
 board-plugin-github = { workspace = true, optional = true }
+board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-jira = { workspace = true, optional = true }
 board-plugin-map = { workspace = true, optional = true }
 board-plugin-notes = { workspace = true, optional = true }
@@ -54,6 +57,7 @@ board-plugin-requests = { workspace = true, optional = true }
 board-plugin-review = { workspace = true, optional = true }
 board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
+board-plugin-service-map = { workspace = true, optional = true }
 board-plugin-share = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
 board-plugin-topics = { workspace = true, optional = true }

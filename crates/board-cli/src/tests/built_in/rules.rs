@@ -13,6 +13,7 @@ mod for_paths;
 mod for_stage;
 mod from_standards;
 mod owed_by;
+mod own;
 mod rename;
 mod report;
 mod scope;
@@ -81,7 +82,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
         ]
     );
     for (path, text) in shipped {
-        assert_eq!(board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
     }
 }
 

@@ -19,6 +19,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_foreign::Foreign,
     #[cfg(feature = "github")]
     &board_plugin_github::Github,
+    #[cfg(feature = "handoff")]
+    &board_plugin_handoff::Handoff,
     #[cfg(feature = "jira")]
     &board_plugin_jira::Jira,
     #[cfg(feature = "map")]
@@ -45,6 +47,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_rules::Rules,
     #[cfg(feature = "runs")]
     &board_plugin_runs::Runs,
+    #[cfg(feature = "service-map")]
+    &board_plugin_service_map::ServiceMap,
     #[cfg(feature = "share")]
     &board_plugin_share::Share,
     #[cfg(feature = "tasks")]

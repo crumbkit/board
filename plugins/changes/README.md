@@ -394,9 +394,10 @@ of `changes` still fails `review`.
   fields must be resent, with `considered` and `owed` when it has them. When
   every missing check that blocks is the owner's or a reviewer's,
   `waiting_on` names them and `ask` holds the question to put to them,
-  built from those checks' details and remedies. `amended` lists the headings each
-  `plan-amend` since the last full plan filled, and is left out when there
-  is none. `filled` lists, one line each, what "Filling" recorded or only
+  built from those checks' details and remedies. `amended` lists the
+  headings each `plan-amend` since the last full plan filled, stepping
+  over an amendment that only added paths, and is left out when there is
+  none. `filled` lists, one line each, what "Filling" recorded or only
   suggests, and is left out when there is neither. When the change has no
   task and exactly one open task has its title, the `task` check's remedy
   names `board changes attach --path <change> --task <that task>`.
@@ -694,23 +695,85 @@ of `changes` still fails `review`.
   separated by whitespace. The `uses` limit comes from
   `/evals/board-standards-selection` in the owner's board: agents that chose
   standards from each directory's `index.md` stayed within it.
-- `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>]`
+- `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>] [--paths <path>]...`
   writes a new plan version that only adds text under the
   headings "What the tests prove" (`proves`) and "What the tests do not
-  prove" (`does_not_prove`) of the change's current plan. It takes no paths
-  and no owed entries: those widen the scope the owner approved, so they
-  still need the owner's resend with `plan`. Text goes under the heading
+  prove" (`does_not_prove`) of the change's current plan, paths to its
+  `paths`, or both. It takes no owed entries, which still need the owner's
+  resend with `plan`. `--paths` repeats, one path each time: a mounted
+  path or SQLite GLOB pattern, such as `/repos/board/crates/x/tests/a.rs`,
+  or a path inside the repository, such as `crates/x/tests/a.rs`, read
+  under the change's mount. A path the plan already lists is skipped, and
+  a path outside the mount is refused as `changes::plan::outside_mount`.
+  The output lists the paths added in `paths`, and its `warnings` name
+  them: `changes::amend::paths_added` when each is a test, doc or
+  CHANGELOG path, which keeps an owner approval of an earlier revision,
+  and `changes::amend::approval_lapsed`, naming the others, when any is
+  not, because such a path lapses that approval (Flows says how
+  `owner-approval` judges a revision). The owner chose this line in
+  `/projects/board/answers/20261129T0312Z-a922` in his board. Board reads
+  the path inside the repository, split on `/`, by name only:
+
+  - first, these are other paths whatever else they match: a path outside
+    the mount or with an empty, `.` or `..` segment; a path under a
+    directory named `bin`, `scripts`, `ci`, `tools`, `.github`, `.gitlab`,
+    `.circleci`, `.buildkite` or `.config`, or under any directory at the
+    root whose name starts with `.`, such as `.forgejo` or `.woodpecker`,
+    which run the gates or configure CI; a path under a directory named
+    `skills` or `.claude`, whose Markdown instructs agents; a file named
+    `AGENTS.md`, `CLAUDE.md`, `SKILL.md` or `STANDARDS.md` in any case and
+    any directory, such as `docs/CLAUDE.md`; a script or configuration file
+    wherever it sits, by its extension (`sh`, `bash`, `zsh`, `fish`, `ps1`,
+    `yml`, `yaml`, `toml`, `json`, `ini`, `cfg`, `conf`, `env` or `lock`) or
+    a `.config.` in its name, such as `tools/test.sh`, `tests.yml`,
+    `tests/fixtures/a.json` or `test.config.ts`; and a path with a GLOB
+    character (`*`, `?` or `[`) in any segment, because plan paths match the
+    whole path and a GLOB `*` also matches `/`, so `docs/**` can reach
+    `docs/skills/x/SKILL.md` and `*/tests/a.rs` can reach `bin/tests/a.rs`.
+    Add each file by its own path;
+  - a CHANGELOG path's last segment is `CHANGELOG.md` or `CHANGELOG`;
+  - a test path has a directory named `tests`, `test`, `__tests__` or
+    `spec`, or is a source-language file (`rs`, `py`, `ts`, `tsx`, `js`,
+    `jsx`, `mjs`, `cjs`, `go`, `rb`, `swift`, `kt`, `java`, `ex`, `exs`,
+    `c`, `cc`, `cpp`, `h`, `cs` or `php`) whose stem (the part before its
+    first `.`) is `test` or `tests`, starts with `test_` or ends with
+    `_test`, `_tests` or `_spec`, or whose name holds `.test.` or `.spec.`;
+  - a doc path has a directory named `docs` or `doc`, or a file name that
+    ends in `.md` in any case;
+  - any other path is another path. Directory names compare exactly, so
+    `Docs/a.md` is a doc path by its `.md` and `Docs/a.rs` is not. Board
+    does not read the checkout, so a Markdown file that instructs agents
+    under another name, outside those directories, still counts as a doc. So
+    does a doc that a gate reads, such as
+    `docs/architecture/performance/budgets.md`, whose budgets `xtask bench`
+    enforces, or `docs/architecture/errors.md`, which a board-model test
+    reads: the owner's answer covers doc files, so changing one keeps the
+    approval.
+
+  Paths compare as exact strings, so adding a file that a planned GLOB
+  already covers, such as `src/main.rs` to a plan that lists `src/**`, still
+  adds it, and when it is another path it lapses the approval.
+
+  Text goes under the heading
   when the plan's text has it with nothing under it, or after the text
   under a new `##` heading when it has none; every other byte of the text
-  is kept. The new plan copies `uses`, `paths`, `considered`, `owed`,
-  `answers`, `lifecycle` and `records`, and becomes the change's plan. The
-  same write puts a `changes/amendment/v1` at
+  is kept. The new plan copies `uses`, `paths` with the added paths after
+  them, `considered`, `owed`, `answers`, `lifecycle` and `records`, and
+  becomes the change's plan. When it fills a heading, the same write puts
+  a `changes/amendment/v1` at
   `/changes/<name>/amendments/<stamp>`: `plan`, the version it wrote,
   `from`, the version it added to, and `sections`, the headings it filled.
+  An amendment that only adds paths writes no amendment record, so the
+  record's schema is unchanged, and the output's `amendment` names the
+  plan version it wrote; `next` steps over its plan to the one before
+  when it lists amendments, since that plan differs from it only by
+  having fewer paths. A `plan` resend that keeps the text and every other
+  field and only adds paths looks the same, so `next` keeps listing the
+  amendments from before it.
   `next` lists, as `amended`, each amendment since the last plan `plan`
   wrote, oldest first, and the pull request body lists them under "Plan
   amendments", so the owner sees what was added after the plan was
-  approved. It refuses an input that fills no heading
+  approved. It refuses an input that fills no heading and adds no path
   (`changes::amend::nothing`), a heading that already holds text
   (`changes::amend::section_held`, whose `sections` names them), and a
   change with no plan record (`changes::amend::no_plan`). Like `plan`, it
@@ -777,25 +840,39 @@ of `changes` still fails `review`.
   plugin is not enabled.
 
 The WIP limit counts, for each repository, the active build changes in
-`build`, at most five, and apart from them the active prototypes in
-`build`, at most five. A change's repository is the clone Board says its
-`mount` reads, keyed by that clone's `origin` as git gives it without the
-user's config, in its stored form: `owner/name` for GitHub, in any case,
-scheme (`git+ssh://` too), scp form, `www.` or ssh port, and the URL in
-lower case otherwise. An origin that is another local clone, by absolute
-path or `file://` URL, is followed to that clone's origin, through at most
-three clones. Two mounts of one repository count together, even from two
-clones. A clone whose origin git cannot read is keyed by its path, a chain
-of local clones that runs out by its last clone, and a mount Board cannot
-resolve by the mount. Origins are read from each clone's git config, and
-never from a repository around a directory that is not one. Each `git log`
-has 10 s, and all of them 20 s; past that the move is refused with
+`build`, and apart from them the active prototypes in `build`. The limit,
+for each, is the `wip_limit` of the board's `/settings/changes`, a
+`changes/settings/v1`, or five when the board has no record there:
+
+```json
+{"$type": "changes/settings/v1", "wip_limit": 5}
+```
+
+`wip_limit` is a whole number from 1 to 4,294,967,295; 5.0 reads as 5. A
+file there that does not parse or has no `$type`, a record of another
+type, one Board marks degraded, or one whose `wip_limit` is missing or not
+such a number makes every move into `build` refuse with
+`changes::wip::bad_limit`, whose fields hold `path`, `kind`, `type`,
+`code` and `value`; a bad file never stands for the default.
+
+A change's repository is the clone Board says its `mount` reads, keyed by
+that clone's `origin` as git gives it without the user's config, in its
+stored form: `owner/name` for GitHub, in any case, scheme (`git+ssh://`
+too), scp form, `www.` or ssh port, and the URL in lower case otherwise.
+An origin that is another local clone, by absolute path or `file://` URL,
+is followed to that clone's origin, through at most three clones. Two
+mounts of one repository count together, even from two clones. A clone
+whose origin git cannot read is keyed by its path, a chain of local clones
+that runs out by its last clone, and a mount Board cannot resolve by the
+mount. Origins are read from each clone's git config, and never from a
+repository around a directory that is not one. Each `git log` has 10 s,
+and all of them 20 s; past that the move is refused with
 `changes::wip::timeout`. A prototype in `build` is always `exploring`,
 because `verdict` moves it out of `build` in the same write that sets its
 state. A paused change holds no place. Only the board's own changes, under
 `/changes/`, count. A change is active when the newest of these days is
-one of the last N days, in UTC, today included; with N at 3 on
-2026-11-04, that is 2026-11-02 to 2026-11-04:
+one of the last N days, in UTC, today included; with N at 3 on 2026-11-04,
+that is 2026-11-02 to 2026-11-04:
 
 - `touched`;
 - the day its `head` was committed, by `git log -1` on that head in the
@@ -810,17 +887,17 @@ N is 3, or `BOARD_CHANGES_ACTIVE_DAYS` when that is set. A value that is
 not a whole number of at least 1 is refused with
 `changes::wip::bad_active_days`. A change with none of those days is idle.
 
-When five other active changes of the kind hold places for the repository,
-`advance` into `build`, `resume`, `reopen` and `prototype` refuse with
-`changes::wip::full`, unless `--over_limit '<why>'` is given. The refusal's
-fields, and with `--over_limit` the output's `warning`, hold `mount`,
-`repository`, the key counted, `unread`, each mount whose origin git
-could not read, or whose chain of local clones ran out, with the reason,
-`kind`, `limit`, `active_days`, `active`, the changes holding places,
-`idle`, each idle change of the kind in `build` for the repository with its
-`action` and `command`, and `override`, the command with `--over_limit`.
-The action is `sync` for a change with a pull request, `resume`
-(`changes.next`) for one with a head, and `drop` otherwise. With
+When as many other active changes of the kind as the limit hold places for
+the repository, `advance` into `build`, `resume`, `reopen` and `prototype`
+refuse with `changes::wip::full`, unless `--over_limit '<why>'` is given.
+The refusal's fields, and with `--over_limit` the output's `warning`, hold
+`mount`, `repository`, the key counted, `unread`, each mount whose origin
+git could not read, or whose chain of local clones ran out, with the
+reason, `kind`, `limit`, `active_days`, `active`, the changes holding
+places, `idle`, each idle change of the kind in `build` for the repository
+with its `action` and `command`, and `override`, the command with
+`--over_limit`. The action is `sync` for a change with a pull request,
+`resume` (`changes.next`) for one with a head, and `drop` otherwise. With
 `--over_limit` the call goes ahead, the change records the reason in
 `over_limit`, and `warning.code` is `changes::wip::over_limit`. A call
 without it is refused, so an agent reads the idle list and records why it
@@ -975,7 +1052,10 @@ the change to the development flow. Its `lifecycle-recorded` check at build,
 `lifecycle-paths` at review and `lifecycle-paths-at-land` refuse a diff that
 edits a path the `lifecycle-paths` rule lists until Board reads a
 `changes/lifecycle/v1` at `/changes/<name>/lifecycle`, so the builder writes
-that record and the change stays small. `flow-authoring` writes a flow, on
+that record and the change stays small. A check that names a rule
+`/rules/{repo}/<name>` reads the board's copy when the board holds one, and
+otherwise the copy at `<mount>/rules/<name>` in the change's repository; a
+check that finds neither passes and names both places. `flow-authoring` writes a flow, on
 `--mount /` or the mount it is for: interview the owner, draft the flow at
 `<change>/draft`, dry-run it with `run --sandbox`, and adopt it at
 `/flows/<name>` once the owner signs a decision naming the draft and the
@@ -1035,7 +1115,7 @@ evaluated by kind:
 | `paths` | the diff edits only the plan's paths |
 | `tasks` | every attached task but the change's own is done or dropped, or is named under the plan's `## Closes at merge` heading, which Board closes when the pull request merges; each path that section names is the change's own task or an attached task. Only a level-two `## Closes at merge` heading counts, running to the next heading of level one or two; lines in a fenced code block are not read; a path counts as a whole word, bare, in backticks or as a Markdown link's target. The detail of a passing check names the named tasks still open, which close at merge |
 | `understood` | a decision the owner signed references an attached understanding check of this change's `subject`, or the option the owner's attached answer chose names both the change and that record; with `rechecks`, each such check also holds rechecks of that many points, and the latest recheck of every point matches |
-| `mockups` | the `agreed` part: each mockup under UX is named by a decision the owner signed, or by the chosen option of the owner's attached answer in its attached question; the `neighbours` part: UX lists its neighbours; the `versioned` part: each mockup item names a version, as `version <id>` or a `/artifacts/<id>/versions/<id>` path; the `built` part: for each mockup version the plan names, a `changes/conformance/v1` at `head` says `match` with no difference listed, and the detail lists each element that is missing or different; both `agreed` and `neighbours` when `part` is left out |
+| `mockups` | the `agreed` part: each mockup under UX is named by a decision the owner signed, or by the chosen option of the owner's attached answer in its attached question; the `neighbours` part: UX lists its neighbours; the `versioned` part: each mockup item names a version, as `version <id>` or a `/artifacts/<id>/versions/<id>` path; the `built` part: for each mockup version the plan names, the newest `changes/conformance/v1` at `head` lists no difference left unsettled, where the owner's answer to a difference's `question`, or the answer its `accepted` names, settles it, and the detail lists each element left; both `agreed` and `neighbours` when `part` is left out |
 | `considered` | each path in the change's `surfaced` that still reaches something is in the plan's `uses` or its `considered` field |
 | `obligations` | no obligation rule applies to the plan's paths, except those in the plan's `owed` field; a board without the rules plugin enabled has none |
 | `rule-paths` | the diff edits no file that the rules in `rules` list in their `paths` or `applies_to`; the detail names at most ten such files and counts the rest |
@@ -1144,10 +1224,15 @@ it signed; `next` tries each revision, newest first.
 
 The approval counts while the current plan does not differ from that
 revision in substance. The plan differs in substance when its `answers`
-differ, or when the text of its Outcome, Out of scope, UX or Data section
-differs once runs of whitespace are collapsed. A missing section counts as
-empty text. Any other change, such as `paths`, `owed`, `uses`, `considered`,
-the Tests sections, Problem or a decision log, is routine. A passing check
+differ, when the text of its Outcome, Out of scope, UX or Data section
+differs once runs of whitespace are collapsed, or when its `paths` list a
+path the approved revision does not that is not a test, doc or CHANGELOG
+path, as `plan-amend` defines them; the detail names those paths. The
+rule compares the two revisions, so it holds whether `plan-amend` or a
+`plan` resend added the path. A missing section counts as empty text. Any
+other change, such as a removed path, an added test, doc or CHANGELOG
+path, `owed`, `uses`, `considered`, the Tests sections, Problem or a
+decision log, is routine. A passing check
 whose approval is of an earlier revision names that revision and the
 routine parts changed since, and the reviewer raises a finding when such a
 change alters what the owner approved. A missing check names the approved
@@ -1156,11 +1241,19 @@ Board no longer reads lapses too. When Board refuses to list the
 revisions, the check is missing and quotes the refusal.
 
 Two limits apply. `owner-approval` is a check of the plan phase, so the
-lapse applies only while the change is in plan; a plan rewritten in build,
-review or land is not judged against the owner's approval again. And an
-answer's approval is judged against the approved revision's record and
-text as Board holds them now, so it trusts that no one edits a revision's
-files in place; only the Touch ID approval's digest notices such an edit.
+lapse applies in full only while the change is in plan. The gate of each
+later phase carries the flow's owner-approval checks of earlier phases,
+with their `when`, and lists one only when it is missing: when no approval
+counts and at least one lapsed through an added path that is not a test,
+doc or CHANGELOG path, or when Board cannot list the plan's revisions, so
+it cannot tell; the check then quotes Board's refusal. `next` then waits
+on the owner, and an approval of the current revision passes it. A plan
+rewritten in build, review or land in its Outcome, Out of scope, UX or
+Data text, or its answers, is not judged against the owner's approval
+again. And an answer's approval is judged against the approved revision's
+record and text as Board holds them now, so it trusts that no one edits a
+revision's files in place; only the Touch ID approval's digest notices
+such an edit.
 
 The `mockups` check compares versions too. An agreement names the
 mockup when its URL or board path is in the decision's `urls`, `refs` or
@@ -1221,14 +1314,22 @@ lists each check of the phase whose `when` does not hold in `not_required`.
 A `records` check whose `where` names `at_head` and `unchanged_by`, a list of
 rules, also counts a record on an earlier commit when that commit is on the
 head's first-parent chain and each commit after it edits only files those
-rules list or the change's lifecycle `doc`, or is a merge whose second parent
+rules list or the change's lifecycle `doc` when it is a Markdown file, one
+whose path ends in `.md`, or is a merge whose second parent
 is on the branch the mount follows and whose tree is the one `git merge-tree
 --write-tree` gives, or is a fix commit. A commit that edits a file outside
 the directory the mount shows does not count, even a fix commit. The
 pass detail names those commits, and `changes.pr` lists them under Review. A
 rebase leaves the record off the chain, so the detail says to merge main in
-place of rebasing. A rule the board does not hold
-lists nothing, and the detail names it.
+place of rebasing. A lifecycle `doc` of another kind, such as a Rust source
+file, can hold code, so a commit that edits it needs a review of the head,
+and the detail names the doc and says it counts only as a Markdown file. The
+check reads the lifecycle record as the board holds it now, so a `.md` doc
+can still carry behaviour: after a review, the record can be repointed at a
+Markdown file that ships or compiles, such as a plugin's SKILL.md or a README
+a crate includes with `include_str!`, and a commit that edits it keeps the
+review. A rule the board does not hold lists nothing, and the detail names
+it.
 
 A fix commit is one that an attached `changes/fix/v1` names. The fix record
 lives at `/changes/<name>/fixes/<n>` and holds `report`, the review report it
@@ -1246,7 +1347,7 @@ The development flow's gates:
 | --- | --- |
 | plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` the owner signed, with `by.person`, whose `refs` name the change and whose `decides` names a revision of the plan, or the owner's attached `plans/answer/v1` that chose the `approve` option of an attached question blocking the change, whose text names the change and a revision of the plan, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
 | build | `head`; `suite-run`, waivable; `tasks` |
-| review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc`, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `obligations-settled`, with the escape heading `Obligations left owed` |
+| review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc` when it is a Markdown file, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `obligations-settled`, with the escape heading `Obligations left owed` |
 | land | `test-sections`, What the tests prove and What the tests do not prove; `pull-request`; `rechecks`, which does not block, rechecks of two points, the latest recheck of each matching, when the plan answers `data` stored; `lifecycle-paths-at-land` and `lifecycle-none-paths-at-land`, the two review checks of `/rules/{repo}/lifecycle-paths` again, so each re-reads the diff at the recorded head and a record removed after review is gated |
 | build, for a prototype | Never passes: `verdict` ends a prototype instead. |
 
@@ -1285,7 +1386,23 @@ mockup, and lists each missing or different element, with `verdict` `match`
 only when none is. A builder that cannot build an element stops and files a
 `plans/question/v1` in place of a substitute and names it in the
 difference's `question`; the owner's `plans/answer/v1` to it clears that
-difference. The newest record at the head, by its `at`, decides each
+difference. When the owner has already accepted a difference, the critic
+names the answer in the difference's `accepted`. The gate reads that path,
+attached or not, and the difference stops blocking when Board reads a
+`plans/answer/v1` there whose `by.person` or `written_by` is filled in, as
+the question route counts an owner's answer, under the change's own folder
+or under `/projects/<repo>/` for the change's repository, answering a
+`plans/question/v1` whose `blocks` names the change. A record whose
+differences are all settled this way passes whatever its `verdict` says.
+Otherwise the detail names the difference and one code:
+`changes::ux::acceptance_dangling` when Board reads nothing there,
+`changes::ux::acceptance_not_answer` for another type,
+`changes::ux::acceptance_not_owner` when the answer has neither `by.person`
+nor `written_by`, `changes::ux::acceptance_elsewhere` outside the change and
+its project, and `changes::ux::acceptance_unrelated` when its question does
+not block the change. When Board holds the answer or its question but cannot
+read it, the detail adds Board's code.
+The newest record at the head, by its `at`, decides each
 mockup version. `design-conformance` is waivable, so an owner's decision
 or answer naming `<change>#design-conformance` passes a partial build or a page
 Playwright cannot screenshot, such as an iOS or terminal screen. An attached understanding

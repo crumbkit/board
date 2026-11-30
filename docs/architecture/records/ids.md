@@ -14,9 +14,9 @@ is not a string in that form degrades the record with `board::id::malformed`.
 
 ## When a board gives ids
 
-A board's ids are on when its `min_board` names a build date at or after
-`IDS_SINCE` in crates/board-ops/src/id.rs, a date after every build that
-cannot read `$id`, so such a build cannot write the board.
+A board's ids are on only while its `min_board` holds `"ids": true`; a
+date alone turns nothing on. [ids/on.md](ids/on.md) says what the key and
+`IDS_SINCE` refuse.
 
 ## At a put
 

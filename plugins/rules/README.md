@@ -203,6 +203,32 @@ field.
   to a new file under the link. Ask about a new record by its file name, such
   as `/tasks/new.json`. A path beneath a file, where nothing can be, matches
   no pattern.
+- `for-path`, `for-paths` and `check` also read the rules a mounted
+  repository holds itself, as `report` reads them. Such a rule belongs to
+  the deepest mount that holds it, its `rule` is its path through the
+  mount, such as `/repos/board/rules/one-resolver`, and its `paths` and
+  `applies_to` run from the mount's root. They are read at the commit the
+  mount reads, which is the checkout's HEAD under `board --checkout`.
+  `for-path` reads the mounts that hold the asked path; `for-paths` reads
+  the mounts that hold each file, and for a pattern each mount that holds
+  its literal prefix or lies beneath it; `check --path P` reads the mounts
+  that hold P and those nested beneath P, and none when no mount holds P,
+  so `check --path /` reads none. Both the board's and the repository's
+  rules apply. When the board holds `/rules/<mount name>/<rest>` and the
+  mount holds `<mount>/rules/<rest>`, only the board's copy is listed, with
+  `shadows` naming the repository's copy, because the board is where the
+  owner imposes a rule on a repository; `report` lists the difference as
+  drift. The board's copy hides the repository's by name alone, so when its
+  `paths` do not reach the asked file, neither rule and no `shadows` row is
+  listed for that file: the owner's copy says where the rule applies, and
+  listing a rule that does not apply would tell an agent to follow it
+  there. `report` still names the repository's copy. When Board cannot
+  read a mount it would read, `for-path`, `for-paths` and `check` list the
+  board's rules and add a warning coded as Board codes the mount, such as
+  `board::mount::commit_missing`, and `check` does not pass; a path through
+  that mount is refused, as Board refuses it. A repository's rule Board marks degraded, such as one in a
+  repository with no `.board/types`, fails `check` at its mount with
+  `rules::rule::degraded`, and `for-path` and `for-paths` leave it out.
 - `rules.for-paths` reads `{"paths": [...]}` on stdin: files and SQLite
   `GLOB` patterns by logical path, such as
   `/repos/inbox/crates/inbox-store/**`. It returns each rule that applies
@@ -255,18 +281,33 @@ field.
   as `runs::suite::not_found` or the code for a board without the runs
   plugin, or `rules::zero::run_unreadable` when the suite holds a run
   `runs.latest` could not read, which may be newer than the run it gives.
-  Each zero rule calls `runs.latest` once. `stated` holds the rest,
+  Each zero rule calls `runs.latest` once. `patterns` holds each pattern
+  rule that names `paths`, with `files`, the number of its files under the
+  path that were read, `findings`, the first 20 matches in file and then
+  line order, each with its `file`, `line` and the `text` that matched,
+  and `omitted`, the number of matches left out past those 20, `null` when
+  none is. A finding names the expression as `pattern` only when the
+  rule's `quote` is `pattern`. A file with a NUL byte in its first 8 KB
+  counts as read and is not matched. In a file whose name ends in `.md`,
+  the lines inside a fenced code block, from a line of three or more
+  backticks or tildes to the line that closes it, are skipped, and the
+  lines after keep their numbers; a fence left open runs to the end of
+  the file. `rules evaluate` reads every line of a part, fences included.
+  A pattern rule without `paths` is stated. `stated` holds the rest,
   with their `paths` patterns and `files`, the number of their files under
   the path, so the output stays short; `board get <rule>` shows its
   `applies_to`, `paths` and `sources`. Every item carries `kind` and the
   effective `show`, and every obligation, in `measured`, `versions`,
-  `zeros` or `stated`, carries `close`, as `for-path` gives it. `passed`
-  is false when a budget is over its max, a pin is behind, a file is
-  unreadable or a zero rule's `state` is not `zero`.
+  `zeros`, `patterns` or `stated`, carries `close`, as `for-path` gives
+  it. `passed` is false when a budget is over its max, a pin is behind, a
+  pattern matches a file, a file is unreadable or a zero rule's `state` is
+  not `zero`.
   These are answers, so the call still exits 0, and a reader sees the
   whole report. It fails with
   `rules::capture::invalid` when a version checker's `capture` does not
-  compile or has no group, and with
+  compile or has no group, with `rules::checker::unreadable` when a
+  pattern rule's file cannot be read, with `rules::pattern::invalid` when
+  a line of it is not a valid expression, as `evaluate` gives them, and with
   `rules::rule::degraded` when Board marks any rule degraded, under
   any path. A rule degraded only by `board::ref::unreadable` is the
   exception: it is checked as a live rule, `warnings` names it under any

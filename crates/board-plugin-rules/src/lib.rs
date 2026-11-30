@@ -11,6 +11,7 @@ mod index;
 mod judged;
 mod migrate;
 mod overlap;
+mod pattern;
 pub mod records;
 mod rename;
 mod report;

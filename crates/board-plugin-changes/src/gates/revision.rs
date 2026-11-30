@@ -7,9 +7,10 @@
 //! question `changes ask` filed, which names the change and a revision; or
 //! a Touch ID approval of the revision it signed. Any other decision or
 //! answer approves nothing. An approval of a revision Board no longer reads
-//! lapses. The plan differs in substance when its typed answers differ, or
+//! lapses. The plan differs in substance when its typed answers differ,
 //! the text of its Outcome, Out of scope, UX or Data section differs once
-//! runs of whitespace are collapsed; anything else is routine.
+//! runs of whitespace are collapsed, or its `paths` add a path that is not a
+//! test, doc or CHANGELOG path (`amend::kind`); anything else is routine.
 
 use std::collections::BTreeMap;
 
@@ -17,7 +18,10 @@ use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, QUESTION_TYPE, answers_count, meets, names_whole};
 use super::{Approval, HEADING, Observed, Revision, sections};
+use crate::amend::kind::lapsing;
 use crate::flow::{self, Where};
+
+pub(crate) mod carried;
 
 /// The sections whose text an approval covers, by heading in lower case,
 /// with the heading as a reader writes it.
@@ -49,10 +53,12 @@ pub(crate) enum Standing {
         changed: Vec<String>,
     },
     /// It approved an earlier revision, and the current plan changes the
-    /// parts `changed`, which the approval covers.
+    /// parts `changed`, which the approval covers; `paths` are the added
+    /// paths among them that are not test, doc or CHANGELOG paths.
     Lapsed {
         revision: String,
         changed: Vec<String>,
+        paths: Vec<String>,
     },
     /// It approved a revision Board no longer reads, `named` as a detail
     /// names it.
@@ -63,6 +69,13 @@ impl Standing {
     /// Whether the approval still counts.
     pub(crate) fn counts(&self) -> bool {
         !matches!(self, Self::Lapsed { .. } | Self::Gone { .. })
+    }
+
+    /// Whether the approval lapsed because the current plan added a path
+    /// that is not a test, doc or CHANGELOG path, which a later phase
+    /// still judges.
+    pub(crate) fn lapsed_by_paths(&self) -> bool {
+        matches!(self, Self::Lapsed { paths, .. } if !paths.is_empty())
     }
 }
 
@@ -138,7 +151,8 @@ fn standing(observed: &Observed, revision: String) -> Standing {
             named: short(observed, &revision).to_owned(),
         };
     };
-    let (substance, routine) = differences(earlier, &current(observed));
+    let (substance, routine, paths) =
+        differences(&observed.change.mount, earlier, &current(observed));
     if substance.is_empty() {
         Standing::Routine {
             revision,
@@ -148,6 +162,7 @@ fn standing(observed: &Observed, revision: String) -> Standing {
         Standing::Lapsed {
             revision,
             changed: substance,
+            paths,
         }
     }
 }
@@ -172,8 +187,14 @@ fn current(observed: &Observed) -> Revision {
 }
 
 /// What `current` changes of `earlier`: the parts an approval covers, and
-/// the routine parts, each as a detail names it.
-fn differences(earlier: &Revision, current: &Revision) -> (Vec<String>, Vec<String>) {
+/// the routine parts, each as a detail names it, and the paths it adds
+/// that are not test, doc or CHANGELOG paths of the repository mounted at
+/// `mount`.
+fn differences(
+    mount: &str,
+    earlier: &Revision,
+    current: &Revision,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
     let (was, now) = (
         earlier.text.as_deref().unwrap_or_default(),
         current.text.as_deref().unwrap_or_default(),
@@ -201,12 +222,46 @@ fn differences(earlier: &Revision, current: &Revision) -> (Vec<String>, Vec<Stri
         None | Some(Value::Null) => Value::Array(Vec::new()),
         Some(value) => value.clone(),
     };
+    let paths = added_paths(mount, earlier, current);
+    if !paths.is_empty() {
+        let (which, verb) = if paths.len() == 1 {
+            ("path", "is")
+        } else {
+            ("paths", "are")
+        };
+        substance.push(format!(
+            "its `paths`, adding {}, which {verb} not a test, doc or CHANGELOG {which}",
+            listed(&paths)
+        ));
+    }
     let mut routine: Vec<String> = (ROUTINE.iter())
         .filter(|key| field(earlier, key) != field(current, key))
         .map(|key| format!("its `{key}`"))
         .collect();
     routine.extend(routine_sections(was, now));
-    (substance, routine)
+    (substance, routine, paths)
+}
+
+/// The paths `current` lists and `earlier` does not, in `current`'s order,
+/// that are not test, doc or CHANGELOG paths of the repository mounted at
+/// `mount`.
+fn added_paths(mount: &str, earlier: &Revision, current: &Revision) -> Vec<String> {
+    let listed = |revision: &Revision| -> Vec<String> {
+        (revision.record.get("paths").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    let was = listed(earlier);
+    let now = listed(current);
+    let added = (now.iter())
+        .filter(|path| !was.contains(path))
+        .map(String::as_str);
+    (lapsing(mount, added).into_iter())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Each section of `was` or `now`, as `sections` reads them, other than
@@ -255,7 +310,7 @@ fn collapsed(text: &str) -> String {
 }
 
 /// `items` joined as a reader lists them: `a`, `a and b`, `a, b and c`.
-fn listed(items: &[String]) -> String {
+pub(crate) fn listed(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -400,7 +455,9 @@ pub(crate) fn lapsed(observed: &Observed, judged: &[(String, Standing)]) -> Opti
     let mut said: Vec<(&str, String)> = Vec::new();
     for (by, each) in judged {
         let (key, sentence) = match each {
-            Standing::Lapsed { revision, changed } => (
+            Standing::Lapsed {
+                revision, changed, ..
+            } => (
                 revision.as_str(),
                 format!(
                     "the owner approved {} {}, and the current plan changes {}",

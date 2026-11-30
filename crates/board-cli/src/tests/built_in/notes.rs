@@ -398,5 +398,9 @@ fn board_lists_notes_as_built_in_enabled_and_working_and_a_shipped_schema_needs_
     let shipped = std::fs::read_to_string(
         (notes.board.workdir()).join(".board/types/notes/repo/v1.schema.json"),
     );
-    assert_eq!(shipped.unwrap(), SCHEMA, "the Python plugin's bytes");
+    assert_eq!(
+        unstamped(&shipped.unwrap()),
+        unstamped(SCHEMA),
+        "the Python plugin's bytes"
+    );
 }

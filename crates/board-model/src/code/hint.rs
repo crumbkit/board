@@ -3,6 +3,12 @@
 
 use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
+mod plugin;
+mod removing;
+mod upgrade;
+use plugin::plugin;
+use removing::removing;
+
 impl Code {
     /// What to try next after an error with this code that names `fields`:
     /// with the values it names filled in where they are known, else the
@@ -140,10 +146,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
                 pointer?
             ),
         },
-        Code::RmDirectory => format!(
-            "rm removes one file; `board ls {}` lists the files to remove, one at a time or as remove lines of one put --batch",
-            path?
-        ),
+        Code::RmDirectory | Code::RmReferenced => removing(code, path?),
         Code::RecordNotARecord => format!(
             "only a record is put without `--file`, and nothing is put beneath a file; `board ls {}` shows what is there",
             path?
@@ -197,6 +200,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         Code::AttachmentMissing | Code::AttachmentMismatch => reattach(path?),
         Code::PluginNotEnabled
         | Code::PluginSchemaDiffers
+        | Code::PluginSchemaNewer
         | Code::PluginAmbiguous
         | Code::PluginDuplicate
         | Code::PluginNoCapability
@@ -228,40 +232,6 @@ fn identified(code: Code, fields: &Fields) -> Option<String> {
         Code::IdTaken => format!(
             "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed",
             fields.target.as_ref()?
-        ),
-        _ => return None,
-    })
-}
-
-/// The hint for a `plugin` code that names the plugin.
-fn plugin(code: Code, fields: &Fields) -> Option<String> {
-    let plugin = fields.plugin.as_ref()?;
-    let capability = || fields.capability.as_ref();
-    Some(match code {
-        Code::PluginNotEnabled => format!(
-            "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
-        ),
-        Code::PluginSchemaDiffers => format!(
-            "run `board plugin enable {plugin}`, which replaces the board's copy with the schema the plugin ships"
-        ),
-        Code::PluginAmbiguous => format!(
-            "name the plugin as well, as in `board call {plugin}.{0}`; `board plugin find --capability {0}` lists the plugins that offer it",
-            capability()?
-        ),
-        Code::PluginDuplicate => format!(
-            "remove the installed copy, the directory `$XDG_DATA_HOME/board/plugins/{plugin}`; this Board has the plugin built in"
-        ),
-        // `runs run` and `runs record` are guesses at writing a suite run,
-        // which is a record put like any other.
-        Code::PluginNoCapability
-            if plugin.as_str() == "runs"
-                && matches!(capability()?.as_str(), "run" | "record") =>
-        {
-            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then attach it to its change with `board changes attach --path /changes/<name> --ref <path>`".to_owned()
-        }
-        Code::PluginBadInput => format!(
-            "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",
-            capability()?
         ),
         _ => return None,
     })
@@ -434,14 +404,15 @@ fn generic(code: Code) -> &'static str {
             "a board needs `.board/board.json` at its repository root, spelled exactly so; in a git repository, `board init` makes it a board; outside one, run `git init` first; for a board elsewhere, run `board -C <dir> check`"
         }
         Code::ConfigInvalid => {
-            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with `version` and `built`), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
+            "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with `version`, `built` or both, and optionally `ids` (true or false)), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
         }
         Code::ConfigBoardTooOld => {
-            "reads still work; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
+            "reads still work; `board upgrade check` prints the install step for this machine; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
         }
         Code::ConfigMinBoardUnreadable => {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
         }
+        Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
             "choose a board with `board -C <dir> check`, naming one of the boards listed, or leave one mount or repo record of this repository among the boards in `$XDG_CONFIG_HOME/board/config.json`"
         }
@@ -602,8 +573,8 @@ fn generic(code: Code) -> &'static str {
         Code::PutFailed => {
             "check that the working tree is writable and the disk has space; the message says whether the commit was made"
         }
-        Code::RmDirectory => {
-            "rm removes one file; `board ls <path>` lists the files to remove, one at a time or as remove lines of one put --batch"
+        Code::RmDirectory | Code::RmReferenced | Code::RmChanged | Code::RmReferencedSoftly => {
+            removing::generic(code)
         }
         Code::SyncNoRemote => {
             "clone the board from its remote, or set the branch's upstream with `git push -u <remote> <branch>`, then sync again"
@@ -667,7 +638,10 @@ fn generic(code: Code) -> &'static str {
             "run `board plugin enable <name>`, which writes the schemas the plugin ships"
         }
         Code::PluginSchemaDiffers => {
-            "run `board plugin enable <name>`, which replaces the board's copy with the schema the plugin ships"
+            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable <name>` replaces one plugin's copy"
+        }
+        Code::PluginSchemaNewer => {
+            "a newer Board wrote the board's copy of the schema; run `board upgrade check`, which prints the step that installs it"
         }
         Code::PluginAmbiguous => {
             "name the plugin as well, as in `board call <plugin>.<capability>`; `board plugin find --capability <name>` lists the plugins that offer it"

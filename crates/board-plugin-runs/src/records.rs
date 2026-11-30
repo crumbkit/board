@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use board_plugin::shape::{Actor, Record, Ref, Subject, Tag};
+use board_plugin::shape::{Accepts, Actor, Record, Ref, Subject, Tag};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -19,8 +19,16 @@ use serde_json::{Map, Value};
 #[serde(deny_unknown_fields)]
 #[schemars(
     title = "SuiteRecord",
-    description = "`runs/suite/v1`: what gets run, how, and what a run of it measures.\n\nA suite's name is its path: the suite at `/suites/<name>.json` is\n`<name>`, and its runs sit in `/suites/<name>/runs/`. `subjects`, when\npresent, name what is tested: a repository as `owner/name`, or a board path. `cases` lists the cases inline, or `cases_file`\nreferences a file that does; a suite whose cases are found when it runs,\nsuch as a test suite, has neither. `kind` says what the suite is: a\ncompliance check, a benchmark, an eval or a test; a suite that tests\nnothing has none.",
-    extend("not" = {"required": ["cases", "cases_file"]})
+    description = "`runs/suite/v1`: what gets run, how, and what a run of it measures.\n\nA suite's name is its path: the suite at `/suites/<name>.json` is\n`<name>`, and its runs sit in `/suites/<name>/runs/`. `subjects`, when\npresent, name what is tested: a repository as `owner/name`, or a board path. `cases` lists the cases inline, or `cases_file`\nreferences a file that does; a suite whose cases are found when it runs,\nsuch as a test suite, has neither. `kind` says what the suite is: a\ncompliance check, a benchmark, an eval or a test; a suite that tests\nnothing has none. `runner` says how a program such as the weekly loop\nruns the suite: `command` runs `command` in the checkout, and\n`apply-standard` audits the checkout with the apply-standard skill against\n`standard`, the standard file in the board.",
+    extend(
+        "not" = {"required": ["cases", "cases_file"]},
+        // A suite with no runner, or one with the field its runner needs.
+        "anyOf" = [
+            {"not": {"required": ["runner"]}},
+            {"properties": {"runner": {"const": "command"}}, "required": ["command"]},
+            {"properties": {"runner": {"const": "apply-standard"}}, "required": ["standard"]},
+        ],
+    )
 )]
 pub struct SuiteRecord {
     #[serde(rename = "$type")]
@@ -48,6 +56,10 @@ pub struct SuiteRecord {
     // A suite that tests nothing has no kind.
     #[schemars(title = "Kind", extend("type" = "string"))]
     pub kind: Option<SuiteKind>,
+    #[schemars(title = "Runner", extend("type" = "string"))]
+    pub runner: Option<Runner>,
+    #[schemars(title = "Standard", extend("type" = "string"))]
+    pub standard: Option<Ref>,
 }
 
 impl Record for SuiteRecord {
@@ -64,6 +76,16 @@ pub enum SuiteKind {
     Benchmark,
     Eval,
     Test,
+}
+
+// How a program runs a suite. No doc comment, which would describe the
+// inlined enum in the committed schema.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(inline)]
+pub enum Runner {
+    Command,
+    ApplyStandard,
 }
 
 /// One case of a suite. A run's result names it by `id`.
@@ -171,7 +193,7 @@ pub struct Host {
 #[schemars(
     rename = "Result",
     title = "Result",
-    description = "What one case gave in a run. A case that did not pass has a `note`.\n\n`trial` numbers repeated trials of one case, from 1. `evidence` references files in the board that back the\nresult, such as a log an eval kept.",
+    description = "What one case gave in a run. A case that did not pass has a `note`.\n\n`trial` numbers repeated trials of one case, from 1. `evidence` references files in the board that back the\nresult, such as a log an eval kept. `task` names the task that tracks\nthe case, such as the one the weekly loop opened when the case failed.",
     extend(
         "anyOf" = [{"required": ["outcome"]}, {"required": ["measures"]}],
         "if" = {"properties": {"outcome": {"enum": ["fail", "error", "skipped"]}}, "required": ["outcome"]},
@@ -192,6 +214,17 @@ pub struct CaseResult {
     pub trial: Option<u32>,
     #[schemars(title = "Evidence", extend("type" = "array"))]
     pub evidence: Option<Vec<Ref>>,
+    #[schemars(title = "Task", extend("type" = "string"))]
+    pub task: Option<Ref<Task>>,
+}
+
+/// A task of either type the tasks plugin ships, which a result's `task`
+/// names.
+#[derive(Debug)]
+pub enum Task {}
+
+impl Accepts for Task {
+    const TYPES: &'static [&'static str] = &["tasks/task/v2", "tasks/task/v3"];
 }
 
 // What a case gave. No doc comment, which would describe the inlined enum

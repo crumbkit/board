@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "board-cli"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "board-model",
  "board-ops",
@@ -267,6 +267,7 @@ dependencies = [
  "board-plugin",
  "board-plugin-github",
  "board-repos",
+ "board-scenario",
  "board-tree",
  "board-validate",
  "regex",
@@ -319,6 +320,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "board-plugin-handoff"
+version = "0.0.0"
+dependencies = [
+ "board-model",
+ "board-ops",
+ "board-plugin",
+ "board-validate",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -520,6 +534,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-plugin-service-map"
+version = "0.0.0"
+dependencies = [
+ "board-model",
+ "board-ops",
+ "board-plugin",
+ "board-scenario",
+ "board-validate",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "board-plugin-share"
 version = "0.0.0"
 dependencies = [
@@ -572,6 +600,7 @@ dependencies = [
  "board-plugin-evals",
  "board-plugin-foreign",
  "board-plugin-github",
+ "board-plugin-handoff",
  "board-plugin-jira",
  "board-plugin-map",
  "board-plugin-notes",
@@ -585,6 +614,7 @@ dependencies = [
  "board-plugin-review",
  "board-plugin-rules",
  "board-plugin-runs",
+ "board-plugin-service-map",
  "board-plugin-share",
  "board-plugin-tasks",
  "board-plugin-topics",

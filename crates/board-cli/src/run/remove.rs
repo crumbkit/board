@@ -1,8 +1,9 @@
 //! `board rm`: its arguments and the removal they ask for.
 
+use std::path::Path;
 use std::time::Duration;
 
-use board_ops::{Board, Expect};
+use board_ops::{Board, Expect, Referrers};
 
 use super::{Given, Prefix};
 use crate::render::{self, Printer};
@@ -23,6 +24,13 @@ pub(crate) struct Removal {
     /// Report a path that names nothing as absent.
     #[arg(long)]
     ignore_unmatch: bool,
+    /// Remove a record other records name.
+    ///
+    /// Without this flag, rm refuses with `board::rm::referenced` when a typed reference field
+    /// outside the removal names a path it removes. With it, rm removes without looking, and
+    /// board check then reports each reference as `board::ref::dangling`.
+    #[arg(long)]
+    leave_dangling: bool,
     /// The commit message.
     ///
     /// The removal's commit takes this message as written. Without it, the message is
@@ -41,11 +49,13 @@ impl Removal {
     }
 }
 
-/// Removes what `asked` names, read from `prefix`, and reports it.
+/// Removes what `asked` names, read from `prefix`, and reports it. It
+/// finds the records that still name what it removes through the index
+/// kept under `cache`.
 pub(crate) fn remove(
     board: &Board,
     printer: Printer,
-    prefix: Option<&Prefix>,
+    (prefix, cache): (Option<&Prefix>, Option<&Path>),
     asked: Removal,
 ) -> Output {
     let Removal {
@@ -53,6 +63,7 @@ pub(crate) fn remove(
         expect,
         recursive,
         ignore_unmatch,
+        leave_dangling,
         message,
         wait,
     } = asked;
@@ -61,7 +72,13 @@ pub(crate) fn remove(
         Err(refusal) => return render::refused(printer, *refusal),
     };
     let (removing, unmatched) = removal(recursive, expect, ignore_unmatch);
-    match board.remove_waiting(&path, removing, unmatched, message.as_deref(), wait) {
+    let referrers = if leave_dangling {
+        Referrers::LeaveDangling
+    } else {
+        Referrers::Check(cache)
+    };
+    let message = message.as_deref();
+    match board.remove_waiting(&path, removing, unmatched, referrers, message, wait) {
         Ok(report) => render::put(printer, &report, None),
         Err(error) => render::refused(printer, error.refusal()),
     }

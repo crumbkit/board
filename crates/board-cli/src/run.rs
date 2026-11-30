@@ -25,6 +25,7 @@ mod repo;
 mod reread;
 mod search;
 mod syncing;
+pub(crate) mod upgrade;
 mod uri;
 mod watched;
 
@@ -54,6 +55,7 @@ use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\
 Start here:
@@ -156,7 +158,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; fail on degraded ones.
+    /// Check every entry, or those under a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -211,7 +213,7 @@ Examples:
     /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record.
+    /// Print a record's board:// URI.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
@@ -234,10 +236,10 @@ Examples:
     Put(Putting),
     /// Remove the file at a path.
     #[command(after_help = "\
-The path names one file: a record, a file such as /notes/plan.md, or a
-link or mount record. A path through a link removes the file it leads to.
--r removes a link beneath as itself and refuses a symlink. Each removal is
-one commit unless .board/board.json sets `commit_on_put` to false.
+A link or mount record at the path is removed itself; a path through a
+link removes the file it leads to. -r refuses a symlink. rm refuses a
+record a typed reference names. Each removal is one commit unless
+`commit_on_put` is false.
 
 Examples:
   board rm /tasks/a
@@ -246,7 +248,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Merge the remote branch into this board and push.
+    /// Merge the remote branch and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -366,6 +368,9 @@ Examples:
     /// List kinds, print a slot, or open a page.
     #[command(subcommand, after_help = crate::ui::UI_HELP)]
     Ui(crate::ui::UiCommand),
+    /// Check and apply releases.
+    #[command(subcommand, after_help = upgrade::HELP)]
+    Upgrade(UpgradeCommand),
     /// Install or list the skills Board ships.
     #[command(subcommand, after_help = crate::skills::HELP)]
     Skills(crate::skills::SkillsCommand),
@@ -399,6 +404,7 @@ impl Command {
                 | Command::Type(_)
                 | Command::Plugin(crate::plugin::PluginCommand::Enable { .. })
                 | Command::Skills(crate::skills::SkillsCommand::Install { .. })
+                | Command::Upgrade(UpgradeCommand::Apply)
         )
     }
 }
@@ -458,7 +464,7 @@ fn run_command(
     let sink = &mut Sink::new(&mut stdout, &mut stderr);
     let parsed = crumbkit::try_parse_to::<graft::Parsed>(
         sink,
-        graft::command(found.as_slice(), root),
+        graft::joined(found.as_ref(), root, &mut arguments),
         &graft::tool(found.as_slice()),
         arguments.clone(),
     );
@@ -652,11 +658,12 @@ fn command(
         }
         Command::Log(asked) => history::log(board, printer, prefix, &asked, &behind),
         Command::Put(putting) => put(board, printer, prefix, putting, stdin),
-        Command::Rm(asked) => remove::remove(board, printer, prefix, asked),
+        Command::Rm(asked) => remove::remove(board, printer, (prefix, cache), asked),
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
         Command::Id(asked) => id::run(board, printer, cache, asked),
+        Command::Upgrade(asked) => upgrade::run(board, context, printer, &asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)

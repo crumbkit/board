@@ -20,7 +20,236 @@
   schema gains the type in place. A board that still holds the earlier
   copy of that schema refuses priorities calls with
   `board::plugin::schema_differs` until it holds the new one.
+- Board has a built-in `service-map` plugin. `board service-map publish`
+  reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
+  later) and writes them as `service-map/need/v1` and
+  `service-map/provide/v1` records under `/service-map/repos/<remote>/`,
+  where `<remote>` is the repository's remote in Board's identity form,
+  such as `example-org/app` for a GitHub remote, replacing that
+  repository's records in one commit. `--repo <dir>` names a
+  checkout, and `--mounted` reads the checkout of every repository the
+  board mounts under `/repos`. `board service-map list` prints each need
+  with its status, `met`, `unknown_from`, `unpublished` or `contract`, and
+  each provide no need names. No record holds a variable's value or a
+  secret reference.
+- `board rules check` applies each pattern rule that names `paths` to the
+  files it covers under the checked path, and lists it in a new `patterns`
+  list with the number of files read and the first 20 matches, each with
+  its file, line and matched text, and how many more there were. A match
+  makes `passed` false. In a Markdown file, lines inside a fenced code
+  block are skipped, so sample output in a fence is not reported; line
+  numbers stay those of the file. Before, `check` listed a pattern rule as
+  stated and gave it no verdict. The rules Claude Code mod shows such a
+  rule as `(now 3 matches in 14 files)` or `(now no match in 14 files)`.
+  `rules evaluate` still reads every line of a part, fences included.
+- `board call changes.open` and every changes word that reads a change's
+  attached records answer faster: the gather of those records looks up
+  each named path instead of reading every record on the board. The output
+  is unchanged.
+- `board handoff write`, its settling and `board handoff adopt` group
+  records by the board that holds them as well as by kind, subject and
+  role. A write for `/projects/lead` in a board that mounts another board
+  with a current `/projects/lead` handoff now succeeds and leaves that
+  record current; before, its put tried to supersede the mounted record and
+  was refused with `board::put::through_mount`. `board handoff show` without
+  `--role` prints the newest current record that has no role, and warns
+  `handoff::show::several_current` only when one board holds two current
+  records with the same role. When only records with a role are current,
+  it refuses with `handoff::show::none`, whose hint names each role's
+  `--role`, and `--kind` when the kind asked for is not handoff.
+- A commit after a review that edits the change's lifecycle doc keeps the
+  review counting only when the doc is a Markdown file. When the lifecycle
+  record names another kind of file as its doc, such as a crate's
+  `src/lib.rs`, a later commit that edits it needs a review of the head, and
+  the review check's detail names the doc and says it counts only as a
+  Markdown file. The Review line of `changes pr` says the same.
+- `board github push`, `pr-create` and the pre-push hook scan every binary
+  file a commit changes except fonts and images (`woff2`, `woff`, `ttf`,
+  `otf`, `png`, `jpg`, `gif`, `ico` and `webp`, in any case), so a token or
+  a private name inside a SQLite fixture, a PDF or a zip is refused. Since
+  0.1.2 such a file was left out when most of its bytes were NULs or not
+  UTF-8. `binary_skipped` and the hook's warning now list only fonts and
+  images. A commit whose diff is larger than 16 MiB, the most the boundary
+  reads from git, is refused with `github::push::too_large`, which names
+  the commit and the limit; it used to fail with `github::git::failed`.
+- A board sets its WIP limit in a `changes/settings/v1` record at
+  `/settings/changes`, whose `wip_limit` replaces the default of five; a
+  bad record refuses moves into build with `changes::wip::bad_limit`.
+- `board upgrade check` prints the running Board, the newest release, the
+  board's `min_board`, each enabled plugin whose stored schemas differ, the
+  steps a session may take, and the notes in `/notes/` from the last 14
+  days. It finds the newest release with `git ls-remote` and keeps the
+  answer for 24 hours. Board prints the install step and never runs it.
+  Check names `board upgrade apply` while the board's `min_board` is below
+  a release build's version, so a rerun follows an apply that refused, and
+  names `board skills install` while a Board skill in `~/.claude/skills`
+  differs from the running Board's. When a folder that is not Board's sits
+  at a shipped skill's name, check names no install step and says in its
+  `notices` that only the person may move that folder.
+- `board upgrade apply` enables each plugin whose schemas are older, runs
+  the release's migrations, and then raises `min_board` to the running
+  release unless an enable or a migration refused. It writes this machine's
+  note at `/notes/<date>-board-<version>-on-<machine>.md` and names each
+  machine with no note for this release, which installs it before it writes
+  the board again. A Board below `min_board` still reads, and its refusal
+  names the install step. On a board with no `min_board`, the first apply
+  enables `rules`, `changes` and `github` and runs the github plugin's
+  migration. Apply stamps the schemas it enables only when the `min_board`
+  it found is at or above 0.1.10; below that it writes its note, naming the
+  plugins it enables, before the first enable. On a board below 0.1.10,
+  while a recent note names a newer release, apply leaves the plugins that
+  note planned to enable, runs no migration and leaves `min_board`, and
+  check names the install step, so an older Board never replaces a newer
+  release's unstamped schemas. A note dated after today holds no such
+  guard, and apply dates its note by the UTC day. Apply never lowers a `min_board` that
+  another machine raised after the board was opened, and refuses with
+  `board::put::stale` when it finds one it cannot read.
+- `plugin enable` stamps each schema with `x-board-release` once
+  `min_board` is at or above 0.1.10. A Board that finds a schema stamped by
+  a newer release runs the call against it and warns with
+  `board::plugin::schema_newer`, and `plugin enable` refuses to replace it.
+- The rules mod's session-start hook runs `board upgrade apply` on a release
+  build when check names it, and its block gives one line saying what apply
+  did, each other step, and each note another machine left that this machine
+  has not shown.
+- No manual step is needed for this release.
+- A board's record ids turn on only when its `min_board` is an object that
+  holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
+  true}`, which `board id backfill --apply` will write. A `min_board` that
+  names a date at or after 2026-12-02T00:00:00Z without the key no longer
+  turns ids on, so raising `min_board` for another reason gives no record
+  an id and adds no `board::id::missing` to `board check`. An `ids` that is
+  not true or false makes the `min_board` one Board cannot read, so writes
+  are refused with `board::config::min_board_unreadable` and reads still
+  work. Board 0.1.9 and older builds read any `min_board` that holds `ids`
+  that way too, so they cannot write a board whose ids are on, whatever
+  their build date.
+- A pending effect and an answer that Board writes into a personal board
+  whose ids are on refresh the index kept in the run's cache, as other
+  puts do, rather than building an index of the whole board in memory. An
+  effect or an answer that holds an `$id` reads as its type, so `board
+  answer` and a plugin's `board decide` work in such a board.
+- `board check` reports `board::repo::path_mismatch` and
+  `board::repo::duplicate_remote` for repo and repository records that
+  hold an `$id`, which it skipped before, and a clone finds its board
+  through a repo record that holds one.
+- Sync reads conflict records and records of a type whose schema both
+  sides changed when they hold an `$id`. When two clones merge each
+  other's conflict, sync now corrects the `kept` of a conflict record
+  that holds an `$id`, and keeps that `$id`, well-formed or not; before,
+  such a record was skipped and kept a stale `kept`. A local record judged
+  against a schema both sides changed is judged without its `$id`, so a
+  schema that denies unknown fields no longer lists every such record
+  with an id in `failing`, and a guarded sync, such as autosync's, no
+  longer names such a record among the paths it refuses on.
+- In a board whose ids are on, sync gives each conflict record it writes
+  under `conflicts/` a fresh `$id`, so `board check` no longer reports it as
+  `board::id::missing`, and a conflict record without an `$id` whose `kept`
+  sync corrects gets one too. The record keeps the name it had without an
+  `$id`, and a record already at its path is still kept as it is. In a board
+  whose ids are off, sync writes the same bytes as before.
 
+- Board ships a `suite-loop` skill, which `board skills install` installs.
+  It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
+  suite, records the run, opens one task for each failing case, closes the
+  task when the case passes and drops it when the suite no longer lists the
+  case. The scheduled firing stops when a run was recorded less than six
+  days ago. A session that starts more than 15 minutes after the scheduled
+  time, such as Run now or a catch-up run, counts as started by hand and
+  records even within six days, and so does a session whose prompt has no
+  scheduled day and time filled in. A `runs/suite/v1` gains the optional
+  `runner` and `standard` fields, which say how a program runs the suite,
+  and a `runs/run/v1` result gains the optional `task` reference to the
+  task that tracks its case. The apply-standard skill writes `runner` and
+  `standard` for a standard file stored in the board.
+- `board search` matches every entry of the board and its mounts, not only
+  typed records. A word matches a Markdown file's first heading and its
+  prose after any frontmatter, a Markdown record's prose, and the text of a
+  JSON file with no `$type`, up to 64 KiB of each; any other file matches by
+  its path. An untyped entry is titled by its first heading or its file
+  name, and the text output prints `doc` as its type. `type:doc` matches
+  entries with no `$type`, and `path:/notes` matches entries whose logical
+  path starts with the characters `/notes`; a value without a leading `/` is refused with
+  `relative_path`. Results of equal rank, and a query of filters alone,
+  come newest first. A `--after` cursor printed by an older build is
+  refused; run the search again. A word of three or more characters finds
+  its texts through `texts_fts`, a trigram index of the prose, and matches
+  a text in any Unicode case; a shorter word scans the prose. The index
+  directory is created with mode 0700, or set to 0700 when an older build
+  left it readable by others, and the index file and its journals with mode
+  0600, because the index keeps the board's prose. Every
+  connection to the index maps up to 1 GiB of the file into memory, so a
+  warm query reads its pages with no system call each. The index
+  format is 33, so the first run of this build builds a new index.
+- `rules for-path`, `rules for-paths` and `rules check` also list the
+  rules a mounted repository holds itself, such as
+  `/repos/board/rules/one-resolver`, beside the board's own. Each such rule
+  belongs to the deepest mount that holds it, and its `paths` run from
+  that mount's root. `for-path` reads the mounts that hold the asked path,
+  `for-paths` the mounts each file or each pattern's literal prefix can
+  reach, and `check --path P` the mounts that hold P and those nested
+  beneath it, so `check --path /` lists the same rules as before. When the
+  board holds `/rules/<mount name>/<rest>` and the mount holds
+  `<mount>/rules/<rest>`, only the board's copy is listed, and its new
+  `shadows` field names the repository's copy. A repository's rule Board
+  marks degraded fails `check` at its mount with `rules::rule::degraded`,
+  as a board rule does, and `for-path` leaves it out. When Board cannot
+  read a mount it would read, the answer adds a warning coded as Board
+  codes the mount, such as `board::mount::commit_missing`, and `check` does
+  not pass; `for-path` and `for-paths` gain an optional `warnings` list.
+- The changes gates that name a rule `/rules/{repo}/<name>`, such as
+  `lifecycle-declared`, `lifecycle-paths`, `not-small` and the review
+  check's record paths, read the board's copy when the board holds one and
+  otherwise the copy at `<mount>/rules/<name>` in the change's repository.
+  A passing check that finds neither names both places. A board copy that
+  Board marks degraded is never replaced by the repository's copy.
+- The new built-in `handoff` plugin keeps handoffs, research reports, retros
+  and role state as `handoff/doc/v1` Markdown records beside their subject,
+  each `current` or `superseded`. `board handoff write` writes one, fills
+  `$type`, `by`, `written` and `status`, prints its path, and marks the
+  current handoff or role state with the same kind, subject and role
+  superseded in the same commit; a research report or retro supersedes
+  another only when `--supersedes` names it. `board handoff show` prints the
+  current record with its body, `board handoff list` lists the current ones
+  and `--all` adds the superseded. `board handoff adopt` gives existing
+  Markdown files the frontmatter where they lie, keeping each body byte for
+  byte below the frontmatter fields it carries into it, and `--dry-run`
+  prints what it would write with notes for the owner to check. Two writes,
+  or an adopt and a write, for one subject and role at once leave one
+  current record. The plugin's skill is `handoff-records`, so it installs
+  beside a home's own `handoff` skill. The board-handoff mod's prompt names
+  `board handoff write` only for a board that enables the handoff plugin.
+- `board changes plan-amend --paths <path>` adds a path to the change's
+  plan without a rewrite. The flag repeats, takes a mounted path or one
+  inside the repository, and may stand alone or beside `--proves` and
+  `--does-not-prove`. A test, doc or CHANGELOG path keeps the owner's
+  approval of an earlier revision, with the warning
+  `changes::amend::paths_added`. Any other path lapses that approval, with
+  `changes::amend::approval_lapsed`. The plugin README defines which paths
+  count: paths under `bin/`, `scripts/`, `.github/`, `skills/`,
+  `.claude/` or another root dot-directory, scripts and configuration
+  files, agent instruction files and any glob are never among them, and
+  the test-name rule reads only source-language files. An
+  amendment that only adds paths writes no `changes/amendment/v1`, so no
+  record schema changes, and its output's `amendment` field names the new
+  plan version in place of an amendment record.
+- `owner-approval` treats a plan path added since the approved revision as
+  a change in substance unless it is a test, doc or CHANGELOG path, however
+  the path was added. Build, review and land carry the check from plan,
+  and `next` waits on the owner there only when such a path lapsed the
+  approval, or when Board cannot list the plan's revisions to tell.
+
+## 0.1.9 (2026-11-29)
+
+- A plugin call's string flag, and each item of a list flag, takes a value
+  that starts with `-`, such as `board changes plan-amend --proves '- a
+  line'`, which clap refused before as an unexpected argument. When the
+  next word is `--` or one of the command's flags, as in `--title --json`
+  or `--title --open=false`, the line is still refused as
+  `board::cli::usage` naming `--title` as the flag without a value.
+- `board github pr-create --path /changes/<name>` runs as `--change
+  /changes/<name>`, with `note: github pr-create reads --path as --change`
+  on stderr. A line that gives both flags is still refused.
 - `board changes advance` runs `changes sync` first when the last sync
   was before today and some open change has a pull request to read, so
   pull request state no longer waits for someone to act on
@@ -85,14 +314,18 @@
   `board::json::too_large`; each writes nothing.
 - A board whose `min_board` names a build date at or after
   2026-12-02T00:00:00Z gives each new record a fresh id, and `board check`
-  reports a record there without one as `board::id::missing`. Board 0.1.8
-  and every build of main before this release are dated before that, so
-  such a board refuses their writes with `board::config::board_too_old`
-  rather than letting them drop ids. Two paths of a board that hold one id
-  are `board::id::duplicate` in any board. No board has its ids on yet:
-  `board id backfill`, which gives every record an id and sets `min_board`,
-  comes in the next release, so this release writes no id that a put was
-  not given.
+  reports a record there without one as `board::id::missing`. Board 0.1.8,
+  and every build of main before the ids change merged, cannot read `$id`
+  and is dated before that, so such a board refuses its writes with
+  `board::config::board_too_old` rather than letting it drop ids. Board
+  0.1.9 is also built before that date, so such a board refuses its writes
+  too. Two paths of a board that hold one id are `board::id::duplicate` in
+  any board. No board has its ids on yet: `board id backfill`, which gives
+  every record an id and sets `min_board`, comes in a later release built
+  on or after 2026-12-02, so this release writes no id that a put was not
+  given. Until the backfill runs, a board's `min_board` should not name a
+  build date at or after 2026-12-02, because `board check` would then
+  report every record as `board::id::missing`.
 - `board id find <id>...` prints the paths that hold each id, through the
   index, so a renamed record is found at its new path. `board get --json`
   prints a record's `id` beside its `record`, which leaves `$id` out, so a
@@ -111,6 +344,37 @@
   When the listing is cut off, the note says to run `board ls <folder>
   --all`. A folder among several paths is still refused, and its hint now
   names `board ls`.
+- `cargo xtask lint` caps the words in each shipped skill's body and in
+  its front matter's `description`, with the `[skills]` budget in
+  `lint.toml`. It also checks that each mod that adds a block to a
+  session's context measures that block against the `[mod_context]`
+  budget, 400 fixed words and 60 per item. The attention, orders and rules
+  mods each gain a test that fails when their block is over budget.
+- The changes skill's body holds about 2,270 words, down from about
+  3,750. It keeps when and why to take each step and what to do on each
+  refusal that needs judgement, and points to `board changes <word> --help`
+  and `plugins/changes/README.md` for flags, input shapes, the full approval
+  rules and the long refusal list. The skills word budget in `lint.toml`
+  comes down from 3,900 to 2,350. Its entry for `changes::sync::gh_failed`
+  says `advance` leaves the change in its phase and sync ends no change,
+  where it said sync wrote nothing.
+- Upgrading: the changes and plans skills changed in this release. On each
+  machine, run `board skills install` after installing 0.1.9, so the
+  installed copies take the new text.
+- `board rm` refuses to remove a record while a typed reference field in
+  another record names it, with `board::rm::referenced`, and removes
+  nothing. The message names up to 20 referrers with the JSON pointer in
+  each and counts the rest, and the hint gives `board refs <path>` to list
+  them all. A reference from a record the same `rm -r` removes, or from the
+  record to itself, does not count. When only a Markdown link or a change's
+  `surfaced` list names the record, rm removes it, exits 0, and prints one
+  `warning: board::rm::referenced_softly` line per referrer on stderr; the
+  JSON report lists them in `warnings`. `board rm --leave-dangling` removes
+  without looking, and `board check` then reports each reference as
+  `board::ref::dangling`. When files appear beneath an `rm -r` directory
+  between its search and its lock three times running, rm refuses with
+  `board::rm::changed`. Removal lines of `put --batch` and removals a
+  plugin makes are not checked.
 
 ## 0.1.8 (2026-11-29)
 

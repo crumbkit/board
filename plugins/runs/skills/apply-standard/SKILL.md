@@ -22,6 +22,9 @@ can be compared with it.
 - The board must enable the runs plugin.
 - When `board put` refuses the suite with `board::record::unknown_type`, run
   `board -C <board> plugin enable runs`.
+- When `board put` refuses the suite with `board::record::invalid` for a
+  field this skill names, the board's copy of the schema is older: run
+  `board -C <board> upgrade apply`, which replaces older schemas.
 - Do not write the schema file that Board's hint names by hand.
   `board plugin enable runs` writes both of the plugin's schemas.
 
@@ -61,8 +64,13 @@ can be compared with it.
    - When the board holds no suite there, write one with
      `board -C <board> put /suites/<repository>-<standard>`, with the suite
      below on stdin and one case per rule ID.
-   - When the suite's cases match the standard's rule IDs, leave the suite
-     as it is.
+   - When the suite's cases match the standard's rule IDs, leave its cases
+     as they are.
+   - When the suite has no `runner` and the standard file has a board path,
+     tell the person you would add `runner` `apply-standard` and `standard`
+     with that path, which the suite-loop skill's weekly run reads. Add them
+     only when the person agrees, in the same `board put` as any change to
+     the cases.
    - When the standard has gained or lost rules, never change the suite
      silently. Tell the person which cases you would add and which you would
      remove.
@@ -108,6 +116,8 @@ Fix what Board names and write the run again.
   "kind": "compliance",
   "subjects": ["<owner>/<name>"],
   "method": "Audited by the apply-standard skill against <standard file>. Each case is one rule.",
+  "runner": "apply-standard",
+  "standard": "<standard path>",
   "cases": [
     {"id": "SAMPLE-1"}, {"id": "SAMPLE-2"}, {"id": "SAMPLE-3"},
     {"id": "SAMPLE-4"}, {"id": "SAMPLE-5"}, {"id": "SAMPLE-6"}
@@ -123,6 +133,12 @@ Fix what Board names and write the run again.
   standard.
 - `subjects` names the repository as `<owner>/<name>` when its `origin`
   remote gives one. Leave `subjects` out otherwise.
+- `runner` is `apply-standard`, and `standard` is the board path of the
+  standard file, such as `/repos/board/STANDARDS.md` for a file in a
+  mounted repository. A program that runs the suite, such as the
+  suite-loop skill's weekly run, reads these two fields and never `method`.
+  When the standard file is not in the board, leave out both fields, and
+  tell the person that a weekly loop needs the file in the board.
 - `cases` lists every rule ID in the standard's order.
 
 ## The run

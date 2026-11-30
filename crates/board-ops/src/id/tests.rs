@@ -66,16 +66,21 @@ fn an_id_in_markdown_frontmatter_is_found_and_two_holders_are_both_listed() {
 }
 
 #[test]
-fn ids_are_on_only_when_min_board_names_a_build_date_at_or_after_ids_since() {
+fn ids_are_on_only_when_min_board_holds_ids_true_whatever_date_it_names() {
     let scenario = crate::tests::board();
     let on = |min_board: &str| {
         let config = format!(r#"{{"$type": "board/config/v1", "min_board": {min_board}}}"#);
         scenario.write(".board/board.json", Item::File(&config));
         open(&scenario).ids_on()
     };
-    assert!(on(&format!(r#"{{"built": "{IDS_SINCE}"}}"#)));
-    assert!(on(r#"{"built": "2099-01-01T00:00:00Z"}"#));
-    assert!(on(&format!(r#""{IDS_SINCE}""#)));
+    assert!(on(&format!(r#"{{"built": "{IDS_SINCE}", "ids": true}}"#)));
+    assert!(on(r#"{"built": "2099-01-01T00:00:00Z", "ids": true}"#));
+    // A date at or after IDS_SINCE, as a raise of `min_board` for an
+    // unrelated fix names, turns nothing on without the key.
+    assert!(!on(&format!(r#"{{"built": "{IDS_SINCE}"}}"#)));
+    assert!(!on(r#"{"built": "2099-01-01T00:00:00Z"}"#));
+    assert!(!on(&format!(r#""{IDS_SINCE}""#)));
+    assert!(!on(&format!(r#"{{"built": "{IDS_SINCE}", "ids": false}}"#)));
     assert!(!on(r#"{"built": "2026-01-01T00:00:00Z"}"#));
     assert!(!on(r#""0.1.0""#));
     scenario.write(
@@ -183,7 +188,7 @@ fn running(text: &str, built: &str) -> crate::version::Running {
 fn a_board_whose_ids_are_on_refuses_writes_by_every_board_built_without_ids_and_admits_one_built_since()
  {
     let min_board: crate::version::MinBoard =
-        serde_json::from_str(&format!(r#"{{"built": "{IDS_SINCE}"}}"#)).unwrap();
+        serde_json::from_str(&format!(r#"{{"built": "{IDS_SINCE}", "ids": true}}"#)).unwrap();
     for built in BUILT_WITHOUT_IDS {
         for text in ["0.1.8+e647e020208c", "0.0.0+3e0a80d4"] {
             let gate = min_board.gate(&running(text, built));

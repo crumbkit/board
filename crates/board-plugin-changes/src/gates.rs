@@ -147,6 +147,8 @@ pub(crate) struct Observed {
     /// The amendments since the last plan `changes.plan` wrote, oldest
     /// first, which the pull request body lists.
     pub(crate) amended: Vec<crate::amend::Amended>,
+    /// What Board reads at each path an attached conformance difference names as `accepted`.
+    pub(crate) accepted: Referenced,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
@@ -205,6 +207,7 @@ impl Observed {
             revisions: Ok(Vec::new()),
             after_review: BTreeMap::new(),
             amended: Vec::new(),
+            accepted: Referenced::default(),
         }
     }
 
@@ -304,6 +307,7 @@ pub(crate) enum Read {
     PlannedRules,
     Approval,
     AfterReview,
+    Accepted,
 }
 
 /// What `checks` read, by their kinds. A waivable check reads the
@@ -338,6 +342,9 @@ pub(crate) fn reads(checks: &[flow::Check]) -> BTreeSet<Read> {
         }
         let needs: &[Read] = match kind {
             CheckKind::Sections | CheckKind::Considered => &[Read::Plan],
+            CheckKind::Mockups if each.part == Some(Part::Built) => {
+                &[Read::Plan, Read::References, Read::Accepted]
+            }
             // A `tasks` check reads the plan's Closes at merge section.
             CheckKind::Mockups | CheckKind::Tasks => &[Read::Plan, Read::References],
             CheckKind::Records if kinds::answers_count(each) => {
@@ -382,7 +389,7 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    interpret(observed, observed.checks())
+    revision::carried::after(observed, interpret(observed, observed.checks()))
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.
@@ -403,7 +410,7 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                     "the plan gives no typed answer for {}, which this check reads",
                     left_out.join(" and ")
                 )),
-                Ok(true) => match kinds::owners_judged(observed, each) {
+                Ok(true) => match revision::carried::owners_judged(observed, each) {
                     Some(Ok(said)) => {
                         note = Some(said);
                         None

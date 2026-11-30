@@ -127,6 +127,20 @@ pub fn takes_id(record_type: &RecordType) -> bool {
     record_type.as_str() != CONFIG_TYPE
 }
 
+/// The JSON record `bytes` hold, read as [`crate::parse_json`] reads it, with its
+/// `$id` left out, as `classify` leaves it out of a record's value. A
+/// reader that parses a stored record's blob into a type that denies
+/// unknown fields, such as a repo record or an effect, reads it through
+/// this, so that a record a board whose ids are on gave an id still reads
+/// as its type. A malformed `$id` is left out too; `check` reports it.
+pub fn record_without_id(bytes: &[u8]) -> Result<Value, crate::JsonError> {
+    let mut value = crate::parse_json(bytes)?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove(ID_KEY);
+    }
+    Ok(value)
+}
+
 /// Takes `$id` out of `value`, a record's top level, and reads it: `None`
 /// when there is none.
 pub fn take_id(value: &mut Value) -> Result<Option<RecordId>, IdError> {
