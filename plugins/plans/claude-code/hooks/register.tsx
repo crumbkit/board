@@ -345,9 +345,10 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
  * answers the pane recorded, at most ROUND_MOST of them, since only a signed
  * round proves he gave them. The toast's sentence about it; empty when the
  * pane recorded none. The answers stay listed for the next round when Board
- * did not ask. An answer that changes.round refuses on its own for a reason
- * asking again cannot fix leaves the queue, so the answers after it are
- * still asked, and the toast names it.
+ * did not ask. A round of several answers that changes.round refuses for a
+ * reason asking again cannot fix is asked again with half of them, and an
+ * answer refused on its own for such a reason leaves the queue, so the
+ * answers after it are still asked, and the toast names it.
  */
 async function signRound($: EngineInterface, options: PluginOptions, local: Local): Promise<string> {
   let records = local.unsigned.slice(0, ROUND_MOST)
@@ -363,8 +364,9 @@ async function signRound($: EngineInterface, options: PluginOptions, local: Loca
     }
     const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
     const code = ran === null ? undefined : refused(ran.stdout)?.split(' ')[0]
-    // A round whose lines the owner cannot read in the signer's time asks for half as many answers; the rest wait for the next round.
-    if (records.length > 1 && code === TOO_LONG) {
+    // A round of several answers refused for a reason asking again cannot fix asks for half as many answers, so the answer at fault
+    // is found and leaves the queue; the rest wait for the next round.
+    if (records.length > 1 && code !== undefined && UNSIGNABLE.includes(code)) {
       records = records.slice(0, Math.ceil(records.length / 2))
       continue
     }

@@ -167,7 +167,8 @@ pub(crate) fn chosen<'a>(
 /// line then says who wrote the record, as its `by` and `written_by` label
 /// it, which no gate reads but which helps the owner spot a record he did
 /// not give. A record whose shown text holds a hidden character is refused
-/// ([`hidden`]).
+/// ([`hidden`]). Prose is shown with its runs of whitespace made one space,
+/// and each typed path as Board reads it ([`paths`]).
 pub(crate) fn line_of(
     kind: &str,
     body: &Map<String, Value>,
@@ -180,9 +181,10 @@ pub(crate) fn line_of(
             .join(", ")
     };
     let (kept, cut) = if kind == DECISION_TYPE {
+        let refs: Vec<&str> = crate::gates::strings(body, "refs").collect();
         let kept = vec![
-            labelled("decides", field("decides")),
-            labelled("refs", &listed("refs")),
+            paths("decides", &[field("decides")]),
+            paths("refs", &refs),
             labelled("urls", &listed("urls")),
             labelled("decision", field("decision")),
             labelled("by", &writer(body)),
@@ -200,11 +202,12 @@ pub(crate) fn line_of(
         let clears: Vec<String> = (meant.clears.iter())
             .map(|(conformance, difference)| format!("{conformance}#{difference}"))
             .collect();
+        let clears: Vec<&str> = clears.iter().map(String::as_str).collect();
         let kept = vec![
             choice,
-            labelled("approves", meant.approves.unwrap_or_default()),
-            labelled("clears", &clears.join(", ")),
-            labelled("refs", &meant.refs.join(", ")),
+            paths("approves", &[meant.approves.unwrap_or_default()]),
+            paths("clears", &clears),
+            paths("refs", &meant.refs),
             labelled("words", field("words")),
             labelled("blocks", asked("blocks").unwrap_or_default()),
             labelled("by", &writer(body)),
@@ -260,6 +263,43 @@ fn labelled(label: &str, text: &str) -> String {
     } else {
         format!("{label}: {text}")
     }
+}
+
+/// `typed`, the paths a typed field names, after `label: `, each shown as
+/// Board reads it rather than with its whitespace collapsed: a whitespace
+/// character other than U+0020, and a U+0020 beside another or at either
+/// end, is escaped as `\u{a0}` is, so two paths that differ only in their
+/// spaces never show as the same text. Empty when every path is.
+fn paths(label: &str, typed: &[&str]) -> String {
+    let shown: Vec<String> = (typed.iter())
+        .filter(|path| !path.is_empty())
+        .map(|path| verbatim(path))
+        .collect();
+    if shown.is_empty() {
+        String::new()
+    } else {
+        format!("{label}: {}", shown.join(", "))
+    }
+}
+
+/// `path` with each whitespace character that does not read as one plain
+/// space escaped.
+fn verbatim(path: &str) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    let mut shown = String::with_capacity(path.len());
+    for (at, each) in chars.iter().enumerate() {
+        let lone = *each == ' '
+            && at > 0
+            && at + 1 < chars.len()
+            && chars[at - 1] != ' '
+            && chars[at + 1] != ' ';
+        if each.is_whitespace() && !lone {
+            shown.extend(each.escape_unicode());
+        } else {
+            shown.push(*each);
+        }
+    }
+    shown
 }
 
 /// The label of a part of a line, the text before its first `:`.

@@ -713,6 +713,38 @@ test('an answer too long to sign on its own leaves the queue, and the answers af
   expect(rounds(ran)).toHaveLength(4)
 })
 
+// Reviews sec-k and sec-l: a round of several answers refused for any reason
+// asking again cannot fix is halved as one refused as too long is, so the bad
+// answer is found and leaves the queue and the answers after it are asked.
+for (const code of ['changes::round::hidden_character', 'changes::round::unbound', 'changes::round::repeated_option']) {
+  test(`a round of several answers refused as ${code} drops the one answer at fault and asks the rest`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const queue = three()
+    const bad = JSON.stringify({ schema: 'board/failure/v1', code, message: 'the words of /projects/home/answers/a1 cannot be signed' })
+    const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
+    const a = (n: number) => `--records=/projects/home/answers/a${n}`
+    // The first answer cannot be signed; any round that names it is refused.
+    const round = (records: string[]) => (records.includes(a(1)) ? { exitCode: 1, stdout: bad } : asked)
+    const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
+    await start($)
+    for (const path of queue.first) {
+      const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+      await ui.press({ key: `${path}#a` })
+      await ui.unmount()
+    }
+    expect(rounds(ran)).toEqual([
+      ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
+      ['--personal', 'call', 'changes.round', a(1), a(2)],
+      ['--personal', 'call', 'changes.round', a(1)],
+      ['--personal', 'call', 'changes.round', a(2), a(3)],
+    ])
+    expect(toasts.pop()).toContain('The round of 2 answers waits for one Touch ID in the effects band; /projects/home/answers/a1 cannot be signed in a round')
+    // Nothing is left for a Sign answers button to ask.
+    const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+    await expect(again.press({ key: 'sign' })).rejects.toThrow('no Button')
+  })
+}
+
 test('the toast words the round by the state changes.round returns', () => {
   const two = ['/a/1', '/a/2']
   expect(roundText(two, { state: 'asked' })).toBe('. The round of 2 answers waits for one Touch ID in the effects band')

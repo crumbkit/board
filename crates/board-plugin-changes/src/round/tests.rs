@@ -1276,3 +1276,46 @@ fn matched(items: &[Item], candidates: &[Candidate]) -> Vec<String> {
         .map(|(path, _)| path)
         .collect()
 }
+
+/// Reviews sec-k and sec-l: a typed path is shown as Board reads it, so two
+/// paths that differ only in their spaces never show as the same text. A
+/// path holding a run of spaces or whitespace other than a single U+0020
+/// shows each such character escaped, and its twin with one plain space
+/// shows plainly.
+#[test]
+fn a_typed_path_with_unusual_spaces_shows_them_escaped_and_its_plain_twin_shows_plainly() {
+    let line = |path: &str| {
+        let asked = typed(&json!({"refs": [path]}));
+        let answer = body(&json!({"choice": "approve"}));
+        line_of(ANSWER_V2, &answer, Some(&asked)).unwrap()
+    };
+    let plain = line("/changes/t/understanding/data sheet");
+    assert!(
+        plain.contains("refs: /changes/t/understanding/data sheet /"),
+        "{plain}"
+    );
+    let odd = [
+        "/changes/t/understanding/data  sheet",
+        "/changes/t/understanding/data\u{a0}sheet",
+        "/changes/t/understanding/data\u{3000}sheet",
+        "/changes/t/understanding/data\u{2003}sheet",
+        "/changes/t/understanding/data\tsheet",
+    ];
+    let mut shown: Vec<String> = odd.iter().map(|path| line(path)).collect();
+    for each in &shown {
+        assert_ne!(each, &plain);
+        assert!(each.contains("\\u{"), "{each}");
+    }
+    shown.sort();
+    shown.dedup();
+    assert_eq!(shown.len(), odd.len(), "{shown:?}");
+    let decided = |path: &str| {
+        let decision = body(&json!({"decides": path, "refs": [path]}));
+        line_of(DECISION_TYPE, &decision, None).unwrap()
+    };
+    assert!(decided("/changes/t/plans/1\u{a0}x").contains("\\u{a0}"));
+    assert_eq!(
+        decided("/changes/t/plans/1 x"),
+        "decides: /changes/t/plans/1 x / refs: /changes/t/plans/1 x"
+    );
+}
