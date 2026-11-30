@@ -141,8 +141,8 @@ fn the_review_line_names_the_commits_accepted_after_the_report() {
     );
     assert!(
         review(&observed).ends_with(&format!(
-            "; accepted after it, editing only record paths or the lifecycle doc or cleanly \
-             merging main: `{later}`; accepted after it, fixing findings `/changes/t/fixes/1` \
+            "; accepted after it, editing only record paths or a Markdown lifecycle doc or \
+             cleanly merging main: `{later}`; accepted after it, fixing findings `/changes/t/fixes/1` \
              names: `{fix}`"
         )),
         "{}",

@@ -463,6 +463,7 @@ impl Board {
             (view, Schemas::reader(&mut schemas.reader, self)),
             &record_type,
             bytes,
+            &self.running.version,
         )
         .map_err(|error| match error {
             TypeError::Put(error) => shown_as(error, shown),

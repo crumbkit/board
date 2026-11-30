@@ -9,15 +9,15 @@ Board: a fast, validated view of a git tree.
 ### Commands
 
 - [`board init`](#board-init): Make this git repository a board
-- [`board check`](#board-check): Check every entry, or those at or beneath a path; fail on degraded ones
+- [`board check`](#board-check): Check every entry, or those under a path; fail on degraded ones
 - [`board get`](#board-get): Print the file at each path, following pointers
 - [`board ls`](#board-ls): List the directory at each path
 - [`board log`](#board-log): List the commits that changed what a path names
 - [`board refs`](#board-refs): List each entry's references and what reaches it
-- [`board uri`](#board-uri): Print the board:// URI that names a record
+- [`board uri`](#board-uri): Print a record's board:// URI
 - [`board put`](#board-put): Write the record on stdin, or a file, at a path
 - [`board rm`](#board-rm): Remove the file at a path
-- [`board sync`](#board-sync): Merge the remote branch into this board and push
+- [`board sync`](#board-sync): Merge the remote branch and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
 - [`board id`](#board-id): Find records by id
@@ -32,6 +32,7 @@ Board: a fast, validated view of a git tree.
 - [`board where`](#board-where): Print where a kind of record goes and what writes it
 - [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1
 - [`board ui`](#board-ui): List kinds, print a slot, or open a page
+- [`board upgrade`](#board-upgrade): Check and apply releases
 - [`board skills`](#board-skills): Install or list the skills Board ships
 - [`board completion`](#board-completion): Set up Board's completion in a shell
 - [`board commands`](#board-commands): Describe Board's commands
@@ -70,7 +71,7 @@ Effects: additive, idempotent, closed-world.
 
 ## `board check`
 
-Check every entry, or those at or beneath a path; fail on degraded ones
+Check every entry, or those under a path; fail on degraded ones
 
 ### Arguments
 
@@ -163,7 +164,7 @@ Output: each answer's bytes unchanged, under a ==> KEY <== header when there are
 
 ## `board uri`
 
-Print the board:// URI that names a record
+Print a record's board:// URI
 
 ### Arguments
 
@@ -227,7 +228,7 @@ Effects: destructive, not idempotent, closed-world.
 
 ## `board sync`
 
-Merge the remote branch into this board and push
+Merge the remote branch and push
 
 ### Arguments
 
@@ -547,6 +548,27 @@ Open a binding's page in a browser, starting `board serve` if it is not running
 - `<PATH>`: The binding's logical path, such as /bindings/review. Required.
 
 Effects: read-only, open-world.
+
+## `board upgrade`
+
+Check and apply releases
+
+### Commands
+
+- [`board upgrade check`](#board-upgrade-check): Print what this machine's Board and this board's plugin schemas need
+- [`board upgrade apply`](#board-upgrade-apply): Take the board-side steps of a release and leave this machine's note
+
+## `board upgrade check`
+
+Print what this machine's Board and this board's plugin schemas need
+
+Effects: read-only, open-world.
+
+## `board upgrade apply`
+
+Take the board-side steps of a release and leave this machine's note
+
+Effects: additive, idempotent, closed-world.
 
 ## `board skills`
 

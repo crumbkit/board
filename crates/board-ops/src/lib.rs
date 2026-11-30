@@ -19,6 +19,7 @@ mod id;
 mod index;
 mod init;
 mod known;
+mod machine;
 mod mount;
 mod placing;
 mod plugins;
@@ -33,6 +34,7 @@ mod sync;
 mod trace;
 mod types;
 mod ui;
+mod upgrade;
 mod verdict;
 mod version;
 
@@ -64,6 +66,9 @@ pub use crate::known::{
     KnownBoards, MountsAt, Naming, Prefix, asker, enabling, entered, open, open_at, unopened,
     uri_of,
 };
+pub use crate::machine::{
+    MACHINE_FILE, MACHINE_VARIABLE, machine, machine_in, machine_label, printed_by,
+};
 pub use crate::mount::{MountError, MountUpdateReport, quoted};
 pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
@@ -85,6 +90,10 @@ pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced}
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;
 pub use crate::ui::{BindingError, Drawn, Failed, Page, PageError};
+pub use crate::upgrade::{
+    Applied, Applying, BREW_STEP, Behind, MachineState, Note, RELEASE_ROWS, RELEASES_URL, Release,
+    ReleaseRow, SchemaState, Step, UpgradeCheck, UpgradeError, newest_release,
+};
 pub use crate::verdict::{Fault, SchemaFound};
 pub use crate::version::{
     MinBoard, Version, declare_build, running_release, take_undated_gate_notes,

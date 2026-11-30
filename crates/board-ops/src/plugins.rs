@@ -43,7 +43,7 @@ pub enum CallFailed {
     Schema {
         plugin: PluginName,
         shipped: Option<PathBuf>,
-        problem: SchemaProblem,
+        problem: Box<SchemaProblem>,
     },
     #[error("{}", crate::checkout::Refused::ProcessPlugin(.plugin).refusal().message)]
     AtCheckout { plugin: PluginName },
@@ -124,6 +124,28 @@ pub struct SchemaProblem {
     /// Where the board keeps it, from the root.
     pub path: String,
     pub code: Code,
+    /// The release of the newer Board that wrote the board's copy, for
+    /// `board::plugin::schema_newer`.
+    pub newer: Option<String>,
+}
+
+impl SchemaProblem {
+    /// Whether a call still runs: the board's copy is a newer Board's, which
+    /// the call runs against with a warning.
+    pub fn warns(&self) -> bool {
+        self.code == Code::PluginSchemaNewer
+    }
+
+    /// The warning a call that runs anyway prints, for `plugin`.
+    pub(crate) fn warning(&self, plugin: &PluginName) -> String {
+        format!(
+            "{}: the board holds the {plugin} plugin's {} at {} as Board {} wrote it, which is newer than this Board, so the call ran against the board's copy; run `board upgrade check`, which prints the step that installs the newer Board",
+            self.code.as_str(),
+            self.record_type,
+            self.path,
+            self.newer.as_deref().unwrap_or("a newer release"),
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -306,7 +328,7 @@ impl Board {
             Origin::Directory(_) => &[],
         };
         let mut problems: Vec<SchemaProblem> = (schemas.iter())
-            .filter_map(|(record_type, shipped)| Self::problem(reader, record_type, shipped))
+            .filter_map(|(record_type, shipped)| self.problem(reader, record_type, shipped))
             .collect();
         let flagged: Vec<String> = (problems.iter())
             .map(|problem| problem.record_type.as_str().to_owned())
@@ -329,20 +351,25 @@ impl Board {
     /// What is wrong with how the board holds `shipped`, the schema a
     /// plugin ships for `record_type`, as `plugin enable` would find it.
     pub(crate) fn problem(
+        &self,
         reader: &mut Reader<'_>,
         record_type: &RecordType,
         shipped: &Value,
     ) -> Option<SchemaProblem> {
-        let code = match Self::held(reader, record_type, shipped) {
+        let (code, newer) = match Self::held(reader, record_type, shipped, &self.running.version) {
             Ok(Held::Same(_) | Held::Linked) => return None,
-            Ok(Held::Absent) => Code::PluginSchemaMissing,
-            Ok(Held::Annotated | Held::Other | Held::Unparsed(_)) => Code::PluginSchemaDiffers,
-            Err(error) => error.code(),
+            Ok(Held::Absent) => (Code::PluginSchemaMissing, None),
+            Ok(Held::Newer(release)) => (Code::PluginSchemaNewer, Some(release)),
+            Ok(Held::Annotated | Held::Other | Held::Unparsed(_)) => {
+                (Code::PluginSchemaDiffers, None)
+            }
+            Err(error) => (error.code(), None),
         };
         Some(SchemaProblem {
             record_type: record_type.clone(),
             path: record_type.schema_path(),
             code,
+            newer: newer.map(|release| release.to_string()),
         })
     }
 

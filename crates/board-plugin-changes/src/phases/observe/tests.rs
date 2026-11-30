@@ -8,7 +8,7 @@ use crate::flow::Flow;
 use crate::records::ChangeRecord;
 use crate::rules::tests::{PLAN, Ruled};
 
-use super::{BATCH, glob_literal, obligations, observe_in};
+use super::{BATCH, glob_literal, obligations, observe_in, with_absent};
 
 const CHANGE: &str = "/changes/c";
 const FOR_PATHS: &str = "rules.for-paths";
@@ -162,4 +162,18 @@ fn added_files_are_asked_for_a_batch_to_a_call_and_each_obligation_is_named_once
     let refused = obligations(&refusing, &found, &mut None).unwrap_err();
     assert_eq!(refused.code, "changes::board::refused");
     assert_eq!(refusing.calls_to(FOR_PATHS), 2);
+}
+
+#[test]
+fn a_refusal_with_an_absent_rule_says_only_clean_merges_and_a_markdown_lifecycle_doc_count() {
+    let rules = ["/rules/x/record-paths".to_owned()];
+    assert_eq!(
+        with_absent("review the head".to_owned(), &rules),
+        "review the head; no rule /rules/x/record-paths exists, so only clean merges of main and \
+         a Markdown lifecycle doc count; write the rule"
+    );
+    assert_eq!(
+        with_absent("review the head".to_owned(), &[]),
+        "review the head"
+    );
 }
