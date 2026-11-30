@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "Kind": {
+      "description": "What a need's `from` can name.",
+      "oneOf": [
+        {
+          "const": "port",
+          "description": "A named port of the manifest.",
+          "type": "string"
+        },
+        {
+          "const": "route",
+          "description": "A port that mxv's proxy serves at a stable host name.",
+          "type": "string"
+        },
+        {
+          "const": "unit",
+          "description": "A process or container.",
+          "type": "string"
+        },
+        {
+          "const": "socket",
+          "description": "A socket of a `[provides.<name>]` table.",
+          "type": "string"
+        }
+      ]
+    },
+    "Socket": {
+      "additionalProperties": false,
+      "description": "A socket's path and the table that declares it.",
+      "properties": {
+        "file": {
+          "description": "The file of its table, relative to the repository's checkout.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The line, counted from 1, of its table's name.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The socket's path, relative to the repository's checkout.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "file",
+        "line"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`service-map/provide/v1`: one port, route, unit or socket that a need's\n`from` can name in a repository, at\n`/service-map/repos/<remote>/provides/<name>`.",
+  "properties": {
+    "$type": {
+      "const": "service-map/provide/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/Kind",
+      "description": "What it is."
+    },
+    "repo": {
+      "description": "The remote of the repository that provides it, in identity form.",
+      "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
+      "type": "string"
+    },
+    "socket": {
+      "$ref": "#/$defs/Socket",
+      "description": "Where a socket's table declares it; present for a socket only."
+    },
+    "unit": {
+      "description": "The unit that listens on the port or route, is the unit, or serves\nthe socket; absent for a port that no unit listens on.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "repo",
+    "kind"
+  ],
+  "title": "Provide",
+  "type": "object"
+}

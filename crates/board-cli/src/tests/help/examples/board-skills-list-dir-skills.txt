@@ -19,6 +19,7 @@ missing  priorities           skills/priorities
 missing  prompts              skills/prompts
 missing  review               skills/review
 missing  rules                skills/rules
+missing  service-map          skills/service-map
 missing  share                skills/share
 missing  suite-loop           skills/suite-loop
 missing  tasks                skills/tasks
