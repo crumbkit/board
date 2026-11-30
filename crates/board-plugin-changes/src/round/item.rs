@@ -6,18 +6,35 @@
 use board_ops::{Host, PluginError};
 use serde_json::{Map, Value};
 
-use super::{Item, digest, root_of};
+use super::{Bound, Item, digest, root_of};
 use crate::board;
 use crate::change::referenced;
-use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::ANSWER_TYPE;
+use crate::gates::{DECISION_TYPE, UNDERSTANDING_TYPE};
+use crate::gates::{option_of, repeated_option};
 
-/// The most characters of an item's line, counted before the parts that are
-/// never cut.
-const LINE: usize = 240;
+/// The most characters of an item's line. The question, the only part a
+/// line may cut, is cut to fit; when the parts that are never cut pass this
+/// limit, the item is refused.
+pub(crate) const LINE: usize = 1_200;
+/// The most characters of each part of a line that is never cut, label
+/// included: the chosen option, the words, the question's `blocks`, and a
+/// decision's `decides`, `refs`, `urls` and text. An item with a longer part
+/// is refused, so a line never hides text a gate reads and the owner can
+/// read it before the signer times out.
+pub(crate) const PART: usize = 600;
 /// The fewest characters of the part of a line that may be cut, so the owner
 /// still sees what it is about when the uncut parts are long.
 const LEAST: usize = 60;
+/// The types of the records a round binds when an item's record points at
+/// one: the understanding check a data sign-off reads, and the flow draft
+/// an adoption reads. Other records an item points at, such as the change,
+/// its plan revisions or a task, change routinely and are bound by path
+/// only; the plan's revisions are judged by `gates::revision` instead.
+const BOUND_TYPES: [&str; 2] = [UNDERSTANDING_TYPE, "changes/flow/v1"];
+/// The fields of a bound record that later work adds to without changing
+/// what the owner signed off: an understanding check's rechecks.
+const UNBOUND_FIELDS: [&str; 1] = ["rechecks"];
 
 /// Where a record lives: the root of the board that holds it, as
 /// [`root_of`] names it, its path there, and whether that board is the one
@@ -66,6 +83,16 @@ pub(crate) enum Unbuilt {
     Unread(String),
     /// The record there is of this other type.
     NotOwner(String),
+    /// The answer's question gives two options this `id`, so no single
+    /// option is the one it chose.
+    RepeatedOption(String),
+    /// This part of the line, or the whole line, has `chars` characters,
+    /// more than the `most` the owner reads.
+    TooLong {
+        part: String,
+        chars: usize,
+        most: usize,
+    },
 }
 
 /// The item for the record at `inner` in `holder`, the board whose root is
@@ -92,6 +119,27 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
         _ => None,
     };
     let answer = kind == ANSWER_TYPE;
+    if let Some(id) = asked.as_ref().filter(|_| answer).and_then(repeated_option) {
+        return Err(Unbuilt::RepeatedOption(id.to_owned()));
+    }
+    let line = line_of(&kind, &body, asked.as_ref())?;
+    let pointed = pointed_at(&kind, &body, asked.as_ref());
+    let held = referenced(holder, &pointed).map_err(failed)?;
+    let bound = (pointed.into_iter())
+        .filter_map(|path| {
+            let (found, record) = held.get(&path)?;
+            BOUND_TYPES.contains(&found.as_str()).then(|| {
+                let mut signed = record.clone();
+                UNBOUND_FIELDS.iter().for_each(|field| {
+                    signed.remove(*field);
+                });
+                Bound {
+                    digest: digest(&signed),
+                    path,
+                }
+            })
+        })
+        .collect();
     Ok(Item {
         board: root.to_owned(),
         path: inner.to_owned(),
@@ -100,66 +148,131 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
         chosen: (answer.then(|| chosen(&body, asked.as_ref())))
             .flatten()
             .map(str::to_owned),
-        line: line_of(&kind, &body, asked.as_ref()),
+        line,
+        bound,
         kind,
     })
 }
 
-/// The text of the option of `question` whose `id` is `answer`'s `choice`.
+/// The paths a gate may read through the record `body` of type `kind`: a
+/// decision's `decides`, `refs` and `urls`, and each path the chosen option
+/// of an answer's `question` names, such as an understanding check. Only
+/// paths of Board's own form count; a URL or a `<change>#<check>` names no
+/// record.
+fn pointed_at(
+    kind: &str,
+    body: &Map<String, Value>,
+    question: Option<&Map<String, Value>>,
+) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let named: Vec<&str> = if kind == DECISION_TYPE {
+        (body.get("decides").and_then(Value::as_str).into_iter())
+            .chain(crate::gates::strings(body, "refs"))
+            .chain(crate::gates::strings(body, "urls"))
+            .collect()
+    } else {
+        (chosen(body, question)
+            .unwrap_or_default()
+            .split_whitespace())
+        .map(|word| word.trim_matches(|each: char| "`'\"()[],.;:".contains(each)))
+        .collect()
+    };
+    for path in named {
+        let plain = path
+            .chars()
+            .all(|each| each.is_alphanumeric() || "-_./".contains(each));
+        if path.len() > 1
+            && path.starts_with('/')
+            && plain
+            && !found.iter().any(|seen| seen == path)
+        {
+            found.push(path.to_owned());
+        }
+    }
+    found
+}
+
+/// The text of the option of `question` whose `id` is `answer`'s `choice`,
+/// when the question gives that id to one option only.
 pub(crate) fn chosen<'a>(
     answer: &Map<String, Value>,
     question: Option<&'a Map<String, Value>>,
 ) -> Option<&'a str> {
     let choice = answer.get("choice").and_then(Value::as_str)?;
-    (question.into_iter())
-        .flat_map(|question| crate::gates::objects(question, "options"))
-        .find(|option| option.get("id").and_then(Value::as_str) == Some(choice))
-        .and_then(|option| option.get("text")?.as_str())
+    option_of(question?, choice).and_then(|option| option.get("text")?.as_str())
 }
 
 /// The one line the owner reads for a record. An answer's line gives the
-/// text of the option it chose and its words in full, then its question,
-/// cut to fit. A decision's line gives what it `decides` and its `refs` in
-/// full, then its text, cut to fit. Those are what the owner checks read, so
-/// the owner always sees them.
+/// id and text of the option it chose, its words and its question's
+/// `blocks` in full, then its question, cut to fit. A decision's line gives
+/// what it `decides`, its `refs`, its `urls` and its text, all in full.
+/// Those are what the owner checks read, so the owner always sees them, and
+/// a record with one too long to show is refused ([`PART`], [`LINE`]).
 pub(crate) fn line_of(
     kind: &str,
     body: &Map<String, Value>,
     question: Option<&Map<String, Value>>,
-) -> String {
+) -> Result<String, Unbuilt> {
     let field = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
+    let listed = |key: &str| {
+        crate::gates::strings(body, key)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let (kept, cut) = if kind == DECISION_TYPE {
-        let refs: Vec<&str> = (body.get("refs").and_then(Value::as_array))
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
         let kept = vec![
             labelled("decides", field("decides")),
-            labelled("refs", &refs.join(", ")),
+            labelled("refs", &listed("refs")),
+            labelled("urls", &listed("urls")),
+            labelled("decision", field("decision")),
         ];
-        (kept, labelled("decision", field("decision")))
+        (kept, String::new())
     } else {
-        let choice = chosen(body, question).map_or_else(
-            || labelled("chose", field("choice")),
-            |text| labelled("chose", text),
-        );
-        let asked = question.and_then(|question| question.get("question")?.as_str());
-        let kept = vec![choice, labelled("words", field("words"))];
-        (kept, labelled("asked", asked.unwrap_or(field("question"))))
+        let choice = field("choice");
+        let chose = format!("chose [{choice}]");
+        let choice = chosen(body, question)
+            .map_or_else(|| labelled("chose", choice), |text| labelled(&chose, text));
+        let asked = |key: &str| question.and_then(|question| question.get(key)?.as_str());
+        let kept = vec![
+            choice,
+            labelled("words", field("words")),
+            labelled("blocks", asked("blocks").unwrap_or_default()),
+        ];
+        let text = asked("question").unwrap_or(field("question"));
+        (kept, labelled("asked", text))
     };
     let kept: Vec<String> = kept.into_iter().filter(|each| !each.is_empty()).collect();
+    for each in &kept {
+        let chars = each.chars().count();
+        if chars > PART {
+            let part = each
+                .split_once(':')
+                .map_or(each.as_str(), |(label, _)| label);
+            return Err(Unbuilt::TooLong {
+                part: part.to_owned(),
+                chars,
+                most: PART,
+            });
+        }
+    }
     let used: usize = kept.iter().map(|each| each.chars().count() + 3).sum();
+    if used > LINE {
+        return Err(Unbuilt::TooLong {
+            part: "line".to_owned(),
+            chars: used,
+            most: LINE,
+        });
+    }
     let room = LINE.saturating_sub(used).max(LEAST);
     let cut = if cut.chars().count() > room {
         cut.chars().take(room - 1).collect::<String>() + "…"
     } else {
         cut
     };
-    (kept.into_iter().chain([cut]))
+    Ok((kept.into_iter().chain([cut]))
         .filter(|each| !each.is_empty())
         .collect::<Vec<_>>()
-        .join(" / ")
+        .join(" / "))
 }
 
 /// `text` with runs of whitespace made one space, after `label: `; empty

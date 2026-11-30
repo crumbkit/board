@@ -17,12 +17,12 @@ use board_ops::{Elsewhere, Host, Shown};
 use serde_json::{Map, Value};
 
 use super::item::{Place, built, chosen, located};
-use super::{Item, MOST, ROUND, asked, digest};
+use super::{Item, MOST, READ, ROUND, asked, digest, read_chars};
 use crate::PLUGIN;
 use crate::board::{rows, text};
 use crate::change::Referenced;
 use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
-use crate::gates::{Approval, DECISION_TYPE};
+use crate::gates::{Approval, DECISION_TYPE, repeated_option};
 
 /// Every answered `changes.round` effect in the personal board.
 const ANSWERED: &str = "SELECT logical, body FROM records WHERE code IS NULL \
@@ -162,7 +162,8 @@ impl<'h> Rounds<'h> {
 fn stale(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     (rebuilt.iter().zip(signed)).any(|(now, was)| {
         now.as_ref().is_none_or(|now| {
-            (&now.digest, &now.question, &now.chosen) != (&was.digest, &was.question, &was.chosen)
+            (&now.digest, &now.question, &now.chosen, &now.bound)
+                != (&was.digest, &was.question, &was.chosen, &was.bound)
         })
     })
 }
@@ -236,6 +237,11 @@ fn parsed(logical: &str, body: &str) -> Option<Round> {
             "names {} items where a round names 1 to {MOST}",
             items.len()
         ))
+    } else if read_chars(&items) > READ {
+        Some(format!(
+            "shows lines of {} characters where a round shows at most {READ}",
+            read_chars(&items)
+        ))
     } else if asked(&items).0 != effect.path {
         Some(format!(
             "is kept at {}, which its items do not give",
@@ -256,8 +262,14 @@ fn parsed(logical: &str, body: &str) -> Option<Round> {
 /// The paths of `candidates` that one of `items` names where the record
 /// lives with its current digest, and, for an answer, with the digest of
 /// the question the owner checks read for it and the option it chose there.
+/// An answer whose question repeats an option id matches no item, since no
+/// single option is the one it chose.
 pub(crate) fn matching(items: &[Item], candidates: &[Candidate]) -> Vec<String> {
     (candidates.iter())
+        .filter(|each| {
+            each.question
+                .is_none_or(|question| repeated_option(question).is_none())
+        })
         .filter(|each| {
             let digest = digest(each.body);
             let question = each.question.map(super::digest);

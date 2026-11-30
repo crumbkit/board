@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::remedy::{Values, fill, unfilled};
 use super::revision::{self, NONE, Standing, TOUCH_ID, meeting};
 use super::{
-    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, owner_gave,
+    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, option_of, owner_gave,
     reviewed_head, route_missing, same_commit, signed_decisions, strings, task_missing, unset,
 };
 use board_plugin::shape::Record;
@@ -376,7 +376,8 @@ pub(crate) fn chosen_text<'a>(
 }
 
 /// The text of the option `answer` chose: the attached question it
-/// answers has an option whose `id` is its `choice`.
+/// answers gives one option the `id` that is its `choice`
+/// (`gates::option_of`).
 pub(super) fn chosen_option<'a>(
     observed: &'a Observed,
     answer: &Map<String, Value>,
@@ -385,11 +386,9 @@ pub(super) fn chosen_option<'a>(
     let (Some(question), Some(choice)) = (field("question"), field("choice")) else {
         return None;
     };
-    (observed.records.of_type(QUESTION_TYPE))
-        .filter(|(path, _)| *path == question)
-        .flat_map(|(_, body)| objects(body, "options"))
-        .filter(|option| option.get("id").and_then(Value::as_str) == Some(choice))
-        .find_map(|option| option.get("text").and_then(Value::as_str))
+    let (_, asked) =
+        (observed.records.of_type(QUESTION_TYPE)).find(|(path, _)| *path == question)?;
+    option_of(asked, choice).and_then(|option| option.get("text")?.as_str())
 }
 
 /// Each attached answer from the owner, by path, with the text of the

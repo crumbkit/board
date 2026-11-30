@@ -26,6 +26,9 @@ pub(crate) const ROUND: &str = "changes.round";
 /// The most items a round names, so the owner reads the whole list in the
 /// time the signer gives.
 pub(crate) const MOST: usize = 20;
+/// The most characters the lines of one round hold together, so the owner
+/// reads them all before the signer times out.
+pub(crate) const READ: usize = 6_000;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundInput")]
@@ -44,9 +47,10 @@ pub(crate) struct Input {
 /// One item of a round: the root of the board that holds the record, its
 /// path there, its type, the SHA-256 of its canonical JSON, for an answer
 /// the SHA-256 of the question it answers and the text of the option it
-/// chose, and the line the owner reads. The owner checks read an answer's
-/// meaning from its question, so the round binds the question too, and an
-/// edit of either stops the item counting.
+/// chose, the line the owner reads, and each record a gate may read through
+/// it. The owner checks read an answer's meaning from its question, and
+/// read the records a decision's refs or an answer's option name, so the
+/// round binds those too, and an edit of any stops the item counting.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundItem")]
@@ -61,6 +65,20 @@ pub(crate) struct Item {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) chosen: Option<String>,
     pub(crate) line: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) bound: Vec<Bound>,
+}
+
+/// A record a gate reads through an item's record, such as the
+/// understanding check a decision's refs name: its path in the board that
+/// holds the item's record, and the SHA-256 of its canonical JSON without
+/// the fields later work adds, such as an understanding check's rechecks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "RoundBound")]
+pub(crate) struct Bound {
+    pub(crate) path: String,
+    pub(crate) digest: String,
 }
 
 /// Whether the owner has approved, refused or not yet answered.
@@ -120,6 +138,7 @@ pub(crate) fn round(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     for path in &paths {
         items.push(item(host, path)?);
     }
+    readable(&items)?;
     let (at, shown) = asked(&items);
     let personal = host
         .board(&Elsewhere::Personal)
@@ -168,6 +187,28 @@ pub(crate) fn checked(records: Vec<String>) -> Result<Vec<String>, PluginError> 
     Ok(paths)
 }
 
+/// The characters the lines of `items` hold together.
+pub(crate) fn read_chars(items: &[Item]) -> usize {
+    items.iter().map(|each| each.line.chars().count()).sum()
+}
+
+/// `Ok` when the owner can read the lines of `items` in the signer's time,
+/// and `changes::round::too_long` when they pass [`READ`] characters.
+pub(crate) fn readable(items: &[Item]) -> Result<(), PluginError> {
+    let chars = read_chars(items);
+    if chars <= READ {
+        return Ok(());
+    }
+    Err(refusal(
+        "changes::round::too_long",
+        format!(
+            "the lines of this round hold {chars} characters, more than the {READ} the owner \
+             reads before the signer times out; split it into smaller rounds"
+        ),
+        [("chars", json!(chars)), ("most", json!(READ))],
+    ))
+}
+
 /// The item for the record at `path`: the board that holds it, its path
 /// there and its content, read in that board as its own changes read it.
 fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
@@ -198,6 +239,26 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
             "changes::round::not_owner_record",
             format!("{path} is a {kind}; a round names only a {ANSWER_TYPE} or a {DECISION_TYPE}"),
             [("path", json!(path))],
+        ),
+        Unbuilt::RepeatedOption(id) => refusal(
+            "changes::round::repeated_option",
+            format!(
+                "the question {path} answers gives two options the id {id}, so the line cannot \
+                 show the one it chose; ask the question again with one id per option"
+            ),
+            [("path", json!(path)), ("id", json!(id))],
+        ),
+        Unbuilt::TooLong { part, chars, most } => refusal(
+            "changes::round::too_long",
+            format!(
+                "the {part} of {path} holds {chars} characters, more than the {most} a round \
+                 shows whole; write a shorter record and ask again"
+            ),
+            [
+                ("path", json!(path)),
+                ("chars", json!(chars)),
+                ("most", json!(most)),
+            ],
         ),
     })
 }

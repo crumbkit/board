@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, QUESTION_TYPE, answers_count, meets, names_whole};
-use super::{Approval, HEADING, Observed, Revision, sections};
+use super::{Approval, HEADING, Observed, Revision, option_of, sections};
 use crate::amend::kind::lapsing;
 use crate::flow::{self, Where};
 
@@ -108,13 +108,10 @@ pub(crate) fn approved(
     if asked.get("blocks").and_then(Value::as_str) != Some(observed.path.as_str()) {
         return None;
     }
-    (asked.get("options").and_then(Value::as_array))
-        .into_iter()
+    let text = option_of(asked, APPROVE)?.get("text")?.as_str()?;
+    names_whole(text, &observed.path)
+        .then(|| named_in(observed, text))
         .flatten()
-        .filter(|option| option.get("id").and_then(Value::as_str) == Some(APPROVE))
-        .filter_map(|option| option.get("text").and_then(Value::as_str))
-        .filter(|text| names_whole(text, &observed.path))
-        .find_map(|text| named_in(observed, text))
 }
 
 /// The revision of the change's plan `text` names as a whole path: a

@@ -61,7 +61,8 @@ fn item(root: &str, path: &str, content: &Map<String, Value>, asked: &Map<String
         digest: digest(content),
         question: Some(digest(asked)),
         chosen: item::chosen(content, Some(asked)).map(str::to_owned),
-        line: line_of(ANSWER_TYPE, content, Some(asked)),
+        line: line_of(ANSWER_TYPE, content, Some(asked)).unwrap(),
+        bound: Vec::new(),
     }
 }
 
@@ -165,7 +166,8 @@ fn an_item_naming_a_mounted_boards_record_covers_it_when_read_through_the_mount(
         digest: digest(&decision),
         question: None,
         chosen: None,
-        line: line_of(DECISION_TYPE, &decision, None),
+        line: line_of(DECISION_TYPE, &decision, None).unwrap(),
+        bound: Vec::new(),
     };
     let through = |root: &str, inner: &str| Candidate {
         path: "/repos/team/projects/v/decisions/1",
@@ -195,45 +197,51 @@ fn an_item_naming_a_mounted_boards_record_covers_it_when_read_through_the_mount(
 }
 
 #[test]
-fn a_decisions_line_shows_what_it_decides_and_its_refs_and_an_answers_the_chosen_option() {
+fn a_decisions_line_shows_what_it_decides_its_refs_and_urls_and_an_answers_the_chosen_option() {
     let decision = body(&json!({
         "decision": "Ship   it.", "decides": "/changes/t/plans/1", "refs": ["/changes/t"],
+        "urls": ["https://example.test/m1", "/artifacts/m2"],
     }));
     assert_eq!(
-        line_of(DECISION_TYPE, &decision, None),
-        "decides: /changes/t/plans/1 / refs: /changes/t / decision: Ship it."
+        line_of(DECISION_TYPE, &decision, None).unwrap(),
+        "decides: /changes/t/plans/1 / refs: /changes/t / urls: https://example.test/m1, \
+         /artifacts/m2 / decision: Ship it."
     );
     let asked = body(&json!({
-        "question": "Approve?", "options": [{"id": "approve", "text": "Approve it."}],
+        "question": "Approve?", "blocks": "/changes/t",
+        "options": [{"id": "approve", "text": "Approve it."}],
     }));
     let answer = body(&json!({"choice": "approve", "words": "Yes."}));
     assert_eq!(
-        line_of(ANSWER_TYPE, &answer, Some(&asked)),
-        "chose: Approve it. / words: Yes. / asked: Approve?"
+        line_of(ANSWER_TYPE, &answer, Some(&asked)).unwrap(),
+        "chose [approve]: Approve it. / words: Yes. / blocks: /changes/t / asked: Approve?"
     );
 }
 
-/// A 250-character question is cut, and the chosen option, which the
-/// owner signs, is shown whole however long it is.
+/// A question longer than a line is cut, and the chosen option, which
+/// the owner signs, is shown whole up to the limit of a part.
 #[test]
 fn a_long_question_is_cut_and_the_chosen_option_is_never_cut() {
-    let long = "q".repeat(250);
+    let long = "q".repeat(item::LINE + 10);
     let option = format!(
         "Approve /changes/t as planned in /changes/t/plans/1. {}",
         "o".repeat(200)
     );
     let asked = body(&json!({"question": long, "options": [{"id": "approve", "text": option}]}));
     let answer = body(&json!({"choice": "approve"}));
-    let line = line_of(ANSWER_TYPE, &answer, Some(&asked));
+    let line = line_of(ANSWER_TYPE, &answer, Some(&asked)).unwrap();
     assert!(
-        line.starts_with(&format!("chose: {option} / asked: q")),
+        line.starts_with(&format!("chose [approve]: {option} / asked: q")),
         "{line}"
     );
     assert!(line.ends_with('…'), "{line}");
     let short =
         body(&json!({"question": "Approve?", "options": [{"id": "approve", "text": option}]}));
-    let whole = line_of(ANSWER_TYPE, &answer, Some(&short));
-    assert_eq!(whole, format!("chose: {option} / asked: Approve?"));
+    let whole = line_of(ANSWER_TYPE, &answer, Some(&short)).unwrap();
+    assert_eq!(
+        whole,
+        format!("chose [approve]: {option} / asked: Approve?")
+    );
 }
 
 /// How the owner answered a round in the fake personal board.
@@ -476,8 +484,15 @@ impl Host for Owner {
     }
 }
 
+/// The items `built` gives for the paths `owner` holds now.
+fn built_from(owner: &Owner, paths: &[&str]) -> Vec<Item> {
+    (paths.iter())
+        .map(|path| built(owner, ROOT, path).unwrap())
+        .collect()
+}
+
 fn true_items() -> Vec<Item> {
-    vec![item(ROOT, ANSWER, &answered(), &asked_t())]
+    built_from(&Owner::new(Vec::new(), Answer::Approved), &[ANSWER])
 }
 
 #[test]
@@ -556,9 +571,12 @@ fn a_hand_written_round_of_twenty_one_items_covers_nothing_and_one_of_twenty_cov
     // The filler items' digests are false, so the round is stale, and an
     // honest twenty-item round of true items counts.
     assert!(owner.covered().is_empty());
-    let honest: Vec<Item> = (owner.records.iter())
+    let paths: Vec<String> = (owner.records.iter())
         .filter(|(_, kind, _)| kind == ANSWER_TYPE)
-        .map(|(path, _, content)| item(ROOT, path, content, &asked_t()))
+        .map(|(path, _, _)| path.clone())
+        .collect();
+    let honest: Vec<Item> = (paths.iter())
+        .map(|path| built(&owner, ROOT, path).unwrap())
         .collect();
     assert_eq!(honest.len(), MOST);
     owner.rounds = vec![Asked {
@@ -621,17 +639,8 @@ fn a_round_board_cannot_confirm_is_skipped_and_the_others_still_count() {
         DECISION_TYPE.to_owned(),
         decision.clone(),
     ));
-    let signed = Item {
-        board: ROOT.to_owned(),
-        path: "/d/1".to_owned(),
-        kind: DECISION_TYPE.to_owned(),
-        digest: digest(&decision),
-        question: None,
-        chosen: None,
-        line: line_of(DECISION_TYPE, &decision, None),
-    };
     owner.rounds.push(Asked {
-        items: vec![signed],
+        items: built_from(&owner, &["/d/1"]),
         answer: Answer::Approved,
         at: None,
     });
@@ -656,4 +665,251 @@ fn a_signed_approve_covers_the_answer_it_bound_and_no_approval_covers_none() {
     };
     assert_eq!(approved(&before_rounds), None);
     assert_eq!(approved(&Approval::None), None);
+}
+
+/// The question [`answered`] answers, with options `first` and `second`
+/// both of whose ids are `approve`, the first about lunch.
+fn repeating(second: &str) -> Map<String, Value> {
+    body(&json!({
+        "$type": QUESTION_TYPE, "question": "Lunch?", "blocks": "/changes/t",
+        "options": [
+            {"id": "approve", "text": "Yes, order the sandwiches."},
+            {"id": second, "text": "Approve /changes/t as planned in /changes/t/plans/1."},
+        ],
+    }))
+}
+
+/// Review D's high finding: a question whose two options share the id
+/// `approve` builds no item, so `changes round` refuses it, and no round
+/// item matches an answer to it; the same question with distinct ids
+/// builds and matches.
+#[test]
+fn a_question_that_repeats_an_option_id_builds_and_matches_no_item_and_its_twin_does() {
+    let owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &repeating("approve"));
+    assert_eq!(
+        built(&owner, ROOT, ANSWER),
+        Err(Unbuilt::RepeatedOption("approve".to_owned()))
+    );
+    let content = answered();
+    let repeated = repeating("approve");
+    let items = [item(ROOT, ANSWER, &content, &repeated)];
+    let candidates = [candidate(ROOT, ANSWER, &content, Some(&repeated))];
+    assert_eq!(matching(&items, &candidates), Vec::<String>::new());
+    let distinct = repeating("other");
+    let twin = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &distinct);
+    assert!(built(&twin, ROOT, ANSWER).is_ok());
+    let items = [item(ROOT, ANSWER, &content, &distinct)];
+    let candidates = [candidate(ROOT, ANSWER, &content, Some(&distinct))];
+    assert_eq!(matching(&items, &candidates), vec![ANSWER.to_owned()]);
+}
+
+/// A decision at `/d/1` with `fields`, held beside the fixture records.
+fn deciding(fields: &Value) -> Owner {
+    let mut decision = json!({"$type": DECISION_TYPE, "decision": "Sign off the sheet."});
+    for (key, value) in fields.as_object().unwrap() {
+        decision[key] = value.clone();
+    }
+    let mut owner = Owner::new(Vec::new(), Answer::Approved);
+    (owner.records).push(("/d/1".to_owned(), DECISION_TYPE.to_owned(), body(&decision)));
+    owner
+}
+
+/// Review C's two probes: a decision whose mockup is named only in its
+/// `urls` shows the mockup in its line, and one whose text names the
+/// mockup after ten routine sentences shows the whole text. A decision
+/// text over the limit of a part is refused, never cut.
+#[test]
+fn a_decisions_line_shows_its_urls_and_whole_text_and_one_too_long_to_show_is_refused() {
+    let mockup = "https://example.test/artifact/m1";
+    let urls = deciding(&json!({"urls": [mockup], "refs": []}));
+    let [only] = built_from(&urls, &["/d/1"]).try_into().unwrap();
+    assert_eq!(
+        only.line,
+        format!("urls: {mockup} / decision: Sign off the sheet.")
+    );
+    let routine = "The page lists each change with its phase. ".repeat(10);
+    let text = format!("{routine}Agreed version 1795531196-2e27 of {mockup}.");
+    let long = deciding(&json!({"decision": text}));
+    let [whole] = built_from(&long, &["/d/1"]).try_into().unwrap();
+    assert!(
+        whole
+            .line
+            .ends_with(&format!("Agreed version 1795531196-2e27 of {mockup}.")),
+        "{}",
+        whole.line
+    );
+    let over = deciding(&json!({"decision": "word ".repeat(item::PART / 5 + 1)}));
+    assert!(matches!(
+        built(&over, ROOT, "/d/1"),
+        Err(Unbuilt::TooLong { .. })
+    ));
+}
+
+/// Each part of a line that is never cut has a limit: an option text,
+/// words, a decision's decides and its refs one character over it are
+/// refused, and the same at the limit are admitted.
+#[test]
+fn each_uncut_part_over_its_limit_is_refused_and_one_at_the_limit_is_admitted() {
+    let at = "x".repeat(item::PART - "words: ".len());
+    let over = format!("{at}x");
+    let words = |words: &str| {
+        let mut content = answered();
+        content.insert("words".to_owned(), json!(words));
+        line_of(ANSWER_TYPE, &content, Some(&asked_t()))
+    };
+    assert!(words(&at).is_ok());
+    assert!(matches!(words(&over), Err(Unbuilt::TooLong { .. })));
+    let option = |text: &str| {
+        let asked = question("/changes/t", text);
+        line_of(ANSWER_TYPE, &answered(), Some(&asked))
+    };
+    let at = "x".repeat(item::PART - "chose [approve]: ".len());
+    assert!(option(&at).is_ok());
+    assert!(matches!(
+        option(&format!("{at}x")),
+        Err(Unbuilt::TooLong { .. })
+    ));
+    for (key, label) in [("decides", "decides: "), ("refs", "refs: ")] {
+        let at = "x".repeat(item::PART - label.len());
+        let value = |text: String| {
+            if key == "refs" {
+                json!([text])
+            } else {
+                json!(text)
+            }
+        };
+        let decision = |text: String| body(&json!({"decision": "Ship it.", key: value(text)}));
+        assert!(
+            line_of(DECISION_TYPE, &decision(at.clone()), None).is_ok(),
+            "{key}"
+        );
+        assert!(
+            matches!(
+                line_of(DECISION_TYPE, &decision(format!("{at}x")), None),
+                Err(Unbuilt::TooLong { .. })
+            ),
+            "{key}"
+        );
+    }
+}
+
+/// A round whose lines together pass the limit the owner can read is
+/// refused, and one at the limit is admitted; a stored round over it
+/// counts for nothing.
+#[test]
+fn a_round_whose_lines_pass_the_reading_limit_is_refused_and_one_at_it_is_admitted() {
+    let with_line = |n: usize, chars: usize| {
+        let mut each = item(ROOT, &format!("/a/{n}"), &answered(), &asked_t());
+        each.line = "x".repeat(chars);
+        each
+    };
+    let at: Vec<Item> = (0..10).map(|n| with_line(n, READ / 10)).collect();
+    assert!(readable(&at).is_ok());
+    let mut over = at.clone();
+    over[0] = with_line(0, READ / 10 + 1);
+    assert_eq!(
+        readable(&over).unwrap_err().code,
+        "changes::round::too_long"
+    );
+    let mut owner = Owner::new(over, Answer::Approved);
+    owner.rounds[0].items.push(true_items().remove(0));
+    let content = answered();
+    let asked = asked_t();
+    let covered = owner.cover(&[candidate(ROOT, ANSWER, &content, Some(&asked))]);
+    assert!(covered.paths.is_empty());
+    assert!(
+        covered.skipped[0].contains("characters"),
+        "{:?}",
+        covered.skipped
+    );
+}
+
+/// Review C's medium and review B's low finding: the round binds the
+/// content of the understanding check a decision's refs name, so
+/// rewriting it after the round voids the decision's cover; unchanged, or
+/// with only a recheck added, it covers. The change record its refs also
+/// name is not bound.
+#[test]
+fn a_decision_stops_counting_once_the_understanding_check_its_refs_name_is_rewritten() {
+    let understood = "/changes/t/understanding/data";
+    let check = body(
+        &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
+    );
+    let mut owner = deciding(&json!({"refs": ["/changes/t", understood]}));
+    (owner.records).push((
+        understood.to_owned(),
+        "changes/understanding/v1".to_owned(),
+        check.clone(),
+    ));
+    let items = built_from(&owner, &["/d/1"]);
+    assert_eq!(
+        items[0].bound,
+        vec![Bound {
+            path: understood.to_owned(),
+            digest: digest(&check)
+        }]
+    );
+    owner.rounds = vec![Asked {
+        items,
+        answer: Answer::Approved,
+        at: None,
+    }];
+    let decision = owner.held("/d/1");
+    let covered = |owner: &Owner| {
+        owner
+            .cover(&[candidate(ROOT, "/d/1", &decision, None)])
+            .paths
+    };
+    assert_eq!(covered(&owner), BTreeSet::from(["/d/1".to_owned()]));
+    let mut rechecked = check.clone();
+    rechecked.insert(
+        "rechecks".to_owned(),
+        json!([{"question": "Q?", "answer": "A.", "design": "A.", "point": "p", "matches": true}]),
+    );
+    let later = owner.clone().holding(understood, &rechecked);
+    assert_eq!(covered(&later), BTreeSet::from(["/d/1".to_owned()]));
+    let mut rewritten = check.clone();
+    rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
+    let after = owner.clone().holding(understood, &rewritten);
+    assert!(covered(&after).is_empty());
+}
+
+/// The round binds each record an answer's chosen option names, so an
+/// understanding check rewritten after the round voids the answer's cover.
+#[test]
+fn an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rewritten() {
+    let understood = "/changes/t/understanding/data";
+    let check = body(
+        &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
+    );
+    let asked = question(
+        "/changes/t",
+        &format!(
+            "Approve /changes/t as planned in /changes/t/plans/1, with the data in `{understood}`."
+        ),
+    );
+    let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+    (owner.records).push((
+        understood.to_owned(),
+        "changes/understanding/v1".to_owned(),
+        check.clone(),
+    ));
+    let items = built_from(&owner, &[ANSWER]);
+    assert!(
+        items[0].bound.contains(&Bound {
+            path: understood.to_owned(),
+            digest: digest(&check)
+        }),
+        "{:?}",
+        items[0].bound
+    );
+    owner.rounds = vec![Asked {
+        items,
+        answer: Answer::Approved,
+        at: None,
+    }];
+    assert_eq!(owner.covered(), BTreeSet::from([ANSWER.to_owned()]));
+    let mut rewritten = check.clone();
+    rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
+    assert!(owner.holding(understood, &rewritten).covered().is_empty());
 }

@@ -272,3 +272,38 @@ fn a_missing_owner_approval_names_why_board_could_not_read_the_rounds() {
         check.detail
     );
 }
+
+/// Review D's repeated option id: the question's two options share the id
+/// `approve`, the first about lunch and the second approving the change.
+/// The round's line would show the first, so no owner check reads either:
+/// owner-approval, a waiver and a mockup agreement stay missing though a
+/// round covers the answer. The same question with distinct ids passes.
+#[test]
+fn a_question_that_repeats_an_option_id_approves_nothing_and_its_twin_with_distinct_ids_does() {
+    let approves = format!("Approve {PATH} as planned in {PATH}/plans/1.");
+    let records = |second: &str| {
+        let options = json!([
+            {"id": "approve", "text": "Yes, order the sandwiches."},
+            {"id": second, "text": approves},
+        ]);
+        let question = json!({"question": "Lunch?", "options": options, "blocks": PATH});
+        let body = json!({"question": "/q/1", "choice": "approve"});
+        vec![
+            ("/q/1", ("plans/question/v1", question)),
+            ("/a/1", ("plans/answer/v1", body)),
+        ]
+    };
+    assert_eq!(
+        approval_with(records("approve"), Approval::None),
+        (Status::Missing, UNMET.to_owned())
+    );
+    // With distinct ids the answer chose the lunch option, which approves
+    // nothing; choosing the approving option passes.
+    assert_eq!(
+        approval_with(records("other"), Approval::None).0,
+        Status::Missing
+    );
+    let mut chose = records("approve");
+    chose[0].1.1["options"][0]["id"] = json!("lunch");
+    assert_eq!(approval_with(chose, Approval::None).0, Status::Pass);
+}

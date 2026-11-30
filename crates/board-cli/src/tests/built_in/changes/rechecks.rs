@@ -9,7 +9,7 @@ const RECORD: &str = "/changes/t/understanding/data";
 
 /// A change in land with stored data whose plan attaches the understanding
 /// check at [`RECORD`], holding rechecks with the given `points`, and a
-/// decision that signs it off. The stub gh reports its pull request merged.
+/// decision that signs it off, which a round the owner signed covers. The stub gh reports its pull request merged.
 pub(super) fn built(points: &[Option<&str>]) -> Changes {
     let board = gh();
     board.answers(7, &json!({"state": "closed", "merged": true}));
@@ -20,7 +20,6 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
             &json!({"decision": "Agreed.", "refs": [RECORD], "by": {"person": PERSON}}),
         ),
     );
-    board.sign(&["/decisions/data"]);
     board.change_at(
         "changes/t.json",
         "land",
@@ -55,6 +54,9 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
             }),
         ),
     );
+    // The round binds the understanding check the decision signs off, so the
+    // owner signs once it is written.
+    board.sign(&["/decisions/data"]);
     board
 }
 

@@ -680,7 +680,10 @@ fn signed_decisions(observed: &Observed) -> impl Iterator<Item = (&str, &Map<Str
 }
 
 /// The strings of the list at `key`, ignoring anything else.
-fn strings<'a>(body: &'a Map<String, Value>, key: &str) -> impl Iterator<Item = &'a str> {
+pub(crate) fn strings<'a>(
+    body: &'a Map<String, Value>,
+    key: &str,
+) -> impl Iterator<Item = &'a str> {
     (body
         .get(key)
         .and_then(Value::as_array)
@@ -781,7 +784,7 @@ pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
 mod owner;
 use owner::owner_check;
-pub(crate) use owner::{owner_gave, rounds_unread};
+pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;

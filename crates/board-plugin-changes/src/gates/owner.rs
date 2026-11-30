@@ -1,6 +1,8 @@
 //! Which records count as given by the owner, and which checks ask.
 
-use super::Observed;
+use serde_json::{Map, Value};
+
+use super::{Observed, objects};
 use crate::flow::{self, Kind as CheckKind};
 
 /// Whether `each` counts what the owner gave: a waivable check, an
@@ -30,4 +32,29 @@ pub(crate) fn rounds_unread(observed: &Observed) -> String {
     (observed.covered_unread.as_ref()).map_or_else(String::new, |why| {
         format!("; Board could not read the owner's rounds: {why}")
     })
+}
+
+/// The option of `question` whose `id` is `choice`, when the question gives
+/// that id to one option only. A question that repeats an option id has no
+/// chosen option, so no gate reads one option while the owner's round shows
+/// another.
+pub(crate) fn option_of<'a>(
+    question: &'a Map<String, Value>,
+    choice: &str,
+) -> Option<&'a Map<String, Value>> {
+    if repeated_option(question).is_some() {
+        return None;
+    }
+    objects(question, "options")
+        .find(|option| option.get("id").and_then(Value::as_str) == Some(choice))
+}
+
+/// The first option id `question` gives to more than one option.
+pub(crate) fn repeated_option(question: &Map<String, Value>) -> Option<&str> {
+    let ids: Vec<&str> = (objects(question, "options"))
+        .filter_map(|option| option.get("id")?.as_str())
+        .collect();
+    (ids.iter().enumerate())
+        .find(|(at, id)| ids[..*at].contains(id))
+        .map(|(_, id)| *id)
 }

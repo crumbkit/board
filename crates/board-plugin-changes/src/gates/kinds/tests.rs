@@ -582,6 +582,33 @@ fn a_waivable_check_passes_on_the_owners_answer_whose_chosen_option_names_it() {
     );
 }
 
+/// A question that repeats an option id has no chosen option, so an answer
+/// to it waives nothing, whichever of the two options names the check; the
+/// same options with distinct ids waive it.
+#[test]
+fn an_answer_to_a_question_that_repeats_an_option_id_waives_nothing_and_its_twin_does() {
+    let list = json!([{"id": "suite-run", "kind": "run", "scope": "full", "waivable": true}]);
+    let found = |second: &str| {
+        let options = json!([
+            {"id": "w", "text": "Waive /changes/t#suite-run"},
+            {"id": second, "text": "Keep it."},
+        ]);
+        let asked = ("/q/w", "plans/question/v1", json!({"options": options}));
+        let answered = (
+            "/a/w",
+            "plans/answer/v1",
+            json!({"question": "/q/w", "choice": "w"}),
+        );
+        first(
+            &observed(&json!({"head": HEAD}), &[asked, answered]),
+            list.clone(),
+        )
+        .status
+    };
+    assert_eq!(found("w"), Status::Missing);
+    assert_eq!(found("k"), Status::Pass);
+}
+
 #[test]
 fn a_check_that_is_not_waivable_ignores_a_decision_naming_it() {
     let list = json!([{"id": "suite-run", "kind": "run", "scope": "full"}]);
