@@ -199,47 +199,62 @@ impl<E: JsonSchema> JsonSchema for Open<E> {
     }
 }
 
-/// A shape whose schema is the JSON object given, inline and named
-/// `$name`. A `String` field takes it with `#[schemars(with = "Name")]`.
-macro_rules! shaped {
-    ($($(#[$doc:meta])* $name:ident = $schema:tt;)+) => {$(
-        $(#[$doc])*
-        #[derive(Debug)]
-        pub enum $name {}
+/// Free text that a person reads and no program parses. A `String` field
+/// takes it with `#[schemars(with = "Prose")]`.
+#[derive(Debug)]
+pub enum Prose {}
 
-        impl JsonSchema for $name {
-            fn inline_schema() -> bool {
-                true
-            }
+impl JsonSchema for Prose {
+    fn inline_schema() -> bool {
+        true
+    }
 
-            fn schema_name() -> Cow<'static, str> {
-                stringify!($name).into()
-            }
+    fn schema_name() -> Cow<'static, str> {
+        "Prose".into()
+    }
 
-            fn json_schema(_: &mut SchemaGenerator) -> Schema {
-                json_schema!($schema)
-            }
-        }
-    )+};
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "x-board-prose": true})
+    }
 }
 
-shaped! {
-    /// Free text that a person reads and no program parses. A `String` field
-    /// takes it with `#[schemars(with = "Prose")]`.
-    Prose = {"type": "string", "x-board-prose": true};
+/// A calendar date, such as `2026-11-01`. A `String` field takes it with
+/// `#[schemars(with = "Date")]`.
+#[derive(Debug)]
+pub enum Date {}
+
+impl JsonSchema for Date {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Date".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "format": "date"})
+    }
 }
 
-shaped! {
-    /// A calendar date, such as `2026-11-01`. A `String` field takes it with
-    /// `#[schemars(with = "Date")]`.
-    Date = {"type": "string", "format": "date"};
-}
+/// A moment in UTC, as RFC 3339 writes it with the offset `Z`, such as
+/// `2026-11-06T10:15:00Z`. A `String` field takes it with
+/// `#[schemars(with = "Timestamp")]`.
+#[derive(Debug)]
+pub enum Timestamp {}
 
-shaped! {
-    /// A moment in UTC, as RFC 3339 writes it with the offset `Z`, such as
-    /// `2026-11-06T10:15:00Z`. A `String` field takes it with
-    /// `#[schemars(with = "Timestamp")]`.
-    Timestamp = {"type": "string", "format": "date-time", "pattern": "Z$"};
+impl JsonSchema for Timestamp {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Timestamp".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "format": "date-time", "pattern": "Z$"})
+    }
 }
 
 /// A web address: an absolute `http` or `https` URI with a host, such as
@@ -270,35 +285,87 @@ impl JsonSchema for Url {
     }
 }
 
-shaped! {
-    /// A hash Board defines: its algorithm, `sha256:`, and 64 lowercase hex
-    /// digits, such as an effect's id in a record or the digest of some
-    /// content. A later Board can admit a second algorithm by widening the
-    /// pattern. A `String` field takes it with `#[schemars(with = "Digest")]`.
-    Digest = {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"};
+/// A hash Board defines: its algorithm, `sha256:`, and 64 lowercase hex
+/// digits, such as an effect's id in a record or the digest of some
+/// content. A later Board can admit a second algorithm by widening the
+/// pattern. A `String` field takes it with `#[schemars(with = "Digest")]`.
+#[derive(Debug)]
+pub enum Digest {}
+
+impl JsonSchema for Digest {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Digest".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"})
+    }
 }
 
-shaped! {
-    /// An `SQLite` GLOB pattern, matched with case: `*` matches any characters,
-    /// `/` and `.` included, `?` one character, and `[...]` one of a set, with
-    /// `[^...]` its complement. A `String` field takes it with
-    /// `#[schemars(with = "Glob")]`, and a plugin matches it with GLOB in a
-    /// query, never with code of its own.
-    Glob = {"type": "string", "minLength": 1, "x-board-glob": true};
+/// An `SQLite` GLOB pattern, matched with case: `*` matches any characters,
+/// `/` and `.` included, `?` one character, and `[...]` one of a set, with
+/// `[^...]` its complement. A `String` field takes it with
+/// `#[schemars(with = "Glob")]`, and a plugin matches it with GLOB in a
+/// query, never with code of its own.
+#[derive(Debug)]
+pub enum Glob {}
+
+impl JsonSchema for Glob {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Glob".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "minLength": 1, "x-board-glob": true})
+    }
 }
 
-shaped! {
-    /// A [`Glob`] by logical path, such as `/repos/inbox/crates/*.rs`, which
-    /// starts at the board's root as a logical path does. A `String` field
-    /// takes it with `#[schemars(with = "LogicalGlob")]`.
-    LogicalGlob = {"type": "string", "minLength": 1, "pattern": "^/", "x-board-glob": true};
+/// A [`Glob`] by logical path, such as `/repos/inbox/crates/*.rs`, which
+/// starts at the board's root as a logical path does. A `String` field
+/// takes it with `#[schemars(with = "LogicalGlob")]`.
+#[derive(Debug)]
+pub enum LogicalGlob {}
+
+impl JsonSchema for LogicalGlob {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "LogicalGlob".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "minLength": 1, "pattern": "^/", "x-board-glob": true})
+    }
 }
 
-shaped! {
-    /// A logical path a plugin's input takes, such as `/changes/x`. Its `board-path`
-    /// format makes `board call` read a flag without a leading `/` from the current
-    /// directory. It is an input shape, so the registry of record shapes omits it.
-    BoardPath = {"type": "string", "pattern": "^/", "format": "board-path"};
+/// A logical path a plugin's input takes, such as `/changes/x`. Its `board-path`
+/// format makes `board call` read a flag without a leading `/` from the current
+/// directory. It is an input shape, so the registry of record shapes omits it.
+#[derive(Debug)]
+pub enum BoardPath {}
+
+impl JsonSchema for BoardPath {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "BoardPath".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "pattern": "^/", "format": "board-path"})
+    }
 }
 
 /// A one-line summary that a person or an agent reads in place of longer
@@ -333,9 +400,28 @@ impl JsonSchema for Summary {
 /// `String` field takes it with `#[schemars(with = "Name")]`.
 macro_rules! patterned {
     ($($(#[$doc:meta])* $name:ident = $pattern:expr;)+) => {$(
-        shaped! { $(#[$doc])* $name = {"type": "string", "pattern": $pattern}; }
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub enum $name {}
+
+        impl JsonSchema for $name {
+            fn inline_schema() -> bool {
+                true
+            }
+
+            fn schema_name() -> Cow<'static, str> {
+                stringify!($name).into()
+            }
+
+            fn json_schema(_: &mut SchemaGenerator) -> Schema {
+                json_schema!({"type": "string", "pattern": $pattern})
+            }
+        }
     )+};
 }
+
+mod cadence;
+pub use cadence::{CallName, Cron, Duration, TimeZone};
 
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
@@ -409,49 +495,36 @@ patterned! {
     /// A record type as a record's `$type` names it: a namespace, a kind
     /// and a version, such as `changes/flow/v1`.
     TypeName = "^[a-z0-9-]+/[a-z0-9-]+/v[1-9][0-9]*$";
-}
-
-patterned! {
     /// A logical path with no placeholder, such as `/repos/board`, where a
     /// reference cannot go, as in the key of a JSON object.
     PathKey = "^/[^\\s{}]*$";
-}
-
-patterned! {
     /// A logical path that may hold `{name}` placeholders, such as
     /// `/controls/{repo}/ui-paths`, which its reader fills in before it
     /// resolves the path.
     PathTemplate = "^/\\S*$";
-}
-
-patterned! {
     /// An mxv workspace's id: 32 lowercase hex digits, which mxv mints when
     /// it makes the workspace and keeps through archive and restore.
     WorkspaceId = "^[0-9a-f]{32}$";
 }
 
-patterned! {
-    /// A cron expression of five fields separated by single spaces: minute,
-    /// hour, day of the month, month and day of the week, such as
-    /// `0 9 * * 1-5`. Only the program that reads it parses the fields.
-    Cron = "^\\S+( \\S+){4}$";
-    /// A length of time as one or more whole units, each a number from 1
-    /// with no leading zero and `w`, `d`, `h`, `m` or `s`, such as `30m` or
-    /// `1h30m`.
-    Duration = "^([1-9][0-9]*[wdhms])+$";
-    /// A time zone as the IANA database names it, such as `Europe/London`
-    /// or `UTC`.
-    TimeZone = "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$";
-    /// A plugin's capability as `board call` names it, `<plugin>.<capability>`,
-    /// such as `plans.stale`.
-    CallName = "^[a-z0-9-]+\\.[a-z0-9-]+$";
-}
+/// A regular expression in the syntax of Rust's regex crate, which only
+/// the program that reads the field compiles. A `String` field takes it
+/// with `#[schemars(with = "Pattern")]`.
+#[derive(Debug)]
+pub enum Pattern {}
 
-shaped! {
-    /// A regular expression in the syntax of Rust's regex crate, which only
-    /// the program that reads the field compiles. A `String` field takes it
-    /// with `#[schemars(with = "Pattern")]`.
-    Pattern = {"type": "string", "minLength": 1, "x-board-regex": true};
+impl JsonSchema for Pattern {
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn schema_name() -> Cow<'static, str> {
+        "Pattern".into()
+    }
+
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({"type": "string", "minLength": 1, "x-board-regex": true})
+    }
 }
 
 /// Who wrote a record or acted: the session, the program, the person and
