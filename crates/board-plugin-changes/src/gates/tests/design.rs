@@ -49,7 +49,8 @@ fn builders_question() -> (&'static str, (&'static str, Value)) {
         {"id": "accept", "text": "Accept the graph as built."},
         {"id": "fix", "text": "Build the graph first."},
     ]);
-    let question = json!({"question": "Skip the graph?", "options": options});
+    let question =
+        json!({"question": "Skip the graph?", "blocks": "/changes/t", "options": options});
     ("/q/1", ("plans/question/v1", question))
 }
 
@@ -658,7 +659,10 @@ impl Given {
 /// A question at `path` whose `blocks` names `change`.
 fn asking(path: &'static str, change: &str) -> (&'static str, (&'static str, Value)) {
     let options = json!([{"id": "accept", "text": "Accept"}]);
-    let question = json!({"question": "Accept?", "blocks": change, "options": options});
+    let question = json!({
+        "question": "Accept the row owner and the nav links as built?", "blocks": change,
+        "options": options,
+    });
     (path, ("plans/question/v1", question))
 }
 
@@ -1075,4 +1079,118 @@ fn an_answer_that_did_not_choose_accept_accepts_no_difference_and_one_that_did_d
     )])
     .accepted_held(vec![accepting(ACCEPTED, &owner())]);
     assert_eq!(admitted.statuses()["design-conformance"], "pass");
+}
+
+/// The builder's question at `/q/1` with `fields` over it, whose `accept`
+/// option says `accept`.
+fn builders_question_with(accept: &str, fields: &Value) -> (&'static str, (&'static str, Value)) {
+    let (path, (kind, mut question)) = builders_question();
+    question["options"][0]["text"] = json!(accept);
+    for (key, value) in fields.as_object().unwrap() {
+        question[key] = value.clone();
+    }
+    (path, (kind, question))
+}
+
+/// Review G's medium finding: the owner's signed `accept` answer clears a
+/// difference only when its question blocks this change, and its question
+/// or the chosen option names the difference's element; each refusal says
+/// why with its code, and the twin that meets both clears it.
+#[test]
+fn an_accept_answer_clears_only_a_difference_its_question_names_for_this_change() {
+    let owners = || answer(&json!({"person": PERSON}));
+    let three = json!({"verdict": "differs", "differences": [
+        {"element": "graph", "kind": "missing", "expected": "a node per phase", "question": "/q/1"},
+        {"element": "header", "kind": "missing", "expected": "a title", "question": "/q/1"},
+        {"element": "footer", "kind": "missing", "expected": "a link", "question": "/q/1"},
+    ]});
+    let elsewhere = builders_question_with(
+        "Accept the graph as built.",
+        &json!({"blocks": "/changes/somewhere-else"}),
+    );
+    let (status, detail) = at_review(vec![("/c/1", conformance(&unbuilt())), elsewhere, owners()])
+        .check("design-conformance");
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains("(changes::ux::question_unrelated)"),
+        "{detail}"
+    );
+    let (status, detail) =
+        at_review(vec![("/c/1", conformance(&three)), owners()]).check("design-conformance");
+    assert_eq!(status, "missing");
+    assert!(!detail.contains("graph is missing"), "{detail}");
+    for element in ["header", "footer"] {
+        assert!(
+            detail.contains(&format!("{element} is missing"))
+                && detail.contains("question_unnamed"),
+            "{detail}"
+        );
+    }
+    let named = builders_question_with(
+        "Accept the graph, the Header and the footer as built.",
+        &json!({}),
+    );
+    let all = at_review(vec![("/c/1", conformance(&three)), named, owners()]);
+    assert_eq!(all.check("design-conformance"), ("pass", String::new()));
+    let unblocked = builders_question_with("Accept the graph as built.", &json!({"blocks": null}));
+    let (_, detail) = at_review(vec![("/c/1", conformance(&unbuilt())), unblocked, owners()])
+        .check("design-conformance");
+    assert!(detail.contains("question_unrelated"), "{detail}");
+}
+
+/// An answer to the builder's question that chose another option, or that
+/// no round covers, says why with its code; the covered `accept` clears.
+#[test]
+fn an_answer_that_leaves_a_difference_blocked_says_why_with_its_code() {
+    let mut kept = answer(&json!({"person": PERSON}));
+    kept.1.1["choice"] = json!("fix");
+    let (_, detail) =
+        at_review(vec![("/c/1", conformance(&unbuilt())), kept]).check("design-conformance");
+    assert!(
+        detail.contains("(changes::ux::question_not_accepting)"),
+        "{detail}"
+    );
+    let (_, detail) = at_review(vec![
+        ("/c/1", conformance(&unbuilt())),
+        answer(&json!({"person": PERSON})),
+    ])
+    .uncovered()
+    .check("design-conformance");
+    assert!(
+        detail.contains("(changes::ux::question_not_owner)"),
+        "{detail}"
+    );
+    let cleared = at_review(vec![
+        ("/c/1", conformance(&unbuilt())),
+        answer(&json!({"person": PERSON})),
+    ]);
+    assert_eq!(cleared.statuses()["design-conformance"], "pass");
+}
+
+/// The accepted route: an acceptance whose question and chosen option name
+/// neither element settles neither, with `changes::ux::acceptance_unnamed`;
+/// one whose question names both settles both.
+#[test]
+fn an_acceptance_settles_only_the_differences_its_question_or_option_names() {
+    let mut vague = asking(QUESTION, "/changes/t");
+    vague.1.1["question"] = json!("Accept what was built?");
+    let (status, detail) = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted(vec![accepting(ACCEPTED, &owner()), vague])
+    .check("design-conformance");
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains(&format!(
+            "row owner names {ACCEPTED} as accepted (changes::ux::acceptance_unnamed)"
+        )),
+        "{detail}"
+    );
+    let named = at_review(vec![(
+        "/c/1",
+        conformance(&accepted_in(Some(ACCEPTED), Some(ACCEPTED))),
+    )])
+    .accepted_held(vec![accepting(ACCEPTED, &owner())]);
+    assert_eq!(named.statuses()["design-conformance"], "pass");
 }

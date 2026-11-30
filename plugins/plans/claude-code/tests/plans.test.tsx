@@ -63,7 +63,7 @@ type Answers = {
   /** What plans.answer answers, or `timeout` when its run rejects; by default it records the answer. */
   answer?: () => { exitCode: number; stdout: string } | 'timeout'
   /** What changes.round answers; by default it asks the owner. */
-  round?: () => { exitCode: number; stdout: string }
+  round?: (records: string[]) => { exitCode: number; stdout: string }
   /** What changes.ready answers; by default the board has no changes plugin. */
   ready?: () => { exitCode: number; stdout: string }
   delivered?: boolean
@@ -110,7 +110,7 @@ function engine(on: On, answers: Answers = {}) {
       return { value: { ...result, ...whole } }
     }
     if (args[1] === 'changes.round') {
-      return { value: { ...(answers.round?.() ?? { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }), ...whole } }
+      return { value: { ...(answers.round?.(args.slice(2)) ?? { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }), ...whole } }
     }
     if (args[0] === 'call') return { value: { ...(answers.open?.() ?? { exitCode: 0, stdout: opened(questions) }), ...whole } }
     return { value: { exitCode: 0, stdout: answers.report ?? rows(['kind', 'path', 'at', 'title', 'detail'], [['since', null, '2026-10-24 07:00:00', null, null]]), ...whole } }
@@ -651,6 +651,33 @@ test('a changes.round that fails keeps the answers for the next round, and the t
   await again.press({ key: 'sign' })
   expect(rounds(ran)).toHaveLength(2)
   expect(rounds(ran)[1]).toEqual(['--personal', 'call', 'changes.round', `--records=${ANSWER}`])
+  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
+})
+
+test('a round too long for the owner to read asks again for half the answers, and the rest wait for the next round', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const queue = three()
+  const tooLong = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::too_long', message: 'the lines of this round hold 1500 characters' })
+  const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
+  const round = (records: string[]) => (records.length > 2 ? { exitCode: 1, stdout: tooLong } : asked)
+  const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
+  await start($)
+  for (const path of queue.first) {
+    const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+    await ui.press({ key: `${path}#a` })
+    await ui.unmount()
+  }
+  const a = (n: number) => `--records=/projects/home/answers/a${n}`
+  expect(rounds(ran)).toEqual([
+    ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
+    ['--personal', 'call', 'changes.round', a(1), a(2)],
+  ])
+  expect(toasts.pop()).toBe('Answered, and sent to local_ab12. The round of 2 answers waits for one Touch ID in the effects band; 1 more answer waits for the next round')
+  // The twin: the button asks a round of the answer left over.
+  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+  await again.press({ key: 'sign' })
+  expect(rounds(ran)).toHaveLength(3)
+  expect(rounds(ran)[2]).toEqual(['--personal', 'call', 'changes.round', a(3)])
   expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
 })
 

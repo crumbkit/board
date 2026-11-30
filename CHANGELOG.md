@@ -14,7 +14,26 @@
   rewriting the question voids it, and a round counts only when every item,
   rebuilt from the current records, is the one the owner was shown.
 - Past plan, an approval no round covers yet still lapses when a revision
-  adds a path that is not a test, doc or CHANGELOG path.
+  adds a path that is not a test, doc or CHANGELOG path, and a change with
+  no approving answer or decision attached at all waits on the owner.
+- A round, and a signed `changes.approve`, also binds the plan revision an
+  approving answer or decision names, by its record and the SHA-256 of its
+  text, so editing the approved plan in place after the owner signs voids
+  the approval. It binds each understanding check, flow draft, eval and
+  mockup version the record names, found as the gates find a path, so a
+  path written next to `!`, `?` or inside `<…>` is bound too.
+- A round's lines hold at most 1,200 characters together, which the owner
+  can read in the signer's 20 seconds, so a long list takes several rounds.
+  Each line shows who wrote its record, and `changes round` refuses a record
+  whose shown text holds a control, bidirectional or zero-width character
+  with `changes::round::hidden_character`.
+- A conformance difference clears only when the owner's signed answer chose
+  the `accept` option of a question that blocks the change and whose
+  question or chosen option names the difference's element. The builder's
+  question about an element it cannot build therefore needs an option with
+  the id `accept`, and a question whose answer chose another id, such as
+  `keep`, clears nothing. The detail names why a difference still blocks
+  with a `changes::ux::question_*` or `changes::ux::acceptance_*` code.
 - A rule can hold a docs tree to a word or byte budget for each folder
   level, and can require that each repository it names holds one of its
   files. A tree rule counts only `.md` files as docs, so an image under

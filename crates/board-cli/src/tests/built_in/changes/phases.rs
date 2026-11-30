@@ -81,6 +81,16 @@ fn reviewing(board: &Changes, records: &[&str]) -> (String, String) {
     (base, head)
 }
 
+/// The owner's signed decision approving the plan revision at `stored`,
+/// attached, so the owner-approval check a later phase carries has an
+/// approval to carry.
+fn approves_current(board: &Changes, stored: &str) {
+    let approval = decision(&json!({"refs": [CHANGE], "decides": format!("/{stored}")}));
+    board.write("decisions/plan.json", &approval);
+    board.sign(&["/decisions/plan"]);
+    board.call("attach", &at(&json!({"ref": "/decisions/plan"})));
+}
+
 /// An approving report of `base..head`.
 fn approving(head: &str, base: &str) -> String {
     report(head, "approve", base, &json!({}))
@@ -177,6 +187,9 @@ fn advance_refuses_an_unmet_gate_naming_what_is_missing_and_moves_on_once_it_is_
     storing(&board);
     assert_eq!(board.read("changes/t.json")["phase"], "plan");
     board.write("changes/t/plan.md", PLAN);
+    // A round binds the revision's text, so the owner signs the approval
+    // again once the plan is written.
+    board.sign(&[APPROVED]);
     assert_eq!(
         board.call("advance", &path()),
         json!({"path": CHANGE, "from": "plan", "to": "build"})
@@ -214,7 +227,6 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
         "decisions/owner.json",
         &decision(&json!({"refs": [CHANGE], "decides": "/changes/t/plans/1"})),
     );
-    board.sign(&["/decisions/owner"]);
     let data = signed_data(&board);
     board.change_at(
         "changes/t.json",
@@ -226,6 +238,9 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
     let mut plan = board.read("changes/t/plans/1.json");
     plan["uses"] = json!(["/decisions/owner"]);
     board.write("changes/t/plans/1.json", &plan.to_string());
+    // A round binds the revision the decision decides, so the owner signs
+    // once the revision is written.
+    board.sign(&["/decisions/owner"]);
     assert_eq!(missing(&board), json!(["owner-approval"]));
     board.call("attach", &at(&json!({"ref": "/decisions/owner"})));
     assert_eq!(advanced(&board), "build");
@@ -790,6 +805,9 @@ pub(super) fn planned_change(board: &Changes, plan: &str, ux: &str, data: &str) 
     let mut record = board.read("changes/t/plans/1.json");
     record["answers"] = json!({"ux": ux, "data": data, "lifecycle": "none"});
     board.write("changes/t/plans/1.json", &record.to_string());
+    // A round binds the revision the approval decides, so the owner signs
+    // it once the plan is written.
+    board.sign(&[APPROVED]);
 }
 
 /// A decision of the owner's, whose `by` names a person, with these refs,
@@ -899,6 +917,8 @@ fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_writ
             "None.",
         ),
     );
+    // The plan's text changed, so the owner signs its approval again.
+    board.sign(&[APPROVED]);
     assert_eq!(advanced(&board), "build");
 }
 
@@ -923,6 +943,8 @@ fn advance_refuses_a_mockup_with_no_version_and_moves_on_once_the_plan_names_one
         "changes/t/plan.md",
         &listed(&format!("{MOCKUP}, version v1")),
     );
+    // The plan's text changed, so the owner signs its approval again.
+    board.sign(&[APPROVED]);
     assert_eq!(advanced(&board), "build");
 }
 
@@ -946,6 +968,7 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
     );
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
+    approves_current(&board, &stored);
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
     board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
@@ -985,6 +1008,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
     );
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
+    approves_current(&board, &stored);
     board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
     board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));

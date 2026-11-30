@@ -757,6 +757,29 @@ fn a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_appro
     assert_eq!(owner_check(&tested), None);
 }
 
+/// Review H's carried-check finding: past plan, a change with no approving
+/// record attached at all, signed or not, waits on the owner, since there
+/// is no approval to carry; with the owner's answer attached, it does not.
+#[test]
+fn a_later_phase_with_no_approving_record_waits_on_the_owner_and_one_with_an_answer_does_not() {
+    let in_build = |records: Records| {
+        let mut given = revised(records, &[], PLAN, PLAN, &stores(), &json!({}));
+        given.phase = "build";
+        given
+    };
+    let (status, detail) = owner_check(&in_build(Vec::new())).expect("the carried check");
+    assert_eq!(status, Status::Missing);
+    assert!(
+        detail.starts_with("no plans/decision/v1 whose refs name"),
+        "{detail}"
+    );
+    assert_eq!(owner_check(&in_build(owners_answer(CURRENT))), None);
+    assert_eq!(
+        owner_check(&in_build(owners_answer(CURRENT)).uncovered()),
+        None
+    );
+}
+
 /// A revision that adds a source path lapses the owner's approval, in plan
 /// and after it, whether a round covers the approval or not; one that adds
 /// only a test, doc or CHANGELOG path keeps it. A security fix does not

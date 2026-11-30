@@ -91,8 +91,8 @@ in full what each word reads, writes and refuses, under "Capabilities".
    `change_note`, run the command the note gives. Record any other GitHub
    issue or pull request with `board -C <board> github ref --ref
    <owner>/<repo>#<number>` and attach it with `--ticket` or `--pull`.
-6. Owner checks (`owner-approval`, `data-signed`, `rechecks`, `mockups` and
-   waivers) count only attached answers and decisions the owner signed.
+6. Owner checks (`owner-approval`, `data-signed`, `mockups` and waivers)
+   count only attached answers and decisions the owner signed.
    `by` and `written_by` are claims any writer can make, so no gate reads
    them. A plan that answers `ux` none and `data` none needs no approval.
    Otherwise file the approval question with `board -C <board> changes ask`,
@@ -103,18 +103,20 @@ in full what each word reads, writes and refuses, under "Capabilities".
    up to 20 answers and decisions with one Touch ID;
    `changes round --unsigned true` lists those no signature covers yet.
    Record an approval he gave in chat as the plans skill says, then put the
-   decision in a round. A record edited after its round stops counting. An
+   decision in a round. A record edited after its round stops counting, and
+   so does one whose plan revision or other bound record is edited. An
    approval lapses when a later revision changes the plan's `answers` or
    its Outcome, Out of scope, UX or Data section; ask again with
-   `changes ask`. As a reviewer, raise a finding
-   when a routine rewrite alters what the owner approved. When you write an
+   `changes ask`. As a reviewer, flag a routine rewrite that alters what
+   the owner approved. When you write an
    option by hand that agrees a mockup or waives a check
    (`/changes/<name>#<check id>`), name the mockup or the check only in that
    option, and leave the bare change path out of it, because those checks
    read which paths the chosen option names and never its words. The
    README's approval and waiver paragraphs under "Flows" give the exact
-   rules. After a change lands, `changes owed` lists the rechecks it still
-   owes, and `changes ready` lists the changes that wait only on the owner.
+   rules. Agents record `rechecks`; no signature covers them. After a change
+   lands, `changes owed` lists the rechecks it still owes, and `changes
+   ready` lists the changes that wait only on the owner.
 7. Run `board -C <board> changes advance --path /changes/<name>` when every
    check passes. A change that records a pull request moves into `done`
    only once GitHub reports it merged, so land it with
@@ -134,8 +136,8 @@ in full what each word reads, writes and refuses, under "Capabilities".
 9. At most five active changes per repository are in `build`, and apart
    from them five active prototypes, unless the board's `/settings/changes`
    sets another `wip_limit`. A change is active when it was touched
-   on one of the last three days; the README's paragraph that starts "The
-   WIP limit counts" says what counts. When a call refuses with
+   on one of the last three days; the README says what counts. When a
+   call refuses with
    `changes::wip::full`, first run the `command` of each change in `idle`,
    which syncs, drops or resumes it. If
    the work must still start now, run the `override` command with the
@@ -198,10 +200,12 @@ under the word that gives it. These are the refusals that need judgement.
   the diff. A file the diff edits outside the plan's paths does not refuse;
   `changes pr` lists it in the pull request body, so do not rewrite the
   plan for it.
-- `changes::ux::not_conformed`: fix each listed element, or file a
-  `plans/question/v1` for one that cannot be built, then have a
-  clean-context critic write a `changes/conformance/v1` for the new head.
-  A difference the owner already accepted names that answer in `accepted`.
+- `changes::ux::not_conformed`: fix each listed element, or for one that
+  cannot be built file a `plans/question/v1` that blocks the change, names
+  the element and has an option with id `accept`, which alone clears it.
+  Then have a clean-context critic write a `changes/conformance/v1` for the
+  new head. A difference the owner already accepted names that answer in
+  `accepted`.
 - `changes::data::not_signed`: run the understanding check and attach its
   record and the sign-off decision.
 - `changes::land::not_merged`: merge with `board github merge --change`, or

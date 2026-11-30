@@ -29,7 +29,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `sync` | `no_remote`, `failed` (git refused the fetch or push), `edited`, `gave_up`, `timeout` (past 60 s), `rewound`, `shallow`, `merging`; see docs/architecture/writes.md |
 | `attachment` | `missing`: `get --fetch` found nothing at the record's location; `mismatch`: the bytes there hash to another digest |
 | `plugin`, `skills` | see docs/plugins.md |
-| `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
+| `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
 | `settings` | `asked`, `refused`, `from_plugin`, `no_personal`, `not_found`, `unsigned`; see docs/architecture/writes/effects.md |
 | `ui`, `serve` | see docs/architecture/ui/views.md and serve.md |
 | `output` | `over_budget`: the output reached 64 MiB, or `BOARD_OUTPUT_BUDGET` bytes when that variable is smaller. `get` and `refs` leave the paths in `left_out` unanswered and exit 1. `query` stops before the next row, carries this code beside its rows and exits 0; it refuses a first row or one value longer than the budget and exits 1. Any other result that is not a listing that can be cut to fit is refused and exits 1 |

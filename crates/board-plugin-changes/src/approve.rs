@@ -15,9 +15,10 @@ use serde_json::{Value, json};
 
 use crate::board::{get, get_text, logical, refused};
 use crate::change::{attached, kind_of, read, referenced};
-use crate::gates::kinds::{ANSWER_TYPE, chosen_text};
+use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE, chosen_text};
 use crate::gates::{Approval, Observed};
 use crate::phases::PathInput;
+use crate::round::{Bound, bound_of};
 use crate::{PLUGIN, refusal, to_value};
 
 /// The capability the owner approves.
@@ -56,30 +57,59 @@ struct Content {
 
 /// What the Touch ID statement shows: the change, its plan and the plan's
 /// content, and the answer the approval follows with the text of the
-/// option the owner chose and, since rounds, the SHA-256 of the answer's
-/// content, so an edit of the answer voids the approval. The effect's id
-/// covers all of it. An approval signed before rounds has no
-/// `answer_digest`; it still approves the plan but covers no answer.
+/// option the owner chose and, since rounds, what binds the answer as a
+/// round binds it ([`Binding`]), so an edit of the answer, its question or
+/// a record its option names voids the approval. The effect's id covers
+/// all of it. An approval signed before rounds binds none of it; it still
+/// approves the plan but covers no answer.
 fn shown(
     observed: &Observed,
     plan: &str,
     content: &Content,
     (answer, chosen): (&str, &str),
-    answer_digest: Option<&str>,
+    binding: Option<&Binding>,
 ) -> Shown {
     let mut record = json!({
         "change": observed.path, "plan": plan, "plan_title": content.title,
         "plan_digest": content.digest, "answer": answer, "chosen": chosen,
     });
-    if let Some(digest) = answer_digest {
-        record["answer_digest"] = json!(digest);
+    if let Some(binding) = binding {
+        record["answer_digest"] = json!(binding.digest);
+        record["question_digest"] = json!(binding.question);
+        record["bound"] = json!(binding.bound);
     }
     Shown::Record(serde_json::to_vec(&record).expect("a record of strings serializes"))
 }
 
-/// The SHA-256 of the attached answer at `answer` as a round names it.
-fn answer_digest(observed: &Observed, answer: &str) -> Option<String> {
-    (observed.records.get(answer)).map(|(_, body)| crate::round::digest(body))
+/// What binds the answer an approval follows, as a round binds an item:
+/// the SHA-256 of the answer's content and of the attached question it
+/// answers, and each record its chosen option names that an owner check
+/// reads through it (`round::bound_of`).
+struct Binding {
+    digest: String,
+    question: Option<String>,
+    bound: Vec<Bound>,
+}
+
+/// What binds the attached answer at `answer`, read through `host`; none
+/// when it is not attached.
+fn binding(
+    host: &dyn Host,
+    observed: &Observed,
+    answer: &str,
+) -> Result<Option<Binding>, PluginError> {
+    let Some((_, body)) = observed.records.get(answer) else {
+        return Ok(None);
+    };
+    let asked = (body.get("question").and_then(Value::as_str))
+        .and_then(|question| observed.records.get(question))
+        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .map(|(_, asked)| asked);
+    Ok(Some(Binding {
+        digest: crate::round::digest(body),
+        question: asked.map(crate::round::digest),
+        bound: bound_of(host, ANSWER_TYPE, body, asked)?,
+    }))
 }
 
 /// The plan at `plan` as it is now.
@@ -131,13 +161,13 @@ pub(crate) fn approve(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let (plan, answer, option) = followed(&observed)?;
     let content = content(host, &observed, &plan)?;
     let at = logical(&path, "decide")?;
-    let digest = answer_digest(&observed, answer);
+    let binding = binding(host, &observed, answer)?;
     let shown = shown(
         &observed,
         &plan,
         &content,
         (answer, option),
-        digest.as_deref(),
+        binding.as_ref(),
     );
     let decided = host.decide(APPROVE, &at, Some(&shown));
     Ok(to_value(outcome(
@@ -211,7 +241,11 @@ pub(crate) fn approval(host: &dyn Host, observed: &Observed) -> Result<Approval,
     }
     let at = logical(&observed.path, "decided")?;
     let revisions = revisions(host, observed, plan)?;
-    Ok(signed(observed, &revisions, &answers, |shown| {
+    let mut bindings = Vec::with_capacity(answers.len());
+    for (answer, option) in answers {
+        bindings.push((answer, option, binding(host, observed, answer)?));
+    }
+    Ok(signed(observed, &revisions, &bindings, |shown| {
         host.decided(APPROVE, &at, Some(shown))
     }))
 }
@@ -244,15 +278,14 @@ fn revisions(
 fn signed(
     observed: &Observed,
     revisions: &[(String, Content)],
-    answers: &[(&str, &str)],
+    answers: &[(&str, &str, Option<Binding>)],
     decided: impl Fn(&Shown) -> Result<Option<DecideReport>, Box<Refusal>>,
 ) -> Approval {
     for (revision, content) in revisions {
-        for (answer, option) in answers {
-            let digest = answer_digest(observed, answer);
-            // An approval that binds the answer's current content covers the
+        for (answer, option, binding) in answers {
+            // An approval that binds the answer as it is now covers the
             // answer too; one signed before rounds approves only the plan.
-            for bound in [digest.as_deref(), None] {
+            for bound in [binding.as_ref(), None] {
                 match decided(&shown(observed, revision, content, (answer, option), bound)) {
                     Ok(Some(_)) => {
                         return Approval::Signed {
@@ -266,7 +299,7 @@ fn signed(
                     }
                     Err(refusal) => return Approval::Unread(refusal),
                 }
-                if digest.is_none() {
+                if binding.is_none() {
                     break;
                 }
             }

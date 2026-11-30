@@ -1385,9 +1385,19 @@ the built page with Playwright, compares it with the named version of the
 mockup, and lists each missing or different element, with `verdict` `match`
 only when none is. A builder that cannot build an element stops and files a
 `plans/question/v1` in place of a substitute, with an option whose id is
-`accept`, and names it in the difference's `question`; the owner's
-`plans/answer/v1` to it that chose `accept` clears that difference, and an
-answer that chose another option clears nothing. When the owner has already accepted a difference, the critic
+`accept`, whose `blocks` names the change and whose question or `accept`
+option names the difference's element, and names it in the difference's
+`question`; the owner's signed `plans/answer/v1` to it that chose `accept`
+clears that difference, and an answer that chose another option clears
+nothing. One acceptance clears only the differences whose element its
+question or chosen option names, ignoring case, so it cannot clear a
+difference the owner did not read about, or one in another change. When an
+answer to the question leaves a difference blocking, the detail names one
+code: `changes::ux::question_not_owner` when no round the owner signed names
+it with its current content, `changes::ux::question_unrelated` when the
+question does not block the change, `changes::ux::question_not_accepting`
+when it did not choose `accept`, and `changes::ux::question_unnamed` when
+neither the question nor the chosen option names the element. When the owner has already accepted a difference, the critic
 names the answer in the difference's `accepted`. The gate reads that path,
 attached or not, and the difference stops blocking when Board reads a
 `plans/answer/v1` there that the owner signed, as the question route counts
@@ -1401,8 +1411,10 @@ Otherwise the detail names the difference and one code:
 `changes::ux::acceptance_not_owner` when no round the owner signed names
 the answer with its current content, `changes::ux::acceptance_elsewhere` outside the change and
 its project, `changes::ux::acceptance_unrelated` when its question does
-not block the change, and `changes::ux::acceptance_not_accepting` when the
-answer did not choose its question's `accept` option. When Board holds the answer or its question but cannot
+not block the change, `changes::ux::acceptance_not_accepting` when the
+answer did not choose its question's `accept` option, and
+`changes::ux::acceptance_unnamed` when neither its question nor the chosen
+option names the difference's element. When Board holds the answer or its question but cannot
 read it, the detail adds Board's code.
 The newest record at the head, by its `at`, decides each
 mockup version. `design-conformance` is waivable, so an owner's decision
@@ -1739,8 +1751,10 @@ its board, its path and the SHA-256 of its content. It refuses before writing
 with `changes::round::empty`, `changes::round::too_many`,
 `changes::round::unread`, `changes::round::not_owner_record`,
 `changes::round::repeated_option` (an answer's question gives two options
-one id) or `changes::round::too_long` (a line too long to show whole, or
-lines the owner cannot read in the signer's time), and otherwise
+one id), `changes::round::too_long` (a line too long to show whole, or
+lines that together pass 1,200 characters, which the owner cannot read in
+the signer's 20 seconds) or `changes::round::hidden_character` (a shown
+part holds a control, bidirectional or zero-width character), and otherwise
 returns `at`, `effect`, `state` (`asked`, `approved` or `refused`) and the
 `items`. The same list gives the same effect, which the owner approves with
 `board answer <effect> approve` in the effects band or Board.app.

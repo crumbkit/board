@@ -294,6 +294,8 @@ struct Owner {
     personal: bool,
     rounds: Vec<Asked>,
     records: Vec<(String, String, Map<String, Value>)>,
+    /// Files that hold text, such as a plan's `.md`, by path.
+    files: Vec<(String, String)>,
     settings: Settings,
 }
 
@@ -312,6 +314,7 @@ impl Owner {
                 (ANSWER.to_owned(), ANSWER_TYPE.to_owned(), answered()),
                 (QUESTION.to_owned(), QUESTION_TYPE.to_owned(), asked_t()),
             ],
+            files: Vec::new(),
             settings: Settings {
                 now: SystemTime::UNIX_EPOCH,
                 day_start: None,
@@ -401,11 +404,37 @@ impl Host for Owner {
             .collect())
     }
 
+    /// The text of each file [`Owner::files`] holds; nothing is elsewhere.
     fn get_each(
         &self,
-        _paths: &[LogicalPath],
+        paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
-        unreachable!("reading rounds reads no files")
+        Ok((paths.iter())
+            .map(|path| {
+                let held = (self.files.iter()).find(|(each, _)| *each == path.to_string());
+                let Some((_, text)) = held else {
+                    let source = ResolveError::not_found(path, LogicalPath::root());
+                    return Err(ReadError::Resolve { source });
+                };
+                let blob = board_model::ObjectId::from_hex(&"1".repeat(40)).unwrap();
+                Ok(GetReport {
+                    location: board_model::Location {
+                        board: board_model::Board {
+                            repository: ROOT.into(),
+                            source: board_model::Source::WorkingTree,
+                        },
+                        path: path.to_string().trim_start_matches('/').to_owned(),
+                        object: board_model::Object::Blob(blob),
+                        pointers: Vec::new(),
+                        follow: None,
+                    },
+                    display: path.clone(),
+                    bytes: text.as_bytes().to_vec(),
+                    record: Ok(json!({})),
+                    id: None,
+                })
+            })
+            .collect())
     }
 
     fn put(&self, _lines: &[Value]) -> Result<PutReport, PutError> {
@@ -562,17 +591,18 @@ fn a_hand_written_round_of_twenty_one_items_covers_nothing_and_one_of_twenty_cov
     let mut twenty = true_items();
     twenty.extend((1..MOST).map(filler));
     let mut owner = Owner::new(twenty, Answer::Approved);
+    let short = body(&json!({"$type": DECISION_TYPE, "decision": "Ship."}));
     for n in 1..MOST {
         let path = format!("/projects/a/answers/x{n}");
         owner
             .records
-            .push((path, ANSWER_TYPE.to_owned(), answered()));
+            .push((path, DECISION_TYPE.to_owned(), short.clone()));
     }
     // The filler items' digests are false, so the round is stale, and an
-    // honest twenty-item round of true items counts.
+    // honest twenty-item round of true items, short enough to read, counts.
     assert!(owner.covered().is_empty());
     let paths: Vec<String> = (owner.records.iter())
-        .filter(|(_, kind, _)| kind == ANSWER_TYPE)
+        .filter(|(_, kind, _)| kind == ANSWER_TYPE || kind == DECISION_TYPE)
         .map(|(path, _, _)| path.clone())
         .collect();
     let honest: Vec<Item> = (paths.iter())
@@ -912,4 +942,257 @@ fn an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rew
     let mut rewritten = check.clone();
     rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
     assert!(owner.holding(understood, &rewritten).covered().is_empty());
+}
+
+const PLAN_PATH: &str = "/changes/t/plans/1";
+const PLAN_TEXT: &str = "/changes/t/plans/1.md";
+
+/// The plan revision [`asked_t`]'s approving option names, with its text.
+fn plan_revision() -> Map<String, Value> {
+    body(&json!({"$type": "changes/plan/v1", "text": PLAN_TEXT, "uses": []}))
+}
+
+/// The fixture board holding the revision [`asked_t`] approves and its
+/// text, and one approved round of what `built` gives for `paths` there.
+fn approving(mut owner: Owner, paths: &[&str]) -> Owner {
+    (owner.records).push((
+        PLAN_PATH.to_owned(),
+        "changes/plan/v1".to_owned(),
+        plan_revision(),
+    ));
+    (owner.files).push((
+        PLAN_TEXT.to_owned(),
+        "## Outcome\n\nA suite stops.\n".to_owned(),
+    ));
+    owner.rounds = vec![Asked {
+        items: built_from(&owner, paths),
+        answer: Answer::Approved,
+        at: None,
+    }];
+    owner
+}
+
+/// Both reviews' high finding: a round binds the plan revision an approving
+/// answer names, by its record and the SHA-256 of its text, so editing the
+/// revision's text or record in place after the owner signs voids the
+/// answer's cover; unedited, or with only a record attached to the
+/// revision, it covers.
+#[test]
+fn an_answer_stops_counting_once_the_plan_revision_it_approves_is_edited_in_place() {
+    let owner = approving(Owner::new(Vec::new(), Answer::Approved), &[ANSWER]);
+    let bound = &owner.rounds[0].items[0].bound;
+    let paths: Vec<&str> = bound.iter().map(|each| each.path.as_str()).collect();
+    assert_eq!(paths, [PLAN_PATH, PLAN_TEXT], "{bound:?}");
+    assert_eq!(owner.covered(), BTreeSet::from([ANSWER.to_owned()]));
+    let mut rewritten = owner.clone();
+    rewritten.files[0].1 = "## Outcome\n\nA suite deletes every store it finds.\n".to_owned();
+    assert!(rewritten.covered().is_empty());
+    let mut repointed = plan_revision();
+    repointed.insert("uses".to_owned(), json!(["/rules/other"]));
+    assert!(
+        owner
+            .clone()
+            .holding(PLAN_PATH, &repointed)
+            .covered()
+            .is_empty()
+    );
+    let mut attached = plan_revision();
+    attached.insert("records".to_owned(), json!(["/changes/t/runs/1"]));
+    let later = owner.holding(PLAN_PATH, &attached);
+    assert_eq!(later.covered(), BTreeSet::from([ANSWER.to_owned()]));
+}
+
+/// The same for a decision whose `decides` names the revision's `.md`
+/// text: the round binds the revision beside it and the text.
+#[test]
+fn a_decision_stops_counting_once_the_plan_revision_it_decides_is_edited_in_place() {
+    let owner = deciding(&json!({"decides": PLAN_TEXT, "refs": ["/changes/t"]}));
+    let owner = approving(owner, &["/d/1"]);
+    let bound = &owner.rounds[0].items[0].bound;
+    let paths: Vec<&str> = bound.iter().map(|each| each.path.as_str()).collect();
+    assert_eq!(paths, [PLAN_PATH, PLAN_TEXT], "{bound:?}");
+    let decision = owner.held("/d/1");
+    let covered = |owner: &Owner| {
+        owner
+            .cover(&[candidate(ROOT, "/d/1", &decision, None)])
+            .paths
+    };
+    assert_eq!(covered(&owner), BTreeSet::from(["/d/1".to_owned()]));
+    let mut rewritten = owner;
+    rewritten.files[0].1.push_str("And one more thing.\n");
+    assert!(covered(&rewritten).is_empty());
+}
+
+/// Review G's medium finding: the round finds every record a gate finds
+/// with `names_whole` in the chosen option, so a path followed by `!` or
+/// `?`, or inside `<…>` or `{…}`, is bound as a plain one is.
+#[test]
+fn an_option_naming_a_record_next_to_any_punctuation_binds_it_as_the_gates_find_it() {
+    let understood = "/changes/t/understanding/data";
+    let check = body(
+        &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
+    );
+    for written in ["{p}!", "{p}?", "<{p}>", "{{{p}}}", "({p}).", "{p}"] {
+        let named = written.replace("{p}", understood);
+        let asked = question(
+            "/changes/t",
+            &format!("Approve /changes/t with the data in {named}"),
+        );
+        assert!(crate::gates::kinds::names_whole(
+            asked["options"][0]["text"].as_str().unwrap(),
+            understood
+        ));
+        let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+        (owner.records).push((
+            understood.to_owned(),
+            "changes/understanding/v1".to_owned(),
+            check.clone(),
+        ));
+        let items = built_from(&owner, &[ANSWER]);
+        assert_eq!(
+            items[0].bound,
+            vec![Bound {
+                path: understood.to_owned(),
+                digest: digest(&check)
+            }],
+            "{named}"
+        );
+        owner.rounds = vec![Asked {
+            items,
+            answer: Answer::Approved,
+            at: None,
+        }];
+        assert_eq!(owner.covered().len(), 1, "{named}");
+        let mut rewritten = check.clone();
+        rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
+        assert!(
+            owner.holding(understood, &rewritten).covered().is_empty(),
+            "{named}"
+        );
+    }
+}
+
+/// Review G's and H's low finding: a round binds the eval an adoption's
+/// refs cite and the mockup version an agreement names, so rewriting
+/// either after the round voids the decision's cover; recording the
+/// adoption in the eval's `decision` does not.
+#[test]
+fn a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritten() {
+    let eval = "/evals/e";
+    let version = "/artifacts/a1/versions/v1";
+    let evaluated = body(
+        &json!({"$type": "evals/eval/v1", "question": "Q?", "status": "concluded", "verdict": "supported"}),
+    );
+    let shown =
+        body(&json!({"$type": "artifacts/version/v1", "version": "v1", "sha256": "sha256:1"}));
+    let mut owner = deciding(&json!({"refs": [eval], "urls": [version]}));
+    owner.records.push((
+        eval.to_owned(),
+        "evals/eval/v1".to_owned(),
+        evaluated.clone(),
+    ));
+    owner.records.push((
+        version.to_owned(),
+        "artifacts/version/v1".to_owned(),
+        shown.clone(),
+    ));
+    let items = built_from(&owner, &["/d/1"]);
+    let paths: Vec<&str> = (items[0].bound.iter())
+        .map(|each| each.path.as_str())
+        .collect();
+    assert_eq!(paths, [eval, version]);
+    owner.rounds = vec![Asked {
+        items,
+        answer: Answer::Approved,
+        at: None,
+    }];
+    let decision = owner.held("/d/1");
+    let covered = |owner: &Owner| {
+        owner
+            .cover(&[candidate(ROOT, "/d/1", &decision, None)])
+            .paths
+            .len()
+    };
+    assert_eq!(covered(&owner), 1);
+    let mut adopted = evaluated.clone();
+    adopted.insert("decision".to_owned(), json!("/d/1"));
+    assert_eq!(covered(&owner.clone().holding(eval, &adopted)), 1);
+    let mut reversed = evaluated;
+    reversed.insert("verdict".to_owned(), json!("refuted"));
+    assert_eq!(covered(&owner.clone().holding(eval, &reversed)), 0);
+    let mut replaced = shown;
+    replaced.insert("sha256".to_owned(), json!("sha256:2"));
+    assert_eq!(covered(&owner.holding(version, &replaced)), 0);
+}
+
+/// Review H's low finding: a record whose shown text holds a control,
+/// bidirectional or zero-width character is refused, so the owner never
+/// reads text other than the gates read; the same text without it builds.
+#[test]
+fn a_record_whose_shown_text_holds_a_hidden_character_is_refused_and_its_twin_builds() {
+    for hidden in [
+        '\u{202E}', '\u{2066}', '\u{200B}', '\u{200D}', '\u{FEFF}', '\u{7}', '\u{AD}',
+    ] {
+        let words = format!("Approve /changes/t{hidden} as planned.");
+        let mut content = answered();
+        content.insert("words".to_owned(), json!(words));
+        let refused = line_of(ANSWER_TYPE, &content, Some(&asked_t())).unwrap_err();
+        assert_eq!(
+            refused,
+            Unbuilt::Hidden {
+                part: "words".to_owned(),
+                character: format!("U+{:04X}", u32::from(hidden)),
+            }
+        );
+        let long = format!("{hidden}{}", "q".repeat(item::LINE));
+        let asked = body(&json!({"question": long, "options": asked_t()["options"]}));
+        assert!(matches!(
+            line_of(ANSWER_TYPE, &answered(), Some(&asked)),
+            Err(Unbuilt::Hidden { .. })
+        ));
+    }
+    let mut plain = answered();
+    plain.insert(
+        "words".to_owned(),
+        json!("Approve /changes/t\tas planned.\n"),
+    );
+    assert!(line_of(ANSWER_TYPE, &plain, Some(&asked_t())).is_ok());
+}
+
+/// Review G's low finding: a line says who wrote its record, as `by` and
+/// `written_by` label it; a record that names neither shows no label.
+#[test]
+fn a_line_says_who_wrote_its_record_and_one_naming_no_writer_says_nothing() {
+    let mut content = answered();
+    content.insert(
+        "by".to_owned(),
+        json!({"agent": "builder", "session": "s1"}),
+    );
+    content.insert("written_by".to_owned(), json!("plans/pane-answer"));
+    let line = line_of(ANSWER_TYPE, &content, Some(&asked_t())).unwrap();
+    assert!(
+        line.contains(" / by: agent builder, session s1, written_by plans/pane-answer / "),
+        "{line}"
+    );
+    let decision = body(&json!({"decision": "Ship it.", "by": {"person": "pat"}}));
+    assert_eq!(
+        line_of(DECISION_TYPE, &decision, None).unwrap(),
+        "decision: Ship it. / by: person pat"
+    );
+    let unlabelled = line_of(ANSWER_TYPE, &answered(), Some(&asked_t())).unwrap();
+    assert!(!unlabelled.contains("by:"), "{unlabelled}");
+}
+
+/// Review H's medium finding: a line shows at most [`item::ASKED`]
+/// characters of its question, so a round of several answers fits the
+/// [`READ`] limit the owner reads in the signer's time.
+#[test]
+fn a_line_shows_at_most_the_question_limit_and_a_short_question_whole() {
+    let long = "q".repeat(item::LINE);
+    let asked = body(&json!({"question": long, "options": asked_t()["options"]}));
+    let line = line_of(ANSWER_TYPE, &answered(), Some(&asked)).unwrap();
+    let (_, question) = line.split_once(" / ").unwrap();
+    assert_eq!(question.chars().count(), item::ASKED, "{line}");
+    let short = line_of(ANSWER_TYPE, &answered(), Some(&asked_t())).unwrap();
+    assert!(short.ends_with("asked: Approve?"), "{short}");
 }

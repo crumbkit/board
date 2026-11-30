@@ -6,17 +6,24 @@
 use board_ops::{Host, PluginError};
 use serde_json::{Map, Value};
 
-use super::{Bound, Item, digest, root_of};
+use super::bound::bound_of;
+use super::{Item, READ, digest, root_of};
 use crate::board;
 use crate::change::referenced;
+use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::ANSWER_TYPE;
-use crate::gates::{DECISION_TYPE, UNDERSTANDING_TYPE};
 use crate::gates::{option_of, repeated_option};
 
-/// The most characters of an item's line. The question, the only part a
-/// line may cut, is cut to fit; when the parts that are never cut pass this
-/// limit, the item is refused.
-pub(crate) const LINE: usize = 1_200;
+/// The most characters of an item's line, which is the most a whole round
+/// shows ([`READ`]). The question, the only part a line may cut, is cut to
+/// fit; when the parts that are never cut pass this limit, the item is
+/// refused.
+pub(crate) const LINE: usize = READ;
+/// The most characters of the question a line shows, label included, so a
+/// round of several answers still fits [`READ`]: the owner checks read the
+/// chosen option and `blocks`, which are never cut, and the question only
+/// says what was asked.
+pub(crate) const ASKED: usize = 160;
 /// The most characters of each part of a line that is never cut, label
 /// included: the chosen option, the words, the question's `blocks`, and a
 /// decision's `decides`, `refs`, `urls` and text. An item with a longer part
@@ -26,16 +33,6 @@ pub(crate) const PART: usize = 600;
 /// The fewest characters of the part of a line that may be cut, so the owner
 /// still sees what it is about when the uncut parts are long.
 const LEAST: usize = 60;
-/// The types of the records a round binds when an item's record points at
-/// one: the understanding check a data sign-off reads, and the flow draft
-/// an adoption reads. Other records an item points at, such as the change,
-/// its plan revisions or a task, change routinely and are bound by path
-/// only; the plan's revisions are judged by `gates::revision` instead.
-const BOUND_TYPES: [&str; 2] = [UNDERSTANDING_TYPE, "changes/flow/v1"];
-/// The fields of a bound record that later work adds to without changing
-/// what the owner signed off: an understanding check's rechecks.
-const UNBOUND_FIELDS: [&str; 1] = ["rechecks"];
-
 /// Where a record lives: the root of the board that holds it, as
 /// [`root_of`] names it, its path there, and whether that board is the one
 /// the caller reads.
@@ -93,6 +90,10 @@ pub(crate) enum Unbuilt {
         chars: usize,
         most: usize,
     },
+    /// This part of the line holds a character that shows nothing or
+    /// reorders the text around it, written `U+XXXX`, so the owner may read
+    /// other text than a gate does.
+    Hidden { part: String, character: String },
 }
 
 /// The item for the record at `inner` in `holder`, the board whose root is
@@ -123,23 +124,7 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
         return Err(Unbuilt::RepeatedOption(id.to_owned()));
     }
     let line = line_of(&kind, &body, asked.as_ref())?;
-    let pointed = pointed_at(&kind, &body, asked.as_ref());
-    let held = referenced(holder, &pointed).map_err(failed)?;
-    let bound = (pointed.into_iter())
-        .filter_map(|path| {
-            let (found, record) = held.get(&path)?;
-            BOUND_TYPES.contains(&found.as_str()).then(|| {
-                let mut signed = record.clone();
-                for field in UNBOUND_FIELDS {
-                    signed.remove(field);
-                }
-                Bound {
-                    digest: digest(&signed),
-                    path,
-                }
-            })
-        })
-        .collect();
+    let bound = bound_of(holder, &kind, &body, asked.as_ref()).map_err(failed)?;
     Ok(Item {
         board: root.to_owned(),
         path: inner.to_owned(),
@@ -152,44 +137,6 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
         bound,
         kind,
     })
-}
-
-/// The paths a gate may read through the record `body` of type `kind`: a
-/// decision's `decides`, `refs` and `urls`, and each path the chosen option
-/// of an answer's `question` names, such as an understanding check. Only
-/// paths of Board's own form count; a URL or a `<change>#<check>` names no
-/// record.
-fn pointed_at(
-    kind: &str,
-    body: &Map<String, Value>,
-    question: Option<&Map<String, Value>>,
-) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    let named: Vec<&str> = if kind == DECISION_TYPE {
-        (body.get("decides").and_then(Value::as_str).into_iter())
-            .chain(crate::gates::strings(body, "refs"))
-            .chain(crate::gates::strings(body, "urls"))
-            .collect()
-    } else {
-        (chosen(body, question)
-            .unwrap_or_default()
-            .split_whitespace())
-        .map(|word| word.trim_matches(|each: char| "`'\"()[],.;:".contains(each)))
-        .collect()
-    };
-    for path in named {
-        let plain = path
-            .chars()
-            .all(|each| each.is_alphanumeric() || "-_./".contains(each));
-        if path.len() > 1
-            && path.starts_with('/')
-            && plain
-            && !found.iter().any(|seen| seen == path)
-        {
-            found.push(path.to_owned());
-        }
-    }
-    found
 }
 
 /// The text of the option of `question` whose `id` is `answer`'s `choice`,
@@ -207,7 +154,11 @@ pub(crate) fn chosen<'a>(
 /// `blocks` in full, then its question, cut to fit. A decision's line gives
 /// what it `decides`, its `refs`, its `urls` and its text, all in full.
 /// Those are what the owner checks read, so the owner always sees them, and
-/// a record with one too long to show is refused ([`PART`], [`LINE`]).
+/// a record with one too long to show is refused ([`PART`], [`LINE`]). Each
+/// line then says who wrote the record, as its `by` and `written_by` label
+/// it, which no gate reads but which helps the owner spot a record he did
+/// not give. A record whose shown text holds a hidden character is refused
+/// ([`hidden`]).
 pub(crate) fn line_of(
     kind: &str,
     body: &Map<String, Value>,
@@ -225,6 +176,7 @@ pub(crate) fn line_of(
             labelled("refs", &listed("refs")),
             labelled("urls", &listed("urls")),
             labelled("decision", field("decision")),
+            labelled("by", &writer(body)),
         ];
         (kept, String::new())
     } else {
@@ -237,19 +189,25 @@ pub(crate) fn line_of(
             choice,
             labelled("words", field("words")),
             labelled("blocks", asked("blocks").unwrap_or_default()),
+            labelled("by", &writer(body)),
         ];
         let text = asked("question").unwrap_or(field("question"));
         (kept, labelled("asked", text))
     };
     let kept: Vec<String> = kept.into_iter().filter(|each| !each.is_empty()).collect();
+    for each in kept.iter().chain([&cut]) {
+        if let Some(found) = each.chars().find(|each| hidden(*each)) {
+            return Err(Unbuilt::Hidden {
+                part: label_of(each).to_owned(),
+                character: format!("U+{:04X}", u32::from(found)),
+            });
+        }
+    }
     for each in &kept {
         let chars = each.chars().count();
         if chars > PART {
-            let part = each
-                .split_once(':')
-                .map_or(each.as_str(), |(label, _)| label);
             return Err(Unbuilt::TooLong {
-                part: part.to_owned(),
+                part: label_of(each).to_owned(),
                 chars,
                 most: PART,
             });
@@ -263,7 +221,7 @@ pub(crate) fn line_of(
             most: LINE,
         });
     }
-    let room = LINE.saturating_sub(used).max(LEAST);
+    let room = LINE.saturating_sub(used).clamp(LEAST, ASKED);
     let cut = if cut.chars().count() > room {
         cut.chars().take(room - 1).collect::<String>() + "…"
     } else {
@@ -284,4 +242,61 @@ fn labelled(label: &str, text: &str) -> String {
     } else {
         format!("{label}: {text}")
     }
+}
+
+/// The label of a part of a line, the text before its first `:`.
+fn label_of(part: &str) -> &str {
+    part.split_once(':').map_or(part, |(label, _)| label)
+}
+
+/// Who wrote `body`, as its `by` and `written_by` label it: each part of
+/// `by` as `<part> <value>`, then `written_by <value>`; empty when it names
+/// neither.
+fn writer(body: &Map<String, Value>) -> String {
+    let mut said: Vec<String> = (body.get("by").and_then(Value::as_object).into_iter())
+        .flatten()
+        .filter_map(|(part, value)| Some(format!("{part} {}", value.as_str()?)))
+        .collect();
+    if let Some(written) = body.get("written_by").and_then(Value::as_str) {
+        said.push(format!("written_by {written}"));
+    }
+    said.join(", ")
+}
+
+/// Whether `each` shows nothing or changes how the text around it reads:
+/// a control character that is not whitespace (whitespace is made one
+/// space before this check), or a Unicode format character such as a
+/// bidirectional override, an isolate, a mark, a zero-width space or
+/// joiner, a word joiner, a soft hyphen, a byte-order mark or a tag.
+///
+/// This lists the format (Cf) characters of Unicode 16 by range rather
+/// than reading the general category from a crate, so a format character
+/// a later Unicode version adds is not refused until it is listed here;
+/// a crate such as `unicode-properties` replaces the list once Board takes
+/// that dependency.
+pub(crate) fn hidden(each: char) -> bool {
+    (each.is_control() && !each.is_whitespace())
+        || matches!(
+            u32::from(each),
+            0xAD | 0x600..=0x605
+                | 0x61C
+                | 0x6DD
+                | 0x70F
+                | 0x890..=0x891
+                | 0x8E2
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x202A..=0x202E
+                | 0x2060..=0x2064
+                | 0x2066..=0x206F
+                | 0xFEFF
+                | 0xFFF9..=0xFFFB
+                | 0x110BD
+                | 0x110CD
+                | 0x13430..=0x1343F
+                | 0x1BCA0..=0x1BCA3
+                | 0x1D173..=0x1D17A
+                | 0xE0001
+                | 0xE0020..=0xE007F
+        )
 }

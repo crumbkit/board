@@ -50,6 +50,8 @@ const ANSWER_MS = 15_000
 const LISTED = 100
 // changes.round names at most this many answers.
 const ROUND_MOST = 20
+// The code changes.round refuses a round with when its lines are too long for the owner to read.
+const TOO_LONG = 'changes::round::too_long'
 
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
@@ -342,15 +344,23 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
  * did not ask.
  */
 async function signRound($: EngineInterface, options: PluginOptions, local: Local): Promise<string> {
-  const records = local.unsigned.slice(0, ROUND_MOST)
+  let records = local.unsigned.slice(0, ROUND_MOST)
   if (records.length === 0) return ''
-  const ran = await board($, options, ['call', 'changes.round', ...records.map(r => `--records=${r}`)], ANSWER_MS).catch(() => null)
-  if (ran?.exitCode === 0) {
-    local.unsigned = local.unsigned.filter(r => !records.includes(r))
-    return roundText(records, parseRound(ran.stdout))
+  for (;;) {
+    const ran = await board($, options, ['call', 'changes.round', ...records.map(r => `--records=${r}`)], ANSWER_MS).catch(() => null)
+    if (ran?.exitCode === 0) {
+      local.unsigned = local.unsigned.filter(r => !records.includes(r))
+      const left = local.unsigned.length
+      return roundText(records, parseRound(ran.stdout)) + (left === 0 ? '' : `; ${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`)
+    }
+    // A round whose lines the owner cannot read in the signer's time asks for half as many answers; the rest wait for the next round.
+    if (ran !== null && records.length > 1 && refused(ran.stdout)?.split(' ')[0] === TOO_LONG) {
+      records = records.slice(0, Math.ceil(records.length / 2))
+      continue
+    }
+    const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
+    return `. No round was asked (${why}); run ${roundCommand(records)}`
   }
-  const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
-  return `. No round was asked (${why}); run ${roundCommand(records)}`
 }
 
 /** `items` joined as a sentence names them, such as `a, b and c`. */

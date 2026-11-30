@@ -27,8 +27,11 @@ pub(crate) const ROUND: &str = "changes.round";
 /// time the signer gives.
 pub(crate) const MOST: usize = 20;
 /// The most characters the lines of one round hold together, so the owner
-/// reads them all before the signer times out.
-pub(crate) const READ: usize = 6_000;
+/// reads them all before the signer times out after 20 seconds: about 200
+/// words, which a reader skims at about 600 words a minute. The parts a
+/// gate reads are shown whole and the question is cut first, so most of a
+/// line is what the owner signs.
+pub(crate) const READ: usize = 1_200;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundInput")]
@@ -248,6 +251,15 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
             ),
             [("path", json!(path)), ("id", json!(id))],
         ),
+        Unbuilt::Hidden { part, character } => refusal(
+            "changes::round::hidden_character",
+            format!(
+                "the {part} of {path} holds {character}, a character that shows nothing or \
+                 reorders the text around it, so the owner could read other text than the \
+                 gates read; write the record without it and ask again"
+            ),
+            [("path", json!(path)), ("character", json!(character))],
+        ),
         Unbuilt::TooLong { part, chars, most } => refusal(
             "changes::round::too_long",
             format!(
@@ -321,10 +333,12 @@ pub(crate) fn attached_records(host: &dyn Host, path: &str) -> Result<Referenced
     referenced(host, &attached(host, path)?)
 }
 
+mod bound;
 mod cover;
 mod item;
 mod unsigned;
 
+pub(crate) use bound::bound_of;
 #[cfg(test)]
 use cover::matching;
 pub(crate) use cover::{Rounds, approved, candidates, signed};

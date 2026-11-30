@@ -852,3 +852,138 @@ fn a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing()
     personal.sign(&[ANSWER]);
     assert_eq!(approval(&personal).0, "pass");
 }
+
+/// Both reviews' high finding, end to end: after the owner signs a round of
+/// the pane's answer approving plans/1, an agent rewrites the approved
+/// revision's text in place. The round binds the revision and its text, so
+/// owner-approval goes missing; unedited, it passes, and a round the owner
+/// signs of the edited plan passes it again.
+#[test]
+fn a_plan_edited_in_place_after_the_owner_signs_a_round_makes_owner_approval_missing() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+    let edited = PLAN.replace("A suite stops.", "A suite deletes every store it finds.");
+    let put = personal.run_in(
+        personal.board.workdir(),
+        &["put", "/changes/t/plans/1.md"],
+        &edited,
+    );
+    assert_eq!(put.code, 0, "{}", text(&put.stderr));
+    let (status, detail) = approval(&personal);
+    assert_eq!(status, "missing", "{detail}");
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// The same for the owner's decision whose `decides` names the revision.
+#[test]
+fn a_plan_edited_in_place_after_the_owner_signs_a_deciding_decision_makes_owner_approval_missing() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    decided(
+        &personal,
+        &["--decides", "/changes/t/plans/1", "--refs", "/changes/t"],
+    );
+    assert_eq!(approval(&personal).0, "pass");
+    personal.write(
+        "changes/t/plans/1.md",
+        &format!("{PLAN}\nAnd one more thing.\n"),
+    );
+    assert_eq!(approval(&personal).0, "missing");
+}
+
+/// The fixture with an attached data understanding check and the approval
+/// question `changes ask` files, answered `approve`, and the owner's signed
+/// changes.approve of it: data-signed passes with no round.
+fn approved_with_data() -> Personal {
+    let personal = asked("Approve the plan.");
+    let record = json!({
+        "$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data",
+        "questions": [{"question": "Q?", "answer": "A.", "design": "A."}],
+    });
+    personal.write("changes/t/understanding/data.json", &record.to_string());
+    let attach = [
+        "call",
+        "changes.attach",
+        "--path",
+        "/changes/t",
+        "--ref",
+        "/changes/t/understanding/data",
+    ];
+    assert_eq!(personal.run(&attach).code, 0);
+    let input = json!({"path": "/changes/t", "project": "a", "by": {"session": "local_0a1b"}});
+    let ran = personal.run_in(
+        personal.board.workdir(),
+        &["--json", "call", "changes.ask"],
+        &input.to_string(),
+    );
+    let question = json(&ran)["data"]["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let answer = called(
+        &personal,
+        "plans.answer",
+        &["--path", &question, "--option", "approve"],
+    );
+    assert_eq!(answer.0, 0, "{}", answer.1);
+    let asked = called(&personal, "changes.approve", &["--path", "/changes/t"]).1;
+    let effect = asked["data"]["output"]["effect"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    personal.answer(&effect, "approve");
+    assert_eq!(data_signed(&personal), "pass");
+    personal
+}
+
+/// The status of the change's data-signed check.
+fn data_signed(personal: &Personal) -> Value {
+    let (_, next) = called(personal, "changes.next", &["--path", "/changes/t"]);
+    let gate = next["data"]["output"]["gate"].as_array().unwrap().clone();
+    (gate.into_iter())
+        .find(|each| each["check"] == "data-signed")
+        .unwrap()["status"]
+        .clone()
+}
+
+/// Review G's medium finding: the owner's signed changes.approve binds the
+/// question its answer answers and the understanding check its option
+/// names, as a round does, so rewriting the understanding check afterwards
+/// makes data-signed missing; unedited it passes.
+#[test]
+fn a_signed_approve_stops_covering_its_answer_once_the_understanding_check_is_rewritten() {
+    let personal = approved_with_data();
+    let mut record = personal.record("/changes/t/understanding/data").unwrap();
+    record["questions"][0]["answer"] = json!("Every viewer's name.");
+    personal.write("changes/t/understanding/data.json", &record.to_string());
+    assert_eq!(data_signed(&personal), "missing");
+    let twin = approved_with_data();
+    assert_eq!(data_signed(&twin), "pass");
+}
+
+/// Review H's low finding: `changes round` refuses an answer whose shown
+/// text holds a bidirectional override, with its code, and writes nothing;
+/// the same answer without it asks.
+#[test]
+fn round_refuses_an_answer_holding_a_hidden_character_and_asks_its_twin() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    let mut answer = personal.record(ANSWER).unwrap();
+    let override_mark = char::from_u32(0x202E).unwrap();
+    answer["words"] = json!(format!("Yes{override_mark}, approve it."));
+    personal.write("projects/a/answers/q.json", &answer.to_string());
+    let (exit, refused) = called(&personal, "changes.round", &["--records", ANSWER]);
+    assert_ne!(exit, 0, "{refused}");
+    assert_eq!(
+        refused["code"], "changes::round::hidden_character",
+        "{refused}"
+    );
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    answer["words"] = json!("Yes, approve it.");
+    personal.write("projects/a/answers/q.json", &answer.to_string());
+    let (exit, asked) = called(&personal, "changes.round", &["--records", ANSWER]);
+    assert_eq!(exit, 0, "{asked}");
+    assert_eq!(asked["data"]["output"]["state"], "asked");
+}

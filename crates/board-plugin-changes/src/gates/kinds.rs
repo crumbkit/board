@@ -399,24 +399,6 @@ pub(super) fn owner_choices(observed: &Observed) -> impl Iterator<Item = (&str, 
         .filter_map(|(path, body)| Some((path, chosen_option(observed, body)?)))
 }
 
-/// Whether `text` names `path` whole, and not as part of a longer path: a
-/// `#` after it joins it, as a fragment does, and so does a `?` or a `.`
-/// before a letter or digit, as a query or an extension does. A `.` that
-/// ends a sentence does not join.
-pub(crate) fn names_whole(text: &str, path: &str) -> bool {
-    let joined = |next: char| next.is_alphanumeric() || "-_/".contains(next);
-    (text.match_indices(path)).any(|(at, _)| {
-        let after = &text[at + path.len()..];
-        let longer = after
-            .strip_prefix(['?', '.'])
-            .is_some_and(|rest| rest.starts_with(char::is_alphanumeric));
-        !text[..at].ends_with(joined)
-            && !after.starts_with(joined)
-            && !after.starts_with('#')
-            && !longer
-    })
-}
-
 /// The attached answer from the owner whose chosen option names `named`,
 /// a `<change>#<check id>`, whole.
 pub(super) fn answered_waiver<'a>(observed: &'a Observed, named: &str) -> Option<&'a str> {
@@ -790,6 +772,9 @@ pub(super) fn flow_valid_missing(observed: &Observed) -> Option<String> {
     }
     (!said.is_empty()).then(|| said.join("; "))
 }
+
+mod whole;
+pub(crate) use whole::{names_whole, whole_paths};
 
 #[cfg(test)]
 mod tests;

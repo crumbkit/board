@@ -44,10 +44,11 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 }
 
 /// What a check that counts the owner's answers says, as
-/// `kinds::owners_judged` judges it, or for a carried check: missing only
-/// when no approval counts and at least one approving record lapsed through
-/// an added path (`revision::differences`), or when Board refused to list
-/// the plan's revisions. After plan, any other lapse is not judged.
+/// `kinds::owners_judged` judges it, or for a carried check: missing when
+/// no approving record is attached at all, when no approval counts and at
+/// least one approving record lapsed through an added path
+/// (`revision::differences`), or when Board refused to list the plan's
+/// revisions. After plan, any other lapse is not judged.
 ///
 /// An approval counts only when the owner signed it, but the lapse is judged
 /// over every approving record, signed or not: a change past plan whose
@@ -72,10 +73,15 @@ pub(crate) fn owners_judged(
         owner_signed: None,
         ..rules.clone()
     };
-    let by_paths: Vec<(String, Standing)> = (revision::approvals(observed, each, &unsigned, None)
-        .into_iter())
-    .filter(|(_, standing)| standing.lapsed_by_paths())
-    .collect();
+    let every = revision::approvals(observed, each, &unsigned, None);
+    // With no approving record at all, signed or not, nothing can lapse, so
+    // the change has no approval to carry: it waits on the owner as in plan.
+    if every.is_empty() {
+        return Some(Err(revision::unmet(observed)));
+    }
+    let by_paths: Vec<(String, Standing)> = (every.into_iter())
+        .filter(|(_, standing)| standing.lapsed_by_paths())
+        .collect();
     Some(match revision::lapsed(observed, &by_paths) {
         Some(lapsed) if !counts => Err(lapsed),
         _ => Ok(String::new()),

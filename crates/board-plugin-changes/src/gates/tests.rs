@@ -1129,6 +1129,13 @@ fn the_build_gate_needs_two_matching_rechecks_on_each_attached_understanding_che
             (RUN, run(&json!({}))),
             (UNDERSTOOD, understood),
             ("/d/s", signed(&[UNDERSTOOD])),
+            (
+                "/d/plan",
+                (
+                    "plans/decision/v1",
+                    json!({"refs": [PATH], "decides": "/changes/t/plans/1"}),
+                ),
+            ),
         ]))
         .with(json!({"head": HEAD}))
     };

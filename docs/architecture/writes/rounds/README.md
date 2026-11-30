@@ -30,24 +30,45 @@ board's mounts, and reads the record there. Each item names:
   same id has no chosen option: `changes round` refuses an answer to it,
   no item matches one, and no gate reads either option;
 - `line`: what the owner reads. An answer's line gives the chosen option's
-  id and text, the answer's words and the question's `blocks` in full, as
-  `chose [approve]: <text> / words: <words> / blocks: <change> / asked:
-  <question>`, and cuts only the question, to fit 1,200 characters. A
-  decision's line gives what it `decides`, its `refs`, its `urls` and its
-  text, all in full. Each part shown in full holds at most 600 characters,
-  its label included, and the whole line at most 1,200, so a line never
-  hides text a gate reads; a record with a longer part is refused rather
-  than cut. The cut question keeps at least 60 characters;
-- `bound`: each understanding check (`changes/understanding/v1`) and flow
-  draft (`changes/flow/v1`) that a decision's `decides`, `refs` or `urls`
-  name, or that the chosen option of an answer names, with the SHA-256 of
-  its canonical JSON without its `rechecks`. Data sign-off and flow
-  adoption read those records through the decision or answer, so rewriting
-  one after the round, or writing one where the round found none, stops
-  the item counting, while a recheck added later does not. Other records
-  an item points at, such as the change, its plan revisions or a task,
-  change routinely and stay bound by path; the plan's revisions are judged
-  by the approval's revision rules.
+  id and text, the answer's words, the question's `blocks` and who wrote
+  the answer in full, as `chose [approve]: <text> / words: <words> /
+  blocks: <change> / by: <by and written_by> / asked: <question>`, and cuts
+  only the question, to at most 160 characters with its label. A
+  decision's line gives what it `decides`, its `refs`, its `urls`, its
+  text and who wrote it, all in full. The `by` part shows each part of the
+  record's `by` and its `written_by`; no gate reads them, but they help the
+  owner spot a record he did not give. Each part shown in full holds at
+  most 600 characters, its label included, and the whole line at most
+  1,200, so a line never hides text a gate reads; a record with a longer
+  part is refused rather than cut. The cut question keeps at least 60
+  characters. A record whose shown text holds a control character other
+  than whitespace, or a Unicode format character such as a bidirectional
+  override or isolate, a zero-width space or joiner, a soft hyphen or a
+  byte-order mark, is refused, because the owner could read other text
+  than a gate reads;
+- `bound`: each record of these types that a decision's `decides`, `refs`
+  or `urls` name, or that a path in its text names, or that the chosen
+  option of an answer names, found as the gates find a path in that text
+  (`names_whole`: a path next to `!`, `?`, `<`, `{` or any other
+  character that cannot join a path counts), with the SHA-256 of its
+  canonical JSON without the fields later work adds:
+
+  | Type | Left out of the digest | Read by |
+  | --- | --- | --- |
+  | `changes/plan/v1` | `records`, which attaching adds | owner-approval |
+  | `changes/understanding/v1` | `rechecks` | data-signed |
+  | `changes/flow/v1` | nothing | flow adoption |
+  | `evals/eval/v1` | `decision`, which records the adoption | flow adoption |
+  | `artifacts/version/v1` | nothing | mockups |
+
+  For a plan revision the item also binds its text, by the text's path and
+  the SHA-256 of its bytes, so an edit of the approved plan's record or its
+  `.md` in place stops the item counting; a path to the `.md` binds the
+  revision beside it too. Rewriting a bound record after the round, or
+  writing one where the round found none, stops the item counting, while
+  a recheck or an attached record added later does not. Other records an
+  item names, such as the change itself or a task, change routinely and
+  stay bound by path.
 
 The round asks Board's existing `decide` for the capability `changes.round`
 at `/rounds/<id>` in the personal board, showing `{"round": [items]}`. The
@@ -58,6 +79,11 @@ covers every item and no other list. The statement is the `board/approve/v1`
 approval that `Effect::approval` builds for every capability, signed in the
 same namespace, so a round adds no statement layout and no namespace.
 
+The round's limit is 1,200 characters of lines, about 200 words, which a
+reader skims in the signer's 20 seconds at about 600 words a minute. A round
+of several answers therefore names few items; split a longer list into
+several rounds.
+
 `changes round` refuses before it writes anything:
 
 | Code | When |
@@ -67,7 +93,8 @@ same namespace, so a round adds no statement layout and no namespace.
 | `changes::round::unread` | a path reaches no record, or Board cannot read it, or Board cannot read the owner's rounds for `--unsigned` |
 | `changes::round::not_owner_record` | a record is not a `plans/answer/v1` or a `plans/decision/v1` |
 | `changes::round::repeated_option` | an answer's question gives two options the same id |
-| `changes::round::too_long` | a part of a line shown in full passes 600 characters, a line passes 1,200, or the lines of the round together pass 6,000, which the owner cannot read in the signer's 20 seconds |
+| `changes::round::too_long` | a part of a line shown in full passes 600 characters, or the lines of the round together pass 1,200, which the owner cannot read in the signer's 20 seconds |
+| `changes::round::hidden_character` | a part of a line holds a control, bidirectional, zero-width or other format character |
 
 Board stores a round at `/rounds/<id>` rather than at a time, as the plan
 first said, because the same list then asks at the same path and gets the
@@ -122,7 +149,7 @@ For each round with a matching item, observe then checks the round as
 `changes round` would have built it:
 
 1. A round with no items or more than 20, one whose lines together pass
-   6,000 characters, or one kept at a path its items do not give, counts
+   1,200 characters, or one kept at a path its items do not give, counts
    for nothing, since `changes round` never asks one.
 2. Observe rebuilds every item from the current records, in the board each
    names, and the round counts only when the rebuilt list equals the signed
@@ -134,7 +161,9 @@ For each round with a matching item, observe then checks the round as
 
 The paths those rounds name form `Observed::covered`, with the answer a
 signed `changes.approve` followed when that approval's statement binds the
-answer's digest (`answer_digest`). An approval signed before rounds has no
+answer as a round binds it: its digest (`answer_digest`), its question's
+digest (`question_digest`) and the records its chosen option names
+(`bound`). An approval signed before rounds has no
 `answer_digest`. It still approves the plan, but it covers no answer. The
 predicate `gates::owner_gave` is true only for a path in that set.
 
@@ -152,7 +181,22 @@ check that a later phase carries judges a lapse over every approving answer
 and decision, signed or not. So a change past plan whose approval no round
 covers yet keeps its phase, and still goes back to the owner when a later
 revision adds a path that lapses that approval: any added path that is
-not a test, doc or CHANGELOG path, as before rounds.
+not a test, doc or CHANGELOG path, as before rounds. A change past plan
+with no approving answer or decision attached at all, signed or not, has
+no approval to carry, so the carried check is missing and the change waits
+on the owner as in plan.
+
+## Differences the owner accepts
+
+A conformance difference that names a `question` stops blocking only when
+an attached answer to it that a round the owner signed names chose the
+question's `accept` option, the question `blocks` the change, and the
+question or the chosen option names the difference's element. So one
+acceptance clears only the differences the owner read about in this
+change. A difference whose `accepted` names an answer needs the same
+naming. The detail names the code that says why a difference still blocks
+(`changes::ux::question_*` and `changes::ux::acceptance_*`, listed in
+plugins/changes/README.md).
 
 ## Crash points
 
@@ -183,6 +227,15 @@ not a test, doc or CHANGELOG path, as before rounds.
 - `crates/board-plugin-changes/src/round/tests.rs::a_round_whose_lines_pass_the_reading_limit_is_refused_and_one_at_it_is_admitted`
 - `crates/board-plugin-changes/src/round/tests.rs::a_decision_stops_counting_once_the_understanding_check_its_refs_name_is_rewritten`
 - `crates/board-plugin-changes/src/round/tests.rs::an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rewritten`
+- `crates/board-plugin-changes/src/round/tests.rs::an_answer_stops_counting_once_the_plan_revision_it_approves_is_edited_in_place`
+- `crates/board-plugin-changes/src/round/tests.rs::a_decision_stops_counting_once_the_plan_revision_it_decides_is_edited_in_place`
+- `crates/board-plugin-changes/src/round/tests.rs::an_option_naming_a_record_next_to_any_punctuation_binds_it_as_the_gates_find_it`
+- `crates/board-plugin-changes/src/round/tests.rs::a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritten`
+- `crates/board-plugin-changes/src/round/tests.rs::a_record_whose_shown_text_holds_a_hidden_character_is_refused_and_its_twin_builds`
+- `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_with_no_approving_record_waits_on_the_owner_and_one_with_an_answer_does_not`
+- `crates/board-plugin-changes/src/gates/tests/design.rs::an_accept_answer_clears_only_a_difference_its_question_names_for_this_change`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_plan_edited_in_place_after_the_owner_signs_a_round_makes_owner_approval_missing`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_approve_stops_covering_its_answer_once_the_understanding_check_is_rewritten`
 - `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_approval`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_answer_does_not_approve_another_change_once_its_question_is_rewritten`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing`
@@ -198,12 +251,20 @@ not a test, doc or CHANGELOG path, as before rounds.
 - No gate counts an answer or a decision unless an approved round, or a
   signed `changes.approve` statement, names its path with its current
   content, and, for an answer, its question's current content, and the
-  current content of each record it binds.
+  current content of each record it binds: the plan revision it approves
+  and that revision's text, and each understanding check, flow draft, eval
+  and mockup version it names.
+- An item names its board root, path, type, digest, and for an answer its
+  `question` digest and `chosen` text, its `line`, and its `bound` records;
+  a round counts only when every one of these, rebuilt from the current
+  records, is what the owner signed.
+- What an item does not bind stays bound by path only: the change record
+  itself, tasks, and any other record type the table above does not list.
 - A round counts only when every item it names, rebuilt from the current
   records, is the item the owner was shown.
 - A round's effect id covers the board root, path, type and digest of every
   item, so a signature over one list never covers another.
-- A round names at most 20 items, and its lines hold at most 6,000
-  characters, no part shown in full over 600.
+- A round names at most 20 items, and its lines hold at most 1,200
+  characters, no part shown in full over 600 and no hidden character.
 - A pending round that the owner never answers covers nothing, and a later
   round may name the same items.

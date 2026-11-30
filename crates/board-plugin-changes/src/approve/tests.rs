@@ -5,7 +5,7 @@ use board_model::{Code, Fields, Refusal};
 use board_ops::{DecideReport, Shown};
 use serde_json::{Map, Value, json};
 
-use super::{Content, Output, State, chosen, followed, outcome, signed};
+use super::{Binding, Content, Output, State, chosen, followed, outcome, signed};
 use crate::change::Referenced;
 use crate::gates::{Approval, Observed};
 use crate::records::Kind;
@@ -127,10 +127,29 @@ fn content(digest: &str) -> Content {
     }
 }
 
+/// Each answer `chosen` gives of `observed`, with what binds it as
+/// `binding` builds it for an option that names no record to bind.
+fn bindings(observed: &Observed) -> Vec<(&str, &str, Option<Binding>)> {
+    (chosen(observed).into_iter())
+        .map(|(answer, option)| {
+            let (_, body) = observed.records.get(answer).unwrap();
+            let question = (body.get("question").and_then(Value::as_str))
+                .and_then(|question| observed.records.get(question))
+                .map(|(_, asked)| crate::round::digest(asked));
+            let binding = Binding {
+                digest: crate::round::digest(body),
+                question,
+                bound: Vec::new(),
+            };
+            (answer, option, Some(binding))
+        })
+        .collect()
+}
+
 #[test]
 fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signed() {
     let named = observed(PATH);
-    let answers = chosen(&named);
+    let answers = bindings(&named);
     let revisions = [
         ("/changes/t/plans/2".to_owned(), content("sha256:2")),
         ("/changes/t/plans/1".to_owned(), content("sha256:1")),
@@ -187,7 +206,7 @@ fn answer_digest_of(shown: &Shown) -> Option<String> {
 #[test]
 fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it_bound() {
     let named = observed(PATH);
-    let answers = chosen(&named);
+    let answers = bindings(&named);
     let revisions = [(PLAN.to_owned(), content("sha256:1"))];
     let report = || DecideReport {
         capability: "changes.approve".to_owned(),
@@ -230,7 +249,7 @@ fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it
     (answer.1)
         .1
         .insert("words".to_owned(), json!("Changed after signing."));
-    let answers = chosen(&edited);
+    let answers = bindings(&edited);
     assert_eq!(
         signed(&edited, &revisions, &answers, owner_signed(Some(bound))),
         Approval::None
