@@ -73,6 +73,7 @@ type Zeroed = Stated & {
   state: string
   code?: string
 }
+type Patterned = Stated & { files: number; findings?: unknown[]; omitted?: number | null; unreadable?: unknown[] }
 
 /** `, N unreadable` when a measured rule could not read N of its files. */
 function unread(list: unknown[] | undefined): string {
@@ -83,6 +84,14 @@ function unread(list: unknown[] | undefined): string {
 function pins(v: Pinned): string {
   const behind = Array.isArray(v.behind) ? v.behind.length : 0
   return behind > 0 ? `${behind} older than ${v.at_least}` : `every pin at least ${v.at_least}`
+}
+
+/** What a pattern rule found, such as `3 matches in 14 files` or `no match in 1 file`. */
+function matched(p: Patterned): string {
+  const found = (Array.isArray(p.findings) ? p.findings.length : 0) + (typeof p.omitted === 'number' ? p.omitted : 0)
+  const files = `${p.files} file${p.files === 1 ? '' : 's'}`
+  if (found === 0) return `no match in ${files}`
+  return `${found} match${found === 1 ? '' : 'es'} in ${files}`
 }
 
 /** A run's age in whole minutes, hours or days. */
@@ -122,7 +131,8 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
   if (found !== null && Array.isArray(found.stated) && Array.isArray(found.measured)) {
     const versionList = Array.isArray(found.versions) ? (found.versions as Pinned[]) : []
     const zeroList = Array.isArray(found.zeros) ? (found.zeros as Zeroed[]) : []
-    const all = [...(found.measured as Measured[]), ...versionList, ...zeroList, ...(found.stated as Stated[])]
+    const patternList = Array.isArray(found.patterns) ? (found.patterns as Patterned[]) : []
+    const all = [...(found.measured as Measured[]), ...versionList, ...zeroList, ...patternList, ...(found.stated as Stated[])]
     if (!all.every(item => typeof item.rule === 'string')) {
       return { kind: 'failed', root, code: UNREADABLE, message: 'rules.check named a rule in a way this mod does not read; update the mod and Board together' }
     }
@@ -147,6 +157,13 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       usage: zeroes(z),
       ...closing(z),
     }))
+    const patterns = patternList.map(p => ({
+      kind: (p.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
+      rule: p.rule,
+      requirement: p.requirement,
+      usage: `${matched(p)}${unread(p.unreadable)}`,
+      ...closing(p),
+    }))
     const stated = (found.stated as Stated[]).map(s => ({
       kind: (s.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
       rule: s.rule,
@@ -157,7 +174,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
     const warnings = (Array.isArray(found.warnings) ? (found.warnings as Warning[]) : []).filter(
       w => typeof w?.code === 'string' && typeof w?.detail === 'string',
     )
-    const rules = [...measured, ...versions, ...zeros, ...stated]
+    const rules = [...measured, ...versions, ...zeros, ...patterns, ...stated]
     return { kind: 'read', root, rules, ...(warnings.length > 0 ? { warnings } : {}) }
   }
   const failed = failure(exitCode, stdout, stderr)
