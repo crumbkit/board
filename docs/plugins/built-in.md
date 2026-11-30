@@ -1,7 +1,7 @@
 # Built-in plugins
 
-This file holds detail for docs/plugins.md. It says how Board calls a compiled-in
-plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
+This file holds detail for docs/plugins.md. It says how Board calls compiled-in
+plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
 [`foreign`](built-in/foreign.md), `github`, [`handoff`](built-in/handoff.md), `jira`, [`map`](built-in/map.md), `notes`, `params`, `places`, [`priorities`](built-in/priorities.md), `prompts`, `review`, `rules`, `service-map`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), `changes` and
 [`requests`](built-in/requests.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
@@ -17,7 +17,7 @@ plugin. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `
 
 - `Plugin` (`Sync`):
   - `manifest()` returns the same `Manifest` that `plugin.json` parses into,
-    with `run` empty or left out.
+    with `run` empty or absent.
   - `schemas()` returns the schema shipped for each declared type. A declared
     type without a compiling schema is `board::plugin::bad_manifest`.
   - `call(host, capability, input)` returns the output, or a `PluginError`
