@@ -18,11 +18,34 @@ opened in a test that names no gitleaks checks nothing.
 
 - A credential is anything gitleaks 8.27.0 or later finds with its built-in
   rules. `board_ops::gitleaks` runs it, and autosync uses the same version
-  check, hidden variables and report reader. Releases 8.19 to 8.26 read
-  stdin in 10 KB chunks and number each chunk's lines from 1, so a finding
-  past the first chunk would map to an early line that HEAD may hold, and
-  a secret across a chunk edge is missed; 8.27.0 numbers lines from the
-  start of the input.
+  check, hidden variables and report reader. Releases 8.19 to 8.26 number
+  each chunk's lines from 1, so a finding past the first chunk would map to
+  an early line that HEAD may hold; 8.27.0 numbers lines from the start of
+  the input.
+- gitleaks 8.27.0 to 8.30.1 still read stdin in fragments and match each
+  alone: one read of up to 100,000 bytes, of whatever size the pipe gives,
+  then byte by byte, up to 25,000 more, until a blank line. A match that
+  crosses a fragment's end is in neither fragment, so an input with no
+  blank line for 25,000 bytes once hid a token at a fixed byte. Board sends
+  an input over 20,000 bytes as windows of at most 20,000 bytes
+  (`board_ops::gitleaks` windows), each ending at a line start when one is
+  within 2,000 bytes, neighbours sharing at least 12,000 bytes, and each
+  followed by a blank line and the line `board`. A blank line then comes
+  within 20,008 bytes of every byte, so every fragment ends between two
+  windows, and every match up to 12,000 bytes long, which takes in a
+  16384-bit RSA private key, is whole in at least one window. Board numbers
+  each finding back to its input line and column, keeps a finding two
+  windows both report once, and widens one that crosses from one window
+  into the next to the whole lines either holds of it. The line `board`
+  also comes before the check token, so an input whose last line ends with
+  `api key:` cannot make a match with the token. The windows leave three
+  cases. A match that spans a blank line of the input itself, such as the
+  gap after an encrypted private key's headers, is cut when a gitleaks read
+  happens to end before that blank line, as in any gitleaks scan. A match
+  longer than 12,000 bytes that a window cuts is found only if the rule
+  still matches the part one window holds. A match cut at a window's edge
+  can also be reported where the input holds none whole, and Board refuses
+  it as a finding.
 - Every write sends gitleaks the whole of each file whose text differs
   from the file's blob in HEAD, each new path, logical and in the working
   tree, and the commit message with its `Board-Bulk` trailer. No prefilter
@@ -77,12 +100,14 @@ dropped or kept field's pointer, to one gitleaks process and shows each
 span a finding covers as `*`; a second scan checks the result, and a text
 gitleaks still flags shows as `*` whole. When gitleaks skips the texts read
 together, each is redacted alone, and a text it still skips alone shows as
-`*` whole, since nothing proves what it holds. gitleaks 8.30.1 gives byte columns
-from 1 on its input's first line and from 2 on later lines, and every text
-comes after the `board` line, so each is on a later line. A decoded match,
-such as one in `U+` escapes, can end before it starts, so the span cut
-runs one byte past its end, and to the end of the line when its end comes
-first. A text gitleaks finds nothing in is shown as it
+`*` whole, since nothing proves what it holds. The texts are sent in the
+same windows as every scan, so a token is cut wherever it sits in a long
+text. gitleaks 8.30.1 gives byte columns from 1 on a fragment's first line
+and from 2 on later lines, and a window can start a fragment, so the span
+cut starts one byte before the column counted from 2 and runs one byte
+past its end. A decoded match, such as one in `U+` escapes, can end before
+it starts, so the span then runs to the end of the line, and a match that
+crosses from one window into the next is cut as the whole lines it spans. A text gitleaks finds nothing in is shown as it
 is, however long.
 
 The command line does the same for everything a failed run prints, on

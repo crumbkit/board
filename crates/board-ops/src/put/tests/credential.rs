@@ -874,6 +874,7 @@ fn an_approved_credential_put_through_a_mount_names_the_mounted_commit_that_stor
 }
 
 mod echo;
+mod fragments;
 mod shapes;
 mod sniffed;
 

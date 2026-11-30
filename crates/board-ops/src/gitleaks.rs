@@ -25,6 +25,7 @@ pub const LEAD: &str = "board\n";
 
 mod canary;
 pub use canary::Checked;
+mod windows;
 
 /// The variables that would point gitleaks at another config.
 pub const HIDDEN: [&str; 2] = ["GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"];
@@ -250,9 +251,10 @@ impl Gitleaks {
     /// in an empty scratch directory, so no gitleaks file in a board can
     /// widen what passes. It ignores `gitleaks:allow` comments, so only the
     /// owner's approval lets a credential through. The input goes after
-    /// [`LEAD`] and before a check token ([`Checked`]), and lines come back
-    /// numbered as in `input`, without the token's finding. A report that
-    /// lacks the token refuses as [`Unscanned::Skipped`].
+    /// [`LEAD`], in windows that no gitleaks fragment cuts, and before a
+    /// check token ([`Checked`]), and lines come back numbered as in
+    /// `input`, without the token's finding. A report that lacks the token
+    /// refuses as [`Unscanned::Skipped`].
     pub fn stdin(&self, input: &[u8]) -> Result<Vec<Reported>, Unscanned> {
         let state = self.state.as_deref().ok_or(Unscanned::NoCache)?;
         let checked = Checked::new(input).ok_or(Unscanned::Unchecked)?;
@@ -306,11 +308,14 @@ impl Gitleaks {
     /// A second scan checks the result, and a text in which gitleaks still
     /// finds one is shown as `*` whole.
     ///
-    /// gitleaks 8.30.1 gives byte columns from 2 on every line after the
-    /// first, and [`LEAD`] is the first; a decoded match, such as one in
-    /// `U+` escapes, can end before it starts. The span shown runs one byte
-    /// past its end, so it covers the match whether a release counts from 1
-    /// or 2, and to the end of its last line when its end comes first.
+    /// The texts go in the same windows as every scan, so a span is found
+    /// wherever it sits in a long text. gitleaks 8.30.1 gives byte columns
+    /// from 1 on a fragment's first line and from 2 on every later line,
+    /// and a window can start a fragment; a decoded match, such as one in
+    /// `U+` escapes, can end before it starts. The span shown starts one
+    /// byte early and runs one byte past its end, so it covers the match
+    /// whether a line counts from 1 or 2, and to the end of its last line
+    /// when its end comes first.
     ///
     /// When gitleaks skips the texts read together ([`Unscanned::Skipped`]),
     /// each is redacted alone, and one it still skips is shown as `*` whole,

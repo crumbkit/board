@@ -390,6 +390,27 @@ fn a_refused_command_line_prints_no_token_and_quotes_a_plain_value_as_given() {
 }
 
 #[test]
+fn a_refused_put_whose_long_expect_holds_a_token_prints_no_token_at_any_offset_and_its_twin_quotes_the_value()
+ {
+    let (scenario, token) = (uncommitted(), secret());
+    // gitleaks 8.30.1 once cut its fragments near these bytes of a long
+    // value with no blank line, so the redaction missed a token there.
+    for pad in (119_150..=119_200)
+        .step_by(10)
+        .chain((90_450..=90_550).step_by(25))
+    {
+        let value = format!("{} {token}", "w".repeat(pad));
+        let (code, shown) = scanning_run(&scenario, &["put", "/tasks/a", "--expect", &value]);
+        assert_ne!(code, 0, "pad {pad}");
+        assert!(!shown.contains(&token[4..]), "pad {pad}");
+    }
+    let plain = format!("{} plain7name", "w".repeat(119_190));
+    let (code, shown) = scanning_run(&scenario, &["put", "/tasks/a", "--expect", &plain]);
+    assert_ne!(code, 0);
+    assert!(shown.contains("plain7name"), "the plain value is quoted");
+}
+
+#[test]
 fn an_unknown_flag_whose_token_sits_after_a_signature_gitleaks_skips_is_never_printed_and_its_twin_shows_only_the_token_cut()
  {
     let (scenario, token) = (uncommitted(), secret());

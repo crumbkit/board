@@ -1,10 +1,14 @@
 //! The check token every `gitleaks stdin` input ends with, so a scan
-//! proves it read its input. gitleaks scans nothing and exits 0 when the
-//! first bytes it reads match a file type it does not read, and some types
-//! are matched at a fixed offset (`DICM` at byte 128, `ustar` at 257,
-//! `CD001` at 32769), so no first line Board adds can rule every skip out.
-//! A report that lacks the token is a skipped input.
+//! proves gitleaks did not skip its input. gitleaks scans nothing and
+//! exits 0 when the first bytes it reads match a file type it does not
+//! read, and some types are matched at a fixed offset (`DICM` at byte 128,
+//! `ustar` at 257, `CD001` at 32769), so no first line Board adds can rule
+//! every skip out. A report that lacks the token is a skipped input. The
+//! token proves only that gitleaks did not skip the input and read to its
+//! end. The windows of [`super::windows`] are what keep each match up to
+//! 12,000 bytes whole in one of gitleaks's fragments.
 
+use super::windows::Layout;
 use super::{LEAD, Reported};
 
 /// The characters of the token's random part.
@@ -34,10 +38,11 @@ fn fresh() -> Option<String> {
     Some(token)
 }
 
-/// One scan's input as gitleaks reads it: [`LEAD`], the input, and a line
+/// One scan's input as gitleaks reads it: [`LEAD`], the input's windows,
+/// each followed by a blank line and the line `board`, and a line
 /// holding a fresh check token, with the line the token is on.
 pub struct Checked {
-    bytes: Vec<u8>,
+    layout: Layout,
     /// From 1, in what gitleaks reads.
     line: u64,
 }
@@ -52,33 +57,27 @@ impl std::fmt::Debug for Checked {
 }
 
 impl Checked {
-    /// `input` between [`LEAD`] and a fresh check token, or `None` when no
-    /// token can be made.
+    /// `input` laid out in windows between [`LEAD`] and a fresh check
+    /// token, or `None` when no token can be made.
     pub fn new(input: &[u8]) -> Option<Self> {
         let token = fresh()?;
-        let mut bytes = Vec::with_capacity(LEAD.len() + input.len() + token.len() + 2);
-        bytes.extend_from_slice(LEAD.as_bytes());
-        bytes.extend_from_slice(input);
-        if !bytes.ends_with(b"\n") {
-            bytes.push(b'\n');
-        }
-        let before = (bytes.iter()).fold(0_u64, |lines, byte| lines + u64::from(*byte == b'\n'));
-        let line = before.saturating_add(1);
-        bytes.extend_from_slice(token.as_bytes());
-        bytes.push(b'\n');
-        Some(Self { bytes, line })
+        let mut layout = Layout::new(LEAD, input);
+        let line = layout.token_line();
+        layout.bytes.extend_from_slice(token.as_bytes());
+        layout.bytes.push(b'\n');
+        Some(Self { layout, line })
     }
 
     /// What gitleaks reads on stdin.
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+        &self.layout.bytes
     }
 
-    /// The findings of `found` in the input, each line numbered as in the
-    /// input after [`LEAD`], or `None` when no finding is on the token's
-    /// line, so gitleaks skipped the input. A finding on the lead line is
-    /// numbered 0.
+    /// The findings of `found` in the input, each numbered as in the input
+    /// and each found in more than one window kept once, or `None` when no
+    /// finding is on the token's line, so gitleaks skipped the input. A
+    /// finding on the lead line is numbered 0.
     #[must_use]
     pub fn found(&self, found: Vec<Reported>) -> Option<Vec<Reported>> {
         let (token, input): (Vec<Reported>, Vec<Reported>) = found
@@ -87,18 +86,29 @@ impl Checked {
         if token.is_empty() {
             return None;
         }
-        Some(unlead(input))
+        let mut numbered: Vec<Reported> = (input.into_iter())
+            .map(|finding| self.layout.number(finding))
+            .collect();
+        numbered.sort_by(|one, other| {
+            let key = |found: &Reported| {
+                (
+                    found.line,
+                    found.end_line,
+                    found.start_column,
+                    found.end_column,
+                )
+            };
+            (key(one).cmp(&key(other))).then_with(|| one.rule.cmp(&other.rule))
+        });
+        // A finding in the bytes two windows share is reported by both,
+        // and gitleaks may count its columns from 1 in one and from 2 in
+        // the other.
+        numbered.dedup_by(|later, kept| {
+            later.rule == kept.rule
+                && (later.line, later.end_line) == (kept.line, kept.end_line)
+                && later.start_column.abs_diff(kept.start_column) <= 1
+                && later.end_column.abs_diff(kept.end_column) <= 1
+        });
+        Some(numbered)
     }
-}
-
-/// `found`, from an input that started with [`LEAD`], each line numbered
-/// as in the input after it; a finding on the lead line is numbered 0.
-fn unlead(found: Vec<Reported>) -> Vec<Reported> {
-    (found.into_iter())
-        .map(|finding| Reported {
-            line: finding.line.saturating_sub(1),
-            end_line: finding.end_line.saturating_sub(1),
-            ..finding
-        })
-        .collect()
 }

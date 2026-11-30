@@ -781,3 +781,44 @@ fn a_pushed_removal_whose_message_has_a_signature_at_an_offset_and_a_token_fails
         crate::scan::Scanned::Clean
     );
 }
+
+/// One line of `x x x ...`, 140,000 bytes long, holding `text` from byte
+/// `at`.
+fn long_message(text: &str, at: usize) -> String {
+    let mut message = "x ".repeat(70_000);
+    message.replace_range(at..at + text.len(), text);
+    message
+}
+
+#[test]
+fn a_pushed_removal_whose_long_message_holds_a_token_is_found_at_every_offset_and_a_plain_twin_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    // gitleaks 8.30.1 once cut its fragments near these bytes of a long
+    // line with no blank line, and missed a token across the cut.
+    let offsets = (90_440..=90_600)
+        .step_by(16)
+        .chain((119_100..=119_260).step_by(16));
+    for offset in offsets {
+        let token = token();
+        let held = removed(at, &base, "notes/a.md", &long_message(&token, offset));
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => {
+                assert!(
+                    found
+                        .iter()
+                        .all(|finding| finding.file == "commit message" && finding.line == 1),
+                    "byte {offset}: {found:?}"
+                );
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("byte {offset}: {other:?}"),
+        }
+    }
+    let plain = removed(at, &base, "notes/a.md", &long_message("plain", 90_500));
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}

@@ -39,7 +39,8 @@ pub(super) fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, 
     let column = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
     let (first, first_end) = line(finding.line);
     let (last, last_end) = line(finding.end_line.max(finding.line));
-    // Every line comes after LEAD, so its columns count from 2.
+    // A column counts from 2, or from 1 on a fragment's first line, so the
+    // start taken is the earlier of the two.
     let start = (first + column(finding.start_column).saturating_sub(2)).min(first_end);
     let backwards = finding.end_line <= finding.line && finding.end_column < finding.start_column;
     let end = if finding.end_column == 0 || backwards {
