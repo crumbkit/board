@@ -989,8 +989,117 @@ fn a_renamed_binary_file_brings_no_bytes_back_into_the_diff() {
     assert_eq!(desk.remote_head("main"), Some(sha));
 }
 
+/// A SQLite fixture's bytes: the file header, a page of NULs, then the text
+/// the test rule matches. The text is joined from pieces at run time, so no
+/// committed file holds it whole.
+fn sqlite_fixture() -> Vec<u8> {
+    let mut bytes = ["SQLite format 3", "\0"].concat().into_bytes();
+    bytes.extend(vec![0_u8; 4096]);
+    bytes.extend(["token ", "acme", "-123\n"].concat().into_bytes());
+    bytes
+}
+
 #[test]
-fn a_text_file_with_one_nul_is_still_scanned_and_a_file_of_mostly_nuls_is_skipped() {
+fn a_token_in_a_sqlite_fixture_is_refused_and_named_in_the_diff_part() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let before = desk.remote_head("main");
+    let sha = commit_bytes(&desk, &sqlite_fixture(), "fixture.sqlite");
+    let (ran, failure) = desk.call("push", &[]);
+    assert_eq!(
+        refused(&ran, &failure),
+        (1, "github::boundary::refused".to_owned())
+    );
+    let part = format!("commit.{}.diff", &sha[..12]);
+    assert_eq!(failure["fields"]["failures"][0]["part"], part);
+    assert_eq!(failure["fields"]["binary_skipped"], json!([]));
+    assert_eq!(desk.remote_head("main"), before);
+}
+
+#[test]
+fn a_font_and_an_image_whose_bytes_match_are_skipped_whatever_the_case_of_their_extension() {
+    let desk = Desk::new();
+    let checkout = desk.checkout();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    put_bytes(&checkout.join("font.woff2"), &sqlite_fixture());
+    put_bytes(&checkout.join("logo.PNG"), &sqlite_fixture());
+    desk.git(&checkout, &["add", "font.woff2", "logo.PNG"]);
+    desk.git(&checkout, &["commit", "-q", "-m", "Add files"]);
+    let sha = desk.head();
+    let result = desk.output("push", &[]);
+    assert_eq!(
+        result["binary_skipped"],
+        json!([
+            {"commit": sha, "path": "font.woff2"},
+            {"commit": sha, "path": "logo.PNG"}
+        ])
+    );
+    assert_eq!(desk.remote_head("main"), Some(sha));
+}
+
+/// The most of a commit's diff the boundary reads: the stdout limit of every
+/// process the host runs.
+fn diff_limit() -> usize {
+    board_plugin::Limits::default().stdout
+}
+
+/// A database's bytes, `size` long: one NUL, so git counts it as binary,
+/// then ASCII letters, so the diff stays UTF-8 and as long as the file.
+fn database(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0_u8];
+    bytes.resize(size, b'a');
+    bytes
+}
+
+#[test]
+fn a_commit_whose_diff_is_over_the_limit_the_boundary_reads_is_refused_naming_the_limit() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let before = desk.remote_head("main");
+    let sha = commit_bytes(&desk, &database(diff_limit() + 1), "large.db");
+    let (ran, failure) = desk.call("push", &[]);
+    assert_eq!(
+        refused(&ran, &failure),
+        (1, "github::push::too_large".to_owned()),
+        "{failure}"
+    );
+    assert_eq!(failure["fields"]["commit"], sha);
+    assert_eq!(failure["fields"]["limit"], diff_limit());
+    let message = failure["message"].as_str().unwrap();
+    assert!(message.contains(&sha[..12]), "{message}");
+    assert!(message.contains("16 MiB"), "{message}");
+    assert!(message.contains("split the commit"), "{message}");
+    assert_eq!(desk.remote_head("main"), before);
+}
+
+#[test]
+fn a_commit_whose_diff_is_just_under_the_limit_the_boundary_reads_is_pushed() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let sha = commit_bytes(&desk, &database(diff_limit() - 4096), "large.db");
+    let result = desk.output("push", &[]);
+    assert_eq!(result["binary_skipped"], json!([]));
+    assert_eq!(desk.remote_head("main"), Some(sha));
+}
+
+/// Git's numstat, which decides what counts as binary, honours a
+/// `*.png binary` attribute, so only a text file with no such attribute is
+/// sure to be scanned.
+#[test]
+fn a_text_file_named_like_an_image_with_no_binary_attribute_is_still_scanned() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let text = ["A note.\n", "token ", "acme", "-123\n"].concat();
+    let sha = commit_bytes(&desk, text.as_bytes(), "notes.png");
+    let (ran, failure) = desk.call("push", &[]);
+    assert_eq!(ran.code, 1, "{failure}");
+    let part = format!("commit.{}.diff", &sha[..12]);
+    assert_eq!(failure["fields"]["failures"][0]["part"], part);
+    assert_eq!(failure["fields"]["binary_skipped"], json!([]));
+}
+
+#[test]
+fn a_text_file_with_one_nul_is_still_scanned_and_a_file_of_mostly_nuls_is_scanned_and_refused() {
     let desk = Desk::new();
     desk.refuse(&["commit.*.diff"], "github.*");
     let mut text = b"A note for the team.\n\x00\n".to_vec();
@@ -1003,9 +1112,9 @@ fn a_text_file_with_one_nul_is_still_scanned_and_a_file_of_mostly_nuls_is_skippe
     let mut nuls = vec![0_u8; 200];
     nuls.extend(b"token acme-123\n");
     let sha = commit_bytes(&desk, &nuls, "blank.dat");
-    let result = desk.output("push", &[]);
-    assert_eq!(
-        result["binary_skipped"],
-        json!([{"commit": sha, "path": "blank.dat"}])
-    );
+    let (ran, failure) = desk.call("push", &[]);
+    assert_eq!(ran.code, 1, "{failure}");
+    let part = format!("commit.{}.diff", &sha[..12]);
+    assert_eq!(failure["fields"]["failures"][0]["part"], part);
+    assert_eq!(failure["fields"]["binary_skipped"], json!([]));
 }
