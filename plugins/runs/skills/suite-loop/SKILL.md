@@ -25,8 +25,8 @@ weekly-suite.md, beside this file, is the scheduled task's prompt.
 - The board's copy of the runs schema must know `runner`, `standard` and
   `task`. When writing the suite in step 1 refuses with
   `board::record::invalid` and the hint names `runner` or `standard`, the
-  copy is older than this skill: run `board -C <board> plugin enable runs`,
-  then write the suite again.
+  copy is older than this skill: run `board -C <board> upgrade apply`, which
+  replaces older schemas, then write the suite again.
 - The person names the suite, such as `/suites/app-tests`. When the board
   holds no suite, write one with the person first.
 - The person names the repository checkout the suite runs in. It must be a

@@ -496,7 +496,7 @@ pub(crate) fn own(
         format!("e.logical IN ({})", listed.join(", "))
     };
     let beneath: Vec<String> = (read.beneath.iter())
-        .map(|prefix| starting(prefix))
+        .map(|prefix| starting("e.logical", prefix))
         .collect();
     let beneath = if beneath.is_empty() {
         "0".to_owned()
@@ -594,17 +594,17 @@ pub(crate) fn ref_unreadable((_, code): &(String, Value)) -> bool {
     code.as_str() == Some(board_model::Code::RefUnreadable.as_str())
 }
 
-/// An SQL condition that `e.logical` starts with `prefix`, as a range an
+/// An SQL condition that `column` starts with `prefix`, as a range an
 /// index can read when the prefix ends in an ASCII character.
-fn starting(prefix: &str) -> String {
+pub(crate) fn starting(column: &str, prefix: &str) -> String {
     let lower = literal(prefix);
     match prefix.chars().last() {
         Some(last) if last.is_ascii() && last != '\u{7f}' => {
             let next = char::from(u8::try_from(last).expect("an ASCII character is one byte") + 1);
             let upper = literal(&format!("{}{next}", &prefix[..prefix.len() - 1]));
-            format!("(e.logical >= {lower} AND e.logical < {upper})")
+            format!("({column} >= {lower} AND {column} < {upper})")
         }
-        _ => format!("substr(e.logical, 1, length({lower})) = {lower}"),
+        _ => format!("substr({column}, 1, length({lower})) = {lower}"),
     }
 }
 

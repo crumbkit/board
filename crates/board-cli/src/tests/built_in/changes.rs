@@ -889,7 +889,9 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
         ("reopen/v1", REOPEN_SCHEMA),
         ("amendment/v1", AMENDMENT_SCHEMA),
     ] {
-        let written = board.read(&format!(".board/types/changes/{kind}.schema.json"));
+        let mut written = board.read(&format!(".board/types/changes/{kind}.schema.json"));
+        // Enable stamps the release that wrote it, which no comparison counts.
+        written.as_object_mut().unwrap().remove("x-board-release");
         let shipped: Value = serde_json::from_str(schema).unwrap();
         assert_eq!(written, shipped, "{kind}");
     }

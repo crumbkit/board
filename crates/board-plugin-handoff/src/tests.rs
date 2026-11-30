@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::adopt::{Inferred, date_in, heading, infer, moment_of};
+use crate::doc::board::board_of;
 use crate::doc::{
     Front, carried, file_name, folder, free_path, slug, split, subject_of, superseded,
 };
@@ -394,4 +395,24 @@ fn a_record_whose_name_is_taken_in_the_same_second_gets_the_next_free_suffix() {
         free_path("/p/handoffs/", "2026-11-25T00:47:49Z", "Lead", &is_taken),
         "/p/handoffs/20261125T004749Z-lead.md"
     );
+}
+
+#[test]
+fn a_record_belongs_to_the_board_of_the_deepest_mount_above_it_or_to_the_board_itself() {
+    let mounts = [
+        "/repos/notes".to_owned(),
+        "/repos/notes/repos/inner".to_owned(),
+    ];
+    let own = "/projects/lead/handoffs/a.md";
+    assert_eq!(board_of(&mounts, own), "/");
+    assert_eq!(
+        board_of(&mounts, "/repos/notes/projects/lead/handoffs/a.md"),
+        "/repos/notes"
+    );
+    assert_eq!(
+        board_of(&mounts, "/repos/notes/repos/inner/projects/lead/a.md"),
+        "/repos/notes/repos/inner"
+    );
+    // A path that only starts with a mount's name is not inside it.
+    assert_eq!(board_of(&mounts, "/repos/notes-old/projects/a.md"), "/");
 }

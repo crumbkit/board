@@ -17,7 +17,8 @@ use crate::check::CheckError;
 use crate::put::{Expect, Failure, PutError, PutReport, Removal, Schemas};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
-use crate::types::{Held, schema_at};
+use crate::types::{Held, schema_at, stamp};
+use crate::version::Version;
 
 /// What `plugin enable` wrote: each schema the board lacked or held
 /// otherwise, then `.board/board.json` when it did not name the plugin.
@@ -46,11 +47,25 @@ pub struct Kept {
 }
 
 impl Board {
+    /// Whether `plugin enable` stamps a schema with its release: the
+    /// board's `min_board` admits only Boards that tolerate a newer stamped
+    /// schema. The configuration is read fresh, so a `min_board` that
+    /// `upgrade apply` raised in this run decides.
+    fn stamps(&self) -> bool {
+        (config_file(self.repositories()).ok())
+            .and_then(|(_, _, current)| current.min_board)
+            .is_some_and(|floor| floor.admits_stamps())
+    }
+
     /// Enables the plugin `name` installed in `plugins`: writes each schema
     /// it ships to `.board/types/`, removes each schema in its namespace that
     /// it no longer ships, then adds it to `plugins` in `.board/board.json`,
-    /// as one put. A schema the board already holds is left as it is; a
-    /// different one is replaced, since the plugin's copy is the source. A
+    /// as one put. Once `min_board` is at or above 0.1.10, each schema
+    /// written is stamped with this Board's release in `x-board-release`.
+    /// A schema the board already holds, stamped or
+    /// not, is left as it is; a different one is replaced, since the
+    /// plugin's copy is the source, unless a newer Board stamped it, which
+    /// refuses the enable. A
     /// schema to remove that a record in the working tree still names is
     /// kept, found through the index kept under `cache`, so the record stays
     /// valid until the plugin migrates it. The board is read under the lock
@@ -62,6 +77,19 @@ impl Board {
         cache: Option<&Path>,
         name: &PluginName,
         commands: &[&str],
+    ) -> Result<EnableReport, EnableError> {
+        self.plugin_enable_with(plugins, cache, name, commands, self.stamps())
+    }
+
+    /// `plugin_enable`, stamping each schema it writes when `stamps` is
+    /// true, as `upgrade apply` decides before it raises `min_board`.
+    pub(crate) fn plugin_enable_with(
+        &self,
+        plugins: Option<&Path>,
+        cache: Option<&Path>,
+        name: &PluginName,
+        commands: &[&str],
+        stamps: bool,
     ) -> Result<EnableReport, EnableError> {
         // A former name enables the renamed plugin under the name given, which
         // a board's `plugins` reaches it by (docs/plugins/calling/commands.md).
@@ -93,10 +121,13 @@ impl Board {
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let (mut prepared, mut replaced) = (Vec::new(), Vec::new());
         let reader = &mut self.repository().reader();
+        let running = &self.running.version;
         for (record_type, shipped) in &found.schemas {
-            let expect = match Self::held(reader, record_type, shipped)? {
+            let expect = match Self::held(reader, record_type, shipped, running)? {
                 Held::Same(_) | Held::Linked => continue,
                 Held::Absent => Expect::Absent,
+                // No older Board downgrades a board.
+                Held::Newer(release) => return Err(EnableError::newer(name, record_type, release)),
                 Held::Annotated | Held::Other | Held::Unparsed(_) => {
                     replaced.push(record_type.schema_path());
                     Expect::Any
@@ -106,7 +137,12 @@ impl Board {
                 name: name.clone(),
                 record_type: record_type.clone(),
             })?;
-            prepared.push(Self::schema(&lock, &mut view, path, expect, shipped)?);
+            let written = if stamps {
+                &stamp(shipped, running)
+            } else {
+                shipped
+            };
+            prepared.push(Self::schema(&lock, &mut view, path, expect, written)?);
         }
         let (removed, kept) = self.unused(self.orphans(name, &found.schemas)?, cache)?;
         // The configuration is read again here, so a plugin another process
@@ -304,6 +340,16 @@ pub enum EnableError {
         record_type: RecordType,
     },
     #[error(
+        "the board holds the {name} plugin's {record_type} at {} as Board {release} wrote it, which is newer than this Board, so nothing was written; run `board upgrade check`, which prints the step that installs the newer Board",
+        record_type.schema_path()
+    )]
+    Newer {
+        name: PluginName,
+        record_type: RecordType,
+        /// The release of the Board that wrote the board's copy.
+        release: String,
+    },
+    #[error(
         "the board changed while the {name} plugin was being enabled, so nothing was written; run the enable again"
     )]
     Changed { name: PluginName },
@@ -322,6 +368,14 @@ pub enum EnableError {
 }
 
 impl EnableError {
+    fn newer(name: &PluginName, record_type: &RecordType, release: Version) -> Self {
+        Self::Newer {
+            name: name.clone(),
+            record_type: record_type.clone(),
+            release: release.to_string(),
+        }
+    }
+
     pub fn code(&self) -> Code {
         match self {
             Self::Discovery(error) => error.code(),
@@ -329,6 +383,7 @@ impl EnableError {
             Self::Duplicate { .. } => Code::PluginDuplicate,
             Self::Manifest { source, .. } => source.code(),
             Self::Schema { .. } => Code::PluginBadManifest,
+            Self::Newer { .. } => Code::PluginSchemaNewer,
             Self::AliasConflict { .. } => Code::PluginAliasConflict,
             Self::Changed { .. } => Code::PutStale,
             Self::Records(error) => error.code(),

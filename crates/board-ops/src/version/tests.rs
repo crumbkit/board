@@ -357,6 +357,10 @@ fn the_refusal_for_a_release_build_names_installing_a_release() {
         ),
         "{message}"
     );
+    assert!(
+        message.contains("`brew upgrade crumbkit/tap/board && board skills install`"),
+        "the refusal names the step that installs it: {message}"
+    );
     let message = refusal(
         r#"{"built": "2026-11-13T00:00:00Z"}"#,
         "1.1.0",

@@ -488,6 +488,16 @@
     },
     {
       "declaration": "document-name",
+      "applies_to": "board upgrade check",
+      "declares": "The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board upgrade apply",
+      "declares": "The command prints board/upgrade-apply-report/v1, where its path gives the name upgrade-apply."
+    },
+    {
+      "declaration": "document-name",
       "applies_to": "board plugin list",
       "declares": "The command prints board/plugin-list-report/v2, where its path gives the name plugin-list."
     },

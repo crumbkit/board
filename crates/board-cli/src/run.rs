@@ -25,6 +25,7 @@ mod repo;
 mod reread;
 mod search;
 mod syncing;
+pub(crate) mod upgrade;
 mod uri;
 mod watched;
 
@@ -54,6 +55,7 @@ use id::IdCommand;
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\
 Start here:
@@ -156,7 +158,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; fail on degraded ones.
+    /// Check every entry, or those under a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -211,7 +213,7 @@ Examples:
     /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record.
+    /// Print a record's board:// URI.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
@@ -246,7 +248,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Merge the remote branch into this board and push.
+    /// Merge the remote branch and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -366,6 +368,9 @@ Examples:
     /// List kinds, print a slot, or open a page.
     #[command(subcommand, after_help = crate::ui::UI_HELP)]
     Ui(crate::ui::UiCommand),
+    /// Check and apply releases.
+    #[command(subcommand, after_help = upgrade::HELP)]
+    Upgrade(UpgradeCommand),
     /// Install or list the skills Board ships.
     #[command(subcommand, after_help = crate::skills::HELP)]
     Skills(crate::skills::SkillsCommand),
@@ -399,6 +404,7 @@ impl Command {
                 | Command::Type(_)
                 | Command::Plugin(crate::plugin::PluginCommand::Enable { .. })
                 | Command::Skills(crate::skills::SkillsCommand::Install { .. })
+                | Command::Upgrade(UpgradeCommand::Apply)
         )
     }
 }
@@ -657,6 +663,7 @@ fn command(
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
         Command::Id(asked) => id::run(board, printer, cache, asked),
+        Command::Upgrade(asked) => upgrade::run(board, context, printer, &asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
