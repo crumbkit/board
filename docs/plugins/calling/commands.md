@@ -25,7 +25,9 @@ item, in order: `board call tasks.add --title t --after /tasks/a.md --after
 /tasks/b.md` sends `"after": ["/tasks/a.md", "/tasks/b.md"]`, and `--after
 none` alone sends an empty list. A list of objects, such as `considered` on
 `changes.plan`, has no flag. It goes on stdin, in place of the other flags
-or beside them with `--stdin`.
+or beside them with `--stdin`. The command's `--help` lists each property
+that goes only on stdin on its own line, with the description its input
+schema gives it, or with its name alone when the schema gives none.
 
 A string flag, and each item of a list flag, takes a value that starts with
 `-`, such as `--proves '- a line'` or `--labels -x`. When the next word

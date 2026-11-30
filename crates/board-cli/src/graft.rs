@@ -20,6 +20,8 @@ use crate::render::{CALL_REPORT, TOOL};
 use crate::run::{Cli, Prefix};
 use crate::stdin::Input;
 
+mod stdin;
+
 /// The target a command line names after `call`, and the description, the
 /// flags and the help on stdin of the capability an installed plugin offers
 /// under that name.
@@ -322,7 +324,7 @@ fn graft(name: &str, offered: &Capability) -> Grafted {
     let help = match rest.as_slice() {
         [] if open || listed => STDIN.to_owned(),
         [] => NO_STDIN.to_owned(),
-        rest => format!("{STDIN} These properties go on stdin: {}.", rest.join(", ")),
+        rest => format!("{STDIN}\n\n{}", stdin::listed(rest, properties)),
     };
     // MCP's hints, with MCP's defaults: a capability that declares none
     // is destructive and open-world, as the `call` leaf declares.

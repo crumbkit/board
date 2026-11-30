@@ -5,5 +5,5 @@
     "plugins/*/skills/*/SKILL.md"
   ],
   "purpose": "Every session that triggers a skill loads its whole body, and every request carries each skill's description, so both stay small. This records lint.toml's skills budget. cargo xtask lint enforces the budget and fails when this record disagrees with it. Nearing the budget means passing 85% of it.",
-  "requirement": "Each SKILL.md in a plugin, or in a skill directory under a plugin's skills directory, holds at most 2,350 words after its front matter, and its front matter's description holds at most 75 words. A skill nearing its budget moves detail into a leaf file beside it that the skill links. Raise the budget only in a change that says why."
+  "requirement": "Each SKILL.md in a plugin, or in a skill directory under a plugin's skills directory, holds at most 2,350 words after its front matter, and its front matter's description holds at most 75 words. A skill nearing its budget moves detail into a Markdown leaf in its plugin's guide/ folder that the skill links, and each guide leaf is held to the same body budget. Raise the budget only in a change that says why."
 }

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- A plugin command's `--help` lists each input property that goes only on
+  stdin on its own line, with the description its input schema gives it,
+  so `board changes plan --help` explains `answers`, `considered` and
+  `owed`. A property with no description is listed by name.
+- The changes skill is a short entry file that names a guide leaf for each
+  part of the work: `guide/plan.md`, `guide/build.md`, `guide/owner.md` and
+  `guide/land.md`. `board skills install` writes every file under a
+  plugin's `guide/` folder beside that plugin's skill. The changes, github,
+  artifacts, tasks, share, notes and handoff-records skills no longer
+  repeat what a refusal's message, a gate's remedy, a phase's instruction
+  or a command's help already says.
+- `cargo xtask lint` holds each Markdown file under a plugin's `guide/`
+  folder to the skills budget, as it holds a skill's body.
+
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

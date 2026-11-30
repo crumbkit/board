@@ -359,7 +359,7 @@ fn flat(text: &str) -> String {
 }
 
 /// What the flow's plan instruction says each of the new sections holds,
-/// sentence by sentence, which the skill and the README repeat word for word.
+/// sentence by sentence, which the README repeats word for word.
 const SECTION_RULES: [&str; 4] = [
     "Failure paths has one row per step that can fail: what fails, the state it leaves, the \
      recovery, and the order of the check against the destructive step it guards.",
@@ -372,15 +372,38 @@ const SECTION_RULES: [&str; 4] = [
 ];
 
 #[test]
-fn the_flow_the_skill_and_the_readme_say_what_each_new_section_holds_in_the_same_words() {
+fn the_flow_and_the_readme_say_what_each_new_section_holds_and_the_skill_leaves_it_to_the_flow() {
     let flow = development();
     let instruction = flat(&flow.phase("plan").unwrap().instruction);
-    let skill = flat(include_str!("../../../plugins/changes/SKILL.md"));
     let readme = flat(include_str!("../../../plugins/changes/README.md"));
+    let skill = [
+        (
+            "SKILL.md",
+            include_str!("../../../plugins/changes/SKILL.md"),
+        ),
+        (
+            "guide/plan.md",
+            include_str!("../../../plugins/changes/guide/plan.md"),
+        ),
+        (
+            "guide/build.md",
+            include_str!("../../../plugins/changes/guide/build.md"),
+        ),
+        (
+            "guide/owner.md",
+            include_str!("../../../plugins/changes/guide/owner.md"),
+        ),
+        (
+            "guide/land.md",
+            include_str!("../../../plugins/changes/guide/land.md"),
+        ),
+    ];
     for rule in SECTION_RULES {
         assert!(instruction.contains(rule), "the flow lacks: {rule}");
-        assert!(skill.contains(rule), "SKILL.md lacks: {rule}");
         assert!(readme.contains(rule), "README.md lacks: {rule}");
+        for (name, text) in skill {
+            assert!(!flat(text).contains(rule), "{name} repeats: {rule}");
+        }
     }
 }
 

@@ -129,19 +129,35 @@ pub(crate) fn plan_leaves(
     Ok(checks)
 }
 
+/// The directory in a plugin that holds a skill's guide leaves.
+const GUIDE: &str = "guide";
+
 /// Two checks over every skill under the budget's directory: the largest
 /// body, the text after the front matter, and the largest front matter
 /// `description`. A skill is `<plugin>/SKILL.md` or
-/// `<plugin>/skills/<skill>/SKILL.md`.
+/// `<plugin>/skills/<skill>/SKILL.md`. Each Markdown file under a plugin's
+/// `guide/` directory, a leaf a skill sends its reader to, counts as a body
+/// of its own, so splitting a skill moves no words out of the budget.
 pub(crate) fn skills(root: &Root, budget: &SkillsBudget) -> Result<[Check; 2], FilesError> {
     let mut found = Vec::new();
+    let mut bodies = Vec::new();
     for plugin in root.subdirectories(&budget.directory)? {
         found.push(plugin.join("SKILL.md"));
         for skill in root.subdirectories(&root.display(&plugin.join("skills")))? {
             found.push(skill.join("SKILL.md"));
         }
+        let guide = root.display(&plugin.join(GUIDE));
+        if root.path().join(&guide).is_dir() {
+            for node in root.markdown_nodes(&guide)? {
+                for leaf in &node.files {
+                    bodies.push(Part::new(
+                        root.display(leaf),
+                        words::count(&files::read(leaf)?),
+                    ));
+                }
+            }
+        }
     }
-    let mut bodies = Vec::new();
     let mut descriptions = Vec::new();
     for path in found.into_iter().filter(|path| path.is_file()) {
         let text = files::read(&path)?;
