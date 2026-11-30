@@ -39,6 +39,15 @@ whose `.board/types/` holds the 0.1.9 copy reports a covered foreign
 reference as `board::ref::wrong_type` until `board plugin enable
 priorities` replaces it.
 
+After 0.1.9, `tasks/task/v3` gained an optional `stands_for` in place, a
+local reference to a `foreign/ref/v1` that names a task in another board,
+because the release had few users and a board needs to track that task
+without moving it (the owner's decision to change the type in place).
+released.json's entry for the type and its pinned pre-id blob in
+crates/board-cli/src/tests/released/schema-blobs.txt are rewritten. Every
+stored task stays valid. A board whose `.board/types/` holds the 0.1.9
+copy refuses a task that carries `stands_for` until it holds the new one.
+
 After 0.1.8, `runs/suite/v1` gained an optional `runner` and `standard`,
 and each result of `runs/run/v1` an optional `task`, in place, because the
 release had few users. The suite-loop skill's weekly run reads them. A
