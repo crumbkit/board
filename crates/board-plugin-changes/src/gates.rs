@@ -152,7 +152,7 @@ pub(crate) struct Observed {
     /// The attached or accepted answers and decisions the owner signed: each
     /// that an approved round names with its current digest. Owner checks
     /// count only these; a signed `changes.approve` counts only through
-    /// `approval`, for owner-approval.
+    /// `approval`, in the checks `kinds::owners_judged` judges.
     pub(crate) covered: BTreeSet<String>,
     /// For each path in `covered`, the records its covering signature binds;
     /// a typed field counts only for a record bound here.

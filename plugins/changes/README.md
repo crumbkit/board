@@ -1165,8 +1165,9 @@ none of these fields, approves, clears and concerns nothing. Tests in
 Every owner check (`owner_signed`, `understood`, `mockups`, a waiver, and a
 UX acceptance or clearance) reads one rule. An answer or a decision counts
 only when the owner signed it: an approved round of `changes round` names it
-with its current content. A signed `changes.approve` counts only for
-owner-approval, as the owner's approval of the revision it names.
+with its current content. A signed `changes.approve` counts only as the
+owner's approval of the revision it names: for owner-approval, and for any
+check that counts that approval, such as flow-authoring's owner-confirms.
 docs/architecture/writes/rounds/README.md says how a round is read. A decision's
 `by.person` and an answer's `written_by` are labels no gate reads. A record
 edited after its round stops counting until a new round names it.
@@ -1212,8 +1213,10 @@ them voids the approval. It does not show the option's `clears` or a
 difference id, so `changes.approve` refuses with `changes::approve::unshown`
 an answer whose option sets `clears`, or whose `refs` names a record the
 statement does not list among the records it binds. A signed approval
-counts only for owner-approval of the revision it names, and covers the
-answer for no other owner check: data-signed, mockups, waivers and UX
+counts only as the owner's approval of the revision it names, for
+owner-approval and for any check that counts that approval, such as
+flow-authoring's owner-confirms, and covers the answer for no other owner
+check: data-signed, mockups, waivers and UX
 acceptance count the answer only once a round covers it. An approval signed
 before rounds binds no digest and also approves only its revision.
 

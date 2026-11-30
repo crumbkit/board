@@ -4,8 +4,9 @@
 
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
-  content. A signed `changes.approve` counts only for owner-approval, as
-  the owner's approval of the plan revision it names. An answer's
+  content. A signed `changes.approve` counts only as the owner's approval
+  of the plan revision it names, for owner-approval and for flow-authoring's
+  owner-confirms. An answer's
   `written_by` and a decision's `by.person` no longer pass an owner check.
   `changes round --records <path>...` asks the owner to sign up to 20
   answers and decisions with one Touch ID, and `changes round --unsigned
@@ -50,11 +51,13 @@
   `changes::approve::hidden_character`, and refuses with
   `changes::approve::unshown` an answer whose option sets `clears`, or
   `refs` naming a record its statement does not list. A line shows each
-  typed path with any unusual whitespace escaped, so two paths that differ
-  only in their spaces never read the same. The questions pane halves a
-  round of several answers refused for a reason asking again cannot fix,
-  and drops an answer no round can name on its own from its queue, so the
-  answers after it are still asked.
+  typed path with a backslash doubled and any unusual whitespace, invisible
+  or format character, or space beside a comma or slash escaped, so two
+  different paths never read the same and one path never reads as two. The
+  questions pane halves a round of several answers refused for a reason
+  asking again cannot fix, including an answer that is gone or no longer an
+  answer, and drops an answer no round can name on its own from its queue,
+  so the answers after it are still asked.
 - A conformance difference clears only when the owner's signed answer chose
   the `accept` option of a question that blocks the change and whose
   `clears` names the conformance record and the difference's new optional

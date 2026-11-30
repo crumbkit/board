@@ -9,8 +9,10 @@ can set, so no gate reads them. An owner check (owner-approval, data-signed,
 mockups, a waiver, a UX acceptance or clearance, and the flow-authoring
 decision checks) counts an attached answer or decision only when the owner
 signed it: an approved round names it with its current content. A signed
-`changes.approve` covers no answer. It counts only for owner-approval, as
-the owner's approval of the plan revision its statement names.
+`changes.approve` covers no answer. It counts only as the owner's approval
+of the plan revision its statement names: for owner-approval, and for any
+other check that counts that approval, such as flow-authoring's
+owner-confirms (`gates::kinds::owners_judged`).
 
 ## What a round is
 
@@ -45,10 +47,12 @@ board's mounts, and reads the record there. Each item names:
   1,200, so a line never hides text a gate reads; a record with a longer
   part is refused rather than cut. The cut question keeps at least 60
   characters. Prose is shown with each run of whitespace made one space,
-  but each typed path is shown as Board reads it: a whitespace character
-  other than a space, and a space beside another or at either end, is
-  escaped, as `\u{a0}`, so two paths that differ only in their spaces
-  never show as the same text. A record whose shown text holds a character that
+  but each typed path is shown as Board reads it, so two different paths
+  never show as the same text and one path never reads as two refs or as
+  another part of the line: a backslash shows doubled, and a hidden
+  character, the zero-width joiner and non-joiner, whitespace other than a
+  space, and a space beside a space, `,` or `/` or at either end show
+  escaped, as `\u{a0}`. A record whose prose holds a character that
   `board_model::is_hidden` names, a control character other than
   whitespace, a Unicode format character such as a bidirectional override
   or isolate, a zero-width space, a soft hyphen or a byte-order mark, a
@@ -112,10 +116,8 @@ several rounds.
 | `changes::round::hidden_character` | a part of a line holds a control, bidirectional, zero-width or other format character |
 | `changes::round::unbound` | an answer's typed field or a decision's `decides` names a path the board holding the record does not hold, or one that is not a logical path |
 
-Board stores a round at `/rounds/<id>` rather than at a time, as the plan
-first said, because the same list then asks at the same path and gets the
-same effect id. Two lists whose 16-digit prefixes collide still get different
-effect ids, since the id covers the full SHA-256 of the shown record.
+Two lists whose 16-digit prefixes collide still get different effect ids,
+since the id covers the full SHA-256 of the shown record.
 
 `changes round --unsigned true` writes nothing. It lists the attached
 answers and decisions of this board's open changes that no signature covers,
@@ -129,7 +131,9 @@ with every recorded path, at most 20, and its toast says the round waits
 for one Touch ID in the effects band. While recorded answers wait for a
 round, the pane shows a "Sign answers" button that asks the same round.
 When `changes.round` refuses a round of several answers as `too_long`,
-`hidden_character`, `unbound` or `repeated_option`, the pane asks again
+`hidden_character`, `unbound`, `repeated_option`, `unread` (an answer is
+gone or cannot be read) or `not_owner_record` (a path no longer holds an
+answer or decision), the pane asks again
 with half the answers and keeps the rest for the next round. When it
 refuses one answer on its own for one of those codes, which asking again
 cannot fix, that answer leaves the queue, the toast names it, and the
@@ -146,9 +150,9 @@ chosen option's text and the paths of the records it binds, but no
 `clears` entry and no difference id. So `changes.approve` also refuses with
 `changes::approve::unshown` an answer whose option sets `clears`, or whose
 `refs` names a record the statement does not list among the records it
-binds. A signed approval counts only for owner-approval of the revision its
-statement names; data-signed, mockups, waivers and UX acceptance count the
-answer only once a round covers it.
+binds. A signed approval counts only as the owner's approval of that
+revision; data-signed, mockups, waivers and UX acceptance count the answer
+only once a round covers it.
 
 ## States
 
@@ -198,13 +202,10 @@ For each round with a matching item, observe then checks the round as
 The paths those rounds name form `Observed::covered`. The predicate
 `gates::owner_gave` is true only for a path in that set. A signed
 `changes.approve` adds nothing to it. Its statement binds the answer it
-followed as a round binds it: the answer's digest (`answer_digest`), its
-question's digest (`question_digest`) and the records its chosen option
-names (`bound`), so an edit of any of them voids the approval. But the
-statement shows none of the option's typed fields, so the approval counts
-only for owner-approval, as an approval of the revision the statement
-names. An approval signed before rounds has no `answer_digest` and also
-approves that revision.
+followed as a round binds it (`answer_digest`, `question_digest` and
+`bound`), so an edit of any of them voids the approval, which counts only
+in the checks `gates::kinds::owners_judged` judges. An approval signed
+before rounds binds no digest and also approves its revision.
 
 A pending or refused round covers nothing. A board with no personal board
 has no rounds, so nothing is covered there. When Board cannot read the
@@ -304,6 +305,7 @@ plugins/changes/README.md).
 - `crates/board-plugin-changes/src/gates/kinds/tests.rs::an_owner_signed_decision_counts_only_for_refs_its_signature_binds`
 - `crates/board-cli/src/tests/built_in/changes/authoring.rs::a_signed_decision_in_a_mounted_board_adopts_nothing_and_its_twin_in_the_change_adopts_the_draft`
 - `crates/board-plugin-changes/src/round/tests.rs::a_typed_path_with_unusual_spaces_shows_them_escaped_and_its_plain_twin_shows_plainly`
+- `crates/board-plugin-changes/src/round/tests.rs::typed_paths_that_differ_never_show_the_same_line_and_a_plain_path_shows_as_it_is`
 - `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_approval`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_answer_does_not_approve_another_change_once_its_question_is_rewritten`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing`
@@ -328,7 +330,9 @@ plugins/changes/README.md).
 - No gate reads an option's text, a question's text or a decision's text
   for a path, a revision or a difference; only the typed fields `approves`,
   `clears`, `refs` and `decides` say what a record approves, clears or
-  signs off.
+  signs off. The one exception is a waiver: `gates::kinds::answered_waiver`
+  matches `<change>#<check>` in the chosen option's text, which a round
+  shows whole.
 - An item names its board root, path, type, digest, and for an answer its
   `question` digest and `chosen` text, its `line`, and its `bound` records;
   a round counts only when every one of these, rebuilt from the current
@@ -337,8 +341,6 @@ plugins/changes/README.md).
   itself, tasks, and any other record type the table above does not list.
   A typed field that names a record the holding board does not hold
   refuses the item.
-- A round counts only when every item it names, rebuilt from the current
-  records, is the item the owner was shown.
 - A round's effect id covers the board root, path, type and digest of every
   item, so a signature over one list never covers another.
 - A round names at most 20 items, and its lines hold at most 1,200
