@@ -31,6 +31,16 @@ pub(crate) struct Recording {
     board: Board,
     pub(crate) settings: Settings,
     calls: RefCell<Vec<Call>>,
+    /// The rules whose rows a query of the `resolutions` view does not
+    /// return, as if the index kept none for them.
+    unkept: RefCell<Vec<String>>,
+    /// Whether a query of the `resolutions` view is run as a statement that
+    /// names a table the index does not have, so Board refuses it.
+    refusing: std::cell::Cell<bool>,
+    /// A temporary directory whose `cache` folder holds an index that keeps
+    /// what each run decides, as a board run from the command line keeps
+    /// it; with none, each run decides in memory and keeps nothing.
+    cache: Option<(Scenario, std::path::PathBuf)>,
 }
 
 impl Recording {
@@ -47,6 +57,20 @@ impl Recording {
             .filter(|call| *call != Call::Query)
             .collect()
     }
+
+    /// This host with an index in a cache directory of its own, which
+    /// keeps decisions as a named build keeps them.
+    pub(crate) fn kept(mut self) -> Self {
+        let directory = Scenario::new();
+        let cache = directory.workdir().join("cache");
+        self.cache = Some((directory, cache));
+        self.board.built_by("test");
+        self
+    }
+
+    fn cache(&self) -> Option<&std::path::Path> {
+        self.cache.as_ref().map(|(_, cache)| cache.as_path())
+    }
 }
 
 fn named(paths: &[LogicalPath]) -> Vec<String> {
@@ -57,7 +81,21 @@ impl Host for Recording {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         assert_eq!(limit, Limit::ALL, "the plugin reads every row");
         self.calls.borrow_mut().push(Call::Query);
-        self.board.query(sql, usize::MAX, None, None)
+        let sql = if sql.contains("resolutions") && self.refusing.get() {
+            "SELECT * FROM no_such_table"
+        } else {
+            sql
+        };
+        let mut report = self.board.query(sql, usize::MAX, None, self.cache())?;
+        let unkept = self.unkept.borrow();
+        if sql.contains("resolutions") && !unkept.is_empty() {
+            (report.rows).retain(|row| {
+                !row.first()
+                    .and_then(Value::as_str)
+                    .is_some_and(|rule| unkept.iter().any(|unkept| unkept == rule))
+            });
+        }
+        Ok(report)
     }
 
     fn refs(
@@ -67,7 +105,10 @@ impl Host for Recording {
         _fields: &[String],
     ) -> Result<Vec<Result<RefsReport, RefsError>>, RefsError> {
         self.calls.borrow_mut().push(Call::Refs(named(paths)));
-        Ok(self.board.refs(paths, absent, &[], None, None)?.collect())
+        Ok(self
+            .board
+            .refs(paths, absent, &[], None, self.cache())?
+            .collect())
     }
 
     fn get_each(
@@ -197,6 +238,9 @@ pub(crate) fn enabling_in(
             cache_home: None,
         },
         calls: RefCell::default(),
+        unkept: RefCell::default(),
+        refusing: std::cell::Cell::default(),
+        cache: None,
     }
 }
 
@@ -257,8 +301,7 @@ fn a_rule_of_either_type_is_checked_alike_and_one_with_no_checker_is_described()
 }
 
 #[test]
-fn check_resolves_every_controls_references_in_one_refs_call_and_makes_none_when_no_control_has_any()
- {
+fn check_reads_every_controls_references_in_one_query_and_reads_none_when_no_control_has_any() {
     let a = control(&json!({"applies_to": ["/docs/a.md"], "rule": words(9)}));
     let b = control(&json!({"applies_to": ["/docs/a.md", "/docs/b.md"]}));
     let pattern = control(&json!({"paths": ["docs/*"], "rule": words(9)}));
@@ -270,19 +313,17 @@ fn check_resolves_every_controls_references_in_one_refs_call_and_makes_none_when
         ("controls/a.json", &a),
         ("controls/pattern.json", &pattern),
     ]);
+    let host = host.kept();
     check(&host, &json!({})).unwrap();
     assert_eq!(
         host.queries(),
-        4,
-        "degraded controls, controls, matched files and mounts"
+        5,
+        "degraded controls, controls, their references, matched files and mounts"
     );
     let refs: Vec<Call> = (host.resolved().into_iter())
         .filter(|call| matches!(call, Call::Refs(_)))
         .collect();
-    assert_eq!(
-        refs,
-        [Call::Refs(vec!["/controls/a".into(), "/controls/b".into()])]
-    );
+    assert_eq!(refs, []);
     let (_scenario, host) = recording(&[docs[0], docs[1], ("controls/pattern.json", &pattern)]);
     check(&host, &json!({})).unwrap();
     assert_eq!(
@@ -1381,4 +1422,144 @@ fn a_target_s_refusal_says_whether_it_is_gone_behind_a_mount_or_unknown() {
         target_state(&refusal(Code::RefUnreadable, Some("/vendor"))),
         TargetState::Unknown
     );
+}
+
+/// The refs calls the host recorded since calls were last taken.
+fn refs_calls(host: &Recording) -> Vec<Call> {
+    (host.resolved().into_iter())
+        .filter(|call| matches!(call, Call::Refs(_)))
+        .collect()
+}
+
+/// A board whose rules reach a file in the working tree, a directory, a
+/// file through a mount of another board, and a file through a mount of
+/// the board's own folder, with a rule of the mounted board's own that
+/// reaches a file there.
+fn reaching() -> (Scenario, Scenario, Recording) {
+    let budget = control(&json!({
+        "applies_to": ["/docs/a.md", "/repos/lib/b.md", "/alias/c.md"],
+        "rule": words(99),
+    }));
+    let directory = control(&json!({"applies_to": ["/docs"], "rule": words(99)}));
+    let (scenario, host) = recording(&[
+        ("docs/a.md", "one two"),
+        ("docs/c.md", "three"),
+        (
+            "alias.json",
+            r#"{"$type": "board/mount/v1", "path": "/docs"}"#,
+        ),
+        ("controls/budget.json", &budget),
+        ("controls/directory.json", &directory),
+    ]);
+    // The mounted board holds the control schema, so its rule's references resolve.
+    let schema = ".board/types/controls/control/v1.schema.json";
+    let shipped = std::fs::read_to_string(scenario.workdir().join(schema)).unwrap();
+    let library = Scenario::new();
+    let own_rule = control(&json!({"applies_to": ["/b.md"], "rule": words(99)}));
+    let commit = library.commit(&[
+        ("b.md", "four five"),
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        (schema, &shipped),
+        ("controls/own.json", &own_rule),
+    ]);
+    let pointer = board_scenario::seed::mount_of(&library.path(), commit);
+    scenario.write("repos/lib.json", Item::File(&pointer));
+    (library, scenario, host.kept())
+}
+
+fn paths(paths: &[&str]) -> BTreeSet<LogicalPath> {
+    paths.iter().map(|path| path.parse().unwrap()).collect()
+}
+
+#[test]
+fn referenced_reads_each_rules_references_from_the_index_as_refs_reads_them() {
+    let (_library, _scenario, host) = reaching();
+    let rules = [
+        "/controls/budget",
+        "/controls/directory",
+        "/repos/lib/controls/own",
+    ];
+    let found = referenced(&host, &rules).unwrap();
+    assert_eq!(refs_calls(&host), [], "no rule asked refs");
+    let expected = BTreeMap::from([
+        (
+            "/controls/budget".to_owned(),
+            paths(&["/docs/a.md", "/docs/c.md", "/repos/lib/b.md"]),
+        ),
+        ("/controls/directory".to_owned(), paths(&["/docs"])),
+        ("/repos/lib/controls/own".to_owned(), paths(&["/b.md"])),
+    ]);
+    assert_eq!(found, expected);
+    *host.unkept.borrow_mut() = rules.map(String::from).to_vec();
+    assert_eq!(
+        referenced(&host, &rules).unwrap(),
+        expected,
+        "as refs reads them"
+    );
+}
+
+#[test]
+fn check_gives_the_same_output_from_the_index_as_through_refs_and_asks_refs_nothing() {
+    let (_library, _scenario, host) = reaching();
+    let indexed = check(&host, &json!({})).unwrap();
+    assert_eq!(refs_calls(&host), []);
+    assert_eq!(
+        indexed["measured"][0]["files"],
+        json!(["/docs/a.md", "/docs/c.md", "/repos/lib/b.md"]),
+        "{indexed}"
+    );
+    let rules = ["/controls/budget", "/controls/directory"];
+    *host.unkept.borrow_mut() = rules.map(String::from).to_vec();
+    let through_refs = check(&host, &json!({})).unwrap();
+    assert_eq!(
+        refs_calls(&host),
+        [Call::Refs(rules.map(String::from).to_vec())]
+    );
+    assert_eq!(indexed, through_refs);
+}
+
+#[test]
+fn a_rule_the_index_keeps_no_references_for_alone_asks_refs_and_reads_the_same() {
+    let (_library, _scenario, host) = reaching();
+    let indexed = check(&host, &json!({})).unwrap();
+    host.resolved();
+    *host.unkept.borrow_mut() = vec!["/controls/directory".to_owned()];
+    let one = check(&host, &json!({})).unwrap();
+    assert_eq!(
+        refs_calls(&host),
+        [Call::Refs(vec!["/controls/directory".to_owned()])]
+    );
+    assert_eq!(indexed, one);
+}
+
+#[test]
+fn a_rule_edited_in_the_working_tree_reaches_its_new_files_without_asking_refs() {
+    let (_library, scenario, host) = reaching();
+    let rules = ["/controls/budget"];
+    let before = referenced(&host, &rules).unwrap();
+    assert_eq!(
+        before["/controls/budget"],
+        paths(&["/docs/a.md", "/docs/c.md", "/repos/lib/b.md"])
+    );
+    let edited = control(&json!({"applies_to": ["/docs/c.md"], "rule": words(99)}));
+    scenario.write("controls/budget.json", Item::File(&edited));
+    let after = referenced(&host, &rules).unwrap();
+    assert_eq!(refs_calls(&host), []);
+    assert_eq!(after["/controls/budget"], paths(&["/docs/c.md"]));
+}
+
+#[test]
+fn check_refuses_with_board_s_code_when_board_refuses_the_query_of_the_rules_references() {
+    let (_library, _scenario, host) = reaching();
+    host.refusing.set(true);
+    let refused = check(&host, &json!({})).unwrap_err();
+    assert_eq!(refused.code, "rules::board::refused");
+    assert!(
+        refused.message.starts_with("`board query` refused"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(refs_calls(&host), [], "it does not fall back to refs");
+    host.refusing.set(false);
+    check(&host, &json!({})).unwrap();
 }
