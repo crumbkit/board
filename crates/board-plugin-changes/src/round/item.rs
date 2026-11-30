@@ -130,9 +130,9 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
             let (found, record) = held.get(&path)?;
             BOUND_TYPES.contains(&found.as_str()).then(|| {
                 let mut signed = record.clone();
-                UNBOUND_FIELDS.iter().for_each(|field| {
-                    signed.remove(*field);
-                });
+                for field in UNBOUND_FIELDS {
+                    signed.remove(field);
+                }
                 Bound {
                     digest: digest(&signed),
                     path,
