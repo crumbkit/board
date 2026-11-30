@@ -245,6 +245,37 @@ fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_
     assert_eq!(run(&found, list)[0].1, Status::Missing);
 }
 
+/// Review sec-l's first medium: a covered decision whose signature binds
+/// none of the flow draft and the eval its refs name, as a round binds
+/// nothing for a decision held in a mounted board, does not adopt them, so
+/// a rewrite of the draft after the signature cannot change what the owner
+/// adopted; the twin whose round binds both passes.
+#[test]
+fn an_owner_signed_decision_counts_only_for_refs_its_signature_binds() {
+    let list = json!([{
+        "id": "adopted", "kind": "records", "type": "plans/decision/v1",
+        "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}
+    }]);
+    let flow = ("/flows/f", "changes/flow/v1", json!({}));
+    let eval = ("/evals/e", "evals/eval/v1", json!({}));
+    let decided = (
+        "/d",
+        "plans/decision/v1",
+        json!({"refs": ["/flows/f", "/evals/e"], "by": {"person": PERSON}}),
+    );
+    let mut found = observed(&json!({}), &[flow, eval, decided]);
+    assert_eq!(run(&found, list.clone())[0].1, Status::Pass);
+    found.bound.insert(
+        "/d".to_owned(),
+        ["/evals/e".to_owned()].into_iter().collect(),
+    );
+    assert_eq!(run(&found, list.clone())[0].1, Status::Missing);
+    found
+        .bound
+        .insert("/d".to_owned(), std::collections::BTreeSet::new());
+    assert_eq!(run(&found, list)[0].1, Status::Missing);
+}
+
 #[test]
 fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_head_is_named() {
     let options = json!([{

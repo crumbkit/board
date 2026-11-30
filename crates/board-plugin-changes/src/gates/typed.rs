@@ -108,6 +108,13 @@ pub(crate) fn binds(observed: &Observed, holder: &str, path: &str) -> bool {
     (observed.bound.get(holder)).is_some_and(|bound| bound.contains(path))
 }
 
+/// Whether the signature that covers the record at `holder` binds `path`,
+/// a ref to a record of type `kind`, where a round binds records of that
+/// type by their content; a ref of any other type is bound by path only.
+pub(crate) fn binds_ref(observed: &Observed, holder: &str, kind: &str, path: &str) -> bool {
+    !crate::round::binds_type(kind) || binds(observed, holder, path)
+}
+
 /// The id of the revision of the change's plan `path` names exactly: the
 /// change's path, `/plans/`, and an id of letters, digits, `-` and `_`,
 /// with nothing after it; with `md`, its `.md` text names it too.

@@ -296,13 +296,20 @@ pub(super) fn meets(
         (finding.get("severity").and_then(Value::as_str))
             .is_some_and(|severity| severities.iter().any(|each| each.as_str() == severity))
     });
-    let signed = rules.owner_signed != Some(true) || owner_gave(observed, path);
+    let bound = rules.owner_signed == Some(true);
+    let signed = !bound || owner_gave(observed, path);
     let refs = if answer {
-        let bound = rules.owner_signed == Some(true);
         revision::approved(observed, path, body, true, bound).is_some()
     } else {
-        (rules.refs.iter().flatten())
-            .all(|target| strings(body, "refs").any(|each| names(observed, target, each)))
+        // A signed record adopts a ref only when its signature binds it, so
+        // one held in a mounted board, whose round binds nothing here, fails.
+        let binding = |target: &Target, each: &str| match target {
+            Target::Type(kind) if bound => typed::binds_ref(observed, path, kind, each),
+            _ => true,
+        };
+        (rules.refs.iter().flatten()).all(|target| {
+            strings(body, "refs").any(|each| names(observed, target, each) && binding(target, each))
+        })
     };
     values && clean && signed && refs
 }

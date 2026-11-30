@@ -254,6 +254,57 @@ fn the_adopt_check_needs_one_owner_decision_whose_refs_name_both_the_draft_and_t
     );
 }
 
+/// Review sec-l's first medium, end to end: the owner signs a round of a
+/// decision kept in a mounted board whose refs name the draft and the
+/// eval. That board holds neither, so the round binds neither, and
+/// adopted-by-owner stays missing. The twin decision kept in the change's
+/// own board passes once signed, and goes missing once the draft is
+/// rewritten after the signature.
+#[test]
+fn a_signed_decision_in_a_mounted_board_adopts_nothing_and_its_twin_in_the_change_adopts_the_draft()
+{
+    let board = authoring();
+    board.write(
+        ".board/types/evals/eval/v1.schema.json",
+        r#"{"type": "object"}"#,
+    );
+    board.write("evals/trial.json", &typed("evals/eval/v1", &json!({})));
+    for each in ["/changes/author/draft", "/evals/trial"] {
+        board.call("attach", &json!({"path": AUTHOR, "ref": each}));
+    }
+    move_to(&board, "author", "adopt");
+    let decision = typed(
+        "plans/decision/v1",
+        &json!({
+            "decision": "Adopt the trial flow.",
+            "refs": ["/changes/author/draft", "/evals/trial"], "by": {"person": PERSON},
+        }),
+    );
+    let schema = (
+        ".board/types/plans/decision/v1.schema.json",
+        r#"{"type": "object"}"#,
+    );
+    board.mount_repo(
+        &[schema, ("notes/adopted.json", decision.as_str())],
+        "repos/y",
+        "main",
+    );
+    let mounted = "/repos/y/notes/adopted";
+    board.call("attach", &json!({"path": AUTHOR, "ref": mounted}));
+    board.sign(&[mounted]);
+    let (_, status, detail) = gate_of(&board, AUTHOR).remove(0);
+    assert_eq!(status, "missing", "{detail}");
+    board.write("changes/author/adopted.json", &decision);
+    let own = "/changes/author/adopted";
+    board.call("attach", &json!({"path": AUTHOR, "ref": own}));
+    board.sign(&[own]);
+    assert_eq!(gate_of(&board, AUTHOR)[0].1, "pass");
+    let mut rewritten = draft();
+    rewritten["phases"][0]["checks"] = json!([]);
+    board.write("changes/author/draft.json", &rewritten.to_string());
+    assert_eq!(gate_of(&board, AUTHOR)[0].1, "missing");
+}
+
 /// The stand-in agent: it keeps its environment, directory and `HOME` in
 /// the directory its first argument names, then tries to write to the
 /// board from its directory and to the personal board with the `board`
