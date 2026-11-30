@@ -7,7 +7,11 @@ before `stage_commit`, so no git object holds a credential Board refused.
 This covers `board put`, `put --file`, `put --batch`, a put through a
 mount, a built-in plugin's `Host::put`, a put through a board that
 `Host::board` opens, and the personal board's writes of pending effects
-and answers, which scan with no rule allowed. The command line turns the
+and answers, which scan with no rule allowed. A `put --file` that goes
+to the board's store as an attachment, because it is over 1 MiB or is
+not UTF-8, sends its bytes to the same scan before they reach the store,
+and any finding refuses it whatever `--allow-credential` names, so
+nothing is stored. The command line turns the
 check on when it knows a cache directory; a board opened without one, as
 tests open it, checks nothing.
 
@@ -101,7 +105,11 @@ names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
 lets it through. Autosync runs gitleaks under `/usr/bin/nice`, by its
 absolute path, so a program earlier on `PATH` that calls itself nice
-cannot stand in for the scan.
+cannot stand in for the scan. Both of its gitleaks processes run in a
+fresh `scan-` scratch directory under autosync's state folder, because
+`gitleaks stdin` reads `.gitleaks.toml` and `.gitleaksignore` from its
+working directory, and a file in the state folder could otherwise let a
+secret in a message or a path through.
 
 Scanning every put costs one gitleaks process per write; the put row of
 /suites/bench-put-row records what it takes against put's 300 ms budget.

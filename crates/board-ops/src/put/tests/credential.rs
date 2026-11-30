@@ -956,3 +956,110 @@ fn a_put_to_a_path_head_held_with_a_token_is_refused_before_any_pending_effect_a
         assert!(!holds(&every_byte(mine.workdir()), &token));
     }
 }
+
+/// A board whose store is the `objects` folder of its own working tree,
+/// so an attachment's bytes would land where the next commit takes them.
+fn storing() -> Scenario {
+    let scenario = board();
+    let config = json!({
+        "$type": "board/config/v1",
+        "commit_on_put": false,
+        "store": {"backend": "directory", "location": "objects"},
+    });
+    scenario.write(".board/board.json", Item::File(&config.to_string()));
+    scenario
+}
+
+/// 1.2 MB of Markdown, past the inline limit, holding `line` in its
+/// middle.
+fn large_markdown(line: &str) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::from("# Notes\n\n");
+    let mut number = 0_u64;
+    while text.len() < 600_000 {
+        number += 1;
+        writeln!(text, "A plain line, number {number}.").unwrap();
+    }
+    text.push_str(line);
+    text.push('\n');
+    while text.len() < 1_200_000 {
+        number += 1;
+        writeln!(text, "A plain line, number {number}.").unwrap();
+    }
+    text
+}
+
+#[test]
+fn a_large_file_holding_a_token_is_refused_before_its_bytes_reach_the_store_and_a_plain_one_is_stored()
+ {
+    let (scenario, token) = (storing(), secret());
+    let board = scanned(&scenario);
+    let held = large_markdown(&format!("export GH={token}"));
+    assert!(held.len() > crate::attachment::MAX_INLINE_BYTES);
+    let error = (board.put_file(&path("/notes/big.md"), Expect::Any, held.as_bytes())).unwrap_err();
+    assert_eq!(error.code(), Code::PutCredential, "{error}");
+    assert!(!shown(&error).contains(&token), "{}", shown(&error));
+    assert!(!scenario.workdir().join("objects").exists());
+    assert!(!scenario.workdir().join("notes/big.md").exists());
+    assert!(!holds(&every_byte(scenario.workdir()), &token));
+    let plain = large_markdown("export GH=none");
+    assert!(plain.len() > crate::attachment::MAX_INLINE_BYTES);
+    board
+        .put_file(&path("/notes/big.md"), Expect::Any, plain.as_bytes())
+        .unwrap();
+    let digest = board_model::Digest::of(plain.as_bytes());
+    assert!(
+        scenario
+            .workdir()
+            .join("objects")
+            .join(digest.hex())
+            .exists()
+    );
+}
+
+/// A gitleaks at a scratch path that runs `stdin` as `script` says, after
+/// printing `version` for `gitleaks version`.
+fn fake_gitleaks(version: &str, script: &str) -> (Scenario, String) {
+    let fake = Scenario::new();
+    let text = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in version) echo {version}; exit 0 ;; esac\n\
+         cat > /dev/null\n\
+         while [ $# -gt 0 ]; do [ \"$1\" = --report-path ] && report=\"$2\"; shift; done\n\
+         {script}\n"
+    );
+    fake.write("gitleaks", Item::Executable(&text));
+    let program = fake
+        .workdir()
+        .join("gitleaks")
+        .to_string_lossy()
+        .into_owned();
+    (fake, program)
+}
+
+#[test]
+fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable_report_refuses_as_unscanned_and_a_working_one_writes()
+ {
+    for (version, script, why) in [
+        ("8.18.4", "exit 0", "is older than 8.19.0"),
+        ("8.30.1", "exit 1", "gitleaks exited with 1"),
+        (
+            "8.30.1",
+            "printf 'not a report' > \"$report\"; exit 3",
+            "gitleaks's report could not be read",
+        ),
+    ] {
+        let scenario = board();
+        let (_fake, program) = fake_gitleaks(version, script);
+        let board = scanning(&scenario, program, &[], Asker::default());
+        let error = put(&board, "/notes/a", &note("none", "a")).unwrap_err();
+        assert_eq!(error.code(), Code::PutUnscanned, "{why}: {error}");
+        assert!(error.to_string().contains(why), "{why}: {error}");
+        assert!(!scenario.workdir().join("notes/a.json").exists(), "{why}");
+    }
+    let scenario = board();
+    let (_fake, program) = fake_gitleaks("8.30.1", "exit 0");
+    let board = scanning(&scenario, program, &[], Asker::default());
+    put(&board, "/notes/a", &note("none", "a")).unwrap();
+    assert!(scenario.workdir().join("notes/a.json").exists());
+}

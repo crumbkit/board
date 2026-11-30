@@ -528,3 +528,78 @@ fn a_pushed_commit_whose_message_or_path_holds_a_token_is_held_and_a_plain_one_i
         crate::scan::Scanned::Clean
     );
 }
+
+/// Writes `text` to `name` in `folder`, as another process running as the
+/// owner could write a gitleaks file in autosync's state folder.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test plants a gitleaks file where autosync keeps its state"
+)]
+fn planted(folder: &Path, name: &str, text: &str) {
+    std::fs::write(folder.join(name), text).unwrap();
+}
+
+#[test]
+fn a_gitleaks_file_in_the_state_folder_lets_no_token_in_a_message_or_path_through_and_a_plain_push_stays_clean()
+ {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let at = repository.path();
+    let base = committed(at, None, "notes/a.md", "plain\n", "start");
+    let token = token();
+    let message = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let named = committed(
+        at,
+        Some(&base),
+        &format!("notes/{token}.md"),
+        "plain\n",
+        "add c",
+    );
+    let plain = committed(at, Some(&base), "notes/d.md", "plain\n", "add d");
+    let pushing = |new: &str| board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(&base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    };
+    // An allow-all config, and an ignore file naming every line the
+    // names scan could report the token on.
+    let allow_all = "title = \"allow all\"\n[allowlist]\nregexes = ['''.''']\npaths = ['''.''']\n";
+    let ignore = (1..=20).fold(String::new(), |mut text, line| {
+        use std::fmt::Write as _;
+        writeln!(text, ":github-pat:{line}").unwrap();
+        text
+    });
+    for (name, text) in [(".gitleaks.toml", allow_all), (".gitleaksignore", &ignore)] {
+        let state = tempfile::tempdir().unwrap();
+        planted(state.path(), name, text);
+        let scan = crate::scan::Scan {
+            state: state.path().to_path_buf(),
+            fingerprints: None,
+            deadline: Duration::from_secs(30),
+        };
+        for (new, file) in [(&message, "commit message"), (&named, "file name")] {
+            match scan.run(&mac, at, &pushing(new)) {
+                crate::scan::Scanned::Found(found) => {
+                    assert_eq!(found[0].file, file, "{name}: {found:?}");
+                    assert!(!format!("{found:?}").contains(&token), "{found:?}");
+                }
+                other => panic!("{name}, {file}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            scan.run(&mac, at, &pushing(&plain)),
+            crate::scan::Scanned::Clean,
+            "{name}"
+        );
+    }
+}

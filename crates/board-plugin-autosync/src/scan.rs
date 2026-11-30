@@ -137,7 +137,10 @@ pub(crate) const SCRATCH: &str = board_ops::gitleaks::SCRATCH;
 impl Scan {
     /// Scans exactly the commits `pushing` sends from `board` with gitleaks
     /// at nice 10, both run from fixed paths, gitleaks from the one the
-    /// host names, then deletes the report. `gitleaks git` reads only what
+    /// host names, then deletes the report. Both run in a fresh scratch
+    /// directory that holds nothing but their reports, because `gitleaks
+    /// stdin` reads `.gitleaks.toml` and `.gitleaksignore` from its working
+    /// directory, and a file there could let a secret through. `gitleaks git` reads only what
     /// the commits change in files, so a second gitleaks reads each
     /// commit's message and the paths it touches ([`Scan::names`]).
     pub(crate) fn run(&self, host: &dyn Host, board: &Path, pushing: &Pushing) -> Scanned {
@@ -189,7 +192,7 @@ impl Scan {
             &Run {
                 program: NICE,
                 arguments: &arguments,
-                directory: Some(&self.state),
+                directory: Some(scratch.path()),
                 input: &[],
                 deadline: self.deadline,
                 added: &[],
@@ -225,7 +228,7 @@ impl Scan {
 
     /// The findings in the messages of the commits `range` names in
     /// `board`, and in the paths each touches, from `gitleaks stdin` at nice
-    /// 10 with its report in `scratch`. A finding names its commit, `commit
+    /// 10, run in `scratch`, where its report goes. A finding names its commit, `commit
     /// message` or `file name` for its file, and its line among that
     /// commit's message lines or paths; it holds neither text. A line
     /// ending `gitleaks:allow` is not let through.
@@ -279,7 +282,7 @@ impl Scan {
             &Run {
                 program: NICE,
                 arguments: &arguments,
-                directory: Some(&self.state),
+                directory: Some(scratch),
                 input: input.as_bytes(),
                 deadline: self.deadline,
                 added: &[],

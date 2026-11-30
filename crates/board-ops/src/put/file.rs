@@ -50,6 +50,9 @@ impl Board {
         // Under --checkout the put is refused before its bytes reach the store.
         self.repositories().writable()?;
         if let Some((record, upload)) = self.attach(path, bytes)? {
+            // The bytes go to the store, not through `write_all`, so they
+            // are scanned here, before the upload.
+            self.refuse_attached_credential(path, bytes)?;
             if self.asker.plugin.is_some() {
                 self.check_attachment(path, &record, wait)?;
             }

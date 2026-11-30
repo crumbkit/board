@@ -237,6 +237,15 @@ fn scan(
     Ok(found)
 }
 
+/// Refuses with the first finding [`scan`] makes in `files` and `names`,
+/// whatever `--allow-credential` names.
+fn refuse_first(gitleaks: &Gitleaks, files: &[Scanning<'_>], names: &str) -> Result<(), PutError> {
+    match scan(gitleaks, files, names)?.into_iter().next() {
+        Some((_, found)) => Err(PutError::Credential(Box::new(found))),
+        None => Ok(()),
+    }
+}
+
 impl Board {
     /// Scans each prepared file in `written` whose text differs from the
     /// file HEAD holds, and the write's new paths and commit `message`,
@@ -245,8 +254,14 @@ impl Board {
     /// gitleaks process reads every part on stdin. A finding is ignored
     /// only when HEAD's blob held every line it spans, consecutive and in
     /// order, so a key whose END line a later put adds, or whose lines HEAD
-    /// held in another order, counts. A board with no [`Credentials`]
-    /// scans nothing.
+    /// held in another order, counts.
+    ///
+    /// A board with no [`Credentials`] scans nothing: every write path that
+    /// opens a board must call [`Board::scan_with`] or [`Board::scan_like`]
+    /// before it writes, or its writes commit unscanned. Nothing enforces
+    /// that today; a board that refuses to write until it is given a scan,
+    /// or told explicitly to write unscanned, would, but it needs every
+    /// caller of `Board::open` that writes, most of them tests, to opt in.
     pub(crate) fn scan_credentials(
         &self,
         prepared: &[Prepared],
@@ -310,13 +325,30 @@ impl Board {
             bytes,
             old,
         }];
-        match scan(&credentials.gitleaks, &files, &names)?
-            .into_iter()
-            .next()
-        {
-            Some((_, found)) => Err(PutError::Credential(Box::new(found))),
-            None => Ok(()),
-        }
+        refuse_first(&credentials.gitleaks, &files, &names)
+    }
+
+    /// Refuses `bytes`, a `put --file` at `path` that goes to the board's
+    /// store as an attachment, when gitleaks finds a credential in them,
+    /// whatever `--allow-credential` names, so no credential reaches the
+    /// store. The attachment record the put then writes is scanned as any
+    /// write is, path included.
+    pub(crate) fn refuse_attached_credential(
+        &self,
+        path: &LogicalPath,
+        bytes: &[u8],
+    ) -> Result<(), PutError> {
+        let Some(credentials) = &self.credentials else {
+            return Ok(());
+        };
+        let file = path.as_str().trim_start_matches('/').to_owned();
+        let files = [Scanning {
+            path,
+            file: &file,
+            bytes,
+            old: None,
+        }];
+        refuse_first(&credentials.gitleaks, &files, "")
     }
 
     /// Refuses `record`, which the owner is asked to sign as a put at
@@ -341,13 +373,7 @@ impl Board {
             old: None,
         }];
         let names = format!("{path}\n");
-        match scan(&credentials.gitleaks, &files, &names)?
-            .into_iter()
-            .next()
-        {
-            Some((_, found)) => Err(PutError::Credential(Box::new(found))),
-            None => Ok(()),
-        }
+        refuse_first(&credentials.gitleaks, &files, &names)
     }
 
     /// `error`, a refusal of a put to `path` raised before the scan, or
