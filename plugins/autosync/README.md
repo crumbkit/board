@@ -84,6 +84,10 @@ personal board:
    `.gitattributes` cannot hide a file as binary, and with
    `--diff-merges=first-parent`, so a merge resolved by hand is scanned
    too. A secret only the remote side added then also holds the push.
+   A second `gitleaks stdin` scans each pushed commit's message, read from
+   the commit object's bytes, and the paths it touches, ending with a check
+   token whose absence holds the push. A finding there has no fingerprint,
+   so the fingerprints file cannot let it through.
 7. A rejected push starts another round, up to 3, each scanned again.
    The scan's time is not charged to the sync's 60 seconds.
 

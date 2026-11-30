@@ -23,9 +23,17 @@ opened in a test that names no gitleaks checks nothing.
   the input.
 - gitleaks 8.27.0 to 8.30.1 still read stdin in fragments and match each
   alone: one read of up to 100,000 bytes, of whatever size the pipe gives,
-  then byte by byte, up to 25,000 more, until a blank line. A match that
-  crosses a fragment's end is in neither fragment, so an input with no
-  blank line for 25,000 bytes once hid a token at a fixed byte. Board sends
+  then byte by byte, up to 25,000 more, until a blank line. gitleaks
+  counts a line of only spaces, tabs and carriage returns as blank too. A
+  match that crosses a fragment's end is in neither fragment, so an input
+  with no blank line for 25,000 bytes once hid a token at a fixed byte, and
+  an input's own blank line, such as the gap after an encrypted private
+  key's headers, often ended a fragment inside the key. Board sends each
+  blank line of the input as a line holding one backtick, which keeps the
+  line count, so the only blank lines gitleaks sees are Board's own. The
+  generic rules allow a backtick wherever they allow whitespace between a
+  key word's `=` or `:` and its value, so a value that a blank line parts
+  from `api_key:` is still found. Board then sends
   an input over 20,000 bytes as windows of at most 20,000 bytes
   (`board_ops::gitleaks` windows), each ending at a line start when one is
   within 2,000 bytes, neighbours sharing at least 12,000 bytes, and each
@@ -37,14 +45,10 @@ opened in a test that names no gitleaks checks nothing.
   windows both report once, and widens one that crosses from one window
   into the next to the whole lines either holds of it. The line `board`
   also comes before the check token, so an input whose last line ends with
-  `api key:` cannot make a match with the token. The windows leave three
-  cases. A match that spans a blank line of the input itself, such as the
-  gap after an encrypted private key's headers, is cut when a gitleaks read
-  happens to end before that blank line, as in any gitleaks scan. A match
-  longer than 12,000 bytes that a window cuts is found only if the rule
-  still matches the part one window holds. A match cut at a window's edge
-  can also be reported where the input holds none whole, and Board refuses
-  it as a finding.
+  `api key:` cannot make a match with the token. A match cut at a window's
+  edge can be reported where the input holds none whole, and Board refuses
+  it as a finding. The open cases that remain are listed under Open cases
+  below.
 - Every write sends gitleaks the whole of each file whose text differs
   from the file's blob in HEAD, each new path, logical and in the working
   tree, and the commit message with its `Board-Bulk` trailer. No prefilter
@@ -138,22 +142,36 @@ gitleaks finds, and it never decides whether a write is scanned.
   `gitleaks:allow` is scanned like any other. Nothing lets a credential
   into a record.
 - A gitleaks older than 8.27.0, a report without the check token, another
-  exit code, a 30 s timeout or an unreadable report refuses with
-  `board::put::unscanned`. `gitleaks
-  version` runs until it passes once in a run of Board.
+  exit code, a run past its deadline or an unreadable report refuses with
+  `board::put::unscanned`. `gitleaks version` runs until it passes once in
+  a run of Board.
+- A scan's deadline is 30 s, or 4 s for each MiB gitleaks reads when that
+  is longer (`board_ops::gitleaks::PER_MIB`), so a large attachment is
+  never refused only for its size. gitleaks 8.30.1 read 20 MB of dense
+  random text in 12 s on an idle Apple silicon Mac, so the allowance
+  leaves a loaded machine about six times that. A scan past its deadline
+  says how long it had and how many bytes it read, and running it again
+  helps only once the machine is less busy. Past the deadline Board stops
+  gitleaks's process group and writes nothing.
 - A scratch directory a killed scan left is removed by a later scan once
   it is ten minutes old. A newer one may be another put's scan.
 
 Autosync's push scan runs `gitleaks git` over what the pushed commits
 change in files, which reads no commit message and no file name, so a
 second `gitleaks stdin` reads each pushed commit's message and the paths
-it touches, from `git log --name-only`, before the push. That input also
-starts with the `board` line and ends with a check token, and a report
-without the token stops the push, so a message whose bytes make gitleaks
-skip the input cannot carry a token to the remote. `git log` runs with
-`-c i18n.logOutputEncoding=UTF-8`, so a repository's own setting cannot
-re-encode each message, such as to UTF-16, into bytes gitleaks does not
-match. A finding there
+it touches before the push. `git log --name-only` lists the commits and
+their paths, with `-c i18n.logOutputEncoding=UTF-8`, so a repository's
+own setting cannot print them in UTF-16. Each message is read from the
+commit object's own bytes with `git cat-file --batch`: the bytes after its
+headers, with each invalid UTF-8 byte replaced and each NUL read as a
+newline. `git log` would print a message re-encoded from the commit's own
+`encoding` header, which prints a message stored as `IBM037` empty, and it
+cuts a message at a NUL, which a commit object written directly can hold,
+so neither is what the scan reads. That input also starts with the `board`
+line, goes in the same windows with its blank lines sent as backtick
+lines, and ends with a check token, and a report without the token stops
+the push, so a message whose bytes make gitleaks skip the input cannot
+carry a token to the remote. A finding there
 names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
 lets it through. Autosync runs gitleaks under `/usr/bin/nice`, by its
@@ -182,6 +200,26 @@ a commit's author or committer name or email, which come from git's
 config or the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, so a token
 there is committed and pushed. A put that passes is therefore no proof
 that a write holds no secret.
+
+## Open cases
+
+These gaps are known and not closed by this scan.
+
+- A match longer than 12,000 bytes that a window cuts is found only if the
+  rule still matches the part one window holds. A JSON Web Token on one
+  line of about 27 KB was written, though plain `gitleaks stdin` found it,
+  because no 20,000-byte window held the second `.` the `jwt` rule needs.
+  Plain gitleaks misses such a token too once the line is longer still,
+  near 53 KB. Autosync's `gitleaks git` found the 27 KB token in a file,
+  so its push would be held, but the same token in a commit message would
+  pass the names scan, which uses the same windows.
+- A rule that allows only whitespace across a blank line, and not a
+  backtick, no longer matches across it.
+- A `Board` opened in code without `Board::scan_with` commits unscanned,
+  and nothing enforces the call. Every production writer the reviews
+  traced scans: the command line, the asker's personal board, the timing
+  recorder, `Host::board` and `Board::open_like`. A future writer that
+  forgets the call would write unscanned without a warning.
 
 ## Storing a credential on purpose
 

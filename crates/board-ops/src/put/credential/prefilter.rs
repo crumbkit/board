@@ -1,7 +1,8 @@
-//! The in-process prefilter that decides whether gitleaks runs on a line
-//! (docs/architecture/writes/credentials/scan.md, The prefilter). It must
-//! pass every line gitleaks's built-in rules and decoders could flag, so
-//! it passes more than gitleaks finds; a line it skips is stored unscanned.
+//! The in-process prefilter that picks what a refusal shows as `*` when
+//! gitleaks cannot run (docs/architecture/writes/credentials/scan.md, What
+//! a refusal shows). It never decides whether a write is scanned: every
+//! write goes to gitleaks whole. It is a guess, so it passes more than
+//! gitleaks finds and still misses shapes gitleaks finds.
 
 /// The prefixes of tokens that gitleaks's rules name. A word that starts
 /// with one passes, and so does one anywhere that [`TAIL`] or more letters
