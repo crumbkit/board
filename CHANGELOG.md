@@ -13,6 +13,16 @@
 - `changes plan` no longer warns about a section that a check asks for
   only under answers the plan does not give, and `changes brief` names
   several missing rules in one `changes::brief::no_rule` warning.
+- `board rules check` applies each pattern rule that names `paths` to the
+  files it covers under the checked path, and lists it in a new `patterns`
+  list with the number of files read and the first 20 matches, each with
+  its file, line and matched text, and how many more there were. A match
+  makes `passed` false. In a Markdown file, lines inside a fenced code
+  block are skipped, so sample output in a fence is not reported; line
+  numbers stay those of the file. Before, `check` listed a pattern rule as
+  stated and gave it no verdict. The rules Claude Code mod shows such a
+  rule as `(now 3 matches in 14 files)` or `(now no match in 14 files)`.
+  `rules evaluate` still reads every line of a part, fences included.
 - `board call changes.open` and every changes word that reads a change's
   attached records answer faster: the gather of those records looks up
   each named path instead of reading every record on the board. The output

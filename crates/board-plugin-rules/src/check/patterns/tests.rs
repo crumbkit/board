@@ -1,0 +1,256 @@
+//! What `check` reports for a pattern rule over the files it covers.
+
+use serde_json::{Value, json};
+
+use crate::check::check;
+use crate::check::tests::{Call, recording};
+
+/// A rule on `paths` whose checker reads `/patterns/lines.txt`, quoting as
+/// `quote` says.
+fn rule(paths: &[&str], quote: &str) -> String {
+    json!({
+        "$type": "rules/rule/v1",
+        "requirement": "Cite code by path, never by line.",
+        "purpose": "P.",
+        "paths": paths,
+        "checker": {"check": "pattern", "file": "/patterns/lines.txt", "quote": quote},
+    })
+    .to_string()
+}
+
+const CITATION: &str = r"\w+\.rs:\d+";
+
+/// The one row of `patterns` in `output`.
+fn row(output: &Value) -> &Value {
+    let rows = output["patterns"].as_array().expect("check lists patterns");
+    assert_eq!(rows.len(), 1, "{output}");
+    &rows[0]
+}
+
+#[test]
+fn a_citation_outside_a_fence_in_a_markdown_file_is_reported_with_its_file_line_and_text() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", "# A\n\nSee main.rs:273 for it.\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    let row = row(&output);
+    assert_eq!(row["rule"], "/rules/lines");
+    assert_eq!(row["files"], 1);
+    assert_eq!(
+        row["findings"],
+        json!([{"file": "/docs/a.md", "line": 3, "text": "main.rs:273"}])
+    );
+    assert_eq!(row["omitted"], Value::Null);
+    let stated: Vec<&Value> = (output["stated"].as_array().unwrap().iter())
+        .map(|item| &item["rule"])
+        .collect();
+    assert!(stated.is_empty(), "{output}");
+}
+
+#[test]
+fn a_citation_inside_a_fence_in_a_markdown_file_is_skipped_and_the_check_passes() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", "# A\n\n```text\nerror at main.rs:273\n```\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], true, "{output}");
+    let row = row(&output);
+    assert_eq!(row["files"], 1);
+    assert_eq!(row["findings"], json!([]));
+}
+
+#[test]
+fn a_file_that_is_not_markdown_is_matched_on_every_line_fences_included() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.txt", "```\nmain.rs:273\n```\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    assert_eq!(
+        row(&output)["findings"],
+        json!([{"file": "/docs/a.txt", "line": 2, "text": "main.rs:273"}])
+    );
+}
+
+#[test]
+fn a_match_only_rule_never_prints_its_expression_and_a_pattern_rule_does() {
+    let files = |quote: &str| {
+        recording(&[
+            ("patterns/lines.txt", CITATION),
+            ("rules/lines.json", &rule(&["docs/*"], quote)),
+            ("docs/a.md", "main.rs:273\n"),
+        ])
+    };
+    let (_scenario, host) = files("match-only");
+    let output = check(&host, &json!({})).unwrap();
+    assert!(!output.to_string().contains(r"\\w+"), "{output}");
+    assert_eq!(row(&output)["findings"][0].get("pattern"), None);
+    let (_scenario, host) = files("pattern");
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(row(&output)["findings"][0]["pattern"], CITATION);
+}
+
+#[test]
+fn a_pattern_rule_with_no_paths_stays_stated_and_its_twin_with_paths_is_checked() {
+    let applies = json!({
+        "$type": "rules/rule/v1",
+        "requirement": "R.",
+        "purpose": "P.",
+        "applies_to": ["/docs/a.md"],
+        "checker": {"check": "pattern", "file": "/patterns/lines.txt", "quote": "match-only"},
+    })
+    .to_string();
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/applies.json", &applies),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", "fine\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    let stated: Vec<&Value> = (output["stated"].as_array().unwrap().iter())
+        .map(|item| &item["rule"])
+        .collect();
+    assert_eq!(stated, [&json!("/rules/applies")]);
+    assert_eq!(row(&output)["rule"], "/rules/lines");
+    assert_eq!(output["passed"], true, "{output}");
+}
+
+#[test]
+fn findings_past_the_first_20_are_counted_in_omitted_across_files() {
+    let many = "main.rs:1\n".repeat(15);
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", &many),
+        ("docs/b.md", &many),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    let row = row(&output);
+    assert_eq!(row["files"], 2);
+    let findings = row["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 20);
+    assert_eq!(findings[0]["file"], "/docs/a.md");
+    assert_eq!(findings[19]["file"], "/docs/b.md");
+    assert_eq!(findings[19]["line"], 5);
+    assert_eq!(row["omitted"], 10);
+}
+
+#[test]
+fn a_binary_file_is_counted_as_read_and_never_matched() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.bin", "main.rs:273\0\n"),
+        ("docs/b.md", "main.rs:273\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    let row = row(&output);
+    assert_eq!(row["files"], 2);
+    assert_eq!(
+        row["findings"],
+        json!([{"file": "/docs/b.md", "line": 1, "text": "main.rs:273"}])
+    );
+}
+
+#[test]
+fn an_invalid_expression_fails_the_call_and_a_valid_one_is_answered() {
+    let files = |expressions: &str| {
+        recording(&[
+            ("patterns/lines.txt", expressions),
+            ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+            ("docs/a.md", "fine\n"),
+        ])
+    };
+    let (_scenario, host) = files("[unclosed\n");
+    let refused = check(&host, &json!({})).unwrap_err();
+    assert_eq!(
+        refused.code, "rules::pattern::invalid",
+        "{}",
+        refused.message
+    );
+    let (_scenario, host) = files("closed\n");
+    assert_eq!(check(&host, &json!({})).unwrap()["passed"], true);
+}
+
+#[test]
+fn a_pattern_file_board_cannot_read_fails_the_call_and_a_written_one_is_answered() {
+    // A directory at the pattern file's path is there to reference but
+    // holds no bytes to read.
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt/inner.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", "fine\n"),
+    ]);
+    let refused = check(&host, &json!({})).unwrap_err();
+    assert_eq!(
+        refused.code, "rules::checker::unreadable",
+        "{}",
+        refused.message
+    );
+    assert_eq!(refused.fields["file"], "/patterns/lines.txt");
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("docs/a.md", "fine\n"),
+    ]);
+    assert_eq!(check(&host, &json!({})).unwrap()["passed"], true);
+}
+
+#[test]
+fn a_file_a_budget_and_a_pattern_rule_both_cover_is_read_once_beside_one_read_of_the_pattern_file()
+{
+    let budget = json!({
+        "$type": "rules/rule/v1",
+        "requirement": "R.",
+        "purpose": "P.",
+        "paths": ["docs/*"],
+        "checker": {"check": "budget", "unit": "words", "max": 99},
+    })
+    .to_string();
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/budget.json", &budget),
+        ("rules/lines.json", &rule(&["docs/*"], "match-only")),
+        ("rules/again.json", &rule(&["docs/*"], "pattern")),
+        ("docs/a.md", "one\n"),
+        ("docs/b.md", "two\n"),
+    ]);
+    check(&host, &json!({})).unwrap();
+    let reads: Vec<Call> = (host.resolved().into_iter())
+        .filter(|call| matches!(call, Call::GetEach(_)))
+        .collect();
+    assert_eq!(
+        reads,
+        [
+            Call::GetEach(vec!["/docs/a.md".into(), "/docs/b.md".into()]),
+            Call::GetEach(vec!["/patterns/lines.txt".into()]),
+        ]
+    );
+}
+
+#[test]
+fn a_rule_under_another_path_reads_only_the_files_there() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        (
+            "rules/lines.json",
+            &rule(&["docs/*", "other/*"], "match-only"),
+        ),
+        ("docs/a.md", "main.rs:1\n"),
+        ("other/b.md", "main.rs:2\n"),
+    ]);
+    let output = check(&host, &json!({"path": "/other"})).unwrap();
+    let row = row(&output);
+    assert_eq!(row["files"], 1);
+    assert_eq!(
+        row["findings"],
+        json!([{"file": "/other/b.md", "line": 1, "text": "main.rs:2"}])
+    );
+}
