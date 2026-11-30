@@ -10,7 +10,12 @@
   answers and decisions with one Touch ID, and `changes round --unsigned
   true` lists the attached ones no signature covers. The questions pane
   asks one round of the answers it recorded when its list empties or the
-  owner presses "Sign answers".
+  owner presses "Sign answers". A round binds each answer's question too, so
+  rewriting the question voids it, and a round counts only when every item,
+  rebuilt from the current records, is the one the owner was shown.
+- A plan revision that only adds paths keeps the owner's approval, unless a
+  signing-owner rule names an added path. Past plan, an approval no round
+  covers yet still lapses when a revision adds such a path.
 - `board rules check` applies each pattern rule that names `paths` to the
   files it covers under the checked path, and lists it in a new `patterns`
   list with the number of files read and the first 20 matches, each with
