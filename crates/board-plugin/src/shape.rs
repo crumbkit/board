@@ -448,10 +448,6 @@ patterned! {
     /// A git object id: 40 lowercase hex digits in a SHA-1 repository, or
     /// 64 in a SHA-256 one.
     ObjectId = "^[0-9a-f]{40}([0-9a-f]{24})?$";
-    /// A record's stable id, its `$id`: 26 lowercase Crockford base32
-    /// characters that spell 128 random bits, such as
-    /// `01h8xgjwbwbkphmq0aqfj1kzy6` (docs/architecture/records/ids.md).
-    RecordId = "^[0-7][0-9a-hjkmnp-tv-z]{25}$";
     /// A git commit named by its id or by at least 7 of its leading
     /// lowercase hex digits, as `git rev-parse --short` abbreviates it.
     CommitName = "^[0-9a-f]{7,40}$";
@@ -657,6 +653,8 @@ pub struct Pinned {
 
 mod difference;
 pub use difference::{Conformance, DifferenceRef};
+mod ids;
+pub use ids::{BoardId, RecordId};
 
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
@@ -672,6 +670,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<DottedVersion>(&mut generator),
         entry::<Glob>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
+        entry::<BoardId>(&mut generator),
         entry::<ObjectId>(&mut generator),
         entry::<PathKey>(&mut generator),
         entry::<PathTemplate>(&mut generator),

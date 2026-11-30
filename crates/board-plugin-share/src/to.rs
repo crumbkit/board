@@ -53,7 +53,8 @@ pub(crate) struct Input {
     #[serde(default)]
     local_attachments: bool,
     /// The board id the destination must hold, as the preview's `board` and `next` give it; with yes, a destination that holds another id or none is refused and nothing is written.
-    board: Option<String>,
+    #[schemars(with = "Option<board_plugin::shape::BoardId>")]
+    board: Option<board_model::BoardId>,
 }
 
 /// What the share copied, or would copy without `yes`.
@@ -101,6 +102,7 @@ pub(crate) struct Output {
     total: usize,
     truncated: bool,
     unchanged: usize,
+    #[schemars(with = "Option<board_plugin::shape::BoardId>")]
     board: Option<String>,
 }
 
@@ -123,7 +125,8 @@ pub(crate) fn share_to(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         board,
     } = PluginError::read_input("share", "to", input)?;
     let (repository, _) = mount(host, &to)?;
-    let destination = destination(host, (&repository, &to), board.filter(|_| yes))?;
+    let given = board.filter(|_| yes).map(String::from);
+    let destination = destination(host, (&repository, &to), given)?;
     let Closure {
         found,
         mounted,

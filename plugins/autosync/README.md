@@ -107,7 +107,8 @@ stops every push with `autosync::scan::fingerprints_too_large`.
   commit, file, line and fingerprint, at most 50. Each entry names its
   board by `board_id` (docs/architecture/records/ids/board.md) and by
   `path`, its canonical directory, and a run finds a board's last round by
-  its id, or by its path when it has none, never by its name. `autosync.log` beside it gets one
+  its id, or by its path when it has none, and by its name only in an
+  entry written before boards had ids. `autosync.log` beside it gets one
   line per board per run, rotated above 1 MB.
 - A notification shows when a board's outcome changes.
 - A failing board has one open task in the personal board, written with
