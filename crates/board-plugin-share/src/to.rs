@@ -52,6 +52,8 @@ pub(crate) struct Input {
     /// Copy an attachment whose bytes are on this machine, which other readers cannot fetch, when true.
     #[serde(default)]
     local_attachments: bool,
+    /// The board id the destination must hold, as the preview's `board` and `next` give it; with yes, a destination that holds another id or none is refused and nothing is written.
+    board: Option<String>,
 }
 
 /// What the share copied, or would copy without `yes`.
@@ -77,6 +79,8 @@ pub(crate) struct Input {
 /// lists, in order, by which a reader with a clone of the destination reads
 /// it, and is empty when the destination's repository has no origin.
 /// `unchanged` counts the paths the destination already held equally.
+/// `board` is the destination's board id, null when it holds none, which
+/// `next` passes as `--board` so the write reaches the board previewed.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ToOutput")]
@@ -97,6 +101,7 @@ pub(crate) struct Output {
     total: usize,
     truncated: bool,
     unchanged: usize,
+    board: Option<String>,
 }
 
 /// What a batch line writes at a path: a record, or a text file.
@@ -115,8 +120,10 @@ pub(crate) fn share_to(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         yes,
         allow_uncopied,
         local_attachments,
+        board,
     } = PluginError::read_input("share", "to", input)?;
     let (repository, _) = mount(host, &to)?;
+    let destination = destination(host, (&repository, &to), board.filter(|_| yes))?;
     let Closure {
         found,
         mounted,
@@ -133,18 +140,7 @@ pub(crate) fn share_to(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         uncopied(&not_copied)?;
     }
     let (lines, types) = read(host, &found, local_attachments)?;
-    let targets: Vec<String> = lines.keys().map(|target| format!("{to}{target}")).collect();
-    let mut unchanged = BTreeSet::new();
-    let mut differs = Vec::new();
-    for ((target, line), now) in lines.iter().zip(held(host, &targets)?) {
-        match now {
-            Some(bytes) if same(line, &bytes) => {
-                unchanged.insert(target.clone());
-            }
-            Some(_) => differs.push(target.clone()),
-            None => {}
-        }
-    }
+    let (unchanged, mut differs) = compared(host, &to, &lines)?;
     let local: Vec<String> = types.iter().map(|name| schema_path(name)).collect();
     let schemas = schemas(host, &types, &local)?;
     let there: Vec<String> = local.iter().map(|schema| format!("{to}{schema}")).collect();
@@ -182,9 +178,9 @@ pub(crate) fn share_to(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         })?;
         commit = Some(mount(host, &to)?.1);
     }
-    let uncopied = not_copied.iter().any(NotCopied::refused);
+    let flags = (local_attachments, not_copied.iter().any(NotCopied::refused));
     let next = (!yes)
-        .then(|| next(host, &path, &to, local_attachments, uncopied))
+        .then(|| next(host, &path, &to, flags, destination.as_deref()))
         .transpose()?;
     let (extras, extras_total) = capped(extras, LIST_LIMIT);
     let (not_copied, not_copied_total) = capped(not_copied, LIST_LIMIT);
@@ -209,8 +205,31 @@ pub(crate) fn share_to(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         total: copied.len(),
         truncated: copied.len() > LIST_LIMIT,
         unchanged: unchanged.len(),
+        board: destination,
     };
     Ok(serde_json::to_value(output).expect("the output is strings, numbers and booleans"))
+}
+
+/// Which of `lines` the board mounted at `to` already holds unchanged, and
+/// which it holds with other content.
+fn compared(
+    host: &dyn Host,
+    to: &str,
+    lines: &BTreeMap<String, Line>,
+) -> Result<(BTreeSet<String>, Vec<String>), PluginError> {
+    let targets: Vec<String> = lines.keys().map(|target| format!("{to}{target}")).collect();
+    let mut unchanged = BTreeSet::new();
+    let mut differs = Vec::new();
+    for ((target, line), now) in lines.iter().zip(held(host, &targets)?) {
+        match now {
+            Some(bytes) if same(line, &bytes) => {
+                unchanged.insert(target.clone());
+            }
+            Some(_) => differs.push(target.clone()),
+            None => {}
+        }
+    }
+    Ok((unchanged, differs))
 }
 
 /// The schema of each of `types`, read from `local`, this board's paths of
@@ -238,15 +257,46 @@ fn schemas(
     Ok(schemas)
 }
 
+/// The board id of the destination board in `repository`, mounted at `to`,
+/// or `share::to::other_board` when a write names `given` and the
+/// destination holds another id or none. A write that names none is let
+/// through, as one written before the preview named an id.
+fn destination(
+    host: &dyn Host,
+    (repository, to): (&str, &str),
+    given: Option<String>,
+) -> Result<Option<String>, PluginError> {
+    let held = (host.board_id_at(std::path::Path::new(repository))).map(|id| id.to_string());
+    let Some(given) = given.filter(|given| Some(given) != held.as_ref()) else {
+        return Ok(held);
+    };
+    let holds = held.map_or_else(
+        || "holds no board id".to_owned(),
+        |id| format!("is the board {id}"),
+    );
+    Err(PluginError {
+        code: "share::to::other_board".to_owned(),
+        message: format!(
+            "--board names the board {given}, and the board mounted at {to} {holds}; nothing was written"
+        ),
+        fields: Map::new(),
+        hint: Some(format!(
+            "run the share again without --yes to preview what the board at {to} would receive"
+        )),
+    })
+}
+
 /// The command that writes what the preview of sharing `path` to `to`
-/// lists. It names this board with `-C`, so it writes the same board from
+/// lists, with `--local_attachments` and `--allow-uncopied` as `flags`
+/// say, and `--board` naming `id`, the destination's board id, when it holds
+/// one. It names this board with `-C`, so it writes the same board from
 /// any directory.
 fn next(
     host: &dyn Host,
     path: &str,
     to: &str,
-    local_attachments: bool,
-    uncopied: bool,
+    (local_attachments, uncopied): (bool, bool),
+    id: Option<&str>,
 ) -> Result<String, PluginError> {
     let rows = query(
         host,
@@ -268,6 +318,10 @@ fn next(
     }
     if uncopied {
         next.push_str(" --allow-uncopied");
+    }
+    if let Some(id) = id {
+        next.push_str(" --board ");
+        next.push_str(&quote(id));
     }
     Ok(next)
 }

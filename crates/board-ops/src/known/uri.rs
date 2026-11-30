@@ -1,10 +1,13 @@
-//! A record's URI, `board://` followed by its board's remote and its path,
-//! and the board a URI names (docs/architecture/paths/uris.md).
+//! A record's URI, `board://` followed by its board's remote, or by `~` and
+//! its board's id, and its path, and the board a URI names
+//! (docs/architecture/paths/uris.md).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use board_model::{Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote, record_uri};
+use board_model::{
+    BoardId, Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote, record_uri,
+};
 use board_tree::Repository;
 
 use super::{KnownBoards, against, shown};
@@ -25,6 +28,27 @@ pub fn uri_of(repository: &Repository, path: &LogicalPath) -> Result<String, Box
         )));
     };
     Ok(record_uri(&remote, path))
+}
+
+impl Board {
+    /// The URI of the record at `path` by this board's id,
+    /// `board://~<id><path>`, or `board::uri::no_board_id` when the board
+    /// holds none. A `~` begins no GitHub owner and no host name, so it never
+    /// reads as an origin.
+    pub fn uri_by_id(&self, path: &LogicalPath) -> Result<String, Box<Refusal>> {
+        let Some(id) = self.board_id() else {
+            let message = format!(
+                "the board at {} holds no board id, so its records have no URI by id",
+                self.repository().path().display()
+            );
+            return Err(Box::new(Refusal::new(
+                Code::UriNoBoardId,
+                message,
+                &Fields::default(),
+            )));
+        };
+        Ok(format!("{URI_SCHEME}~{id}{path}"))
+    }
 }
 
 /// What follows `remote` in `rest` when `rest` begins with it and then a
@@ -48,6 +72,9 @@ type Match<'a> = (usize, PathBuf, PathBuf, &'a str);
 struct Lookup<'a> {
     /// What follows `board://` in the URI.
     rest: &'a str,
+    /// The board id a `~` URI names, which a board matches in place of its
+    /// origin.
+    id: Option<BoardId>,
     /// What a mount's `~/` means.
     home: Option<&'a Path>,
     /// The repository path of each board read.
@@ -81,7 +108,13 @@ impl Lookup<'_> {
             return Ok(Some(repository));
         }
         let root = if named { root } else { repository.clone() };
-        if let Some(remote) = board.repository().remote() {
+        if let Some(id) = &self.id {
+            if board.board_id() == Some(id) {
+                let rest: &str = self.rest;
+                let tail = &rest[1 + id.as_str().len()..];
+                self.best.push((0, root.clone(), repository.clone(), tail));
+            }
+        } else if let Some(remote) = board.repository().remote() {
             if after(&format!("{}/", self.rest), &remote) == Some("/") {
                 return Err(());
             }
@@ -148,9 +181,18 @@ impl KnownBoards {
             return Err(invalid("it names no remote and path after board://"));
         }
         let no_path = |()| invalid("it names a board and no path; add / for its root");
+        let id = match rest.strip_prefix('~') {
+            Some(named) => {
+                let text = named.split('/').next().unwrap_or_default();
+                let id = text.parse::<BoardId>();
+                Some(id.map_err(|error| invalid(&error.to_string()))?)
+            }
+            None => None,
+        };
         let file = self.file.as_deref();
         let mut lookup = Lookup {
             rest,
+            id: id.clone(),
             home,
             seen: HashSet::new(),
             skipped: Vec::new(),
@@ -198,6 +240,7 @@ impl KnownBoards {
             best.retain(|(.., repository, _)| Some(repository) == holding.as_ref());
         }
         match best.as_slice() {
+            [] if let Some(id) = &id => Err(Box::new(self.not_held(uri, id, &passed))),
             [] => Err(Box::new(self.not_found(uri, rest, &origins, &passed))),
             [(_, root, _, tail)] => {
                 let path = (LogicalPath::root().join(tail))
@@ -226,6 +269,18 @@ impl KnownBoards {
                 Err(Box::new(refusal.with_hint(hint)))
             }
         }
+    }
+
+    /// `board::uri::not_found` for `uri`, which names the board id `id`.
+    /// The message names the boards `passed` over; the hint says how to
+    /// make a clone of the board one Board reads.
+    fn not_held(&self, uri: &str, id: &BoardId, passed: &str) -> Refusal {
+        let file = shown(self.file.as_deref());
+        let message = format!("no board read holds the board id {id} that {uri} names{passed}");
+        let hint = format!(
+            "if you have a clone of that board, run `board -C <dir> get` with the clone as <dir> and the record's path; otherwise clone the board and list the clone in `{file}` as {{\"boards\": [\"<board directory>\"]}}"
+        );
+        Refusal::new(Code::UriNotFound, message, &Fields::default()).with_hint(hint)
     }
 
     /// `board::uri::not_found` for `uri`. The message names the origins of

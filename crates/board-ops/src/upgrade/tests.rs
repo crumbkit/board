@@ -166,7 +166,7 @@ fn noted() -> (Scenario, Scenario, PathBuf) {
 fn once_apply_raises_min_board_an_older_board_reads_and_its_writes_name_the_install_step() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     let older = running(&board, "0.1.9");
     assert!(
         older.get(&"/.board/board".parse().unwrap()).is_ok(),
@@ -194,11 +194,7 @@ fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again()
     }];
     let failed = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap_err();
     assert_eq!(failed.code(), Code::PluginNotInstalled, "{failed}");
-    assert_eq!(
-        config(&board)["min_board"],
-        "0.1.8",
-        "min_board is raised last"
-    );
+    assert_eq!(floor(&board), "0.1.8", "min_board is raised last");
     let manifest = (MANIFEST.replace(r#""name": "notes""#, r#""name": "extra""#))
         .replace("notes/note/v1", "extra/thing/v1");
     data.write("plugins/extra/plugin.json", Item::File(&manifest))
@@ -210,7 +206,7 @@ fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again()
     let applied = applied.unwrap();
     assert!(applied.enabled.contains(&"extra".to_owned()), "{applied:?}");
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
 }
 
 #[test]
@@ -231,7 +227,7 @@ fn a_migration_that_fails_is_listed_keeps_min_board_and_runs_again_on_a_rerun() 
         "{applied:?}"
     );
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     let note = applied.note.unwrap();
     assert!(read(&board, &note[1..]).contains("notes.migrate: "));
     let again = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
@@ -294,7 +290,7 @@ fn a_rerun_after_min_board_was_raised_and_the_note_was_not_written_writes_only_t
     assert_eq!(again.enabled, Vec::<String>::new());
     assert_eq!(again.migrated, Vec::<String>::new());
     assert_eq!(read(&board, SCHEMA_AT), schema);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
 }
 
 #[test]
@@ -331,7 +327,7 @@ fn a_schema_a_newer_board_stamped_is_refused_in_the_list_and_keeps_min_board() {
         "{applied:?}"
     );
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     assert!(applied.note.is_some(), "the note is still written");
 }
 
@@ -571,7 +567,7 @@ fn a_newer_note_guards_only_the_plugins_it_planned_to_enable() {
     // min_board stays below 0.1.10 while the note guards the board, so the
     // guard still holds for the schemas studio may have written.
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
 }
 
 #[test]
@@ -664,7 +660,7 @@ fn a_raise_that_finds_min_board_already_at_or_above_the_release_leaves_it() {
     board.write(".board/board.json", Item::File(raised));
     let applied = apply(&opened, &plugins, "laptop").unwrap();
     assert_eq!(applied.raised, None, "{applied:?}");
-    assert_eq!(config(&board)["min_board"], "0.1.11");
+    assert_eq!(floor(&board), "0.1.11");
 }
 
 #[test]
@@ -675,7 +671,7 @@ fn a_raise_that_finds_min_board_still_below_the_release_writes_it() {
     board.write(".board/board.json", Item::File(lower));
     let applied = apply(&opened, &plugins, "laptop").unwrap();
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"), "{applied:?}");
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
 }
 
 fn read(board: &Scenario, path: &str) -> String {
@@ -684,6 +680,15 @@ fn read(board: &Scenario, path: &str) -> String {
 
 fn config(board: &Scenario) -> Value {
     serde_json::from_str(&read(board, ".board/board.json")).unwrap()
+}
+
+/// The version `min_board` names, written as a string or as an object's
+/// `version`.
+fn floor(board: &Scenario) -> Value {
+    match &config(board)["min_board"] {
+        Value::Object(pair) => pair["version"].clone(),
+        other => other.clone(),
+    }
 }
 
 #[test]
@@ -699,7 +704,7 @@ fn apply_raises_min_board_while_another_machine_has_no_note_and_names_it_in_the_
     assert_eq!(applied.waiting, ["mini"]);
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     assert_eq!(applied.enabled, ["notes"]);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     let note = applied.note.unwrap();
     assert_eq!(note, "/notes/2026-11-29-board-0.1.10-on-laptop.md");
     let text = read(&board, &note[1..]);
@@ -725,7 +730,7 @@ fn apply_raising_min_board_to_0_1_10_enables_unstamped_and_a_rerun_writes_nothin
     assert_eq!(applied.waiting, Vec::<String>::new());
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     assert_eq!(applied.enabled, ["notes"]);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     // The enable ran while min_board was 0.1.8, which admits Boards that
     // refuse a stamp, so the stamps start with the next release's apply.
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
@@ -812,8 +817,11 @@ fn raising_min_board_keeps_the_build_date_and_the_ids_key_it_names() {
     let (board, _data, plugins) =
         behind(r#"{"version": "0.1.8", "built": "2026-11-13T10:00:00Z", "ids": true}"#);
     apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    let mut min_board = config(&board)["min_board"].clone();
+    let id = min_board.as_object_mut().unwrap().remove("board_id");
+    assert!(id.is_some(), "the raise writes a board id beside them");
     assert_eq!(
-        config(&board)["min_board"],
+        min_board,
         serde_json::json!({"version": "0.1.10", "built": "2026-11-13T10:00:00Z", "ids": true})
     );
 }
@@ -929,8 +937,64 @@ fn apply_on_an_unnamed_machine_is_refused_before_any_write_and_a_named_one_write
     };
     let refused = opened.upgrade_apply(&applying).unwrap_err();
     assert_eq!(refused.code(), Code::UpgradeMachineUnnamed);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     assert!(!board.workdir().join("notes").exists());
     applying.machine = Some("mini".to_owned());
     assert!(opened.upgrade_apply(&applying).unwrap().note.is_some());
+}
+
+/// The board id `min_board` holds, if it holds one.
+fn board_id(board: &Scenario) -> Option<String> {
+    config(board)["min_board"]["board_id"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+const HELD: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+#[test]
+fn apply_writes_one_board_id_with_the_raise_and_a_rerun_writes_nothing() {
+    let (board, _data, plugins) = noted();
+    assert_eq!(board_id(&board), None);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    let id = board_id(&board).expect("the raise writes a board id");
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{id}");
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.10", "board_id": id})
+    );
+    let written = read(&board, ".board/board.json");
+    let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(again.raised, None);
+    assert_eq!(read(&board, ".board/board.json"), written);
+}
+
+#[test]
+fn a_raise_keeps_the_board_id_the_board_holds_and_a_date_it_names() {
+    let (board, _data, plugins) = behind(&format!(
+        r#"{{"version": "0.1.8", "built": "2026-11-01T00:00:00Z", "board_id": "{HELD}"}}"#
+    ));
+    board.write(
+        "notes/2026-11-28-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.10", "built": "2026-11-01T00:00:00Z", "board_id": HELD})
+    );
+}
+
+#[test]
+fn a_raise_over_a_date_written_as_a_string_keeps_the_date_beside_the_new_board_id() {
+    let (board, _data, plugins) = noted();
+    let dated = r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes"], "min_board": "2026-11-01T00:00:00Z"}"#;
+    board.write(".board/board.json", Item::File(dated));
+    apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &[]).unwrap();
+    let min_board = &config(&board)["min_board"];
+    assert_eq!(min_board["version"], "0.1.10");
+    assert_eq!(min_board["built"], "2026-11-01T00:00:00Z");
+    assert!(board_id(&board).is_some(), "{min_board}");
 }

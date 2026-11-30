@@ -565,3 +565,61 @@ fn the_running_release_is_three_numbers_without_a_suffix() {
         "{release}"
     );
 }
+
+/// A board id, as `board id board` prints one.
+const BOARD_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+#[test]
+fn a_min_board_that_holds_a_board_id_beside_a_version_gates_by_the_version_and_names_the_id() {
+    let scenario = gated(Some(&format!(
+        r#"{{"version": "1.2.0", "board_id": "{BOARD_ID}"}}"#
+    )));
+    assert_eq!(put_as(&scenario, "1.1.0", None), REFUSED);
+    assert_eq!(put_as(&scenario, "1.2.0", None), Ok(()));
+    let board = open(&scenario);
+    assert_eq!(
+        board.config().board_id().map(ToString::to_string),
+        Some(BOARD_ID.to_owned())
+    );
+}
+
+#[test]
+fn a_min_board_that_holds_only_a_board_id_admits_every_build_and_names_the_id() {
+    let scenario = gated(Some(&format!(r#"{{"board_id": "{BOARD_ID}"}}"#)));
+    assert_eq!(put_as(&scenario, "0.0.0", None), Ok(()));
+    assert_eq!(
+        open(&scenario).config().board_id().map(ToString::to_string),
+        Some(BOARD_ID.to_owned())
+    );
+    let scenario = gated(Some(r#""1.0.0""#));
+    assert_eq!(open(&scenario).config().board_id(), None);
+}
+
+#[test]
+fn a_key_a_newer_board_adds_beside_the_board_id_refuses_writes_and_still_reads() {
+    let scenario = gated(Some(&format!(
+        r#"{{"version": "1.0.0", "board_id": "{BOARD_ID}", "owner": "x"}}"#
+    )));
+    assert_eq!(
+        put_as(&scenario, "9.9.9", None),
+        Err(Code::ConfigMinBoardUnreadable)
+    );
+    let board = open(&scenario);
+    assert!(board.get(&"/projects/p".parse().unwrap()).is_ok());
+}
+
+#[test]
+fn a_malformed_board_id_makes_the_config_invalid_and_a_canonical_one_opens() {
+    for malformed in [r#""team""#, "3", r#""01H8XGJWBWBKPHMQ0AQFJ1KZY6""#] {
+        let scenario = gated(Some(&format!(
+            r#"{{"version": "1.0.0", "board_id": {malformed}}}"#
+        )));
+        let error = crate::Board::open(scenario.workdir(), None).unwrap_err();
+        assert_eq!(error.code(), Code::ConfigInvalid, "{malformed}");
+        assert!(error.to_string().contains("board_id"), "{error}");
+    }
+    let scenario = gated(Some(&format!(
+        r#"{{"version": "1.0.0", "board_id": "{BOARD_ID}"}}"#
+    )));
+    assert!(crate::Board::open(scenario.workdir(), None).is_ok());
+}

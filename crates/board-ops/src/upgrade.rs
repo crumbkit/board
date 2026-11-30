@@ -471,7 +471,9 @@ impl Board {
     /// returns whether it wrote. It reads `min_board` again and writes
     /// nothing when that is already at or above `release`, as it is when
     /// another machine's raise arrived after the board was opened, so apply
-    /// never lowers it.
+    /// never lowers it. The same put writes the board's id when the board
+    /// holds none, and keeps the one it holds
+    /// (docs/architecture/records/ids/board.md).
     fn raise_min_board(&self, release: &Version) -> Result<bool, UpgradeError> {
         let (blob, mut config, _) =
             config_file(self.repositories()).map_err(|_| UpgradeError::Changed)?;
@@ -488,7 +490,7 @@ impl Board {
         if (fresh.as_ref().and_then(MinBoard::version)).is_some_and(|fresh| fresh >= *release) {
             return Ok(false);
         }
-        let raised = match fields.get("min_board") {
+        let mut raised = match fields.get("min_board") {
             Some(Value::Object(pair)) => {
                 let mut pair = pair.clone();
                 pair.insert("version".to_owned(), Value::String(release.to_string()));
@@ -499,6 +501,10 @@ impl Board {
             }
             _ => Value::String(release.to_string()),
         };
+        let held = fresh.as_ref().and_then(MinBoard::board_id);
+        if let (None, Some(id)) = (held, crate::id::draw_board_id()) {
+            raised = crate::id::with_board_id(Some(&raised), &id);
+        }
         fields.insert("min_board".to_owned(), raised);
         let path: LogicalPath = "/.board/board".parse().map_err(|_| UpgradeError::Changed)?;
         let bytes = canonical_json(&config).into_bytes();

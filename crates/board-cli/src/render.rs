@@ -68,6 +68,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
     Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
+    (Leaf::new(&["id", "board"]).document(crate::run::ID_BOARD)).effects(ADDS.idempotent()),
     (Leaf::new(&["upgrade", "check"]).document(UPGRADE_CHECK)).effects(READS.open_world()),
     (Leaf::new(&["upgrade", "apply"]).document(UPGRADE_APPLY)).effects(ADDS.idempotent()),
     plugins::LIST.effects(READS),
@@ -482,10 +483,13 @@ The URI is board://, the board's git origin as a repo record stores it
 uri take a URI in place of a path, with no plain path, -C or --personal
 beside it, and run as the known board in $XDG_CONFIG_HOME/board/config.json
 whose origin the URI names. A board with no origin is refused with
-board::uri::no_remote.
+board::uri::no_remote. --by-id names the board by its id instead, as
+board://~<id>/<path>, which reads as the known board that holds that id; a
+board with no id is refused with board::uri::no_board_id.
 
 Examples:
   board uri /tasks/fix-login
+  board uri --by-id /tasks/fix-login
   board get board://acme/team-board/tasks/fix-login";
 
 /// `uri`: as text, the URI.

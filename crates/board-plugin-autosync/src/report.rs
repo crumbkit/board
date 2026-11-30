@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use board_model::Object;
+use board_model::{LogicalPath, Object};
 use board_ops::{Host, Limit, Run, literal};
 use board_plugin::Target;
 use schemars::JsonSchema;
@@ -91,6 +91,14 @@ impl Outcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct Entry {
     pub(crate) name: String,
+    /// The board's id, when its settings hold one
+    /// (docs/architecture/records/ids/board.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) board_id: Option<String>,
+    /// The board's directory, canonical, or the record's path in the
+    /// personal board when the record names no directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<String>,
     /// When the round ended, in UTC.
     pub(crate) time: String,
     pub(crate) outcome: Outcome,
@@ -110,6 +118,33 @@ pub(crate) struct Entry {
     pub(crate) findings: Vec<Finding>,
 }
 
+impl Entry {
+    /// Whether `other` is a round of the same board: by board id when both
+    /// name one, and else by path, never by name, since two boards in
+    /// folders of one name share it.
+    pub(crate) fn same_board(&self, other: &Self) -> bool {
+        match (&self.board_id, &other.board_id) {
+            (Some(one), Some(two)) => one == two,
+            _ => self.path.is_some() && self.path == other.path,
+        }
+    }
+
+    /// The line that ends the board's task and names the board: its id, or
+    /// its path when it has none.
+    fn line(&self) -> Option<String> {
+        match (&self.board_id, &self.path) {
+            (Some(id), _) => Some(format!("{ID_LINE}{id}")),
+            (None, Some(path)) => Some(format!("{PATH_LINE}{path}")),
+            (None, None) => None,
+        }
+    }
+}
+
+/// What begins the last line of a task for a board with an id.
+const ID_LINE: &str = "Board id: ";
+/// What begins the last line of a task for a board without one.
+const PATH_LINE: &str = "Board path: ";
+
 /// Every board's last round, as the status file holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct Status {
@@ -126,8 +161,9 @@ impl Status {
             .unwrap_or_default()
     }
 
-    pub(crate) fn entry(&self, name: &str) -> Option<&Entry> {
-        self.boards.iter().find(|entry| entry.name == name)
+    /// The last round of the board `entry` is a round of.
+    pub(crate) fn entry(&self, entry: &Entry) -> Option<&Entry> {
+        self.boards.iter().find(|held| held.same_board(entry))
     }
 
     /// Writes the status file, and one log line per board.
@@ -190,7 +226,8 @@ pub(crate) fn title(name: &str) -> String {
 }
 
 /// The body of a failing board's task: what failed and how often, with no
-/// path, rule or commit.
+/// rule or commit, ending with the line that names the board by its id, or
+/// by its path when it has none.
 fn body(entry: &Entry) -> String {
     let mut body = format!(
         "autosync stopped syncing the {} board: it {}.",
@@ -204,16 +241,21 @@ fn body(entry: &Entry) -> String {
         "\n\nRun `board --personal autosync status` on this Mac for the details. This task \
          closes itself when the board next syncs cleanly.",
     );
+    if let Some(line) = entry.line() {
+        body.push_str("\n\n");
+        body.push_str(&line);
+    }
     body
 }
 
 /// Opens, rewrites or closes `entry`'s task in the personal board, which
-/// `host` is: one open task per failing board, found by its exact title,
-/// rewritten only when the outcome or the number of findings changes, and
-/// closed with `tasks.done` once the board syncs cleanly. A task write that
-/// fails is given back as a warning.
+/// `host` is: one open task per failing board, found by the line naming the
+/// board that ends it, rewritten when the outcome or the number of findings
+/// changes or the line is not yet its own, and closed with `tasks.done` once
+/// the board syncs cleanly. A task write that fails is given back as a
+/// warning.
 pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Option<String> {
-    let open = match open_task(host, &entry.name) {
+    let open = match open_task(host, entry) {
         Ok(open) => open,
         Err(why) => return Some(why),
     };
@@ -231,35 +273,92 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
                 "reason": "a failing sync of a board on this Mac belongs with that Mac's board",
             }),
         ),
-        (true, Some((path, blob))) => {
-            let changed = before.is_none_or(|before| {
-                before.outcome != entry.outcome || before.found != entry.found
-            });
+        (true, Some(open)) => {
+            let changed = !open.current
+                || before.is_none_or(|before| {
+                    before.outcome != entry.outcome || before.found != entry.found
+                });
             changed
-                .then(|| rewrite(host, &path, &blob, &body(entry)))
+                .then(|| rewrite(host, &open.path, &open.blob, &body(entry)))
                 .flatten()
         }
-        (false, Some((path, _))) => called("done", json!({"path": path, "push": false})),
+        (false, Some(open)) => called("done", json!({"path": open.path, "push": false})),
         (false, None) => None,
     }
 }
 
-/// The path and blob of the open task titled for `name`'s board, if there
-/// is one, as the query that found it open read them.
-fn open_task(host: &dyn Host, name: &str) -> Result<Option<(String, String)>, String> {
+/// An open task of a failing board, with its path and blob as the query
+/// that found it open read them, and whether it ends with the line `body`
+/// gives it now.
+struct Open {
+    path: String,
+    blob: String,
+    current: bool,
+}
+
+/// The open task of `entry`'s board, if there is one: the autosync task
+/// whose text holds the line naming the board by its id, or by its path. A
+/// task written before that line, which holds no such line, is found once
+/// by its title, and is then rewritten with the line.
+fn open_task(host: &dyn Host, entry: &Entry) -> Result<Option<Open>, String> {
     let sql = format!(
-        "SELECT logical, blob FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
-         AND logical LIKE '/tasks/%' \
-         AND json_extract(body, '$.title') = {} AND json_extract(body, '$.status') = 'open' \
-         ORDER BY logical LIMIT 1",
-        literal(&title(name))
+        "SELECT logical, blob, json_extract(body, '$.title') FROM records \
+         WHERE type IN ('tasks/task/v2', 'tasks/task/v3') AND logical LIKE '/tasks/%' \
+         AND json_extract(body, '$.title') LIKE {} AND json_extract(body, '$.status') = 'open' \
+         ORDER BY logical",
+        literal(&title("%"))
     );
     let report = host
         .query(&sql, Limit::ALL)
         .map_err(|error| error.refusal().message)?;
-    Ok(report.rows.first().and_then(|row| match row.as_slice() {
-        [Value::String(path), Value::String(blob), ..] => Some((path.clone(), blob.clone())),
-        _ => None,
+    let rows: Vec<(String, String, String)> = (report.rows.iter())
+        .filter_map(|row| match row.as_slice() {
+            [Value::String(path), Value::String(blob), title, ..] => Some((
+                path.clone(),
+                blob.clone(),
+                title.as_str().unwrap_or_default().to_owned(),
+            )),
+            _ => None,
+        })
+        .collect();
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let paths: Vec<LogicalPath> = rows.iter().filter_map(|row| row.0.parse().ok()).collect();
+    let read = host
+        .get_each(&paths)
+        .map_err(|error| error.refusal("get").message)?;
+    let texts: Vec<String> = (read.into_iter())
+        .map(|each| each.ok().and_then(|got| String::from_utf8(got.bytes).ok()))
+        .map(Option::unwrap_or_default)
+        .collect();
+    let holds = |text: &str, line: &str| text.lines().any(|held| held == line);
+    let id = entry.board_id.as_ref().map(|id| format!("{ID_LINE}{id}"));
+    let path = entry.path.as_ref().map(|path| format!("{PATH_LINE}{path}"));
+    let unnamed = |text: &str| {
+        !(text.lines()).any(|held| held.starts_with(ID_LINE) || held.starts_with(PATH_LINE))
+    };
+    let pairs = || rows.iter().zip(&texts);
+    let naming = |line: &Option<String>| {
+        let line = line.as_deref()?;
+        pairs()
+            .find(|(_, text)| holds(text, line))
+            .map(|(row, _)| row)
+    };
+    // The id line wins over the path line, which a task written before the
+    // board had an id holds; that task, or one older still found by its
+    // title, is rewritten with the line once.
+    let found = (naming(&id).map(|row| (row, true)))
+        .or_else(|| naming(&path).map(|row| (row, id.is_none())))
+        .or_else(|| {
+            pairs()
+                .find(|((_, _, held), text)| *held == title(&entry.name) && unnamed(text))
+                .map(|(row, _)| (row, false))
+        });
+    Ok(found.map(|((path, blob, _), current)| Open {
+        path: path.clone(),
+        blob: blob.clone(),
+        current,
     }))
 }
 
@@ -289,6 +388,8 @@ mod tests {
     fn entry(outcome: Outcome, found: usize) -> Entry {
         Entry {
             name: "team".to_owned(),
+            board_id: None,
+            path: None,
             time: "2026-11-23T09:00:00Z".to_owned(),
             outcome,
             code: None,
@@ -298,6 +399,58 @@ mod tests {
             found,
             findings: Vec::new(),
         }
+    }
+
+    const ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+    /// `entry` for the board whose id is `ID`.
+    fn identified(outcome: Outcome) -> Entry {
+        Entry {
+            board_id: Some(ID.to_owned()),
+            path: Some("/boards/team".to_owned()),
+            ..entry(outcome, 0)
+        }
+    }
+
+    #[test]
+    fn a_task_body_ends_with_the_boards_id_or_else_its_path() {
+        let text = body(&identified(Outcome::Unreachable));
+        assert!(text.ends_with(&format!("\n\nBoard id: {ID}")), "{text}");
+        let by_path = Entry {
+            path: Some("/boards/team".to_owned()),
+            ..entry(Outcome::Unreachable, 0)
+        };
+        let text = body(&by_path);
+        assert!(text.ends_with("\n\nBoard path: /boards/team"), "{text}");
+    }
+
+    #[test]
+    fn a_status_entry_is_matched_by_board_id_and_else_by_path_and_never_by_name() {
+        let status = Status {
+            boards: vec![
+                Entry {
+                    board_id: Some("02h8xgjwbwbkphmq0aqfj1kzy6".to_owned()),
+                    path: Some("/elsewhere/team".to_owned()),
+                    ..entry(Outcome::Synced, 0)
+                },
+                identified(Outcome::Findings),
+            ],
+        };
+        let found = status.entry(&identified(Outcome::Synced)).unwrap();
+        assert_eq!(found.outcome, Outcome::Findings);
+        assert_eq!(
+            status.entry(&entry(Outcome::Synced, 0)),
+            None,
+            "the name alone matches nothing"
+        );
+        // A board that gained an id since matches the entry of its path.
+        let before = Status {
+            boards: vec![Entry {
+                path: Some("/boards/team".to_owned()),
+                ..entry(Outcome::Findings, 0)
+            }],
+        };
+        assert!(before.entry(&identified(Outcome::Synced)).is_some());
     }
 
     #[test]
@@ -322,6 +475,10 @@ mod tests {
         landed: std::cell::RefCell<Vec<Vec<Value>>>,
         /// The task's text.
         text: std::cell::RefCell<String>,
+        /// The task's title, as the open-task query reads it.
+        title: std::cell::RefCell<String>,
+        /// Each plugin call, by its target and input.
+        called: std::cell::RefCell<Vec<(String, Value)>>,
     }
 
     const TASK: &str = "---\n$type: tasks/task/v3\ntitle: t\nstatus: open\n---\n\nOld.\n";
@@ -341,6 +498,8 @@ mod tests {
                 racing: std::cell::RefCell::new(racing),
                 landed: std::cell::RefCell::default(),
                 text: std::cell::RefCell::new(TASK.to_owned()),
+                title: std::cell::RefCell::new(title("team")),
+                called: std::cell::RefCell::default(),
             }
         }
     }
@@ -353,13 +512,11 @@ mod tests {
             sql: &str,
             _: Limit,
         ) -> Result<board_ops::QueryReport, board_ops::QueryError> {
-            assert!(
-                sql.starts_with("SELECT logical, blob FROM records"),
-                "{sql}"
-            );
+            assert!(sql.starts_with("SELECT logical, blob, "), "{sql}");
+            let title = self.title.borrow().clone();
             Ok(board_ops::QueryReport {
-                columns: vec!["logical".into(), "blob".into()],
-                rows: vec![vec![json!("/tasks/t.md"), json!(READ)]],
+                columns: vec!["logical".into(), "blob".into(), "title".into()],
+                rows: vec![vec![json!("/tasks/t.md"), json!(READ), json!(title)]],
                 truncated: false,
                 over_budget: false,
                 memory: None,
@@ -427,10 +584,20 @@ mod tests {
 
         fn call(
             &self,
-            _: &Target,
-            _: &Value,
+            target: &Target,
+            input: &Value,
         ) -> Result<board_plugin::CallReport, Box<board_model::Refusal>> {
-            unreachable!("rewrite calls no plugin")
+            let named = match target {
+                Target::Named { plugin, capability } => format!("{plugin}.{capability}"),
+                Target::Capability(capability) => capability.to_string(),
+            };
+            (self.called.borrow_mut()).push((named, input.clone()));
+            Ok(board_plugin::CallReport {
+                plugin: "tasks".parse().unwrap(),
+                capability: "add".parse().unwrap(),
+                output: json!({}),
+                warnings: Vec::new(),
+            })
         }
 
         fn board(
@@ -523,6 +690,65 @@ mod tests {
             task(&host, &entry(Outcome::Findings, 2), None).expect("the rewrite is refused");
         assert!(refused.contains("is not what --expect says"), "{refused}");
         assert!(host.landed.borrow().is_empty(), "nothing is written");
+    }
+
+    /// `TASK` with `line` as the last line of its body.
+    fn naming(line: &str) -> String {
+        format!("{TASK}\n{line}\n")
+    }
+
+    #[test]
+    fn a_task_that_names_the_boards_id_is_found_whatever_its_title_and_rewritten_only_when_its_outcome_changes()
+     {
+        let host = Holding::new(false);
+        *host.text.borrow_mut() = naming(&format!("Board id: {ID}"));
+        *host.title.borrow_mut() = title("old");
+        let before = identified(Outcome::Findings);
+        assert_eq!(
+            task(&host, &identified(Outcome::Findings), Some(&before)),
+            None
+        );
+        assert!(host.landed.borrow().is_empty(), "an unchanged task is left");
+        assert!(host.called.borrow().is_empty(), "no task is added");
+        let before = identified(Outcome::Unreachable);
+        assert_eq!(
+            task(&host, &identified(Outcome::Findings), Some(&before)),
+            None
+        );
+        assert_eq!(
+            host.landed.borrow().len(),
+            1,
+            "a changed outcome rewrites it"
+        );
+    }
+
+    #[test]
+    fn a_task_that_names_another_boards_id_is_left_and_a_new_task_is_added_for_this_one() {
+        let host = Holding::new(false);
+        *host.text.borrow_mut() = naming("Board id: 02h8xgjwbwbkphmq0aqfj1kzy6");
+        assert_eq!(task(&host, &identified(Outcome::Findings), None), None);
+        assert!(
+            host.landed.borrow().is_empty(),
+            "the other board's task is left"
+        );
+        let called = host.called.borrow();
+        assert_eq!(called.len(), 1, "{called:?}");
+        assert_eq!(called[0].0, "tasks.add");
+        let text = called[0].1["text"].as_str().unwrap();
+        assert!(text.ends_with(&format!("Board id: {ID}")), "{text}");
+    }
+
+    #[test]
+    fn an_older_task_found_by_its_title_is_rewritten_once_with_the_boards_id() {
+        let host = Holding::new(false);
+        let before = identified(Outcome::Findings);
+        assert_eq!(
+            task(&host, &identified(Outcome::Findings), Some(&before)),
+            None
+        );
+        let landed = host.landed.borrow();
+        let text = landed[0][0]["text"].as_str().unwrap();
+        assert!(text.ends_with(&format!("Board id: {ID}\n")), "{text}");
     }
 
     #[test]
