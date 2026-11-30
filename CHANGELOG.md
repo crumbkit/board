@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `board call rules.check --path /` is faster. It reads the files each
+  rule's `applies_to` reaches from the references the index already keeps
+  for the rule, through the same snapshot as its other queries, in place of
+  a second snapshot of the whole board. A rule the index keeps no
+  references for is still answered through `refs`. The output is unchanged.
 - A task can stand for a task in another board. `board tasks add --title
   <t> --stands-for <path>`, with the far task's path through a mount,
   writes a foreign reference to it with `foreign.add`, or reuses the one

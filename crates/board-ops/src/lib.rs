@@ -39,8 +39,8 @@ mod verdict;
 mod version;
 
 pub use board_index::{
-    Budget, Fallback, Timings, Unmarked, append_timing, read_timings, scratch_directory,
-    source_name, stamp_timing, take_unmarked, timing_stamped,
+    Budget, Fallback, Timings, Unmarked, append_timing, kept_reached, read_timings,
+    scratch_directory, source_name, stamp_timing, take_unmarked, timing_stamped,
 };
 
 pub use crate::about::{ABOUT_ROWS, AboutReport, NEAREST, Resolved, Row, Section, SectionRows};
