@@ -168,7 +168,8 @@ pub(crate) fn chosen<'a>(
 /// it, which no gate reads but which helps the owner spot a record he did
 /// not give. A record whose shown text holds a hidden character is refused
 /// ([`hidden`]). Prose is shown with its runs of whitespace made one space,
-/// and each typed path as Board reads it ([`paths`]).
+/// and each typed path as Board reads it, with its hidden characters
+/// escaped rather than refused ([`paths`]).
 pub(crate) fn line_of(
     kind: &str,
     body: &Map<String, Value>,
@@ -265,11 +266,10 @@ fn labelled(label: &str, text: &str) -> String {
     }
 }
 
-/// `typed`, the paths a typed field names, after `label: `, each shown as
-/// Board reads it rather than with its whitespace collapsed: a whitespace
-/// character other than U+0020, and a U+0020 beside another or at either
-/// end, is escaped as `\u{a0}` is, so two paths that differ only in their
-/// spaces never show as the same text. Empty when every path is.
+/// `typed`, the paths a typed field names, after `label: ` and joined by
+/// `, `, each shown as Board reads it rather than with its whitespace
+/// collapsed ([`verbatim`]), so two different paths never show as the same
+/// text. Empty when every path is.
 fn paths(label: &str, typed: &[&str]) -> String {
     let shown: Vec<String> = (typed.iter())
         .filter(|path| !path.is_empty())
@@ -282,18 +282,33 @@ fn paths(label: &str, typed: &[&str]) -> String {
     }
 }
 
-/// `path` with each whitespace character that does not read as one plain
-/// space escaped.
+/// `path` shown so that no two different paths show the same text and no
+/// path reads as more than one path or as another part of the line. A
+/// backslash shows doubled, as `\\`. Each of these shows escaped, as
+/// `\u{a0}`: a hidden character ([`hidden`]), the zero-width joiner and
+/// non-joiner (which Board's paths admit), and each whitespace character
+/// other than a lone U+0020. A U+0020 is lone when it sits between two
+/// characters that are neither a space, `,` nor `/`, so `, ` and ` / `
+/// inside a path never show as the separators [`paths`] and [`line_of`]
+/// put between refs and parts. Every backslash in the result therefore
+/// starts either `\\` or an escape, and the shown text maps back to one
+/// path.
 fn verbatim(path: &str) -> String {
     let chars: Vec<char> = path.chars().collect();
+    let plain_beside = |at: usize| !matches!(chars[at], ' ' | ',' | '/');
     let mut shown = String::with_capacity(path.len());
     for (at, each) in chars.iter().enumerate() {
         let lone = *each == ' '
             && at > 0
             && at + 1 < chars.len()
-            && chars[at - 1] != ' '
-            && chars[at + 1] != ' ';
-        if each.is_whitespace() && !lone {
+            && plain_beside(at - 1)
+            && plain_beside(at + 1);
+        if *each == '\\' {
+            shown.push_str("\\\\");
+        } else if hidden(*each)
+            || matches!(each, '\u{200c}' | '\u{200d}')
+            || (each.is_whitespace() && !lone)
+        {
             shown.extend(each.escape_unicode());
         } else {
             shown.push(*each);

@@ -1319,3 +1319,56 @@ fn a_typed_path_with_unusual_spaces_shows_them_escaped_and_its_plain_twin_shows_
         "decides: /changes/t/plans/1 x / refs: /changes/t/plans/1 x"
     );
 }
+
+/// Reviews sec-m and sec-n: no two different typed paths show as the same
+/// round line. A backslash shows doubled, so a path spelling `\u{a0}` with
+/// six characters differs from one holding U+00A0; an invisible or format
+/// character shows escaped instead of being refused or shown raw; and a
+/// space beside `,` or `/` shows escaped, so one path never reads as two
+/// refs or as another part of the line. The twin, a path with one plain
+/// space and a comma with no space after it, shows as it is.
+#[test]
+fn typed_paths_that_differ_never_show_the_same_line_and_a_plain_path_shows_as_it_is() {
+    let line = |refs: &[&str]| {
+        let asked = typed(&json!({ "refs": refs }));
+        let answer = body(&json!({"choice": "approve"}));
+        line_of(ANSWER_V2, &answer, Some(&asked)).unwrap()
+    };
+    let spelled = line(&["/changes/t/understanding/data\\u{a0}sheet"]);
+    let real = line(&["/changes/t/understanding/data\u{a0}sheet"]);
+    assert_ne!(spelled, real);
+    assert!(spelled.contains("data\\\\u{a0}sheet"), "{spelled}");
+    assert!(real.contains("data\\u{a0}sheet"), "{real}");
+
+    let plain = line(&["/changes/t/understanding/datasheet"]);
+    let invisible = [
+        '\u{200B}', '\u{200C}', '\u{200D}', '\u{200E}', '\u{200F}', '\u{2060}', '\u{2064}',
+        '\u{FEFF}', '\u{AD}', '\u{202E}', '\u{3164}',
+    ];
+    let mut shown: Vec<String> = (invisible.iter())
+        .map(|each| line(&[&format!("/changes/t/understanding/data{each}sheet")]))
+        .collect();
+    for (each, text) in invisible.iter().zip(&shown) {
+        assert_ne!(text, &plain, "U+{:04X}", u32::from(*each));
+        assert!(!text.contains(*each), "{text}");
+    }
+    shown.sort();
+    shown.dedup();
+    assert_eq!(shown.len(), invisible.len(), "{shown:?}");
+
+    let one = line(&["/changes/t/understanding/a, /changes/t/understanding/b"]);
+    let two = line(&["/changes/t/understanding/a", "/changes/t/understanding/b"]);
+    assert_ne!(one, two);
+    assert!(
+        two.contains("refs: /changes/t/understanding/a, /changes/t/understanding/b /"),
+        "{two}"
+    );
+    let mimic = line(&["/changes/t/understanding/a / words: the owner chose this"]);
+    assert!(!mimic.contains(" / words:"), "{mimic}");
+
+    let twin = line(&["/changes/t/understanding/data sheet,v2"]);
+    assert!(
+        twin.contains("refs: /changes/t/understanding/data sheet,v2 /"),
+        "{twin}"
+    );
+}
