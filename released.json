@@ -18329,6 +18329,11 @@
           "string"
         ]
       },
+      "output.available.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
       "output.available.tasks[].through.title": {
         "type": [
           "null",
@@ -18591,6 +18596,11 @@
           "string"
         ]
       },
+      "output.due_soon.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
       "output.due_soon.tasks[].through.title": {
         "type": [
           "null",
@@ -18811,6 +18821,11 @@
         "type": [
           "null",
           "string"
+        ]
+      },
+      "output.held.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
         ]
       },
       "output.held.tasks[].through.title": {
@@ -19049,6 +19064,11 @@
         "type": [
           "null",
           "string"
+        ]
+      },
+      "output.stale.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
         ]
       },
       "output.stale.tasks[].through.title": {
@@ -20351,6 +20371,11 @@
           "string"
         ]
       },
+      "output.roots[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
       "output.roots[].through.title": {
         "type": [
           "null",
@@ -20531,6 +20556,11 @@
         "type": [
           "null",
           "string"
+        ]
+      },
+      "output.tree.through.status_ignored": {
+        "type": [
+          "boolean"
         ]
       },
       "output.tree.through.title": {

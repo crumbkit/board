@@ -14,6 +14,9 @@ use board_plugin::shape::{Actor, BoardPath, Prose, Record as _};
 use crate::dates::Defer;
 use crate::records::{MOST_REFS, TASK_TYPES, TaskRecord};
 
+/// The statuses a task holds.
+pub(crate) const STATUSES: [&str; 3] = ["open", "done", "dropped"];
+
 /// A `tasks/task/v2` or `tasks/task/v3` record's fields, read. `kind` is
 /// v2's alone, and `refs` and `stands_for` v3's.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,8 +57,8 @@ pub(crate) fn model(record: &Value, offset: i32) -> Result<Model, usize> {
     let v3 = tag == Some(TaskRecord::TYPE);
     let title = fields.get("title").and_then(Value::as_str);
     count(title.is_some());
-    let status = (fields.get("status").and_then(Value::as_str))
-        .filter(|status| ["open", "done", "dropped"].contains(status));
+    let status =
+        (fields.get("status").and_then(Value::as_str)).filter(|status| STATUSES.contains(status));
     count(status.is_some());
     let due = optional(fields, "due", &mut count, |value| {
         Date::parse(value.as_str()?)
@@ -203,12 +206,27 @@ impl Through {
             Err("tasks::foreign::bad_output".to_owned())
         }
     }
+
+    /// The row, with `status_ignored` set when it resolved a status that is
+    /// none of [`STATUSES`].
+    pub(crate) fn checked(self) -> Self {
+        match self {
+            Self::Read(mut reached) => {
+                reached.status_ignored = reached.state == "resolved"
+                    && (reached.status.as_deref()).is_some_and(|far| !STATUSES.contains(&far));
+                Self::Read(reached)
+            }
+            unavailable @ Self::Unavailable(_) => unavailable,
+        }
+    }
 }
 
 /// What `foreign.resolve` reached. `state` is its state, such as
 /// `resolved` or `unmounted`, a string so that a state the foreign plugin
 /// adds later passes through; `read` the board path it read, or null; and
-/// `title` and `status` the far record's fields, or null.
+/// `title` and `status` the far record's fields, or null. `status_ignored`
+/// is present, and true, when the far status is none of `open`, `done` and
+/// `dropped`, so the task shows its own status in its place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct Reached {
@@ -219,6 +237,8 @@ pub(crate) struct Reached {
     pub(crate) title: Option<String>,
     #[schemars(with = "Option<Prose>")]
     pub(crate) status: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) status_ignored: bool,
 }
 
 /// A resolve that failed: `unavailable` is its code, and the task shows
@@ -231,14 +251,14 @@ pub(crate) struct Unavailable {
 
 /// The status a task that stands for a far task shows: its own when it is
 /// `done` or `dropped`, else the far task's once `through` resolved it
-/// with a status, else its own.
+/// with one of [`STATUSES`], else its own.
 pub(crate) fn status_through(own: &str, through: &Through) -> String {
     let far = match through {
         Through::Read(Reached {
             state,
             status: Some(status),
             ..
-        }) if state == "resolved" => Some(status),
+        }) if state == "resolved" && STATUSES.contains(&status.as_str()) => Some(status),
         _ => None,
     };
     match far {

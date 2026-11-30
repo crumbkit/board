@@ -38,7 +38,12 @@ struct Boards {
 
 impl Boards {
     fn new() -> Self {
-        let personal = Personal::enabling(&["rules", "boundary", "tasks", "foreign"]);
+        Self::enabling(&["rules", "boundary", "tasks", "foreign"])
+    }
+
+    /// The boards, with the personal board enabling `plugins`.
+    fn enabling(plugins: &[&str]) -> Self {
+        let personal = Personal::enabling(plugins);
         let (far, commit) = repository(
             &["tasks", "foreign"],
             &[
@@ -249,6 +254,82 @@ fn add_passes_on_the_code_of_a_refusal_of_foreign_add_and_writes_no_task() {
     );
     boards.stand_in("New", FAR);
     assert_eq!(boards.files("tasks"), ["new.md"]);
+}
+
+#[test]
+fn add_with_stands_for_is_refused_by_board_when_the_foreign_plugin_is_not_enabled_and_writes_nothing()
+ {
+    let boards = Boards::enabling(&["rules", "boundary", "tasks"]);
+    let refused = boards.refused("add", &json!({"title": "Track", "stands_for": FAR}));
+    assert_eq!(refused["code"], "tasks::board::refused", "{refused}");
+    assert_eq!(
+        refused["fields"]["code"], "board::plugin::not_enabled",
+        "{refused}"
+    );
+    assert_eq!(
+        (boards.files("foreign"), boards.files("tasks")),
+        (vec![], vec![])
+    );
+    let boards = Boards::new();
+    boards.stand_in("Track", FAR);
+    assert_eq!(boards.files("tasks"), ["track.md"]);
+}
+
+#[test]
+fn add_with_stands_for_refuses_a_project_task_as_not_v3_and_admits_a_plain_one() {
+    let boards = Boards::new();
+    let refused = boards.refused(
+        "add",
+        &json!({"title": "Track", "stands_for": FAR, "kind": "project"}),
+    );
+    assert_eq!(refused["code"], "tasks::ref::not_v3", "{refused}");
+    assert_eq!(
+        (boards.files("foreign"), boards.files("tasks")),
+        (vec![], vec![])
+    );
+    boards.stand_in("Track", FAR);
+    assert_eq!(boards.files("tasks"), ["track.md"]);
+}
+
+#[test]
+fn a_dangling_stand_in_is_unavailable_alone_and_a_healthy_one_beside_it_still_resolves() {
+    let boards = Boards::new();
+    boards.stand_in("Track the release", FAR);
+    boards
+        .personal
+        .write("tasks/gone.md", &standing("Gone", "/foreign/gone"));
+    let healthy = boards.node("/tasks/track-the-release.md");
+    assert_eq!(healthy["through"], resolved("Release Board", "open"));
+    let gone = boards.swept("available", "/tasks/gone.md").unwrap();
+    assert_eq!(
+        gone["through"],
+        json!({"unavailable": "foreign::ref::not_found"})
+    );
+    let swept = boards
+        .swept("available", "/tasks/track-the-release.md")
+        .unwrap();
+    assert_eq!(swept["through"], resolved("Release Board", "open"));
+}
+
+#[test]
+fn a_far_record_with_another_status_leaves_the_local_status_and_through_marks_it_ignored() {
+    let boards = Boards::new();
+    boards.stand_in("Track the release", FAR);
+    let schema = json!({"type": "object", "properties": {"$type": {"const": "demo/thing/v1"}}});
+    let thing = json!({"$id": ID, "$type": "demo/thing/v1", "title": "Release Board",
+        "status": "blocked"});
+    boards.far_at(&[
+        (".board/types/demo/thing/v1.schema.json", schema.to_string()),
+        ("things/release.json", thing.to_string()),
+    ]);
+    let node = boards.node("/tasks/track-the-release.md");
+    let mut ignored = resolved("Release Board", "blocked");
+    ignored["read"] = json!("/repos/notes/things/release");
+    ignored["status_ignored"] = json!(true);
+    assert_eq!(
+        (&node["status"], &node["through"]),
+        (&json!("open"), &ignored)
+    );
 }
 
 #[test]

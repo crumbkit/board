@@ -373,12 +373,20 @@ unchanged.
 `available` and `tree` give each task a `through`, null for a task that
 stands for nothing. For a stand-in, they call `foreign.resolve` once for
 every 200 stand-ins they read, and `through` holds the row's `state`,
-`read`, `title` and `status`, read live and never stored. When the call
-fails, `through` is `{"unavailable": <code>}`. A stand-in's `status` is its
-own when that is `done` or `dropped`, else the far task's when `state` is
-`resolved`, else its own, and `available` lists it only while that status
-is `open`. `title` stays the local title. `done`, `drop` and the other
-write calls change only the local task.
+`read`, `title` and `status`, read live and never stored. The foreign
+references are read first, so a stand-in whose reference names nothing or
+holds another type is `{"unavailable": "foreign::ref::not_found"}` or
+`{"unavailable": "foreign::ref::wrong_type"}` alone, and the other
+stand-ins still resolve. When `foreign.resolve` refuses a reference by its
+path, the stand-ins for it are unavailable with that code and the call
+runs again without it; when it fails otherwise, every stand-in of the call
+is `{"unavailable": <code>}`. A stand-in's `status` is its own when that is
+`done` or `dropped`, else the far task's when `state` is `resolved` and
+that status is `open`, `done` or `dropped`, else its own. A far status
+outside those three, such as another type's, sets `through.status_ignored`
+to true. `available` lists a stand-in only while its status is `open`.
+`title` stays the local title. `done`, `drop` and the other write calls
+change only the local task.
 
 ## Refs
 

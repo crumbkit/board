@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::dates::{Defer, Until};
-use crate::listing::{Crossing, Task, followed, grown, listing, read_standing, resolve, waited};
+use crate::followed::followed;
+use crate::listing::{Crossing, Task, grown, listing, read_standing, resolve, waited};
 use crate::task::Through as Followed;
 use crate::tree::{Forest, Nodes, Subtasks, subtasks, tree_path};
 use crate::{PLUGIN, chosen_by, writer};

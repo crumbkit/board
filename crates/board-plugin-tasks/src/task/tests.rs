@@ -140,6 +140,7 @@ fn through(state: &str, status: Option<&str>) -> Through {
         read: Some("/repos/notes/tasks/release.md".to_owned()),
         title: Some("Release Board".to_owned()),
         status: status.map(str::to_owned),
+        status_ignored: false,
     })
 }
 
@@ -172,4 +173,19 @@ fn an_open_task_takes_the_far_status_once_resolved_and_keeps_its_own_otherwise()
         unavailable: "foreign::ref::not_found".to_owned(),
     });
     assert_eq!(status_through("open", &unavailable), "open");
+}
+
+#[test]
+fn an_open_task_keeps_its_own_status_when_the_far_status_is_none_of_open_done_and_dropped() {
+    for far in ["blocked", "closed", ""] {
+        assert_eq!(
+            status_through("open", &through("resolved", Some(far))),
+            "open",
+            "{far}"
+        );
+    }
+    assert_eq!(
+        status_through("open", &through("resolved", Some("dropped"))),
+        "dropped"
+    );
 }

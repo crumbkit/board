@@ -306,3 +306,6 @@ fn passed_on(refusal: &Refusal) -> PluginError {
         hint: refusal.hint.clone(),
     }
 }
+
+#[cfg(test)]
+mod tests;

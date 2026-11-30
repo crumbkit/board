@@ -9,8 +9,11 @@
   optional `stands_for` field naming it. `board tasks available` and
   `board tasks tree` give each task a `through` row read live with
   `foreign.resolve`: the far task's state, path, title and status, or
-  `{"unavailable": <code>}` when the resolve fails. A stand-in's status
-  follows the far task's until it is marked done or dropped locally.
+  `{"unavailable": <code>}` for a stand-in whose reference does not
+  resolve, while the others still resolve. A stand-in's status follows the
+  far task's until it is marked done or dropped locally; a far status
+  other than open, done or dropped leaves the local one and sets
+  `through.status_ignored`.
   `tasks/task/v3` gains `stands_for` in place, and a board that still
   holds the earlier copy of that schema refuses a task that carries it
   until it holds the new one.

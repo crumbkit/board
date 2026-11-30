@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::available::SHOWN;
+use crate::followed::{Throughs, followed};
 use crate::listing::{
-    Crossing, Links, Task, Throughs, followed, grown, held_by, listing, read_standing, resolve,
-    waited,
+    Crossing, Links, Task, grown, held_by, listing, read_standing, resolve, waited,
 };
 use crate::task::Through;
 use crate::tree::{Forest, Nodes, Subtasks, subtasks, tree_path};
