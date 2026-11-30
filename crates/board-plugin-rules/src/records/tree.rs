@@ -10,9 +10,9 @@ use super::Measure;
 
 /// A tree rule: each file the rule reaches is a doc at a level of its
 /// repository's docs tree and holds at most that level's budget. DOCS.md at
-/// the repository's root is level 1, docs/<a>.md level 2, docs/<a>/<b>.md
+/// the repository's root is level 1, `docs/<a>.md` level 2, `docs/<a>/<b>.md`
 /// level 3, and so on; a folder's README.md counts at the folder's level,
-/// so docs/<a>/README.md is level 2. A doc deeper than `levels` lists fails.
+/// so `docs/<a>/README.md` is level 2. A doc deeper than `levels` lists fails.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "TreeChecker")]

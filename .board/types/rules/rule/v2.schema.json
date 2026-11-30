@@ -264,7 +264,7 @@
       "type": "object"
     },
     "TreeChecker": {
-      "description": "A tree rule: each file the rule reaches is a doc at a level of its\nrepository's docs tree and holds at most that level's budget. DOCS.md at\nthe repository's root is level 1, docs/<a>.md level 2, docs/<a>/<b>.md\nlevel 3, and so on; a folder's README.md counts at the folder's level,\nso docs/<a>/README.md is level 2. A doc deeper than `levels` lists fails.",
+      "description": "A tree rule: each file the rule reaches is a doc at a level of its\nrepository's docs tree and holds at most that level's budget. DOCS.md at\nthe repository's root is level 1, `docs/<a>.md` level 2, `docs/<a>/<b>.md`\nlevel 3, and so on; a folder's README.md counts at the folder's level,\nso `docs/<a>/README.md` is level 2. A doc deeper than `levels` lists fails.",
       "else": {
         "not": {
           "anyOf": [

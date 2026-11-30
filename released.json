@@ -360,7 +360,7 @@
       }
     },
     "crates/board-plugin-rules/types/rules/report/v3.schema.json": {
-      "shape": "324161ab06e60710bc64fcdaaa48441eec830a6c",
+      "shape": "8133a3baf39eeffc02158e3dd9731885cde1e21b",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
@@ -499,7 +499,7 @@
       }
     },
     "crates/board-plugin-rules/types/rules/rule/v2.schema.json": {
-      "shape": "dfc1623bc07d8feed7e19981c146ab1f8efba466",
+      "shape": "6a9ee7a6aa6e96b7ecf4e654f4fb3c2d46487b3f",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
