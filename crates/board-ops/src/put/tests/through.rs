@@ -16,7 +16,7 @@ use crate::tests::{PROJECT_SCHEMA, TASK_SCHEMA, open, task};
 
 /// A board in a repository of its own, committed and tracked, with an
 /// identity, that commits its puts, and the commit HEAD names.
-fn library() -> (Scenario, ObjectId) {
+pub(super) fn library() -> (Scenario, ObjectId) {
     let library = Scenario::new();
     let files = [
         (".board/board.json", r#"{"$type": "board/config/v1"}"#),
@@ -33,7 +33,7 @@ fn library() -> (Scenario, ObjectId) {
 }
 
 /// Commits `files` in `library` onto HEAD, in its working tree and index.
-fn commit_in(library: &Scenario, files: &[(&str, &str)]) -> ObjectId {
+pub(super) fn commit_in(library: &Scenario, files: &[(&str, &str)]) -> ObjectId {
     let mut all: Vec<(String, String)> = library
         .head()
         .unwrap()
@@ -53,7 +53,7 @@ fn commit_in(library: &Scenario, files: &[(&str, &str)]) -> ObjectId {
 }
 
 /// The test board, mounting `library` at `/vendor` pinned to `commit`.
-fn mounting(library: &Scenario, commit: ObjectId) -> Scenario {
+pub(super) fn mounting(library: &Scenario, commit: ObjectId) -> Scenario {
     let scenario = board();
     pin(&scenario, library, commit);
     scenario

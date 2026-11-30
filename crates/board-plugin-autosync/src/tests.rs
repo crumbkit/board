@@ -83,6 +83,9 @@ struct Mac {
     puts: RefCell<Vec<Value>>,
     runs: RefCell<Vec<String>>,
     bootstrap: i32,
+    /// The gitleaks a real host runs, when the host runs git, nice and
+    /// gitleaks for real in place of recording them.
+    real: Option<String>,
 }
 
 impl Mac {
@@ -107,6 +110,7 @@ impl Mac {
             puts: RefCell::default(),
             runs: RefCell::default(),
             bootstrap: 0,
+            real: None,
         }
     }
 
@@ -156,6 +160,7 @@ impl Host for Mac {
             commit: None,
             mended: Vec::new(),
             referenced_softly: Vec::new(),
+            allowed: Vec::new(),
         })
     }
     fn call(
@@ -190,12 +195,18 @@ impl Host for Mac {
     fn settings(&self) -> &Settings {
         &self.settings
     }
-    fn run_hiding(&self, run: &Run<'_>, _: &[&str]) -> Result<Exited, ProcessError> {
+    fn gitleaks(&self) -> Option<String> {
+        self.real.clone()
+    }
+    fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         let line = std::iter::once(run.program)
             .chain(run.arguments.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" ");
         self.runs.borrow_mut().push(line);
+        if self.real.is_some() {
+            return self.settings.run_hidden(run, hidden);
+        }
         if run.program == "launchctl" || run.program == "id" {
             let stdout = if run.program == "id" {
                 b"501\n".to_vec()
@@ -396,4 +407,124 @@ fn a_failed_bootstrap_says_no_agent_is_loaded_and_a_working_one_loads_it() {
     mac.bootstrap = 0;
     let installed = mac.call("install", json!({})).unwrap();
     assert_eq!(installed["loaded"], true);
+}
+
+/// The gitleaks on the PATH the tests run with.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test finds the gitleaks it runs, as a person's shell would"
+)]
+fn found_gitleaks() -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    (std::env::split_paths(&path))
+        .map(|directory| directory.join("gitleaks"))
+        .find(|program| program.is_file())
+        .expect("these tests run the real gitleaks")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A GitHub token gitleaks flags, made for this run from pieces, so no
+/// file holds one.
+fn token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut token = ["gh", "p_"].concat();
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    for round in 0..36_u64 {
+        hasher.write_u64(round);
+        let index = usize::try_from(hasher.finish() % 62).unwrap();
+        token.push(char::from(alphabet[index]));
+    }
+    token
+}
+
+/// Commits `file` holding `text` on `parent`, or as the first commit, in
+/// the repository at `at`, with `message`, and returns the commit's id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn committed(at: &Path, parent: Option<&str>, file: &str, text: &str, message: &str) -> String {
+    let git = |arguments: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(at)
+            .args(arguments)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    if parent.is_none() {
+        git(&["init", "-q", "-b", "main"]);
+    } else {
+        git(&["checkout", "-q", "--detach", parent.unwrap_or_default()]);
+    }
+    let path = at.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    git(&["add", "--", file]);
+    git(&["commit", "-q", "-m", message]);
+    git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_pushed_commit_whose_message_or_path_holds_a_token_is_held_and_a_plain_one_is_clean() {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let at = repository.path();
+    let base = committed(at, None, "notes/a.md", "plain\n", "start");
+    let token = token();
+    let scan = crate::scan::Scan {
+        state: mac.home.path().to_path_buf(),
+        fingerprints: None,
+        deadline: Duration::from_secs(30),
+    };
+    let pushing = |new: &str| board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(&base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    };
+    let message = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let named = committed(
+        at,
+        Some(&base),
+        &format!("notes/{token}.md"),
+        "plain\n",
+        "add c",
+    );
+    let plain = committed(at, Some(&base), "notes/d.md", "plain\n", "add d");
+    for (new, file) in [(&message, "commit message"), (&named, "file name")] {
+        match scan.run(&mac, at, &pushing(new)) {
+            crate::scan::Scanned::Found(found) => {
+                assert_eq!(found[0].file, file, "{found:?}");
+                assert_eq!(found[0].commit, *new, "{found:?}");
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("{file}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&plain)),
+        crate::scan::Scanned::Clean
+    );
 }

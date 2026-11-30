@@ -35,6 +35,8 @@ struct Mounted<'a> {
     pinned: Vec<Option<ObjectId>>,
     commit: ObjectId,
     message: String,
+    /// What the mounted board's credential scan allowed.
+    allowed: Vec<super::Credential>,
 }
 
 impl Board {
@@ -59,6 +61,19 @@ impl Board {
     /// passes, holding this board's `lock`, and waiting up to `wait` for
     /// the mounted board's. Each expect is compared with the pinned blob.
     pub(super) fn put_through(
+        &self,
+        lock: Lock,
+        crossings: &[Crossing],
+        sent: Sent<'_>,
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        // A refusal never prints a crossing's path that holds a credential.
+        let shown = &crossings[0].path;
+        (self.put_crossing(lock, crossings, sent, wait))
+            .map_err(|error| self.unechoed(shown, error))
+    }
+
+    fn put_crossing(
         &self,
         lock: Lock,
         crossings: &[Crossing],
@@ -133,6 +148,7 @@ impl Board {
         }
         Ok(PutReport {
             mended,
+            allowed: written.allowed,
             ..PutReport::new(writes, commit)
         })
     }
@@ -231,13 +247,11 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let commit = if committed {
-            head
+        let (commit, allowed) = if committed {
+            (head, Vec::new())
         } else {
-            self.write_all(lock, &prepared, &[], &message)
-                .map_err(Failure::one)?
-                .commit
-                .unwrap_or(head)
+            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
+            (report.commit.unwrap_or(head), report.allowed)
         };
         Ok(Mounted {
             prepared,
@@ -245,6 +259,7 @@ impl Board {
             pinned,
             commit,
             message,
+            allowed,
         })
     }
 }

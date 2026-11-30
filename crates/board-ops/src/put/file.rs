@@ -34,6 +34,19 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
+        // A file is never sent on through a mount, so a refusal to write
+        // one there is scanned for its path like any other.
+        (self.put_bytes(path, expect, bytes, wait))
+            .map_err(|error| self.echoless(self.unechoed_path(path, error)))
+    }
+
+    fn put_bytes(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
         // Under --checkout the put is refused before its bytes reach the store.
         self.repositories().writable()?;
         if let Some((record, upload)) = self.attach(path, bytes)? {
@@ -91,6 +104,19 @@ impl Board {
     /// valid record. A Markdown file's links are its references, after
     /// any its frontmatter makes, so the report says what `check` will.
     pub(super) fn prepare_file<'b>(
+        &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<Prepared, PutError> {
+        (self.prepare_bytes(lock, view, schemas, path, expect, bytes))
+            .map_err(|error| self.unechoed(path, error))
+    }
+
+    fn prepare_bytes<'b>(
         &'b self,
         _lock: &Lock,
         view: &mut Resolver<'_, '_>,

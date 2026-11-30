@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use board_model::{
     BINARY_NAME, Classified, Code, Fields, Found, Lined, Location, LogicalPath, MAX_PATH_BYTES,
-    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Refusal, Role, canonical_json,
-    classify, parse_json,
+    MAX_RECORD_BYTES, Object, ObjectId, PathError, RecordType, Role, canonical_json, classify,
+    parse_json,
 };
 use board_tree::{
     Directory, GitError, LOCK_WAIT, Lock, PinError, Reader, ResolveError, Resolver, Working,
@@ -28,9 +28,15 @@ use crate::verdict::{self, Admitted, Fault, SchemaFound};
 
 mod bulk;
 mod commit;
+mod credential;
+mod echo;
 pub(crate) mod fill;
+mod report;
 pub use bulk::Bulk;
+pub use credential::{Credential, Credentials, shown_output};
+pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
+pub use report::{PutReport, Removed, Written};
 
 /// What a put expects to find where it writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,69 +47,6 @@ pub enum Expect {
     Absent,
     /// A file holding this blob.
     Blob(ObjectId),
-}
-
-/// One file a put wrote.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Written {
-    /// Where the record now is, with every pointer followed to reach it.
-    pub location: Location,
-    pub display: LogicalPath,
-    /// The blob the file held before, or `None` for a new file.
-    pub previous: Option<ObjectId>,
-    pub blob: ObjectId,
-    /// What `check` finds wrong with the written record: a pointer or
-    /// reference that does not resolve, or reaches the wrong type, or a
-    /// binding that does not fit its view.
-    pub degraded: Option<(Code, Detail)>,
-    /// The `repo` of a mount written under a temporary directory.
-    pub temporary: Option<String>,
-}
-
-/// One file a put removed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Removed {
-    pub path: LogicalPath,
-    /// The blob the file held.
-    pub blob: ObjectId,
-}
-
-/// What a put wrote and removed, and the commit it made.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PutReport {
-    pub writes: Vec<Written>,
-    pub removed: Vec<Removed>,
-    /// The paths a removal that ignores what names nothing found absent.
-    pub absent: Vec<LogicalPath>,
-    pub commit: Option<ObjectId>,
-    /// What a command-line put filled and dropped in each record it wrote
-    /// that it changed, in the order written.
-    pub mended: Vec<Mended>,
-    /// Each path rm removed that only a change's `surfaced` list or a
-    /// Markdown link still names, with those referrers, which rm warns of.
-    pub referenced_softly: Vec<Named>,
-}
-
-impl PutReport {
-    /// What a put wrote, and its commit.
-    pub(crate) const fn new(writes: Vec<Written>, commit: Option<ObjectId>) -> Self {
-        Self {
-            writes,
-            removed: Vec::new(),
-            absent: Vec::new(),
-            commit,
-            mended: Vec::new(),
-            referenced_softly: Vec::new(),
-        }
-    }
-
-    /// A removal that found `path` absent and removed nothing.
-    pub(crate) fn absent(path: LogicalPath) -> Self {
-        Self {
-            absent: vec![path],
-            ..Self::new(Vec::new(), None)
-        }
-    }
 }
 
 /// A record checked and placed, or a file placed, ready to be written.
@@ -232,6 +175,16 @@ impl Board {
         bytes: &[u8],
         wait: Duration,
     ) -> Result<PutReport, PutError> {
+        (self.put_record(path, expect, bytes, wait)).map_err(|error| self.echoless(error))
+    }
+
+    fn put_record(
+        &self,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let prepared = self.prepare(
@@ -266,7 +219,21 @@ impl Board {
 
     /// Checks one record and finds where it lands in `view`, under the lock
     /// that the write will hold, so that what is checked is what is written.
+    /// A refusal never prints a path gitleaks finds a credential in.
     pub(crate) fn prepare<'b>(
+        &'b self,
+        lock: &Lock,
+        view: &mut Resolver<'_, '_>,
+        schemas: &mut Schemas<'b>,
+        path: &LogicalPath,
+        expect: Expect,
+        bytes: &[u8],
+    ) -> Result<Prepared, PutError> {
+        (self.prepare_record(lock, view, schemas, path, expect, bytes))
+            .map_err(|error| self.unechoed(path, error))
+    }
+
+    fn prepare_record<'b>(
         &'b self,
         _lock: &Lock,
         view: &mut Resolver<'_, '_>,
@@ -306,16 +273,19 @@ impl Board {
     }
 
     /// `bytes` with the fills and drops of a command-line put, or as given
-    /// when this board makes none.
+    /// when this board makes none, with each span gitleaks flags in a
+    /// dropped or kept key's pointer shown as `*`.
     pub(crate) fn mended<'a, 'b>(
         &'b self,
         schemas: &mut Schemas<'b>,
         bytes: &'a [u8],
     ) -> fill::Applied<'a> {
-        match &self.mend {
+        let mut applied = match &self.mend {
             Some(mend) => mend.apply(bytes, |record_type| schemas.schema(self, record_type).ok()),
             None => fill::Applied::none(bytes),
-        }
+        };
+        self.redacting(&mut |each| applied.pointers(each));
+        applied
     }
 
     /// `message` with this board's `Board-Bulk:` trailer, when it has one.
@@ -360,9 +330,19 @@ impl Board {
             }),
         );
         if !stale.is_empty() {
+            let stale = (stale.into_iter())
+                .map(|(at, error)| match prepared.get(at) {
+                    Some(item) => (at, self.unechoed(&item.path, error)),
+                    None => (at, error),
+                })
+                .collect();
             return Err(Failure::Lines(stale));
         }
         let written = self.identified(prepared, removed)?;
+        let scan = self
+            .scan_credentials(prepared, &written, &self.marked(message))
+            .map_err(Failure::Error)?;
+        let lock = self.approve_credentials(lock, prepared, &written, &scan)?;
         for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
             let blob = repository.blob_id(bytes);
             let location = Location {
@@ -415,6 +395,9 @@ impl Board {
         Ok(PutReport {
             removed,
             mended,
+            allowed: (scan.found.into_iter())
+                .map(|(_, found)| Credential { commit, ..found })
+                .collect(),
             ..PutReport::new(writes, commit)
         })
     }
@@ -628,6 +611,22 @@ pub enum PutError {
     /// The board a built-in plugin's put opens again cannot be opened.
     #[error(transparent)]
     Open(Box<OpenError>),
+    /// A line the write adds holds what gitleaks finds as a credential.
+    #[error("{} holds a credential that gitleaks's {} rule finds, on line {}{}, so nothing is written", .0.path, .0.rule, .0.line, .0.pointer.as_ref().map_or_else(String::new, |pointer| format!(" at `{pointer}`")))]
+    Credential(Box<Credential>),
+    /// A new path or the commit message holds what gitleaks finds as a
+    /// credential; the refusal names neither.
+    #[error(
+        "a new path or the commit message of this write holds a credential that gitleaks's {rule} rule finds, so nothing is written"
+    )]
+    NamedCredential { rule: String },
+    /// The credential scan could not finish.
+    #[error("the credential scan could not finish, so nothing is written: {why}")]
+    Unscanned { why: String },
+    /// Another refusal whose text held a span gitleaks flags, shown with
+    /// `*` in its place (`Board::echoless`).
+    #[error("{}", .0.message)]
+    Redacted(Box<Redacted>),
 }
 
 impl From<EffectError> for PutError {
@@ -666,6 +665,9 @@ impl PutError {
             Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
             Self::BadPlugin { .. } => Code::ConfigInvalid,
+            Self::Credential(_) | Self::NamedCredential { .. } => Code::PutCredential,
+            Self::Unscanned { .. } => Code::PutUnscanned,
+            Self::Redacted(shown) => shown.code,
         }
     }
 
@@ -723,7 +725,14 @@ impl PutError {
             Self::Effect(error) => error.fields(),
             Self::Id(error) => error.fields(),
             Self::Open(error) => error.fields(),
+            Self::Credential(found) => Fields {
+                pointer: found.pointer.clone(),
+                ..Fields::at(&found.path)
+            },
+            Self::Redacted(shown) => shown.fields.clone(),
             Self::HeadMoved { .. }
+            | Self::Unscanned { .. }
+            | Self::NamedCredential { .. }
             | Self::Line { .. }
             | Self::TooManyLines
             | Self::Path(_)
@@ -731,14 +740,6 @@ impl PutError {
             | Self::BulkReason { .. }
             | Self::Refs(_)
             | Self::Input { .. } => Fields::default(),
-        }
-    }
-
-    pub fn refusal(&self) -> Refusal {
-        match self {
-            Self::Effect(error) => error.refusal(),
-            Self::Refs(error) => remove::unsearched(error),
-            _ => Refusal::new(self.code(), self, &self.fields()),
         }
     }
 }
@@ -795,4 +796,4 @@ pub use remove::{MAX_LISTED, Named, Referrer, Referrers, Removing, Unmatched};
 use through::{Crossing, Sent};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

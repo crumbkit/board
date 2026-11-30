@@ -58,3 +58,20 @@ fn leftover_scratch_directories_are_removed_and_others_kept() {
     assert!(other.exists());
     remove_scratch(&directory.path().join("absent"), "scan-").unwrap();
 }
+
+#[test]
+fn scratch_cleanup_removes_only_named_directories_older_than_its_age() {
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path();
+    for name in ["scan-a", "other-b"] {
+        std::fs::create_dir(parent.join(name)).unwrap();
+    }
+    std::fs::write(parent.join("scan-file"), "x").unwrap();
+    remove_scratch_older(parent, "scan-", std::time::Duration::from_secs(3600)).unwrap();
+    assert!(parent.join("scan-a").exists(), "a new directory is kept");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    remove_scratch_older(parent, "scan-", std::time::Duration::ZERO).unwrap();
+    assert!(!parent.join("scan-a").exists());
+    assert!(parent.join("other-b").exists() && parent.join("scan-file").exists());
+    remove_scratch_older(&parent.join("absent"), "scan-", std::time::Duration::ZERO).unwrap();
+}

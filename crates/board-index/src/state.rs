@@ -97,6 +97,36 @@ pub fn remove_scratch(parent: &Path, prefix: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Removes each directory in `parent` whose name starts with `prefix` and
+/// that was last changed more than `age` ago, such as one a killed run
+/// left, and keeps a newer one, which another run may still be using. A
+/// missing `parent` holds none.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "board-index owns the files a plugin keeps outside every board"
+)]
+pub fn remove_scratch_older(
+    parent: &Path,
+    prefix: &str,
+    age: std::time::Duration,
+) -> io::Result<()> {
+    let entries = match std::fs::read_dir(parent) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let named = entry.file_name().to_string_lossy().starts_with(prefix);
+        let metadata = entry.metadata()?;
+        let old = (metadata.modified()?.elapsed()).is_ok_and(|elapsed| elapsed > age);
+        if named && metadata.is_dir() && old {
+            std::fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// An exclusive lock on `file`, created readable only by its owner in a
 /// directory only its owner can enter, or `None` at once when another
 /// process, or another holder in this one, has it. The kernel releases it

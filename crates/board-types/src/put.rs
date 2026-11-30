@@ -14,6 +14,9 @@ pub struct PutReport {
     /// The paths a removal that ignores what names nothing found absent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub absent: Vec<String>,
+    /// Each credential the owner approved this put storing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed: Vec<Allowed>,
     /// The commit the put made, or `null` when it made none.
     pub commit: Option<String>,
     /// Each field a command-line put dropped because the record's type
@@ -29,6 +32,21 @@ pub struct PutReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<Warning>,
     pub writes: Vec<Write>,
+}
+
+/// A credential a put stored with the owner's approval: the gitleaks rule,
+/// the logical path, the file in its repository, the line from 1, the JSON
+/// pointer of a record's value or `null`, and the line autosync's
+/// fingerprints file needs before it pushes the commit, or `null` when the
+/// put made no commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allowed {
+    pub file: String,
+    pub fingerprint: Option<String>,
+    pub line: u64,
+    pub path: String,
+    pub pointer: Option<String>,
+    pub rule: String,
 }
 
 impl PutReport {

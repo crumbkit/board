@@ -405,7 +405,7 @@ impl Round<'_> {
                     name,
                     Outcome::ScannerMissing,
                     Some("autosync::scan::scanner_missing"),
-                    "gitleaks is not on the PATH, so the board merged and nothing was pushed"
+                    "gitleaks is not installed at Homebrew's fixed path, so the board merged and nothing was pushed"
                         .to_owned(),
                 ),
             ),
