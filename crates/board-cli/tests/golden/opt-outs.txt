@@ -71,7 +71,7 @@ documents/rows-whole: board plugin find
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
 listings/show-ids: board id show
-  Reason: a board holds one id of its own, so the command shows that one and takes no ids
+  Reason: a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for
   Cost: An agent runs the command once for each id.
 
 suite/skip: Check::Help

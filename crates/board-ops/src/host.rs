@@ -40,7 +40,7 @@ pub use error::PluginError;
 pub use limit::{Limit, literal};
 pub(crate) use memo::Memo;
 use settings::cache_place;
-pub use settings::{Settings, Variables};
+pub use settings::{Run, Settings, Variables};
 
 /// A plugin compiled into Board, which runs in Board's own process.
 pub trait Plugin: Sync {
@@ -270,9 +270,11 @@ pub trait Host {
         board_tree::own_origin(clone)
     }
     /// Runs `run` through board-plugin's process module with the settings'
-    /// `environment` alone, leading its own process group, whose processes
-    /// are killed when it exits, at its deadline or when Board stops. It is
-    /// [`Host::run_hiding`] hiding nothing, so a test's host overrides that.
+    /// `environment` and nothing else, as the leader of its own process
+    /// group. Every process still in the group is killed when it exits, past
+    /// its deadline or when Board is stopped. It is [`Host::run_hiding`]
+    /// hiding nothing, so a host that runs processes its own way, such as a
+    /// test's, overrides `run_hiding` alone.
     fn run(&self, run: &Run<'_>) -> Result<Exited, ProcessError> {
         self.run_hiding(run, &[])
     }
@@ -297,13 +299,15 @@ pub trait Host {
     fn places(&self, _directory: &Path) -> Result<Vec<LogicalPath>, Box<Refusal>> {
         Ok(Vec::new())
     }
-    /// The value cached under `digest` in `place`, a cache home directory such
-    /// as `board-rules/judged`; none if absent, unreadable or homeless.
+    /// The value cached under `digest` in `place`, a directory under the
+    /// cache home such as `board-rules/judged`, or none when there is
+    /// none, it cannot be read, or the cache home is unknown.
     fn cached(&self, place: &str, digest: &[u8]) -> Option<Vec<u8>> {
         board_index::cached(&cache_place(self.settings(), place)?, digest)
     }
-    /// Caches `value` under `digest` in `place`, which deleting only slows;
-    /// with no cache home, or a `place` not of plain relative names, none.
+    /// Caches `value` under `digest` in `place`. Deleting the cache loses
+    /// nothing but the time to compute the value again. With no cache home,
+    /// or a `place` that is not plain relative names, nothing is cached.
     fn cache(&self, place: &str, digest: &[u8], value: &[u8]) -> std::io::Result<()> {
         match cache_place(self.settings(), place) {
             Some(directory) => board_index::cache(&directory, digest, value),
@@ -331,7 +335,8 @@ pub trait Host {
     fn order_signers(&self) -> Result<Signers, VerifyOrderError> {
         Err(VerifyOrderError::NotOffered)
     }
-    /// Each board the known boards file lists; a test's host lists none.
+    /// Each board the known boards file lists. A host with no known boards
+    /// file, such as a test's, lists none.
     fn known_boards(&self) -> Vec<PathBuf> {
         Vec::new()
     }
@@ -355,23 +360,6 @@ pub trait Host {
     ) -> Result<(), OwnerWriteError> {
         Err(OwnerWriteError::NotOffered)
     }
-}
-
-/// A process a built-in plugin runs through [`Host::run`]: its program,
-/// found on the environment's `PATH`, its arguments, the directory it runs
-/// in, what it reads on stdin, and how long it may run.
-#[derive(Clone, Copy, Debug)]
-pub struct Run<'a> {
-    pub program: &'a str,
-    pub arguments: &'a [String],
-    /// The directory it runs in; none runs it in a new empty temporary
-    /// directory, removed when it exits.
-    pub directory: Option<&'a Path>,
-    pub input: &'a [u8],
-    pub deadline: Duration,
-    /// Variables set for this process alone, over the settings' variables
-    /// of the same names, such as a result a hook the process runs reads.
-    pub added: &'a [(&'a str, &'a str)],
 }
 
 /// Another board a built-in plugin acts on, as its own `board` opens it.

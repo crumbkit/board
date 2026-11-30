@@ -52,7 +52,7 @@ const ALLOW: &[Allow] = &[
     Allow::new(
         Rule::ShowIds,
         "id show",
-        "a board holds one id of its own, so the command shows that one and takes no ids",
+        "a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for",
     ),
 ];
 
