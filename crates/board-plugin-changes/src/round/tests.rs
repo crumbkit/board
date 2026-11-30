@@ -179,11 +179,17 @@ fn an_item_naming_a_mounted_boards_record_covers_it_when_read_through_the_mount(
     };
     let items = [item];
     assert_eq!(
-        matching(&items, &[through("/boards/team", "/projects/v/decisions/1")]),
+        matching(
+            &items,
+            &[through("/boards/team", "/projects/v/decisions/1")]
+        ),
         vec!["/repos/team/projects/v/decisions/1".to_owned()]
     );
     assert_eq!(
-        matching(&items, &[through(ROOT, "/repos/team/projects/v/decisions/1")]),
+        matching(
+            &items,
+            &[through(ROOT, "/repos/team/projects/v/decisions/1")]
+        ),
         Vec::<String>::new()
     );
 }
