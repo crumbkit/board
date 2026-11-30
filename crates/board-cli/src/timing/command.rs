@@ -221,7 +221,7 @@ fn recorded(
 /// imported CI run's bytes come from CI.
 pub(super) fn recording(context: &Context, personal: &Path) -> Result<Board, Box<Refusal>> {
     let (mut board, _) = context.open(personal, MountsAt::Pins)?;
-    if let Some(credentials) = crate::run::credentials(context, &[]) {
+    if let Some(credentials) = crate::run::credentials(context) {
         board.scan_with(credentials);
     }
     board.ask_as(crate::effects::asker(context, false)?);

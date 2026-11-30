@@ -200,9 +200,6 @@ Write the record on stdin, or a file, at a path
 
   With a `store` setting, --file uploads bytes over 1 MiB or not UTF-8 under their digest and writes a board/attachment/v1 record.
 - `--wait <DURATION>`: How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h. Default: `5s`.
-- `--allow-credential <RULE>`: Let this put store a value that gitleaks's RULE finds, such as github-pat; repeat it or join rules with commas.
-
-  The put files a pending effect that the owner approves with `board answer <id> approve`, which asks for Touch ID; then the same put writes, and prints each finding's autosync fingerprint. A plugin cannot pass it, and a batch does not take it. Takes more than one value.
 - `--strict`: Fill and drop no field, and refuse what the schema refuses.
 
   Without it, a record's missing `by`, `asked`, `decided`, question `status` and review `patch_ids` are filled, and a field its schema does not name is dropped with a warning.

@@ -120,5 +120,4 @@ less than a window ago ([fresh.md](writes/sync/fresh.md)).
 Every write that reaches `Board::write_all` is checked for credentials
 with gitleaks before it is staged, and a finding refuses it with
 `board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
-says how. `board put --allow-credential <rule>` stores one with the owner's
-Touch ID approval ([credentials/approval.md](writes/credentials/approval.md)).
+says how.

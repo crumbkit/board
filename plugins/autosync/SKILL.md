@@ -31,9 +31,7 @@ description: 'Keeps each board the owner listed in step with its remote on an in
 - `autosync::board::nested`, `autosync::board::missing`: the record's path
   is not a checkout of its own. Tell the owner.
 - `autosync::scan::found`: the scan flagged commits. Tell the owner the
-  rule, file and line from `status`. Never print the secret. A commit that
-  `board put --allow-credential` stored with his approval pushes once he
-  lists the fingerprint the put printed.
+  rule, file and line from `status`. Never print the secret.
 - `autosync::scan::board_config`: the board holds `.gitleaks.toml` or
   `.gitleaksignore`. Tell the owner the hint.
 - `autosync::scan::scanner_missing`: gitleaks 8.27.0 or later is not at

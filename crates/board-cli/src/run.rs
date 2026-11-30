@@ -454,7 +454,7 @@ fn shown(context: &Context, mut output: Output) -> Output {
     if output.code == 0 {
         return output;
     }
-    if let Some(credentials) = credentials(context, &[]) {
+    if let Some(credentials) = credentials(context) {
         let outputs = &mut [&mut output.stdout, &mut output.stderr];
         board_ops::shown_output(&credentials.gitleaks, outputs);
     }

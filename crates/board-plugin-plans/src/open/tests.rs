@@ -89,7 +89,6 @@ impl Host for Answering {
                 commit: None,
                 mended: Vec::new(),
                 referenced_softly: Vec::new(),
-                allowed: Vec::new(),
             });
         };
         let text = (lines.iter().map(Value::to_string))

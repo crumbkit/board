@@ -342,7 +342,7 @@ impl Board {
         let scan = self
             .scan_credentials(prepared, &written, &self.marked(message))
             .map_err(Failure::Error)?;
-        let lock = self.approve_credentials(lock, prepared, &written, &scan)?;
+        Self::refuse_found(scan)?;
         for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
             let blob = repository.blob_id(bytes);
             let location = Location {
@@ -395,9 +395,6 @@ impl Board {
         Ok(PutReport {
             removed,
             mended,
-            allowed: (scan.found.into_iter())
-                .map(|(_, found)| Credential { commit, ..found })
-                .collect(),
             ..PutReport::new(writes, commit)
         })
     }

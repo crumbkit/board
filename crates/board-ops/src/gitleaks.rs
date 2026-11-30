@@ -249,8 +249,8 @@ impl Gitleaks {
 
     /// Scans `input` with `gitleaks stdin` and gitleaks's built-in rules,
     /// in an empty scratch directory, so no gitleaks file in a board can
-    /// widen what passes. It ignores `gitleaks:allow` comments, so only the
-    /// owner's approval lets a credential through. The input goes after
+    /// widen what passes. It ignores `gitleaks:allow` comments, so nothing
+    /// in the input lets a credential through. The input goes after
     /// [`LEAD`], in windows that no gitleaks fragment cuts, and before a
     /// check token ([`Checked`]), and lines come back numbered as in
     /// `input`, without the token's finding. A report that lacks the token

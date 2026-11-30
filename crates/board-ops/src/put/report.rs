@@ -2,7 +2,7 @@
 
 use board_model::{Code, Location, LogicalPath, ObjectId};
 
-use super::{Credential, Mended, Named};
+use super::{Mended, Named};
 use crate::check::Detail;
 
 /// One file a put wrote.
@@ -44,9 +44,6 @@ pub struct PutReport {
     /// Each path rm removed that only a change's `surfaced` list or a
     /// Markdown link still names, with those referrers, which rm warns of.
     pub referenced_softly: Vec<Named>,
-    /// The credentials the owner approved this write storing, each of
-    /// which autosync refuses to push until its fingerprint is listed.
-    pub allowed: Vec<Credential>,
 }
 
 impl PutReport {
@@ -59,7 +56,6 @@ impl PutReport {
             commit,
             mended: Vec::new(),
             referenced_softly: Vec::new(),
-            allowed: Vec::new(),
         }
     }
 

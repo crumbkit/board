@@ -568,7 +568,7 @@ fn generic(code: Code) -> &'static str {
         }
         Code::PutVarUnused => "drop each `--var` that names no placeholder of the folder",
         Code::PutCredential => {
-            "remove the value at the line the message names; for a test value, use a placeholder gitleaks allows or build it at run time; to store it anyway, put that one path again with `--allow-credential <rule>`, outside a batch, which needs the owner's Touch ID approval"
+            "remove the value at the line the message names; for a test value, use a placeholder gitleaks allows or build it at run time; nothing was written"
         }
         Code::PutUnscanned => {
             "install gitleaks 8.27.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks, or run the put again; when the message says gitleaks skipped the input, change the first lines of the written file or the commit message so they no longer look like a file type, such as an archive or a disk image; nothing was written"

@@ -166,7 +166,6 @@ impl Host for Holding {
             commit: None,
             mended: Vec::new(),
             referenced_softly: Vec::new(),
-            allowed: Vec::new(),
         })
     }
 

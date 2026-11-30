@@ -35,8 +35,6 @@ struct Mounted<'a> {
     pinned: Vec<Option<ObjectId>>,
     commit: ObjectId,
     message: String,
-    /// What the mounted board's credential scan allowed.
-    allowed: Vec<super::Credential>,
 }
 
 impl Board {
@@ -148,7 +146,6 @@ impl Board {
         }
         Ok(PutReport {
             mended,
-            allowed: written.allowed,
             ..PutReport::new(writes, commit)
         })
     }
@@ -247,11 +244,13 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let (commit, allowed) = if committed {
-            (head, Vec::new())
+        let commit = if committed {
+            head
         } else {
-            let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
-            (report.commit.unwrap_or(head), report.allowed)
+            self.write_all(lock, &prepared, &[], &message)
+                .map_err(Failure::one)?
+                .commit
+                .unwrap_or(head)
         };
         Ok(Mounted {
             prepared,
@@ -259,7 +258,6 @@ impl Board {
             pinned,
             commit,
             message,
-            allowed,
         })
     }
 }
