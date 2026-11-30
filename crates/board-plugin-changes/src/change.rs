@@ -593,13 +593,7 @@ fn gathered(
     if refs.is_empty() {
         return Ok(Referenced::default());
     }
-    let listed: Vec<String> = refs.iter().map(|each| literal(each)).collect();
-    let sql = format!(
-        "SELECT e.logical, e.type, e.code, r.body FROM entries AS e \
-         LEFT JOIN records AS r ON r.logical = e.logical AND r.blob = e.blob \
-         WHERE e.logical IN ({})",
-        listed.join(", ")
-    );
+    let sql = gather_sql(refs);
     let mut records: BTreeMap<String, Found> = BTreeMap::new();
     let mut codes: BTreeMap<String, String> = BTreeMap::new();
     let mut types: BTreeMap<String, String> = BTreeMap::new();
@@ -639,6 +633,20 @@ fn gathered(
             .get(each)
             .ok_or_else(|| (codes.get(each).map(String::as_str), types.get(each)))
     }))
+}
+
+/// The query [`gathered`] runs: each entry at one of `refs`, with its type,
+/// its code and, for a record, its body. It joins `bodies` by blob, because
+/// SQLite builds the whole `records` view, a UNION ALL of every entry, for
+/// a statement that joins it, whatever paths the statement names.
+pub(crate) fn gather_sql(refs: &[String]) -> String {
+    let listed: Vec<String> = refs.iter().map(|each| literal(each)).collect();
+    format!(
+        "SELECT e.logical, e.type, e.code, b.body FROM entries AS e \
+         LEFT JOIN bodies AS b ON e.kind = 'record' AND b.blob = e.blob \
+         WHERE e.logical IN ({})",
+        listed.join(", ")
+    )
 }
 
 /// `refs` in their order, each once, with what `lookup` gives of each: the
