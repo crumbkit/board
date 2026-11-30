@@ -26,17 +26,21 @@ crates deny.toml names alone. A daily `0 9 * * *` in `Europe/London` falls
 at 09:00 local time on both sides of a change of daylight saving. A wall
 time the clock skips falls at the jump, and one it repeats falls at its
 first instant. An interval's slots are whole intervals from `from`, and a
-one-shot has one slot. A cron with no `tz` is read in this machine's zone,
-which `add` writes into the record.
+one-shot has one slot. A cron needs its `tz`, so every machine that reads
+the board finds the same slots, and the plugin reads no zone from the
+machine. A cron that matches no date, searched from 2000, is refused.
 
 ## States and the latest run
 
 `crates/board-plugin-schedules/src/state.rs` judges a schedule at a moment.
 A run counts only when it ran at or before the moment, and the latest slot
-counts as run when a counted run's `due` is that slot or later, whatever
-its outcome. The latest run is the counted run with the newest `finished`,
-else `started`, with the file name breaking a tie. Rows that report a
-problem come first, then rows that report a warning, then the rest.
+counts as run when a counted run's `due` is that slot or later, whatever its
+outcome. A schedule before its first slot is ok. The latest run is the
+counted run with the newest `finished`, else `started`, with the file name
+breaking a tie. Only the latest slot decides the state, so after a long
+sleep a schedule is `due` for its grace after each new slot, then `missed`
+again. Rows that report a problem come first, then rows that report a
+warning, then the rest.
 
 ## The miss task
 

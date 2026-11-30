@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::add::actor;
 use crate::records::{Outcome, RunRecord, SCHEDULES};
 use crate::slots::{instant, second, utc};
-use crate::stored::schedule;
+use crate::stored::{existing, schedule};
 use crate::{PLUGIN, refusal};
 
 /// The run to record.
@@ -116,10 +116,39 @@ pub(crate) fn ran(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         .filter(|(_, value)| !value.is_null())
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
+    let taken = || taken(&path, &started);
+    if existing(host, &path)?.is_some() {
+        return Err(taken());
+    }
     let line = json!({"path": path, "expect": "none", "record": record});
-    (host.put(&[line]))
-        .map_err(|error| PluginError::board_refused(PLUGIN, "put --batch", &error.refusal()))?;
+    host.put(&[line]).map_err(|error| {
+        let refused = error.refusal();
+        if refused.code.as_str() == board_model::Code::PutStale.as_str() {
+            taken()
+        } else {
+            PluginError::board_refused(PLUGIN, "put --batch", &refused)
+        }
+    })?;
     Ok(json!(Output { path, due }))
+}
+
+/// `schedules::run::exists`: a run that started in the same second as
+/// `started` is already at `path`, which names a run by its start to the
+/// second. The hint names the next second.
+fn taken(path: &str, started: &str) -> PluginError {
+    let next = instant(started).map_or_else(|| "a later second".to_owned(), |at| utc(at + 1));
+    refusal(
+        "schedules::run::exists",
+        format!(
+            "a run that started in the same second is already at {path}, which names a run by \
+             when it started, so nothing was written"
+        ),
+        &[("run", json!(path))],
+        &format!(
+            "record this run with a later start, such as --started {next}, or run the command \
+             again a second from now"
+        ),
+    )
 }
 
 /// This machine's label, as `board_ops::machine` reads it through `host`,

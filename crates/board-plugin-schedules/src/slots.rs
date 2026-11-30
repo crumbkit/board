@@ -23,21 +23,33 @@ pub(crate) enum Slots {
     At(i64),
 }
 
-/// A cadence field that cannot be read: its name, such as `cadence.cron`,
-/// and why.
+/// A cadence field that cannot be read: the code that says so, the
+/// field's name, such as `cadence.cron`, and why.
 #[derive(Debug)]
 pub(crate) struct Bad {
+    pub(crate) code: &'static str,
     pub(crate) field: &'static str,
     pub(crate) why: String,
 }
 
 fn bad(field: &'static str, why: String) -> Bad {
-    Bad { field, why }
+    Bad {
+        code: "schedules::cadence::invalid",
+        field,
+        why,
+    }
 }
 
+/// 2000-01-01T00:00:00Z, from which a cron is searched for a first match.
+/// A five-field cron that ever matches does so within 28 years of any
+/// moment, as the calendar repeats itself every 28 years until 2100.
+const SEARCH_FROM: i64 = 946_684_800;
+
 impl Slots {
-    /// `cadence` read, with `zone` as the zone of a cron that names none.
-    pub(crate) fn of(cadence: &Cadence, zone: &str) -> Result<Self, Bad> {
+    /// `cadence` read and checked. A cron needs its zone in `tz`, so every
+    /// machine reads the same slots, and a cron that never matches, such as
+    /// `0 9 31 2 *`, is refused.
+    pub(crate) fn of(cadence: &Cadence) -> Result<Self, Bad> {
         match cadence {
             Cadence {
                 cron: Some(cron),
@@ -46,7 +58,14 @@ impl Slots {
                 from: None,
                 tz,
             } => {
-                let name = tz.as_deref().unwrap_or(zone);
+                let name = tz.as_deref().ok_or_else(|| {
+                    bad(
+                        "cadence.tz",
+                        "a cron schedule names the IANA zone its cron is read in, such as \
+                         Europe/London, so every machine reads the same slots"
+                            .to_owned(),
+                    )
+                })?;
                 let zone = Zone::named(name).ok_or_else(|| {
                     bad(
                         "cadence.tz",
@@ -57,14 +76,24 @@ impl Slots {
                     .seconds(Seconds::Disallowed)
                     .year(Year::Disallowed)
                     .build();
-                let cron = parser.parse(cron).map_err(|error| {
+                let parsed = parser.parse(cron).map_err(|error| {
                     bad(
                         "cadence.cron",
                         format!("{cron:?} is no cron expression of five fields, such as `0 9 * * 1-5`: {error}"),
                     )
                 })?;
+                let start = Moment::new(&zone, SEARCH_FROM);
+                if start.is_none_or(|start| parsed.find_next_occurrence(&start, true).is_err()) {
+                    return Err(Bad {
+                        code: "schedules::cron::never_matches",
+                        ..bad(
+                            "cadence.cron",
+                            format!("{cron:?} matches no date, so the schedule would never be due"),
+                        )
+                    });
+                }
                 Ok(Self::Cron {
-                    cron: Box::new(cron),
+                    cron: Box::new(parsed),
                     zone,
                 })
             }

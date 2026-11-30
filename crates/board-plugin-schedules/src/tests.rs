@@ -106,9 +106,13 @@ fn a_schedule_with_one_cadence_and_one_kind_of_action_is_admitted_and_each_twin_
             schedule(&json!({"every": "1h"}), &prompt),
             schedule(&cron, &prompt),
         ),
+        (schedule(&json!({}), &prompt), schedule(&cron, &prompt)),
         (
-            schedule(&json!({}), &prompt),
             schedule(&json!({"cron": "0 9 * * *"}), &prompt),
+            schedule(
+                &json!({"cron": "0 9 * * *", "tz": "Europe/London"}),
+                &prompt,
+            ),
         ),
         (
             schedule(
@@ -161,4 +165,31 @@ fn a_run_with_an_outcome_it_names_is_admitted_and_one_with_another_is_refused() 
         refused(RunRecord::TYPE, &run("exploded")),
         Some(Code::RecordInvalid)
     );
+}
+
+/// The schema at `pointer` in `due`'s output schema.
+fn due_output(pointer: &str) -> Value {
+    output::<due::Output>().pointer(pointer).cloned().unwrap()
+}
+
+#[test]
+fn dues_schedule_and_run_paths_and_its_times_carry_the_shared_ref_and_timestamp_shapes() {
+    let typed = |pointer: &str| due_output(pointer).to_string();
+    for pointer in ["/$defs/Row/properties/slot", "/$defs/LastRun/properties/at"] {
+        assert!(
+            typed(pointer).contains("\"date-time\""),
+            "{pointer}: {}",
+            typed(pointer)
+        );
+    }
+    for pointer in [
+        "/$defs/Row/properties/schedule",
+        "/$defs/LastRun/properties/run",
+    ] {
+        assert!(
+            typed(pointer).contains("board-ref"),
+            "{pointer}: {}",
+            typed(pointer)
+        );
+    }
 }

@@ -13,7 +13,7 @@ fn daily() -> Slots {
         tz: Some("UTC".to_owned()),
         ..Cadence::default()
     };
-    Slots::of(&cadence, "UTC").unwrap()
+    Slots::of(&cadence).unwrap()
 }
 
 fn once() -> Slots {
@@ -21,7 +21,7 @@ fn once() -> Slots {
         at: Some("2026-11-30T09:00:00Z".to_owned()),
         ..Cadence::default()
     };
-    Slots::of(&cadence, "UTC").unwrap()
+    Slots::of(&cadence).unwrap()
 }
 
 /// A run named `name` for the slot `due`, which started at `started` and

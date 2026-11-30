@@ -65,13 +65,6 @@ impl Zone {
         TimeZone::get(name).ok().map(Self)
     }
 
-    /// The IANA name of this machine's zone, or none when the machine names
-    /// none the database knows.
-    pub fn system_name() -> Option<String> {
-        let zone = TimeZone::try_system().ok()?;
-        zone.iana_name().map(str::to_owned)
-    }
-
     /// The wall time at Unix second `second` in this zone, and its weekday
     /// counted from Sunday as 0; none outside the years jiff reads.
     pub fn wall(&self, second: i64) -> Option<(Wall, u8)> {

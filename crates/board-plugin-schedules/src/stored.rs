@@ -76,11 +76,6 @@ pub(crate) struct Runs {
     pub(crate) unread: Vec<Unread>,
 }
 
-/// The zone a cron with no `tz` is read in: this machine's, else UTC.
-pub(crate) fn default_zone() -> String {
-    board_model::Zone::system_name().unwrap_or_else(|| "UTC".to_owned())
-}
-
 fn rows(host: &dyn Host, sql: &str) -> Result<Vec<Vec<Value>>, PluginError> {
     let report = (host.query(sql, Limit::ALL))
         .map_err(|error| PluginError::board_refused(PLUGIN, "query", &error.refusal()))?;
@@ -101,11 +96,10 @@ fn body(code: &Value, body: &Value, unreadable: &str) -> Result<Value, String> {
 }
 
 /// A schedule's body read and its cadence and grace checked.
-pub(crate) fn readable(record: &Value, zone: &str) -> Result<Readable, String> {
+pub(crate) fn readable(record: &Value) -> Result<Readable, String> {
     let schedule =
         Schedule::deserialize(record).map_err(|_| "schedules::schedule::unreadable".to_owned())?;
-    let slots =
-        Slots::of(&schedule.cadence, zone).map_err(|_| "schedules::cadence::invalid".to_owned())?;
+    let slots = Slots::of(&schedule.cadence).map_err(|bad| bad.code.to_owned())?;
     let grace = seconds(&schedule.grace).ok_or_else(|| "schedules::grace::invalid".to_owned())?;
     Ok(Readable {
         schedule,
@@ -116,7 +110,6 @@ pub(crate) fn readable(record: &Value, zone: &str) -> Result<Readable, String> {
 
 /// Every schedule in `/schedules/`, by path.
 pub(crate) fn schedules(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
-    let zone = default_zone();
     let mut held = Vec::new();
     for row in rows(host, SCHEDULE_ROWS)? {
         let [Value::String(path), code, text, ..] = &row[..] else {
@@ -126,7 +119,7 @@ pub(crate) fn schedules(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
             continue;
         };
         let read = body(code, text, "schedules::schedule::unreadable")
-            .and_then(|record| readable(&record, &zone));
+            .and_then(|record| readable(&record));
         held.push(Held {
             name: name.to_owned(),
             path: path.clone(),
@@ -199,7 +192,7 @@ pub(crate) fn schedule(host: &dyn Host, path: &str) -> Result<Readable, PluginEr
         ));
     };
     body(code, text, "schedules::schedule::unreadable")
-        .and_then(|record| readable(&record, &default_zone()))
+        .and_then(|record| readable(&record))
         .map_err(|code| {
             refusal(
                 "schedules::schedule::unreadable",

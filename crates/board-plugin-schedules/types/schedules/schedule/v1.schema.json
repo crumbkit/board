@@ -61,6 +61,9 @@
     "Cadence": {
       "additionalProperties": false,
       "dependentRequired": {
+        "cron": [
+          "tz"
+        ],
         "every": [
           "from"
         ],
@@ -113,7 +116,7 @@
           "type": "string"
         },
         "tz": {
-          "description": "The IANA zone `cron` is read in; the machine's zone when left out.",
+          "description": "The IANA zone `cron` is read in, such as `Europe/London`, which a\ncron needs.",
           "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$",
           "type": "string"
         }

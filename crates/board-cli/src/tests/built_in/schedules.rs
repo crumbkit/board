@@ -169,26 +169,105 @@ fn add_writes_a_task_or_call_action_and_an_interval_or_one_shot_cadence() {
     assert!(checked.values().all(Option::is_none), "{checked:?}");
 }
 
+/// `schedules.add` flags for a daily sweep with `cron`, and `tz` when
+/// given.
+fn cron_flags(cron: &'static str, tz: Option<&'static str>) -> Vec<&'static str> {
+    let mut flags = vec![
+        "--name",
+        "sweep",
+        "--summary",
+        "Sweep.",
+        "--cron",
+        cron,
+        "--grace",
+        "1h",
+        "--prompt",
+        "Sweep.",
+    ];
+    if let Some(tz) = tz {
+        flags.extend(["--tz", tz]);
+    }
+    flags
+}
+
 #[test]
-fn add_with_a_cron_of_no_zone_stores_the_machines_zone() {
+fn add_refuses_a_cron_with_no_zone_naming_tz_and_admits_it_with_one() {
     let board = board();
+    let refused = board.refusal("schedules.add", &cron_flags("0 9 * * *", None));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["field"]),
+        (&json!("schedules::cadence::invalid"), &json!("cadence.tz")),
+        "{refused}"
+    );
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(
+        hint.contains("--tz") && hint.contains("Europe/London"),
+        "{refused}"
+    );
+    assert!(!board.board.workdir().join("schedules").exists());
     board.call(
         "schedules.add",
-        &[
-            "--name",
-            "sweep",
-            "--summary",
-            "Sweep.",
-            "--cron",
-            "0 9 * * *",
-            "--grace",
-            "1h",
-            "--prompt",
-            "Sweep.",
-        ],
+        &cron_flags("0 9 * * *", Some("America/New_York")),
     );
     let record: Value = serde_json::from_str(&board.read("schedules/sweep.json")).unwrap();
-    assert!(record["cadence"]["tz"].is_string(), "{record}");
+    assert_eq!(record["cadence"]["tz"], "America/New_York", "{record}");
+}
+
+#[test]
+fn add_refuses_a_cron_that_never_matches_and_admits_one_that_matches_on_leap_days() {
+    let board = board();
+    let refused = board.refusal("schedules.add", &cron_flags("0 9 31 2 *", Some("UTC")));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["field"]),
+        (
+            &json!("schedules::cron::never_matches"),
+            &json!("cadence.cron")
+        ),
+        "{refused}"
+    );
+    assert!(
+        refused["recovery"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("--cron"),
+        "{refused}"
+    );
+    assert!(!board.board.workdir().join("schedules").exists());
+    board.call("schedules.add", &cron_flags("0 9 29 2 *", Some("UTC")));
+}
+
+#[test]
+fn ran_refuses_a_second_run_that_starts_in_the_same_second_and_records_one_a_second_later() {
+    let board = board();
+    board.write("schedules/sweep.json", &daily(&json!({})));
+    let flags = |started: &'static str, outcome: &'static str| {
+        [
+            "--schedule",
+            "/schedules/sweep",
+            "--outcome",
+            outcome,
+            "--due",
+            "2026-11-30T09:00:00Z",
+            "--started",
+            started,
+            "--finished",
+            "2026-11-30T09:05:00Z",
+        ]
+    };
+    board.call("schedules.ran", &flags("2026-11-30T09:01:00Z", "ok"));
+    let refused = board.refusal("schedules.ran", &flags("2026-11-30T09:01:00Z", "failed"));
+    assert_eq!(refused["code"], "schedules::run::exists", "{refused}");
+    assert_eq!(
+        refused["fields"]["run"], "/schedules/sweep/runs/20261130T090100Z",
+        "{refused}"
+    );
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(hint.contains("--started 2026-11-30T09:01:01Z"), "{refused}");
+    let output = board.call("schedules.ran", &flags("2026-11-30T09:01:01Z", "failed"));
+    assert_eq!(
+        output["path"], "/schedules/sweep/runs/20261130T090101Z",
+        "{output}"
+    );
 }
 
 #[test]

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::records::{Action, Cadence, SCHEDULES, ScheduleRecord};
 use crate::slots::{Slots, seconds};
-use crate::stored::{default_zone, existing};
+use crate::stored::existing;
 use crate::{PLUGIN, SESSION_VARIABLES, refusal};
 
 /// The schedule to write.
@@ -29,7 +29,7 @@ pub(crate) struct Input {
     /// A cron expression of five fields, such as `0 9 * * 1-5`.
     #[schemars(with = "Option<Cron>")]
     cron: Option<String>,
-    /// The IANA zone the cron is read in, such as Europe/London; this machine's when left out.
+    /// The IANA zone the cron is read in, such as Europe/London; a cron needs one.
     #[schemars(with = "Option<TimeZone>")]
     tz: Option<String>,
     /// The interval between slots, such as `1h` or `1d`.
@@ -175,8 +175,8 @@ fn action(given: &Input) -> Result<Action, PluginError> {
 }
 
 /// The one cadence the flags name, checked, or `schedules::cadence::invalid`
-/// naming the field. A cron with no --tz gets this machine's zone, and
-/// --every with no --from starts now.
+/// naming the field, or `schedules::cron::never_matches`. --every with no
+/// --from starts now.
 fn cadence(host: &dyn Host, given: &Input) -> Result<Cadence, PluginError> {
     let mut cadence = Cadence {
         cron: given.cron.clone(),
@@ -185,22 +185,21 @@ fn cadence(host: &dyn Host, given: &Input) -> Result<Cadence, PluginError> {
         from: given.from.clone(),
         at: given.at.clone(),
     };
-    if cadence.cron.is_some() && cadence.tz.is_none() {
-        cadence.tz = Some(default_zone());
-    }
     if cadence.every.is_some() && cadence.from.is_none() {
         cadence.from = Some(board_model::utc_seconds(host.settings().now));
     }
-    Slots::of(&cadence, "UTC").map_err(|bad| {
+    Slots::of(&cadence).map_err(|bad| {
         let example = match bad.field {
             "cadence.cron" => "--cron '0 9 * * 1-5'",
-            "cadence.tz" => "--tz Europe/London",
+            "cadence.tz" => {
+                "--tz with the IANA zone the cron is read in, such as --tz Europe/London"
+            }
             "cadence.every" => "--every 1h",
             "cadence.from" | "cadence.at" => "--at 2026-12-01T09:00:00Z",
             _ => "one of --cron '0 9 * * 1-5', --every 1h or --at 2026-12-01T09:00:00Z",
         };
         refusal(
-            "schedules::cadence::invalid",
+            bad.code,
             bad.why,
             &[("field", json!(bad.field))],
             &format!("give {example}"),

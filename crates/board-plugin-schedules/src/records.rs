@@ -61,7 +61,8 @@ pub struct Cadence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Cron>")]
     pub cron: Option<String>,
-    /// The IANA zone `cron` is read in; the machine's zone when left out.
+    /// The IANA zone `cron` is read in, such as `Europe/London`, which a
+    /// cron needs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<TimeZone>")]
     pub tz: Option<String>,
@@ -79,7 +80,7 @@ pub struct Cadence {
     pub at: Option<String>,
 }
 
-/// Exactly one of `cron`, `every` and `at`; `tz` only beside `cron`, and
+/// Exactly one of `cron`, `every` and `at`; `cron` and `tz` together, and
 /// `every` and `from` together.
 fn one_cadence(schema: &mut Schema) {
     schema.insert(
@@ -88,7 +89,7 @@ fn one_cadence(schema: &mut Schema) {
     );
     schema.insert(
         "dependentRequired".to_owned(),
-        json!({"tz": ["cron"], "every": ["from"], "from": ["every"]}),
+        json!({"cron": ["tz"], "tz": ["cron"], "every": ["from"], "from": ["every"]}),
     );
 }
 

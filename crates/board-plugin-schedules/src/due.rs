@@ -3,13 +3,13 @@
 //! `--apply true` it also keeps one open task for each missed schedule.
 
 use board_ops::{Host, PluginError};
-use board_plugin::shape::{Slug, Timestamp};
+use board_plugin::shape::{Ref, Slug, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::apply::{self, Applied, Judgement};
-use crate::records::Outcome;
+use crate::records::{Outcome, RunRecord, ScheduleRecord};
 use crate::slots::{instant, second, utc};
 use crate::state::{Order, State, judge};
 use crate::stored::{Held, Runs, Unread, runs, schedules};
@@ -50,17 +50,22 @@ pub(crate) struct Output {
 
 /// One schedule: its state, null when the schedule cannot be read and
 /// `code` says why; its latest slot at or before `at`; its latest run then,
-/// null when it has none; and each run that cannot be read.
+/// left out when it has none; and each run that cannot be read.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Row {
     name: String,
+    #[schemars(with = "Ref<ScheduleRecord>")]
     schedule: String,
     summary: Option<String>,
     state: Option<State>,
+    #[schemars(with = "Option<Timestamp>")]
     slot: Option<String>,
     harness: Option<String>,
     machine: Option<String>,
+    // Left out, not null, when there is no run: a reference inside a
+    // nullable `anyOf` is one Board's reference search refuses.
+    #[serde(skip_serializing_if = "Option::is_none")]
     last_run: Option<LastRun>,
     code: Option<String>,
     warnings: Vec<Warning>,
@@ -71,8 +76,10 @@ struct Row {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct LastRun {
+    #[schemars(with = "Ref<RunRecord>")]
     run: String,
     outcome: Outcome,
+    #[schemars(with = "Timestamp")]
     at: String,
 }
 

@@ -90,13 +90,6 @@ fn a_zone_is_found_by_its_iana_name_and_an_unknown_name_finds_none() {
 }
 
 #[test]
-fn the_system_zone_is_named_by_a_name_a_zone_is_found_by_or_by_none() {
-    if let Some(name) = Zone::system_name() {
-        assert!(Zone::named(&name).is_some(), "{name}");
-    }
-}
-
-#[test]
 fn a_moment_reads_as_the_zones_wall_time_and_weekday_from_sunday() {
     let london = Zone::named("Europe/London").unwrap();
     let summer = london.wall(second("2026-06-01T08:00:00Z")).unwrap();

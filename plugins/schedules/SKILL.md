@@ -21,9 +21,9 @@ board schedules add --name backups --summary 'Check the backups.' \
   --every 1d --from 2026-12-01T08:00:00Z --grace 4h --task-title 'Check the backups'
 ```
 
-- The cadence is `--cron` (five fields, read in `--tz`, this machine's zone
-  when left out), `--every` (counted from `--from`, now when left out), or
-  `--at` for one slot.
+- The cadence is `--cron` with `--tz`, the IANA zone it is read in, such
+  as `Europe/London`; `--every` (counted from `--from`, now when left out);
+  or `--at` for one slot.
 - `--grace` is how late a slot may run before it counts as missed.
 - The action is `--prompt`, `--task-title` with an optional `--task-text`,
   or `--call <plugin>.<capability>` with its `input` on stdin and
