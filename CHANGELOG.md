@@ -25,7 +25,9 @@
   a private name inside a SQLite fixture, a PDF or a zip is refused. Since
   0.1.2 such a file was left out when most of its bytes were NULs or not
   UTF-8. `binary_skipped` and the hook's warning now list only fonts and
-  images.
+  images. A commit whose diff is larger than 16 MiB, the most the boundary
+  reads from git, is refused with `github::push::too_large`, which names
+  the commit and the limit; it used to fail with `github::git::failed`.
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.

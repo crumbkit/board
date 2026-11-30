@@ -10,7 +10,7 @@ use board_ops::{Host, PluginError};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::git::{error, git, git_adding, lossy, outgoing};
 
@@ -128,11 +128,12 @@ pub(crate) fn ref_parts(
 
 /// Each commit's message, names, emails, headers, diff, binary paths and
 /// skipped paths, as parts named `commit.<short sha>.<field>`. The diff is
-/// git's text of every file but the binary fonts and images, with no textconv or external diff and with file names unquoted, so a
-/// text file's lines are the bytes sent. The `skipped` part names the files
-/// left out. A text file's bytes that are not UTF-8 are
-/// `github::git::not_utf8`. A commit that changes a file Git LFS stores is
-/// `github::push::lfs`.
+/// git's text of every file but the binary fonts and images, with no
+/// textconv or external diff and with file names unquoted, so a text file's
+/// lines are the bytes sent. The `skipped` part names the files left out. A
+/// text file's bytes that are not UTF-8 are `github::git::not_utf8`. A diff
+/// larger than Board reads from git is `github::push::too_large`. A commit
+/// that changes a file Git LFS stores is `github::push::lfs`.
 pub(crate) fn commit_parts(
     host: &dyn Host,
     at: &Path,
@@ -193,7 +194,9 @@ const FONTS_AND_IMAGES: [&str; 9] = [
 
 /// Whether `path`'s extension, compared without regard to ASCII case, is a
 /// font's or an image's. Only a file git counts as binary is left out for
-/// it, so a text file named like an image is still scanned.
+/// it. Git's numstat decides that and honours gitattributes, so a text file
+/// named like an image is scanned unless an attribute such as `*.png binary`
+/// marks it binary.
 fn is_font_or_image(path: &str) -> bool {
     (Path::new(path).extension()).is_some_and(|extension| {
         (FONTS_AND_IMAGES.iter()).any(|known| extension.eq_ignore_ascii_case(known))
@@ -205,7 +208,9 @@ fn is_font_or_image(path: &str) -> bool {
 /// holds bytes that are not UTF-8, which could not be checked as sent. A
 /// binary file other than a font or an image is read whole, each byte that
 /// is not UTF-8 replaced, and checked as sent; a font or an image is left
-/// out unread, and is in the commit's `binary` and `skipped` parts.
+/// out unread, and is in the commit's `binary` and `skipped` parts. A patch
+/// longer than the stdout Board reads from git, 16 MiB, is
+/// `github::push::too_large`, since the part after the limit is unchecked.
 fn diff(host: &dyn Host, at: &Path, sha: &str, left_out: &[&str]) -> Result<String, PluginError> {
     let excluded: Vec<String> = (left_out.iter())
         .map(|path| format!(":(exclude,literal){path}"))
@@ -220,17 +225,18 @@ fn diff(host: &dyn Host, at: &Path, sha: &str, left_out: &[&str]) -> Result<Stri
         }
         arguments
     };
-    let (diff, utf8) = lossy(host, at, &arguments(&["--text"]), "")?;
+    let short = &sha[..SHORT.min(sha.len())];
+    let read = |text| lossy(host, at, &arguments(text), "").map_err(|e| too_large(e, sha, short));
+    let (diff, utf8) = read(&["--text"])?;
     if utf8 {
         return Ok(diff);
     }
     // Without `--text`, git shows a binary file as one line, so what is
     // left is the text files.
-    let (_, text) = lossy(host, at, &arguments(&[]), "")?;
+    let (_, text) = read(&[])?;
     if text {
         return Ok(diff);
     }
-    let short = &sha[..SHORT.min(sha.len())];
     Err(error(
         "github::git::not_utf8",
         format!(
@@ -240,6 +246,26 @@ fn diff(host: &dyn Host, at: &Path, sha: &str, left_out: &[&str]) -> Result<Stri
         ),
         json!({"commit": sha}),
     ))
+}
+
+/// `github::push::too_large` in place of `failed` when git printed more of
+/// commit `sha`'s diff than Board reads from a process; any other failure
+/// as it is. The boundary refuses what it cannot read whole.
+fn too_large(failed: PluginError, sha: &str, short: &str) -> PluginError {
+    let Some(limit) = failed.fields.get("limit").and_then(Value::as_u64) else {
+        return failed;
+    };
+    let mib = limit / (1024 * 1024);
+    error(
+        "github::push::too_large",
+        format!(
+            "commit {short}'s diff is larger than {mib} MiB, the most of it the boundary reads, \
+             so the boundary cannot check it and nothing was pushed; split the commit so each \
+             diff is under {mib} MiB, counting an edited binary file twice since its diff holds \
+             the old and new bytes, or keep the large file out of the repository"
+        ),
+        json!({"commit": sha, "limit": limit}),
+    )
 }
 
 /// `text` without one trailing newline.

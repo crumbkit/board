@@ -1037,8 +1037,56 @@ fn a_font_and_an_image_whose_bytes_match_are_skipped_whatever_the_case_of_their_
     assert_eq!(desk.remote_head("main"), Some(sha));
 }
 
+/// The most of a commit's diff the boundary reads: the stdout limit of every
+/// process the host runs.
+fn diff_limit() -> usize {
+    board_plugin::Limits::default().stdout
+}
+
+/// A database's bytes, `size` long: one NUL, so git counts it as binary,
+/// then ASCII letters, so the diff stays UTF-8 and as long as the file.
+fn database(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0_u8];
+    bytes.resize(size, b'a');
+    bytes
+}
+
 #[test]
-fn a_text_file_named_like_an_image_is_still_scanned() {
+fn a_commit_whose_diff_is_over_the_limit_the_boundary_reads_is_refused_naming_the_limit() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let before = desk.remote_head("main");
+    let sha = commit_bytes(&desk, &database(diff_limit() + 1), "large.db");
+    let (ran, failure) = desk.call("push", &[]);
+    assert_eq!(
+        refused(&ran, &failure),
+        (1, "github::push::too_large".to_owned()),
+        "{failure}"
+    );
+    assert_eq!(failure["fields"]["commit"], sha);
+    assert_eq!(failure["fields"]["limit"], diff_limit());
+    let message = failure["message"].as_str().unwrap();
+    assert!(message.contains(&sha[..12]), "{message}");
+    assert!(message.contains("16 MiB"), "{message}");
+    assert!(message.contains("split the commit"), "{message}");
+    assert_eq!(desk.remote_head("main"), before);
+}
+
+#[test]
+fn a_commit_whose_diff_is_just_under_the_limit_the_boundary_reads_is_pushed() {
+    let desk = Desk::new();
+    desk.refuse(&["commit.*.diff"], "github.*");
+    let sha = commit_bytes(&desk, &database(diff_limit() - 4096), "large.db");
+    let result = desk.output("push", &[]);
+    assert_eq!(result["binary_skipped"], json!([]));
+    assert_eq!(desk.remote_head("main"), Some(sha));
+}
+
+/// Git's numstat, which decides what counts as binary, honours a
+/// `*.png binary` attribute, so only a text file with no such attribute is
+/// sure to be scanned.
+#[test]
+fn a_text_file_named_like_an_image_with_no_binary_attribute_is_still_scanned() {
     let desk = Desk::new();
     desk.refuse(&["commit.*.diff"], "github.*");
     let text = ["A note.\n", "token ", "acme", "-123\n"].concat();

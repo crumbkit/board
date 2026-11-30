@@ -316,7 +316,7 @@ The parts, which a boundary's `checks` name by glob:
 | `commit.<sha>.committer_name` | `push`, `pr-create` | The committer's name. |
 | `commit.<sha>.committer_email` | `push`, `pr-create` | The committer's email. |
 | `commit.<sha>.headers` | `push`, `pr-create` | The commit object's header lines other than `tree`, `parent`, `author` and `committer`, such as `encoding` or a merged signed tag's `mergetag`; empty when there are none. |
-| `commit.<sha>.diff` | `push`, `pr-create` | The commit's patch against its first parent, as text: no textconv, external diff or `-diff` attribute hides a file's bytes, and file names are not quoted. A text file's bytes, a carriage return included, are those sent. A file git counts as binary is left out, unread, only when its extension, compared without regard to ASCII case, is one of `woff2`, `woff`, `ttf`, `otf`, `png`, `jpg`, `gif`, `ico` or `webp`, since a font's or an image's compressed bytes match text rules by chance. Every other binary file, such as a database, a PDF or an archive, is read whole and stays in, each byte that is not UTF-8 replaced by U+FFFD. A text file stays in whatever its name. A rename counts as a deletion and an addition, each judged alone. |
+| `commit.<sha>.diff` | `push`, `pr-create` | The commit's patch against its first parent, as text: no textconv, external diff or `-diff` attribute hides a file's bytes, and file names are not quoted. A text file's bytes, a carriage return included, are those sent. A file git counts as binary is left out, unread, only when its extension, compared without regard to ASCII case, is one of `woff2`, `woff`, `ttf`, `otf`, `png`, `jpg`, `gif`, `ico` or `webp`, since a font's or an image's compressed bytes match text rules by chance. Every other binary file, such as a database, a PDF or an archive, is read whole and stays in, each byte that is not UTF-8 replaced by U+FFFD. A text file named like a font or an image stays in unless a gitattributes line, such as `*.png binary` in `.gitattributes` or `.git/info/attributes`, marks it binary, because git's numstat decides what counts as binary and honours those attributes. A patch longer than 16 MiB, the most the plugin reads from git, is `github::push::too_large`. A rename counts as a deletion and an addition, each judged alone. |
 | `commit.<sha>.binary` | `push`, `pr-create` | The paths git counts as binary, one per line, so a boundary can refuse them by name; empty when there are none. |
 | `commit.<sha>.skipped` | `push`, `pr-create` | The binary font and image files left out of the diff, one per line; empty when there are none. These files are not scanned: no rule checks their bytes, so text inside one goes unchecked. A rule can refuse one by path here. |
 | `pr.title`, `pr.body` | `pr-create`, `pr-edit` | The pull request's title and body. `pr-edit` sends only those given. |
@@ -361,6 +361,12 @@ Refusals:
   `lfs`. Git LFS's `pre-push` hook uploads such a file's bytes, which the
   boundary cannot see, so nothing is pushed. The fields name the commit and
   paths.
+- `github::push::too_large`: a commit's diff is larger than 16 MiB, the
+  most of it the plugin reads from git, so the boundary cannot check it
+  whole and nothing is pushed. The fields name the commit and the limit in
+  bytes. Split the commit, remembering that an edited binary file's diff
+  holds its old and new bytes, or keep the large file out of the
+  repository.
 - `github::push::failed`: git refused the push, such as a branch that is
   behind. The crossing passed and keeps no result.
 - `github::merge::change`: `merge` named a `--change` path that is not
@@ -455,7 +461,8 @@ set, such as the `git ls-remote` before the check or the push itself, is
 pre-push capability is not given the tokens, so in the hook any git
 command that fails to sign in carries the hint. Every git and ssh command
 runs through the host with a deadline, 300 seconds for git and 10 for `ssh -G`,
-and its output is capped at 16 MiB, so a larger diff fails with
+and its output is capped at 16 MiB, so a commit whose diff is larger fails
+with `github::push::too_large` and any other larger output with
 `github::git::failed`.
 Git runs the checkout's `pre-push` hook during the push, as it does for any
 push. The plugin does not check what a hook sends. When the hook is this
