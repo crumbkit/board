@@ -20,7 +20,7 @@ use crate::{PLUGIN, SESSION_VARIABLES, refusal};
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "AddInput")]
 pub(crate) struct Input {
-    /// The schedule's name, the last segment of /schedules/<name>.
+    /// The schedule's name, the last segment of its path under /schedules/.
     #[schemars(with = "Slug")]
     name: String,
     /// What the schedule is for, in one line.
