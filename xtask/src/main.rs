@@ -217,7 +217,7 @@ enum LintError {
     Files(#[from] FilesError),
     #[error(transparent)]
     Config(#[from] ConfigError),
-    #[error("{path} is not a rule with a requirement; see rules/rule/v1")]
+    #[error("{path} is not a rule with a requirement; see rules/rule/v2")]
     Rule {
         path: String,
         #[source]

@@ -159,7 +159,10 @@ pub(crate) fn evaluate(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
         };
         for (part, text) in &parts {
             let result = match rule {
-                None => Some(stated(control, part, None)),
+                // A tree or exists rule reads a repository's files, never a part.
+                None | Some(Checker::Tree(_) | Checker::Exists(_)) => {
+                    Some(stated(control, part, None))
+                }
                 Some(Checker::Budget(budget)) => (budget.known())
                     .map(|(measure, _)| budgeted(control, part, text, measure, budget.max)),
                 Some(Checker::Pattern(rule)) => {

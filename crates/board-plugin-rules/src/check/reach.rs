@@ -21,6 +21,13 @@ pub(crate) struct Reached {
     pub(crate) applying: Vec<String>,
 }
 
+/// Whether Board's `code` for a degraded file says only that a reference
+/// in it, such as a Markdown link, reaches nothing or the wrong thing, so
+/// its bytes still read.
+pub(crate) fn only_a_reference(code: Option<&str>) -> bool {
+    code.is_some_and(|code| code.starts_with("board::ref::"))
+}
+
 /// The files `controls` reach under `scope`, through their references and
 /// their patterns, as [`super::check`] measures them.
 pub(crate) fn reach(
@@ -57,7 +64,11 @@ pub(crate) fn reach(
                 (path, root)
             }
         };
-        if let (Health::Degraded(code), true) = (found.health, inside) {
+        // A tree rule reads a doc whose only fault is a link, which it reports itself.
+        let tree = super::trees::tree_of(&controls[&found.control]).is_some();
+        if let (Health::Degraded(code), true) = (found.health, inside)
+            && !(tree && only_a_reference(code.as_deref()))
+        {
             (unreadable.entry(found.control).or_default()).push(Unreadable { file: shown, code });
         }
     }

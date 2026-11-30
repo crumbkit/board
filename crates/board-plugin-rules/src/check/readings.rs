@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use board_model::LogicalPath;
 use board_ops::{Host, PluginError};
 
+use super::trees::{self, Scope, Treed};
 use super::{Checked, Pinned, Unreadable, checked, patterns, pinned, read};
 use crate::index::Control;
 use crate::records::Checker;
@@ -25,7 +26,8 @@ impl<'a> Readings<'a> {
     /// Reads, through one `get_each`, every file a rule in `read_by`
     /// reaches, leaving out each file the index marks degraded for any of
     /// them, since a degraded file is degraded for every rule that reaches
-    /// it.
+    /// it, unless its only fault is a reference, which a tree rule reads
+    /// through.
     pub(crate) fn read(
         host: &dyn Host,
         read_by: &[&String],
@@ -35,6 +37,7 @@ impl<'a> Readings<'a> {
         let skipped: BTreeMap<&str, &Unreadable> = (read_by.iter())
             .filter_map(|logical| unreadable.get(*logical))
             .flatten()
+            .filter(|item| !super::reach::only_a_reference(item.code.as_deref()))
             .map(|item| (item.file.as_str(), item))
             .collect();
         let distinct: BTreeSet<&LogicalPath> = (read_by.iter())
@@ -59,6 +62,9 @@ impl<'a> Readings<'a> {
         let mut failed = marked.to_vec();
         let mut texts = Vec::new();
         for path in &self.files[logical] {
+            if marked.iter().any(|item| item.file == path.as_str()) {
+                continue;
+            }
             match self.reads.get(path) {
                 Some(Ok(data)) => texts.push((path, data.as_slice())),
                 Some(Err(code)) => failed.push(Unreadable {
@@ -74,46 +80,62 @@ impl<'a> Readings<'a> {
     }
 }
 
-/// Each budget, version and pattern rule among `applying`, applied to its
-/// files under the path, which are each read once through one `get_each`
-/// however many rules reach them.
-pub(super) type FileRows = (Vec<Checked>, Vec<Pinned>, Vec<patterns::Patterned>);
+/// Each budget, version, pattern, tree and exists rule among `applying`,
+/// applied to its files under the path, which are each read once through
+/// one `get_each` however many rules reach them. A pattern rule that
+/// could not be applied carries why.
+pub(crate) struct FileRows {
+    pub(crate) budgets: Vec<Checked>,
+    pub(crate) versions: Vec<Pinned>,
+    pub(crate) patterns: Vec<patterns::Applied>,
+    pub(crate) trees: Vec<Treed>,
+}
 
-pub(super) fn file_rows(
+/// What [`file_rows`] reads under: the path, the mounts, the files each
+/// rule reaches there, and those the index marks degraded.
+pub(crate) struct Reach<'a> {
+    pub(crate) path: &'a LogicalPath,
+    pub(crate) mounts: &'a [LogicalPath],
+    pub(crate) files: &'a BTreeMap<String, BTreeSet<LogicalPath>>,
+    pub(crate) unreadable: &'a BTreeMap<String, Vec<Unreadable>>,
+}
+
+/// The rows of every rule among `applying` that `check` applies to files.
+/// A file the index marks degraded is not read; it and each file Board
+/// cannot read go in the rule's `unreadable`.
+pub(crate) fn file_rows(
     host: &dyn Host,
     applying: &[&String],
     controls: &BTreeMap<String, Control>,
-    files: &BTreeMap<String, BTreeSet<LogicalPath>>,
-    unreadable: &BTreeMap<String, Vec<Unreadable>>,
+    reach: &Reach,
 ) -> Result<FileRows, PluginError> {
+    let reads = |control: &Control| {
+        control.reads_files() || patterns::reads(control) || trees::tree_of(control).is_some()
+    };
     let read_by: Vec<&String> = (applying.iter().copied())
-        .filter(|logical| controls[*logical].reads_files() || patterns::reads(&controls[*logical]))
+        .filter(|logical| reads(&controls[*logical]))
         .collect();
-    let readings = Readings::read(host, &read_by, files, unreadable)?;
+    let readings = Readings::read(host, &read_by, reach.files, reach.unreadable)?;
     let budgeted: Vec<&String> = (read_by.iter().copied())
         .filter(|logical| controls[*logical].reads_files())
         .collect();
     let (budgets, versions) = measured(&readings, &budgeted, controls)?;
-    let patterned = patterns::patterned(host, &readings, &read_by, controls)?;
-    Ok((budgets, versions, patterned))
-}
-
-/// Each budget control and each version control among `applying`,
-/// measured over its files under the path, which are each read once. A
-/// file the index marks degraded is not read; it and each file Board
-/// cannot read go in the control's `unreadable`.
-pub(crate) fn measure_files(
-    host: &dyn Host,
-    applying: &[&String],
-    controls: &BTreeMap<String, Control>,
-    files: &BTreeMap<String, BTreeSet<LogicalPath>>,
-    unreadable: &BTreeMap<String, Vec<Unreadable>>,
-) -> Result<(Vec<Checked>, Vec<Pinned>), PluginError> {
-    let read_by: Vec<&String> = (applying.iter().copied())
-        .filter(|logical| controls[*logical].reads_files())
+    let patterns = patterns::patterned(host, &readings, &read_by, controls)?;
+    let tree_rules: Vec<&String> = (applying.iter().copied())
+        .filter(|logical| trees::reads(&controls[*logical]))
         .collect();
-    let readings = Readings::read(host, &read_by, files, unreadable)?;
-    measured(&readings, &read_by, controls)
+    let scope = Scope {
+        path: reach.path,
+        mounts: reach.mounts,
+        files: reach.files,
+    };
+    let trees = trees::treed(host, &readings, &tree_rules, controls, &scope)?;
+    Ok(FileRows {
+        budgets,
+        versions,
+        patterns,
+        trees,
+    })
 }
 
 /// Each budget control and each version control among `read_by`, measured
