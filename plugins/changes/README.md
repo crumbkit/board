@@ -1227,12 +1227,8 @@ The approval counts while the current plan does not differ from that
 revision in substance. The plan differs in substance when its `answers`
 differ, when the text of its Outcome, Out of scope, UX or Data section
 differs once runs of whitespace are collapsed, or when its `paths` list a
-path the approved revision does not that a signing-owner rule names (a rule
-whose path ends in `/signing-owner`), as `rules.for-paths` matches them; the
-detail names those paths. The owner chose on 29 Nov that adding any other
-path keeps his approval. When Board cannot tell which rules name the added
-paths, every added path that is not a test, doc or CHANGELOG path, as
-`plan-amend` defines them, lapses the approval. The
+path the approved revision does not that is not a test, doc or CHANGELOG
+path, as `plan-amend` defines them; the detail names those paths. The
 rule compares the two revisions, so it holds whether `plan-amend` or a
 `plan` resend added the path. A missing section counts as empty text. Any
 other change, such as a removed path, an added test, doc or CHANGELOG
@@ -1250,7 +1246,8 @@ lapse applies in full only while the change is in plan. The gate of each
 later phase carries the flow's owner-approval checks of earlier phases,
 with their `when`, and lists one only when it is missing: when no approval
 counts and at least one approving answer or decision lapsed through an
-added path, whether a round covers it or not, or when Board cannot list the
+added path that is not a test, doc or CHANGELOG path, whether a round covers
+it or not, or when Board cannot list the
 plan's revisions, so it cannot tell; the check then quotes Board's refusal. `next` then waits
 on the owner, and an approval of the current revision passes it. A plan
 rewritten in build, review or land in its Outcome, Out of scope, UX or

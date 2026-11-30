@@ -131,14 +131,8 @@ An approval counts only when the owner signed it, but the owner-approval
 check that a later phase carries judges a lapse over every approving answer
 and decision, signed or not. So a change past plan whose approval no round
 covers yet keeps its phase, and still goes back to the owner when a later
-revision adds a path that lapses that approval.
-
-Since the owner's choice of 29 Nov, a revision that only adds paths keeps
-the approval, unless a signing-owner rule (a rule whose path ends in
-`/signing-owner`) names an added path. Observe asks `rules.for-paths` once
-about the added paths that are not test, doc or CHANGELOG paths, and only
-those a signing-owner rule matched lapse the approval. When Board cannot
-tell, every such added path lapses it.
+revision adds a path that lapses that approval: any added path that is
+not a test, doc or CHANGELOG path, as before rounds.
 
 ## Crash points
 

@@ -728,13 +728,10 @@ fn a_later_phase_waits_when_board_cannot_list_the_revisions_and_passes_when_it_c
     );
 }
 
-/// The owner-approval check's status and detail at `given` with the added
-/// paths a signing-owner rule names set to `signing`, or none read; none
-/// when the gate lists no owner-approval check.
-fn with_signing(given: &Given, signing: Option<&[&str]>) -> Option<(Status, String)> {
-    let mut observed = given.observed();
-    observed.signing = signing.map(|paths| paths.iter().map(|each| (*each).to_owned()).collect());
-    (gate(&observed).into_iter())
+/// The owner-approval check's status and detail at `given`; none when the
+/// gate lists no owner-approval check.
+fn owner_check(given: &Given) -> Option<(Status, String)> {
+    (gate(&given.observed()).into_iter())
         .find(|each| each.check == "owner-approval")
         .map(|check| (check.status, check.detail))
 }
@@ -752,40 +749,46 @@ fn a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_appro
     };
     let source = json!(["/repos/x/src/main.rs"]);
     for given in [in_build(source.clone()).uncovered(), in_build(source)] {
-        let (status, detail) = with_signing(&given, None).expect("the carried check");
+        let (status, detail) = owner_check(&given).expect("the carried check");
         assert_eq!(status, Status::Missing);
         assert!(detail.contains("adding /repos/x/src/main.rs"), "{detail}");
     }
     let tested = in_build(json!(["/repos/x/tests/a.rs"])).uncovered();
-    assert_eq!(with_signing(&tested, None), None);
+    assert_eq!(owner_check(&tested), None);
 }
 
-/// The owner's 29 Nov choice: a revision that only adds paths keeps his
-/// approval, in plan and after it, unless a signing-owner rule names an
-/// added path, which lapses it whether a round covers the approval or not.
+/// A revision that adds a source path lapses the owner's approval, in plan
+/// and after it, whether a round covers the approval or not; one that adds
+/// only a test, doc or CHANGELOG path keeps it. A security fix does not
+/// widen what an approval covers.
 #[test]
-fn an_added_path_keeps_the_approval_unless_a_signing_owner_rule_names_it() {
-    let added = json!({"paths": ["/repos/x/src/main.rs"]});
-    let at_plan = answered_earlier(PLAN, &stores(), &added);
-    let (status, detail) = with_signing(&at_plan, Some(&[])).unwrap();
-    assert_eq!(status, Status::Pass, "{detail}");
-    let (status, detail) = with_signing(&at_plan, Some(&["/repos/x/src/main.rs"])).unwrap();
+fn an_added_source_path_lapses_the_approval_and_an_added_test_doc_or_changelog_path_keeps_it() {
+    let source = json!({"paths": ["/repos/x/src/main.rs"]});
+    let (status, detail) = owner_check(&answered_earlier(PLAN, &stores(), &source)).unwrap();
     assert_eq!(status, Status::Missing);
     assert!(
         detail.starts_with(
             "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, \
-             adding /repos/x/src/main.rs, which a signing-owner rule names; ask the owner again"
+             adding /repos/x/src/main.rs, which is not a test, doc or CHANGELOG path; ask the \
+             owner again"
         ),
         "{detail}"
     );
-    let built = || {
-        let mut given = answered_earlier(PLAN, &stores(), &added);
+    let kept = json!({"paths": [
+        "/repos/x/tests/a.rs", "/repos/x/docs/a.md", "/repos/x/CHANGELOG.md",
+    ]});
+    let (status, detail) = owner_check(&answered_earlier(PLAN, &stores(), &kept)).unwrap();
+    assert_eq!(status, Status::Pass, "{detail}");
+    let built = |fields: &Value| {
+        let mut given = answered_earlier(PLAN, &stores(), fields);
         given.phase = "build";
         given
     };
-    for given in [built(), built().uncovered()] {
-        assert_eq!(with_signing(&given, Some(&[])), None);
-        let (status, _) = with_signing(&given, Some(&["/repos/x/src/main.rs"])).unwrap();
+    for given in [built(&source), built(&source).uncovered()] {
+        let (status, _) = owner_check(&given).expect("the carried check");
         assert_eq!(status, Status::Missing);
+    }
+    for given in [built(&kept), built(&kept).uncovered()] {
+        assert_eq!(owner_check(&given), None);
     }
 }

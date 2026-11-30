@@ -50,8 +50,8 @@ in full what each word reads, writes and refuses, under "Capabilities".
    lacks. To add only the "What the tests prove" or "What the tests do not
    prove" section later, such as at land, run `changes plan-amend` in place
    of resending the plan. `plan-amend --paths <path>` adds a file the same
-   way: a path keeps the owner's approval unless a signing-owner rule
-   names it (README). An owed entry still needs a resend.
+   way: a test, doc or CHANGELOG path keeps the owner's approval, and any
+   other path lapses it (README). An owed entry still needs a resend.
    Failure paths has one row per step that can fail: what fails, the
    state it leaves, the recovery, and the order of the check against the
    destructive step it guards. Consumers lists every caller and

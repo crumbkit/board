@@ -13,9 +13,8 @@
   owner presses "Sign answers". A round binds each answer's question too, so
   rewriting the question voids it, and a round counts only when every item,
   rebuilt from the current records, is the one the owner was shown.
-- A plan revision that only adds paths keeps the owner's approval, unless a
-  signing-owner rule names an added path. Past plan, an approval no round
-  covers yet still lapses when a revision adds such a path.
+- Past plan, an approval no round covers yet still lapses when a revision
+  adds a path that is not a test, doc or CHANGELOG path.
 - The new `foreign` plugin writes foreign references, `foreign/ref/v1`
   records at `/foreign/<slug>` that stand for a record in another board, a
   page, or a thing that is only named. `board foreign add --title <t>

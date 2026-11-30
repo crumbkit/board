@@ -157,8 +157,6 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
             .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
-        let added = crate::gates::revision::added_since_any(&found);
-        found.signing = crate::gates::revision::signing::named(host, &added).ok();
         found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {

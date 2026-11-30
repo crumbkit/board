@@ -156,9 +156,6 @@ pub(crate) struct Observed {
     /// Why Board could not read the owner's rounds, which a missing owner
     /// check's detail names.
     pub(crate) covered_unread: Option<String>,
-    /// The plan's added paths a signing-owner rule names (`revision::signing`);
-    /// none when unread, so each added source path lapses an approval.
-    pub(crate) signing: Option<BTreeSet<String>>,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
@@ -225,7 +222,6 @@ impl Observed {
             accepted: Referenced::default(),
             covered: BTreeSet::new(),
             covered_unread: None,
-            signing: None,
         }
     }
 

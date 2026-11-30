@@ -347,14 +347,18 @@ fn revise(personal: &Personal, text: &str, paths: &[&str]) {
     assert_eq!(ran.code, 0, "{}", super::text(&ran.stderr));
 }
 
-/// The owner's 29 Nov choice: a revision that only adds paths keeps the
-/// signed approval, unless a signing-owner rule names an added path; a
-/// changed Data section lapses it.
+/// A revision that adds only test, doc or CHANGELOG paths keeps the signed
+/// approval; one that adds a source path, or changes the Data section,
+/// lapses it.
 #[test]
-fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_added_paths_and_loses_it_for_a_signing_owner_path_or_data()
+fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_doc_and_changelog_paths_and_loses_it_for_a_source_path_or_data()
  {
     let personal = signed();
-    revise(&personal, PLAN, &["/tests/a.rs"]);
+    revise(
+        &personal,
+        PLAN,
+        &["/tests/a.rs", "/docs/a.md", "/CHANGELOG.md"],
+    );
     let (status, detail) = approval(&personal);
     assert_eq!(status, "pass", "{detail}");
     assert_eq!(
@@ -364,22 +368,12 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_added_paths
     );
     revise(&personal, PLAN, &["/tests/a.rs", "/src/**"]);
     let (status, detail) = approval(&personal);
-    assert_eq!(status, "pass", "{detail}");
-    personal.enable(personal.board.workdir(), &["rules"]);
-    let rule = json!({
-        "$type": "rules/rule/v1", "requirement": "Signing has one owner.", "purpose": "p",
-        "paths": ["src/sign.rs"],
-    });
-    personal.write("rules/x/signing-owner.json", &rule.to_string());
-    // A pattern that reaches a file the rule names counts as naming it.
-    revise(&personal, PLAN, &["/tests/a.rs", "/src/**", "/src/sign.rs"]);
-    let (status, detail) = approval(&personal);
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
             "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
-             `paths`, adding /src/** and /src/sign.rs, which a signing-owner rule names; ask the \
-             owner again"
+             `paths`, adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner \
+             again"
         ),
         "{detail}"
     );
