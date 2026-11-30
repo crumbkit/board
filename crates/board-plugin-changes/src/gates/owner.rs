@@ -19,9 +19,11 @@ pub(super) fn owner_check(each: &flow::Check) -> bool {
 }
 
 /// Whether owner checks count the answer or decision at `path`: an approved
-/// round names it with the digest of its current content, or a signed
-/// `changes.approve` followed it. `by.person` and `written_by` are claims
-/// any writer can make, so no owner check reads them.
+/// round names it with the digest of its current content. A signed
+/// `changes.approve` covers no answer, since its statement shows none of the
+/// answer's typed fields; owner-approval counts it on its own. `by.person`
+/// and `written_by` are claims any writer can make, so no owner check reads
+/// them.
 pub(crate) fn owner_gave(observed: &Observed, path: &str) -> bool {
     observed.covered.contains(path)
 }

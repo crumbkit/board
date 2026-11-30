@@ -20,7 +20,6 @@ use serde_json::{Map, Value, json};
 
 use super::cover::{Candidate, Covered};
 use super::*;
-use crate::gates::Approval;
 use crate::gates::kinds::QUESTION_TYPE;
 
 const ROOT: &str = "/boards/here";
@@ -693,23 +692,6 @@ fn a_round_board_cannot_confirm_is_skipped_and_the_others_still_count() {
     ]);
     assert_eq!(both.paths, BTreeSet::from(["/d/1".to_owned()]));
     assert_eq!(both.skipped.len(), 1, "{:?}", both.skipped);
-}
-
-#[test]
-fn a_signed_approve_covers_the_answer_it_bound_and_no_approval_covers_none() {
-    let signed = Approval::Signed {
-        revision: "/changes/t/plans/1".to_owned(),
-        answer: Some(ANSWER.to_owned()),
-        bound: Vec::new(),
-    };
-    assert_eq!(approved(&signed), Some((ANSWER.to_owned(), Vec::new())));
-    let before_rounds = Approval::Signed {
-        revision: "/changes/t/plans/1".to_owned(),
-        answer: None,
-        bound: Vec::new(),
-    };
-    assert_eq!(approved(&before_rounds), None);
-    assert_eq!(approved(&Approval::None), None);
 }
 
 /// The question [`answered`] answers, with options `first` and `second`

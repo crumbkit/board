@@ -40,6 +40,13 @@ const BOUND_TYPES: [(&str, &[&str]); 6] = [
     ("changes/conformance/v1", &[]),
 ];
 
+/// Whether a round binds a record of type `kind` by its content when a
+/// typed field names one, so a gate that reads such a record through a
+/// signed record needs the signature to bind it.
+pub(crate) fn binds_type(kind: &str) -> bool {
+    BOUND_TYPES.iter().any(|(each, _)| *each == kind)
+}
+
 /// What a round binds through one record: the records bound, and the first
 /// path a typed field names that the holder does not hold, when there is
 /// one.

@@ -17,7 +17,7 @@ use crate::board::{get, get_text, logical, refused};
 use crate::change::{attached, kind_of, read, referenced};
 use crate::gates::kinds::{ANSWER_TYPE, approving_text};
 use crate::gates::typed::ANSWER_V2;
-use crate::gates::typed::is_question;
+use crate::gates::typed::{is_question, meant};
 use crate::gates::{Approval, Observed};
 use crate::phases::PathInput;
 use crate::round::{Bound, Unbuilt, bound_of, line_of};
@@ -62,8 +62,9 @@ struct Content {
 /// option the owner chose and, since rounds, what binds the answer as a
 /// round binds it ([`Binding`]), so an edit of the answer, its question or
 /// a record its option names voids the approval. The effect's id covers
-/// all of it. An approval signed before rounds binds none of it; it still
-/// approves the plan but covers no answer.
+/// all of it. An approval signed before rounds binds none of it. Either
+/// approves only the revision `plan` names, and covers the answer for no
+/// other owner check, since the statement shows none of its typed fields.
 fn shown(
     observed: &Observed,
     plan: &str,
@@ -95,8 +96,7 @@ struct Binding {
 
 /// What binds the attached answer at `answer`, read through `host`; none
 /// when it is not attached, or when a typed field of its option names a
-/// record `host` does not hold, so the approval binds no answer and covers
-/// none.
+/// record `host` does not hold, so the statement binds no answer.
 fn binding(
     host: &dyn Host,
     observed: &Observed,
@@ -170,6 +170,7 @@ pub(crate) fn approve(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let content = content(host, &observed, &plan)?;
     let at = logical(&path, "decide")?;
     let binding = binding(host, &observed, answer)?;
+    unshown(&observed, answer, binding.as_ref())?;
     let shown = shown(
         &observed,
         &plan,
@@ -247,6 +248,46 @@ fn legible(observed: &Observed, answer: &str) -> Result<(), PluginError> {
         )),
         _ => Ok(()),
     }
+}
+
+/// `Ok` when the Touch ID statement shows every typed field of the option
+/// the answer at `answer` chose, beyond the revision it approves: the
+/// statement lists the records it binds by path ([`Binding`]) but no
+/// difference id, so an option that sets `clears`, or whose `refs` names a
+/// record the statement does not list among them, is refused with
+/// `changes::approve::unshown`. A signed approval counts only for
+/// owner-approval, so this keeps the statement from naming more than the
+/// owner reads; a round signs those fields with each line in full.
+fn unshown(
+    observed: &Observed,
+    answer: &str,
+    binding: Option<&Binding>,
+) -> Result<(), PluginError> {
+    let Some((_, body)) = observed.records.get(answer) else {
+        return Ok(());
+    };
+    let meant = meant(observed, body);
+    let listed = |path: &str| {
+        binding.is_some_and(|binding| binding.bound.iter().any(|each| each.path == path))
+    };
+    let field = if meant.clears.is_empty() {
+        meant.refs.iter().find(|path| !listed(path)).map(|_| "refs")
+    } else {
+        Some("clears")
+    };
+    let Some(field) = field else {
+        return Ok(());
+    };
+    Err(refusal(
+        "changes::approve::unshown",
+        format!(
+            "the option {answer} chose sets {field}, which the Touch ID statement of \
+             changes.approve does not show the owner; ask the owner to sign the answer in a round \
+             with `board changes round --records {answer}`, or approve the plan through an answer \
+             whose option sets only approves"
+        ),
+        [("path", json!(answer)), ("field", json!(field))],
+    ))
 }
 
 /// What the decide answered: approved, or asked or refused with the
@@ -334,18 +375,13 @@ fn signed(
 ) -> Approval {
     for (revision, content) in revisions {
         for (answer, option, binding) in answers {
-            // An approval that binds the answer as it is now covers the
-            // answer too; one signed before rounds approves only the plan.
+            // The statement either binds the answer as it is now or, signed
+            // before rounds, binds none; either approves only the revision.
             for bound in [binding.as_ref(), None] {
                 match decided(&shown(observed, revision, content, (answer, option), bound)) {
                     Ok(Some(_)) => {
                         return Approval::Signed {
                             revision: revision.clone(),
-                            answer: bound.map(|_| (*answer).to_owned()),
-                            bound: (bound.into_iter())
-                                .flat_map(|binding| binding.bound.iter())
-                                .map(|each| each.path.clone())
-                                .collect(),
                         };
                     }
                     Ok(None) => {}

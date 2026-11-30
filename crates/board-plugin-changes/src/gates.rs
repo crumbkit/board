@@ -150,8 +150,9 @@ pub(crate) struct Observed {
     /// What Board reads at each path an attached conformance difference names as `accepted`.
     pub(crate) accepted: Referenced,
     /// The attached or accepted answers and decisions the owner signed: each
-    /// that an approved round names with its current digest, and the answer
-    /// a signed `changes.approve` followed. Owner checks count only these.
+    /// that an approved round names with its current digest. Owner checks
+    /// count only these; a signed `changes.approve` counts only through
+    /// `approval`, for owner-approval.
     pub(crate) covered: BTreeSet<String>,
     /// For each path in `covered`, the records its covering signature binds;
     /// a typed field counts only for a record bound here.
@@ -162,18 +163,15 @@ pub(crate) struct Observed {
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
-/// for one revision of the plan: none, the owner's signed approval of it and
-/// of the answer it followed, or Board's refusal to read it.
+/// for one revision of the plan: none, the owner's signed approval of that
+/// revision, or Board's refusal to read it. The approval approves only the
+/// revision its statement names and covers no answer for any other check.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) enum Approval {
     #[default]
     None,
-    /// `answer` is the answer it followed when the approval binds its content
-    /// (none if signed before rounds), and `bound` what it binds through it.
     Signed {
         revision: String,
-        answer: Option<String>,
-        bound: Vec<String>,
     },
     Unread(Box<Refusal>),
 }

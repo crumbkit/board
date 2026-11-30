@@ -1,7 +1,6 @@
 //! Which answers and decisions a signature covers: the items of the
 //! owner's approved rounds, matched by where the record lives and its
-//! current digest, with an answer's question and chosen option, and the
-//! answer a signed `changes.approve` followed.
+//! current digest, with an answer's question and chosen option.
 //!
 //! The owner reads only an item's line, so a round counts only when every
 //! item it names, rebuilt from the current records, is the item the owner
@@ -23,7 +22,7 @@ use crate::board::{rows, text};
 use crate::change::Referenced;
 use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
 use crate::gates::typed::is_answer;
-use crate::gates::{Approval, DECISION_TYPE, repeated_option};
+use crate::gates::{DECISION_TYPE, repeated_option};
 
 /// Every answered `changes.round` effect in the personal board.
 const ANSWERED: &str = "SELECT logical, body FROM records WHERE code IS NULL \
@@ -361,13 +360,4 @@ pub(crate) fn signed(
         })
         .collect();
     rounds.cover(host, root, &candidates)
-}
-
-/// What a signed `changes.approve` covers: the answer it followed, when the
-/// approval binds that answer's content, with the paths it binds.
-pub(crate) fn approved(approval: &Approval) -> Option<(String, Vec<String>)> {
-    match approval {
-        Approval::Signed { answer, bound, .. } => Some((answer.clone()?, bound.clone())),
-        Approval::None | Approval::Unread(_) => None,
-    }
 }

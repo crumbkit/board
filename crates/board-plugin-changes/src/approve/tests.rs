@@ -5,10 +5,11 @@ use board_model::{Code, Fields, Refusal};
 use board_ops::{DecideReport, Shown};
 use serde_json::{Map, Value, json};
 
-use super::{Binding, Content, Output, State, chosen, followed, outcome, signed};
+use super::{Binding, Content, Output, State, chosen, followed, outcome, signed, unshown};
 use crate::change::Referenced;
 use crate::gates::{Approval, Observed};
 use crate::records::Kind;
+use crate::round::Bound;
 
 const PATH: &str = "/changes/t";
 const PLAN: &str = "/changes/t/plans/1";
@@ -171,8 +172,6 @@ fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signe
         older,
         Approval::Signed {
             revision: "/changes/t/plans/1".to_owned(),
-            answer: Some("/a/1".to_owned()),
-            bound: Vec::new(),
         }
     );
     let none = signed(&named, &revisions, &answers, |_| Ok(None));
@@ -204,12 +203,11 @@ fn answer_digest_of(shown: &Shown) -> Option<String> {
     record["answer_digest"].as_str().map(str::to_owned)
 }
 
-/// An approval that binds the answer's current digest covers the answer;
-/// one signed before rounds, with no digest, approves the plan and covers
-/// no answer; and once the answer is edited, the approval that bound its
-/// old content approves nothing.
+/// An approval that binds the answer's current digest approves the plan,
+/// as one signed before rounds, with no digest, does; once the answer is
+/// edited, the approval that bound its old content approves nothing.
 #[test]
-fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it_bound() {
+fn a_signed_approve_approves_the_plan_only_while_the_answer_keeps_the_content_it_bound() {
     let named = observed(PATH);
     let answers = bindings(&named);
     let revisions = [(PLAN.to_owned(), content("sha256:1"))];
@@ -237,16 +235,12 @@ fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it
         ),
         Approval::Signed {
             revision: PLAN.to_owned(),
-            answer: Some("/a/1".to_owned()),
-            bound: Vec::new(),
         }
     );
     assert_eq!(
         signed(&named, &revisions, &answers, owner_signed(None)),
         Approval::Signed {
             revision: PLAN.to_owned(),
-            answer: None,
-            bound: Vec::new(),
         }
     );
     let mut edited = observed(PATH);
@@ -288,4 +282,54 @@ fn approve_refuses_an_answer_the_owner_cannot_read_whole_and_follows_its_plain_t
     assert_eq!(refused.code, "changes::approve::hidden_character");
     let plain = with_text("Approve the plan.".to_owned());
     assert_eq!(followed(&plain).unwrap().1, "/a/1");
+}
+
+/// The fixture whose approving option also carries `typed`.
+fn carrying(typed: &Value) -> Observed {
+    let mut found = observed(PATH);
+    let (_, (_, question)) = (found.records.records.iter_mut())
+        .find(|(path, _)| path == "/q/1")
+        .unwrap();
+    for (key, value) in typed.as_object().unwrap() {
+        question["options"][0][key] = value.clone();
+    }
+    found
+}
+
+/// A binding whose bound records are `paths`.
+fn binding_of(paths: &[&str]) -> Binding {
+    Binding {
+        digest: "sha256:a".to_owned(),
+        question: None,
+        bound: (paths.iter())
+            .map(|path| Bound {
+                path: (*path).to_owned(),
+                digest: "sha256:b".to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// Reviews sec-k and sec-l: the Touch ID statement of `changes.approve`
+/// shows the plan, the chosen option's text and the paths it binds, but no
+/// `clears` entry and no difference id. So it refuses an answer whose
+/// option clears a difference, or names in `refs` a record the statement
+/// does not list among its bound records; the option that only approves
+/// the plan, or whose refs the statement lists, is asked.
+#[test]
+fn approve_refuses_an_option_whose_typed_fields_its_statement_does_not_show_and_asks_its_twin() {
+    let data = "/changes/t/understanding/data";
+    let clearing = carrying(&json!({
+        "clears": [{"conformance": "/changes/t/conformance/1", "difference": "graph"}],
+    }));
+    let bound = binding_of(&["/changes/t/conformance/1"]);
+    let refused = unshown(&clearing, "/a/1", Some(&bound)).unwrap_err();
+    assert_eq!(refused.code, "changes::approve::unshown");
+    let concerning = carrying(&json!({"refs": [data]}));
+    for binding in [None, Some(binding_of(&[]))] {
+        let refused = unshown(&concerning, "/a/1", binding.as_ref()).unwrap_err();
+        assert_eq!(refused.code, "changes::approve::unshown");
+    }
+    assert!(unshown(&concerning, "/a/1", Some(&binding_of(&[data]))).is_ok());
+    assert!(unshown(&observed(PATH), "/a/1", None).is_ok());
 }

@@ -414,9 +414,8 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_doc_an
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
-            "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
-             `paths`, adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner \
-             again"
+            "the owner approved plans/1 with Touch ID, and the current plan changes its `paths`, \
+             adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner again"
         ),
         "{detail}"
     );
@@ -426,8 +425,8 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_doc_an
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
-            "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
-             Data section; ask the owner again"
+            "the owner approved plans/1 with Touch ID, and the current plan changes its Data \
+             section; ask the owner again"
         ),
         "{detail}"
     );
@@ -705,11 +704,13 @@ fn unsigned_lists_an_attached_answer_until_a_round_covers_it() {
     assert_eq!(listed(&personal), json!([]));
 }
 
-/// The owner's signed changes.approve covers the answer it followed, so
-/// one answer naming the change and its data understanding check passes
-/// data-signed with no round.
+/// Reviews sec-k and sec-l: the Touch ID statement of changes.approve shows
+/// none of the typed fields of the answer it followed, so a signed approval
+/// passes owner-approval for the revision it names and covers that answer
+/// for no other check: data-signed stays missing until a round the owner
+/// signs covers the answer, and then passes.
 #[test]
-fn a_signed_approve_covers_the_answer_it_followed_for_data_signed_without_a_round() {
+fn a_signed_approve_passes_owner_approval_only_and_data_signed_waits_for_a_round() {
     let personal = asked("Approve the plan.");
     let understood = "/changes/t/understanding/data";
     let record = json!({
@@ -740,23 +741,21 @@ fn a_signed_approve_covers_the_answer_it_followed_for_data_signed_without_a_roun
         &["--path", question, "--option", "approve"],
     );
     assert_eq!(code, 0, "{document}");
-    let signed_off = |personal: &Personal| {
-        let (_, next) = called(personal, "changes.next", &["--path", "/changes/t"]);
-        let gate = next["data"]["output"]["gate"].as_array().unwrap().clone();
-        (gate.into_iter())
-            .find(|each| each["check"] == "data-signed")
-            .unwrap()["status"]
-            .clone()
-    };
-    assert_eq!(signed_off(&personal), "missing");
+    let answer = document["data"]["output"]["answer"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(data_signed(&personal), "missing");
     let asked = called(&personal, "changes.approve", &["--path", "/changes/t"]).1;
     let effect = asked["data"]["output"]["effect"]
         .as_str()
         .unwrap()
         .to_owned();
     personal.answer(&effect, "approve");
-    assert_eq!(signed_off(&personal), "pass");
     assert_eq!(approval(&personal).0, "pass");
+    assert_eq!(data_signed(&personal), "missing");
+    personal.sign(&[&answer]);
+    assert_eq!(data_signed(&personal), "pass");
 }
 
 /// Rewrites the approval question so it blocks `blocks` and its `approve`
@@ -939,7 +938,7 @@ fn a_plan_edited_in_place_after_the_owner_signs_a_deciding_decision_makes_owner_
 
 /// The fixture with an attached data understanding check and the approval
 /// question `changes ask` files, answered `approve`, and the owner's signed
-/// changes.approve of it: data-signed passes with no round.
+/// changes.approve of it, which passes owner-approval.
 fn approved_with_data() -> Personal {
     let personal = asked("Approve the plan.");
     let record = json!({
@@ -978,7 +977,7 @@ fn approved_with_data() -> Personal {
         .unwrap()
         .to_owned();
     personal.answer(&effect, "approve");
-    assert_eq!(data_signed(&personal), "pass");
+    assert_eq!(approval(&personal).0, "pass");
     personal
 }
 
@@ -994,17 +993,17 @@ fn data_signed(personal: &Personal) -> Value {
 
 /// Review G's medium finding: the owner's signed changes.approve binds the
 /// question its answer answers and the understanding check its option
-/// names, as a round does, so rewriting the understanding check afterwards
-/// makes data-signed missing; unedited it passes.
+/// names, so rewriting the understanding check afterwards voids the
+/// approval and owner-approval goes missing; unedited it passes.
 #[test]
-fn a_signed_approve_stops_covering_its_answer_once_the_understanding_check_is_rewritten() {
+fn a_signed_approve_stops_approving_once_the_understanding_check_is_rewritten() {
     let personal = approved_with_data();
     let mut record = personal.record("/changes/t/understanding/data").unwrap();
     record["questions"][0]["answer"] = json!("Every viewer's name.");
     personal.write("changes/t/understanding/data.json", &record.to_string());
-    assert_eq!(data_signed(&personal), "missing");
+    assert_eq!(approval(&personal).0, "missing");
     let twin = approved_with_data();
-    assert_eq!(data_signed(&twin), "pass");
+    assert_eq!(approval(&twin).0, "pass");
 }
 
 /// Review H's low finding: `changes round` refuses an answer whose shown

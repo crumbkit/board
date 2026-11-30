@@ -480,8 +480,6 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
     );
     let signed = || Approval::Signed {
         revision: EARLIER.to_owned(),
-        answer: Some("/a/1".to_owned()),
-        bound: Vec::new(),
     };
     assert_eq!(
         approval(&none, signed()),
@@ -508,8 +506,6 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
             &current,
             Approval::Signed {
                 revision: CURRENT.to_owned(),
-                answer: Some("/a/1".to_owned()),
-                bound: Vec::new(),
             }
         ),
         (Status::Pass, String::new())
@@ -525,8 +521,6 @@ fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
             &given,
             Approval::Signed {
                 revision: CURRENT.to_owned(),
-                answer: Some("/a/1".to_owned()),
-                bound: Vec::new(),
             }
         ),
         (Status::Pass, String::new())

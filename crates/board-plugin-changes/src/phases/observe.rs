@@ -174,8 +174,10 @@ pub(crate) fn observe_known(
 
 /// Adds to `found` the answers and decisions the owner signed: those an
 /// approved round in the personal board names with their current content,
-/// and the answer a signed `changes.approve` followed when a check read
-/// that approval, or why Board could not read the rounds.
+/// or why Board could not read the rounds. A signed `changes.approve`
+/// covers no answer here: its statement shows none of the typed fields of
+/// the answer it followed, so it counts only as the owner's approval of the
+/// revision it names (`gates::revision::approvals`).
 fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
     let root = match (host.board_root(), &found.board) {
         (None, Some(root)) => round::root_of(std::path::Path::new(root)),
@@ -191,10 +193,6 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
             }
         }
         Err(why) => found.covered_unread = Some(why),
-    }
-    if let Some((answer, bound)) = round::approved(&found.approval) {
-        found.covered.insert(answer.clone());
-        found.bound.entry(answer).or_default().extend(bound);
     }
     Ok(())
 }

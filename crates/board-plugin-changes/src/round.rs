@@ -1,9 +1,9 @@
 //! `changes.round`: ask the owner to sign, with one Touch ID, a round of
 //! answers and decisions, each named by the board that holds it, its path
 //! there and the digest of its content. Owner checks count an answer or a
-//! decision only when an approved round names it with its current content,
-//! or a signed `changes.approve` followed it (`gates::owner_gave`), because
-//! `by.person` and `written_by` are claims any writer can make.
+//! decision only when an approved round names it with its current content
+//! (`gates::owner_gave`), because `by.person` and `written_by` are claims
+//! any writer can make.
 //!
 //! A round is one approval of the capability `changes.round` asked through
 //! `Host::decide` in the personal board, so it adds no statement layout and
@@ -351,10 +351,10 @@ mod cover;
 mod item;
 mod unsigned;
 
-pub(crate) use bound::bound_of;
+pub(crate) use bound::{binds_type, bound_of};
 #[cfg(test)]
 use cover::matching;
-pub(crate) use cover::{Rounds, approved, candidates, signed};
+pub(crate) use cover::{Rounds, candidates, signed};
 #[cfg(test)]
 use item::Place;
 pub(crate) use item::{Unbuilt, line_of};

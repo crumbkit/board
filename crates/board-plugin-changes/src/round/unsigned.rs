@@ -6,17 +6,16 @@ use std::collections::BTreeSet;
 
 use board_ops::{Host, PluginError};
 
-use super::{
-    Output, Rounds, Unsigned, UnsignedChange, approved, attached_records, candidates, signed,
-};
+use super::{Output, Rounds, Unsigned, UnsignedChange, attached_records, candidates, signed};
 use crate::board::{readable, rows, text};
-use crate::change::{change_types, parsed, revisions};
+use crate::change::{change_types, parsed};
 use crate::gates::Observed;
 use crate::records::Kind;
 
 /// Each open change of this board with its attached answers and decisions
-/// that no approved round names with their current content and no signed
-/// `changes.approve` followed, leaving out changes with none.
+/// that no approved round names with their current content, leaving out
+/// changes with none. A signed `changes.approve` covers no answer, so an
+/// answer it followed is listed until a round covers it.
 pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
     let sql = format!(
         "SELECT logical, code, body FROM records WHERE type IN ({}) \
@@ -39,14 +38,10 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
             continue;
         };
         let records = attached_records(host, path)?;
-        let mut observed = Observed::new(path, change, Kind::Build, records);
-        observed.revisions = revisions(host, path)
-            .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
-        observed.approval = crate::approve::approval(host, &observed)?;
+        let observed = Observed::new(path, change, Kind::Build, records);
         let found = candidates(&observed.records, &observed.accepted);
         let covered = signed(host, &root, &observed.records, &observed.accepted, &rounds);
-        let mut signed: BTreeSet<String> = covered.paths;
-        signed.extend(approved(&observed.approval).map(|(answer, _)| answer));
+        let signed: BTreeSet<String> = covered.paths;
         let left: Vec<String> = (found.iter())
             .map(|(each, _)| (*each).to_owned())
             .filter(|each| !signed.contains(each))
