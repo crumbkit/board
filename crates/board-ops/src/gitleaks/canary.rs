@@ -8,8 +8,16 @@
 //! end. The windows of [`super::windows`] are what keep each match up to
 //! 12,000 bytes whole in one of gitleaks's fragments.
 
+use std::time::Duration;
+
 use super::windows::Layout;
 use super::{LEAD, Reported};
+
+/// The time a scan is given for each MiB gitleaks reads, past its least
+/// deadline. gitleaks 8.30.1 read 20 MB of dense random text in 12 s, about
+/// 1.6 MiB a second, on an idle Apple silicon Mac, so this leaves a loaded
+/// machine about six times that.
+pub const PER_MIB: Duration = Duration::from_secs(4);
 
 /// The characters of the token's random part.
 const ALPHABET: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -72,6 +80,17 @@ impl Checked {
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.layout.bytes
+    }
+
+    /// How long gitleaks may take to read these bytes: `least`, or
+    /// [`PER_MIB`] for each MiB it reads, in proportion, when that is
+    /// longer, so a large file is never refused only for its size.
+    #[must_use]
+    pub fn deadline(&self, least: Duration) -> Duration {
+        let bytes = u128::try_from(self.layout.bytes.len()).unwrap_or(u128::MAX);
+        let nanos = PER_MIB.as_nanos().saturating_mul(bytes) >> 20;
+        let scaled = Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX));
+        least.max(scaled)
     }
 
     /// The findings of `found` in the input, each numbered as in the input

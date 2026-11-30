@@ -883,3 +883,48 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
     put(&board, "/notes/a", &note("none", "a")).unwrap();
     assert!(scenario.workdir().join("notes/a.json").exists());
 }
+
+/// A fake gitleaks that takes a second for every `per_second` bytes it
+/// reads, then reports the check token on the input's last line.
+fn slow_gitleaks(per_second: u64) -> (Scenario, String) {
+    let script = format!(
+        "bytes=$(printf '%s\\n' \"$input\" | wc -c | tr -d ' ')\n\
+         sleep $(( bytes / {per_second} ))\n\
+         line=$(printf '%s\\n' \"$input\" | wc -l | tr -d ' ')\n\
+         printf '[{{\"RuleID\": \"github-pat\", \"File\": \"\", \"StartLine\": %s}}]' \"$line\" > \"$report\"\n\
+         exit 3"
+    );
+    fake_gitleaks("8.30.1", &script)
+}
+
+#[test]
+fn a_large_file_that_takes_gitleaks_longer_than_the_least_deadline_is_stored_and_a_small_one_past_its_deadline_is_refused()
+ {
+    // 3 MB of plain lines, which Board sends as about 7.5 MB of windows; at
+    // 2.5 MB a second the fake takes 3 s, past the 1 s least deadline.
+    let scenario = storing();
+    let (_fake, program) = slow_gitleaks(2_500_000);
+    let mut opened = Board::open(scenario.workdir(), None).unwrap();
+    opened.scan_with(credentials(&scenario, program, Duration::from_secs(1)));
+    let line = "A plain line of an attachment, with nothing in it.\n";
+    let large = line.repeat(3_000_000 / line.len());
+    (opened.put_file(&path("/notes/big.md"), Expect::Any, large.as_bytes())).unwrap();
+    let digest = board_model::Digest::of(large.as_bytes());
+    assert!(
+        scenario
+            .workdir()
+            .join("objects")
+            .join(digest.hex())
+            .exists()
+    );
+    // A small note the same fake takes 3 s over is past its deadline: the
+    // least one, since so few bytes earn no more time.
+    let scenario = board();
+    let (_fake, program) = fake_gitleaks("8.30.1", "sleep 3; exit 3");
+    let mut opened = Board::open(scenario.workdir(), None).unwrap();
+    opened.scan_with(credentials(&scenario, program, Duration::from_secs(1)));
+    let error = put(&opened, "/notes/a", &note("none", "a")).unwrap_err();
+    assert_eq!(error.code(), Code::PutUnscanned, "{error}");
+    assert!(error.to_string().contains("deadline of 1 s"), "{error}");
+    assert!(!scenario.workdir().join("notes/a.json").exists());
+}

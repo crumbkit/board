@@ -24,7 +24,7 @@ pub const OLDEST: (u64, u64, u64) = (8, 27, 0);
 pub const LEAD: &str = "board\n";
 
 mod canary;
-pub use canary::Checked;
+pub use canary::{Checked, PER_MIB};
 mod windows;
 
 /// The variables that would point gitleaks at another config.
@@ -120,7 +120,11 @@ pub enum Unscanned {
         version: String,
     },
     NotStarted,
-    TimedOut,
+    /// gitleaks ran past `deadline`, which grows with the `bytes` it read.
+    TimedOut {
+        deadline: Duration,
+        bytes: usize,
+    },
     Exited(Option<i32>),
     Unreadable,
     /// gitleaks's report lacks the check token the input ends with, so it
@@ -142,7 +146,11 @@ impl Unscanned {
                 OLDEST.0, OLDEST.1, OLDEST.2
             ),
             Self::NotStarted => "gitleaks did not start".to_owned(),
-            Self::TimedOut => "gitleaks ran past its deadline".to_owned(),
+            Self::TimedOut { deadline, bytes } => format!(
+                "gitleaks ran past its deadline of {} s for {bytes} bytes of input; the deadline already grows by {} s for each MiB, so running again helps only once the machine is less busy",
+                deadline.as_secs(),
+                PER_MIB.as_secs()
+            ),
             Self::Exited(Some(code)) => format!("gitleaks exited with {code}"),
             Self::Exited(None) => "gitleaks was stopped by a signal".to_owned(),
             Self::Unreadable => "gitleaks's report could not be read".to_owned(),
@@ -165,6 +173,8 @@ pub struct Gitleaks {
     /// Where each scan's `scan-` scratch directory goes; with none, every
     /// scan is refused as [`Unscanned::NoCache`].
     pub state: Option<PathBuf>,
+    /// The least time a scan may take; [`Checked::deadline`] adds time
+    /// for a large input.
     pub deadline: Duration,
     /// Set when `gitleaks version` has passed. The scans that share this
     /// value run the check until it passes once, so a run of Board pays
@@ -173,8 +183,9 @@ pub struct Gitleaks {
 }
 
 impl Gitleaks {
-    /// The deadline of one scan, long enough for a loaded machine; tests
-    /// pass their own.
+    /// The least deadline of one scan, long enough for a loaded machine;
+    /// a large input gets more ([`Checked::deadline`]). Tests pass their
+    /// own.
     pub const DEADLINE: Duration = Duration::from_secs(30);
 
     /// Runs `program` with `environment`, scratch directories in `state`,
@@ -212,12 +223,15 @@ impl Gitleaks {
 
     /// `gitleaks version`, against [`OLDEST`], run in `directory`.
     fn check(&self, directory: &Path) -> Result<(), Unscanned> {
-        let printed = match self.run(&["version".to_owned()], directory, &[]) {
+        let printed = match self.run(&["version".to_owned()], directory, &[], self.deadline) {
             Err(ProcessError::NotStarted { .. }) => {
                 let program = self.program.clone();
                 return Err(Unscanned::Missing { program });
             }
-            Err(_) => return Err(Unscanned::TimedOut),
+            Err(_) => {
+                let (deadline, bytes) = (self.deadline, 0);
+                return Err(Unscanned::TimedOut { deadline, bytes });
+            }
             Ok(exited) if exited.code != Some(0) => return Err(Unscanned::Exited(exited.code)),
             Ok(exited) => String::from_utf8_lossy(&exited.stdout).trim().to_owned(),
         };
@@ -232,6 +246,7 @@ impl Gitleaks {
         arguments: &[String],
         directory: &Path,
         input: &[u8],
+        deadline: Duration,
     ) -> Result<board_plugin::child::Exited, ProcessError> {
         let environment: Vec<(String, OsString)> = (self.environment.iter())
             .filter(|(name, _)| !HIDDEN.contains(&name.as_str()))
@@ -242,7 +257,7 @@ impl Gitleaks {
             arguments,
             directory,
             input,
-            deadline: self.deadline,
+            deadline,
         };
         board_plugin::child::run(&process, &environment)
     }
@@ -283,9 +298,13 @@ impl Gitleaks {
             &report.display().to_string(),
         ]
         .map(str::to_owned);
-        let scanned = match self.run(&arguments, directory, checked.bytes()) {
+        let deadline = checked.deadline(self.deadline);
+        let scanned = match self.run(&arguments, directory, checked.bytes(), deadline) {
             Err(ProcessError::NotStarted { .. }) => Err(Unscanned::NotStarted),
-            Err(_) => Err(Unscanned::TimedOut),
+            Err(_) => Err(Unscanned::TimedOut {
+                deadline,
+                bytes: input.len(),
+            }),
             // Every input holds the check token, so a clean exit is a skip.
             Ok(exited) if exited.code == Some(0) => Err(Unscanned::Skipped),
             Ok(exited) if exited.code == Some(FOUND) => match read_report(&report) {
@@ -344,48 +363,9 @@ impl Gitleaks {
         }
         Ok(texts != before.as_slice())
     }
-
-    /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
-    fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
-        let mut changed = false;
-        for round in 0..2 {
-            let (input, starts) = joined(texts);
-            if input.is_empty() {
-                return Ok(changed);
-            }
-            let found = self.stdin(input.as_bytes())?;
-            if found.is_empty() {
-                return Ok(changed);
-            }
-            changed = true;
-            let lines = line_starts(&input);
-            let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
-            for finding in &found {
-                let (start, end) = span(&input, &lines, finding);
-                for (at, (from, to)) in starts.iter().enumerate() {
-                    let (cut_start, cut_end) = (start.max(*from), end.min(*to));
-                    if cut_start < cut_end {
-                        cuts[at].push((cut_start - from, cut_end - from));
-                    }
-                }
-            }
-            for (text, cut) in texts.iter_mut().zip(cuts) {
-                if cut.is_empty() {
-                    continue;
-                }
-                *text = if round == 0 {
-                    cut_out(text, cut)
-                } else {
-                    REDACTED.to_owned()
-                };
-            }
-        }
-        Ok(changed)
-    }
 }
 
 mod spans;
-use spans::{cut_out, joined, line_starts, span};
 
 #[cfg(test)]
 mod tests;

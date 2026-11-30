@@ -1,8 +1,48 @@
 //! The byte spans [`Gitleaks::redact`](super::Gitleaks::redact) cuts:
-//! the input it builds from many texts, where each line starts, and the
-//! range each finding covers.
+//! the input it builds from many texts, where each line starts, the range
+//! each finding covers, and the cutting itself.
 
-use super::{REDACTED, Reported};
+use super::{Gitleaks, REDACTED, Reported, Unscanned};
+
+impl Gitleaks {
+    /// [`Gitleaks::redact`] with one gitleaks process for all of `texts`.
+    pub(super) fn redact_together(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
+        let mut changed = false;
+        for round in 0..2 {
+            let (input, starts) = joined(texts);
+            if input.is_empty() {
+                return Ok(changed);
+            }
+            let found = self.stdin(input.as_bytes())?;
+            if found.is_empty() {
+                return Ok(changed);
+            }
+            changed = true;
+            let lines = line_starts(&input);
+            let mut cuts: Vec<Vec<(usize, usize)>> = vec![Vec::new(); texts.len()];
+            for finding in &found {
+                let (start, end) = span(&input, &lines, finding);
+                for (at, (from, to)) in starts.iter().enumerate() {
+                    let (cut_start, cut_end) = (start.max(*from), end.min(*to));
+                    if cut_start < cut_end {
+                        cuts[at].push((cut_start - from, cut_end - from));
+                    }
+                }
+            }
+            for (text, cut) in texts.iter_mut().zip(cuts) {
+                if cut.is_empty() {
+                    continue;
+                }
+                *text = if round == 0 {
+                    cut_out(text, cut)
+                } else {
+                    REDACTED.to_owned()
+                };
+            }
+        }
+        Ok(changed)
+    }
+}
 
 /// `texts` as one input, each ending with a newline, and the byte range
 /// each takes in it, without that newline.
