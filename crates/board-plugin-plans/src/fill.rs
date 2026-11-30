@@ -5,9 +5,9 @@
 use board_ops::{Fill, With};
 use board_plugin::shape::Record;
 
-use crate::records::{DecisionRecord, QuestionRecord};
+use crate::records::{DecisionRecord, QuestionRecord, QuestionV2Record};
 
-pub(crate) static FILLS: [Fill; 5] = [
+pub(crate) static FILLS: [Fill; 8] = [
     Fill {
         record_type: QuestionRecord::TYPE,
         field: "by",
@@ -20,6 +20,21 @@ pub(crate) static FILLS: [Fill; 5] = [
     },
     Fill {
         record_type: QuestionRecord::TYPE,
+        field: "status",
+        with: With::Text("open"),
+    },
+    Fill {
+        record_type: QuestionV2Record::TYPE,
+        field: "by",
+        with: With::Session,
+    },
+    Fill {
+        record_type: QuestionV2Record::TYPE,
+        field: "asked",
+        with: With::Now,
+    },
+    Fill {
+        record_type: QuestionV2Record::TYPE,
         field: "status",
         with: With::Text("open"),
     },

@@ -141,8 +141,8 @@ pub(crate) struct Input {
     #[schemars(
         regex(pattern = "^/"),
         extend("format" = "board-path"),
-        description = "The plans/question/v1 the run left for the owner, whose blocks names the \
-                       change."
+        description = "The plans/question/v1 or plans/question/v2 the run left for the owner, \
+                       whose blocks names the change."
     )]
     question: Option<String>,
     #[schemars(
@@ -222,7 +222,11 @@ pub(crate) fn stop(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     read(host, &given.path)?;
     let mut warnings = Vec::new();
     if let Some(question) = &given.question {
-        check_target(host, question, &[QUESTION_TYPE])?;
+        check_target(
+            host,
+            question,
+            &[QUESTION_TYPE, crate::gates::typed::QUESTION_V2],
+        )?;
         warnings.extend(unlinked(host, question, &given.path)?);
     }
     let mut written = record(

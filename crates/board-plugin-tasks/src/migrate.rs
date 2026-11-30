@@ -243,7 +243,8 @@ fn naming(host: &dyn Host, tasks: &Found) -> Result<Vec<Naming>, PluginError> {
                   '%.json' THEN substr(q.path, 1, length(q.path) - 5) ELSE q.path END))";
     let sql = format!(
         "SELECT q.logical, {prefix} || json_extract(q.body, '$.blocks') FROM records q \
-         WHERE q.type = 'plans/question/v1' AND json_extract(q.body, '$.blocks') IS NOT NULL \
+         WHERE q.type IN ('plans/question/v1', 'plans/question/v2') \
+         AND json_extract(q.body, '$.blocks') IS NOT NULL \
          UNION ALL \
          SELECT q.logical, {prefix} || s.value FROM records q, json_each(q.body, '$.subject') s \
          WHERE q.type = 'artifacts/artifact/v1' \

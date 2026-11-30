@@ -655,6 +655,9 @@ pub struct Pinned {
     pub blob: String,
 }
 
+mod difference;
+pub use difference::{Conformance, DifferenceRef};
+
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
 /// schema is one of its entries.
@@ -665,6 +668,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<CodeName>(&mut generator),
         entry::<CommitName>(&mut generator),
         entry::<Date>(&mut generator),
+        object::<DifferenceRef>(),
         entry::<DottedVersion>(&mut generator),
         entry::<Glob>(&mut generator),
         entry::<LogicalGlob>(&mut generator),

@@ -36,55 +36,34 @@ export function parseAnswered(stdout: string): Answered {
   return typeof output === 'object' && output !== null ? output : {}
 }
 
-/** What `board --json call changes.approve` returned: the owner's answer so far, and the effect that asks. */
-export type Approved = { state?: 'asked' | 'approved' | 'refused'; effect?: string }
+/** What `board --json call changes.round` returned: the owner's answer so far, and the effect that asks. */
+export type Round = { state?: 'asked' | 'approved' | 'refused'; effect?: string }
 
-/** Reads `board --json call changes.approve`'s output; empty when it printed no call report. */
-export function parseApproved(stdout: string): Approved {
-  const output = (parseJson(stdout)?.data as { output?: Approved } | undefined)?.output
+/** Reads `board --json call changes.round`'s output; empty when it printed no call report. */
+export function parseRound(stdout: string): Round {
+  const output = (parseJson(stdout)?.data as { output?: Round } | undefined)?.output
   return typeof output === 'object' && output !== null ? output : {}
 }
 
-/** The toast's sentence about the approval of `change`, by the state changes.approve returned. */
-export function approvalText(change: string, approved: Approved): string {
-  switch (approved.state) {
+/** `n` answers, in words. */
+const answers = (n: number) => (n === 1 ? '1 answer' : `${n} answers`)
+
+/** The command that asks the owner to sign a round of `records`. */
+export const roundCommand = (records: string[]) => ['board changes round', ...records.map(r => `--records ${r}`)].join(' ')
+
+/** The toast's sentence about the round of `records`, by the state changes.round returned. */
+export function roundText(records: string[], round: Round): string {
+  const named = answers(records.length)
+  switch (round.state) {
     case 'asked':
-      return `. The approval of ${change} waits for Touch ID in the effects band`
+      return `. The round of ${named} waits for one Touch ID in the effects band`
     case 'approved':
-      return `. The owner has already approved ${change} as its plan stands`
+      return `. The owner has already signed the round of ${named}`
     case 'refused':
-      return `. The owner refused the approval of ${change} earlier; delete /effects/seen/${approved.effect ?? '<effect>'} in the personal board to ask again`
+      return `. The owner refused the round of ${named} earlier; delete /effects/seen/${round.effect ?? '<effect>'} in the personal board to ask again`
     default:
-      return `. changes.approve gave no state for ${change}; run board call changes.approve --path ${change}`
+      return `. changes.round gave no state for the round of ${named}; run ${roundCommand(records)}`
   }
-}
-
-/**
- * True when `text` names `path` whole, and not as part of a longer path, as the changes gate reads an option.
- * A `#` after the path joins it, as a fragment does, and so does a `?` or a `.` before a letter or digit,
- * as a query or an extension does. A `.` that ends a sentence does not join.
- */
-export function namesWhole(text: string, path: string): boolean {
-  // Whole code points on each side, as Rust's chars are, so a letter outside the BMP counts as one.
-  const joined = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}_/-]/u.test(c)
-  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1)) {
-    const preceding = Array.from(text.slice(0, at))
-    const before = preceding[preceding.length - 1]
-    const [after, next] = Array.from(text.slice(at + path.length))
-    const fragment = after === '#' || ((after === '?' || after === '.') && /[\p{L}\p{N}]/u.test(next ?? ''))
-    if (!joined(before) && !joined(after) && !fragment) return true
-  }
-  return false
-}
-
-/**
- * The change the owner's answer approves: the change plans.answer attached
- * the answer to, when the chosen option's text names it. Null otherwise.
- */
-export function approvedChange(q: Question, choice: string | undefined, attached: Answered['attached']): string | null {
-  if (attached === undefined || attached.refused !== undefined) return null
-  const text = q.options.find(o => o.id === choice)?.text
-  return text !== undefined && namesWhole(text, attached.change) ? attached.change : null
 }
 
 /** Reads `board --json call plans.open`; null when it printed no call report. */
@@ -204,13 +183,13 @@ export const REPORT_SQL = [
   `FROM w, records r WHERE r.type = 'plans/decision/v1' AND ${within('r', 'decided')}`,
   `UNION ALL SELECT 'asked', r.logical, ${field('r', 'asked')}, ${field('r', 'question')},`,
   // A question is answered when an answer names it; its status says only open or withdrawn.
-  `CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type = 'plans/answer/v1' AND ${NAMES})`,
+  `CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type IN ('plans/answer/v1', 'plans/answer/v2') AND ${NAMES})`,
   `THEN 'answered' ELSE ${field('r', 'status')} END`,
-  `FROM w, records r WHERE r.type = 'plans/question/v1' AND ${within('r', 'asked')}`,
+  `FROM w, records r WHERE r.type IN ('plans/question/v1', 'plans/question/v2') AND ${within('r', 'asked')}`,
   `UNION ALL SELECT 'answered', a.logical, ${field('a', 'answered')},`,
   `coalesce(${field('q', 'question')}, ${field('a', 'question')}), ${field('a', 'words')}`,
-  `FROM w, records a LEFT JOIN records q ON q.type = 'plans/question/v1' AND ${NAMES}`,
-  `WHERE a.type = 'plans/answer/v1' AND ${within('a', 'answered')}`,
+  `FROM w, records a LEFT JOIN records q ON q.type IN ('plans/question/v1', 'plans/question/v2') AND ${NAMES}`,
+  `WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2') AND ${within('a', 'answered')}`,
   `UNION ALL SELECT 'run', r.logical, ${field('r', 'finished')}, coalesce(${field('r', 'summary')}, ${field('r', 'by')}), ${field('r', 'by')}`,
   `FROM w, records r WHERE r.type = 'runs/run/v1' AND ${within('r', 'finished')}`,
   `UNION ALL SELECT 'stub', r.logical, ${field('r', 'decided')}, ${field('r', 'decision')}, ${field('r', 'urls[0]')}`,

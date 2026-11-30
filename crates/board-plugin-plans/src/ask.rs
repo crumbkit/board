@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::open::{Waiting, waiting};
 use crate::question;
-use crate::records::QuestionRecord;
+use crate::records::QuestionV2Record;
 use crate::sweep::{answered, words};
 
 /// The question to file and the project it concerns.
@@ -30,7 +30,7 @@ pub(crate) struct Input {
     /// filed under `/projects/<project>/questions/`.
     #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9._-]*$"))]
     project: String,
-    /// The question as a `plans/question/v1` holds it, with `question` and
+    /// The question as a `plans/question/v2` holds it, with `question` and
     /// `by` naming the asking session, or the person who asks without one.
     /// `$type`, `status` and `asked` may be left out; they are filled in as
     /// open and now.
@@ -69,7 +69,7 @@ struct Answer {
 /// object, or that holds nothing but `project`, is left as given. Any other
 /// is read as a flat question: every field but `project` becomes the
 /// question's, `recommended` is read as `recommendation` unless
-/// `recommendation` is also given, and each field a `plans/question/v1`
+/// `recommendation` is also given, and each field a `plans/question/v2`
 /// does not hold is dropped, with a warning for each. A flat question
 /// without `question` text or `by` is refused with why, naming each field
 /// dropped.
@@ -83,7 +83,7 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
         fields.extend(project.map(|project| ("project".to_owned(), project)));
         return as_given(Value::Object(fields));
     }
-    let schema = schema_of::<QuestionRecord>(SchemaSettings::draft2020_12());
+    let schema = schema_of::<QuestionV2Record>(SchemaSettings::draft2020_12());
     let held = schema.get("properties").and_then(Value::as_object);
     let holds = |name: &str| held.is_some_and(|held| held.contains_key(name));
     // `recommendation` wins over `recommended`, whichever comes first.
@@ -111,7 +111,7 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
         format!(
             "plans.ask dropped {}, which {} does not hold",
             listed(&dropped),
-            QuestionRecord::TYPE
+            QuestionV2Record::TYPE
         )
     });
     let refused = |why: &str| match &unheld {
@@ -157,7 +157,7 @@ pub(crate) fn reshape(input: Value) -> Result<Reshaped, String> {
 /// The field a flat question may give for `recommendation`.
 const RECOMMENDED: &str = "recommended";
 
-/// The field of a `plans/question/v1` that names the recommended option.
+/// The field of a `plans/question/v2` that names the recommended option.
 const RECOMMENDATION: &str = "recommendation";
 
 /// `items` as a list in a sentence: `a`, `a and b`, or `a, b and c`.
@@ -175,7 +175,7 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         mut question,
     } = PluginError::read_input("plans", "ask", input)?;
     let folder = format!("/projects/{project}");
-    question.insert("$type".to_owned(), json!(QuestionRecord::TYPE));
+    question.insert("$type".to_owned(), json!(QuestionV2Record::TYPE));
     question.insert("status".to_owned(), json!("open"));
     let now = utc_seconds(host.settings().now);
     question.entry("asked").or_insert_with(|| json!(now));
@@ -187,6 +187,7 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     };
     host.check(std::slice::from_ref(&line))
         .map_err(put_refused)?;
+    typed::checked(host, &question)?;
     let text = (question.get("question").and_then(Value::as_str)).unwrap_or_default();
     let key = (folder.clone(), words(text));
     let asker = question.get("by").cloned().unwrap_or(Value::Null);
@@ -301,6 +302,8 @@ fn recall(host: &dyn Host, earlier: String, answer: String) -> Result<Output, Pl
         decisions: Some(decisions),
     })
 }
+
+mod typed;
 
 #[cfg(test)]
 mod tests;

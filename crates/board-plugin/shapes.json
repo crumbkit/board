@@ -39,6 +39,28 @@
     "format": "date",
     "type": "string"
   },
+  "DifferenceRef": {
+    "additionalProperties": false,
+    "description": "One difference a conformance record lists, named by the record and the\ndifference's `id` in it, such as the difference an owner's answer\naccepts as built.",
+    "properties": {
+      "conformance": {
+        "description": "The conformance record that lists the difference.",
+        "format": "board-ref",
+        "type": "string",
+        "x-board-type": "changes/conformance/v1"
+      },
+      "difference": {
+        "description": "The difference's `id` in that record.",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "conformance",
+      "difference"
+    ],
+    "type": "object"
+  },
   "Digest": {
     "pattern": "^sha256:[0-9a-f]{64}$",
     "type": "string"

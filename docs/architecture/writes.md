@@ -115,6 +115,10 @@ kept file's `path`, `code` and `hint`).
 A plugin can run a sync that skips the fetch when the clone was fetched
 less than a window ago ([fresh.md](writes/sync/fresh.md)).
 
+The owner signs a list of answers and decisions with one Touch ID through
+`changes round`, and the changes gates count only what a signed round
+covers ([rounds](writes/rounds/README.md)).
+
 # Credentials
 
 Every write that reaches `Board::write_all` is checked for credentials

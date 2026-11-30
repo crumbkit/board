@@ -440,7 +440,7 @@ fn a_flat_question_files_the_record_its_nested_twin_files_and_warns_of_each_move
             "plans.ask read the top-level fields by, options, question and recommended as \
              the question's fields",
             "plans.ask read recommended as recommendation",
-            "plans.ask dropped priority, which plans/question/v1 does not hold",
+            "plans.ask dropped priority, which plans/question/v2 does not hold",
         ]
     );
 }
@@ -506,7 +506,7 @@ fn a_refused_flat_question_names_the_fields_reshape_dropped() {
     assert!(
         refused
             .message
-            .contains("plans.ask dropped quesiton, which plans/question/v1 does not hold"),
+            .contains("plans.ask dropped quesiton, which plans/question/v2 does not hold"),
         "{}",
         refused.message
     );
@@ -522,4 +522,132 @@ fn a_refused_flat_question_names_the_fields_reshape_dropped() {
         refused.message
     );
     assert_eq!(open(&board), Vec::<Value>::new());
+}
+
+/// A board holding a revision of a change's plan, a conformance record that
+/// lists one difference with the id `graph`, and an understanding check.
+fn typed_board() -> (board_scenario::Scenario, Board) {
+    let record = |value: Value| Value::String(value.to_string());
+    plans_board(&[
+        (
+            "changes/t/plans/1",
+            record(json!({"$type": "changes/plan/v1", "text": "/changes/t/plans/1.md"})),
+        ),
+        (
+            "changes/t/conformance/1",
+            record(json!({"$type": "changes/conformance/v1", "differences": [{"id": "graph"}]})),
+        ),
+        (
+            "changes/t/conformance/2",
+            record(
+                json!({"$type": "changes/conformance/v1", "differences": [{"id": "graph"}, {"id": "graph"}]}),
+            ),
+        ),
+        (
+            "changes/t/understanding/data",
+            record(json!({"$type": "changes/understanding/v1", "change": "/changes/t"})),
+        ),
+    ])
+}
+
+/// The input that asks a question whose `approve` option carries `typed`.
+fn typed(typed: &Value) -> Value {
+    let mut option = json!({"id": "approve", "text": "Approve the plan."});
+    for (name, value) in typed.as_object().unwrap() {
+        option[name] = value.clone();
+    }
+    json!({
+        "project": "a",
+        "question": {
+            "question": "Approve /changes/t?",
+            "by": {"session": "local_aa"},
+            "blocks": "/changes/t",
+            "options": [option, {"id": "revise", "text": "Revise it."}],
+        },
+    })
+}
+
+/// Test 13: `plans.ask` refuses an `approves` that names no plan revision, a
+/// `clears` that names a difference id its conformance record does not list
+/// or gives to two differences, and a `refs` entry of another type or with nothing there, and files
+/// nothing. Each twin is filed as a `plans/question/v2` holding the typed
+/// fields.
+#[test]
+fn a_typed_field_naming_the_wrong_record_is_refused_and_its_twin_is_filed_as_a_v2_question() {
+    let (_scenario, board) = typed_board();
+    let target: Target = "plans.ask".parse().unwrap();
+    let clears = |id: &str| json!([{"conformance": "/changes/t/conformance/1", "difference": id}]);
+    let cases = [
+        (
+            json!({"approves": "/changes/t/understanding/data"}),
+            "plans::ask::wrong_reference",
+            json!({"approves": "/changes/t/plans/1"}),
+        ),
+        (
+            json!({"approves": "/changes/t/plans/2"}),
+            "plans::ask::unread_reference",
+            json!({"approves": "/changes/t/plans/1"}),
+        ),
+        (
+            json!({"clears": clears("table")}),
+            "plans::ask::unknown_difference",
+            json!({"clears": clears("graph")}),
+        ),
+        (
+            json!({"clears": [{"conformance": "/changes/t/conformance/2", "difference": "graph"}]}),
+            "plans::ask::repeated_difference",
+            json!({"clears": clears("graph")}),
+        ),
+        (
+            json!({"refs": ["/changes/t/plans/1"]}),
+            "plans::ask::wrong_reference",
+            json!({"refs": ["/changes/t/understanding/data"]}),
+        ),
+    ];
+    for (refused, code, admitted) in cases {
+        let input = typed(&refused);
+        let failed = board
+            .call(&target, input.to_string().as_bytes(), &Plugins::default())
+            .unwrap_err();
+        assert_eq!(failed.refusal().code.as_str(), code, "{refused}");
+        assert!(open(&board).is_empty(), "{refused}");
+        let mut input = typed(&admitted);
+        input["question"]["question"] = json!(format!("Approve /changes/t? {admitted}"));
+        let output = ask(&board, &input);
+        assert_eq!(output["outcome"], json!("filed"), "{admitted}");
+        let path = output["path"].as_str().unwrap();
+        let stored = stored(&board, path);
+        assert_eq!(stored["$type"], json!("plans/question/v2"), "{admitted}");
+        for (field, value) in admitted.as_object().unwrap() {
+            assert_eq!(&stored["options"][0][field], value, "{admitted}");
+        }
+        let target: Target = "plans.withdraw".parse().unwrap();
+        let withdraw = json!({"path": path, "reason": "Asked for a test."});
+        board
+            .call(
+                &target,
+                withdraw.to_string().as_bytes(),
+                &Plugins::default(),
+            )
+            .unwrap();
+    }
+}
+
+/// A question that gives no typed field is filed as a `plans/question/v2`
+/// too, so an answer to it can be read the same way.
+#[test]
+fn a_question_without_typed_fields_is_filed_as_a_v2_question() {
+    let (_scenario, board) = plans_board(&[]);
+    let output = ask(&board, &asking("Ship it?", "local_aa"));
+    let path = output["path"].as_str().unwrap();
+    let stored = stored(&board, path);
+    assert_eq!(stored["$type"], json!("plans/question/v2"));
+    assert_eq!(stored["options"][0], json!({"id": "y", "text": "Yes."}));
+}
+
+/// The record Board holds at `path`.
+fn stored(board: &Board, path: &str) -> Value {
+    let sql = format!("SELECT body FROM records WHERE logical = '{path}'");
+    let report = board.query(&sql, 1, None, None).unwrap();
+    serde_json::from_str(report.rows[0][0].as_str().unwrap()).unwrap()
 }

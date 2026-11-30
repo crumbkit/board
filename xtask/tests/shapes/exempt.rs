@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 132] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -75,6 +75,13 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 132] = [
     ("plans/answer/v1", "/evidence/session", UntilAdopted, "Uuid (audit row 16)"),
     ("plans/answer/v1", "/words", UntilAdopted, "Prose"),
     ("plans/answer/v1", "/written_by", UntilAdopted, "HookName (audit row 47)"),
+    ("plans/answer/v2", "/answered", UntilAdopted, "Timestamp (audit row 38)"),
+    ("plans/answer/v2", "/choice", UntilAdopted, "Slug, when option ids are (audit row 34)"),
+    ("plans/answer/v2", "/evidence/entry", UntilAdopted, "Uuid (audit row 17)"),
+    ("plans/answer/v2", "/evidence/quote", UntilAdopted, "Prose"),
+    ("plans/answer/v2", "/evidence/session", UntilAdopted, "Uuid (audit row 16)"),
+    ("plans/answer/v2", "/words", UntilAdopted, "Prose"),
+    ("plans/answer/v2", "/written_by", UntilAdopted, "HookName (audit row 47)"),
     ("plans/decision/v1", "/alternatives/-", UntilAdopted, "Prose"),
     ("plans/decision/v1", "/decided", UntilAdopted, "Timestamp (audit row 39)"),
     ("plans/decision/v1", "/decision", UntilAdopted, "Prose"),
@@ -88,6 +95,14 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 132] = [
     ("plans/question/v1", "/question", UntilAdopted, "Prose"),
     ("plans/question/v1", "/recommendation", UntilAdopted, "Slug (audit row 33)"),
     ("plans/question/v1", "/why", UntilAdopted, "Prose"),
+    ("plans/question/v2", "/asked", UntilAdopted, "Timestamp (audit row 37)"),
+    ("plans/question/v2", "/mount", UntilAdopted, "Ref<Mount> (audit row 26)"),
+    ("plans/question/v2", "/note", UntilAdopted, "Prose"),
+    ("plans/question/v2", "/options/-/id", UntilAdopted, "Slug, as the audit's Slug section says"),
+    ("plans/question/v2", "/options/-/text", UntilAdopted, "Prose"),
+    ("plans/question/v2", "/question", UntilAdopted, "Prose"),
+    ("plans/question/v2", "/recommendation", UntilAdopted, "Slug (audit row 33)"),
+    ("plans/question/v2", "/why", UntilAdopted, "Prose"),
     ("prompts/prompt/v1", "/inputs/{key}", UntilAdopted, "Prose: an input's default text"),
     ("prompts/prompt/v1", "/purpose", UntilAdopted, "Prose"),
     ("prompts/prompt/v1", "/runs_in/directory", Local, "only prompts starts work in a directory given as an absolute, home or input path"),

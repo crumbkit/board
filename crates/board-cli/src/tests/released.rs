@@ -754,6 +754,15 @@ const DYNAMIC: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "plans::ask::{reason}",
+        &[
+            "plans::ask::repeated_difference",
+            "plans::ask::unread_reference",
+            "plans::ask::unknown_difference",
+            "plans::ask::wrong_reference",
+        ],
+    ),
+    (
         "review::{area}::not_found",
         &["review::brief::not_found", "review::report::not_found"],
     ),

@@ -149,17 +149,30 @@ pub(crate) struct Observed {
     pub(crate) amended: Vec<crate::amend::Amended>,
     /// What Board reads at each path an attached conformance difference names as `accepted`.
     pub(crate) accepted: Referenced,
+    /// The attached or accepted answers and decisions the owner signed: each
+    /// that an approved round names with its current digest. Owner checks
+    /// count only these; a signed `changes.approve` counts only through
+    /// `approval`, in the checks `kinds::owners_judged` judges.
+    pub(crate) covered: BTreeSet<String>,
+    /// For each path in `covered`, the records its covering signature binds;
+    /// a typed field counts only for a record bound here.
+    pub(crate) bound: BTreeMap<String, BTreeSet<String>>,
+    /// Why Board could not read the owner's rounds, which a missing owner
+    /// check's detail names.
+    pub(crate) covered_unread: Option<String>,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
-/// for one revision of the change's plan and its content: none, the
-/// owner's signed approval of the revision it names, or Board's refusal to
-/// read it.
+/// for one revision of the plan: none, the owner's signed approval of that
+/// revision, or Board's refusal to read it. The approval approves only the
+/// revision its statement names and covers no answer for any other check.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) enum Approval {
     #[default]
     None,
-    Signed(String),
+    Signed {
+        revision: String,
+    },
     Unread(Box<Refusal>),
 }
 
@@ -208,6 +221,9 @@ impl Observed {
             after_review: BTreeMap::new(),
             amended: Vec::new(),
             accepted: Referenced::default(),
+            covered: BTreeSet::new(),
+            bound: BTreeMap::new(),
+            covered_unread: None,
         }
     }
 
@@ -308,6 +324,8 @@ pub(crate) enum Read {
     Approval,
     AfterReview,
     Accepted,
+    /// The owner's signed rounds, which every owner check reads.
+    Covered,
 }
 
 /// What `checks` read, by their kinds. A waivable check reads the
@@ -332,6 +350,9 @@ pub(crate) fn reads(checks: &[flow::Check]) -> BTreeSet<Read> {
         }
         if each.waivable == Some(true) {
             reads.insert(Read::References);
+        }
+        if owner_check(each) {
+            reads.extend([Read::References, Read::Covered]);
         }
         let Some(kind) = each.kind.known() else {
             continue;
@@ -657,40 +678,14 @@ fn verdict_missing(observed: &Observed) -> String {
 
 /// The attached decisions the owner signed, by path.
 fn signed_decisions(observed: &Observed) -> impl Iterator<Item = (&str, &Map<String, Value>)> {
-    (observed.records.of_type(DECISION_TYPE)).filter(|(_, body)| owner_signed(body))
-}
-
-/// Whether owner checks count `body`: no hook's `written_by`, and a `by.person` that is not empty.
-fn owner_signed(body: &Map<String, Value>) -> bool {
-    let person = (body.get("by").and_then(|by| by.get("person"))).and_then(Value::as_str);
-    !truthy(body.get("written_by")) && person.is_some_and(|person| !person.is_empty())
-}
-
-/// Whether owner checks count the answer `body`: a `by.person` or a
-/// `written_by` that is a string and not empty. On an answer, `written_by`
-/// names the owner's surface that wrote it.
-fn owner_answered(body: &Map<String, Value>) -> bool {
-    let person = (body.get("by").and_then(|by| by.get("person"))).and_then(Value::as_str);
-    let surface = body.get("written_by").and_then(Value::as_str);
-    [person, surface]
-        .into_iter()
-        .any(|each| each.is_some_and(|text| !text.is_empty()))
-}
-
-/// Whether a value is set as Python reads it: not null, false, zero or empty.
-fn truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(flag)) => *flag,
-        Some(Value::Number(number)) => number.as_f64().is_some_and(|number| number != 0.0),
-        Some(Value::String(text)) => !text.is_empty(),
-        Some(Value::Array(items)) => !items.is_empty(),
-        Some(Value::Object(fields)) => !fields.is_empty(),
-    }
+    (observed.records.of_type(DECISION_TYPE)).filter(|(path, _)| owner_gave(observed, path))
 }
 
 /// The strings of the list at `key`, ignoring anything else.
-fn strings<'a>(body: &'a Map<String, Value>, key: &str) -> impl Iterator<Item = &'a str> {
+pub(crate) fn strings<'a>(
+    body: &'a Map<String, Value>,
+    key: &str,
+) -> impl Iterator<Item = &'a str> {
     (body
         .get(key)
         .and_then(Value::as_array)
@@ -778,8 +773,7 @@ fn run_missing(observed: &Observed, scope: Scope) -> Option<String> {
     (!passed).then(|| format!("no attached run of {suite} on {head} is full, clean and passing"))
 }
 
-/// The head commit a report covers: the right side of its `base..head`
-/// range.
+/// The head commit a report covers: the right side of its `base..head` range.
 pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
     let covered = report.get("range")?.as_str()?;
     let (_, head) = covered.rsplit_once("..")?;
@@ -789,9 +783,13 @@ pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
 pub(crate) mod design;
 pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
+mod owner;
+use owner::owner_check;
+pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;
+pub(crate) mod typed;
 mod when;
 pub(crate) use when::fails_unread;
 use when::{off_route, unanswered};
