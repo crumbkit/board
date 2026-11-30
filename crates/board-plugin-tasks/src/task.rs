@@ -5,15 +5,20 @@
 //! with a leap second.
 
 use board_repos::Date;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use board_plugin::shape::{Actor, Record as _};
+use board_plugin::shape::{Actor, BoardPath, Prose, Record as _};
 
 use crate::dates::Defer;
 use crate::records::{MOST_REFS, TASK_TYPES, TaskRecord};
 
+/// The statuses a task holds.
+pub(crate) const STATUSES: [&str; 3] = ["open", "done", "dropped"];
+
 /// A `tasks/task/v2` or `tasks/task/v3` record's fields, read. `kind` is
-/// v2's alone, and `refs` v3's.
+/// v2's alone, and `refs` and `stands_for` v3's.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Model {
     pub(crate) title: String,
@@ -30,6 +35,8 @@ pub(crate) struct Model {
     pub(crate) kind: Option<String>,
     pub(crate) brief: Option<String>,
     pub(crate) refs: Vec<String>,
+    /// The foreign reference the task stands for, as written.
+    pub(crate) stands_for: Option<String>,
 }
 
 /// `record` read as a task, or how many of its fields the model refuses.
@@ -50,8 +57,8 @@ pub(crate) fn model(record: &Value, offset: i32) -> Result<Model, usize> {
     let v3 = tag == Some(TaskRecord::TYPE);
     let title = fields.get("title").and_then(Value::as_str);
     count(title.is_some());
-    let status = (fields.get("status").and_then(Value::as_str))
-        .filter(|status| ["open", "done", "dropped"].contains(status));
+    let status =
+        (fields.get("status").and_then(Value::as_str)).filter(|status| STATUSES.contains(status));
     count(status.is_some());
     let due = optional(fields, "due", &mut count, |value| {
         Date::parse(value.as_str()?)
@@ -100,6 +107,12 @@ pub(crate) fn model(record: &Value, offset: i32) -> Result<Model, usize> {
         Vec::new()
     };
     count(refs.len() <= MOST_REFS);
+    let stands_for = if v3 {
+        optional(fields, "stands_for", &mut count, text)
+    } else {
+        count(!fields.contains_key("stands_for"));
+        None
+    };
     match (title, status) {
         (Some(title), Some(status)) if errors == 0 => Ok(Model {
             title: title.to_owned(),
@@ -115,6 +128,7 @@ pub(crate) fn model(record: &Value, offset: i32) -> Result<Model, usize> {
             kind,
             brief,
             refs,
+            stands_for,
         }),
         _ => Err(errors.max(1)),
     }
@@ -161,6 +175,96 @@ fn list(
         }
     }
     found
+}
+
+/// What a reader shows of the far task a task stands for, read live
+/// through its foreign reference: `foreign.resolve`'s row without its
+/// `path`, or the code of a resolve that failed. Nothing of it is stored.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum Through {
+    Read(Reached),
+    Unavailable(Unavailable),
+}
+
+impl Through {
+    /// The `count` rows of a `foreign.resolve` output, each without its `path`,
+    /// or `tasks::foreign::bad_output` when it holds anything else.
+    pub(crate) fn rows(output: &Value, count: usize) -> Result<Vec<Self>, String> {
+        let rows: Vec<Self> = (output.get("rows").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                let mut row = row.as_object()?.clone();
+                row.remove("path");
+                serde_json::from_value(Value::Object(row)).ok()
+            })
+            .collect();
+        if rows.len() == count {
+            Ok(rows)
+        } else {
+            Err("tasks::foreign::bad_output".to_owned())
+        }
+    }
+
+    /// The row, with `status_ignored` set when it resolved a status that is
+    /// none of [`STATUSES`].
+    pub(crate) fn checked(self) -> Self {
+        match self {
+            Self::Read(mut reached) => {
+                reached.status_ignored = reached.state == "resolved"
+                    && (reached.status.as_deref()).is_some_and(|far| !STATUSES.contains(&far));
+                Self::Read(reached)
+            }
+            unavailable @ Self::Unavailable(_) => unavailable,
+        }
+    }
+}
+
+/// What `foreign.resolve` reached. `state` is its state, such as
+/// `resolved` or `unmounted`, a string so that a state the foreign plugin
+/// adds later passes through; `read` the board path it read, or null; and
+/// `title` and `status` the far record's fields, or null. `status_ignored`
+/// is present, and true, when the far status is none of `open`, `done` and
+/// `dropped`, so the task shows its own status in its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct Reached {
+    pub(crate) state: String,
+    #[schemars(with = "Option<BoardPath>")]
+    pub(crate) read: Option<String>,
+    #[schemars(with = "Option<Prose>")]
+    pub(crate) title: Option<String>,
+    #[schemars(with = "Option<Prose>")]
+    pub(crate) status: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) status_ignored: bool,
+}
+
+/// A resolve that failed: `unavailable` is its code, and the task shows
+/// its own title and status.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub(crate) struct Unavailable {
+    pub(crate) unavailable: String,
+}
+
+/// The status a task that stands for a far task shows: its own when it is
+/// `done` or `dropped`, else the far task's once `through` resolved it
+/// with one of [`STATUSES`], else its own.
+pub(crate) fn status_through(own: &str, through: &Through) -> String {
+    let far = match through {
+        Through::Read(Reached {
+            state,
+            status: Some(status),
+            ..
+        }) if state == "resolved" && STATUSES.contains(&status.as_str()) => Some(status),
+        _ => None,
+    };
+    match far {
+        Some(far) if !["done", "dropped"].contains(&own) => far.clone(),
+        _ => own.to_owned(),
+    }
 }
 
 /// Whether `rule` is a `repeat` the schema admits: `daily`, `weekdays`,

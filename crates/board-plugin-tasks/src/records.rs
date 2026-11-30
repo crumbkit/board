@@ -13,8 +13,12 @@ pub(crate) const REPEAT: &str = "^(daily|weekdays|weekly-(mon|tue|wed|thu|fri|sa
 /// The most entries a task's `refs` holds.
 pub const MOST_REFS: usize = 100;
 
+/// The foreign plugin's record type, which `stands_for` names.
+pub const FOREIGN_TYPE: &str = "foreign/ref/v1";
+
 /// `tasks/task/v3`: the frontmatter of a Markdown task under `tasks/`, whose
-/// body holds its prose. It is v2 without `kind`, and with `refs`.
+/// body holds its prose. It is v2 without `kind`, and with `refs` and
+/// `stands_for`.
 #[derive(Debug, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(
@@ -81,6 +85,11 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "refs")]
     pub refs: Option<Vec<String>>,
+    /// The foreign reference, in the task's own repository, whose far task
+    /// this task stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "stands_for")]
+    pub stands_for: Option<String>,
     /// The note's id, which Reflect writes; the plugin ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Slug>")]
@@ -142,6 +151,18 @@ fn refs(_: &mut SchemaGenerator) -> Schema {
         "type": "array",
         "maxItems": MOST_REFS,
         "items": {"type": "string", "format": "board-ref", "x-board-local": true},
+    })
+}
+
+/// `stands_for` names a foreign reference in the task's own repository,
+/// which `x-board-local` makes `board check` hold it to, so the task never
+/// holds a path into another board.
+fn stands_for(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "format": "board-ref",
+        "x-board-type": FOREIGN_TYPE,
+        "x-board-local": true,
     })
 }
 

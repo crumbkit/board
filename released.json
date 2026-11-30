@@ -613,7 +613,7 @@
       }
     },
     "crates/board-plugin-tasks/types/tasks/task/v3.schema.json": {
-      "shape": "31d6d10f693eaf3823a58b71c490e9b2d4c5313c",
+      "shape": "25f104edeac90c2114a65d9a0a51f5f9f5303d92",
       "enums": {
         "/properties/defer/anyOf/2/enum": [
           "not-today",
@@ -18621,6 +18621,11 @@
           "string"
         ]
       },
+      "input.stands_for": {
+        "type": [
+          "string"
+        ]
+      },
       "input.text": {
         "type": [
           "string"
@@ -18848,6 +18853,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -18970,6 +18976,56 @@
           "integer"
         ]
       },
+      "output.available.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.available.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.available.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.available.tasks[].title": {
         "type": [
           "string"
@@ -19064,6 +19120,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -19186,6 +19243,56 @@
           "integer"
         ]
       },
+      "output.due_soon.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.due_soon.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.due_soon.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.due_soon.tasks[].title": {
         "type": [
           "string"
@@ -19240,6 +19347,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -19362,6 +19470,56 @@
           "integer"
         ]
       },
+      "output.held.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.held.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.held.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.held.tasks[].title": {
         "type": [
           "string"
@@ -19432,6 +19590,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -19552,6 +19711,56 @@
       "output.stale.tasks[].subtasks.total": {
         "type": [
           "integer"
+        ]
+      },
+      "output.stale.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.stale.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.stale.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.unavailable": {
+        "type": [
+          "string"
         ]
       },
       "output.stale.tasks[].title": {
@@ -20704,6 +20913,7 @@
             "refs_total",
             "status",
             "subtasks",
+            "through",
             "title",
             "tree_path"
           ]
@@ -20808,6 +21018,56 @@
           "integer"
         ]
       },
+      "output.roots[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.roots[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.roots[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.roots[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.roots[].title": {
         "type": [
           "string"
@@ -20840,6 +21100,7 @@
             "refs_total",
             "status",
             "subtasks",
+            "through",
             "title",
             "tree_path"
           ]
@@ -20942,6 +21203,56 @@
       "output.tree.subtasks.total": {
         "type": [
           "integer"
+        ]
+      },
+      "output.tree.through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.tree.through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tree.through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.tree.through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.unavailable": {
+        "type": [
+          "string"
         ]
       },
       "output.tree.title": {
@@ -21541,6 +21852,7 @@
     "tasks::call::bad_input",
     "tasks::call::unknown_capability",
     "tasks::claim::no_owner",
+    "tasks::foreign::bad_output",
     "tasks::migrate::project_task",
     "tasks::move::cross_repo",
     "tasks::move::cycle",
@@ -21559,6 +21871,8 @@
     "tasks::repo::reason_needed",
     "tasks::repo::schema_stale",
     "tasks::repo::sync_timeout",
+    "tasks::stands_for::not_local",
+    "tasks::stands_for::refused",
     "tasks::task::busy",
     "tasks::task::finished",
     "tasks::task::held",

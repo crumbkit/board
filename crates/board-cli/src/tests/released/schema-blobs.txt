@@ -33,5 +33,5 @@ b274d32816494af2c1b8689ea93a5ceba2e7d912 crates/board-plugin-rules/types/rules/s
 e5420cd08cc6fe9dc84ae2b949bd72bbb66f74f9 crates/board-plugin-runs/types/runs/run/v1.schema.json
 6201b850b2b7492c76b2d2fc2f80e443c270ef34 crates/board-plugin-runs/types/runs/suite/v1.schema.json
 4efcc5d6cc4dbe9576cac1c17f3b7ca382697c74 crates/board-plugin-tasks/types/tasks/task/v2.schema.json
-2a65d214ec2fffaf38b7cf3aeccb8c9d3927567c crates/board-plugin-tasks/types/tasks/task/v3.schema.json
+6f28b3fcd3d0e6465ac324a148dd0571308c4914 crates/board-plugin-tasks/types/tasks/task/v3.schema.json
 7b15f29d9ecf57e107c9ede500003ea333b58c64 crates/board-plugin-topics/types/topics/topic/v1.schema.json

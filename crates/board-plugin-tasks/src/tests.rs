@@ -53,9 +53,10 @@ fn marked(schema: &Value, keyword: &str) -> (Vec<String>, bool) {
 
 /// Only `parent` names the record a task is part of, so share treats the
 /// task's project as a whole and its `after` and `brief` as plain
-/// references. Only v3's `refs` must stay in the task's own board.
+/// references. Only v3's `refs` and `stands_for` must stay in the task's
+/// own board, and `stands_for` names a foreign reference.
 #[test]
-fn the_schemas_mark_parent_alone_as_part_of_and_v3_refs_alone_as_local() {
+fn the_schemas_mark_parent_alone_as_part_of_and_v3_refs_and_stands_for_alone_as_local() {
     let schemas = Tasks.schemas();
     let names: Vec<&str> = schemas.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["tasks/task/v2", "tasks/task/v3"]);
@@ -71,8 +72,22 @@ fn the_schemas_mark_parent_alone_as_part_of_and_v3_refs_alone_as_local() {
     assert_eq!(marked(v2, "x-board-local"), (vec![], false));
     assert_eq!(
         marked(v3, "x-board-local"),
-        (vec!["refs".to_owned()], false)
+        (vec!["refs".to_owned(), "stands_for".to_owned()], false)
     );
+    let stands_for = &v3["properties"]["stands_for"];
+    assert_eq!(
+        (
+            &stands_for["format"],
+            &stands_for["x-board-type"],
+            &stands_for["type"]
+        ),
+        (
+            &json!("board-ref"),
+            &json!("foreign/ref/v1"),
+            &json!("string")
+        )
+    );
+    assert!(v2["properties"].get("stands_for").is_none());
     assert_eq!(v3["properties"]["refs"]["maxItems"], 100);
     assert!(v3["properties"].get("kind").is_none());
     assert_eq!(v2["properties"]["kind"]["enum"], json!(["task", "project"]));
@@ -191,6 +206,7 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
         "add.remote",
         "add.repeat",
         "add.repo",
+        "add.stands_for",
         "add.text",
         "add.title",
         "claim.agent",

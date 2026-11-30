@@ -132,6 +132,10 @@ it.
    `tasks::ref::not_v3`, the task is v2. Existing tasks gain refs once
    projects move to their own records; until then, name the path in a new
    task from `tasks.add`.
+6. To track a task in another board here, add a stand-in:
+   `tasks.add --title <your words> --stands-for <its path through a mount>`.
+   Its `through` shows the far task's title and status, and its status
+   follows the far task's until you mark it done or dropped.
 
 ## Edit
 
