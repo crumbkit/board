@@ -318,7 +318,7 @@ fn help_lists_the_flags_of_an_installed_capability_and_refuses_a_target_like_a_r
         "{text}"
     );
     assert!(text.contains("--stdin"), "{text}");
-    assert!(text.contains("go on stdin: tags."), "{text}");
+    assert!(text.contains("go on stdin:\n  tags\n"), "{text}");
     let nope = call(&board, &data, &["--json", "call", "nope.due", "-h"], "");
     assert_eq!(code(&nope), "board::plugin::not_installed");
 }
@@ -883,7 +883,8 @@ const ORDERED: &str = r#"{
         "items": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"}},
       "kinds": {"type": "array", "items": {"type": "string", "enum": ["task", "project"]}},
       "labels": {"type": "array", "items": {"type": "string"}},
-      "owed": {"type": "array", "items": {"type": "object"}}
+      "owed": {"type": "array", "items": {"type": "object"},
+        "description": "The obligations the task leaves owed,\nwith why."}
     }},
     "outputSchema": {"type": "object"}
   }]
@@ -1033,7 +1034,9 @@ fn an_array_of_objects_stays_on_stdin_and_help_says_how_to_give_a_string_array()
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(
-        text.contains("These properties go on stdin: owed."),
+        text.contains(
+            "These properties go on stdin:\n  owed: The obligations the task leaves owed, with why."
+        ),
         "{text}"
     );
     assert!(text.contains("--kinds <kinds>"), "{text}");
