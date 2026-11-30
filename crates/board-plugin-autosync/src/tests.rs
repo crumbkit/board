@@ -835,3 +835,186 @@ fn a_pushed_removal_whose_long_message_holds_a_token_is_found_at_every_offset_an
         crate::scan::Scanned::Clean
     );
 }
+
+/// Runs git in the repository at `at` with a fixed author and committer
+/// and `input` on stdin, and returns what it printed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn git_with(at: &Path, arguments: &[&str], input: &[u8]) -> String {
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(arguments)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), input).unwrap();
+    let ran = child.wait_with_output().unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_pushed_commit_whose_message_is_stored_as_ibm037_and_holds_a_token_is_held_and_a_plain_one_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // git stores the message's bytes as given, with an `encoding IBM037`
+    // header, and `git log` then prints the message empty.
+    let commit = |message: &str| {
+        git_with(at, &["checkout", "-q", "--detach", &base], b"");
+        let arguments = [
+            "-c",
+            "i18n.commitEncoding=IBM037",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-F",
+            "-",
+        ];
+        git_with(at, &arguments, message.as_bytes());
+        git_with(at, &["rev-parse", "HEAD"], b"")
+    };
+    let held = commit(&format!("add {token}"));
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].commit, held, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = commit("add plain");
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+#[test]
+fn a_pushed_commit_whose_message_holds_a_nul_before_a_token_is_held_and_a_plain_one_is_clean() {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // `git commit` refuses a NUL in a message, but a commit object written
+    // directly can hold one, and `git log` cuts the message there.
+    let tree = git_with(at, &["rev-parse", &format!("{base}^{{tree}}")], b"");
+    let commit = |message: &[u8]| {
+        let mut object = format!(
+            "tree {tree}\nparent {base}\nauthor t <t@example.com> 0 +0000\ncommitter t <t@example.com> 0 +0000\n\n"
+        )
+        .into_bytes();
+        object.extend_from_slice(message);
+        let arguments = [
+            "hash-object",
+            "-t",
+            "commit",
+            "--literally",
+            "-w",
+            "--stdin",
+        ];
+        git_with(at, &arguments, &object)
+    };
+    let held = commit(format!("add\0{token}\n").as_bytes());
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].commit, held, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = commit(b"add\0plain\n");
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// 118 KB of 79-byte lines with no blank line of their own, with `block`
+/// inserted at the start of line `line`.
+fn long_lines_with(block: &str, line: usize) -> String {
+    let row = format!("{}\n", "w".repeat(78));
+    let mut text = String::new();
+    for at in 0..1_490 {
+        if at == line {
+            text.push_str(block);
+        }
+        text.push_str(&row);
+    }
+    text
+}
+
+/// An encrypted-style private key block made for this run, its marker
+/// words built from pieces, so no file holds a key.
+fn private_key() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let mut drawn = |count: usize| -> String {
+        (0..count)
+            .map(|round| {
+                hasher.write_usize(round);
+                char::from(alphabet[usize::try_from(hasher.finish()).unwrap() % 64])
+            })
+            .collect()
+    };
+    let iv = drawn(32).to_uppercase();
+    let body: Vec<String> = (0..12).map(|_| drawn(64)).collect();
+    let (begin, end, kind) = (
+        ["BEG", "IN"].concat(),
+        ["EN", "D"].concat(),
+        "RSA PRIVATE KEY",
+    );
+    format!(
+        "-----{begin} {kind}-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,{iv}\n\n{}\n-----{end} {kind}-----\n",
+        body.join("\n")
+    )
+}
+
+#[test]
+fn a_pushed_removal_whose_long_message_holds_a_private_key_is_held_at_every_line_and_a_plain_twin_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    // gitleaks's reads follow the pipe, so where they end varies; the key
+    // goes at lines spread over the message.
+    for line in (1..=16).map(|at| at * 1_490 / 17 + at % 7) {
+        let held = removed(
+            at,
+            &base,
+            "notes/a.md",
+            &long_lines_with(&private_key(), line),
+        );
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => assert!(
+                found.iter().all(|finding| finding.file == "commit message"),
+                "line {line}: {found:?}"
+            ),
+            other => panic!("line {line}: {other:?}"),
+        }
+    }
+    let plain = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &long_lines_with("plain\n\nplain\n", 700),
+    );
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}

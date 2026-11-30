@@ -144,9 +144,10 @@ impl Scan {
     /// host names, then deletes the report. Both run in a fresh scratch
     /// directory that holds nothing but their reports, because `gitleaks
     /// stdin` reads `.gitleaks.toml` and `.gitleaksignore` from its working
-    /// directory, and a file there could let a secret through. `gitleaks git` reads only what
-    /// the commits change in files, so a second gitleaks reads each
-    /// commit's message and the paths it touches ([`Scan::names`]).
+    /// directory, and a file there could let a secret through. `gitleaks
+    /// git` reads only what the commits change in files, so a second
+    /// gitleaks reads each commit's message and the paths it touches
+    /// ([`Scan::names`]).
     pub(crate) fn run(&self, host: &dyn Host, board: &Path, pushing: &Pushing) -> Scanned {
         let Some(program) = host.gitleaks() else {
             return Scanned::Failed(ScanFailure::NotStarted);
@@ -164,45 +165,14 @@ impl Scan {
         // a `.gitattributes` says, and `--diff-merges=first-parent` shows
         // what each merge changed, so a merge resolved by hand is scanned.
         let log_options = format!("--text --no-textconv --diff-merges=first-parent {range}");
-        let mut arguments: Vec<String> = [
-            "-n",
-            "10",
-            &program,
-            "git",
-            "--no-banner",
-            "--redact",
-            "--exit-code",
-            "3",
-            "--log-opts",
-            &log_options,
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        let mut arguments = arguments(&program, "git", &report);
+        arguments.extend(["--log-opts".to_owned(), log_options]);
         if let Some(fingerprints) = &self.fingerprints {
             arguments.push("--gitleaks-ignore-path".to_owned());
             arguments.push(fingerprints.display().to_string());
         }
-        arguments.extend(
-            [
-                "--report-format",
-                "json",
-                "--report-path",
-                &report.display().to_string(),
-                &board.display().to_string(),
-            ]
-            .map(str::to_owned),
-        );
-        let ran = host.run_hiding(
-            &Run {
-                program: NICE,
-                arguments: &arguments,
-                directory: Some(scratch.path()),
-                input: &[],
-                deadline: self.deadline,
-                added: &[],
-            },
-            &HIDDEN,
-        );
+        arguments.push(board.display().to_string());
+        let ran = self.nice(host, &arguments, scratch.path(), &[]);
         let scanned = match ran {
             Err(ProcessError::NotStarted { .. }) => Scanned::Failed(ScanFailure::NotStarted),
             Err(_) => Scanned::Failed(ScanFailure::TimedOut),
@@ -234,12 +204,13 @@ impl Scan {
     /// `board`, and in the paths each touches, from `gitleaks stdin` at nice
     /// 10, run in `scratch`, where its report goes, after
     /// [`board_ops::gitleaks::LEAD`] and before a check token
-    /// ([`board_ops::gitleaks::Checked`]). A report that lacks the token
-    /// fails as [`ScanFailure::Skipped`], so a message whose bytes make
-    /// gitleaks skip its input stops the push. A finding names its commit, `commit
-    /// message` or `file name` for its file, and its line among that
-    /// commit's message lines or paths; it holds neither text. A line
-    /// ending `gitleaks:allow` is not let through.
+    /// ([`board_ops::gitleaks::Checked`]). Each message is read from its
+    /// commit object's bytes ([`Scan::messages`]). A report that lacks the
+    /// token fails as [`ScanFailure::Skipped`], so a message whose bytes
+    /// make gitleaks skip its input stops the push. A finding names its
+    /// commit, `commit message` or `file name` for its file, and its line
+    /// among that commit's message lines or paths; it holds neither text. A
+    /// line ending `gitleaks:allow` is not let through.
     fn names(
         &self,
         host: &dyn Host,
@@ -248,61 +219,30 @@ impl Scan {
         range: &str,
         scratch: &Path,
     ) -> Result<Vec<Finding>, ScanFailure> {
-        let listed = git(
-            host,
-            board,
-            &[
-                "-c",
-                "core.quotePath=false",
-                // A repository's own setting could re-encode each message,
-                // such as to UTF-16, into bytes gitleaks does not match.
-                "-c",
-                "i18n.logOutputEncoding=UTF-8",
-                "log",
-                "--format=%x00%H%n%B%x01",
-                "--name-only",
-                "--diff-merges=first-parent",
-                range,
-            ],
-        );
+        // `-c i18n.logOutputEncoding=UTF-8` keeps a repository's own
+        // setting from printing the ids and paths in UTF-16; the messages
+        // come from the objects.
+        let options = "-c core.quotePath=false -c i18n.logOutputEncoding=UTF-8 log --format=%x00%H --name-only --diff-merges=first-parent";
+        let listing: Vec<&str> = options.split(' ').chain([range]).collect();
+        let listed = git(host, board, &listing);
         let Some(listed) = listed.filter(crate::origin::Ran::ok) else {
             return Err(ScanFailure::Unreadable);
         };
-        let (input, lines) = named_lines(&listed.stdout);
+        let commits = listed_paths(&listed.stdout);
+        let ids: Vec<&str> = commits.iter().map(|(id, _)| *id).collect();
+        let messages = self
+            .messages(host, board, &ids)
+            .ok_or(ScanFailure::Unreadable)?;
+        let (input, lines) = named_lines(&commits, &messages);
         if input.is_empty() {
             return Ok(Vec::new());
         }
         let checked =
             board_ops::gitleaks::Checked::new(input.as_bytes()).ok_or(ScanFailure::Unreadable)?;
         let report = scratch.join("names.json");
-        let arguments: Vec<String> = [
-            "-n",
-            "10",
-            program,
-            "stdin",
-            "--no-banner",
-            "--redact",
-            "--ignore-gitleaks-allow",
-            "--exit-code",
-            "3",
-            "--report-format",
-            "json",
-            "--report-path",
-            &report.display().to_string(),
-        ]
-        .map(str::to_owned)
-        .to_vec();
-        let ran = host.run_hiding(
-            &Run {
-                program: NICE,
-                arguments: &arguments,
-                directory: Some(scratch),
-                input: checked.bytes(),
-                deadline: self.deadline,
-                added: &[],
-            },
-            &HIDDEN,
-        );
+        let mut arguments = arguments(program, "stdin", &report);
+        arguments.push("--ignore-gitleaks-allow".to_owned());
+        let ran = self.nice(host, &arguments, scratch, checked.bytes());
         let reported = match ran {
             Err(ProcessError::NotStarted { .. }) => return Err(ScanFailure::NotStarted),
             Err(_) => return Err(ScanFailure::TimedOut),
@@ -331,30 +271,109 @@ impl Scan {
             })
             .collect()
     }
+
+    /// Runs [`NICE`] with `arguments` in `directory`, with `input` on stdin
+    /// and without [`HIDDEN`]'s variables.
+    fn nice(
+        &self,
+        host: &dyn Host,
+        arguments: &[String],
+        directory: &Path,
+        input: &[u8],
+    ) -> Result<board_plugin::child::Exited, ProcessError> {
+        let run = Run {
+            program: NICE,
+            arguments,
+            directory: Some(directory),
+            input,
+            deadline: self.deadline,
+            added: &[],
+        };
+        host.run_hiding(&run, &HIDDEN)
+    }
+
+    /// The message of each commit `ids` names in `board`, read from the
+    /// commit object's bytes with `git cat-file --batch`: the bytes after
+    /// its headers, with each invalid UTF-8 byte replaced and each NUL read
+    /// as a newline. `git log` prints a message re-encoded from the
+    /// commit's own `encoding` header, which can print it empty, and cuts
+    /// it at a NUL, so it is never what is scanned. `None` when git fails
+    /// or prints something other than each commit in turn.
+    fn messages(&self, host: &dyn Host, board: &Path, ids: &[&str]) -> Option<Vec<String>> {
+        let arguments = ["cat-file", "--batch"].map(str::to_owned);
+        let input = ids.join("\n") + "\n";
+        let run = Run {
+            program: "git",
+            arguments: &arguments,
+            directory: Some(board),
+            input: input.as_bytes(),
+            deadline: self.deadline,
+            added: &[],
+        };
+        let exited = (host.run(&run).ok()).filter(|exited| exited.code == Some(0))?;
+        let mut rest = exited.stdout.as_slice();
+        (ids.iter())
+            .map(|id| {
+                let newline = rest.iter().position(|byte| *byte == b'\n')?;
+                let header = std::str::from_utf8(&rest[..newline]).ok()?;
+                let size = match header.split(' ').collect::<Vec<_>>()[..] {
+                    [named, "commit", size] if named == *id => size.parse::<usize>().ok()?,
+                    _ => return None,
+                };
+                let object = rest.get(newline + 1..newline + 1 + size)?;
+                rest = rest.get(newline + 2 + size..)?;
+                let body = (object.windows(2).position(|pair| pair == b"\n\n"))
+                    .map_or(&[][..], |at| &object[at + 2..]);
+                Some(String::from_utf8_lossy(body).replace('\0', "\n"))
+            })
+            .collect()
+    }
 }
 
-/// `git log --format=%x00%H%n%B%x01 --name-only` output as gitleaks's
-/// input, each commit's message lines then its paths, and for each input
-/// line its commit, whether it is in the `commit message` or a `file
-/// name`, and its line among those, from 1.
-fn named_lines(listed: &str) -> (String, Vec<(String, &'static str, u64)>) {
+/// `nice`'s arguments for gitleaks's `command` at nice 10, with the flags
+/// both scans pass: no banner, each secret redacted, exit code 3 for a
+/// finding and a JSON report at `report`.
+fn arguments(program: &str, command: &str, report: &Path) -> Vec<String> {
+    let report = report.display().to_string();
+    let fixed = "--no-banner --redact --exit-code 3 --report-format json --report-path";
+    (["-n", "10", program, command].into_iter())
+        .chain(fixed.split(' '))
+        .chain([report.as_str()])
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `git log --format=%x00%H --name-only` output as each commit's id and
+/// the paths it touches.
+fn listed_paths(listed: &str) -> Vec<(&str, Vec<&str>)> {
+    (listed.split('\0'))
+        .filter(|commit| !commit.trim().is_empty())
+        .map(|commit| {
+            let mut lines = commit.lines();
+            let id = lines.next().unwrap_or_default().trim();
+            (id, lines.filter(|path| !path.is_empty()).collect())
+        })
+        .collect()
+}
+
+/// Each commit's message lines then its paths as gitleaks's input, and for
+/// each input line its commit, whether it is in the `commit message` or a
+/// `file name`, and its line among those, from 1.
+fn named_lines(
+    commits: &[(&str, Vec<&str>)],
+    messages: &[String],
+) -> (String, Vec<(String, &'static str, u64)>) {
     let mut input = String::new();
     let mut lines = Vec::new();
-    for commit in listed
-        .split('\0')
-        .filter(|commit| !commit.trim().is_empty())
-    {
-        let (id, rest) = commit.split_once('\n').unwrap_or((commit, ""));
-        let (message, paths) = rest.split_once('\u{1}').unwrap_or((rest, ""));
-        let paths = paths.lines().filter(|path| !path.is_empty());
+    for ((id, paths), message) in commits.iter().zip(messages) {
         for (kind, texts) in [
             ("commit message", message.lines().collect::<Vec<_>>()),
-            ("file name", paths.collect()),
+            ("file name", paths.clone()),
         ] {
             for (number, text) in (1_u64..).zip(texts) {
                 input.push_str(text);
                 input.push('\n');
-                lines.push((id.trim().to_owned(), kind, number));
+                lines.push(((*id).to_owned(), kind, number));
             }
         }
     }
