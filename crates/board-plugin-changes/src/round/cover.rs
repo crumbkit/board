@@ -177,11 +177,17 @@ fn stale(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     })
 }
 
-/// Whether every record `rebuilt` gives the item the owner `signed`. A
-/// signed item with no `question_path`, from a round asked before Board
-/// wrote it, is compared with the rebuilt item's left out; the `question`
-/// digest already binds the answer's `question` field, so the path adds
-/// nothing that round left unbound.
+/// Whether every record `rebuilt` gives the item the owner `signed`.
+///
+/// Any signed item with no `question_path` is compared with the rebuilt
+/// item's left out, whether its round was asked before Board wrote the
+/// field or written by hand since. This rule is permanent and grants
+/// nothing: the item's `digest` covers the answer's whole body, its
+/// `question` field included, so the path binds nothing the digest leaves
+/// unbound; and the effect id and the owner's signature bind the shown
+/// record's bytes, so removing `question_path` from a signed round makes
+/// another record that `parsed` or `Host::decided` rejects. Keep the
+/// digest covering the `question` field if this changes.
 fn same(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     rebuilt.len() == signed.len()
         && (rebuilt.iter().zip(signed)).all(|(now, was)| {

@@ -376,9 +376,11 @@
   round sees which question the answer names. A round counts only when that
   path is the one the answer names. A round signed before this release has
   no `question_path` and still counts. A Board older than this release
-  refuses a round item it does not know, so a round asked with this release
-  counts for nothing on a machine that has not upgraded; it counts there
-  once that machine runs this release.
+  refuses a round item it does not know, so until a machine upgrades, its
+  older Board ignores a round asked with this release: its owner checks
+  read missing, and it may ask the owner to sign the same answer again.
+  The round counts there once that machine runs this release; nobody needs
+  to do anything else.
 
 ## 0.1.9 (2026-11-29)
 
