@@ -150,3 +150,46 @@ fn a_finding_in_a_window_is_numbered_at_its_input_line_and_column_and_one_across
     assert_eq!(layout.number(spanning(2, 6, 1, 9)), spanning(1, 2, 0, 0));
     assert_eq!(layout.number(spanning(1, 1, 1, 5)), spanning(0, 0, 1, 5));
 }
+
+#[test]
+fn windows_of_bytes_that_are_all_continuation_bytes_move_forward_and_cover_them_and_utf8_text_is_cut_at_characters()
+ {
+    // No caller sends bytes that are not UTF-8 today, but `Gitleaks::stdin`
+    // takes any bytes, so a run of continuation bytes must not stop the
+    // windows or push one past the input.
+    let input = vec![0x80_u8; 3 * WINDOW];
+    let ranges = windows(&input);
+    assert_eq!(ranges.first().map(|range| range.start), Some(0));
+    assert_eq!(ranges.last().map(|range| range.end), Some(input.len()));
+    for pair in ranges.windows(2) {
+        assert!(pair[1].start > pair[0].start, "{ranges:?}");
+        assert!(pair[0].end - pair[1].start >= OVERLAP, "{ranges:?}");
+    }
+    let text = "é".repeat(2 * WINDOW);
+    for range in windows(text.as_bytes()) {
+        assert!(text.is_char_boundary(range.start) && text.is_char_boundary(range.end));
+    }
+}
+
+#[test]
+fn a_blank_or_whitespace_line_is_sent_as_a_backtick_line_so_only_boards_own_blank_lines_end_a_fragment_and_lines_keep_their_numbers()
+ {
+    let input = b"\none\n\ntwo\n  \t\nthree\r\n\r\nfour\n   ";
+    let layout = Layout::new(LEAD, input);
+    let sent = String::from_utf8(layout.bytes.clone()).unwrap();
+    let body = sent.strip_prefix(LEAD).unwrap();
+    assert_eq!(
+        body,
+        format!("`\none\n`\ntwo\n`\nthree\r\n`\nfour\n`\n\n{FIXED}")
+    );
+    // The only blank line left is the one after the window.
+    assert_eq!(sent.matches("\n\n").count(), 1, "{sent:?}");
+    // A finding on `four`, line 8 of the input, is numbered back to it.
+    assert_eq!(layout.number(finding(9)).line, 8);
+    // An input with no blank line is sent as it is.
+    let plain = Layout::new(LEAD, b"one\ntwo\n");
+    assert_eq!(
+        plain.bytes,
+        format!("{LEAD}one\ntwo\n\n{FIXED}").into_bytes()
+    );
+}

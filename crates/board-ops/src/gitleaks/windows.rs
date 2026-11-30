@@ -13,12 +13,20 @@
 //! least [`OVERLAP`] bytes, so every match at most that long is whole in
 //! one window.
 //!
-//! What this does not prove: a match that spans a blank line of the input
-//! itself, such as an encrypted private key's header gap, is cut when a
-//! gitleaks read ends just before that blank line, as it would be in any
-//! gitleaks scan; and a match longer than [`OVERLAP`] that a window cuts
-//! is found only where gitleaks's rule still matches the part a window
-//! holds.
+//! gitleaks counts a line of only spaces, tabs and carriage returns as
+//! blank too, and the input's own blank lines would end fragments inside a
+//! window, cutting a match that spans one, such as an encrypted private
+//! key's header gap. Board therefore sends each such line of the input as
+//! the line [`BLANK`], a single backtick, which keeps the line count, so
+//! the only blank lines gitleaks sees are Board's own. The generic rules
+//! allow a backtick wherever they allow whitespace between a key word's
+//! `=` or `:` and its value, so a value a blank line parts from its key
+//! word is still found.
+//!
+//! What this does not prove: a match longer than [`OVERLAP`] that a window
+//! cuts is found only where gitleaks's rule still matches the part a
+//! window holds; and a rule that allows only whitespace, not a backtick,
+//! across a blank line no longer matches across it.
 
 use std::ops::Range;
 
@@ -43,8 +51,39 @@ const SNAP: usize = 2_000;
 /// complete a match with what follows it.
 pub(super) const FIXED: &str = "board\n";
 
+/// What Board sends in place of each line of the input that holds only
+/// spaces, tabs and carriage returns, or nothing.
+pub(super) const BLANK: &[u8] = b"`";
+
+/// `input` with each line that holds only spaces, tabs and carriage
+/// returns, or nothing, replaced by [`BLANK`], so it has as many lines and
+/// no line gitleaks takes as blank. A last line with no newline is
+/// replaced too, since a newline follows it in what gitleaks reads.
+pub(super) fn unblanked(input: &[u8]) -> Vec<u8> {
+    let mut sent = Vec::with_capacity(input.len() + input.len() / 8);
+    let mut lines = input.split(|byte| *byte == b'\n').peekable();
+    while let Some(line) = lines.next() {
+        let last = lines.peek().is_none();
+        if last && line.is_empty() {
+            break;
+        }
+        if line.iter().all(|byte| matches!(byte, b' ' | b'\t' | b'\r')) {
+            sent.extend_from_slice(BLANK);
+        } else {
+            sent.extend_from_slice(line);
+        }
+        if !last {
+            sent.push(b'\n');
+        }
+    }
+    sent
+}
+
 /// The byte ranges of `input` that Board sends as windows: one for an
-/// input at most [`WINDOW`] bytes long, the empty input included.
+/// input at most [`WINDOW`] bytes long, the empty input included. Each
+/// edge moves back at most [`SNAP`] bytes, so each window ends at least
+/// `WINDOW - SNAP` bytes after it starts, more than [`OVERLAP`], and the
+/// next starts at least `WINDOW - OVERLAP - 2 * SNAP` bytes later.
 pub(super) fn windows(input: &[u8]) -> Vec<Range<usize>> {
     let mut windows = Vec::new();
     let mut start = 0;
@@ -69,12 +108,16 @@ fn line_start_before(input: &[u8], at: usize) -> Option<usize> {
 }
 
 /// `at`, moved back to the start of the character it is in, so no window
-/// cuts a UTF-8 character.
-fn char_start(input: &[u8], mut at: usize) -> usize {
-    while at > 0 && input.get(at).is_some_and(|byte| byte & 0xC0 == 0x80) {
-        at -= 1;
-    }
-    at
+/// cuts a UTF-8 character. It moves back at most 3 bytes, the most a
+/// UTF-8 character holds after its first, so input that is not UTF-8
+/// cannot move a window's edge back to its start.
+fn char_start(input: &[u8], at: usize) -> usize {
+    let continued = |at: &usize| input.get(*at).is_some_and(|byte| byte & 0xC0 == 0x80);
+    (at.saturating_sub(2)..=at)
+        .rev()
+        .take_while(|at| *at > 0 && continued(at))
+        .last()
+        .map_or(at, |first| first - 1)
 }
 
 /// Where one window sits in what gitleaks reads and in the input.
@@ -129,9 +172,11 @@ fn newlines(bytes: &[u8]) -> u64 {
 }
 
 impl Layout {
-    /// `lead`, then each window of `input`, each ending with a newline and
-    /// followed by a blank line and [`FIXED`].
+    /// `lead`, then each window of `input` with its blank lines sent as
+    /// [`BLANK`], each ending with a newline and followed by a blank line
+    /// and [`FIXED`].
     pub(super) fn new(lead: &str, input: &[u8]) -> Self {
+        let input = &unblanked(input);
         let windows = windows(input);
         let extra = windows.len() * (FIXED.len() + 2);
         let mut bytes = Vec::with_capacity(lead.len() + input.len() * 2 + extra);
