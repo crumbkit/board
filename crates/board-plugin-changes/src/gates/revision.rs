@@ -9,10 +9,15 @@
 //! answer approves nothing. An approval of a revision Board no longer reads
 //! lapses. The plan differs in substance when its typed answers differ,
 //! the text of its Outcome, Out of scope, UX or Data section differs once
-//! runs of whitespace are collapsed, or its `paths` add a path that is not a
-//! test, doc or CHANGELOG path (`amend::kind`); anything else is routine.
+//! runs of whitespace are collapsed, or its `paths` add a path that a
+//! signing-owner rule names (`revision::signing`); anything else is
+//! routine. The owner chose on 29 Nov that a revision that only adds paths
+//! keeps his approval, except for a path that signing-owner rule names,
+//! which still needs him. When Board cannot tell which rules name the added
+//! paths, every added path that is not a test, doc or CHANGELOG path
+//! (`amend::kind`) lapses the approval, as before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -22,6 +27,7 @@ use crate::amend::kind::lapsing;
 use crate::flow::{self, Where};
 
 pub(crate) mod carried;
+pub(crate) mod signing;
 
 /// The sections whose text an approval covers, by heading in lower case,
 /// with the heading as a reader writes it.
@@ -151,8 +157,12 @@ fn standing(observed: &Observed, revision: String) -> Standing {
             named: short(observed, &revision).to_owned(),
         };
     };
-    let (substance, routine, paths) =
-        differences(&observed.change.mount, earlier, &current(observed));
+    let (substance, routine, paths) = differences(
+        &observed.change.mount,
+        observed.signing.as_ref(),
+        earlier,
+        &current(observed),
+    );
     if substance.is_empty() {
         Standing::Routine {
             revision,
@@ -187,11 +197,13 @@ fn current(observed: &Observed) -> Revision {
 }
 
 /// What `current` changes of `earlier`: the parts an approval covers, and
-/// the routine parts, each as a detail names it, and the paths it adds
-/// that are not test, doc or CHANGELOG paths of the repository mounted at
-/// `mount`.
+/// the routine parts, each as a detail names it, and the paths it adds that
+/// lapse the approval: those of `signing`, the added paths a signing-owner
+/// rule names, or with none read, every added path that is not a test, doc
+/// or CHANGELOG path of the repository mounted at `mount`.
 fn differences(
     mount: &str,
+    signing: Option<&BTreeSet<String>>,
     earlier: &Revision,
     current: &Revision,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
@@ -222,17 +234,27 @@ fn differences(
         None | Some(Value::Null) => Value::Array(Vec::new()),
         Some(value) => value.clone(),
     };
-    let paths = added_paths(mount, earlier, current);
+    let mut paths = added_paths(mount, earlier, current);
+    if let Some(signing) = signing {
+        paths.retain(|path| signing.contains(path));
+    }
     if !paths.is_empty() {
         let (which, verb) = if paths.len() == 1 {
             ("path", "is")
         } else {
             ("paths", "are")
         };
-        substance.push(format!(
-            "its `paths`, adding {}, which {verb} not a test, doc or CHANGELOG {which}",
-            listed(&paths)
-        ));
+        substance.push(if signing.is_some() {
+            format!(
+                "its `paths`, adding {}, which a signing-owner rule names",
+                listed(&paths)
+            )
+        } else {
+            format!(
+                "its `paths`, adding {}, which {verb} not a test, doc or CHANGELOG {which}",
+                listed(&paths)
+            )
+        });
     }
     let mut routine: Vec<String> = (ROUTINE.iter())
         .filter(|key| field(earlier, key) != field(current, key))
@@ -240,6 +262,22 @@ fn differences(
         .collect();
     routine.extend(routine_sections(was, now));
     (substance, routine, paths)
+}
+
+/// Each path the current plan adds to any listed earlier revision that is
+/// not a test, doc or CHANGELOG path, once, which observe asks
+/// `rules.for-paths` about.
+pub(crate) fn added_since_any(observed: &Observed) -> Vec<String> {
+    let now = current(observed);
+    let mut found: Vec<String> = Vec::new();
+    for earlier in observed.revisions.as_deref().unwrap_or_default() {
+        for path in added_paths(&observed.change.mount, earlier, &now) {
+            if !found.contains(&path) {
+                found.push(path);
+            }
+        }
+    }
+    found
 }
 
 /// The paths `current` lists and `earlier` does not, in `current`'s order,

@@ -480,7 +480,7 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
     );
     let signed = || Approval::Signed {
         revision: EARLIER.to_owned(),
-        answer: "/a/1".to_owned(),
+        answer: Some("/a/1".to_owned()),
     };
     assert_eq!(
         approval(&none, signed()),
@@ -507,7 +507,7 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
             &current,
             Approval::Signed {
                 revision: CURRENT.to_owned(),
-                answer: "/a/1".to_owned()
+                answer: Some("/a/1".to_owned())
             }
         ),
         (Status::Pass, String::new())
@@ -523,7 +523,7 @@ fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
             &given,
             Approval::Signed {
                 revision: CURRENT.to_owned(),
-                answer: "/a/1".to_owned()
+                answer: Some("/a/1".to_owned())
             }
         ),
         (Status::Pass, String::new())
@@ -726,4 +726,66 @@ fn a_later_phase_waits_when_board_cannot_list_the_revisions_and_passes_when_it_c
         "{:?}",
         listed.statuses()
     );
+}
+
+/// The owner-approval check's status and detail at `given` with the added
+/// paths a signing-owner rule names set to `signing`, or none read; none
+/// when the gate lists no owner-approval check.
+fn with_signing(given: &Given, signing: Option<&[&str]>) -> Option<(Status, String)> {
+    let mut observed = given.observed();
+    observed.signing = signing.map(|paths| paths.iter().map(|each| (*each).to_owned()).collect());
+    (gate(&observed).into_iter())
+        .find(|each| each.check == "owner-approval")
+        .map(|check| (check.status, check.detail))
+}
+
+/// Review B's carried-check gap: past plan, an approving answer no round
+/// covers yet keeps the change's phase, but a later revision that adds a
+/// path lapsing that approval brings the change back to the owner, covered
+/// or not. An added test path keeps it.
+#[test]
+fn a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_approval() {
+    let in_build = |paths: Value| {
+        let mut given = answered_earlier(PLAN, &stores(), &json!({"paths": paths}));
+        given.phase = "build";
+        given
+    };
+    let source = json!(["/repos/x/src/main.rs"]);
+    for given in [in_build(source.clone()).uncovered(), in_build(source)] {
+        let (status, detail) = with_signing(&given, None).expect("the carried check");
+        assert_eq!(status, Status::Missing);
+        assert!(detail.contains("adding /repos/x/src/main.rs"), "{detail}");
+    }
+    let tested = in_build(json!(["/repos/x/tests/a.rs"])).uncovered();
+    assert_eq!(with_signing(&tested, None), None);
+}
+
+/// The owner's 29 Nov choice: a revision that only adds paths keeps his
+/// approval, in plan and after it, unless a signing-owner rule names an
+/// added path, which lapses it whether a round covers the approval or not.
+#[test]
+fn an_added_path_keeps_the_approval_unless_a_signing_owner_rule_names_it() {
+    let added = json!({"paths": ["/repos/x/src/main.rs"]});
+    let at_plan = answered_earlier(PLAN, &stores(), &added);
+    let (status, detail) = with_signing(&at_plan, Some(&[])).unwrap();
+    assert_eq!(status, Status::Pass, "{detail}");
+    let (status, detail) = with_signing(&at_plan, Some(&["/repos/x/src/main.rs"])).unwrap();
+    assert_eq!(status, Status::Missing);
+    assert!(
+        detail.starts_with(
+            "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, \
+             adding /repos/x/src/main.rs, which a signing-owner rule names; ask the owner again"
+        ),
+        "{detail}"
+    );
+    let built = || {
+        let mut given = answered_earlier(PLAN, &stores(), &added);
+        given.phase = "build";
+        given
+    };
+    for given in [built(), built().uncovered()] {
+        assert_eq!(with_signing(&given, Some(&[])), None);
+        let (status, _) = with_signing(&given, Some(&["/repos/x/src/main.rs"])).unwrap();
+        assert_eq!(status, Status::Missing);
+    }
 }

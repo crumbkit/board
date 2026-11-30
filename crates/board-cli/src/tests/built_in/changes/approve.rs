@@ -74,7 +74,12 @@ fn answered(personal: &Personal, flags: &[&str]) -> Value {
 
 /// The status and detail of the change's owner-approval check.
 fn approval(personal: &Personal) -> (String, String) {
-    let (code, document) = called(personal, "changes.next", &["--path", "/changes/t"]);
+    approval_of(personal, "/changes/t")
+}
+
+/// The status and detail of the owner-approval check of the change at `change`.
+fn approval_of(personal: &Personal, change: &str) -> (String, String) {
+    let (code, document) = called(personal, "changes.next", &["--path", change]);
     assert_eq!(code, 0, "{document}");
     let gate = document["data"]["output"]["gate"]
         .as_array()
@@ -342,8 +347,11 @@ fn revise(personal: &Personal, text: &str, paths: &[&str]) {
     assert_eq!(ran.code, 0, "{}", super::text(&ran.stderr));
 }
 
+/// The owner's 29 Nov choice: a revision that only adds paths keeps the
+/// signed approval, unless a signing-owner rule names an added path; a
+/// changed Data section lapses it.
 #[test]
-fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_and_loses_it_for_a_source_path_or_data()
+fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_added_paths_and_loses_it_for_a_signing_owner_path_or_data()
  {
     let personal = signed();
     revise(&personal, PLAN, &["/tests/a.rs"]);
@@ -356,12 +364,22 @@ fn a_plan_revised_through_changes_plan_keeps_the_signed_approval_for_test_paths_
     );
     revise(&personal, PLAN, &["/tests/a.rs", "/src/**"]);
     let (status, detail) = approval(&personal);
+    assert_eq!(status, "pass", "{detail}");
+    personal.enable(personal.board.workdir(), &["rules"]);
+    let rule = json!({
+        "$type": "rules/rule/v1", "requirement": "Signing has one owner.", "purpose": "p",
+        "paths": ["src/sign.rs"],
+    });
+    personal.write("rules/x/signing-owner.json", &rule.to_string());
+    // A pattern that reaches a file the rule names counts as naming it.
+    revise(&personal, PLAN, &["/tests/a.rs", "/src/**", "/src/sign.rs"]);
+    let (status, detail) = approval(&personal);
     assert_eq!(status, "missing");
     assert!(
         detail.starts_with(
             "the owner approved plans/1 in /projects/a/answers/q, and the current plan changes its \
-             `paths`, adding /src/**, which is not a test, doc or CHANGELOG path; ask the owner \
-             again"
+             `paths`, adding /src/** and /src/sign.rs, which a signing-owner rule names; ask the \
+             owner again"
         ),
         "{detail}"
     );
@@ -701,5 +719,142 @@ fn a_signed_approve_covers_the_answer_it_followed_for_data_signed_without_a_roun
         .to_owned();
     personal.answer(&effect, "approve");
     assert_eq!(signed_off(&personal), "pass");
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// Rewrites the approval question so it blocks `blocks` and its `approve`
+/// option says `approve`, leaving the owner's answer as it is.
+fn rewrite_question(personal: &Personal, blocks: &str, approve: &str) {
+    let mut question = personal.record(QUESTION).unwrap();
+    question["blocks"] = json!(blocks);
+    question["options"][0]["text"] = json!(approve);
+    personal.write("projects/a/questions/q.json", &question.to_string());
+}
+
+/// Review A's first replay probe: the owner signs a round of the answer
+/// approving /changes/t, and an agent rewrites the answer's question to
+/// block /changes/u and name its plan, then attaches both to /changes/u.
+/// The round binds the question, so /changes/u's owner-approval stays
+/// missing; a round the owner signs of the rewritten question passes it.
+#[test]
+fn a_signed_answer_does_not_approve_another_change_once_its_question_is_rewritten() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+    let change = json!({
+        "$type": "changes/change/v1", "title": "U", "mount": "/", "phase": "plan",
+        "route": "owner", "plan": "/changes/u/plans/1",
+    });
+    let plan = json!({
+        "$type": "changes/plan/v1", "text": "/changes/u/plans/1.md", "uses": [],
+        "answers": stores(),
+    });
+    personal
+        .write("changes/u.json", &change.to_string())
+        .write("changes/u/plans/1.json", &plan.to_string())
+        .write("changes/u/plans/1.md", PLAN);
+    rewrite_question(
+        &personal,
+        "/changes/u",
+        "Approve /changes/u as planned in /changes/u/plans/1.",
+    );
+    for each in [QUESTION, ANSWER] {
+        let attach = [
+            "call",
+            "changes.attach",
+            "--path",
+            "/changes/u",
+            "--ref",
+            each,
+        ];
+        let attached = personal.run(&attach);
+        assert_eq!(attached.code, 0, "{}", text(&attached.stderr));
+    }
+    let (status, detail) = approval_of(&personal, "/changes/u");
+    assert_eq!(status, "missing", "{detail}");
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval_of(&personal, "/changes/u").0, "pass");
+}
+
+/// Review A's second replay probe: after the owner signs a round of the
+/// answer approving plans/1, the plan is replaced by a substantively
+/// different plans/2, and an agent rewrites the option to name plans/2.
+/// The round binds the question, so owner-approval stays missing; a round
+/// the owner signs of the rewritten question passes it.
+#[test]
+fn a_signed_answer_does_not_approve_a_later_plan_revision_once_its_option_is_rewritten() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+    plan_record(&personal, "2", "/changes/t/plans/2.md");
+    personal.write(
+        "changes/t/plans/2.md",
+        &PLAN.replace("A suite stops.", "A suite stops and retries."),
+    );
+    point_at(&personal, "/changes/t/plans/2");
+    assert_eq!(approval(&personal).0, "missing");
+    rewrite_question(
+        &personal,
+        "/changes/t",
+        "Approve /changes/t as planned in /changes/t/plans/2.",
+    );
+    let (status, detail) = approval(&personal);
+    assert_eq!(status, "missing", "{detail}");
+    personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// Review A's hand-written round: an agent writes a pending `changes.round`
+/// effect itself, with 21 items whose first names the real answer and its
+/// true digests under a false line. Once the owner approves it,
+/// owner-approval stays missing; the round `changes round` asks passes it.
+#[test]
+fn a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    let (_, real) = called(&personal, "changes.round", &["--records", ANSWER]);
+    let mut first = real["data"]["output"]["items"][0].clone();
+    let honest = first.clone();
+    first["line"] = json!("Order lunch / chose: sandwiches");
+    let mut items = vec![first];
+    for n in 0..20 {
+        let mut each = honest.clone();
+        each["path"] = json!(format!("/projects/a/answers/x{n}"));
+        items.push(each);
+    }
+    // The path `changes round` gives a list, so only the false line, and
+    // then only the count, is what is wrong.
+    let at_of = |items: &[Value]| {
+        let record = json!({"round": items});
+        let key = board_model::Digest::of(board_model::canonical_json(&record).as_bytes()).hex();
+        format!("/rounds/{}", &key[..16])
+    };
+    for items in [items[..1].to_vec(), items.clone()] {
+        let at = at_of(&items);
+        let record = json!({"round": items}).to_string();
+        let decide = [
+            "decide",
+            "--capability",
+            "changes.round",
+            "--path",
+            &at,
+            "--record",
+            "-",
+        ];
+        let before = personal.pending();
+        let ran = personal.run_as(Some("changes"), personal.board.workdir(), &decide, &record);
+        let written: Vec<String> = (personal.pending().into_iter())
+            .filter(|each| !before.contains(each))
+            .collect();
+        let [effect] = written.as_slice() else {
+            panic!("one pending effect: {written:?} {}", text(&ran.stderr));
+        };
+        personal.answer(effect, "approve");
+        let (status, detail) = approval(&personal);
+        assert_eq!(status, "missing", "{at}: {detail}");
+    }
+    personal.sign(&[ANSWER]);
     assert_eq!(approval(&personal).0, "pass");
 }

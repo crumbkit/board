@@ -15,7 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::board::{self, logical, refused};
+use crate::board::{logical, refused};
 use crate::change::{Referenced, attached, referenced};
 use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::ANSWER_TYPE;
@@ -26,8 +26,6 @@ pub(crate) const ROUND: &str = "changes.round";
 /// The most items a round names, so the owner reads the whole list in the
 /// time the signer gives.
 pub(crate) const MOST: usize = 20;
-/// The most characters of an item's line.
-const LINE: usize = 240;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundInput")]
@@ -44,8 +42,11 @@ pub(crate) struct Input {
 }
 
 /// One item of a round: the root of the board that holds the record, its
-/// path there, its type, the SHA-256 of its canonical JSON, and the line the
-/// owner reads.
+/// path there, its type, the SHA-256 of its canonical JSON, for an answer
+/// the SHA-256 of the question it answers and the text of the option it
+/// chose, and the line the owner reads. The owner checks read an answer's
+/// meaning from its question, so the round binds the question too, and an
+/// edit of either stops the item counting.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundItem")]
@@ -55,6 +56,10 @@ pub(crate) struct Item {
     #[serde(rename = "type")]
     pub(crate) kind: String,
     pub(crate) digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) question: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) chosen: Option<String>,
     pub(crate) line: String,
 }
 
@@ -173,57 +178,27 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
             [("path", json!(path))],
         )
     };
-    let located = board::resolve(host, path)?.ok_or_else(|| unread("nothing is there".into()))?;
-    let location = &located.location;
-    // A path that crosses no mount names a record of this board itself.
-    let own = location.pointers.is_empty();
-    let (root, inner) = if own {
-        (host_root(host)?, path.to_owned())
-    } else {
-        let file = &location.path;
-        let logical = file.strip_suffix(".json").unwrap_or(file);
-        (root_of(&location.board.repository), format!("/{logical}"))
-    };
+    let own_root = host_root(host)?;
+    let place = (located(host, &own_root, &[path.to_owned()])?.pop()).flatten();
+    let place = place.ok_or_else(|| unread("nothing is there".into()))?;
     let other =
-        if own {
+        if place.own {
             None
         } else {
-            let directory = Elsewhere::Directory(located.location.board.repository.clone());
+            let directory = Elsewhere::Directory(place.root.clone().into());
             let opened = host.board(&directory);
             Some(opened.map_err(|refusal| {
                 unread(format!("{} {}", refusal.code.as_str(), refusal.message))
             })?)
         };
     let holder: &dyn Host = other.as_deref().unwrap_or(host);
-    let found = referenced(holder, std::slice::from_ref(&inner))?;
-    let Some((kind, body)) = found.get(&inner).cloned() else {
-        let code = found
-            .unreadable
-            .first()
-            .map_or("not found", |(_, code)| code);
-        return Err(unread(code.to_owned()));
-    };
-    if kind != ANSWER_TYPE && kind != DECISION_TYPE {
-        return Err(refusal(
+    built(holder, &place.root, &place.inner).map_err(|unbuilt| match unbuilt {
+        Unbuilt::Unread(code) => unread(code),
+        Unbuilt::NotOwner(kind) => refusal(
             "changes::round::not_owner_record",
             format!("{path} is a {kind}; a round names only a {ANSWER_TYPE} or a {DECISION_TYPE}"),
             [("path", json!(path))],
-        ));
-    }
-    let question = match body.get("question").and_then(Value::as_str) {
-        Some(question) if kind == ANSWER_TYPE => {
-            let read = referenced(holder, &[question.to_owned()])?;
-            read.get(question).map(|(_, body)| body.clone())
-        }
-        _ => None,
-    };
-    let line = line_of(&kind, &body, question.as_ref());
-    Ok(Item {
-        board: root,
-        path: inner,
-        digest: digest(&body),
-        kind,
-        line,
+        ),
     })
 }
 
@@ -249,42 +224,6 @@ pub(crate) fn host_root(host: &dyn Host) -> Result<String, PluginError> {
 pub(crate) fn digest(body: &Map<String, Value>) -> String {
     let canonical = canonical_json(&Value::Object(body.clone()));
     Digest::of(canonical.as_bytes()).to_string()
-}
-
-/// The one line the owner reads for a record: a decision's text, or an
-/// answer's question, the text of the option it chose and its words.
-pub(crate) fn line_of(
-    kind: &str,
-    body: &Map<String, Value>,
-    question: Option<&Map<String, Value>>,
-) -> String {
-    let field = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or_default();
-    let line = if kind == DECISION_TYPE {
-        field("decision").to_owned()
-    } else {
-        let asked = question.and_then(|question| question.get("question")?.as_str());
-        let chosen = (question.into_iter())
-            .flat_map(|question| crate::gates::objects(question, "options"))
-            .find(|option| option.get("id").and_then(Value::as_str) == Some(field("choice")))
-            .and_then(|option| option.get("text")?.as_str());
-        let choice = chosen.map_or_else(
-            || match field("choice") {
-                "" => String::new(),
-                choice => format!("chose {choice}"),
-            },
-            |text| format!("chose: {text}"),
-        );
-        [asked.unwrap_or(field("question")), &choice, field("words")]
-            .into_iter()
-            .filter(|each| !each.is_empty())
-            .collect::<Vec<_>>()
-            .join(" / ")
-    };
-    let mut shown: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if shown.chars().count() > LINE {
-        shown = shown.chars().take(LINE - 1).collect::<String>() + "…";
-    }
-    shown
 }
 
 /// Where the round is asked, which its items decide, so the same list asks
@@ -322,11 +261,15 @@ pub(crate) fn attached_records(host: &dyn Host, path: &str) -> Result<Referenced
 }
 
 mod cover;
+mod item;
 mod unsigned;
 
 #[cfg(test)]
 use cover::matching;
-pub(crate) use cover::{Rounds, approved, candidates};
+pub(crate) use cover::{Rounds, approved, candidates, signed};
+#[cfg(test)]
+use item::{Place, line_of};
+use item::{Unbuilt, built, located};
 
 #[cfg(test)]
 mod tests;

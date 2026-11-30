@@ -32,7 +32,7 @@ fn the_owners_signed_approval_passes_owner_approval_and_no_approval_does_not() {
             Vec::new(),
             Approval::Signed {
                 revision: "/changes/t/plans/1".to_owned(),
-                answer: "/a/1".to_owned()
+                answer: Some("/a/1".to_owned())
             }
         ),
         (Status::Pass, String::new())

@@ -148,7 +148,7 @@ fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signe
         older,
         Approval::Signed {
             revision: "/changes/t/plans/1".to_owned(),
-            answer: "/a/1".to_owned()
+            answer: Some("/a/1".to_owned())
         }
     );
     let none = signed(&named, &revisions, &answers, |_| Ok(None));
@@ -169,4 +169,70 @@ fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signe
         )))
     });
     assert!(matches!(unread, Approval::Unread(_)), "{unread:?}");
+}
+
+/// The `answer_digest` a Touch ID statement `shown` binds, if any.
+fn answer_digest_of(shown: &Shown) -> Option<String> {
+    let Shown::Record(bytes) = shown else {
+        panic!("a statement of changes.approve is a record");
+    };
+    let record: Value = serde_json::from_slice(bytes).unwrap();
+    record["answer_digest"].as_str().map(str::to_owned)
+}
+
+/// An approval that binds the answer's current digest covers the answer;
+/// one signed before rounds, with no digest, approves the plan and covers
+/// no answer; and once the answer is edited, the approval that bound its
+/// old content approves nothing.
+#[test]
+fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it_bound() {
+    let named = observed(PATH);
+    let answers = chosen(&named);
+    let revisions = [(PLAN.to_owned(), content("sha256:1"))];
+    let report = || DecideReport {
+        capability: "changes.approve".to_owned(),
+        path: PATH.parse().unwrap(),
+        effect: None,
+    };
+    let (_, (_, body)) = named
+        .records
+        .records
+        .iter()
+        .find(|(p, _)| p == "/a/1")
+        .unwrap();
+    let bound = crate::round::digest(body);
+    let owner_signed = |digest: Option<String>| {
+        move |shown: &Shown| Ok((answer_digest_of(shown) == digest).then(report))
+    };
+    assert_eq!(
+        signed(
+            &named,
+            &revisions,
+            &answers,
+            owner_signed(Some(bound.clone()))
+        ),
+        Approval::Signed {
+            revision: PLAN.to_owned(),
+            answer: Some("/a/1".to_owned())
+        }
+    );
+    assert_eq!(
+        signed(&named, &revisions, &answers, owner_signed(None)),
+        Approval::Signed {
+            revision: PLAN.to_owned(),
+            answer: None
+        }
+    );
+    let mut edited = observed(PATH);
+    let answer = (edited.records.records.iter_mut())
+        .find(|(p, _)| p == "/a/1")
+        .unwrap();
+    (answer.1)
+        .1
+        .insert("words".to_owned(), json!("Changed after signing."));
+    let answers = chosen(&edited);
+    assert_eq!(
+        signed(&edited, &revisions, &answers, owner_signed(Some(bound))),
+        Approval::None
+    );
 }

@@ -1033,6 +1033,16 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "options": [{"id": "accept", "text": "Accept it"}],
     });
     board.write("projects/x/questions/a1.json", &question.to_string());
+    // The round binds the question the answer answers, so the owner signs
+    // the answer again once its question is written.
+    let unsigned = board.refusal("advance", &path());
+    assert!(
+        unsigned
+            .to_string()
+            .contains("changes::ux::acceptance_not_owner"),
+        "{unsigned}"
+    );
+    board.sign(&["/projects/x/answers/a1"]);
     assert_eq!(advanced(&board), "land");
 }
 

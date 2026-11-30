@@ -833,6 +833,18 @@ impl Personal {
     /// Runs `board` in `directory` with the known boards file, the signer
     /// and the allowed signers file, and `stdin` as its standard input.
     fn run_in(&self, directory: &Path, arguments: &[&str], stdin: &str) -> Output {
+        self.run_as(None, directory, arguments, stdin)
+    }
+
+    /// [`Personal::run_in`] with `BOARD_PLUGIN` set to `plugin`, as a
+    /// plugin's own process runs `board`.
+    fn run_as(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+    ) -> Output {
         let context = Context {
             start: directory.to_path_buf(),
             home: None,
@@ -844,6 +856,7 @@ impl Personal {
             attention_allowed_signers: Some(self.signer.allowed()),
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
+                plugin: plugin.map(OsString::from),
                 ..board_plugin::Environment::default()
             },
             complete: None,

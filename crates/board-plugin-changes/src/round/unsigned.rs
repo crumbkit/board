@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 
 use board_ops::{Host, PluginError};
 
-use super::{Output, Rounds, Unsigned, UnsignedChange, approved, attached_records, candidates};
+use super::{
+    Output, Rounds, Unsigned, UnsignedChange, approved, attached_records, candidates, signed,
+};
 use crate::board::{readable, rows, text};
 use crate::change::{change_types, parsed, revisions};
 use crate::gates::Observed;
@@ -42,7 +44,8 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
             .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
         observed.approval = crate::approve::approval(host, &observed)?;
         let found = candidates(&observed.records, &observed.accepted);
-        let mut signed: BTreeSet<String> = rounds.cover(&root, &found).map_err(unread)?;
+        let covered = signed(host, &root, &observed.records, &observed.accepted, &rounds);
+        let mut signed: BTreeSet<String> = covered.paths;
         signed.extend(approved(&observed.approval));
         let left: Vec<String> = (found.iter())
             .map(|(each, _)| (*each).to_owned())

@@ -2,7 +2,7 @@
 //! carries, so an added path that is not a test, doc or CHANGELOG path
 //! brings the plan back to the owner after plan.
 
-use crate::flow::{self, Kind as CheckKind};
+use crate::flow::{self, Kind as CheckKind, Where};
 use crate::gates::revision::{self, Standing};
 use crate::gates::{Check, Observed, Status, interpret, kinds};
 
@@ -45,9 +45,14 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 
 /// What a check that counts the owner's answers says, as
 /// `kinds::owners_judged` judges it, or for a carried check: missing only
-/// when no approval counts and at least one lapsed through an added path
-/// that is not a test, doc or CHANGELOG path, or when Board refused to list
+/// when no approval counts and at least one approving record lapsed through
+/// an added path (`revision::differences`), or when Board refused to list
 /// the plan's revisions. After plan, any other lapse is not judged.
+///
+/// An approval counts only when the owner signed it, but the lapse is judged
+/// over every approving record, signed or not: a change past plan whose
+/// approval no round covers yet keeps its phase, and still waits on the
+/// owner once a later revision adds a path that lapses that approval.
 pub(crate) fn owners_judged(
     observed: &Observed,
     each: &flow::Check,
@@ -63,9 +68,14 @@ pub(crate) fn owners_judged(
     let rules = each.conditions.as_ref().unwrap_or(&revision::NONE);
     let judged = revision::approvals(observed, each, rules, None);
     let counts = judged.iter().any(|(_, standing)| standing.counts());
-    let by_paths: Vec<(String, Standing)> = (judged.into_iter())
-        .filter(|(_, standing)| standing.lapsed_by_paths())
-        .collect();
+    let unsigned = Where {
+        owner_signed: None,
+        ..rules.clone()
+    };
+    let by_paths: Vec<(String, Standing)> = (revision::approvals(observed, each, &unsigned, None)
+        .into_iter())
+    .filter(|(_, standing)| standing.lapsed_by_paths())
+    .collect();
     Some(match revision::lapsed(observed, &by_paths) {
         Some(lapsed) if !counts => Err(lapsed),
         _ => Ok(String::new()),

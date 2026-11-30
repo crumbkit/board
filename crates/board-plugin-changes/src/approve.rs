@@ -56,13 +56,30 @@ struct Content {
 
 /// What the Touch ID statement shows: the change, its plan and the plan's
 /// content, and the answer the approval follows with the text of the
-/// option the owner chose. The effect's id covers all of it.
-fn shown(observed: &Observed, plan: &str, content: &Content, answer: &str, chosen: &str) -> Shown {
-    let record = json!({
+/// option the owner chose and, since rounds, the SHA-256 of the answer's
+/// content, so an edit of the answer voids the approval. The effect's id
+/// covers all of it. An approval signed before rounds has no
+/// `answer_digest`; it still approves the plan but covers no answer.
+fn shown(
+    observed: &Observed,
+    plan: &str,
+    content: &Content,
+    (answer, chosen): (&str, &str),
+    answer_digest: Option<&str>,
+) -> Shown {
+    let mut record = json!({
         "change": observed.path, "plan": plan, "plan_title": content.title,
         "plan_digest": content.digest, "answer": answer, "chosen": chosen,
     });
+    if let Some(digest) = answer_digest {
+        record["answer_digest"] = json!(digest);
+    }
     Shown::Record(serde_json::to_vec(&record).expect("a record of strings serializes"))
+}
+
+/// The SHA-256 of the attached answer at `answer` as a round names it.
+fn answer_digest(observed: &Observed, answer: &str) -> Option<String> {
+    (observed.records.get(answer)).map(|(_, body)| crate::round::digest(body))
 }
 
 /// The plan at `plan` as it is now.
@@ -114,7 +131,14 @@ pub(crate) fn approve(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let (plan, answer, option) = followed(&observed)?;
     let content = content(host, &observed, &plan)?;
     let at = logical(&path, "decide")?;
-    let shown = shown(&observed, &plan, &content, answer, option);
+    let digest = answer_digest(&observed, answer);
+    let shown = shown(
+        &observed,
+        &plan,
+        &content,
+        (answer, option),
+        digest.as_deref(),
+    );
     let decided = host.decide(APPROVE, &at, Some(&shown));
     Ok(to_value(outcome(
         path.clone(),
@@ -225,18 +249,26 @@ fn signed(
 ) -> Approval {
     for (revision, content) in revisions {
         for (answer, option) in answers {
-            match decided(&shown(observed, revision, content, answer, option)) {
-                Ok(Some(_)) => {
-                    return Approval::Signed {
-                        revision: revision.clone(),
-                        answer: (*answer).to_owned(),
-                    };
+            let digest = answer_digest(observed, answer);
+            // An approval that binds the answer's current content covers the
+            // answer too; one signed before rounds approves only the plan.
+            for bound in [digest.as_deref(), None] {
+                match decided(&shown(observed, revision, content, (answer, option), bound)) {
+                    Ok(Some(_)) => {
+                        return Approval::Signed {
+                            revision: revision.clone(),
+                            answer: bound.map(|_| (*answer).to_owned()),
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(refusal) if refusal.code.as_str() == Code::SettingsNoPersonal.as_str() => {
+                        return Approval::None;
+                    }
+                    Err(refusal) => return Approval::Unread(refusal),
                 }
-                Ok(None) => {}
-                Err(refusal) if refusal.code.as_str() == Code::SettingsNoPersonal.as_str() => {
-                    return Approval::None;
+                if digest.is_none() {
+                    break;
                 }
-                Err(refusal) => return Approval::Unread(refusal),
             }
         }
     }

@@ -1,18 +1,27 @@
 //! Which answers and decisions a signature covers: the items of the
-//! owner's approved rounds, matched by board, path and current digest, and
-//! the answer a signed `changes.approve` followed.
+//! owner's approved rounds, matched by where the record lives and its
+//! current digest, with an answer's question and chosen option, and the
+//! answer a signed `changes.approve` followed.
+//!
+//! The owner reads only an item's line, so a round counts only when every
+//! item it names, rebuilt from the current records, is the item the owner
+//! signed, as `approve.rs::signed` rebuilds what `changes.approve` showed.
+//! A round that names more than [`MOST`] items, or that is kept at a path
+//! its items do not give, counts for nothing, since `changes round` never
+//! asks one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::Code;
 use board_ops::{Elsewhere, Host, Shown};
 use serde_json::{Map, Value};
 
-use super::{Item, ROUND, digest};
+use super::item::{Place, built, chosen, located};
+use super::{Item, MOST, ROUND, asked, digest};
 use crate::PLUGIN;
 use crate::board::{rows, text};
 use crate::change::Referenced;
-use crate::gates::kinds::ANSWER_TYPE;
+use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
 use crate::gates::{Approval, DECISION_TYPE};
 
 /// Every answered `changes.round` effect in the personal board.
@@ -20,11 +29,41 @@ const ANSWERED: &str = "SELECT logical, body FROM records WHERE code IS NULL \
      AND type = 'board/effect/v1' AND logical LIKE '/effects/answered/%' \
      AND json_extract(body, '$.op') = 'changes.round'";
 
+/// One answered round: the record the owner was shown, the path it was
+/// asked at, its effect's id, its items, and why it cannot count when
+/// `changes round` could not have asked it.
+struct Round {
+    record: Value,
+    at: String,
+    id: String,
+    items: Vec<Item>,
+    wrong: Option<String>,
+}
+
 /// The owner's answered rounds, read once from the personal board, which
 /// [`Rounds::cover`] confirms with `Host::decided`.
 pub(crate) struct Rounds<'h> {
     personal: Option<Box<dyn Host + 'h>>,
-    answered: Vec<(Value, String, Vec<Item>)>,
+    answered: Vec<Round>,
+}
+
+/// What the owner's rounds cover of a change's candidates: the paths, and a
+/// line for each round Board passed over because it could not confirm it.
+#[derive(Debug, Default)]
+pub(crate) struct Covered {
+    pub(crate) paths: BTreeSet<String>,
+    pub(crate) skipped: Vec<String>,
+}
+
+/// One answer or decision an owner check may count: its path as the change
+/// reads it, where it lives, its content and, for an answer, the question
+/// the owner checks read for it, which is the attached record at the path
+/// its `question` names.
+pub(crate) struct Candidate<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) place: Place,
+    pub(crate) body: &'a Map<String, Value>,
+    pub(crate) question: Option<&'a Map<String, Value>>,
 }
 
 impl<'h> Rounds<'h> {
@@ -51,45 +90,140 @@ impl<'h> Rounds<'h> {
         })
     }
 
-    /// Of `candidates`, the paths in the board whose root is `root` that an
-    /// approved round names with their current digest. Only a round that
-    /// names one of them is confirmed, with `Host::decided`, which checks
-    /// the owner's signature of it.
-    pub(crate) fn cover(
-        &self,
-        root: &str,
-        candidates: &[(&str, &Map<String, Value>)],
-    ) -> Result<BTreeSet<String>, String> {
-        let mut found = BTreeSet::new();
+    /// Whether any round was read, so a caller need not place candidates.
+    pub(crate) fn any(&self) -> bool {
+        self.personal.is_some() && !self.answered.is_empty()
+    }
+
+    /// Of `candidates`, read through `host`, whose board's root is `root`,
+    /// the paths that an approved round names with their current content.
+    /// Only a round that names one of them is rebuilt from the current
+    /// records and confirmed with `Host::decided`, which checks the owner's
+    /// signature of it. A round Board cannot confirm is passed over and
+    /// named in `skipped`, and the other rounds still count.
+    pub(crate) fn cover(&self, host: &dyn Host, root: &str, candidates: &[Candidate]) -> Covered {
+        let mut found = Covered::default();
         let Some(personal) = &self.personal else {
-            return Ok(found);
+            return found;
         };
-        for (record, effect_path, items) in &self.answered {
-            let matching = matching(items, root, candidates);
-            if matching.is_empty() || matching.iter().all(|each| found.contains(each)) {
+        let mut boards = Boards::new(host, root);
+        for round in &self.answered {
+            let matching = matching(&round.items, candidates);
+            if matching.is_empty() || matching.iter().all(|each| found.paths.contains(each)) {
                 continue;
             }
-            let Ok(at) = effect_path.parse() else {
+            let id = &round.id;
+            if let Some(why) = &round.wrong {
+                found
+                    .skipped
+                    .push(format!("round {id} {why}, so it counts for nothing"));
                 continue;
-            };
-            let bytes = serde_json::to_vec(record).expect("a parsed record serializes");
-            match personal.decided(ROUND, &at, Some(&Shown::Record(bytes))) {
-                Ok(Some(_)) => found.extend(matching),
-                Ok(None) => {}
-                Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {}
-                Err(refusal) => {
-                    return Err(format!("{} {}", refusal.code.as_str(), refusal.message));
+            }
+            match boards.rebuilt(&round.items) {
+                Err(why) => {
+                    found
+                        .skipped
+                        .push(format!("round {id} could not be rebuilt: {why}"));
+                    continue;
+                }
+                Ok(rebuilt) if same(&rebuilt, &round.items) => {}
+                Ok(rebuilt) => {
+                    if !stale(&rebuilt, &round.items) {
+                        found.skipped.push(format!(
+                            "round {id} shows a line or type its records do not give, so it \
+                             counts for nothing"
+                        ));
+                    }
+                    continue;
                 }
             }
+            let Ok(at) = round.at.parse() else {
+                continue;
+            };
+            let bytes = serde_json::to_vec(&round.record).expect("a parsed record serializes");
+            match personal.decided(ROUND, &at, Some(&Shown::Record(bytes))) {
+                Ok(Some(_)) => found.paths.extend(matching),
+                Ok(None) => {}
+                Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {}
+                Err(refusal) => found.skipped.push(format!(
+                    "round {id} could not be confirmed: {} {}",
+                    refusal.code.as_str(),
+                    refusal.message
+                )),
+            }
+        }
+        found
+    }
+}
+
+/// Whether a record `rebuilt` differs in content from the one `signed`
+/// names, as an edit after the round does: then the round no longer counts,
+/// and nothing is wrong with it.
+fn stale(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
+    (rebuilt.iter().zip(signed)).any(|(now, was)| {
+        now.as_ref().is_none_or(|now| {
+            (&now.digest, &now.question, &now.chosen) != (&was.digest, &was.question, &was.chosen)
+        })
+    })
+}
+
+/// Whether every record `rebuilt` gives the item the owner `signed`.
+fn same(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
+    rebuilt.len() == signed.len()
+        && (rebuilt.iter().zip(signed)).all(|(now, was)| now.as_ref() == Some(was))
+}
+
+/// The boards a round's items name, each opened once: the one the caller
+/// reads at its own root, and any other by its root.
+struct Boards<'a> {
+    host: &'a dyn Host,
+    root: &'a str,
+    opened: BTreeMap<String, Result<Box<dyn Host + 'a>, String>>,
+}
+
+impl<'a> Boards<'a> {
+    fn new(host: &'a dyn Host, root: &'a str) -> Self {
+        Self {
+            host,
+            root,
+            opened: BTreeMap::new(),
+        }
+    }
+
+    /// Each of `items` as [`built`] builds it from the current record, or
+    /// none when nothing readable is there now. `Err` says which board
+    /// Board could not open.
+    fn rebuilt(&mut self, items: &[Item]) -> Result<Vec<Option<Item>>, String> {
+        let mut found = Vec::with_capacity(items.len());
+        for item in items {
+            let holder: &dyn Host = if item.board == self.root {
+                self.host
+            } else {
+                let host = self.host;
+                let opened = (self.opened.entry(item.board.clone())).or_insert_with(|| {
+                    host.board(&Elsewhere::Directory(item.board.clone().into()))
+                        .map_err(|refusal| {
+                            format!(
+                                "{} cannot be opened: {} {}",
+                                item.board,
+                                refusal.code.as_str(),
+                                refusal.message
+                            )
+                        })
+                });
+                opened.as_deref().map_err(Clone::clone)?
+            };
+            found.push(built(holder, &item.board, &item.path).ok());
         }
         Ok(found)
     }
 }
 
-/// The shown record, path and items of the answered effect at `logical`
-/// whose content is `body`, when it is a `changes.round` of this plugin
-/// kept under its own id.
-fn parsed(logical: &str, body: &str) -> Option<(Value, String, Vec<Item>)> {
+/// The answered round at `logical` whose effect is `body`, when it is a
+/// `changes.round` of this plugin kept under its own id, with why it cannot
+/// count when it names no item or more than [`MOST`], or is kept at a path
+/// its items do not give.
+fn parsed(logical: &str, body: &str) -> Option<Round> {
     let effect = board_model::Effect::from_value(&serde_json::from_str(body).ok()?).ok()?;
     let id = logical.rsplit_once('/')?.1;
     if effect.op != ROUND || effect.plugin.as_str() != PLUGIN || effect.id() != id {
@@ -97,23 +231,46 @@ fn parsed(logical: &str, body: &str) -> Option<(Value, String, Vec<Item>)> {
     }
     let record = effect.record?;
     let items: Vec<Item> = serde_json::from_value(record.get("round")?.clone()).ok()?;
-    Some((record, effect.path, items))
+    let wrong = if items.is_empty() || items.len() > MOST {
+        Some(format!(
+            "names {} items where a round names 1 to {MOST}",
+            items.len()
+        ))
+    } else if asked(&items).0 != effect.path {
+        Some(format!(
+            "is kept at {}, which its items do not give",
+            effect.path
+        ))
+    } else {
+        None
+    };
+    Some(Round {
+        record,
+        at: effect.path,
+        id: id.to_owned(),
+        items,
+        wrong,
+    })
 }
 
-/// The paths of `candidates` that one of `items` names in the board at
-/// `root` with their current digest.
-pub(crate) fn matching(
-    items: &[Item],
-    root: &str,
-    candidates: &[(&str, &Map<String, Value>)],
-) -> Vec<String> {
+/// The paths of `candidates` that one of `items` names where the record
+/// lives with its current digest, and, for an answer, with the digest of
+/// the question the owner checks read for it and the option it chose there.
+pub(crate) fn matching(items: &[Item], candidates: &[Candidate]) -> Vec<String> {
     (candidates.iter())
-        .filter(|(path, body)| {
-            let digest = digest(body);
-            (items.iter())
-                .any(|item| item.board == root && item.path == *path && item.digest == digest)
+        .filter(|each| {
+            let digest = digest(each.body);
+            let question = each.question.map(super::digest);
+            let chosen = chosen(each.body, each.question);
+            (items.iter()).any(|item| {
+                item.board == each.place.root
+                    && item.path == each.place.inner
+                    && item.digest == digest
+                    && (item.kind != ANSWER_TYPE
+                        || (item.question == question && item.chosen.as_deref() == chosen))
+            })
         })
-        .map(|(path, _)| (*path).to_owned())
+        .map(|each| each.path.to_owned())
         .collect()
 }
 
@@ -136,10 +293,53 @@ pub(crate) fn candidates<'a>(
     found
 }
 
-/// The paths a signed `changes.approve` covers: the answer it followed.
+/// What the owner's `rounds` cover of the answers and decisions of
+/// `records` and `accepted`, read through `host`, whose root is `root`.
+/// Each is placed where it lives, so a record reached through a mount
+/// matches the item `changes round` gave it. When Board cannot place them,
+/// each counts as this board's own, which matches no item naming a mounted
+/// board's record.
+pub(crate) fn signed(
+    host: &dyn Host,
+    root: &str,
+    records: &Referenced,
+    accepted: &Referenced,
+    rounds: &Rounds,
+) -> Covered {
+    if !rounds.any() {
+        return Covered::default();
+    }
+    let found = candidates(records, accepted);
+    let paths: Vec<String> = found.iter().map(|(path, _)| (*path).to_owned()).collect();
+    let places = located(host, root, &paths).unwrap_or_default();
+    let question = |body: &Map<String, Value>| {
+        let path = body.get("question").and_then(Value::as_str)?;
+        (records
+            .of_type(QUESTION_TYPE)
+            .chain(accepted.of_type(QUESTION_TYPE)))
+        .find(|(each, _)| *each == path)
+        .map(|(_, body)| body)
+    };
+    let candidates: Vec<Candidate> = (found.iter().enumerate())
+        .map(|(at, (path, body))| Candidate {
+            path,
+            place: (places.get(at).cloned().flatten()).unwrap_or_else(|| Place {
+                root: root.to_owned(),
+                inner: (*path).to_owned(),
+                own: true,
+            }),
+            body,
+            question: question(body),
+        })
+        .collect();
+    rounds.cover(host, root, &candidates)
+}
+
+/// The paths a signed `changes.approve` covers: the answer it followed,
+/// when the approval binds that answer's content.
 pub(crate) fn approved(approval: &Approval) -> Option<String> {
     match approval {
-        Approval::Signed { answer, .. } => Some(answer.clone()),
+        Approval::Signed { answer, .. } => answer.clone(),
         Approval::None | Approval::Unread(_) => None,
     }
 }

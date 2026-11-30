@@ -157,6 +157,8 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
             .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
+        let added = crate::gates::revision::added_since_any(&found);
+        found.signing = crate::gates::revision::signing::named(host, &added).ok();
         found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {
@@ -181,10 +183,14 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
         (None, Some(root)) => round::root_of(std::path::Path::new(root)),
         _ => round::host_root(host)?,
     };
-    let candidates = round::candidates(&found.records, &found.accepted);
-    let signed = Rounds::read(host).and_then(|rounds| rounds.cover(&root, &candidates));
-    match signed {
-        Ok(signed) => found.covered = signed,
+    match Rounds::read(host) {
+        Ok(rounds) => {
+            let covered = round::signed(host, &root, &found.records, &found.accepted, &rounds);
+            found.covered = covered.paths;
+            if !covered.skipped.is_empty() {
+                found.covered_unread = Some(covered.skipped.join("; "));
+            }
+        }
         Err(why) => found.covered_unread = Some(why),
     }
     found.covered.extend(round::approved(&found.approval));
