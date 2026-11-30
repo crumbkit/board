@@ -13,6 +13,17 @@
 - `changes plan` no longer warns about a section that a check asks for
   only under answers the plan does not give, and `changes brief` names
   several missing rules in one `changes::brief::no_rule` warning.
+- `board handoff write`, its settling and `board handoff adopt` group
+  records by the board that holds them as well as by kind, subject and
+  role. A write for `/projects/lead` in a board that mounts another board
+  with a current `/projects/lead` handoff now succeeds and leaves that
+  record current; before, its put tried to supersede the mounted record and
+  was refused with `board::put::through_mount`. `board handoff show` without
+  `--role` prints the newest current record that has no role, and warns
+  `handoff::show::several_current` only when one board holds two current
+  records with the same role. When only records with a role are current,
+  it refuses with `handoff::show::none`, whose hint names each role's
+  `--role`, and `--kind` when the kind asked for is not handoff.
 - A commit after a review that edits the change's lifecycle doc keeps the
   review counting only when the doc is a Markdown file. When the lifecycle
   record names another kind of file as its doc, such as a crate's

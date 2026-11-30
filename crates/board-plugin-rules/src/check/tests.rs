@@ -35,7 +35,7 @@ pub(crate) struct Recording {
 
 impl Recording {
     /// How many queries were made since the last time calls were taken.
-    fn queries(&self) -> usize {
+    pub(crate) fn queries(&self) -> usize {
         (self.calls.borrow().iter())
             .filter(|call| **call == Call::Query)
             .count()
