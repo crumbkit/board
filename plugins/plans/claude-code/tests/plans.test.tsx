@@ -544,12 +544,14 @@ test('/yesterday reads the day from 07:00 in one query, opens the report pane an
   expect((await ui.find({ type: 'Markdown' }))?.text).toContain('- Keep the types at v1. `/projects/board/decisions/d1`, review wanted')
 })
 
-test("a question's detail in the report is answered when an answer names it, and its status otherwise", () => {
-  expect(REPORT_SQL).toContain(
-    "CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type = 'plans/answer/v1' AND " + NAMES + ')',
-  )
+test("a question's detail in the report is answered when an answer of either version names it, and its status otherwise", () => {
+  const answers = "IN ('plans/answer/v1', 'plans/answer/v2')"
+  const questions = "IN ('plans/question/v1', 'plans/question/v2')"
+  expect(REPORT_SQL).toContain(`CASE WHEN EXISTS (SELECT 1 FROM records a, records q WHERE q.logical = r.logical AND a.type ${answers} AND ${NAMES})`)
   expect(REPORT_SQL).toContain("THEN 'answered' ELSE json_extract(r.body, '$.status') END")
-  expect(REPORT_SQL).toContain(`LEFT JOIN records q ON q.type = 'plans/question/v1' AND ${NAMES}`)
+  expect(REPORT_SQL).toContain(`FROM w, records r WHERE r.type ${questions}`)
+  expect(REPORT_SQL).toContain(`LEFT JOIN records q ON q.type ${questions} AND ${NAMES}`)
+  expect(REPORT_SQL).toContain(`WHERE a.type ${answers}`)
 })
 
 test("a stub's detail in the report is the first of its urls, where the runs mod writes the pull request", () => {
@@ -679,6 +681,36 @@ test('a round too long for the owner to read asks again for half the answers, an
   expect(rounds(ran)).toHaveLength(3)
   expect(rounds(ran)[2]).toEqual(['--personal', 'call', 'changes.round', a(3)])
   expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
+})
+
+test('an answer too long to sign on its own leaves the queue, and the answers after it are asked in the next round', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const queue = three()
+  const tooLong = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::too_long', message: 'the words of /projects/home/answers/a1 hold 900 characters' })
+  const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
+  const a = (n: number) => `--records=/projects/home/answers/a${n}`
+  // The first answer alone is too long; any round that names it is refused.
+  const round = (records: string[]) => (records.includes(a(1)) ? { exitCode: 1, stdout: tooLong } : asked)
+  const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
+  await start($)
+  for (const path of queue.first) {
+    const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+    await ui.press({ key: `${path}#a` })
+    await ui.unmount()
+  }
+  expect(rounds(ran)).toEqual([
+    ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
+    ['--personal', 'call', 'changes.round', a(1), a(2)],
+    ['--personal', 'call', 'changes.round', a(1)],
+    ['--personal', 'call', 'changes.round', a(2), a(3)],
+  ])
+  expect(toasts.pop()).toBe(
+    'Answered, and sent to local_ab12. The round of 2 answers waits for one Touch ID in the effects band; /projects/home/answers/a1 cannot be signed in a round (changes::round::too_long the words of /projects/home/answers/a1 hold 900 characters), so it left the queue',
+  )
+  // The answers after it were asked, so nothing is left for a Sign answers button to ask.
+  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+  await expect(again.press({ key: 'sign' })).rejects.toThrow('no Button')
+  expect(rounds(ran)).toHaveLength(4)
 })
 
 test('the toast words the round by the state changes.round returns', () => {

@@ -52,6 +52,10 @@ const LISTED = 100
 const ROUND_MOST = 20
 // The code changes.round refuses a round with when its lines are too long for the owner to read.
 const TOO_LONG = 'changes::round::too_long'
+// The codes changes.round refuses one answer with that asking again cannot fix: the answer
+// itself is too long, holds a hidden character, names a record its board does not hold, or
+// answers a question with a repeated option id.
+const UNSIGNABLE = [TOO_LONG, 'changes::round::hidden_character', 'changes::round::unbound', 'changes::round::repeated_option']
 
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
@@ -341,25 +345,38 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
  * answers the pane recorded, at most ROUND_MOST of them, since only a signed
  * round proves he gave them. The toast's sentence about it; empty when the
  * pane recorded none. The answers stay listed for the next round when Board
- * did not ask.
+ * did not ask. An answer that changes.round refuses on its own for a reason
+ * asking again cannot fix leaves the queue, so the answers after it are
+ * still asked, and the toast names it.
  */
 async function signRound($: EngineInterface, options: PluginOptions, local: Local): Promise<string> {
   let records = local.unsigned.slice(0, ROUND_MOST)
-  if (records.length === 0) return ''
+  const dropped: string[] = []
+  const said = () => dropped.map(each => `; ${each}`).join('')
   for (;;) {
+    if (records.length === 0) return said() === '' ? '' : `.${said().slice(1)}`
     const ran = await board($, options, ['call', 'changes.round', ...records.map(r => `--records=${r}`)], ANSWER_MS).catch(() => null)
     if (ran?.exitCode === 0) {
       local.unsigned = local.unsigned.filter(r => !records.includes(r))
       const left = local.unsigned.length
-      return roundText(records, parseRound(ran.stdout)) + (left === 0 ? '' : `; ${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`)
+      return roundText(records, parseRound(ran.stdout)) + (left === 0 ? '' : `; ${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`) + said()
     }
+    const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
+    const code = ran === null ? undefined : refused(ran.stdout)?.split(' ')[0]
     // A round whose lines the owner cannot read in the signer's time asks for half as many answers; the rest wait for the next round.
-    if (ran !== null && records.length > 1 && refused(ran.stdout)?.split(' ')[0] === TOO_LONG) {
+    if (records.length > 1 && code === TOO_LONG) {
       records = records.slice(0, Math.ceil(records.length / 2))
       continue
     }
-    const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
-    return `. No round was asked (${why}); run ${roundCommand(records)}`
+    // One answer no round can name leaves the queue, and the next round asks the answers after it.
+    if (records.length === 1 && code !== undefined && UNSIGNABLE.includes(code)) {
+      const [answer] = records
+      local.unsigned = local.unsigned.filter(r => r !== answer)
+      dropped.push(`${answer} cannot be signed in a round (${why}), so it left the queue`)
+      records = local.unsigned.slice(0, ROUND_MOST)
+      continue
+    }
+    return `. No round was asked (${why}); run ${roundCommand(records)}` + said()
   }
 }
 
