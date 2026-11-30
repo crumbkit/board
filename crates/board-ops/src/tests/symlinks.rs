@@ -113,6 +113,11 @@ fn listed(links: usize, link: impl Fn(&board_scenario::Scenario, usize)) -> [usi
     for at in 0..links {
         link(&scenario, at);
     }
+    // A warm walk trusts a directory's listing only when the directory was
+    // modified in an earlier whole second than the cold walk began in.
+    // Every directory is dated an hour ago, so the warm walks trust what
+    // the cold one listed whatever second the test runs in.
+    scenario.settle_directories();
     let cache = tempfile::tempdir().unwrap();
     let board = open(&scenario);
     let repository = board.repository();
@@ -143,7 +148,10 @@ fn checking_symlinked_mount_pointers_lists_as_many_directories_however_many_ther
                 Item::Symlink(&format!("../mounts/m{at}.json")),
             );
     };
-    assert_eq!(listed(5, link), listed(25, link));
+    // The settled directories make the counts independent of the clock, so
+    // they are pinned: equal counts that both grew would otherwise pass.
+    assert_eq!(listed(5, link), [12, 3, 3]);
+    assert_eq!(listed(25, link), [12, 3, 3]);
 }
 
 #[test]
@@ -162,5 +170,8 @@ fn indexing_symlinks_whose_role_differs_from_their_files_lists_as_many_directori
                 Item::Symlink(&format!("../data/f{at}.md")),
             );
     };
-    assert_eq!(listed(5, link), listed(25, link));
+    // Pinned as in the mount-pointers test: once the cold walk has listed
+    // and indexed every directory, the warm walks list none of them again.
+    assert_eq!(listed(5, link), [12, 0, 0]);
+    assert_eq!(listed(25, link), [12, 0, 0]);
 }
