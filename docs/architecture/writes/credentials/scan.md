@@ -2,6 +2,25 @@
 
 This file holds detail for docs/architecture/writes.md, Credentials.
 
+## Threat model
+
+The scan protects against a credential written by mistake into a record,
+an attachment, a path or a commit message, and it refuses the write when
+gitleaks cannot run. It does not try to stop someone who means to store
+or push a credential and shapes the input to get past gitleaks. Some
+defences below go further, but these are known limits, not guarantees:
+
+- Encodings. A message stored under another encoding header such as
+  `IBM037`, text in UTF-16, compressed bytes, rot13 or a token split by
+  zero-width characters.
+- NUL bytes inside a message or a file.
+- File-type signatures that make gitleaks skip its input, at byte 0 or at
+  a fixed offset.
+- Matches cut across a blank line of the input, across Board's windows,
+  or longer than the 12,000 bytes two windows share (Open cases below).
+- A `Board` opened in code without `Board::scan_with`, which commits
+  unscanned.
+
 Every write that reaches `Board::write_all` is checked for credentials
 before `stage_commit`, so no git object holds a credential Board refused.
 This covers `board put`, `put --file`, `put --batch`, a put through a
