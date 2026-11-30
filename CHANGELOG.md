@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The changes gates count an answer or a decision as the owner's only when
+  the owner signed it: an approved `changes round` names it with its current
+  content, or a signed `changes.approve` followed it. An answer's
+  `written_by` and a decision's `by.person` no longer pass an owner check.
+  `changes round --records <path>...` asks the owner to sign up to 20
+  answers and decisions with one Touch ID, and `changes round --unsigned
+  true` lists the attached ones no signature covers. The questions pane
+  asks one round of the answers it recorded when its list empties or the
+  owner presses "Sign answers".
 - `board rules check` applies each pattern rule that names `paths` to the
   files it covers under the checked path, and lists it in a new `patterns`
   list with the number of files read and the first 20 matches, each with

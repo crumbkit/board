@@ -51,9 +51,10 @@ in. `<project>` names what the record concerns, such as the repository
    a typo, record it again under the right name and remove the first with
    `board rm`.
 
-   A change's owner checks count a decision only when its `by.person` is
-   set and its `written_by` is empty. They count an answer when its
-   `by.person` or its `written_by` is set. A decision approves a change's
+   A change's owner checks count an answer or a decision only when the
+   owner signed it in a round, which
+   `board --personal changes round --records <path>...` asks for with one
+   Touch ID. `by.person` and `written_by` are labels no gate reads. A decision approves a change's
    plan only when its `--decides` is the plan revision it approves and its
    `--refs` name the change.
    When the owner approves in chat, record his approval with his name as
@@ -61,7 +62,8 @@ in. `<project>` names what the record concerns, such as the repository
 
        board -C <board> plans decide --project <project> --decision '<the owner> approves the plan <plan record>.' --why 'Asked whether he approves the plan, <the owner> answered "<his words>".' --decides '<plan record>' --refs '/changes/<name>' --person '<the owner>' --session <your local_ id>
 
-   Set `--person` only for a decision the owner made. A decision you make
+   Then ask him to sign the decision in a round. Set `--person` only for a
+   decision the owner made. A decision you make
    yourself names your `--session` or `--program`.
 3. When the decision belongs to a change, attach it:
 

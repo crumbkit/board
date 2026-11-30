@@ -60,9 +60,10 @@ stays listed until `plans.open` stops listing it.
 The answer carries `written_by: "plans/pane-answer"`. In the desktop app the
 mod also passes `--session` with this session's id from
 `CLAUDE_CODE_HOST_SESSION_ID`, so the answer's `by` is
-`{"session": <local_ id>}`, the same form questions use. Elsewhere no
+`{"session": <local_ id>}`. Elsewhere no
 `local_` id names the session, so `by` is left out. Answering needs no Touch
-ID, because the press is the owner's own.
+ID; the owner later signs the pane's answers in one round
+(docs/architecture/writes/rounds/README.md).
 
 The answer is recorded in Board whether or not the asking session hears of
 it. After the write, the mod sends the asking session, and each session in

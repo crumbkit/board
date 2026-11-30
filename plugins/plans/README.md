@@ -70,20 +70,18 @@ so it is written at its path. Its schema declares its folder too, so
 Such a stub names its plugin and hook in `written_by`, such as
 `runs/pr-create`, and the agent fills in `why` on its next turn.
 
-The changes plugin's owner checks count a decision as the owner's only when
-its `written_by` is empty and its `by.person` is a string that is not empty.
-They count an answer as the owner's when its `by.person` or its
-`written_by` is a string that is not empty, since an answer's `written_by`
-names the owner's surface. They compare the person with no name, so any
-writer can set it, and any writer can set `written_by` too. Only the owner's
-Touch ID approval of `changes.approve` proves the owner chose; the questions
-pane asks for it after an answer whose chosen option names the change it was
-attached to. An option that names `<change>#<check id>` names a check,
+The changes plugin's owner checks count an answer or a decision only when
+the owner signed it, in a round of `changes round` that names it with its
+current content or with a `changes.approve` that followed it. Any writer
+can set `by.person` and `written_by`, so no gate reads them. The questions
+pane asks one round of the answers it recorded when its list empties or the
+owner presses "Sign answers". An option that names `<change>#<check id>` names a check,
 not the change, so it waives that check and asks for no approval. A
 decision approves a change's plan only when its `decides` is the plan
 revision it approves and its `refs` name the change; what its words say never decides
 it. An agent that records an approval the owner gave in chat names the
-owner as `person` and quotes the owner's words in `why`:
+owner as `person`, quotes the owner's words in `why`, and then asks the
+owner to sign the decision in a round:
 
 ```json
 {
@@ -282,9 +280,9 @@ question (`plans::answer::already_answered`), the question's status is not
 (`plans::answer::unknown_option`), or the option is `none` without words
 (`plans::answer::words_needed`). A question changed after the read fails with
 `plans::board::refused`, carrying Board's `board::put::stale`. It asks for no
-Touch ID. The pane then runs `changes.approve` on the attached change when
-the chosen option's text names it, and the owner approves that effect with
-Touch ID.
+Touch ID. The pane keeps the path of each answer it records, and asks the
+owner to sign them all with one `changes.round` when its list empties or he
+presses "Sign answers".
 
 `board plans withdraw --path <question> --reason <text>` withdraws a
 question that no longer matters: it rewrites the question with `status:

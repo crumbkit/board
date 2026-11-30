@@ -92,21 +92,21 @@ in full what each word reads, writes and refuses, under "Capabilities".
    issue or pull request with `board -C <board> github ref --ref
    <owner>/<repo>#<number>` and attach it with `--ticket` or `--pull`.
 6. Owner checks (`owner-approval`, `data-signed`, `rechecks`, `mockups` and
-   waivers) count only attached records that name the owner. Never write one
-   on your own: `by` and `written_by` are claims any writer can make, and
-   only the owner's Touch ID approval proves he chose. A plan that answers
-   `ux` none and `data` none needs no approval. Otherwise file the approval
-   question with `board -C <board> changes ask`, which writes one question
+   waivers) count only attached answers and decisions the owner signed.
+   `by` and `written_by` are claims any writer can make, so no gate reads
+   them. A plan that answers `ux` none and `data` none needs no approval.
+   Otherwise file the approval question with `board -C <board> changes ask`,
    whose approving option passes `owner-approval`, `data-signed` and
    `mockups` together, and attach the question and the answer. Record the
-   owner's reply to it with `plans answer`, never as a decision. After the
-   answer, `board call changes.approve --path /changes/<name>` asks for the
-   owner's Touch ID approval. When you record an approval he gave in chat,
-   write the decision as the plans skill says, with `by.person`, his words
-   in `why`, the change in `refs` and the approved plan revision in
-   `decides`. An approval lapses when a later revision changes the plan's
-   `answers` or its Outcome, Out of scope, UX or Data section; ask again
-   with `changes ask` or `changes approve`. As a reviewer, raise a finding
+   owner's reply with `plans answer`, never as a decision. Then
+   `board --personal changes round --records <answer>...` asks him to sign
+   up to 20 answers and decisions with one Touch ID;
+   `changes round --unsigned true` lists those no signature covers yet.
+   Record an approval he gave in chat as the plans skill says, then put the
+   decision in a round. A record edited after its round stops counting. An
+   approval lapses when a later revision changes the plan's `answers` or
+   its Outcome, Out of scope, UX or Data section; ask again with
+   `changes ask`. As a reviewer, raise a finding
    when a routine rewrite alters what the owner approved. When you write an
    option by hand that agrees a mockup or waives a check
    (`/changes/<name>#<check id>`), name the mockup or the check only in that
