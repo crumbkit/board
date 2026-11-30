@@ -631,3 +631,53 @@ fn every_file_the_evals_readme_or_skill_names_as_beside_it_is_installed_beside_i
         }
     }
 }
+
+/// The files below `relative`, by their path within it, in sorted order.
+fn files_below(home: &Scenario, relative: &str) -> Vec<String> {
+    let root = path(home, relative);
+    let mut pending = vec![root.clone()];
+    let mut found = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let entry = entry.unwrap().path();
+            if entry.is_dir() {
+                pending.push(entry);
+            } else {
+                let within = entry.strip_prefix(&root).unwrap();
+                found.push(within.to_string_lossy().into_owned());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn install_writes_the_changes_skill_s_guide_leaves_beside_its_skill() {
+    let home = Scenario::new();
+    let (code, _) = skills(&home, "install", &[]);
+    assert_eq!(code, 0);
+    let installed = files_below(&home, "skills/changes");
+    for leaf in ["plan", "build", "owner", "land"] {
+        let leaf = format!("guide/{leaf}.md");
+        assert!(installed.contains(&leaf), "{leaf} in {installed:?}");
+        let shipped = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/changes/");
+        assert_eq!(
+            text(&path(&home, &format!("skills/changes/{leaf}"))),
+            text(&Path::new(shipped).join(&leaf))
+        );
+    }
+    let skill = text(&path(&home, "skills/changes/SKILL.md"));
+    assert!(skill.contains("guide/plan.md"), "{skill}");
+}
+
+#[test]
+fn a_plugin_with_no_guide_folder_installs_its_skill_and_readme_alone() {
+    let home = Scenario::new();
+    let (code, _) = skills(&home, "install", &[]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        files_below(&home, "skills/github"),
+        [".board-skill", "README.md", "SKILL.md"]
+    );
+}

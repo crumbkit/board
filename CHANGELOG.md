@@ -16,13 +16,19 @@
   `--apply` writes one only for a board that holds none, such as one an
   older Board made, and prints `board/id-show-report/v1` with `--json`.
   A built-in plugin reads the id through `Host::board_id` and
-  `Host::board_id_at`.
+  `Host::board_id_at`. A sync whose merge would replace the id a clone
+  holds, such as when two clones each drew one before either pulled, is
+  refused with `board::config::board_id_changed` before HEAD moves. A
+  `board_id` that is not an id keeps reads working and refuses writes with
+  `board::config::min_board_unreadable`. `board upgrade check` prints the
+  id beside the floor.
 - Autosync names each board by its id, or by its canonical directory when
   it has none, never by its folder's name, so two boards in folders of one
   name keep their own status and task. Each status entry gains `board_id`
   and `path`, and a failing board's task ends with `Board id: <id>`, or
   `Board path: <path>`. A task written before this release is found once
-  by its title and rewritten with that line.
+  by its title and rewritten with that line, and a status entry written
+  before this release is matched by the board's name once.
 - `share to` prints the destination's board id as `board`, and its `next`
   command passes it as `--board <id>`. A write whose `--board` names an id
   the destination does not hold is refused with `share::to::other_board`
@@ -31,6 +37,20 @@
   board by its id in place of its origin. `check`, `get`, `ls`, `refs` and
   `uri` resolve such a URI to the board that holds the id, and a board with
   no id is refused with `board::uri::no_board_id`.
+- A plugin command's `--help` lists each input property that goes only on
+  stdin on its own line, with the description its input schema gives it,
+  so `board changes plan --help` explains `answers`, `considered` and
+  `owed`. A property with no description is listed by name.
+- The changes skill is a short entry file that names a guide leaf for each
+  part of the work: `guide/plan.md`, `guide/build.md`, `guide/owner.md` and
+  `guide/land.md`. `board skills install` writes every file under a
+  plugin's `guide/` folder beside that plugin's skill. The changes, github,
+  artifacts, tasks, share, notes and handoff-records skills no longer
+  repeat what a refusal's message, a gate's remedy, a phase's instruction
+  or a command's help already says.
+- `cargo xtask lint` holds each Markdown file under a plugin's `guide/`
+  folder to the skills budget, as it holds a skill's body.
+
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

@@ -69,7 +69,18 @@ fn a_plugins_own_skill_embeds_its_skill_and_readme_and_a_skills_folder_embeds_it
         let skill = SKILLS.iter().find(|skill| skill.name == name).unwrap();
         skill.files.iter().map(|(path, _)| *path).collect()
     };
-    assert_eq!(files("changes"), ["SKILL.md", "README.md"]);
+    assert_eq!(
+        files("changes"),
+        [
+            "SKILL.md",
+            "README.md",
+            "guide/build.md",
+            "guide/land.md",
+            "guide/owner.md",
+            "guide/plan.md"
+        ]
+    );
+    assert_eq!(files("github"), ["SKILL.md", "README.md"]);
     assert_eq!(files("understanding-check"), ["SKILL.md"]);
 }
 

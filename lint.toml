@@ -53,10 +53,11 @@ max_words = 1300
 # set when that body held 2,222 words. Lowered to that 2,350 on 2026-11-29,
 # as the owner chose, once the changes skill left its usage detail to the
 # plugin's README and the command help.
-# /changes/skills-keep-judgement-tools-carry-usage lowers max_words to 1,000
-# once the changes skill splits. Move detail into a leaf file beside the
-# SKILL.md once a body passes 85% of max_words, rather than trimming to stay
-# under it.
+# The budget stays at 2,350 after the changes skill split into an entry file
+# and guide leaves. Each Markdown file under a plugin's guide/ directory is
+# a leaf that the plugin's skill ships and links, and each leaf is held to
+# max_words as a body. Move detail into a guide leaf once a body passes 85%
+# of max_words, rather than trimming to stay under it.
 [skills]
 directory = "plugins"
 max_words = 2350
