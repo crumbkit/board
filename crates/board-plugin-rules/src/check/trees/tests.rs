@@ -308,3 +308,51 @@ fn a_v1_budget_rule_beside_a_tree_rule_reads_as_before() {
     );
     assert_eq!(row(&output)["rule"], "/rules/tree");
 }
+
+#[test]
+fn a_doc_board_cannot_read_is_unreadable_and_fails_the_rule_and_its_readable_twin_passes() {
+    let rule = tree(&["docs/*"], &[400, 800], &json!({}));
+    for (text, readable) in [("{\"$type\": ", false), ("{\"a\": 1}", true)] {
+        let (_scenario, host) = recording(&[("rules/tree.json", &rule), ("docs/a.json", text)]);
+        let output = check(&host, &json!({})).unwrap();
+        let row = row(&output);
+        assert_eq!(output["passed"], readable, "{output}");
+        let files: Vec<&Value> = (row["unreadable"].as_array().unwrap().iter())
+            .map(|item| &item["file"])
+            .collect();
+        if readable {
+            assert!(files.is_empty(), "{row}");
+        } else {
+            assert_eq!(files, [&json!("/docs/a")], "{row}");
+        }
+    }
+}
+
+#[test]
+fn a_doc_that_is_not_utf8_counts_against_its_budget_and_no_link_in_it_is_followed() {
+    let rule = tree(&["DOCS.md", "docs/*"], &[400, 3], &json!({"links": true}));
+    let scenario = Scenario::new();
+    scenario.write(
+        "docs/bin.md",
+        board_scenario::Item::Bytes(b"\xff\xfe [B](b.md) one two"),
+    );
+    let host = crate::check::tests::enabling_in(
+        &scenario,
+        &["controls"],
+        &[
+            ("rules/tree.json", &rule),
+            ("DOCS.md", "[Bin](docs/bin.md)"),
+            ("docs/b.md", "Linked from bin."),
+        ],
+    );
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    let row = row(&output);
+    assert_eq!(
+        row["over_level"],
+        json!([{"file": "/docs/bin.md", "level": 2, "used": 4, "max": 3}]),
+        "{row}"
+    );
+    assert_eq!(row["unreached"], json!(["/docs/b.md"]), "{row}");
+    assert_eq!(row["unreadable"], json!([]), "{row}");
+}
