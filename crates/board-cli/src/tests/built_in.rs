@@ -949,6 +949,7 @@ mod autosync;
 mod boundary;
 mod changes;
 mod evals;
+mod foreign;
 mod github;
 mod handoff;
 mod init;
@@ -964,6 +965,7 @@ mod prompts;
 mod review;
 mod rules;
 mod runs;
+mod service_map;
 mod share;
 mod tasks;
 

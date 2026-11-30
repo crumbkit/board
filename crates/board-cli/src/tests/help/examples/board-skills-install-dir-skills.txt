@@ -7,6 +7,7 @@ written  boundary             skills/boundary
 written  changes              skills/changes
 written  evals                skills/evals
 written  flow                 skills/flow
+written  foreign              skills/foreign
 written  github               skills/github
 written  handoff-records      skills/handoff-records
 written  jira                 skills/jira
@@ -19,6 +20,7 @@ written  priorities           skills/priorities
 written  prompts              skills/prompts
 written  review               skills/review
 written  rules                skills/rules
+written  service-map          skills/service-map
 written  share                skills/share
 written  suite-loop           skills/suite-loop
 written  tasks                skills/tasks

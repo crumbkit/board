@@ -16,6 +16,36 @@
 - A plan revision that only adds paths keeps the owner's approval, unless a
   signing-owner rule names an added path. Past plan, an approval no round
   covers yet still lapses when a revision adds such a path.
+- The new `foreign` plugin writes foreign references, `foreign/ref/v1`
+  records at `/foreign/<slug>` that stand for a record in another board, a
+  page, or a thing that is only named. `board foreign add --title <t>
+  --target <path>` names a record in a mounted board by its repository
+  record and its stable id, never its path, and writes the repository
+  record when the board lacks it. `--target` works only for a record that
+  has an id, and records get ids only from the record-ids backfill, which
+  a later release brings, so until then a reference names a page or a
+  named thing. The boundary checks the title, slug, description, url and
+  the far board's remote before anything is written. `board foreign resolve` reads each
+  reference's far record live, so a rename or a move there keeps it
+  resolved, and `board foreign list` lists them with how many local
+  records name each.
+- A priorities entry's `covers` may name a foreign reference, and
+  `board priorities list` shows its resolved row. The `priorities/list/v1`
+  schema gains the type in place. A board that still holds the earlier
+  copy of that schema refuses priorities calls with
+  `board::plugin::schema_differs` until it holds the new one.
+- Board has a built-in `service-map` plugin. `board service-map publish`
+  reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
+  later) and writes them as `service-map/need/v1` and
+  `service-map/provide/v1` records under `/service-map/repos/<remote>/`,
+  where `<remote>` is the repository's remote in Board's identity form,
+  such as `example-org/app` for a GitHub remote, replacing that
+  repository's records in one commit. `--repo <dir>` names a
+  checkout, and `--mounted` reads the checkout of every repository the
+  board mounts under `/repos`. `board service-map list` prints each need
+  with its status, `met`, `unknown_from`, `unpublished` or `contract`, and
+  each provide no need names. No record holds a variable's value or a
+  secret reference.
 - `board rules check` applies each pattern rule that names `paths` to the
   files it covers under the checked path, and lists it in a new `patterns`
   list with the number of files read and the first 20 matches, each with
