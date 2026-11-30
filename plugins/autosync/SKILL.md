@@ -34,7 +34,8 @@ description: 'Keeps each board the owner listed in step with its remote on an in
   rule, file and line from `status`. Never print the secret.
 - `autosync::scan::board_config`: the board holds `.gitleaks.toml` or
   `.gitleaksignore`. Tell the owner the hint.
-- `autosync::scan::scanner_missing`: gitleaks 8.19.0 or later is not on the
-  agent's PATH.
+- `autosync::scan::scanner_missing`: gitleaks 8.27.0 or later is not at
+  Homebrew's fixed path (`/opt/homebrew/bin/gitleaks` on an Apple silicon
+  Mac). Autosync never runs a gitleaks found on PATH.
 - `board::sync::*`: the guarded sync refused. Tell the owner the message.
 - Any other code: tell the owner the message.

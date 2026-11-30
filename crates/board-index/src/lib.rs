@@ -31,8 +31,8 @@ pub use crate::server::{
 };
 pub use crate::slots::{Input, Slot};
 pub use crate::state::{
-    append_state, lock_state, remove_scratch, remove_state, replace_file, scratch_directory,
-    write_state,
+    append_state, lock_state, remove_scratch, remove_scratch_older, remove_state, replace_file,
+    scratch_directory, write_state,
 };
 pub use crate::store::{
     BlobFact, Decided, RefFact, Resolved, ValidationFact, View, Writer, source_name,

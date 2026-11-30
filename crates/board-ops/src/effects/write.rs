@@ -11,6 +11,14 @@ use serde_json::Value;
 
 use super::Signing;
 
+impl From<crate::put::PutError> for OwnerWriteError {
+    fn from(source: crate::put::PutError) -> Self {
+        Self::Credential {
+            source: Box::new(source),
+        }
+    }
+}
+
 /// The board an owner's write a plugin keeps names: the personal board,
 /// wherever it is cloned, so a signature survives a move of the clone.
 const PERSONAL: &str = "personal";
@@ -36,6 +44,10 @@ pub enum OwnerWriteError {
     Bad { source: SignError },
     #[error("this Board offers a built-in plugin no signer or verifier")]
     NotOffered,
+    /// The record or its path holds a credential, so no statement of it
+    /// is built for the owner to sign.
+    #[error("the owner is not asked to sign the write: {source}")]
+    Credential { source: Box<crate::put::PutError> },
 }
 
 /// The statement of the owner's put of `record` at `path` in the personal

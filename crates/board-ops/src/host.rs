@@ -24,7 +24,7 @@ use crate::known::{self, KnownBoards};
 use crate::mount::{MountError, MountUpdateReport};
 use crate::plugins::Plugins;
 use crate::put::{PutError, PutReport};
-use crate::query::{MAX_LIMIT, QueryError, QueryReport};
+use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
 use crate::sync::{Guard, SyncError, Synced};
@@ -32,10 +32,12 @@ use crate::{Board, Located, OpenError};
 
 mod built_in;
 mod error;
+mod limit;
 mod memo;
 mod settings;
 pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
+pub use limit::{Limit, literal};
 pub(crate) use memo::Memo;
 use settings::cache_place;
 pub use settings::{Settings, Variables};
@@ -274,6 +276,13 @@ pub trait Host {
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         self.settings().run_hidden(run, hidden)
     }
+    /// The absolute path of the gitleaks a plugin's secret scan runs,
+    /// never one found on `PATH`: [`crate::gitleaks::TRUSTED`], or a test's
+    /// scratch program, or none when the caller named none, which a scan
+    /// treats as gitleaks missing.
+    fn gitleaks(&self) -> Option<String> {
+        Some(crate::gitleaks::TRUSTED.to_owned())
+    }
     /// The logical path of `directory` at each mount of this board whose
     /// repository holds it, or else whose repository has its repository's
     /// origin, as `board refs <directory>` would name it, or
@@ -370,25 +379,6 @@ pub enum Elsewhere {
     /// `-C <directory>`: the board holding the directory, read against
     /// the called board's root, or the one known board that mounts it.
     Directory(PathBuf),
-}
-
-/// How many rows a query returns: 1 to `MAX_LIMIT`, or all of them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limit(usize);
-
-impl Limit {
-    pub const ALL: Self = Self(usize::MAX);
-
-    /// At most `rows` rows; `None` outside 1 to `MAX_LIMIT`.
-    pub fn rows(rows: usize) -> Option<Self> {
-        (1..=MAX_LIMIT).contains(&rows).then_some(Self(rows))
-    }
-}
-
-/// SQL `text` as a string literal, for the statement a built-in plugin gives
-/// [`Host::query`], which takes no parameters.
-pub fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
 }
 
 /// The host a built-in plugin sees during one call.
@@ -638,6 +628,7 @@ impl Host for Hosted<'_> {
         board.build_in(self.board.built_in.0);
         board.built_by(self.board.build);
         board.running_as(self.board.running.clone());
+        board.scan_like(&self.board);
         let memo = Memo::opened(&self.memo, &self.board, &board);
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),
@@ -733,6 +724,11 @@ impl Host for Hosted<'_> {
         self.settings.run_hidden(run, hidden)
     }
 
+    fn gitleaks(&self) -> Option<String> {
+        let program = self.plugins.environment.gitleaks.as_ref()?;
+        Some(program.to_string_lossy().into_owned())
+    }
+
     fn started_in(&self) -> Option<crate::StartedIn> {
         match &self.board {
             HostBoard::Called(board) => board.started_in(),
@@ -777,6 +773,8 @@ impl Host for Hosted<'_> {
         reason = "Hosted::sign_owner_write is the one caller of the effects module's write signer"
     )]
     fn sign_owner_write(&self, path: &str, record: &Value) -> Result<String, OwnerWriteError> {
+        // A credential in the record or its path refuses before the statement.
+        self.board.refuse_signed_credential(path, record)?;
         let root = self.board.repository().path();
         crate::effects::sign_owner_write(&self.plugins.signing, root, path, record)
     }

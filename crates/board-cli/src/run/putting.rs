@@ -3,7 +3,8 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
-use board_ops::{Expect, Mending, Settings, Variables};
+use board_ops::gitleaks::Gitleaks;
+use board_ops::{Credentials, Expect, Mending, Settings, Variables};
 
 use super::Given;
 use crate::config::Context;
@@ -98,4 +99,33 @@ pub(super) fn mending(context: &Context) -> Mending {
             cache_home: None,
         },
     }
+}
+
+/// How this run's writes are scanned for credentials: with the gitleaks
+/// the environment names, which is `board_ops::gitleaks::TRUSTED` on the
+/// command line and never one found on `PATH`, in scratch directories
+/// under the cache. With no cache directory every scan refuses as
+/// unscanned, so nothing is written unscanned. In a test that names no
+/// gitleaks, nothing is scanned.
+pub(crate) fn credentials(context: &Context) -> Option<Credentials> {
+    let environment = &context.environment;
+    let program = environment
+        .gitleaks
+        .as_ref()?
+        .to_string_lossy()
+        .into_owned();
+    let passed = [("PATH", &environment.path), ("HOME", &environment.home)];
+    let variables = (passed.into_iter())
+        .filter_map(|(name, value)| Some((name.to_owned(), value.clone()?)))
+        .collect();
+    let gitleaks = match &context.cache {
+        Some(cache) => Gitleaks::new(
+            program,
+            variables,
+            cache.join("board").join("gitleaks"),
+            Gitleaks::DEADLINE,
+        ),
+        None => Gitleaks::without_cache(program, variables, Gitleaks::DEADLINE),
+    };
+    Some(Credentials { gitleaks })
 }

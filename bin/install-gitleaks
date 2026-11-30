@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Installs the pinned gitleaks into $RUNNER_TEMP/gitleaks and adds it to the
-# job's PATH. The autosync tests run it. The archive's sha256 must match the
-# one written here.
+# Installs the pinned gitleaks into $RUNNER_TEMP/gitleaks, adds it to the
+# job's PATH, and copies it to Homebrew's fixed prefix, the only gitleaks the
+# board binary runs (board_ops::gitleaks::TRUSTED); the binary never looks on
+# PATH. The autosync and put tests run it. The archive's sha256 must match
+# the one written here.
 #
 #   bin/install-gitleaks
 set -euo pipefail
@@ -23,3 +25,13 @@ echo "$sha  $archive" | shasum -a 256 --check --quiet
 tar -C "$directory" -xzf "$archive" gitleaks
 "$directory/gitleaks" version
 echo "$directory" >> "${GITHUB_PATH:?}"
+
+case "$(uname -s)" in
+  Linux) trusted=/home/linuxbrew/.linuxbrew/bin ;;
+  Darwin) trusted=/opt/homebrew/bin ;;
+esac
+sudo=()
+if [ "$(id -u)" != 0 ]; then sudo=(sudo); fi
+"${sudo[@]}" mkdir -p "$trusted"
+"${sudo[@]}" install -m 0755 "$directory/gitleaks" "$trusted/gitleaks"
+"$trusted/gitleaks" version

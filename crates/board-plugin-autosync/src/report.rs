@@ -79,7 +79,7 @@ impl Outcome {
             Self::BoardConfig => "holds a gitleaks file, so it was not pushed",
             Self::Findings => "has commits the scan flagged, so they were not pushed",
             Self::ScanError => "could not be scanned, so it was not pushed",
-            Self::ScannerMissing => "was not pushed: gitleaks 8.19.0 or later is not installed",
+            Self::ScannerMissing => "was not pushed: gitleaks 8.27.0 or later is not installed",
             Self::FingerprintsTooLarge => "was not pushed: the fingerprints file is over 1 MiB",
             Self::PushFailed => "could not be pushed",
             Self::OutOfTime => "was not reached before the run's 30 minutes ran out",
