@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 111] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 120] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -127,6 +127,15 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 111] = [
     ("runs/suite/v1", "/measures/-/name", UntilAdopted, "Slug, an identifier the audit did not list"),
     ("runs/suite/v1", "/measures/-/unit", UntilAdopted, "an inline enum of units (audit row 52)"),
     ("runs/suite/v1", "/method", UntilAdopted, "Prose"),
+    ("service-map/need/v1", "/file", UntilAdopted, "RepoPath (audit row 35): a file path relative to the checkout mxv read"),
+    ("service-map/need/v1", "/from", Local, "a port, route, unit or socket name in mxv's manifest grammar, which only mxv parses"),
+    ("service-map/need/v1", "/provider/contract", Local, "a contract name of mxv's manifest grammar, which no catalogue resolves yet"),
+    ("service-map/need/v1", "/variables/-/file", UntilAdopted, "RepoPath (audit row 35): a starmap file path relative to the checkout mxv read"),
+    ("service-map/need/v1", "/variables/-/name", Local, "an environment variable name as a starmap file declares it, which only starmap parses"),
+    ("service-map/need/v1", "/variables/-/unit", Local, "a process name in mxv's manifest grammar, which only mxv parses"),
+    ("service-map/provide/v1", "/socket/file", UntilAdopted, "RepoPath (audit row 35): a file path relative to the checkout mxv read"),
+    ("service-map/provide/v1", "/socket/path", UntilAdopted, "RepoPath (audit row 35): a socket path relative to the checkout mxv read"),
+    ("service-map/provide/v1", "/unit", Local, "a process or container name in mxv's manifest grammar, which only mxv parses"),
     ("tasks/task/v2", "/defer", Local, "another tool co-writes tasks, and its date-time may carry an offset, which Timestamp refuses"),
     ("tasks/task/v2", "/repeat", Local, "the repeat grammar is the tasks plugin's own"),
     ("tasks/task/v3", "/defer", Local, "another tool co-writes tasks, and its date-time may carry an offset, which Timestamp refuses"),

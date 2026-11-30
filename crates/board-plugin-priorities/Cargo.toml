@@ -11,6 +11,7 @@ rust-version.workspace = true
 board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
+board-plugin-foreign.workspace = true
 board-plugin-params.workspace = true
 board-repos.workspace = true
 schemars.workspace = true

@@ -58,6 +58,9 @@
         ]
       }
     },
+    "crates/board-plugin-foreign/types/foreign/ref/v1.schema.json": {
+      "shape": "d05c9c866ad820f3bfd41c27dd56241f0f85a8e5"
+    },
     "crates/board-plugin-github/types/github/issue/v1.schema.json": {
       "shape": "003c663a2c606f147d2ac6ebf3c0671f3b6de232"
     },
@@ -145,7 +148,7 @@
       }
     },
     "crates/board-plugin-priorities/types/priorities/list/v1.schema.json": {
-      "shape": "399f9b4aec73bca8d4205e51225a9e2c713e643c"
+      "shape": "1ae102f490a44d51ad0629693648205e55c4bc05"
     },
     "crates/board-plugin-prompts/types/prompts/prompt/v1.schema.json": {
       "shape": "5b719a5dca5fc211ab1c3004424b70cd161a0ebe"
@@ -9035,6 +9038,285 @@
         ]
       }
     },
+    "foreign.add": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "title"
+          ]
+        ]
+      },
+      "input.description": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.target": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.url": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "unchanged",
+            "written"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unchanged": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.written[]": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "foreign.list": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "references"
+          ]
+        ]
+      },
+      "output.references": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.references[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "id",
+            "path",
+            "referenced_by",
+            "resolved",
+            "title",
+            "url"
+          ]
+        ]
+      },
+      "output.references[].board": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].referenced_by": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.references[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.references[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.references[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].resolved.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].url": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "foreign.resolve": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "paths"
+          ]
+        ]
+      },
+      "input.paths": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.paths[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "rows"
+          ]
+        ]
+      },
+      "output.rows": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rows[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.rows[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rows[].read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rows[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.rows[].status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rows[].title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "github.ci": {
       "input": {
         "type": [
@@ -13101,6 +13383,57 @@
           "string"
         ]
       },
+      "output.long[].covers[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.long[].covers[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.long[].covers[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "output.long[].covers[].status": {
         "type": [
           "null",
@@ -13209,6 +13542,57 @@
       },
       "output.short[].covers[].path": {
         "type": [
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.short[].covers[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.short[].covers[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.title": {
+        "type": [
+          "null",
           "string"
         ]
       },
@@ -20186,6 +20570,20 @@
     "evals::call::unknown_capability",
     "evals::migrate::over_budget",
     "evals::migrate::unread",
+    "foreign::add::no_id",
+    "foreign::add::no_remote",
+    "foreign::add::not_found",
+    "foreign::add::own_board",
+    "foreign::add::taken",
+    "foreign::add::unnamed",
+    "foreign::board::refused",
+    "foreign::boundary::refused",
+    "foreign::call::bad_input",
+    "foreign::call::unknown_capability",
+    "foreign::ref::not_found",
+    "foreign::ref::wrong_type",
+    "foreign::repo::occupied",
+    "foreign::resolve::too_many",
     "github::board::refused",
     "github::boundary::refused",
     "github::boundary::unreadable",
