@@ -32,6 +32,18 @@
   readers of older reports. A reader of the report, such as a dashboard,
   must accept `rules/report/v3` before a release with this change reaches
   the CI runs that publish reports.
+- Board has a built-in `service-map` plugin. `board service-map publish`
+  reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
+  later) and writes them as `service-map/need/v1` and
+  `service-map/provide/v1` records under `/service-map/repos/<remote>/`,
+  where `<remote>` is the repository's remote in Board's identity form,
+  such as `example-org/app` for a GitHub remote, replacing that
+  repository's records in one commit. `--repo <dir>` names a
+  checkout, and `--mounted` reads the checkout of every repository the
+  board mounts under `/repos`. `board service-map list` prints each need
+  with its status, `met`, `unknown_from`, `unpublished` or `contract`, and
+  each provide no need names. No record holds a variable's value or a
+  secret reference.
 - `board rules check` applies each pattern rule that names `paths` to the
   files it covers under the checked path, and lists it in a new `patterns`
   list with the number of files read and the first 20 matches, each with

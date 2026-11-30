@@ -45,6 +45,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_rules::Rules,
     #[cfg(feature = "runs")]
     &board_plugin_runs::Runs,
+    #[cfg(feature = "service-map")]
+    &board_plugin_service_map::ServiceMap,
     #[cfg(feature = "share")]
     &board_plugin_share::Share,
     #[cfg(feature = "tasks")]
