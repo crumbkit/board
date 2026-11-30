@@ -134,8 +134,8 @@ impl<'h> Rounds<'h> {
                 Ok(rebuilt) => {
                     if !stale(&rebuilt, &round.items) {
                         found.skipped.push(format!(
-                            "round {id} shows a line or type its records do not give, so it \
-                             counts for nothing"
+                            "round {id} shows a line, type or question path its records do not \
+                             give, so it counts for nothing"
                         ));
                     }
                     continue;
@@ -177,10 +177,26 @@ fn stale(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     })
 }
 
-/// Whether every record `rebuilt` gives the item the owner `signed`.
+/// Whether every record `rebuilt` gives the item the owner `signed`. A
+/// signed item with no `question_path`, from a round asked before Board
+/// wrote it, is compared with the rebuilt item's left out; the `question`
+/// digest already binds the answer's `question` field, so the path adds
+/// nothing that round left unbound.
 fn same(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     rebuilt.len() == signed.len()
-        && (rebuilt.iter().zip(signed)).all(|(now, was)| now.as_ref() == Some(was))
+        && (rebuilt.iter().zip(signed)).all(|(now, was)| {
+            now.as_ref().is_some_and(|now| {
+                if was.question_path.is_none() {
+                    let older = Item {
+                        question_path: None,
+                        ..now.clone()
+                    };
+                    older == *was
+                } else {
+                    now == was
+                }
+            })
+        })
 }
 
 /// The boards a round's items name, each opened once: the one the caller
