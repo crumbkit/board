@@ -13,8 +13,10 @@ use serde_json::{Map, Value, json};
 use crate::board::{body, call_or_refusal, readable, refused, rows, text};
 use crate::refusal;
 
-/// The record types of a rule, the second from before the rename.
-pub(crate) const RULE_TYPES: [&str; 2] = ["rules/rule/v1", "controls/control/v1"];
+/// The record types of a rule: the version a message names, the version
+/// that adds the tree and exists checkers, then the type from before the
+/// rename.
+pub(crate) const RULE_TYPES: [&str; 3] = ["rules/rule/v1", "rules/rule/v2", "controls/control/v1"];
 /// The prefix rules moved from, and the prefix they moved to.
 const MOVED: (&str, &str) = ("/controls/", "/rules/");
 /// The codes Board gives a call to a plugin, or a capability, it does not offer.

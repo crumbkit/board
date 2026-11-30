@@ -1,8 +1,8 @@
 a81742ddde2335d6ab1933b940de87d870f3ffb0 crates/board-plugin-artifacts/types/artifacts/artifact/v1.schema.json
 4f15217fdcb478a47b0481320bb429dd70eaafd7 crates/board-plugin-artifacts/types/artifacts/version/v1.schema.json
 d65a3f79b8360e0399f96d2da4da97f3f466ed4f crates/board-plugin-autosync/types/autosync/board/v1.schema.json
-26f8686f79e237aa645d02cb6c0bcc0aaa685ed6 crates/board-plugin-boundary/types/boundary/boundary/v1.schema.json
-319ae88ffafef5c84db810b77eea5d3fe2bd4b6c crates/board-plugin-boundary/types/boundary/crossing/v1.schema.json
+a163784d12f6c1af1a1a034be03120df01e4f0e5 crates/board-plugin-boundary/types/boundary/boundary/v1.schema.json
+10294750e1d1e98cf7030c62383e899d615205eb crates/board-plugin-boundary/types/boundary/crossing/v1.schema.json
 765eb2663945985c43512500c94d97b97739cf00 crates/board-plugin-evals/types/evals/eval/v1.schema.json
 003c663a2c606f147d2ac6ebf3c0671f3b6de232 crates/board-plugin-github/types/github/issue/v1.schema.json
 2eb087b49bf8d3b97825945aa69e32c253fbfbe3 crates/board-plugin-github/types/github/issue/v2.schema.json

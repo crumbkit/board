@@ -108,6 +108,21 @@ can now name a path under a mount, such as
 `/repos/board/rules/one-resolver`, which a reader that looked rules up only
 under `/rules/` does not find there.
 
+After 0.1.9, the rules plugin gained `rules/rule/v2`, which is
+`rules/rule/v1` with the tree and exists checkers, as a new version,
+because released.json freezes v1's shape. Board still ships v1's schema
+unchanged and reads both. The `rules.report` capability prints
+`rules/report/v3` in place of `rules/report/v2`, so its released entry's
+`$type` is rewritten, as it was when v2 replaced v1; Board still ships the
+v2 schema unchanged. The rule references of `boundary/boundary/v1` and
+`boundary/crossing/v1` gained `rules/rule/v2` in place, which
+docs/architecture/released.md allows, and their entries are rewritten
+because the released test freezes that list in each schema's shape. A
+board whose `.board/types/` holds the older copies refuses rules calls
+with `board::plugin::schema_differs` until its copies are replaced. A
+Board older than this change does not read a v2 rule, so its `board check`
+marks the rule degraded.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The

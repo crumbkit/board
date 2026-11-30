@@ -1,6 +1,7 @@
-//! `check`: the controls that apply under a path, each budget, version and
-//! pattern rule applied to the files it covers, and each zero rule against
-//! its suite's latest run.
+//! `check`: the controls that apply under a path, each budget, version,
+//! pattern and tree rule applied to the files it covers, each exists rule
+//! to the repositories it names, and each zero rule against its suite's
+//! latest run.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,8 +30,9 @@ pub(crate) struct Input {
 /// The controls that apply under the path, by the control's path, each
 /// budget and version rule measured over the files under the path.
 /// `passed` is false when a budget is over its max, a file pins a version
-/// older than a rule's, a pattern matches a file, a file is unreadable, or
-/// a zero rule's state is not `zero`.
+/// older than a rule's, a pattern matches a file, a tree or exists rule
+/// finds anything, a file is unreadable, or a zero rule's state is not
+/// `zero`.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
@@ -42,6 +44,10 @@ pub(crate) struct Output {
     /// Each pattern rule with `paths`, its pattern file applied to the
     /// files it covers under the path.
     patterns: Vec<patterns::Patterned>,
+    /// Each tree rule with `paths`, its docs under the path measured by
+    /// level, and each exists rule that names a repository under the path
+    /// or reaches a file there.
+    trees: Vec<trees::Treed>,
     stated: Vec<Stated>,
     read: Vec<Read>,
     /// What Board wrote nothing about but wants read: for now, a standing
@@ -323,11 +329,26 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         files,
         unnamed,
         unreadable,
-        applying,
+        mut applying,
     } = reach(host, &scope, &controls)?;
+    let mounts = trees::mounts(host, &controls)?;
+    trees::add_holding(&mut applying, &controls, &mounts, &scope);
     let applying: Vec<&String> = applying.iter().collect();
-    let (mut measured_controls, mut versions, mut patterned) =
-        file_rows(host, &applying, &controls, &files, &unreadable)?;
+    let within = readings::Reach {
+        path: &scope,
+        mounts: &mounts,
+        files: &files,
+        unreadable: &unreadable,
+    };
+    let FileRows {
+        budgets: mut measured_controls,
+        mut versions,
+        patterns,
+        trees: mut treed,
+    } = file_rows(host, &applying, &controls, &within)?;
+    let mut patterned = (patterns.into_iter())
+        .map(|(_, applied)| applied)
+        .collect::<Result<Vec<_>, _>>()?;
     let mut zeros = zero::zeroed(host, &applying, &controls);
     let own = root && (applying.iter()).any(|logical| unnamed.contains_key(*logical));
     let read = sources(
@@ -348,8 +369,61 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
     let all_read = unread.is_empty() && mounted.unread.is_empty();
     warnings.extend(unread.into_iter().chain(mounted.warnings()));
-    let stated = (applying.into_iter())
-        .filter(|logical| !controls[*logical].measured() && !patterns::reads(&controls[*logical]))
+    let stated = stated(
+        &applying,
+        &controls,
+        &files,
+        root.then_some(&unnamed),
+        &mounted,
+    );
+    let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
+    let rows = (measured_controls
+        .iter_mut()
+        .map(|row| (&row.rule, &mut row.shadows)))
+    .chain(versions.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
+    .chain(zeros.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
+    .chain(
+        patterned
+            .iter_mut()
+            .map(|row| (&row.rule, &mut row.shadows)),
+    )
+    .chain(treed.iter_mut().map(|row| (&row.rule, &mut row.shadows)));
+    for (rule, shadows) in rows {
+        *shadows = mounted.shadowed(rule);
+    }
+    let output = Output {
+        passed: all_read
+            && passed(&measured_controls, &versions, &zeros)
+            && patterned.iter().all(patterns::Patterned::passed)
+            && treed.iter().all(trees::Treed::passed),
+        measured: measured_controls,
+        versions,
+        zeros,
+        patterns: patterned,
+        trees: treed,
+        stated,
+        read,
+        warnings,
+        checkout,
+    };
+    Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
+}
+
+/// The rows of the controls among `applying` that `check` does not
+/// measure, each with the number of its files under the path; `unnamed`,
+/// given only under `/`, adds those with no display path.
+fn stated(
+    applying: &[&String],
+    controls: &BTreeMap<String, Control>,
+    files: &BTreeMap<String, BTreeSet<LogicalPath>>,
+    unnamed: Option<&BTreeMap<String, usize>>,
+    mounted: &index::Own,
+) -> Vec<Stated> {
+    (applying.iter().copied())
+        .filter(|logical| {
+            let control = &controls[*logical];
+            !control.measured() && !patterns::reads(control) && !trees::reads(control)
+        })
         .map(|logical| {
             let control = &controls[logical];
             Stated {
@@ -364,42 +438,10 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 shadows: mounted.shadowed(logical),
                 paths: control.paths.clone().unwrap_or_default(),
                 files: files[logical].len()
-                    + if root {
-                        unnamed.get(logical).copied().unwrap_or(0)
-                    } else {
-                        0
-                    },
+                    + unnamed.map_or(0, |unnamed| unnamed.get(logical).copied().unwrap_or(0)),
             }
         })
-        .collect();
-    let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
-    let rows = (measured_controls
-        .iter_mut()
-        .map(|row| (&row.rule, &mut row.shadows)))
-    .chain(versions.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
-    .chain(zeros.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
-    .chain(
-        patterned
-            .iter_mut()
-            .map(|row| (&row.rule, &mut row.shadows)),
-    );
-    for (rule, shadows) in rows {
-        *shadows = mounted.shadowed(rule);
-    }
-    let output = Output {
-        passed: all_read
-            && passed(&measured_controls, &versions, &zeros)
-            && patterned.iter().all(patterns::Patterned::passed),
-        measured: measured_controls,
-        versions,
-        zeros,
-        patterns: patterned,
-        stated,
-        read,
-        warnings,
-        checkout,
-    };
-    Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
+        .collect()
 }
 
 /// Whether every budget is met, no pin is behind, every file was read and
@@ -719,14 +761,14 @@ fn degraded(broken: &[(String, Value)]) -> PluginError {
     }
 }
 
-mod patterns;
+pub(crate) mod patterns;
 mod reach;
 mod readings;
+pub(crate) mod trees;
 mod unread;
 
 pub(crate) use reach::{Reached, reach};
-use readings::file_rows;
-pub(crate) use readings::measure_files;
+pub(crate) use readings::{FileRows, Reach, file_rows};
 use unread::unreadable_controls;
 #[cfg(test)]
 pub(crate) use unread::{TargetState, target_state, unread_detail};

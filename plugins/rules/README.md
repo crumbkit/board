@@ -1,15 +1,17 @@
 # rules
 
 A plugin built into Board for requirements on a board's files. Each requirement is a
-`rules/rule/v1` record stored in the board, so it is versioned with the
-files it governs. `rules.evaluate` applies a rule's checker to given text,
+`rules/rule/v2` record stored in the board, so it is versioned with the
+files it governs. `rules/rule/v2` is `rules/rule/v1` with the tree and
+exists checkers; Board reads both, and a rule that needs neither checker
+may stay v1, which a Board older than v2 also reads. `rules.evaluate` applies a rule's checker to given text,
 such as a pull request body, instead of files.
 
 ## The rule record
 
 ```json
 {
-  "$type": "rules/rule/v1",
+  "$type": "rules/rule/v2",
   "requirement": "Keep the agent context under 1000 words.",
   "summary": "Keep the agent context under 1000 words.",
   "purpose": "Every agent loads it, so every word costs every session.",
@@ -87,15 +89,45 @@ such as a pull request body, instead of files.
     A board whose stored schema predates this kind refuses a zero rule at
     `put` with `board::put::invalid`; `board plugin enable rules` writes
     the new schema.
+  - A tree checker, `rules/rule/v2` only, such as
+    `{"check": "tree", "unit": "words", "levels": [400, 800, 1600, 3200], "exclude": ["docs/decisions/*"], "links": true}`,
+    holds each file the rule reaches to the budget of its level in its
+    repository's docs tree. A file's repository is the deepest mount it
+    lies beneath, or the board's own tree. From the repository's root,
+    DOCS.md is level 1, docs/<a>.md level 2, docs/<a>/<b>.md level 3, and
+    so on: a file's level is its number of path segments. A folder's
+    README.md counts at the folder's level, so docs/<a>/README.md is level
+    2. `levels` gives 1 to 8 budgets, the first for level 1, counted in
+    `unit`, `words` or `bytes`; a doc deeper than `levels` lists is too
+    deep. `exclude` lists GLOB patterns, from the repository's root, whose
+    files are left out of the tree. With `links` true, the rule also lists
+    each doc that no chain of relative Markdown links from the
+    repository's DOCS.md reaches, and each relative link whose target is
+    missing. pulldown-cmark reads the links, so a link inside a fenced
+    code block is never followed. A link is relative when it names no
+    scheme and starts with neither `/` nor `#`; its `#anchor` or `?query`
+    is dropped and only `%20` is decoded. A link to a folder reaches the
+    folder's README.md, and one that climbs above the repository's root is
+    broken. A doc Board marks degraded only for a reference, such as a
+    link that reaches nothing, is still read, since its own row reports
+    the link. A doc that is not UTF-8 is counted and its links are not
+    read.
+  - An exists checker, `rules/rule/v2` only, `{"check": "exists"}`, says
+    that for each repository the rule's `paths` name, at least one of them
+    matches a file there. A pattern names the deepest mount its literal
+    prefix lies beneath, or the board's own tree.
 
   A checker holds `check` and the fields of its kind alone, and is never null.
   A pattern checker's `file` and a judged checker's `rubric` are references, so
   `board check` marks the rule
   `board::ref::dangling` when one is missing, and `rules.check` then
   fails with `rules::rule::degraded`. `check` measures budgets over
-  files, version rules over the versions files pin, and zero rules
-  against their suite's latest run; it lists a pattern
-  or judged rule as stated, and only `evaluate` applies those checkers.
+  files, version rules over the versions files pin, pattern rules with
+  `paths` over their files, tree rules over the docs they reach, exists
+  rules over the repositories they name, and zero rules against their
+  suite's latest run; it lists a judged rule as stated, and only
+  `evaluate` applies it. `evaluate` states a tree or exists rule, which
+  reads files and never a part.
   It also lists as stated, unmeasured, a rule whose `check`, budget
   `unit`, `per` or pattern `quote` holds a value this Board does not know,
   such as one an edited copy of the schema admits, and `evaluate` gives
@@ -293,15 +325,30 @@ field.
   backticks or tildes to the line that closes it, are skipped, and the
   lines after keep their numbers; a fence left open runs to the end of
   the file. `rules evaluate` reads every line of a part, fences included.
-  A pattern rule without `paths` is stated. `stated` holds the rest,
+  A pattern rule without `paths` is stated. `trees` holds each tree rule
+  and each exists rule that names `paths`, with `check`, `tree` or
+  `exists`, `files`, the docs counted or the files found, `repositories`,
+  how many repositories they lie in or the rule names, and its findings:
+  `missing`, each repository under the path, by display path, where an
+  exists rule found no file; `over_level`, each doc over its level's
+  budget with its `file`, `level`, `used` and `max`; `too_deep`, each doc
+  deeper than `levels` with its `file` and `level`; `broken_links`, each
+  relative link whose target is missing with its `file`, `line` and
+  `target` as written; and `unreached`, each doc no chain of links from
+  DOCS.md reaches. A row lists at most 20 findings, in that order, and
+  `omitted` counts the rest of each list, `null` when none is left out.
+  `unreached` is listed only for a repository whose root lies under the
+  path checked. An exists rule applies under any path that holds a
+  repository it names, so its row is present even when no file matches.
+  `stated` holds the rest,
   with their `paths` patterns and `files`, the number of their files under
   the path, so the output stays short; `board get <rule>` shows its
   `applies_to`, `paths` and `sources`. Every item carries `kind` and the
   effective `show`, and every obligation, in `measured`, `versions`,
-  `zeros`, `patterns` or `stated`, carries `close`, as `for-path` gives
-  it. `passed` is false when a budget is over its max, a pin is behind, a
-  pattern matches a file, a file is unreadable or a zero rule's `state` is
-  not `zero`.
+  `zeros`, `patterns`, `trees` or `stated`, carries `close`, as `for-path`
+  gives it. `passed` is false when a budget is over its max, a pin is
+  behind, a pattern matches a file, a tree or exists rule finds anything, a
+  file is unreadable or a zero rule's `state` is not `zero`.
   These are answers, so the call still exits 0, and a reader sees the
   whole report. It fails with
   `rules::capture::invalid` when a version checker's `capture` does not
@@ -464,7 +511,7 @@ field.
   `rules::stage::unknown`, and a `--path` Board cannot resolve exits 1 with
   `rules::board::refused`. It writes nothing.
 
-- `board rules report --path /repos/app` prints one `rules/report/v2`
+- `board rules report --path /repos/app` prints one `rules/report/v3`
   document of the repository mounted at `/repos/app`, for its CI to upload,
   and writes nothing. `--path /` reports on the board's own tree. The
   document holds:
@@ -486,12 +533,23 @@ field.
     `paths` read from the repository's root; every one of them is listed,
     so a budget or version rule that reaches no file is `within`. A
     budget is `within` or `over`, a
-    version rule `within` or `behind`, a zero rule takes its state, a rule
-    this command does not measure is `written`, and a degraded rule, an
-    invalid capture or an unreadable file is `unreadable` with its `code`.
+    version rule `within` or `behind`, a pattern rule `within` or
+    `matched`, a tree rule `over` when a doc is over its level's budget or
+    too deep, `unlinked` when its only findings are unreached docs or
+    broken links, and `within` otherwise, an exists rule `missing` when the
+    repository holds none of its files and `within` otherwise, a zero rule
+    takes its state, a rule this command does not measure is `written`, and
+    a degraded rule, an invalid capture or pattern, an unreadable pattern
+    file or an unreadable file is `unreadable` with its `code`. An exists
+    rule that names the repository reaches it even when no file matches.
     File paths are from the repository's root, and `files`, `over`,
-    `behind` and `pins` list at most 20, with the rest counted in
-    `omitted`. A rule also reaches the repository when a
+    `behind`, `pins`, `findings`, `over_level`, `too_deep`, `unreached` and
+    `broken_links` list at most 20, with the rest counted in `omitted`.
+    `findings` gives each match's `file`, `line` and `text`, and never the
+    expression; `missing` holds the repository's name when an exists rule
+    finds none of its files there. Board 0.1.9 printed `rules/report/v2`,
+    which gives a pattern rule `written` and has none of these lists;
+    Board still ships its schema. A rule also reaches the repository when a
     `boundary/boundary/v1` in the rules board checks it and reaches the
     repository: the boundary's `from` holds the repository's mount or a
     path above it, or it has no `from` and its `to` matches
@@ -570,7 +628,8 @@ field.
     A refusal marks a row `unreadable` or leaves a group or suite without
     a row:
     - The code of a rule's `unreadable` row: Board's code for a degraded
-      rule, `rules::capture::invalid`, a file's code,
+      rule, `rules::capture::invalid`, `rules::pattern::invalid`,
+      `rules::checker::unreadable`, a file's code,
       `rules::report::file_unreadable`, or, for a zero rule,
       `rules::zero::run_unreadable` or the code `runs.latest` refused
       with. The refusal names the rule, and its row carries the same code.

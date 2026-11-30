@@ -1,4 +1,4 @@
-//! `report`: one `rules/report/v2` document of every rule, group and
+//! `report`: one `rules/report/v3` document of every rule, group and
 //! compliance suite that reaches a repository, what each found, where the
 //! repository's own rules differ from the imposed set, and every refusal.
 //! It writes nothing; a repository's CI uploads what it prints.
@@ -75,14 +75,16 @@ pub(crate) fn report(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         commit,
     };
     let bodies = links::bodies(host, &place, &repository.name, &mut refused)?;
+    let home = findings::Home::of(&place, &repository.name);
     let reading = Reading {
         scope: &scope,
         place: &place,
         root: &imposed,
         bodies: &bodies,
+        home: &home,
     };
     let (mut rules, imposed_set) = imposed_rows(host, &reading, &mut refused)?;
-    let own = own_rows(host, &place, &mut refused)?;
+    let own = own_rows(host, &place, &home, &mut refused)?;
     let drift = drift(&imposed_set, &imposed, &own);
     rules.extend(own.into_iter().map(|(row, _)| row));
     links::linked(host, &place, &mut rules, &mut refused)?;
@@ -214,6 +216,7 @@ struct Reading<'a> {
     place: &'a Place,
     root: &'a LogicalPath,
     bodies: &'a BTreeSet<String>,
+    home: &'a findings::Home<'a>,
 }
 
 /// The imposed rules' rows, each that reaches the repository measured as
@@ -231,6 +234,7 @@ fn imposed_rows(
         place,
         root,
         bodies,
+        home,
     } = *reading;
     let in_set = |logical: &str| logical.parse().is_ok_and(|path| under(&path, root));
     let mut measured = index::controls(host)?;
@@ -243,41 +247,31 @@ fn imposed_rows(
         }
     }
     let reached = check::reach(host, scope, &measured)?;
-    let touches_a_file =
-        |logical: &str| !reached.files[logical].is_empty() || reached.unnamed.contains_key(logical);
+    let mounts = check::trees::mounts(host, &measured)?;
+    // An exists rule that names the repository reaches it, whether or not it holds a file.
+    let exists = home.exists_rules(&measured, &mounts);
+    let touches_a_file = |logical: &str| {
+        !reached.files[logical].is_empty()
+            || reached.unnamed.contains_key(logical)
+            || exists.iter().any(|rule| rule == logical)
+    };
     let checked_by_a_boundary = |logical: &str| bodies.contains(logical);
     // Under the root `check` lists every rule; the report lists only those that reach a file.
-    let applying: Vec<&String> = (reached.applying.iter())
+    let applying: Vec<&String> = (measured.keys())
         .filter(|logical| touches_a_file(logical))
         .collect();
-    let (budgets, versions) = check::measure_files(
-        host,
-        &applying,
+    let measured_rows = findings::measured(host, &applying, &measured, &reached, scope, &mounts)?;
+    let mut rows: Vec<Row> = (findings::file_rows(
+        place,
+        home,
         &measured,
-        &reached.files,
-        &reached.unreadable,
-    )?;
-    let mut rows = Vec::new();
-    for budget in budgets {
-        let control = &measured[&budget.rule];
-        rows.push(budget_row(
-            place,
-            control,
-            &budget,
-            Source::Imposed,
-            refused,
-        ));
-    }
-    for pinned in versions {
-        let control = &measured[&pinned.rule];
-        rows.push(version_row(
-            place,
-            control,
-            &pinned,
-            Source::Imposed,
-            refused,
-        ));
-    }
+        measured_rows,
+        Source::Imposed,
+        refused,
+    )
+    .into_iter())
+    .map(|(_, row)| row)
+    .collect();
     for zeroed in zero::zeroed(host, &applying, &measured) {
         let control = &measured[&zeroed.rule];
         rows.push(zero_row(place, control, &zeroed, Source::Imposed, refused));
@@ -492,7 +486,11 @@ fn zero_row(
 
 /// A row that read a file it could not: `unreadable` with the first file's
 /// code, and a refusal naming each.
-fn unreadable_row(row: &mut Row, files: &[check::Unreadable], refused: &mut Vec<Refused>) {
+pub(crate) fn unreadable_row(
+    row: &mut Row,
+    files: &[check::Unreadable],
+    refused: &mut Vec<Refused>,
+) {
     let Some(first) = files.first() else {
         return;
     };
@@ -513,7 +511,7 @@ fn unreadable_row(row: &mut Row, files: &[check::Unreadable], refused: &mut Vec<
 }
 
 /// `items` cut to the first [`LISTED`], and how many were left out.
-fn cut<T>(mut items: Vec<T>) -> (Vec<T>, u64) {
+pub(crate) fn cut<T>(mut items: Vec<T>) -> (Vec<T>, u64) {
     let left = items.len().saturating_sub(LISTED);
     items.truncate(LISTED);
     (items, u64::try_from(left).expect("a count fits in u64"))
@@ -559,6 +557,12 @@ impl Row {
             over: Vec::new(),
             behind: Vec::new(),
             pins: Vec::new(),
+            findings: Vec::new(),
+            over_level: Vec::new(),
+            too_deep: Vec::new(),
+            unreached: Vec::new(),
+            broken_links: Vec::new(),
+            missing: Vec::new(),
             omitted: Omitted::default(),
             zero: None,
         }
@@ -718,6 +722,7 @@ pub(crate) fn rolled_up(results: &[Outcome], suites: &SuiteCounts) -> GroupState
 }
 
 mod document;
+mod findings;
 mod links;
 mod own;
 mod place;
