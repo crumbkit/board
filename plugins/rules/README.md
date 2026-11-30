@@ -281,18 +281,33 @@ field.
   as `runs::suite::not_found` or the code for a board without the runs
   plugin, or `rules::zero::run_unreadable` when the suite holds a run
   `runs.latest` could not read, which may be newer than the run it gives.
-  Each zero rule calls `runs.latest` once. `stated` holds the rest,
+  Each zero rule calls `runs.latest` once. `patterns` holds each pattern
+  rule that names `paths`, with `files`, the number of its files under the
+  path that were read, `findings`, the first 20 matches in file and then
+  line order, each with its `file`, `line` and the `text` that matched,
+  and `omitted`, the number of matches left out past those 20, `null` when
+  none is. A finding names the expression as `pattern` only when the
+  rule's `quote` is `pattern`. A file with a NUL byte in its first 8 KB
+  counts as read and is not matched. In a file whose name ends in `.md`,
+  the lines inside a fenced code block, from a line of three or more
+  backticks or tildes to the line that closes it, are skipped, and the
+  lines after keep their numbers; a fence left open runs to the end of
+  the file. `rules evaluate` reads every line of a part, fences included.
+  A pattern rule without `paths` is stated. `stated` holds the rest,
   with their `paths` patterns and `files`, the number of their files under
   the path, so the output stays short; `board get <rule>` shows its
   `applies_to`, `paths` and `sources`. Every item carries `kind` and the
   effective `show`, and every obligation, in `measured`, `versions`,
-  `zeros` or `stated`, carries `close`, as `for-path` gives it. `passed`
-  is false when a budget is over its max, a pin is behind, a file is
-  unreadable or a zero rule's `state` is not `zero`.
+  `zeros`, `patterns` or `stated`, carries `close`, as `for-path` gives
+  it. `passed` is false when a budget is over its max, a pin is behind, a
+  pattern matches a file, a file is unreadable or a zero rule's `state` is
+  not `zero`.
   These are answers, so the call still exits 0, and a reader sees the
   whole report. It fails with
   `rules::capture::invalid` when a version checker's `capture` does not
-  compile or has no group, and with
+  compile or has no group, with `rules::checker::unreadable` when a
+  pattern rule's file cannot be read, with `rules::pattern::invalid` when
+  a line of it is not a valid expression, as `evaluate` gives them, and with
   `rules::rule::degraded` when Board marks any rule degraded, under
   any path. A rule degraded only by `board::ref::unreadable` is the
   exception: it is checked as a live rule, `warnings` names it under any
