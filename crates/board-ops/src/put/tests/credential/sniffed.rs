@@ -165,6 +165,31 @@ fn a_scan_with_no_cache_folder_is_unscanned_and_one_with_a_folder_scans() {
     assert_eq!(scan.stdin(b"plain\n"), Ok(Vec::new()));
 }
 
+#[test]
+fn a_scan_whose_cache_folder_cannot_be_made_names_the_folder_and_one_that_can_scans() {
+    // /dev/null is a file, so no folder can be made under it.
+    let folder = std::path::PathBuf::from("/dev/null/gitleaks");
+    let scan = Gitleaks::new(
+        gitleaks(),
+        Vec::new(),
+        folder.clone(),
+        Duration::from_secs(30),
+    );
+    let why = scan.stdin(b"plain\n").unwrap_err();
+    let shown = folder.display().to_string();
+    assert_eq!(
+        why,
+        Unscanned::NoScratch {
+            folder: shown.clone()
+        }
+    );
+    let described = why.describe();
+    assert!(described.contains(&shown), "{described}");
+    assert!(!described.contains("report"), "{described}");
+    let (_state, scan) = self::scan();
+    assert_eq!(scan.stdin(b"plain\n"), Ok(Vec::new()));
+}
+
 /// The finding a refusal holds, or a panic naming the refusal.
 fn found(error: &PutError) -> &crate::put::Credential {
     match error {

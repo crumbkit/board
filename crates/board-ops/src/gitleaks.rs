@@ -120,7 +120,12 @@ pub enum Unscanned {
         version: String,
     },
     NotStarted,
-    /// gitleaks ran past `deadline`, which grows with the `bytes` it read.
+    /// `gitleaks version` ran past `deadline`.
+    VersionTimedOut {
+        deadline: Duration,
+    },
+    /// gitleaks ran past `deadline`, which grows with the `bytes` Board
+    /// sent it: the input with its lead line, windows and check token.
     TimedOut {
         deadline: Duration,
         bytes: usize,
@@ -133,6 +138,10 @@ pub enum Unscanned {
     Skipped,
     /// The run knows no cache folder to scan in.
     NoCache,
+    /// The scan's scratch directory could not be made in `folder`.
+    NoScratch {
+        folder: String,
+    },
     /// The system gave no random bytes for the check token.
     Unchecked,
 }
@@ -146,8 +155,12 @@ impl Unscanned {
                 OLDEST.0, OLDEST.1, OLDEST.2
             ),
             Self::NotStarted => "gitleaks did not start".to_owned(),
+            Self::VersionTimedOut { deadline } => format!(
+                "`gitleaks version` ran past its deadline of {} s, so running again helps only once the machine is less busy",
+                deadline.as_secs()
+            ),
             Self::TimedOut { deadline, bytes } => format!(
-                "gitleaks ran past its deadline of {} s for {bytes} bytes of input; the deadline already grows by {} s for each MiB, so running again helps only once the machine is less busy",
+                "gitleaks ran past its deadline of {} s after Board sent it {bytes} bytes, the input with its overlapping windows; the deadline already grows by {} s for each MiB gitleaks reads, so running again helps only once the machine is less busy",
                 deadline.as_secs(),
                 PER_MIB.as_secs()
             ),
@@ -156,6 +169,9 @@ impl Unscanned {
             Self::Unreadable => "gitleaks's report could not be read".to_owned(),
             Self::Skipped => "gitleaks did not report the check token Board ends its input with, so it skipped the input; its first bytes may look like a file type gitleaks does not read".to_owned(),
             Self::NoCache => "Board knows no cache folder to scan in; set HOME or XDG_CACHE_HOME".to_owned(),
+            Self::NoScratch { folder } => format!(
+                "Board could not make a scratch folder to scan in under {folder}; make that folder writable, or set XDG_CACHE_HOME to one that is"
+            ),
             Self::Unchecked => "Board could not make the random check token a scan ends with".to_owned(),
         }
     }
@@ -229,8 +245,8 @@ impl Gitleaks {
                 return Err(Unscanned::Missing { program });
             }
             Err(_) => {
-                let (deadline, bytes) = (self.deadline, 0);
-                return Err(Unscanned::TimedOut { deadline, bytes });
+                let deadline = self.deadline;
+                return Err(Unscanned::VersionTimedOut { deadline });
             }
             Ok(exited) if exited.code != Some(0) => return Err(Unscanned::Exited(exited.code)),
             Ok(exited) => String::from_utf8_lossy(&exited.stdout).trim().to_owned(),
@@ -277,8 +293,10 @@ impl Gitleaks {
         // minutes may be another put's scan, so it stays; failing to remove
         // one does not stop this scan.
         let _ = board_index::remove_scratch_older(state, SCRATCH, Duration::from_secs(600));
-        let scratch =
-            board_index::scratch_directory(state, SCRATCH).map_err(|_| Unscanned::Unreadable)?;
+        let scratch = board_index::scratch_directory(state, SCRATCH).map_err(|_| {
+            let folder = state.display().to_string();
+            Unscanned::NoScratch { folder }
+        })?;
         let directory = scratch.path();
         if self.checked.get().is_none() {
             self.check(directory)?;
@@ -303,7 +321,7 @@ impl Gitleaks {
             Err(ProcessError::NotStarted { .. }) => Err(Unscanned::NotStarted),
             Err(_) => Err(Unscanned::TimedOut {
                 deadline,
-                bytes: input.len(),
+                bytes: checked.bytes().len(),
             }),
             // Every input holds the check token, so a clean exit is a skip.
             Ok(exited) if exited.code == Some(0) => Err(Unscanned::Skipped),

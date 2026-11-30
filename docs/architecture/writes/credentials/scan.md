@@ -50,9 +50,11 @@ opened in a test that names no gitleaks checks nothing.
   key's headers, often ended a fragment inside the key. Board sends each
   blank line of the input as a line holding one backtick, which keeps the
   line count, so the only blank lines gitleaks sees are Board's own. The
-  generic rules allow a backtick wherever they allow whitespace between a
-  key word's `=` or `:` and its value, so a value that a blank line parts
-  from `api_key:` is still found. Board then sends
+  generic rules allow a backtick where they allow whitespace between a
+  key word's `=` or `:` and its value, but at most five such characters,
+  so a value that a blank line parts from `api_key:` is found only when it
+  is indented by 2 spaces or fewer, or quoted and indented by 1 or fewer
+  (Open cases below). Board then sends
   an input over 20,000 bytes as windows of at most 20,000 bytes
   (`board_ops::gitleaks` windows), each ending at a line start when one is
   within 2,000 bytes, neighbours sharing at least 12,000 bytes, and each
@@ -161,8 +163,9 @@ gitleaks finds, and it never decides whether a write is scanned.
   `gitleaks:allow` is scanned like any other. Nothing lets a credential
   into a record.
 - A gitleaks older than 8.27.0, a report without the check token, another
-  exit code, a run past its deadline or an unreadable report refuses with
-  `board::put::unscanned`. `gitleaks version` runs until it passes once in
+  exit code, a run past its deadline, an unreadable report or a scratch
+  directory Board cannot make in its cache folder refuses with
+  `board::put::unscanned`; the last names the folder. `gitleaks version` runs until it passes once in
   a run of Board.
 - A scan's deadline is 30 s, or 4 s for each MiB gitleaks reads when that
   is longer (`board_ops::gitleaks::PER_MIB`), so a large attachment is
@@ -234,6 +237,17 @@ These gaps are known and not closed by this scan.
   pass the names scan, which uses the same windows.
 - A rule that allows only whitespace across a blank line, and not a
   backtick, no longer matches across it.
+- A value that a blank line parts from its key word can be missed. The
+  generic-api-key rule allows at most five quotes, whitespace characters
+  or `=` between the `:` and the value, and the backtick Board sends for
+  the empty line adds one to that run. So `api_key:`, an empty line, and
+  then a value indented by 3 or more spaces, or quoted and indented by 2
+  or more, is found by plain `gitleaks stdin` but not by Board. A put
+  writes it, an `rm -m` message holding it is committed, and autosync's
+  scan of commit messages and paths passes it, since that scan uses the
+  same windows. Autosync's `gitleaks git` reads a file's own text, so a
+  push of a file holding it is held. This is a known limit under the
+  Threat model: no fix is planned.
 - A `Board` opened in code without `Board::scan_with` commits unscanned,
   and nothing enforces the call. Every production writer the reviews
   traced scans: the command line, the asker's personal board, the timing

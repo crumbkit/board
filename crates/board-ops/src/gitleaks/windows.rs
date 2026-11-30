@@ -19,14 +19,21 @@
 //! key's header gap. Board therefore sends each such line of the input as
 //! the line [`BLANK`], a single backtick, which keeps the line count, so
 //! the only blank lines gitleaks sees are Board's own. The generic rules
-//! allow a backtick wherever they allow whitespace between a key word's
-//! `=` or `:` and its value, so a value a blank line parts from its key
-//! word is still found.
+//! allow a backtick where they allow whitespace between a key word's `=`
+//! or `:` and its value, but they allow at most five such characters, and
+//! the backtick adds one that the empty line did not have. A value a blank
+//! line parts from its key word is therefore found only when the
+//! characters between the `:` and the value, the backtick and the two
+//! newlines included, number five or fewer: a value indented by 3 or more
+//! spaces, or quoted and indented by 2 or more, is missed, though plain
+//! `gitleaks stdin` finds it.
 //!
 //! What this does not prove: a match longer than [`OVERLAP`] that a window
 //! cuts is found only where gitleaks's rule still matches the part a
-//! window holds; and a rule that allows only whitespace, not a backtick,
-//! across a blank line no longer matches across it.
+//! window holds; a rule that allows only whitespace, not a backtick,
+//! across a blank line no longer matches across it; and the indented value
+//! after a blank line above is missed. docs/architecture/writes/credentials/scan.md
+//! lists these under Open cases.
 
 use std::ops::Range;
 
