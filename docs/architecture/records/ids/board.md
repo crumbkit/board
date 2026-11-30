@@ -14,8 +14,10 @@ id. `Config::board_id` reads it, and a built-in plugin reads it through
 
 A Board from before the key reads a `min_board` that holds it as one it
 cannot read. It still reads the board, and refuses every write and sync
-with `board::config::min_board_unreadable`. A `board_id` that is not an id,
-such as one a hand edit broke, makes the config `board::config::invalid`.
+with `board::config::min_board_unreadable`. This Board reads a `board_id`
+that is not an id, such as one a hand edit broke, the same way: reads
+work, and every write and sync is refused with
+`board::config::min_board_unreadable` until the file is restored.
 
 ## Who names boards by it
 
@@ -56,7 +58,7 @@ two clones of one origin are.
 | State | Meaning | Entered by | Left by |
 | --- | --- | --- | --- |
 | no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id, and autosync names it by its canonical path | every board made before the key | `board upgrade apply`, in the put that raises `min_board`; `board init` for a new board; `board id show --apply` for repair |
-| id held | `min_board` holds `board_id`, which never changes | upgrade apply, init or repair | nothing in Board; a hand edit can change it, which Board does not detect |
+| id held | `min_board` holds `board_id`, which never changes | upgrade apply, init or repair | nothing in Board: a put and a sync that would change it are refused; a hand edit can change it, which Board does not detect unless the id is malformed |
 
 Owners: `board upgrade apply` (crates/board-ops/src/upgrade.rs) and
 `board init` (crates/board-ops/src/init.rs) write the id;
@@ -85,6 +87,9 @@ it (`Board::keep_board_id`, called from `write_all`).
   held and keeps it.
 - `board init` writes `{"min_board": {"board_id": "<id>"}}` into each new
   board.
+- When the system's random source cannot be read, apply raises
+  `min_board` without an id and `init` makes a board without one; each
+  says so in a note that names `board id show --apply`.
 
 ## Crash points
 
@@ -93,12 +98,14 @@ it (`Board::keep_board_id`, called from `write_all`).
 | Apply stops before the config commit | config unchanged, no id, old floor | rerun apply, which draws a new id; no id was ever published | `apply_writes_one_board_id_with_the_raise_and_a_rerun_writes_nothing` in crates/board-ops/src/upgrade/tests.rs |
 | The config changed between apply's read and its put | nothing written, `board::put::stale` | rerun apply | `a_raise_that_finds_a_min_board_it_cannot_read_refuses_with_put_stale_and_leaves_it` in crates/board-ops/src/upgrade/tests.rs |
 | The commit lands and the push does not | the id exists on one Mac; nothing elsewhere refers to it yet | autosync pushes it on its next round | none in this change |
-| Both Macs raise before either pulls | each commit holds a different id; the merge of `.board/board.json` conflicts | the sync names the config; keep the id pushed first | `a_put_of_the_config_that_changes_a_held_board_id_is_refused_naming_both_ids` in crates/board-ops/src/put/tests/board_id.rs refuses a later write that changes it |
+| Both Macs raise before either pulls | each commit holds a different id; the second clone to sync would merge to the id pushed first | that sync, plain or guarded, is refused before HEAD moves with `board::config::board_id_changed`, naming both ids; in the clone whose id should go, take the remote's `.board/board.json` with `git checkout <remote>/<branch> -- .board/board.json`, commit it with git and sync again | `a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_and_moves_nothing` in crates/board-tree/src/tests/merging.rs |
+| A hand edit leaves `board_id` malformed | reads work; every write and sync is refused with `board::config::min_board_unreadable` | `board log /.board/board` names the last good commit; `git checkout <commit> -- .board/board.json` restores it | `a_malformed_board_id_keeps_reads_and_restoring_the_file_from_its_log_lets_writes_run` in crates/board-cli/src/tests/id.rs |
 | A writer drops or changes the id | nothing written, `board::config::board_id_changed` | keep the key | crates/board-ops/src/put/tests/board_id.rs |
 
 ## Invariants
 
-- A board holds at most one id, and Board never changes a held one.
+- A board holds at most one id, and Board never changes a held one: a put
+  and a sync that would change it are refused.
 - A board with no id matches nothing that names boards by id.
 - A clone of a board holds the same id, because it is the same board.
 

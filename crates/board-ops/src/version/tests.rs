@@ -609,17 +609,30 @@ fn a_key_a_newer_board_adds_beside_the_board_id_refuses_writes_and_still_reads()
 }
 
 #[test]
-fn a_malformed_board_id_makes_the_config_invalid_and_a_canonical_one_opens() {
+fn a_malformed_board_id_refuses_writes_and_still_reads_and_a_canonical_one_writes() {
     for malformed in [r#""team""#, "3", r#""01H8XGJWBWBKPHMQ0AQFJ1KZY6""#] {
         let scenario = gated(Some(&format!(
             r#"{{"version": "1.0.0", "board_id": {malformed}}}"#
         )));
-        let error = crate::Board::open(scenario.workdir(), None).unwrap_err();
-        assert_eq!(error.code(), Code::ConfigInvalid, "{malformed}");
-        assert!(error.to_string().contains("board_id"), "{error}");
+        assert_eq!(
+            put_as(&scenario, "9.9.9", None),
+            Err(Code::ConfigMinBoardUnreadable),
+            "{malformed}"
+        );
+        let board = open(&scenario);
+        assert!(
+            board.get(&"/projects/p".parse().unwrap()).is_ok(),
+            "{malformed}"
+        );
+        assert_eq!(board.config().board_id(), None);
+        let path = "/tasks/a".parse().unwrap();
+        let refused = running(&scenario, "9.9.9", None)
+            .put(&path, Expect::Any, task("").as_bytes())
+            .unwrap_err();
+        assert!(refused.to_string().contains("board_id"), "{refused}");
     }
     let scenario = gated(Some(&format!(
         r#"{{"version": "1.0.0", "board_id": "{BOARD_ID}"}}"#
     )));
-    assert!(crate::Board::open(scenario.workdir(), None).is_ok());
+    assert_eq!(put_as(&scenario, "9.9.9", None), Ok(()));
 }

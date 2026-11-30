@@ -55,6 +55,7 @@ pub(crate) use id::{ID_SHOW, IdCommand};
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+pub(crate) use upgrade::NO_BOARD_ID;
 use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\

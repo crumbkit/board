@@ -19,6 +19,8 @@ use crate::put::{Failure, Prepared, PutError, Removal};
 use crate::query::{QueryError, QueryReport};
 
 mod board;
+#[cfg(test)]
+pub(crate) use board::RANDOM_UNREADABLE;
 pub use board::{BoardIdReport, board_id_at};
 pub(crate) use board::{draw_board_id, with_board_id};
 

@@ -111,3 +111,20 @@ fn init_outside_a_git_repository_is_refused_as_no_board() {
     let inside = Scenario::new();
     assert!(init(inside.workdir()).is_ok());
 }
+
+/// A machine whose random source cannot be read makes a board with no id,
+/// and the report says so; its twin, a readable source, reports the id.
+#[test]
+fn init_with_an_unreadable_random_source_reports_that_the_board_holds_no_id() {
+    let scenario = Scenario::new();
+    crate::id::RANDOM_UNREADABLE.set(true);
+    let report = init(scenario.workdir()).unwrap();
+    crate::id::RANDOM_UNREADABLE.set(false);
+    assert!(report.created);
+    assert!(report.no_board_id);
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    assert_eq!(board.board_id(), None);
+    let readable = Scenario::new();
+    assert!(!init(readable.workdir()).unwrap().no_board_id);
+    minimal(&readable);
+}

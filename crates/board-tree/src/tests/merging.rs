@@ -725,3 +725,66 @@ fn the_same_conflict_with_the_sides_swapped_has_one_record_name() {
     assert_eq!(names.len(), 1);
     assert_eq!(names, merged_with("2", "1"));
 }
+
+/// `.board/board.json` holding the board id `id` in `min_board`.
+fn holding_id(id: &str) -> String {
+    format!(
+        r#"{{"$type": "board/config/v1", "min_board": {{"version": "0.0.0", "board_id": "{id}"}}}}"#
+    )
+}
+
+const FIRST_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+const SECOND_ID: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// Both clones draw an id before either pulls the other's: the second
+/// sync would take the id pushed first in place of the one its clone
+/// holds, so it is refused before HEAD moves, naming both ids.
+#[test]
+fn a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_and_moves_nothing()
+{
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    let first = holding_id(FIRST_ID);
+    let second = holding_id(SECOND_ID);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &first)]);
+    let held = commit_here(&two, &[("a.json", "0"), (".board/board.json", &second)]);
+    assert!(sync(&one, true).pushed);
+    let refused = (two.open())
+        .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::ConfigBoardIdChanged);
+    let message = refused.to_string();
+    assert!(
+        message.contains(FIRST_ID) && message.contains(SECOND_ID),
+        "{message}"
+    );
+    assert_eq!(two.head().unwrap().id, held);
+    assert_eq!(records(&two), Vec::<Conflict>::new());
+    let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+    assert_eq!(on_disk, second);
+}
+
+/// The twin: a clone that holds no id yet takes the first one the remote
+/// holds, and one that holds the same id merges as any other file does.
+#[test]
+fn a_sync_that_brings_a_clone_its_first_board_id_or_the_one_it_holds_merges() {
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    let first = holding_id(FIRST_ID);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &first)]);
+    commit_here(&two, &[("a.json", "1")]);
+    assert!(sync(&one, true).pushed);
+    let synced = sync(&two, true);
+    assert!(synced.merged);
+    assert_eq!(text(&two, ".board/board.json"), first);
+    commit_here(&two, &[("a.json", "2"), (".board/board.json", &first)]);
+    commit_here(
+        &one,
+        &[
+            ("a.json", "1"),
+            ("b.json", "3"),
+            (".board/board.json", &first),
+        ],
+    );
+    assert!(sync(&one, true).pushed);
+    assert!(sync(&two, true).merged);
+    assert_eq!(text(&two, ".board/board.json"), first);
+}

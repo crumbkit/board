@@ -970,6 +970,24 @@ fn apply_writes_one_board_id_with_the_raise_and_a_rerun_writes_nothing() {
     assert_eq!(read(&board, ".board/board.json"), written);
 }
 
+/// A raise on a machine whose random source cannot be read writes no id
+/// and says so in what apply reports; its twin draws one and says nothing.
+#[test]
+fn a_raise_with_an_unreadable_random_source_reports_that_it_wrote_no_board_id() {
+    let (board, _data, plugins) = noted();
+    crate::id::RANDOM_UNREADABLE.set(true);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop");
+    crate::id::RANDOM_UNREADABLE.set(false);
+    let applied = applied.unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert!(applied.no_board_id);
+    assert_eq!(board_id(&board), None);
+    let (board, _data, plugins) = noted();
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert!(!applied.no_board_id);
+    assert!(board_id(&board).is_some());
+}
+
 #[test]
 fn a_raise_keeps_the_board_id_the_board_holds_and_a_date_it_names() {
     let (board, _data, plugins) = behind(&format!(

@@ -308,3 +308,48 @@ fn apply_dates_its_note_by_the_utc_day_whatever_the_machines_time_zone() {
     let utc_day = format!("/notes/{}-board-", now.date());
     assert!(note.starts_with(&utc_day), "{note} for offset {offset}");
 }
+
+/// A fresh board's `min_board` holds only its id, which check prints as
+/// the board's id and no floor, in text and in JSON.
+#[test]
+fn check_on_a_fresh_board_names_its_id_and_no_floor() {
+    let scenario = Scenario::new();
+    let cache = cached("0.1.9");
+    let run = |arguments: &[&str]| on("studio", &cache, scenario.workdir(), arguments);
+    let made = run(&["init"]);
+    assert_eq!(made.code, 0, "{}", text(&made.stderr));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    let id = config["min_board"]["board_id"].as_str().unwrap().to_owned();
+    let expected = format!("no version or build date; board id {id}");
+    let checked = run(&["upgrade", "check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
+    let printed = text(&checked.stdout);
+    assert!(
+        printed.contains(&format!("min_board: {expected}\n")),
+        "{printed}"
+    );
+    let report = json(&run(&["upgrade", "check", "--json"]));
+    assert_eq!(report["data"]["min_board"], expected.as_str());
+}
+
+/// Apply that raised `min_board` but drew no id says so in a note, and one
+/// that drew it prints no such note.
+#[test]
+fn apply_that_left_the_board_with_no_id_says_so_and_one_that_drew_it_does_not() {
+    let printer = || crate::render::Printer::of(false, usize::MAX, &["upgrade", "apply"]);
+    let applied = |no_board_id| board_ops::Applied {
+        machine: "mini".to_owned(),
+        raised: Some("0.1.10".to_owned()),
+        no_board_id,
+        ..board_ops::Applied::default()
+    };
+    let without = crate::run::upgrade::apply(printer(), &applied(true));
+    assert!(
+        text(&without.stderr).contains("board id show --apply"),
+        "{}",
+        text(&without.stderr)
+    );
+    let drawn = crate::run::upgrade::apply(printer(), &applied(false));
+    assert!(!text(&drawn.stderr).contains("board id show --apply"));
+}

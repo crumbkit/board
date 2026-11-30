@@ -16,9 +16,20 @@ const CONFIG_FILE: &str = ".board/board.json";
 /// The configuration's logical path.
 const CONFIG_PATH: &str = "/.board/board";
 
+#[cfg(test)]
+thread_local! {
+    /// Whether this test thread's random source reads as unreadable.
+    pub(crate) static RANDOM_UNREADABLE: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 /// A board id of 128 bits from the system's random source, or `None` when
 /// it cannot be read.
 pub(crate) fn draw_board_id() -> Option<BoardId> {
+    #[cfg(test)]
+    if RANDOM_UNREADABLE.get() {
+        return None;
+    }
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).ok()?;
     Some(BoardId::from_bytes(bytes))

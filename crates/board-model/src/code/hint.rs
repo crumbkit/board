@@ -413,7 +413,7 @@ fn generic(code: Code) -> &'static str {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
         }
         Code::ConfigBoardIdChanged => {
-            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes"
+            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again"
         }
         Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
