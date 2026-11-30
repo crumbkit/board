@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- A plan may answer `gates` none, tightens or loosens, and leaving it out
+  answers none. In the development flow, a plan whose paths reach the
+  repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan
+  that tightens or loosens a gate says how under Gate changes; and a plan
+  that loosens one waits for the owner's decision or answer, which a
+  decision an agent wrote does not replace. At review and land, a diff that
+  edits gate code fails while the plan answers none. A change already in
+  flight keeps its stored flow until `changes reflow`.
+- `changes plan` no longer warns about a section that a check asks for
+  only under answers the plan does not give, and `changes brief` names
+  several missing rules in one `changes::brief::no_rule` warning.
 - A commit after a review that edits the change's lifecycle doc keeps the
   review counting only when the doc is a Markdown file. When the lifecycle
   record names another kind of file as its doc, such as a crate's

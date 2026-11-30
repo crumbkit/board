@@ -777,3 +777,34 @@ fn a_plan_whose_answers_alone_differ_is_written_and_the_same_answers_again_write
     assert_eq!(again["unchanged"], true);
     assert_eq!(again["path"], second["path"]);
 }
+
+/// `gates` takes none, tightens or loosens, and a plan that leaves it out
+/// is written, because leaving it out answers none; another word is
+/// refused before anything is written.
+#[test]
+fn a_plan_answers_gates_with_one_of_three_words_or_not_at_all_and_another_word_is_refused() {
+    let board = Changes::new();
+    board.change_at("changes/t.json", "plan", &json!({}));
+    let mut misspelt = given(WHOLE, &[]);
+    misspelt["answers"]["gates"] = json!("loosen");
+    let refused = board.refusal_stdin("plan", &misspelt);
+    assert!(
+        refused["message"].as_str().unwrap().contains("gates"),
+        "{refused}"
+    );
+    assert!(!board.exists("changes/t/plans"));
+    let without = board.call_stdin("plan", &given(WHOLE, &[]));
+    assert_eq!(stored(&board, &without)["answers"].get("gates"), None);
+    // A plan that changes no gate is not asked for a Gate changes section.
+    assert_eq!(without["warnings"], json!([]));
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let mut loosens = given(WHOLE, &[]);
+    loosens["answers"]["gates"] = json!("loosens");
+    let output = board.call_stdin("plan", &loosens);
+    assert_eq!(output["unchanged"], false);
+    assert_eq!(stored(&board, &output)["answers"]["gates"], "loosens");
+    assert!(
+        detail(&output, "changes::plan::sections_missing").contains("Gate changes"),
+        "{output}"
+    );
+}

@@ -483,6 +483,7 @@ fn a_migrated_change_in_each_phase_faces_the_blocking_checks_of_the_development_
                 "task",
                 "route",
                 "lifecycle-declared",
+                "gates-declared",
             ],
         ),
         ("build", vec!["head", "suite-run", "tasks"]),
@@ -495,6 +496,7 @@ fn a_migrated_change_in_each_phase_faces_the_blocking_checks_of_the_development_
                 "data-paths",
                 "lifecycle-paths",
                 "lifecycle-none-paths",
+                "gate-paths",
                 "obligations-settled",
             ],
         ),
@@ -505,6 +507,7 @@ fn a_migrated_change_in_each_phase_faces_the_blocking_checks_of_the_development_
                 "pull-request",
                 "lifecycle-paths-at-land",
                 "lifecycle-none-paths-at-land",
+                "gate-paths-at-land",
             ],
         ),
     ]

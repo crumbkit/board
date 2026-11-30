@@ -42,13 +42,5 @@ pub(super) fn off_route(when: &flow::When, route: Option<Route>) -> bool {
 /// plan gives every answer its `answers_not` names.
 pub(super) fn unanswered(when: &flow::When, answers: Answers) -> bool {
     when.answers.is_some_and(|wanted| !answers.meet(wanted))
-        || when.answers_not.is_some_and(|unless| hold(answers, unless))
-}
-
-/// Whether the plan gives each answer `wanted` names, equal to it; an
-/// answer the plan leaves out does not hold.
-fn hold(given: Answers, wanted: Answers) -> bool {
-    (wanted.ux.is_none() || given.ux == wanted.ux)
-        && (wanted.data.is_none() || given.data == wanted.data)
-        && (wanted.lifecycle.is_none() || given.lifecycle == wanted.lifecycle)
+        || when.answers_not.is_some_and(|unless| answers.hold(unless))
 }
