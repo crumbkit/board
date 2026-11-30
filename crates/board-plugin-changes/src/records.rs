@@ -588,7 +588,7 @@ impl Record for PlanRecord {
 pub(crate) enum OwnerQuestion {}
 
 impl Accepts for OwnerQuestion {
-    const TYPES: &'static [&'static str] = &["plans/question/v1"];
+    const TYPES: &'static [&'static str] = &["plans/question/v1", "plans/question/v2"];
 }
 
 /// Why a run stopped: `reached` its stop, `waiting` on the owner or a

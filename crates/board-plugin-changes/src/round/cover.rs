@@ -22,6 +22,7 @@ use crate::PLUGIN;
 use crate::board::{rows, text};
 use crate::change::Referenced;
 use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
+use crate::gates::typed::is_answer;
 use crate::gates::{Approval, DECISION_TYPE, repeated_option};
 
 /// Every answered `changes.round` effect in the personal board.
@@ -47,11 +48,15 @@ pub(crate) struct Rounds<'h> {
     answered: Vec<Round>,
 }
 
-/// What the owner's rounds cover of a change's candidates: the paths, and a
-/// line for each round Board passed over because it could not confirm it.
+/// What the owner's rounds cover of a change's candidates: the paths, for
+/// each the paths of the records its item binds, and a line for each round
+/// Board passed over because it could not confirm it. A record held in
+/// another board binds nothing here, since its item's bound paths are that
+/// board's, so its typed fields count for nothing in this board.
 #[derive(Debug, Default)]
 pub(crate) struct Covered {
     pub(crate) paths: BTreeSet<String>,
+    pub(crate) bound: BTreeMap<String, BTreeSet<String>>,
     pub(crate) skipped: Vec<String>,
 }
 
@@ -109,7 +114,7 @@ impl<'h> Rounds<'h> {
         let mut boards = Boards::new(host, root);
         for round in &self.answered {
             let matching = matching(&round.items, candidates);
-            if matching.is_empty() || matching.iter().all(|each| found.paths.contains(each)) {
+            if matching.is_empty() || matching.iter().all(|(each, _)| found.paths.contains(each)) {
                 continue;
             }
             let id = &round.id;
@@ -142,7 +147,12 @@ impl<'h> Rounds<'h> {
             };
             let bytes = serde_json::to_vec(&round.record).expect("a parsed record serializes");
             match personal.decided(ROUND, &at, Some(&Shown::Record(bytes))) {
-                Ok(Some(_)) => found.paths.extend(matching),
+                Ok(Some(_)) => {
+                    for (path, bound) in matching {
+                        found.paths.insert(path.clone());
+                        found.bound.entry(path).or_default().extend(bound);
+                    }
+                }
                 Ok(None) => {}
                 Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {}
                 Err(refusal) => found.skipped.push(format!(
@@ -261,28 +271,34 @@ fn parsed(logical: &str, body: &str) -> Option<Round> {
 
 /// The paths of `candidates` that one of `items` names where the record
 /// lives with its current digest, and, for an answer, with the digest of
-/// the question the owner checks read for it and the option it chose there.
-/// An answer whose question repeats an option id matches no item, since no
-/// single option is the one it chose.
-pub(crate) fn matching(items: &[Item], candidates: &[Candidate]) -> Vec<String> {
+/// the question the owner checks read for it and the option it chose there,
+/// each with the paths its item binds when the record lives in the board
+/// the caller reads, and none otherwise. An answer whose question repeats
+/// an option id matches no item, since no single option is the one it
+/// chose.
+pub(crate) fn matching(items: &[Item], candidates: &[Candidate]) -> Vec<(String, Vec<String>)> {
     (candidates.iter())
         .filter(|each| {
             each.question
                 .is_none_or(|question| repeated_option(question).is_none())
         })
-        .filter(|each| {
+        .filter_map(|each| {
             let digest = digest(each.body);
             let question = each.question.map(super::digest);
             let chosen = chosen(each.body, each.question);
-            (items.iter()).any(|item| {
+            let item = (items.iter()).find(|item| {
                 item.board == each.place.root
                     && item.path == each.place.inner
                     && item.digest == digest
-                    && (item.kind != ANSWER_TYPE
+                    && (!is_answer(&item.kind)
                         || (item.question == question && item.chosen.as_deref() == chosen))
-            })
+            })?;
+            let bound = (item.bound.iter())
+                .filter(|_| each.place.own)
+                .map(|bound| bound.path.clone())
+                .collect();
+            Some((each.path.to_owned(), bound))
         })
-        .map(|each| each.path.to_owned())
         .collect()
 }
 
@@ -347,11 +363,11 @@ pub(crate) fn signed(
     rounds.cover(host, root, &candidates)
 }
 
-/// The paths a signed `changes.approve` covers: the answer it followed,
-/// when the approval binds that answer's content.
-pub(crate) fn approved(approval: &Approval) -> Option<String> {
+/// What a signed `changes.approve` covers: the answer it followed, when the
+/// approval binds that answer's content, with the paths it binds.
+pub(crate) fn approved(approval: &Approval) -> Option<(String, Vec<String>)> {
     match approval {
-        Approval::Signed { answer, .. } => answer.clone(),
+        Approval::Signed { answer, bound, .. } => Some((answer.clone()?, bound.clone())),
         Approval::None | Approval::Unread(_) => None,
     }
 }

@@ -17,7 +17,7 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
         "decisions/data.json",
         &typed(
             "plans/decision/v1",
-            &json!({"decision": "Agreed.", "refs": [RECORD], "by": {"person": PERSON}}),
+            &json!({"decision": "Agreed.", "decides": RECORD, "by": {"person": PERSON}}),
         ),
     );
     board.change_at(
@@ -55,8 +55,11 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
         ),
     );
     // The round binds the understanding check the decision signs off, so the
-    // owner signs once it is written.
-    board.sign(&["/decisions/data"]);
+    // owner signs once it is written. A degraded check cannot be bound, so
+    // `changes round` refuses the decision as unbound and nothing is signed.
+    if board.code(RECORD).is_none() {
+        board.sign(&["/decisions/data"]);
+    }
     board
 }
 

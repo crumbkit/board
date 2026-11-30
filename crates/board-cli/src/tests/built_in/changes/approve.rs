@@ -11,8 +11,10 @@ const ANSWER: &str = "/projects/a/answers/q";
 /// The owner's personal board, enabling plans and changes, holding the
 /// change /changes/t in plan with its plan, which stores data so it needs
 /// the owner's approval, and an open question that
-/// blocks it whose option `approve` says `approve`. The question is attached to
-/// the change, as the asking session attaches it.
+/// blocks it whose option `approve` says `approve` and, when that text ends
+/// with a plan revision's path, approves that revision in its typed
+/// `approves`. The question is attached to the change, as the asking
+/// session attaches it.
 fn asked(approve: &str) -> Personal {
     let personal = Personal::enabling(&["plans", "changes"]);
     let change = json!({
@@ -24,9 +26,9 @@ fn asked(approve: &str) -> Personal {
         "answers": stores(),
     });
     let question = json!({
-        "$type": "plans/question/v1", "question": "Approve?", "by": {"session": "local_0a1b"},
+        "$type": "plans/question/v2", "question": "Approve?", "by": {"session": "local_0a1b"},
         "asked": "2026-11-20T09:00:00Z", "status": "open", "blocks": "/changes/t",
-        "options": [{"id": "approve", "text": approve}, {"id": "b", "text": "Hold the work."}],
+        "options": [option(approve), {"id": "b", "text": "Hold the work."}],
     });
     personal
         .write("changes/t.json", &change.to_string())
@@ -44,6 +46,18 @@ fn asked(approve: &str) -> Personal {
     let attached = personal.run(&attach);
     assert_eq!(attached.code, 0, "{}", text(&attached.stderr));
     personal
+}
+
+/// The option `approve` saying `approve`, approving the revision whose path
+/// ends its text, if any.
+fn option(approve: &str) -> Value {
+    let last = approve.rsplit(' ').next().unwrap_or_default();
+    let revision = last.trim_end_matches('.');
+    if revision.contains("/plans/") {
+        json!({"id": "approve", "text": approve, "approves": revision})
+    } else {
+        json!({"id": "approve", "text": approve})
+    }
 }
 
 /// The typed answers of a plan that stores data, which needs the owner's
@@ -105,6 +119,35 @@ fn the_panes_signed_answer_to_an_option_naming_the_change_passes_owner_approval_
     answered(&twin, &["--written_by", "plans/pane-answer"]);
     twin.sign(&[ANSWER]);
     assert_eq!(approval(&twin).0, "missing");
+}
+
+/// Review sec-j's high finding, end to end: the owner signs a round of an
+/// answer whose option approves a path that only starts with the change's
+/// path or its revision's, such as another change's /changes/tx/plans/1 or
+/// a record /changes/t/plans/1/notes beneath the revision. Neither approves
+/// /changes/t's plans/1, so
+/// owner-approval stays missing; the option approving plans/1 exactly
+/// passes.
+#[test]
+fn an_option_approving_a_path_that_only_starts_with_the_revision_approves_nothing_and_the_exact_one_does()
+ {
+    for near in ["/changes/tx/plans/1", "/changes/t/plans/1/notes"] {
+        let personal = asked(&format!("Approve /changes/t as planned in {near}."));
+        // The board holds the near revision, so the round binds it.
+        let plan = json!({
+            "$type": "changes/plan/v1", "text": "/changes/t/plans/1.md", "uses": [],
+            "answers": stores(),
+        });
+        personal.write(&format!("{}.json", &near[1..]), &plan.to_string());
+        answered(&personal, &[]);
+        personal.sign(&[ANSWER]);
+        let (status, detail) = approval(&personal);
+        assert_eq!(status, "missing", "{near}: {detail}");
+    }
+    let exact = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&exact, &[]);
+    exact.sign(&[ANSWER]);
+    assert_eq!(approval(&exact).0, "pass");
 }
 
 /// Records the owner's decision with `board plans decide` and `flags`,
@@ -629,7 +672,7 @@ fn round_refuses_each_bad_list_and_writes_no_effect_and_a_good_list_asks_once() 
     let item = &output["items"][0];
     assert_eq!(
         (&item["path"], &item["type"]),
-        (&json!(ANSWER), &json!("plans/answer/v1"))
+        (&json!(ANSWER), &json!("plans/answer/v2"))
     );
     assert!(
         item["digest"].as_str().unwrap().starts_with("sha256:"),
@@ -717,11 +760,12 @@ fn a_signed_approve_covers_the_answer_it_followed_for_data_signed_without_a_roun
 }
 
 /// Rewrites the approval question so it blocks `blocks` and its `approve`
-/// option says `approve`, leaving the owner's answer as it is.
+/// option says `approve` and approves the revision it names, leaving the
+/// owner's answer as it is.
 fn rewrite_question(personal: &Personal, blocks: &str, approve: &str) {
     let mut question = personal.record(QUESTION).unwrap();
     question["blocks"] = json!(blocks);
-    question["options"][0]["text"] = json!(approve);
+    question["options"][0] = option(approve);
     personal.write("projects/a/questions/q.json", &question.to_string());
 }
 

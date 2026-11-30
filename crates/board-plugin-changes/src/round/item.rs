@@ -11,7 +11,7 @@ use super::{Item, READ, digest, root_of};
 use crate::board;
 use crate::change::referenced;
 use crate::gates::DECISION_TYPE;
-use crate::gates::kinds::ANSWER_TYPE;
+use crate::gates::typed::{Meant, is_answer};
 use crate::gates::{option_of, repeated_option};
 
 /// The most characters of an item's line, which is the most a whole round
@@ -94,6 +94,9 @@ pub(crate) enum Unbuilt {
     /// reorders the text around it, written `U+XXXX`, so the owner may read
     /// other text than a gate does.
     Hidden { part: String, character: String },
+    /// A typed field of the record names this path, which the board that
+    /// holds the record does not hold, so the round could not bind it.
+    Unbound(String),
 }
 
 /// The item for the record at `inner` in `holder`, the board whose root is
@@ -109,22 +112,26 @@ pub(crate) fn built(holder: &dyn Host, root: &str, inner: &str) -> Result<Item, 
             code.map_or_else(|| "not found".to_owned(), |(_, code)| code.clone()),
         ));
     };
-    if kind != ANSWER_TYPE && kind != DECISION_TYPE {
+    let answer = is_answer(&kind);
+    if !answer && kind != DECISION_TYPE {
         return Err(Unbuilt::NotOwner(kind));
     }
     let asked = match body.get("question").and_then(Value::as_str) {
-        Some(question) if kind == ANSWER_TYPE => {
+        Some(question) if answer => {
             let read = referenced(holder, &[question.to_owned()]).map_err(failed)?;
             read.get(question).map(|(_, body)| body.clone())
         }
         _ => None,
     };
-    let answer = kind == ANSWER_TYPE;
     if let Some(id) = asked.as_ref().filter(|_| answer).and_then(repeated_option) {
         return Err(Unbuilt::RepeatedOption(id.to_owned()));
     }
     let line = line_of(&kind, &body, asked.as_ref())?;
-    let bound = bound_of(holder, &kind, &body, asked.as_ref()).map_err(failed)?;
+    let binding = bound_of(holder, &kind, &body, asked.as_ref()).map_err(failed)?;
+    if let Some(path) = binding.unheld {
+        return Err(Unbuilt::Unbound(path));
+    }
+    let bound = binding.bound;
     Ok(Item {
         board: root.to_owned(),
         path: inner.to_owned(),
@@ -150,8 +157,10 @@ pub(crate) fn chosen<'a>(
 }
 
 /// The one line the owner reads for a record. An answer's line gives the
-/// id and text of the option it chose, its words and its question's
-/// `blocks` in full, then its question, cut to fit. A decision's line gives
+/// id and text of the option it chose, the plan revision its `approves`
+/// names, each difference its `clears` names and each record its `refs`
+/// names, its words and its question's `blocks` in full, then its
+/// question, cut to fit. A decision's line gives
 /// what it `decides`, its `refs`, its `urls` and its text, all in full.
 /// Those are what the owner checks read, so the owner always sees them, and
 /// a record with one too long to show is refused ([`PART`], [`LINE`]). Each
@@ -185,8 +194,17 @@ pub(crate) fn line_of(
         let choice = chosen(body, question)
             .map_or_else(|| labelled("chose", choice), |text| labelled(&chose, text));
         let asked = |key: &str| question.and_then(|question| question.get(key)?.as_str());
+        let meant = question.map_or_else(Meant::default, |question| {
+            Meant::of_body(question, body.get("choice").and_then(Value::as_str))
+        });
+        let clears: Vec<String> = (meant.clears.iter())
+            .map(|(conformance, difference)| format!("{conformance}#{difference}"))
+            .collect();
         let kept = vec![
             choice,
+            labelled("approves", meant.approves.unwrap_or_default()),
+            labelled("clears", &clears.join(", ")),
+            labelled("refs", &meant.refs.join(", ")),
             labelled("words", field("words")),
             labelled("blocks", asked("blocks").unwrap_or_default()),
             labelled("by", &writer(body)),
@@ -263,40 +281,11 @@ fn writer(body: &Map<String, Value>) -> String {
     said.join(", ")
 }
 
-/// Whether `each` shows nothing or changes how the text around it reads:
-/// a control character that is not whitespace (whitespace is made one
-/// space before this check), or a Unicode format character such as a
-/// bidirectional override, an isolate, a mark, a zero-width space or
-/// joiner, a word joiner, a soft hyphen, a byte-order mark or a tag.
-///
-/// This lists the format (Cf) characters of Unicode 16 by range rather
-/// than reading the general category from a crate, so a format character
-/// a later Unicode version adds is not refused until it is listed here;
-/// a crate such as `unicode-properties` replaces the list once Board takes
-/// that dependency.
+/// Whether `each` shows nothing or changes how the text around it reads,
+/// as Board's own paths and printing judge it (`board_model::is_hidden`):
+/// a control character, a Unicode format character such as a bidirectional
+/// override or a zero-width space, a line or paragraph separator, or a
+/// Hangul filler. Runs of whitespace are made one space before this check.
 pub(crate) fn hidden(each: char) -> bool {
-    (each.is_control() && !each.is_whitespace())
-        || matches!(
-            u32::from(each),
-            0xAD | 0x600..=0x605
-                | 0x61C
-                | 0x6DD
-                | 0x70F
-                | 0x890..=0x891
-                | 0x8E2
-                | 0x180E
-                | 0x200B..=0x200F
-                | 0x202A..=0x202E
-                | 0x2060..=0x2064
-                | 0x2066..=0x206F
-                | 0xFEFF
-                | 0xFFF9..=0xFFFB
-                | 0x110BD
-                | 0x110CD
-                | 0x13430..=0x1343F
-                | 0x1BCA0..=0x1BCA3
-                | 0x1D173..=0x1D17A
-                | 0xE0001
-                | 0xE0020..=0xE007F
-        )
+    board_model::is_hidden(each)
 }

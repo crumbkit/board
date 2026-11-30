@@ -2,7 +2,7 @@
 //! of the change and the records it references. These were the Python
 //! plugin's `test_gates.py`; the check ids follow the flow.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
@@ -73,6 +73,10 @@ struct Given {
     /// covers every attached or accepted answer and decision, as once the
     /// owner signs them.
     covered: Option<Vec<&'static str>>,
+    /// What the round covering each record binds; none binds, for each
+    /// covered record, every path its typed fields name, as a round the
+    /// owner signed in this board does.
+    bound: Option<Vec<(&'static str, Vec<&'static str>)>>,
 }
 
 /// The version of the development flow shipped before plans gave typed
@@ -111,6 +115,7 @@ fn given(phase: &'static str) -> Given {
         revisions: None,
         accepted: Vec::new(),
         covered: None,
+        bound: None,
     }
 }
 
@@ -155,6 +160,13 @@ impl Given {
     /// A round the owner signed covers only `paths`.
     fn covered(mut self, paths: Vec<&'static str>) -> Self {
         self.covered = Some(paths);
+        self
+    }
+
+    /// The round covering each of `bound`'s records binds only the paths
+    /// listed with it.
+    fn bound(mut self, bound: Vec<(&'static str, Vec<&'static str>)>) -> Self {
+        self.bound = Some(bound);
         self
     }
 
@@ -256,10 +268,13 @@ impl Given {
         observed.covered = match &self.covered {
             Some(paths) => paths.iter().map(|each| (*each).to_owned()).collect(),
             None => (self.records.iter().chain(&self.accepted))
-                .filter(|(_, (kind, _))| ["plans/answer/v1", "plans/decision/v1"].contains(kind))
+                .filter(|(_, (kind, _))| {
+                    ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"].contains(kind)
+                })
                 .map(|(path, _)| (*path).to_owned())
                 .collect(),
         };
+        observed.bound = self.bound_of(&observed.covered);
         observed.revisions = self.revisions.clone().unwrap_or_else(|| {
             let attached: Vec<&str> = self.records.iter().map(|(path, _)| *path).collect();
             let record = json!({
@@ -273,6 +288,30 @@ impl Given {
             )])
         });
         observed
+    }
+
+    /// What each covered record's round binds: `bound` when given, and
+    /// otherwise every path its typed fields name.
+    fn bound_of(
+        &self,
+        covered: &std::collections::BTreeSet<String>,
+    ) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+        match &self.bound {
+            Some(bound) => (bound.iter())
+                .map(|(path, paths)| {
+                    let paths = paths.iter().map(|each| (*each).to_owned()).collect();
+                    ((*path).to_owned(), paths)
+                })
+                .collect(),
+            None => (covered.iter())
+                .map(|path| {
+                    (
+                        path.clone(),
+                        typed_paths(&self.records, &self.accepted, path),
+                    )
+                })
+                .collect(),
+        }
     }
 
     /// The remedy the gate gives for the check `id`.
@@ -317,6 +356,46 @@ impl Given {
         };
         (status, found.detail)
     }
+}
+
+/// Every path the typed fields of the record at `path` name: a decision's
+/// `decides` and `refs`, and for an answer to a `plans/question/v2` the
+/// `approves`, each `clears` record and the `refs` of the option it chose.
+fn typed_paths(records: &Records, accepted: &Records, path: &str) -> BTreeSet<String> {
+    let find = |at: &str| (records.iter().chain(accepted)).find(|(each, _)| *each == at);
+    let Some((_, (kind, body))) = find(path) else {
+        return BTreeSet::new();
+    };
+    let strings = |value: &Value| -> Vec<String> {
+        (value.as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    if *kind == "plans/decision/v1" {
+        let mut found: BTreeSet<String> = strings(&body["refs"]).into_iter().collect();
+        found.extend(body["decides"].as_str().map(str::to_owned));
+        // A round binds the revision record beside a plan's `.md` text too.
+        let records: Vec<String> = (found.iter())
+            .filter_map(|path| Some(path.strip_suffix(".md")?.to_owned()))
+            .collect();
+        found.extend(records);
+        return found;
+    }
+    let Some((_, (asked, question))) = body["question"].as_str().and_then(find) else {
+        return BTreeSet::new();
+    };
+    let chose = body["choice"].as_str();
+    let option = (question["options"].as_array().into_iter().flatten())
+        .find(|option| option["id"].as_str() == chose);
+    let Some(option) = option.filter(|_| *asked == "plans/question/v2") else {
+        return BTreeSet::new();
+    };
+    let mut found: BTreeSet<String> = strings(&option["refs"]).into_iter().collect();
+    found.extend(option["approves"].as_str().map(str::to_owned));
+    let clears = option["clears"].as_array().into_iter().flatten();
+    found.extend(clears.filter_map(|each| each["conformance"].as_str().map(str::to_owned)));
+    found
 }
 
 /// A revision of the fixture change's plan at `path`, with `record` and
@@ -428,12 +507,12 @@ fn compared<const N: usize>(
 
 /// What the owner-approval check of the fixture change says when nothing
 /// passes it.
-const UNMET: &str = "no plans/decision/v1 whose refs name /changes/t and that decides a \
-     revision of the plan, such as /changes/t/plans/1, is attached, nor a plans/answer/v1 that \
-     chose the `approve` option of an attached question blocking /changes/t, whose text names \
-     /changes/t and a revision of the plan, as the question `board changes ask` files does, that \
-     a round the owner signed names with its current content, nor the owner's Touch ID approval \
-     of changes.approve for the current plan";
+const UNMET: &str = "no plans/decision/v1 whose refs name /changes/t and whose decides names a \
+     revision of the plan, such as /changes/t/plans/1, is attached, nor an answer whose chosen \
+     option, in an attached question blocking /changes/t, names a revision of the plan in its \
+     approves, as the question `board changes ask` files does, that a round the owner signed \
+     names with its current content and binds, nor the owner's Touch ID approval of \
+     changes.approve for the current plan";
 
 /// `body` with each of `fields` over it.
 pub(crate) fn by(mut body: Value, fields: &Value) -> Value {
@@ -564,22 +643,23 @@ fn on_every_route_the_plan_gate_needs_a_persons_decision_that_decides_a_plan_rev
     }
 }
 
-/// An attached /ask question whose option `a` approves `named` as planned
-/// in its revision `plans/1`, as the option `changes ask` writes does, and
-/// whose option `b` names no change, and an attached answer that chose
-/// `choice`, with `fields` over it. The answer's words always name the
-/// change.
+/// An attached /ask question whose option `approve` approves `named`'s
+/// revision `plans/1` in its `approves`, as the option `changes ask` writes
+/// does, and whose option `b` approves nothing, and an attached answer that
+/// chose `choice`, with `fields` over it. The answer's words always name
+/// the change.
 fn answer(named: &str, choice: &str, fields: &Value) -> Records {
     let options = json!([
-        {"id": "approve", "text": format!("Approve {named} as planned in {named}/plans/1.")},
+        {"id": "approve", "text": format!("Approve {named} as planned in {named}/plans/1."),
+         "approves": format!("{named}/plans/1")},
         {"id": "b", "text": "Hold the work for now."},
     ]);
     let question = json!({"question": "Approve?", "options": options, "blocks": PATH});
     let words = format!("Approve the plan at {PATH}.");
     let body = json!({"question": "/q/1", "choice": choice, "words": words});
     vec![
-        ("/q/1", ("plans/question/v1", question)),
-        ("/a/1", ("plans/answer/v1", by(body, fields))),
+        ("/q/1", ("plans/question/v2", question)),
+        ("/a/1", ("plans/answer/v2", by(body, fields))),
     ]
 }
 
@@ -858,26 +938,29 @@ fn detail(plan: &str, name: &str, records: Records) -> String {
         .1
 }
 
-/// A decision whose `urls` name each URL and whose `refs` name each board
-/// path in `named`.
+/// The paths the decisions [`agreed`] writes are kept at, in order.
+const AGREEMENTS: [&str; 4] = ["/d/ux", "/d/ux-2", "/d/ux-3", "/d/ux-4"];
+
+/// The mockup version record an agreement of `named` decides: `named`
+/// itself when it is a version path, and otherwise version `v1` of the
+/// artifact it names, a URL's last segment being the artifact's id.
+pub(crate) fn version_of(named: &str) -> String {
+    if named.contains("/versions/") {
+        return named.to_owned();
+    }
+    let id = named.trim_end_matches('/').rsplit('/').next().unwrap();
+    format!("/artifacts/{id}/versions/v1")
+}
+
+/// One decision per mockup in `named`, whose `decides` names a version of
+/// it ([`version_of`]).
 fn agreed(named: &[&str]) -> Records {
-    let urls: Vec<&str> = named
-        .iter()
-        .copied()
-        .filter(|name| name.starts_with("http"))
-        .collect();
-    let refs: Vec<&str> = named
-        .iter()
-        .copied()
-        .filter(|name| name.starts_with('/'))
-        .collect();
-    vec![(
-        "/d/ux",
-        (
-            "plans/decision/v1",
-            json!({"decision": "Agreed.", "urls": urls, "refs": refs, "by": {"person": PERSON}}),
-        ),
-    )]
+    (named.iter().zip(AGREEMENTS))
+        .map(|(name, path)| {
+            let body = json!({"decision": "Agreed.", "decides": version_of(name), "by": {"person": PERSON}});
+            (path, ("plans/decision/v1", body))
+        })
+        .collect()
 }
 
 fn mockups_list() -> String {
@@ -958,13 +1041,13 @@ fn a_mockups_item_that_names_no_artifact_is_missing_and_one_that_names_one_passe
 }
 
 #[test]
-fn a_mockup_with_no_decision_naming_it_is_not_agreed_and_one_named_in_urls_or_refs_is() {
+fn a_mockup_with_no_decision_deciding_a_version_of_it_is_not_agreed_and_one_deciding_one_is() {
     let plan = planned_ux(&format!("{}\n{NEIGHBOURS}", mockups_list()));
     assert_eq!(
         detail(&plan, "mockups", agreed(&[MOCKUP])),
-        "these mockups have neither an attached plans/decision/v1 the owner signed that names \
-         them in its urls or refs, nor an attached plans/answer/v1 from the owner whose chosen \
-         option, in its attached question, names them: /artifacts/m2"
+        "these mockups have neither an attached plans/decision/v1 the owner signed whose decides \
+         names a version of them, nor an attached answer from the owner whose chosen option's refs \
+         name one: /artifacts/m2"
     );
     assert_eq!(plan_checks(&plan, both())["mockups"], "pass");
 }
@@ -1026,11 +1109,12 @@ fn understanding(fields: &Value) -> (&'static str, Value) {
     ("changes/understanding/v1", body)
 }
 
-/// A data sign-off decision whose refs name `refs`.
+/// A data sign-off decision whose `decides` names the first of `refs` and
+/// whose refs name each.
 fn signed(refs: &[&str]) -> (&'static str, Value) {
     (
         "plans/decision/v1",
-        json!({"decision": "Signed off.", "refs": refs, "by": {"person": PERSON}}),
+        json!({"decision": "Signed off.", "decides": refs[0], "refs": refs, "by": {"person": PERSON}}),
     )
 }
 
@@ -1042,11 +1126,11 @@ fn data_that_is_not_none_needs_a_decision_referencing_this_changes_understanding
     );
     assert_eq!(
         detail(&plan, "data-signed", Vec::new()),
-        "no attached plans/decision/v1 that a round the owner signed names references an \
-         attached changes/understanding/v1 of this change's data, nor does such an answer choose \
-         an option naming the change and that record; run the understanding-check skill, then \
-         have the owner answer the question `board changes ask` files and sign the answer with \
-         `board changes round`"
+        "no attached plans/decision/v1 that a round the owner signed names decides an attached \
+         changes/understanding/v1 of this change's data, nor does such an answer choose an option \
+         whose refs name that record; run the understanding-check skill, then have the owner \
+         answer the question `board changes ask` files and sign the answer with `board changes \
+         round`"
     );
     let routed = (given("plan").prose().plan(Some(&plan))).with(json!({"route": "owner"}));
     assert_eq!(routed.code("data-signed"), "changes::data::not_signed");
@@ -1652,6 +1736,7 @@ mod owner_answers;
 mod rechecks;
 mod review_head;
 mod revision;
+mod typed;
 
 /// At land, a plan that lacks the test sections takes them through
 /// `changes plan-amend`, which adds only those headings, so the land gate's

@@ -6,7 +6,7 @@ use board_ops::{Host, Limit, PluginError, literal};
 use board_plugin::shape::Record;
 use serde_json::{Map, Value, json};
 
-use crate::records::{AnswerRecord, QuestionRecord};
+use crate::records::{ANSWER_TYPES, QUESTION_TYPES, QuestionRecord};
 
 /// SQL for the question `q`'s path in its own board, the path a reference
 /// from that board names it by.
@@ -56,8 +56,8 @@ pub(crate) fn question_sql(path: &str) -> String {
          WHERE q.logical = {path} \
          UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL, NULL, NULL \
          FROM records a, records q \
-         WHERE q.logical = {path} AND a.type = '{}' AND {NAMES}",
-        AnswerRecord::TYPE
+         WHERE q.logical = {path} AND a.type IN ('{}', '{}') AND {NAMES}",
+        ANSWER_TYPES[0], ANSWER_TYPES[1]
     )
 }
 
@@ -108,7 +108,10 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
             "list the open questions with `board plans open`",
         ));
     };
-    if kind != QuestionRecord::TYPE {
+    if !kind
+        .as_str()
+        .is_some_and(|kind| QUESTION_TYPES.contains(&kind))
+    {
         return Err(no_question(
             format!(
                 "{path} is a {}, not a {}",

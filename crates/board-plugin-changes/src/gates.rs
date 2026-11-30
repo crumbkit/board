@@ -153,24 +153,27 @@ pub(crate) struct Observed {
     /// that an approved round names with its current digest, and the answer
     /// a signed `changes.approve` followed. Owner checks count only these.
     pub(crate) covered: BTreeSet<String>,
+    /// For each path in `covered`, the records its covering signature binds;
+    /// a typed field counts only for a record bound here.
+    pub(crate) bound: BTreeMap<String, BTreeSet<String>>,
     /// Why Board could not read the owner's rounds, which a missing owner
     /// check's detail names.
     pub(crate) covered_unread: Option<String>,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
-/// for one revision of the change's plan and its content: none, the
-/// owner's signed approval of the revision it names and of the answer it
-/// followed, or Board's refusal to read it.
+/// for one revision of the plan: none, the owner's signed approval of it and
+/// of the answer it followed, or Board's refusal to read it.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) enum Approval {
     #[default]
     None,
-    /// `answer` is the answer it followed when the approval binds that
-    /// answer's content, and none for an approval signed before rounds.
+    /// `answer` is the answer it followed when the approval binds its content
+    /// (none if signed before rounds), and `bound` what it binds through it.
     Signed {
         revision: String,
         answer: Option<String>,
+        bound: Vec<String>,
     },
     Unread(Box<Refusal>),
 }
@@ -221,6 +224,7 @@ impl Observed {
             amended: Vec::new(),
             accepted: Referenced::default(),
             covered: BTreeSet::new(),
+            bound: BTreeMap::new(),
             covered_unread: None,
         }
     }
@@ -771,8 +775,7 @@ fn run_missing(observed: &Observed, scope: Scope) -> Option<String> {
     (!passed).then(|| format!("no attached run of {suite} on {head} is full, clean and passing"))
 }
 
-/// The head commit a report covers: the right side of its `base..head`
-/// range.
+/// The head commit a report covers: the right side of its `base..head` range.
 pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
     let covered = report.get("range")?.as_str()?;
     let (_, head) = covered.rsplit_once("..")?;
@@ -788,6 +791,7 @@ pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;
+pub(crate) mod typed;
 mod when;
 pub(crate) use when::fails_unread;
 use when::{off_route, unanswered};

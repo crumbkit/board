@@ -429,7 +429,39 @@ fn twins() -> Vec<(Value, Value)> {
             options(json!([["a", "A"]])),
             options(json!([{"id": "a", "text": "A"}])),
         ),
+        (
+            options(json!([{"id": "a", "text": "A", "approves": 1}])),
+            options(json!([{"id": "a", "text": "A", "approves": "/changes/t/plans/1"}])),
+        ),
+        (
+            options(json!([{"id": "a", "text": "A", "clears": [{"conformance": "/c/1"}]}])),
+            options(json!([
+                {"id": "a", "text": "A", "clears": [{"conformance": "/c/1", "difference": "d"}]}
+            ])),
+        ),
+        (
+            options(json!([{"id": "a", "text": "A", "refs": "/e/1"}])),
+            options(json!([{"id": "a", "text": "A", "refs": ["/e/1"]}])),
+        ),
     ]
+}
+
+/// A `plans/question/v2` option is listed with the typed fields that say
+/// what choosing it approves, clears and concerns, so `changes ask` finds
+/// the question it filed and the owner reads what the option binds; an
+/// option without them is listed with its id and text alone.
+#[test]
+fn an_option_with_typed_fields_is_listed_with_them_and_a_plain_option_without() {
+    let typed = json!({
+        "id": "approve", "text": "Approve the plan.", "approves": "/changes/t/plans/1",
+        "clears": [{"conformance": "/c/1", "difference": "d"}], "refs": ["/e/1"],
+    });
+    let plain = json!({"id": "b", "text": "Hold the work."});
+    let fields = json!({"options": [typed.clone(), plain.clone()]});
+    let rows = vec![row("/q/a", None, body("2026-10-01T09:00:00Z", &fields))];
+    let (paths, output) = opened(rows, &json!({}));
+    assert_eq!(paths, ["/q/a"], "{output}");
+    assert_eq!(output["questions"][0]["options"], json!([typed, plain]));
 }
 
 #[test]
@@ -631,7 +663,7 @@ fn board_calls_plans_open_in_its_own_process_and_leaves_out_answered_and_withdra
     assert_eq!(trace.work.get("started"), Some(&0));
     let phases: Vec<&str> = trace.phases.iter().map(|phase| phase.name).collect();
     assert!(!phases.contains(&"plugin.reply"), "{phases:?}");
-    assert_eq!(Plans.schemas().len(), 3);
+    assert_eq!(Plans.schemas().len(), 5);
 }
 
 /// A board about the size of the owner's personal board: 900 questions in

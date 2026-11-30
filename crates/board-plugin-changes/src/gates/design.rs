@@ -2,14 +2,15 @@
 //! owner decision or answer agrees it, the plan names its version, and the review
 //! holds a record that the built page matches that version.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
 
-use super::kinds::{names_whole, owner_choices};
-use super::{Observed, pattern, signed_decisions, strings};
+use super::kinds::ANSWER_TYPE;
+use super::typed::{binds, meant};
+use super::{Observed, owner_gave, pattern, signed_decisions};
 use crate::plan::answers::Ux;
 
 /// The record type of a critic's comparison of a build with a design.
@@ -76,101 +77,65 @@ struct Agreement<'a> {
     versions: Vec<String>,
 }
 
-/// Each version `text` names anywhere: the last part of a `/versions/<id>`
-/// path, or an id holding a digit after the word `version`.
-fn versions_in(text: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    for shape in [&*VERSION_PATH, &*VERSION_WORD] {
-        for captures in shape.captures_iter(text) {
-            if let Some(id) = captures.get(1)
-                && !found.iter().any(|each| each == id.as_str())
-            {
-                found.push(id.as_str().to_owned());
-            }
-        }
+/// The artifact and version a `/artifacts/<id>/versions/<version>` path
+/// names, with nothing after the version.
+fn version_record(path: &str) -> Option<(&str, &str)> {
+    let (artifact, version) = path.split_once("/versions/")?;
+    let id = artifact.strip_prefix("/artifacts/")?;
+    let plain = |text: &str| {
+        !text.is_empty()
+            && text
+                .chars()
+                .all(|each| each.is_ascii_alphanumeric() || "-_".contains(each))
+    };
+    (plain(id) && plain(version)).then_some((artifact, version))
+}
+
+/// Whether the mockup the plan names as `mockup` is the artifact at
+/// `artifact`: the same path, or a version of it, or a URL whose last path
+/// segment is the artifact's id, as `artifacts/artifact/v1` keeps an
+/// artifact at `/artifacts/<the last segment of its url>`.
+fn is_artifact(mockup: &str, artifact: &str) -> bool {
+    if artifact_of(mockup).unwrap_or(mockup) == artifact {
+        return true;
     }
-    found
+    let Some(rest) = (mockup.strip_prefix("https://")).or_else(|| mockup.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let id = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    path.contains('/') && artifact.strip_prefix("/artifacts/") == Some(id)
 }
 
-/// The version ids that follow `name` in `text`: an id holding a digit
-/// after the word `version`, right after the name.
-fn versions_after(text: &str, name: &str) -> Vec<String> {
-    (text.match_indices(name))
-        .filter_map(|(at, _)| {
-            let found = AGREED_VERSION.captures(&text[at + name.len()..])?;
-            Some(found.get(1)?.as_str().to_owned())
-        })
-        .collect()
-}
-
-static AGREED_VERSION: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)^[\s,;:(]*version[ :]+`?([A-Za-z0-9_-]*[0-9][A-Za-z0-9_-]*)`?"));
-
-/// How many mockups `text` names: each distinct URL, and each board path in
-/// inline code.
-fn named_count(text: &str) -> usize {
-    let mut named: BTreeSet<&str> = (MOCKUP_URL.find_iter(text))
-        .map(|each| each.as_str().trim_end_matches(['.', ',', ';', ':']))
-        .collect();
-    named.extend(
-        (MOCKUP_PATH.captures_iter(text)).filter_map(|captures| Some(captures.get(1)?.as_str())),
-    );
-    named.len()
-}
-
-/// Each agreement of `mockup` by the owner: an attached decision the owner
-/// signed that names it, or its artifact, in its urls, its refs or its
-/// words, or an attached answer from the owner whose chosen option names it
-/// whole. An agreement that names one mockup names each version its words,
-/// urls and refs give anywhere; one that names several names only the
-/// versions right after this mockup's own name. Either names the mockup's
-/// own version when it is a `/versions/` path the agreement names.
+/// Each agreement of `mockup` by the owner, read only from typed fields: an
+/// attached decision the owner signed whose `decides` names a version of
+/// it, or an attached answer the owner gave whose chosen option's `refs`
+/// names one, each bound by the signature that covers it. The version an
+/// agreement names is the one in that path; no text is read.
 fn agreements<'a>(observed: &'a Observed, mockup: &str) -> Vec<Agreement<'a>> {
-    let artifact = artifact_of(mockup);
-    let names: Vec<&str> = std::iter::once(mockup).chain(artifact).collect();
-    let versions = |text: &str, exact: bool| {
-        let mut found = if named_count(text) > 1 {
-            (names.iter())
-                .flat_map(|name| versions_after(text, name))
-                .collect()
-        } else {
-            versions_in(text)
-        };
-        if let Some(own) = exact.then(|| version_in(mockup)).flatten()
-            && !found.contains(&own)
-        {
-            found.push(own);
-        }
-        found
+    let agreed = |by: &'a str, path: &str| {
+        let (artifact, version) = version_record(path)?;
+        (is_artifact(mockup, artifact) && binds(observed, by, path)).then(|| Agreement {
+            by,
+            versions: vec![version.to_owned()],
+        })
     };
     let mut found = Vec::new();
     for (by, body) in signed_decisions(observed) {
-        let listed: BTreeSet<&str> = strings(body, "urls").chain(strings(body, "refs")).collect();
-        let words = body
-            .get("decision")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if names
-            .iter()
-            .any(|name| listed.contains(name) || names_whole(words, name))
-        {
-            let shown: Vec<String> = (listed.iter())
-                .filter(|each| each.starts_with("http") || each.starts_with("/artifacts/"))
-                .map(|each| format!("`{each}`"))
-                .collect();
-            let all = format!("{words} {}", shown.join(" "));
-            let exact = listed.contains(mockup) || names_whole(words, mockup);
-            found.push(Agreement {
-                by,
-                versions: versions(&all, exact),
-            });
-        }
+        let decides = body.get("decides").and_then(Value::as_str);
+        found.extend(decides.and_then(|path| agreed(by, path)));
     }
-    for (by, text) in owner_choices(observed) {
-        if names.iter().any(|name| names_whole(text, name)) {
-            let versions = versions(text, names_whole(text, mockup));
-            found.push(Agreement { by, versions });
+    for (by, body) in observed.records.of_type(ANSWER_TYPE) {
+        if !owner_gave(observed, by) {
+            continue;
         }
+        let refs = meant(observed, body).refs;
+        found.extend(refs.into_iter().filter_map(|path| agreed(by, path)));
     }
     found
 }
@@ -246,9 +211,9 @@ pub(crate) fn ux_missing(observed: &Observed, found: &BTreeMap<String, String>) 
     let mut said = Vec::new();
     if !unagreed.is_empty() {
         said.push(format!(
-            "these mockups have neither an attached plans/decision/v1 the owner signed that \
-             names them in its urls or refs, nor an attached plans/answer/v1 from the owner whose \
-             chosen option, in its attached question, names them: {}",
+            "these mockups have neither an attached plans/decision/v1 the owner signed whose \
+             decides names a version of them, nor an attached answer from the owner whose chosen \
+             option's refs name one: {}",
             unagreed.join(", ")
         ));
     }

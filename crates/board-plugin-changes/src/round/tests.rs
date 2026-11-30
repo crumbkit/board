@@ -44,6 +44,19 @@ fn question(blocks: &str, approve: &str) -> Map<String, Value> {
     }))
 }
 
+/// A `plans/question/v2` blocking `/changes/t` whose `approve` option
+/// carries the typed `fields`.
+fn typed(fields: &Value) -> Map<String, Value> {
+    let mut option = json!({"id": "approve", "text": "Approve the plan."});
+    for (key, value) in fields.as_object().unwrap() {
+        option[key] = value.clone();
+    }
+    body(&json!({
+        "$type": "plans/question/v2", "question": "Approve?", "blocks": "/changes/t",
+        "options": [option, {"id": "b", "text": "Hold."}],
+    }))
+}
+
 fn asked_t() -> Map<String, Value> {
     question(
         "/changes/t",
@@ -116,13 +129,13 @@ fn an_item_covers_its_record_only_with_the_same_content_in_the_same_board() {
     let (content, asked) = (answered(), asked_t());
     let items = [item(ROOT, ANSWER, &content, &asked)];
     let same = [candidate(ROOT, ANSWER, &content, Some(&asked))];
-    assert_eq!(matching(&items, &same), vec![ANSWER.to_owned()]);
+    assert_eq!(matched(&items, &same), vec![ANSWER.to_owned()]);
     let mut edited = content.clone();
     edited.insert("words".to_owned(), json!("Changed after the round."));
     let edits = [candidate(ROOT, ANSWER, &edited, Some(&asked))];
-    assert_eq!(matching(&items, &edits), Vec::<String>::new());
+    assert_eq!(matched(&items, &edits), Vec::<String>::new());
     let elsewhere = [candidate("/boards/other", ANSWER, &content, Some(&asked))];
-    assert_eq!(matching(&items, &elsewhere), Vec::<String>::new());
+    assert_eq!(matched(&items, &elsewhere), Vec::<String>::new());
 }
 
 /// The reviews' replay: the answer is unchanged, but its question now
@@ -146,12 +159,12 @@ fn an_item_stops_covering_its_answer_once_the_question_it_answers_is_rewritten()
     ];
     for each in &rewritten {
         let found = [candidate(ROOT, ANSWER, &content, Some(each))];
-        assert_eq!(matching(&items, &found), Vec::<String>::new(), "{each:?}");
+        assert_eq!(matched(&items, &found), Vec::<String>::new(), "{each:?}");
     }
     let unread = [candidate(ROOT, ANSWER, &content, None)];
-    assert_eq!(matching(&items, &unread), Vec::<String>::new());
+    assert_eq!(matched(&items, &unread), Vec::<String>::new());
     let signed = [candidate(ROOT, ANSWER, &content, Some(&asked))];
-    assert_eq!(matching(&items, &signed), vec![ANSWER.to_owned()]);
+    assert_eq!(matched(&items, &signed), vec![ANSWER.to_owned()]);
 }
 
 /// A record reached through a mount is matched where it lives: the
@@ -181,14 +194,14 @@ fn an_item_naming_a_mounted_boards_record_covers_it_when_read_through_the_mount(
     };
     let items = [item];
     assert_eq!(
-        matching(
+        matched(
             &items,
             &[through("/boards/team", "/projects/v/decisions/1")]
         ),
         vec!["/repos/team/projects/v/decisions/1".to_owned()]
     );
     assert_eq!(
-        matching(
+        matched(
             &items,
             &[through(ROOT, "/repos/team/projects/v/decisions/1")]
         ),
@@ -687,11 +700,13 @@ fn a_signed_approve_covers_the_answer_it_bound_and_no_approval_covers_none() {
     let signed = Approval::Signed {
         revision: "/changes/t/plans/1".to_owned(),
         answer: Some(ANSWER.to_owned()),
+        bound: Vec::new(),
     };
-    assert_eq!(approved(&signed), Some(ANSWER.to_owned()));
+    assert_eq!(approved(&signed), Some((ANSWER.to_owned(), Vec::new())));
     let before_rounds = Approval::Signed {
         revision: "/changes/t/plans/1".to_owned(),
         answer: None,
+        bound: Vec::new(),
     };
     assert_eq!(approved(&before_rounds), None);
     assert_eq!(approved(&Approval::None), None);
@@ -724,13 +739,13 @@ fn a_question_that_repeats_an_option_id_builds_and_matches_no_item_and_its_twin_
     let repeated = repeating("approve");
     let items = [item(ROOT, ANSWER, &content, &repeated)];
     let candidates = [candidate(ROOT, ANSWER, &content, Some(&repeated))];
-    assert_eq!(matching(&items, &candidates), Vec::<String>::new());
+    assert_eq!(matched(&items, &candidates), Vec::<String>::new());
     let distinct = repeating("other");
     let twin = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &distinct);
     assert!(built(&twin, ROOT, ANSWER).is_ok());
     let items = [item(ROOT, ANSWER, &content, &distinct)];
     let candidates = [candidate(ROOT, ANSWER, &content, Some(&distinct))];
-    assert_eq!(matching(&items, &candidates), vec![ANSWER.to_owned()]);
+    assert_eq!(matched(&items, &candidates), vec![ANSWER.to_owned()]);
 }
 
 /// A decision at `/d/1` with `fields`, held beside the fixture records.
@@ -855,7 +870,7 @@ fn a_round_whose_lines_pass_the_reading_limit_is_refused_and_one_at_it_is_admitt
 }
 
 /// Review C's medium and review B's low finding: the round binds the
-/// content of the understanding check a decision's refs name, so
+/// content of the understanding check a decision decides, so
 /// rewriting it after the round voids the decision's cover; unchanged, or
 /// with only a recheck added, it covers. The change record its refs also
 /// name is not bound.
@@ -865,7 +880,7 @@ fn a_decision_stops_counting_once_the_understanding_check_its_refs_name_is_rewri
     let check = body(
         &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
     );
-    let mut owner = deciding(&json!({"refs": ["/changes/t", understood]}));
+    let mut owner = deciding(&json!({"decides": understood, "refs": ["/changes/t"]}));
     (owner.records).push((
         understood.to_owned(),
         "changes/understanding/v1".to_owned(),
@@ -904,20 +919,16 @@ fn a_decision_stops_counting_once_the_understanding_check_its_refs_name_is_rewri
     assert!(covered(&after).is_empty());
 }
 
-/// The round binds each record an answer's chosen option names, so an
-/// understanding check rewritten after the round voids the answer's cover.
+/// The round binds each record an answer's chosen option names in its
+/// `refs`, so an understanding check rewritten after the round voids the
+/// answer's cover.
 #[test]
 fn an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rewritten() {
     let understood = "/changes/t/understanding/data";
     let check = body(
         &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
     );
-    let asked = question(
-        "/changes/t",
-        &format!(
-            "Approve /changes/t as planned in /changes/t/plans/1, with the data in `{understood}`."
-        ),
-    );
+    let asked = typed(&json!({"refs": [understood]}));
     let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
     (owner.records).push((
         understood.to_owned(),
@@ -947,12 +958,12 @@ fn an_answer_stops_counting_once_the_understanding_check_its_option_names_is_rew
 const PLAN_PATH: &str = "/changes/t/plans/1";
 const PLAN_TEXT: &str = "/changes/t/plans/1.md";
 
-/// The plan revision [`asked_t`]'s approving option names, with its text.
+/// The plan revision an approving option's `approves` names, with its text.
 fn plan_revision() -> Map<String, Value> {
     body(&json!({"$type": "changes/plan/v1", "text": PLAN_TEXT, "uses": []}))
 }
 
-/// The fixture board holding the revision [`asked_t`] approves and its
+/// The fixture board holding the plan revision at [`PLAN_PATH`] and its
 /// text, and one approved round of what `built` gives for `paths` there.
 fn approving(mut owner: Owner, paths: &[&str]) -> Owner {
     (owner.records).push((
@@ -973,13 +984,15 @@ fn approving(mut owner: Owner, paths: &[&str]) -> Owner {
 }
 
 /// Both reviews' high finding: a round binds the plan revision an approving
-/// answer names, by its record and the SHA-256 of its text, so editing the
+/// answer's `approves` names, by its record and the SHA-256 of its text, so editing the
 /// revision's text or record in place after the owner signs voids the
 /// answer's cover; unedited, or with only a record attached to the
 /// revision, it covers.
 #[test]
 fn an_answer_stops_counting_once_the_plan_revision_it_approves_is_edited_in_place() {
-    let owner = approving(Owner::new(Vec::new(), Answer::Approved), &[ANSWER]);
+    let asked = typed(&json!({"approves": PLAN_PATH}));
+    let owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+    let owner = approving(owner, &[ANSWER]);
     let bound = &owner.rounds[0].items[0].bound;
     let paths: Vec<&str> = bound.iter().map(|each| each.path.as_str()).collect();
     assert_eq!(paths, [PLAN_PATH, PLAN_TEXT], "{bound:?}");
@@ -1023,57 +1036,132 @@ fn a_decision_stops_counting_once_the_plan_revision_it_decides_is_edited_in_plac
     assert!(covered(&rewritten).is_empty());
 }
 
-/// Review G's medium finding: the round finds every record a gate finds
-/// with `names_whole` in the chosen option, so a path followed by `!` or
-/// `?`, or inside `<…>` or `{…}`, is bound as a plain one is.
+/// Review sec-i's medium finding: a typed field names a whole logical
+/// path, so a record whose path holds a space is bound like any other, and
+/// rewriting it after the round voids the answer's cover. The same path in
+/// the option's text, with no typed field, binds nothing.
 #[test]
-fn an_option_naming_a_record_next_to_any_punctuation_binds_it_as_the_gates_find_it() {
-    let understood = "/changes/t/understanding/data";
+fn an_option_naming_a_record_whose_path_holds_a_space_binds_it_and_its_text_binds_nothing() {
+    let understood = "/changes/t/understanding/data sheet";
     let check = body(
         &json!({"$type": "changes/understanding/v1", "change": "/changes/t", "subject": "data", "stores": "One row per run."}),
     );
-    for written in ["{p}!", "{p}?", "<{p}>", "{{{p}}}", "({p}).", "{p}"] {
-        let named = written.replace("{p}", understood);
-        let asked = question(
-            "/changes/t",
-            &format!("Approve /changes/t with the data in {named}"),
-        );
-        assert!(crate::gates::kinds::names_whole(
-            asked["options"][0]["text"].as_str().unwrap(),
-            understood
-        ));
-        let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+    let holding = |asked: &Map<String, Value>| {
+        let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, asked);
         (owner.records).push((
             understood.to_owned(),
             "changes/understanding/v1".to_owned(),
             check.clone(),
         ));
-        let items = built_from(&owner, &[ANSWER]);
-        assert_eq!(
-            items[0].bound,
-            vec![Bound {
-                path: understood.to_owned(),
-                digest: digest(&check)
-            }],
-            "{named}"
-        );
-        owner.rounds = vec![Asked {
-            items,
-            answer: Answer::Approved,
-            at: None,
-        }];
-        assert_eq!(owner.covered().len(), 1, "{named}");
-        let mut rewritten = check.clone();
-        rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
-        assert!(
-            owner.holding(understood, &rewritten).covered().is_empty(),
-            "{named}"
-        );
-    }
+        owner
+    };
+    let texted = holding(&question(
+        "/changes/t",
+        &format!("Approve /changes/t with the data in {understood}."),
+    ));
+    assert_eq!(
+        built_from(&texted, &[ANSWER])[0].bound,
+        Vec::<super::Bound>::new()
+    );
+    let mut owner = holding(&typed(&json!({"refs": [understood]})));
+    let items = built_from(&owner, &[ANSWER]);
+    assert_eq!(
+        items[0].bound,
+        vec![Bound {
+            path: understood.to_owned(),
+            digest: digest(&check)
+        }]
+    );
+    owner.rounds = vec![Asked {
+        items,
+        answer: Answer::Approved,
+        at: None,
+    }];
+    assert_eq!(owner.covered().len(), 1);
+    let mut rewritten = check.clone();
+    rewritten.insert("stores".to_owned(), json!("Every viewer's name."));
+    assert!(owner.holding(understood, &rewritten).covered().is_empty());
+}
+
+/// The round fails closed: an option whose typed field names a record the
+/// board holding the answer does not hold is refused as unbound, so the
+/// gates never read a record the owner did not sign; the twin whose record
+/// is held builds.
+#[test]
+fn an_option_naming_a_record_its_board_does_not_hold_is_unbound_and_its_held_twin_builds() {
+    let understood = "/changes/t/understanding/data";
+    let asked = typed(&json!({"refs": [understood]}));
+    let owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+    assert_eq!(
+        built(&owner, ROOT, ANSWER).unwrap_err(),
+        Unbuilt::Unbound(understood.to_owned())
+    );
+    let mut held = owner;
+    (held.records).push((
+        understood.to_owned(),
+        "changes/understanding/v1".to_owned(),
+        body(&json!({"$type": "changes/understanding/v1", "change": "/changes/t"})),
+    ));
+    assert!(built(&held, ROOT, ANSWER).is_ok());
+}
+
+/// A decision's `decides` must name a record its board holds, as an
+/// option's typed fields must; its `refs`, which may name the change, are
+/// bound only where held.
+#[test]
+fn a_decision_deciding_a_record_its_board_does_not_hold_is_unbound_and_refs_alone_build() {
+    let owner = deciding(&json!({"decides": "/changes/t/plans/9", "refs": ["/changes/t"]}));
+    assert_eq!(
+        built(&owner, ROOT, "/d/1").unwrap_err(),
+        Unbuilt::Unbound("/changes/t/plans/9".to_owned())
+    );
+    let refs = deciding(&json!({"refs": ["/changes/t", "/tasks/a"]}));
+    assert_eq!(
+        built(&refs, ROOT, "/d/1").unwrap().bound,
+        Vec::<super::Bound>::new()
+    );
+}
+
+/// The round binds the conformance record an acceptance's `clears` names
+/// whole, so a difference added to it after the round voids the cover.
+#[test]
+fn an_acceptance_stops_counting_once_the_conformance_record_it_clears_gains_a_difference() {
+    let conformance = "/changes/t/conformance/1";
+    let record = body(&json!({
+        "$type": "changes/conformance/v1",
+        "differences": [{"id": "gap", "element": "the header"}],
+    }));
+    let asked = typed(&json!({"clears": [{"conformance": conformance, "difference": "gap"}]}));
+    let mut owner = Owner::new(Vec::new(), Answer::Approved).holding(QUESTION, &asked);
+    (owner.records).push((
+        conformance.to_owned(),
+        "changes/conformance/v1".to_owned(),
+        record.clone(),
+    ));
+    let items = built_from(&owner, &[ANSWER]);
+    assert!(
+        items[0]
+            .line
+            .contains("clears: /changes/t/conformance/1#gap"),
+        "{}",
+        items[0].line
+    );
+    owner.rounds = vec![Asked {
+        items,
+        answer: Answer::Approved,
+        at: None,
+    }];
+    assert_eq!(owner.covered().len(), 1);
+    let mut grown = record;
+    grown["differences"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "other", "element": "the footer"}));
+    assert!(owner.holding(conformance, &grown).covered().is_empty());
 }
 
 /// Review G's and H's low finding: a round binds the eval an adoption's
-/// refs cite and the mockup version an agreement names, so rewriting
+/// refs cite and the mockup version an agreement decides, so rewriting
 /// either after the round voids the decision's cover; recording the
 /// adoption in the eval's `decision` does not.
 #[test]
@@ -1085,7 +1173,7 @@ fn a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritt
     );
     let shown =
         body(&json!({"$type": "artifacts/version/v1", "version": "v1", "sha256": "sha256:1"}));
-    let mut owner = deciding(&json!({"refs": [eval], "urls": [version]}));
+    let mut owner = deciding(&json!({"decides": version, "refs": [eval]}));
     owner.records.push((
         eval.to_owned(),
         "evals/eval/v1".to_owned(),
@@ -1100,7 +1188,7 @@ fn a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritt
     let paths: Vec<&str> = (items[0].bound.iter())
         .map(|each| each.path.as_str())
         .collect();
-    assert_eq!(paths, [eval, version]);
+    assert_eq!(paths, [version, eval]);
     owner.rounds = vec![Asked {
         items,
         answer: Answer::Approved,
@@ -1131,7 +1219,7 @@ fn a_decision_stops_counting_once_the_eval_or_mockup_version_it_names_is_rewritt
 #[test]
 fn a_record_whose_shown_text_holds_a_hidden_character_is_refused_and_its_twin_builds() {
     for hidden in [
-        '\u{202E}', '\u{2066}', '\u{200B}', '\u{200D}', '\u{FEFF}', '\u{7}', '\u{AD}',
+        '\u{202E}', '\u{2066}', '\u{200B}', '\u{3164}', '\u{FEFF}', '\u{7}', '\u{AD}',
     ] {
         let words = format!("Approve /changes/t{hidden} as planned.");
         let mut content = answered();
@@ -1151,10 +1239,12 @@ fn a_record_whose_shown_text_holds_a_hidden_character_is_refused_and_its_twin_bu
             Err(Unbuilt::Hidden { .. })
         ));
     }
+    // Board's own paths admit the zero-width joiner, which emoji and
+    // scripts such as Persian need, so a line admits it too.
     let mut plain = answered();
     plain.insert(
         "words".to_owned(),
-        json!("Approve /changes/t\tas planned.\n"),
+        json!("Approve /changes/t\tas planned.\n \u{1F469}\u{200D}\u{1F4BB}"),
     );
     assert!(line_of(ANSWER_TYPE, &plain, Some(&asked_t())).is_ok());
 }
@@ -1195,4 +1285,12 @@ fn a_line_shows_at_most_the_question_limit_and_a_short_question_whole() {
     assert_eq!(question.chars().count(), item::ASKED, "{line}");
     let short = line_of(ANSWER_TYPE, &answered(), Some(&asked_t())).unwrap();
     assert!(short.ends_with("asked: Approve?"), "{short}");
+}
+
+/// The paths of `candidates` that one of `items` names, as `matching`
+/// gives them, without what each item binds.
+fn matched(items: &[Item], candidates: &[Candidate]) -> Vec<String> {
+    (matching(items, candidates).into_iter())
+        .map(|(path, _)| path)
+        .collect()
 }

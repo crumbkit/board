@@ -39,17 +39,43 @@ fn observed(fields: &Value, records: &[(&str, &str, Value)]) -> Observed {
     let mut found = Observed::new(PATH, change, Kind::Build, records);
     found.plan = Some("# T\n\n## UX\n\nNo UI change: it is headless.\n".to_owned());
     found.plan_file = Some("/changes/t/plans/1.md".to_owned());
-    // A round the owner signed covers every answer and decision attached.
+    // A round the owner signed covers every answer and decision attached,
+    // and binds each record its typed fields name.
     found.covered = (records_of(&found).into_iter()).collect();
+    found.bound = (found.covered.iter())
+        .map(|path| (path.clone(), bound_by(&found, path)))
+        .collect();
     found
 }
 
 /// The answers and decisions attached to `found`.
 fn records_of(found: &Observed) -> Vec<String> {
     (found.records.records.iter())
-        .filter(|(_, (kind, _))| ["plans/answer/v1", "plans/decision/v1"].contains(&kind.as_str()))
+        .filter(|(_, (kind, _))| {
+            kind == "plans/decision/v1" || crate::gates::typed::is_answer(kind)
+        })
         .map(|(path, _)| path.clone())
         .collect()
+}
+
+/// The paths a round covering the record at `path` binds: a decision's
+/// `refs` and `decides`, or what its answer's chosen option names.
+fn bound_by(found: &Observed, path: &str) -> std::collections::BTreeSet<String> {
+    let Some((kind, body)) = found.records.get(path) else {
+        return std::collections::BTreeSet::new();
+    };
+    if kind == "plans/decision/v1" {
+        let refs = (body
+            .get("refs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten())
+        .chain(body.get("decides"))
+        .filter_map(Value::as_str);
+        return refs.map(str::to_owned).collect();
+    }
+    let meant = crate::gates::typed::meant(found, body);
+    meant.paths().into_iter().map(str::to_owned).collect()
 }
 
 /// The checks of `checks`, a JSON list, as a flow holds them.
@@ -221,17 +247,19 @@ fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_
 
 #[test]
 fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_head_is_named() {
-    let options =
-        json!([{"id": "approve", "text": format!("Approve {PATH} as planned in {PATH}/plans/1.")}]);
+    let options = json!([{
+        "id": "approve", "text": format!("Approve {PATH} as planned in {PATH}/plans/1."),
+        "approves": format!("{PATH}/plans/1"),
+    }]);
     let records = [
         (
             "/q",
-            "plans/question/v1",
+            "plans/question/v2",
             json!({"options": options, "blocks": PATH}),
         ),
         (
             "/a",
-            "plans/answer/v1",
+            "plans/answer/v2",
             json!({"question": "/q", "choice": "approve", "by": {"person": PERSON}}),
         ),
     ];

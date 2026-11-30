@@ -34,10 +34,23 @@ fn signed_data(board: &Changes) -> [&'static str; 2] {
     );
     board.write(
         "decisions/data.json",
-        &decision(&json!({"refs": [understood]})),
+        &decision(&json!({"refs": [CHANGE], "decides": understood})),
     );
     board.sign(&["/decisions/data"]);
     [understood, "/decisions/data"]
+}
+
+/// The version record of [`MOCKUP`] the plans name, `v1`.
+pub(super) const VERSION: &str = "/artifacts/m1/versions/v1";
+
+/// Writes the version record [`VERSION`] and returns the owner's decision
+/// that agrees it, by naming it in `decides`.
+pub(super) fn agreeing(board: &Changes) -> String {
+    board.write(
+        "artifacts/m1/versions/v1.json",
+        &typed("artifacts/version/v1", &json!({"version": "v1"})),
+    );
+    decision(&json!({"urls": [MOCKUP], "decides": VERSION}))
 }
 
 /// Makes the plan of /changes/t store data, so it needs the owner's
@@ -842,7 +855,7 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_a_decisio
         board.refusal("advance", &path())["code"],
         "changes::ux::not_agreed"
     );
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.sign(&["/decisions/ux"]);
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     assert_eq!(advanced(&board), "build");
@@ -864,21 +877,22 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
     );
     for kind in ["question", "answer"] {
         board.write(
-            &format!(".board/types/plans/{kind}/v1.schema.json"),
+            &format!(".board/types/plans/{kind}/v2.schema.json"),
             r#"{"type": "object"}"#,
         );
     }
+    agreeing(&board);
     let options = json!([
-        {"id": "agree", "text": format!("Agree {MOCKUP} version v1 as the mockup")},
+        {"id": "agree", "text": format!("Agree {MOCKUP} version v1 as the mockup"), "refs": [VERSION]},
         {"id": "change", "text": "Change something"},
     ]);
     let question = json!({
-        "$type": "plans/question/v1", "question": "Agree the mockup?", "options": options,
+        "$type": "plans/question/v2", "question": "Agree the mockup?", "options": options,
         "by": {"session": "s"}, "asked": "2026-11-01T10:00:00Z", "status": "open",
     });
     board.write("questions/ux.json", &question.to_string());
     let answer = json!({
-        "$type": "plans/answer/v1", "question": "/questions/ux", "choice": "agree",
+        "$type": "plans/answer/v2", "question": "/questions/ux", "choice": "agree",
         "words": "Agree it.", "answered": "2026-11-01T10:01:00Z", "by": {"person": PERSON},
     });
     board.write("answers/ux.json", &answer.to_string());
@@ -895,7 +909,7 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
 #[test]
 fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_written() {
     let board = Changes::new();
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.sign(&["/decisions/ux"]);
     planned_change(
         &board,
@@ -925,7 +939,7 @@ fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_writ
 #[test]
 fn advance_refuses_a_mockup_with_no_version_and_moves_on_once_the_plan_names_one() {
     let board = Changes::new();
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.sign(&["/decisions/ux"]);
     let listed = |item: &str| {
         ux_plan(
@@ -969,7 +983,7 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
     approves_current(&board, &stored);
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
@@ -1009,7 +1023,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
     approves_current(&board, &stored);
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
@@ -1019,7 +1033,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "$type": "changes/conformance/v1", "change": CHANGE, "mockup": MOCKUP,
         "version": "v1", "head": board.read("changes/t.json")["head"], "page": "http://localhost:3000/",
         "at": "2026-11-19T10:00:00Z", "verdict": "differs",
-        "differences": [{"element": "title", "kind": "different", "expected": "Flows", "accepted": accepted}],
+        "differences": [{"id": "title", "element": "title", "kind": "different", "expected": "Flows", "accepted": accepted}],
     });
     board.write("changes/t/conformance/1.json", &conformance.to_string());
     board.call("attach", &at(&json!({"ref": "/changes/t/conformance/1"})));
@@ -1032,11 +1046,11 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "{refused}"
     );
     let answer = json!({
-        "$type": "plans/answer/v1", "question": "/projects/x/questions/a1", "choice": "accept",
+        "$type": "plans/answer/v2", "question": "/projects/x/questions/a1", "choice": "accept",
         "words": "Accept it.", "answered": "2026-11-19T11:00:00Z", "by": {"person": PERSON},
     });
     board.write(
-        ".board/types/plans/answer/v1.schema.json",
+        ".board/types/plans/answer/v2.schema.json",
         r#"{"type": "object"}"#,
     );
     board.write("projects/x/answers/a1.json", &answer.to_string());
@@ -1049,16 +1063,29 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "{unrelated}"
     );
     board.write(
-        ".board/types/plans/question/v1.schema.json",
+        ".board/types/plans/question/v2.schema.json",
         r#"{"type": "object"}"#,
     );
-    let question = json!({
-        "$type": "plans/question/v1", "question": "Accept the title?", "blocks": CHANGE,
-        "options": [{"id": "accept", "text": "Accept it"}],
+    // An `accept` option that names the title only in its words clears
+    // nothing, signed or not.
+    let mut question = json!({
+        "$type": "plans/question/v2", "question": "Accept the title?", "blocks": CHANGE,
+        "options": [{"id": "accept", "text": "Accept the title as built"}],
     });
     board.write("projects/x/questions/a1.json", &question.to_string());
+    board.sign(&["/projects/x/answers/a1"]);
+    let unnamed = board.refusal("advance", &path());
+    assert!(
+        unnamed
+            .to_string()
+            .contains("changes::ux::acceptance_unnamed"),
+        "{unnamed}"
+    );
+    question["options"][0]["clears"] =
+        json!([{"conformance": "/changes/t/conformance/1", "difference": "title"}]);
+    board.write("projects/x/questions/a1.json", &question.to_string());
     // The round binds the question the answer answers, so the owner signs
-    // the answer again once its question is written.
+    // the answer again once its question is rewritten.
     let unsigned = board.refusal("advance", &path());
     assert!(
         unsigned
@@ -1109,6 +1136,8 @@ fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_und
         "changes/t/understanding/data.json",
         &understanding_record().to_string(),
     );
+    // A signed decision whose refs name the check, but that decides
+    // nothing, signs off nothing.
     board.write(
         "decisions/data.json",
         &decision(&json!({"refs": ["/changes/t/understanding/data"]})),
@@ -1118,6 +1147,15 @@ fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_und
         &at(&json!({"ref": "/changes/t/understanding/data"})),
     );
     board.call("attach", &at(&json!({"ref": "/decisions/data"})));
+    board.sign(&["/decisions/data"]);
+    assert_eq!(
+        board.refusal("advance", &path())["code"],
+        "changes::data::not_signed"
+    );
+    board.write(
+        "decisions/data.json",
+        &decision(&json!({"decides": "/changes/t/understanding/data"})),
+    );
     assert_eq!(
         board.refusal("advance", &path())["code"],
         "changes::data::not_signed"

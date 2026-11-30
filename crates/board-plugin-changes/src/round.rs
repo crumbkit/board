@@ -19,6 +19,7 @@ use crate::board::{logical, refused};
 use crate::change::{Referenced, attached, referenced};
 use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::ANSWER_TYPE;
+use crate::gates::typed::ANSWER_V2;
 use crate::{PLUGIN, refusal, to_value};
 
 /// The capability the owner approves.
@@ -240,7 +241,10 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
         Unbuilt::Unread(code) => unread(code),
         Unbuilt::NotOwner(kind) => refusal(
             "changes::round::not_owner_record",
-            format!("{path} is a {kind}; a round names only a {ANSWER_TYPE} or a {DECISION_TYPE}"),
+            format!(
+                "{path} is a {kind}; a round names only a {ANSWER_TYPE} or {ANSWER_V2}, or a \
+                 {DECISION_TYPE}"
+            ),
             [("path", json!(path))],
         ),
         Unbuilt::RepeatedOption(id) => refusal(
@@ -259,6 +263,15 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
                  gates read; write the record without it and ask again"
             ),
             [("path", json!(path)), ("character", json!(character))],
+        ),
+        Unbuilt::Unbound(named) => refusal(
+            "changes::round::unbound",
+            format!(
+                "a typed field of {path} names {named}, which the board that holds {path} does \
+                 not hold, so the round cannot bind it and the gates could read a record the \
+                 owner did not sign; name a record in that board and ask again"
+            ),
+            [("path", json!(path)), ("named", json!(named))],
         ),
         Unbuilt::TooLong { part, chars, most } => refusal(
             "changes::round::too_long",
@@ -343,8 +356,9 @@ pub(crate) use bound::bound_of;
 use cover::matching;
 pub(crate) use cover::{Rounds, approved, candidates, signed};
 #[cfg(test)]
-use item::{Place, line_of};
-use item::{Unbuilt, built, located};
+use item::Place;
+pub(crate) use item::{Unbuilt, line_of};
+use item::{built, located};
 
 #[cfg(test)]
 mod tests;

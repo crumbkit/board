@@ -32,7 +32,8 @@ fn the_owners_signed_approval_passes_owner_approval_and_no_approval_does_not() {
             Vec::new(),
             Approval::Signed {
                 revision: "/changes/t/plans/1".to_owned(),
-                answer: Some("/a/1".to_owned())
+                answer: Some("/a/1".to_owned()),
+                bound: Vec::new(),
             }
         ),
         (Status::Pass, String::new())
@@ -85,21 +86,21 @@ fn an_answer_naming_a_check_after_the_change_does_not_approve_its_plan_and_the_b
 /// A change whose plan answers mockups and stored, lists [`super::MOCKUP`]
 /// and `/artifacts/m2` with neighbours, and has its data understanding
 /// check attached, with the question and the owner's answer choosing
-/// option `approve`, whose text is `approve`, in a question blocking the
-/// change.
-fn combined(approve: &str) -> super::Given {
+/// option `approve`, which approves the plan's revision and whose `refs`
+/// are `refs`, in a question blocking the change.
+fn combined(refs: &[String]) -> super::Given {
     let ux = format!("{}\n{}", super::mockups_list(), super::NEIGHBOURS);
     let plan = super::planned(&ux, "One record per call.");
     let options = json!([
-        {"id": "approve", "text": approve},
+        {"id": "approve", "text": "Approve the plan.", "approves": "/changes/t/plans/1", "refs": refs},
         {"id": "b", "text": "Revise the plan first."},
     ]);
     let question = json!({"question": "Approve?", "options": options, "blocks": PATH});
     let body = json!({"question": "/q/1", "choice": "approve", "by": {"person": PERSON}});
     let records = vec![
         (super::UNDERSTOOD, super::understanding(&json!({}))),
-        ("/q/1", ("plans/question/v1", question)),
-        ("/a/1", ("plans/answer/v1", body)),
+        ("/q/1", ("plans/question/v2", question)),
+        ("/a/1", ("plans/answer/v2", body)),
     ];
     (given("plan").answers(json!({"ux": "mockups", "data": "stored", "lifecycle": "none"})))
         .plan(Some(&plan))
@@ -107,33 +108,33 @@ fn combined(approve: &str) -> super::Given {
         .with(json!({"route": "owner"}))
 }
 
-/// Decision 1314Z: one answer whose chosen option names the change and its
-/// current plan revision, its
-/// data understanding check and each mockup passes owner-approval,
-/// data-signed and mockups together.
+/// Every record [`combined`]'s approving option concerns: the
+/// understanding check and a version of each mockup.
+fn all_refs() -> Vec<String> {
+    vec![
+        super::UNDERSTOOD.to_owned(),
+        super::version_of(super::MOCKUP),
+        super::version_of("/artifacts/m2"),
+    ]
+}
+
+/// Decision 1314Z: one answer whose chosen option approves the change's
+/// current plan revision and whose `refs` name its data understanding
+/// check and a version of each mockup passes owner-approval, data-signed
+/// and mockups together.
 #[test]
 fn one_answer_naming_the_change_its_understanding_check_and_each_mockup_passes_all_three() {
-    let approve = format!(
-        "Approve {PATH} as planned in {PATH}/plans/1, with the data in {} and the mockups {} and \
-         `/artifacts/m2`.",
-        super::UNDERSTOOD,
-        super::MOCKUP
-    );
-    let checks = combined(&approve).statuses();
+    let checks = combined(&all_refs()).statuses();
     for id in ["owner-approval", "data-signed", "mockups"] {
         assert_eq!(checks[id], "pass", "{id}: {checks:?}");
     }
 }
 
-/// The twin whose option leaves out the understanding check's path still
+/// The twin whose option's `refs` leave out the understanding check still
 /// approves the plan, and data-signed stays missing and names the record.
 #[test]
 fn an_option_without_the_understanding_checks_path_fails_data_signed_and_names_it() {
-    let approve = format!(
-        "Approve {PATH} as planned in {PATH}/plans/1, with the mockups {} and `/artifacts/m2`.",
-        super::MOCKUP
-    );
-    let change = combined(&approve);
+    let change = combined(&all_refs()[1..]);
     let checks = change.statuses();
     assert_eq!(checks["owner-approval"], "pass");
     assert_eq!(checks["mockups"], "pass");
@@ -141,9 +142,9 @@ fn an_option_without_the_understanding_checks_path_fails_data_signed_and_names_i
     assert_eq!(status, "missing");
     assert!(
         detail.ends_with(&format!(
-            "; the owner's answer /a/1 names {PATH} but not {}; run the understanding-check \
-             skill, then have the owner answer the question `board changes ask` files and sign \
-             the answer with `board changes round`",
+            "; the owner's answer /a/1 approves the plan of {PATH} but its refs do not name {}; \
+             run the understanding-check skill, then have the owner answer the question `board \
+             changes ask` files and sign the answer with `board changes round`",
             super::UNDERSTOOD
         )),
         "{detail}"
@@ -212,22 +213,16 @@ fn a_decision_naming_the_owner_passes_owner_approval_only_when_a_round_covers_it
     );
 }
 
-/// One combined answer naming the change, its understanding check and
-/// each mockup passes none of the three owner checks until a round covers
+/// One combined answer approving the plan, whose `refs` name its
+/// understanding check and a version of each mockup, passes none of the three owner checks until a round covers
 /// it, and all three once it does.
 #[test]
 fn an_uncovered_combined_answer_passes_none_of_the_owner_checks_and_covered_passes_all() {
-    let approve = format!(
-        "Approve {PATH} as planned in {PATH}/plans/1, with the data in {} and the mockups {} and \
-         `/artifacts/m2`.",
-        super::UNDERSTOOD,
-        super::MOCKUP
-    );
-    let checks = combined(&approve).uncovered().statuses();
+    let checks = combined(&all_refs()).uncovered().statuses();
     for id in ["owner-approval", "data-signed", "mockups"] {
         assert_eq!(checks[id], "missing", "{id}: {checks:?}");
     }
-    let checks = combined(&approve).covered(vec!["/a/1"]).statuses();
+    let checks = combined(&all_refs()).covered(vec!["/a/1"]).statuses();
     for id in ["owner-approval", "data-signed", "mockups"] {
         assert_eq!(checks[id], "pass", "{id}: {checks:?}");
     }
@@ -284,13 +279,13 @@ fn a_question_that_repeats_an_option_id_approves_nothing_and_its_twin_with_disti
     let records = |second: &str| {
         let options = json!([
             {"id": "approve", "text": "Yes, order the sandwiches."},
-            {"id": second, "text": approves},
+            {"id": second, "text": approves, "approves": "/changes/t/plans/1"},
         ]);
         let question = json!({"question": "Lunch?", "options": options, "blocks": PATH});
         let body = json!({"question": "/q/1", "choice": "approve"});
         vec![
-            ("/q/1", ("plans/question/v1", question)),
-            ("/a/1", ("plans/answer/v1", body)),
+            ("/q/1", ("plans/question/v2", question)),
+            ("/a/1", ("plans/answer/v2", body)),
         ]
     };
     assert_eq!(

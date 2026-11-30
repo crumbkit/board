@@ -185,13 +185,17 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
         Ok(rounds) => {
             let covered = round::signed(host, &root, &found.records, &found.accepted, &rounds);
             found.covered = covered.paths;
+            found.bound = covered.bound;
             if !covered.skipped.is_empty() {
                 found.covered_unread = Some(covered.skipped.join("; "));
             }
         }
         Err(why) => found.covered_unread = Some(why),
     }
-    found.covered.extend(round::approved(&found.approval));
+    if let Some((answer, bound)) = round::approved(&found.approval) {
+        found.covered.insert(answer.clone());
+        found.bound.entry(answer).or_default().extend(bound);
+    }
     Ok(())
 }
 

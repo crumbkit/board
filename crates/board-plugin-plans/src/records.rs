@@ -6,6 +6,12 @@ use serde::Serialize;
 
 use board_plugin::shape::{Accepts, Actor, Prose, Record, Ref, Tag, Url};
 
+mod v2;
+pub use v2::{
+    ANSWER_TYPES, AnswerV2Record, AnyQuestion, CONCERNED_TYPES, Concerned, PLAN_TYPE, PlanRevision,
+    QUESTION_TYPES, QuestionV2Record, TypedChoice,
+};
+
 /// `plans/question/v1`: a question an agent session needs the owner to answer.
 ///
 /// It lives at `/projects/<project>/questions/<id>`, so its path names its

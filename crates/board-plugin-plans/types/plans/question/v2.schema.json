@@ -1,0 +1,224 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "DifferenceRef": {
+      "additionalProperties": false,
+      "description": "One difference a conformance record lists, named by the record and the\ndifference's `id` in it, such as the difference an owner's answer\naccepts as built.",
+      "properties": {
+        "conformance": {
+          "description": "The conformance record that lists the difference.",
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "changes/conformance/v1"
+        },
+        "difference": {
+          "description": "The difference's `id` in that record.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "conformance",
+        "difference"
+      ],
+      "type": "object"
+    },
+    "TypedOption": {
+      "additionalProperties": false,
+      "description": "One answer the owner may give, with what choosing it means in typed\nfields. An answer's `choice` and the question's `recommendation` name\nit by `id`.",
+      "properties": {
+        "approves": {
+          "description": "The revision of a change's plan that choosing this option approves;\nabsent when it approves none.",
+          "format": "board-ref",
+          "type": "string",
+          "x-board-type": "changes/plan/v1"
+        },
+        "clears": {
+          "description": "Each UX difference choosing this option accepts as built; empty when\nit clears none.",
+          "items": {
+            "$ref": "#/$defs/DifferenceRef"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The option's name, unique among the question's options.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "refs": {
+          "description": "The understanding checks, flow drafts, evals and mockup versions the\noption concerns, whose content a round binds.",
+          "items": {
+            "format": "board-ref",
+            "type": "string",
+            "x-board-type": [
+              "changes/understanding/v1",
+              "changes/flow/v1",
+              "evals/eval/v1",
+              "artifacts/version/v1"
+            ]
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "What choosing the option means, in words the owner reads.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "properties": {
+        "by": {
+          "anyOf": [
+            {
+              "required": [
+                "session"
+              ]
+            },
+            {
+              "required": [
+                "person"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "description": "`plans/question/v2`: a `plans/question/v1` whose options may carry\n`approves`, `clears` and `refs`.\n\nIt lives at `/projects/<project>/questions/<id>`, as a v1 question does,\nand its answer is a `plans/answer/v2` at `/projects/<project>/answers/<id>`.\nNever put a secret value in a question.",
+  "properties": {
+    "$type": {
+      "const": "plans/question/v2",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "also_by": {
+      "default": [],
+      "description": "The other sessions that asked the same question, which `plans.ask`\nmerged into it, so the answer can be sent to each of them too.",
+      "items": {
+        "$ref": "#/$defs/Actor"
+      },
+      "type": "array"
+    },
+    "asked": {
+      "description": "When the question was asked.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "blocked_work": {
+      "description": "What cannot proceed, in words, when no change names it or the change\nneeds more detail.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "blocks": {
+      "description": "The change or task that cannot proceed until the question is\nanswered.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": [
+        "changes/change/v1",
+        "changes/change/v2",
+        "tasks/task/v2",
+        "tasks/task/v3"
+      ]
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who asked: the asking session, or the person who asked without one,\nso the answer can be sent back."
+    },
+    "context_path": {
+      "description": "A Markdown file in the board that holds long background.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "mount": {
+      "description": "The mount of the repository the question concerns, such as\n`/repos/board`, when there is one.",
+      "format": "board-ref",
+      "type": "string"
+    },
+    "note": {
+      "description": "What the asker did not know, such as details nobody has written down\nyet.",
+      "type": "string"
+    },
+    "options": {
+      "default": [],
+      "description": "The answers the owner may choose from.",
+      "items": {
+        "$ref": "#/$defs/TypedOption"
+      },
+      "type": "array"
+    },
+    "question": {
+      "description": "What the owner is asked.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "recommendation": {
+      "description": "The `id` of the option the asker recommends.",
+      "type": "string"
+    },
+    "status": {
+      "description": "`open` while the question stands, and `withdrawn` when it no longer\nmatters. A question is answered when an answer names it in\n`question`; its status stays `open`.",
+      "enum": [
+        "open",
+        "withdrawn"
+      ],
+      "type": "string"
+    },
+    "why": {
+      "description": "Why the asker recommends it.",
+      "type": "string"
+    },
+    "withdrawn_reason": {
+      "description": "Why the question was withdrawn, as `plans.withdraw` records it.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "question",
+    "by",
+    "asked",
+    "status"
+  ],
+  "title": "QuestionV2Record",
+  "type": "object",
+  "x-board-folder": "/projects/{project}/questions/",
+  "x-board-goes-with-whole": true
+}

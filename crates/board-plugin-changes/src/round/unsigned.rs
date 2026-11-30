@@ -46,7 +46,7 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
         let found = candidates(&observed.records, &observed.accepted);
         let covered = signed(host, &root, &observed.records, &observed.accepted, &rounds);
         let mut signed: BTreeSet<String> = covered.paths;
-        signed.extend(approved(&observed.approval));
+        signed.extend(approved(&observed.approval).map(|(answer, _)| answer));
         let left: Vec<String> = (found.iter())
             .map(|(each, _)| (*each).to_owned())
             .filter(|each| !signed.contains(each))

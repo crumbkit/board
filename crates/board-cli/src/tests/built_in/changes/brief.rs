@@ -869,7 +869,7 @@ fn a_use_too_long_to_fit_leaves_room_for_the_shorter_uses_after_it() {
 
 #[test]
 fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
-    use super::phases::{MOCKUP, decision, planned_change, ux_plan};
+    use super::phases::{MOCKUP, agreeing, planned_change, ux_plan};
     let not_agreed = |brief: &Value| {
         let warnings = brief.get("warnings").and_then(Value::as_array);
         (warnings.into_iter().flatten())
@@ -882,13 +882,13 @@ fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
     let unagreed = brief(&board);
     assert_eq!(unagreed["mockups"], json!([MOCKUP]), "{unagreed}");
     let detail = format!(
-        "these mockups have neither an attached plans/decision/v1 the owner signed that names \
-         them in its urls or refs, nor an attached plans/answer/v1 from the owner whose chosen \
-         option, in its attached question, names them: {MOCKUP}"
+        "these mockups have neither an attached plans/decision/v1 the owner signed whose \
+         decides names a version of them, nor an attached answer from the owner whose chosen \
+         option's refs name one: {MOCKUP}"
     );
     assert_eq!(not_agreed(&unagreed), Some(json!(detail)));
     assert!(spent(&unagreed) <= BRIEF_WORDS, "{unagreed}");
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
     board.call("attach", &json!({"path": CHANGE, "ref": "/decisions/ux"}));
     assert_eq!(not_agreed(&brief(&board)), Some(json!(detail)));
     board.sign(&["/decisions/ux"]);

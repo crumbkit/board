@@ -15,10 +15,12 @@ use serde_json::{Value, json};
 
 use crate::board::{get, get_text, logical, refused};
 use crate::change::{attached, kind_of, read, referenced};
-use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE, chosen_text};
+use crate::gates::kinds::{ANSWER_TYPE, approving_text};
+use crate::gates::typed::ANSWER_V2;
+use crate::gates::typed::is_question;
 use crate::gates::{Approval, Observed};
 use crate::phases::PathInput;
-use crate::round::{Bound, bound_of};
+use crate::round::{Bound, Unbuilt, bound_of, line_of};
 use crate::{PLUGIN, refusal, to_value};
 
 /// The capability the owner approves.
@@ -92,7 +94,9 @@ struct Binding {
 }
 
 /// What binds the attached answer at `answer`, read through `host`; none
-/// when it is not attached.
+/// when it is not attached, or when a typed field of its option names a
+/// record `host` does not hold, so the approval binds no answer and covers
+/// none.
 fn binding(
     host: &dyn Host,
     observed: &Observed,
@@ -103,12 +107,16 @@ fn binding(
     };
     let asked = (body.get("question").and_then(Value::as_str))
         .and_then(|question| observed.records.get(question))
-        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .filter(|(kind, _)| is_question(kind))
         .map(|(_, asked)| asked);
+    let found = bound_of(host, ANSWER_TYPE, body, asked)?;
+    if found.unheld.is_some() {
+        return Ok(None);
+    }
     Ok(Some(Binding {
         digest: crate::round::digest(body),
         question: asked.map(crate::round::digest),
-        bound: bound_of(host, ANSWER_TYPE, body, asked)?,
+        bound: found.bound,
     }))
 }
 
@@ -139,11 +147,11 @@ fn content_of(observed: &Observed, mut record: Value, text: &str) -> Content {
     Content { title, digest }
 }
 
-/// Each attached answer whose chosen option names the change, with that
-/// option's text, in path order.
+/// Each attached answer whose chosen option's `approves` names a revision
+/// of the change's plan, with that option's text, in path order.
 fn chosen(observed: &Observed) -> Vec<(&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter_map(|(path, body)| Some((path, chosen_text(observed, body)?)))
+        .filter_map(|(path, body)| Some((path, approving_text(observed, body)?)))
         .collect()
 }
 
@@ -185,16 +193,59 @@ fn followed(observed: &Observed) -> Result<(String, &str, &str), PluginError> {
     let path = observed.path.as_str();
     let last = chosen(observed).pop();
     match (observed.change.plan.clone(), last) {
-        (Some(plan), Some((answer, option))) => Ok((plan, answer, option)),
+        (Some(plan), Some((answer, option))) => {
+            legible(observed, answer)?;
+            Ok((plan, answer, option))
+        }
         _ => Err(refusal(
             "changes::approve::not_chosen",
             format!(
-                "no attached {ANSWER_TYPE} chose an option, in its attached question, that names \
-                 {path}; ask the owner with {path} in the approving option, and attach the \
-                 question and the answer with `board changes attach --path {path} --ref <path>`"
+                "no attached answer chose an option, in its attached question, whose approves \
+                 names a revision of the plan of {path}; ask the owner with the \
+                 question `board changes ask` files, and attach the question and the answer with \
+                 `board changes attach --path {path} --ref <path>`"
             ),
             [("path", json!(path))],
         )),
+    }
+}
+
+/// `Ok` when the owner can read the attached answer at `answer` whole, as a
+/// round shows it (`round::line_of`): its chosen option, its typed fields
+/// and its words. The Touch ID statement covers that answer for every owner
+/// check, so an answer too long to read, or one holding a character that
+/// shows nothing or reorders the text, is refused with
+/// `changes::approve::too_long` or `changes::approve::hidden_character`.
+fn legible(observed: &Observed, answer: &str) -> Result<(), PluginError> {
+    let Some((_, body)) = observed.records.get(answer) else {
+        return Ok(());
+    };
+    let question = (body.get("question").and_then(Value::as_str))
+        .and_then(|question| observed.records.get(question))
+        .filter(|(kind, _)| is_question(kind))
+        .map(|(_, asked)| asked);
+    match line_of(ANSWER_V2, body, question) {
+        Err(Unbuilt::TooLong { part, chars, most }) => Err(refusal(
+            "changes::approve::too_long",
+            format!(
+                "the {part} of {answer} holds {chars} characters, more than the {most} the owner \
+                 reads whole before Touch ID; ask a shorter question and approve its answer"
+            ),
+            [
+                ("path", json!(answer)),
+                ("chars", json!(chars)),
+                ("most", json!(most)),
+            ],
+        )),
+        Err(Unbuilt::Hidden { part, character }) => Err(refusal(
+            "changes::approve::hidden_character",
+            format!(
+                "the {part} of {answer} holds {character}, a character that shows nothing or \
+                 reorders the text around it; ask the question again without it"
+            ),
+            [("path", json!(answer)), ("character", json!(character))],
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -291,6 +342,10 @@ fn signed(
                         return Approval::Signed {
                             revision: revision.clone(),
                             answer: bound.map(|_| (*answer).to_owned()),
+                            bound: (bound.into_iter())
+                                .flat_map(|binding| binding.bound.iter())
+                                .map(|each| each.path.clone())
+                                .collect(),
                         };
                     }
                     Ok(None) => {}

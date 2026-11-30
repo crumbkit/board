@@ -244,6 +244,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "CodeName",
             "CommitName",
             "Date",
+            "DifferenceRef",
             "Digest",
             "DottedVersion",
             "Glob",
@@ -905,4 +906,32 @@ fn the_record_id_shape_admits_what_board_reads_as_an_id_and_refuses_its_twins() 
             "{text}"
         );
     }
+}
+
+/// A difference reference names a conformance record and one difference's
+/// id in it, a slug, and nothing else.
+#[test]
+fn a_difference_reference_without_its_record_or_with_a_bad_id_is_refused_and_its_twin_is_admitted()
+{
+    let code = refusal_of::<DifferenceRef>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    let admitted = json!({"conformance": "/changes/t/conformance/1", "difference": "graph-axis"});
+    for refused in [
+        json!({"difference": "graph-axis"}),
+        json!({"conformance": "/changes/t/conformance/1"}),
+        json!({"conformance": "/changes/t/conformance/1", "difference": "Graph axis"}),
+        json!({"conformance": "/changes/t/conformance/1", "difference": "graph", "element": "x"}),
+    ] {
+        assert_eq!((code(refused.clone()), &refused), (invalid, &refused));
+    }
+    assert_eq!(code(admitted.clone()), None);
+    let schema = schema_of::<DifferenceRef>(SchemaSettings::draft2020_12());
+    assert_eq!(
+        schema["properties"]["conformance"]["x-board-type"],
+        json!("changes/conformance/v1")
+    );
+    assert_eq!(
+        registry()["DifferenceRef"]["properties"],
+        schema["properties"]
+    );
 }

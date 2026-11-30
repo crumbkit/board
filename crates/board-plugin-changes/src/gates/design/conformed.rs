@@ -2,7 +2,8 @@
 //! newest conformance record at the head says it matches, or each
 //! difference it lists stops blocking because the owner accepted it in
 //! answering the question it names, or in the answer its `accepted` names,
-//! and the acceptance names the difference for this change.
+//! and the accepting option's `clears` names the difference by the
+//! conformance record that lists it and its `id`.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +11,8 @@ use serde_json::{Map, Value};
 
 use super::{ACCEPT, CONFORMANCE_TYPE, versioned, versions_missing};
 use crate::change::{NOT_FOUND, name_in};
-use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE, names_whole};
+use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
+use crate::gates::typed::{binds, is_answer, is_question, meant};
 use crate::gates::{NO_HEAD, Observed, objects, option_of, owner_gave, same_commit};
 
 /// How one difference reads: the element, how it departs and what each
@@ -31,12 +33,13 @@ fn difference(each: &Map<String, Value>) -> String {
 /// question it names, so it no longer blocks: an attached plans/answer/v1
 /// to that question that the owner signed (`gates::owner_gave`), whose
 /// question `blocks` the change, that chose the question's [`ACCEPT`]
-/// option, and whose question or chosen option names the difference's
-/// element ([`names_difference`]). `Err` holds the code and reason of the
-/// first attached answer to the question that does not clear it, or none
-/// when the difference names no question or nothing answers it.
+/// option, and whose chosen option's `clears` names the difference
+/// ([`names_difference`]). `Err` holds the code and reason of the first
+/// attached answer to the question that does not clear it, or none when the
+/// difference names no question or nothing answers it.
 fn cleared(
     observed: &Observed,
+    listed: &str,
     each: &Map<String, Value>,
 ) -> Result<(), Option<(&'static str, String)>> {
     let Some(question) = each.get("question").and_then(Value::as_str) else {
@@ -65,8 +68,8 @@ fn cleared(
                 "changes::ux::question_not_accepting",
                 format!("{path} did not choose the `{ACCEPT}` option of {question}"),
             ))
-        } else if !names_difference(observed, answer, each) {
-            Some(("changes::ux::question_unnamed", unnamed(question)))
+        } else if !names_difference(observed, path, answer, listed, each) {
+            Some(("changes::ux::question_unnamed", unnamed(listed, each)))
         } else {
             None
         };
@@ -86,43 +89,47 @@ fn blocks<'a>(observed: &'a Observed, question: &str) -> Option<&'a str> {
     asked(observed, question)?.get("blocks")?.as_str()
 }
 
-/// The `plans/question/v1` at `question`, read attached or at the path a
-/// difference names.
+/// The question at `question`, of either version, read attached or at the
+/// path a difference names.
 fn asked<'a>(observed: &'a Observed, question: &str) -> Option<&'a Map<String, Value>> {
     (observed.accepted.get(question))
         .or_else(|| observed.records.get(question))
-        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .filter(|(kind, _)| is_question(kind))
         .map(|(_, body)| body)
 }
 
-/// Whether the question `answer` answers, or the option it chose, names the
-/// element of the difference `each` whole, ignoring case, so one acceptance
-/// settles only the differences the owner read about.
+/// Whether the option the answer at `path` chose names the difference
+/// `each` in its `clears`, by `listed`, the conformance record that lists
+/// it, and its `id`, and the signature that covers the answer binds that
+/// record. A difference without an `id` is named by none, and a difference
+/// a later record adds is named only by a new answer, so one acceptance
+/// settles only the differences the owner read in the option he chose.
 fn names_difference(
     observed: &Observed,
+    path: &str,
     answer: &Map<String, Value>,
+    listed: &str,
     each: &Map<String, Value>,
 ) -> bool {
-    let element = each.get("element").and_then(Value::as_str).unwrap_or("");
-    let question = answer.get("question").and_then(Value::as_str).unwrap_or("");
-    let choice = answer.get("choice").and_then(Value::as_str).unwrap_or("");
-    let Some(asked) = asked(observed, question) else {
+    let Some(id) = each.get("id").and_then(Value::as_str) else {
         return false;
     };
-    let option = option_of(asked, choice).and_then(|option| option.get("text")?.as_str());
-    let element = element.trim().to_lowercase();
-    !element.is_empty()
-        && (asked.get("question").and_then(Value::as_str).into_iter())
-            .chain(option)
-            .any(|text| names_whole(&text.to_lowercase(), &element))
+    meant(observed, answer).clears.contains(&(listed, id)) && binds(observed, path, listed)
 }
 
-/// Why an acceptance that names no difference does not settle one.
-fn unnamed(question: &str) -> String {
-    format!(
-        "neither the question {question} nor the option chosen in it names this element, so the \
-         acceptance does not cover it; ask the owner a question that names it"
-    )
+/// Why an acceptance whose `clears` does not name a difference does not
+/// settle it.
+fn unnamed(listed: &str, each: &Map<String, Value>) -> String {
+    match each.get("id").and_then(Value::as_str) {
+        Some(id) => format!(
+            "the option chosen does not name {listed} and the id {id} in its clears, so the \
+             acceptance does not cover it; ask the owner a question whose accept option clears it"
+        ),
+        None => format!(
+            "the difference in {listed} has no id, so no acceptance can name it; have the critic \
+             write a new conformance record with an id on each difference"
+        ),
+    }
 }
 
 /// Whether `answer` chose the [`ACCEPT`] option of the question it
@@ -145,6 +152,7 @@ fn accepts(observed: &Observed, answer: &Map<String, Value>) -> bool {
 fn unaccepted(
     observed: &Observed,
     path: &str,
+    listed: &str,
     each: &Map<String, Value>,
 ) -> Option<(&'static str, String)> {
     let found = (observed.accepted.get(path)).or_else(|| observed.records.get(path));
@@ -157,7 +165,7 @@ fn unaccepted(
         );
         return Some(("changes::ux::acceptance_dangling", why));
     };
-    if kind != ANSWER_TYPE {
+    if !is_answer(kind) {
         return Some((
             "changes::ux::acceptance_not_answer",
             format!("the record there is a {kind}, not a {ANSWER_TYPE}"),
@@ -183,7 +191,7 @@ fn unaccepted(
     let question = body.get("question").and_then(Value::as_str).unwrap_or("?");
     let asked = (observed.accepted.get(question)).or_else(|| observed.records.get(question));
     let blocks = asked
-        .filter(|(kind, _)| kind == QUESTION_TYPE)
+        .filter(|(kind, _)| is_question(kind))
         .and_then(|(_, body)| body.get("blocks").and_then(Value::as_str));
     if blocks != Some(observed.path.as_str()) {
         let unread = (observed.accepted.unreadable.iter())
@@ -209,8 +217,8 @@ fn unaccepted(
             ),
         ));
     }
-    if !names_difference(observed, body, each) {
-        return Some(("changes::ux::acceptance_unnamed", unnamed(question)));
+    if !names_difference(observed, path, body, listed, each) {
+        return Some(("changes::ux::acceptance_unnamed", unnamed(listed, each)));
     }
     None
 }
@@ -218,15 +226,15 @@ fn unaccepted(
 /// What a difference leaves unsettled: none when the owner answered its
 /// question or accepted it, and otherwise how it reads, with the code and
 /// reason an answer to its question does not clear it.
-fn unsettled(observed: &Observed, each: &Map<String, Value>) -> Option<String> {
-    let why = cleared(observed, each).err()?;
+fn unsettled(observed: &Observed, listed: &str, each: &Map<String, Value>) -> Option<String> {
+    let why = cleared(observed, listed, each).err()?;
     let Some(path) = each.get("accepted").and_then(Value::as_str) else {
         return Some(match why {
             None => difference(each),
             Some((code, why)) => format!("{} ({code}): {why}", difference(each)),
         });
     };
-    let (code, why) = unaccepted(observed, path, each)?;
+    let (code, why) = unaccepted(observed, path, listed, each)?;
     let element = each.get("element").and_then(Value::as_str).unwrap_or("?");
     Some(format!(
         "{element} names {path} as accepted ({code}): {why}"
@@ -242,14 +250,14 @@ fn instant(at: Option<&str>) -> (String, String) {
     (whole.to_owned(), fraction.trim_end_matches('0').to_owned())
 }
 
-/// The record that decides a mockup version: the newest at the head, by
-/// its `at`, and by its path when two share one.
+/// The record that decides a mockup version, with its path: the newest at
+/// the head, by its `at`, and by its path when two share one.
 fn latest<'a>(
     observed: &'a Observed,
     head: &str,
     mockup: &str,
     version: &str,
-) -> Option<&'a Map<String, Value>> {
+) -> Option<(&'a str, &'a Map<String, Value>)> {
     let text = |body: &'a Map<String, Value>, key: &str| {
         body.get(key).and_then(Value::as_str).map(str::to_owned)
     };
@@ -260,7 +268,6 @@ fn latest<'a>(
                 && text(body, "version").as_deref() == Some(version)
         })
         .max_by_key(|(path, body)| (instant(text(body, "at").as_deref()), *path))
-        .map(|(_, body)| body)
 }
 
 /// Each mockup the plan lists lacks a version, or lacks a newest record at
@@ -287,7 +294,7 @@ pub(crate) fn built_missing(
     };
     let mut unmet = Vec::new();
     for (mockup, version) in &wanted {
-        let Some(record) = latest(observed, head, mockup, version) else {
+        let Some((listed, record)) = latest(observed, head, mockup, version) else {
             unmet.push(format!(
                 "no {CONFORMANCE_TYPE} record says the built page matches {mockup} version \
                  {version} at {head}"
@@ -295,7 +302,7 @@ pub(crate) fn built_missing(
             continue;
         };
         let listed: Vec<String> = (objects(record, "differences"))
-            .filter_map(|each| unsettled(observed, each))
+            .filter_map(|each| unsettled(observed, listed, each))
             .collect();
         let says_match = record.get("verdict").and_then(Value::as_str) == Some("match");
         if !listed.is_empty() {

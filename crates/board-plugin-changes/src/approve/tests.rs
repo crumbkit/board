@@ -13,27 +13,31 @@ use crate::records::Kind;
 const PATH: &str = "/changes/t";
 const PLAN: &str = "/changes/t/plans/1";
 
-/// The fixture change with an attached question whose option `a` names
-/// `named`, and an attached answer that chose `a`.
+/// The fixture change with an attached question whose option `a`
+/// approves `<named>/plans/1` and names `named` in its text, and an
+/// attached answer that chose `a`.
 fn observed(named: &str) -> Observed {
     let change = json!({
         "$type": "changes/change/v1", "title": "T", "mount": "/", "phase": "plan", "plan": PLAN,
     });
-    let options = json!([{"id": "a", "text": format!("Approve the plan at {named}.")}]);
+    let options = json!([{
+        "id": "a", "text": format!("Approve the plan at {named}."),
+        "approves": format!("{named}/plans/1"),
+    }]);
     let body = |value: Value| -> Map<String, Value> { value.as_object().unwrap().clone() };
     let records = Referenced {
         records: [
             (
                 "/q/1".to_owned(),
                 (
-                    "plans/question/v1".to_owned(),
+                    "plans/question/v2".to_owned(),
                     body(json!({"options": options})),
                 ),
             ),
             (
                 "/a/1".to_owned(),
                 (
-                    "plans/answer/v1".to_owned(),
+                    "plans/answer/v2".to_owned(),
                     body(json!({"question": "/q/1", "choice": "a"})),
                 ),
             ),
@@ -167,7 +171,8 @@ fn the_signed_approval_names_the_newest_revision_whose_statement_the_owner_signe
         older,
         Approval::Signed {
             revision: "/changes/t/plans/1".to_owned(),
-            answer: Some("/a/1".to_owned())
+            answer: Some("/a/1".to_owned()),
+            bound: Vec::new(),
         }
     );
     let none = signed(&named, &revisions, &answers, |_| Ok(None));
@@ -232,14 +237,16 @@ fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it
         ),
         Approval::Signed {
             revision: PLAN.to_owned(),
-            answer: Some("/a/1".to_owned())
+            answer: Some("/a/1".to_owned()),
+            bound: Vec::new(),
         }
     );
     assert_eq!(
         signed(&named, &revisions, &answers, owner_signed(None)),
         Approval::Signed {
             revision: PLAN.to_owned(),
-            answer: None
+            answer: None,
+            bound: Vec::new(),
         }
     );
     let mut edited = observed(PATH);
@@ -254,4 +261,31 @@ fn a_signed_approve_covers_its_answer_only_while_the_answer_keeps_the_content_it
         signed(&edited, &revisions, &answers, owner_signed(Some(bound))),
         Approval::None
     );
+}
+
+/// Review sec-i: `changes.approve` shows the owner the chosen option and
+/// its typed fields as a round does, so an option too long to read, or one
+/// holding a hidden character, is refused before the owner is asked; the
+/// same option written plainly is followed.
+#[test]
+fn approve_refuses_an_answer_the_owner_cannot_read_whole_and_follows_its_plain_twin() {
+    let with_text = |text: String| {
+        let mut found = observed(PATH);
+        let (_, (_, question)) = (found.records.records.iter_mut())
+            .find(|(path, _)| path == "/q/1")
+            .unwrap();
+        question["options"][0]["text"] = json!(text);
+        found
+    };
+    let long = with_text(format!(
+        "Approve the plan. {}",
+        "Waive /changes/t#suite-run. ".repeat(40)
+    ));
+    let refused = followed(&long).unwrap_err();
+    assert_eq!(refused.code, "changes::approve::too_long");
+    let hidden = with_text("Approve the plan.\u{200B}".to_owned());
+    let refused = followed(&hidden).unwrap_err();
+    assert_eq!(refused.code, "changes::approve::hidden_character");
+    let plain = with_text("Approve the plan.".to_owned());
+    assert_eq!(followed(&plain).unwrap().1, "/a/1");
 }
