@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `board call changes.open` and every changes word that reads a change's
+  attached records answer faster: the gather of those records looks up
+  each named path instead of reading every record on the board. The output
+  is unchanged.
 - `board handoff write`, its settling and `board handoff adopt` group
   records by the board that holds them as well as by kind, subject and
   role. A write for `/projects/lead` in a board that mounts another board

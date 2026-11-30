@@ -1,11 +1,15 @@
-//! What a change's references read as when the tree stops one of them, such
-//! as a reference beneath a mount whose repository is gone.
+//! What a change's references read as: when the tree stops one of them,
+//! such as a reference beneath a mount whose repository is gone, and on a
+//! real board that holds every kind of entry a reference can reach.
+
+mod real;
 
 use board_model::{Code, LogicalPath};
 use board_ops::{Host, Limit, QueryError, QueryReport, ReadError, RefsError, Settings};
 use board_tree::ResolveError;
+use serde_json::{Map, Value, json};
 
-use crate::change::{NOT_FOUND, referenced, referenced_in_walk};
+use crate::change::{Found, NOT_FOUND, Referenced, gather_sql, referenced, referenced_in_walk};
 
 pub(crate) const STOPPED: &str = "/repos/gone/tasks/t.md";
 /// A path whose repository git cannot read, which every path meets.
@@ -155,4 +159,129 @@ fn one_changes_reference_the_tree_stopped_refuses_and_one_that_reaches_nothing_i
         found.unreadable,
         vec![(ABSENT.to_owned(), NOT_FOUND.to_owned())]
     );
+}
+
+/// The gather query as it stood before it joined `bodies` by blob, which
+/// built the whole `records` view for each call. The rewritten query must
+/// agree with it.
+fn old_gather_sql(refs: &[String]) -> String {
+    let listed: Vec<String> = refs.iter().map(|each| board_ops::literal(each)).collect();
+    format!(
+        "SELECT e.logical, e.type, e.code, r.body FROM entries AS e \
+         LEFT JOIN records AS r ON r.logical = e.logical AND r.blob = e.blob \
+         WHERE e.logical IN ({})",
+        listed.join(", ")
+    )
+}
+
+fn owned(paths: &[&str]) -> Vec<String> {
+    paths.iter().map(|each| (*each).to_owned()).collect()
+}
+
+/// Every kind of reference the fixture board holds, and one it does not.
+fn every_kind() -> Vec<String> {
+    owned(&[
+        real::RECORD,
+        real::PLAIN,
+        real::DEGRADED,
+        real::EDITED,
+        real::DIRECTORY,
+        real::MOUNT,
+        real::MOUNTED,
+        real::MOUNTED_PLAIN,
+        real::TWIN,
+        real::ABSENT,
+    ])
+}
+
+fn note(n: u64) -> Map<String, Value> {
+    let Value::Object(body) = json!({"$type": "test/note/v1", "n": n}) else {
+        unreachable!()
+    };
+    body
+}
+
+fn found(path: &str, kind: &str, body: Map<String, Value>) -> (String, Found) {
+    (path.to_owned(), (kind.to_owned(), body))
+}
+
+/// What [`every_kind`] reads as, in its order.
+fn every_kind_read() -> Referenced {
+    Referenced {
+        records: vec![
+            found(real::RECORD, "test/note/v1", note(1)),
+            found(real::PLAIN, "file", Map::new()),
+            found(real::EDITED, "test/note/v1", note(2)),
+            found(real::DIRECTORY, "directory", Map::new()),
+            found(real::MOUNT, "board/mount/v1", Map::new()),
+            found(real::MOUNTED, "test/note/v1", note(3)),
+            found(real::MOUNTED_PLAIN, "file", Map::new()),
+        ],
+        unreadable: vec![
+            (
+                real::DEGRADED.to_owned(),
+                "board::record::invalid".to_owned(),
+            ),
+            (real::TWIN.to_owned(), "board::path::shadowed".to_owned()),
+            (real::ABSENT.to_owned(), NOT_FOUND.to_owned()),
+        ],
+        unreadable_types: [
+            (real::DEGRADED.to_owned(), "test/note/v1".to_owned()),
+            (real::TWIN.to_owned(), "test/note/v1".to_owned()),
+        ]
+        .into(),
+    }
+}
+
+#[test]
+fn every_kind_of_reference_reads_as_its_type_and_body_or_the_code_that_leaves_it_out() {
+    let host = real::Real::new();
+    let read = referenced(&host, &every_kind()).unwrap();
+    assert_eq!(format!("{read:#?}"), format!("{:#?}", every_kind_read()));
+}
+
+#[test]
+fn a_walk_reads_every_kind_of_reference_as_one_change_does() {
+    let host = real::Real::new();
+    let read = referenced_in_walk(&host, &every_kind()).unwrap();
+    assert_eq!(format!("{read:#?}"), format!("{:#?}", every_kind_read()));
+}
+
+#[test]
+fn a_reference_listed_twice_reads_once_with_its_body() {
+    let host = real::Real::new();
+    let refs = owned(&[real::MOUNTED, real::RECORD, real::MOUNTED]);
+    let read = referenced(&host, &refs).unwrap();
+    assert_eq!(
+        format!("{:?}", read.records),
+        format!(
+            "{:?}",
+            vec![
+                found(real::MOUNTED, "test/note/v1", note(3)),
+                found(real::RECORD, "test/note/v1", note(1)),
+            ]
+        )
+    );
+    assert_eq!(read.unreadable, Vec::<(String, String)>::new());
+}
+
+#[test]
+fn the_gather_query_returns_the_rows_the_records_view_join_returned_for_every_readable_kind() {
+    let host = real::Real::new();
+    // The two entries of a shadowed path are left out with their code, so
+    // their bodies are never read; the old join gave the file entry the
+    // record's body because they share a blob, and the new one gives it none.
+    let refs: Vec<String> = (every_kind().into_iter())
+        .filter(|each| each != real::TWIN)
+        .collect();
+    let rows = host.sorted(&gather_sql(&refs));
+    assert_eq!(rows.len(), 7);
+    assert_eq!(rows, host.sorted(&old_gather_sql(&refs)));
+}
+
+#[test]
+fn the_gather_query_names_no_records_view() {
+    let sql = gather_sql(&owned(&[real::RECORD]));
+    assert!(!sql.contains("records"), "{sql}");
+    assert!(sql.contains("JOIN bodies"), "{sql}");
 }
