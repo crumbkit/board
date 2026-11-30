@@ -227,7 +227,9 @@ fn redaction_cuts_each_span_gitleaks_flags_on_any_line_and_leaves_the_rest() {
         private_key(),
     ];
     assert!(scan.redact(&mut texts).unwrap());
-    assert_eq!(texts[0], "* first");
+    // Every text comes after gitleaks's lead line, so a span runs one
+    // byte past the match on every line, as on the second text's.
+    assert_eq!(texts[0], "*first");
     assert_eq!(texts[1], "plain\nthen \u{e9}\u{e9} *end");
     assert_eq!(texts[2], "");
     assert!(texts[3].starts_with("a path /notes"), "{}", texts[3]);
@@ -874,6 +876,7 @@ fn an_approved_credential_put_through_a_mount_names_the_mounted_commit_that_stor
 
 mod echo;
 mod shapes;
+mod sniffed;
 
 #[test]
 fn a_key_that_head_held_on_a_flagged_line_shows_as_a_star_in_a_new_findings_pointer() {
@@ -1041,7 +1044,10 @@ fn fake_gitleaks(version: &str, script: &str) -> (Scenario, String) {
 fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable_report_refuses_as_unscanned_and_a_working_one_writes()
  {
     for (version, script, why) in [
-        ("8.18.4", "exit 0", "is older than 8.19.0"),
+        ("8.18.4", "exit 0", "is older than 8.27.0"),
+        // 8.19 to 8.26 read stdin in 10 KB chunks and number each chunk's
+        // lines from 1, so a finding late in a write maps to an early line.
+        ("8.26.1", "exit 0", "is older than 8.27.0"),
         ("8.30.1", "exit 1", "gitleaks exited with 1"),
         (
             "8.30.1",
@@ -1058,7 +1064,7 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
         assert!(!scenario.workdir().join("notes/a.json").exists(), "{why}");
     }
     let scenario = board();
-    let (_fake, program) = fake_gitleaks("8.30.1", "exit 0");
+    let (_fake, program) = fake_gitleaks("8.27.0", "exit 0");
     let board = scanning(&scenario, program, &[], Asker::default());
     put(&board, "/notes/a", &note("none", "a")).unwrap();
     assert!(scenario.workdir().join("notes/a.json").exists());

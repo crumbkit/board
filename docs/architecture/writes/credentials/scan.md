@@ -15,9 +15,13 @@ nothing is stored. The command line turns the
 check on when it knows a cache directory; a board opened without one, as
 tests open it, checks nothing.
 
-- A credential is anything gitleaks 8.19.0 or later finds with its built-in
+- A credential is anything gitleaks 8.27.0 or later finds with its built-in
   rules. `board_ops::gitleaks` runs it, and autosync uses the same version
-  check, hidden variables and report reader.
+  check, hidden variables and report reader. Releases 8.19 to 8.26 read
+  stdin in 10 KB chunks and number each chunk's lines from 1, so a finding
+  past the first chunk would map to an early line that HEAD may hold, and
+  a secret across a chunk edge is missed; 8.27.0 numbers lines from the
+  start of the input.
 - Every write sends gitleaks the whole of each file whose text differs
   from the file's blob in HEAD, each new path, logical and in the working
   tree, and the commit message with its `Board-Bulk` trailer. No prefilter
@@ -27,7 +31,13 @@ tests open it, checks nothing.
   reads them all on stdin, in an empty `scan-` scratch directory under
   Board's cache folder, `<cache>/board/gitleaks`, with `GITLEAKS_CONFIG`
   and `GITLEAKS_CONFIG_TOML` dropped, so no gitleaks file can widen what
-  passes. Board maps each finding's line to its file and keeps only the
+  passes. Every input starts with the line `board`
+  (`board_ops::gitleaks::LEAD`), because gitleaks 8.30.1 reads the first
+  bytes of stdin as a file type and scans nothing when they start a
+  Windows or ELF program, or a bzip2, zip or PDF file (`MZ`, `\x7fELF`,
+  `BZh`, `PK\x03\x04`, `%PDF`); a write whose first file starts that way
+  would otherwise pass unscanned, with its paths and message. Board takes
+  one from each finding's line, maps it to its file and keeps only the
   rule, file, lines and columns. It never reads gitleaks's Secret, Match or
   Line fields.
 - A finding is ignored only when HEAD's blob holds its lines from
@@ -56,10 +66,11 @@ refusal's message, its hint, its pointer, a batch line's refusal and a
 dropped or kept field's pointer, to one gitleaks process and shows each
 span a finding covers as `*`; a second scan checks the result, and a text
 gitleaks still flags shows as `*` whole. gitleaks 8.30.1 gives byte columns
-from 1 on its input's first line and from 2 on later lines, and a decoded
-match, such as one in `U+` escapes, can end before it starts, so the span
-cut on a later line runs one byte past its end, and to the end of the line
-when its end comes first. A text gitleaks finds nothing in is shown as it
+from 1 on its input's first line and from 2 on later lines, and every text
+comes after the `board` line, so each is on a later line. A decoded match,
+such as one in `U+` escapes, can end before it starts, so the span cut
+runs one byte past its end, and to the end of the line when its end comes
+first. A text gitleaks finds nothing in is shown as it
 is, however long.
 
 The command line does the same for everything a failed run prints, on
@@ -91,7 +102,7 @@ gitleaks finds, and it never decides whether a write is scanned.
 - Put passes gitleaks `--ignore-gitleaks-allow`, so a line ending
   `gitleaks:allow` is scanned like any other. Only the owner's approval
   lets a credential into a record.
-- A gitleaks older than 8.19.0, another exit code, a 10 s timeout or an
+- A gitleaks older than 8.27.0, another exit code, a 10 s timeout or an
   unreadable report refuses with `board::put::unscanned`. `gitleaks
   version` runs until it passes once in a run of Board.
 - A scratch directory a killed scan left is removed by a later scan once
@@ -100,7 +111,11 @@ gitleaks finds, and it never decides whether a write is scanned.
 Autosync's push scan runs `gitleaks git` over what the pushed commits
 change in files, which reads no commit message and no file name, so a
 second `gitleaks stdin` reads each pushed commit's message and the paths
-it touches, from `git log --name-only`, before the push. A finding there
+it touches, from `git log --name-only`, before the push. That input also
+starts with the `board` line, and `git log` runs with
+`-c i18n.logOutputEncoding=UTF-8`, so a repository's own setting cannot
+re-encode each message, such as to UTF-16, into bytes gitleaks does not
+match. A finding there
 names its commit, `commit message` or `file name` and its line, holds
 neither text, and has no fingerprint, so no line in the fingerprints file
 lets it through. Autosync runs gitleaks under `/usr/bin/nice`, by its
@@ -118,8 +133,17 @@ Neither scan can refuse a credential stored in pieces, because gitleaks
 finds nothing in any one piece: a private key put without its BEGIN or
 END line, or a token split across two lines or two files, is written and
 pushed. Once the missing piece is added, the put that adds it is refused,
-but the pieces already in history hold the secret. A put that passes is
-therefore no proof that a file holds no secret.
+but the pieces already in history hold the secret.
+
+gitleaks also misses a credential in a form it does not decode, and both
+scans pass it: text in UTF-16, even with a byte-order mark, since Board
+reads bytes that are not UTF-8 with each invalid byte replaced; bytes
+compressed with gzip; a token split across lines; a token in rot13; and a
+token with zero-width characters between its letters. Neither scan reads
+a commit's author or committer name or email, which come from git's
+config or the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` variables, so a token
+there is committed and pushed. A put that passes is therefore no proof
+that a write holds no secret.
 
 ## Storing a credential on purpose
 

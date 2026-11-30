@@ -39,7 +39,7 @@ fn gitleaks() -> PathBuf {
     (std::env::split_paths(&path))
         .map(|directory| directory.join("gitleaks"))
         .find(|program| program.is_file())
-        .expect("these tests run the real gitleaks; install 8.19.0 or later on the PATH")
+        .expect("these tests run the real gitleaks; install 8.27.0 or later on the PATH")
 }
 
 /// Runs git in `directory`, as a person resolving a merge by hand would.

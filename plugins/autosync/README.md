@@ -79,7 +79,7 @@ personal board:
 6. Then it runs `nice -n 10 gitleaks git` over exactly the commits the push
    sends: `<fetched>..<new>`, or every commit reachable from `<new>` when
    the remote has no branch yet. A finding, an error, a timeout or a missing
-   gitleaks 8.19.0 holds the push; the board stays merged locally.
+   gitleaks 8.27.0 holds the push; the board stays merged locally.
    gitleaks reads each commit's diff with `--text --no-textconv`, so a
    `.gitattributes` cannot hide a file as binary, and with
    `--diff-merges=first-parent`, so a merge resolved by hand is scanned

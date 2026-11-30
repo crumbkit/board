@@ -11,8 +11,33 @@ use std::time::Duration;
 
 use board_plugin::child::{Process, ProcessError};
 
-/// The first gitleaks release with `gitleaks git` and `gitleaks stdin`.
-pub const OLDEST: (u64, u64, u64) = (8, 19, 0);
+/// The first gitleaks whose `stdin` numbers lines from the start of its
+/// input; 8.19 to 8.26 numbered each 10 KB chunk's lines from 1.
+pub const OLDEST: (u64, u64, u64) = (8, 27, 0);
+
+/// The first line of every `gitleaks stdin` input, since gitleaks 8.30.1
+/// scans nothing when stdin starts like a program or a bzip2, zip or PDF
+/// file. [`unlead`] takes it out of each finding's line.
+pub const LEAD: &str = "board\n";
+
+/// `input` after [`LEAD`], as gitleaks reads it.
+#[must_use]
+pub fn led(input: &[u8]) -> Vec<u8> {
+    [LEAD.as_bytes(), input].concat()
+}
+
+/// `found`, from an input that started with [`LEAD`], each line numbered
+/// as in the input after it; a finding on the lead line is numbered 0.
+#[must_use]
+pub fn unlead(found: Vec<Reported>) -> Vec<Reported> {
+    (found.into_iter())
+        .map(|finding| Reported {
+            line: finding.line.saturating_sub(1),
+            end_line: finding.end_line.saturating_sub(1),
+            ..finding
+        })
+        .collect()
+}
 
 /// The variables that would point gitleaks at another config.
 pub const HIDDEN: [&str; 2] = ["GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"];
@@ -208,7 +233,8 @@ impl Gitleaks {
     /// Scans `input` with `gitleaks stdin` and gitleaks's built-in rules,
     /// in an empty scratch directory, so no gitleaks file in a board can
     /// widen what passes. It ignores `gitleaks:allow` comments, so only the
-    /// owner's approval lets a credential through. The report is deleted with the directory.
+    /// owner's approval lets a credential through. The input goes after
+    /// [`LEAD`], and lines come back numbered as in `input`.
     pub fn stdin(&self, input: &[u8]) -> Result<Vec<Reported>, Unscanned> {
         // A directory a killed scan left goes first. One newer than ten
         // minutes may be another put's scan, so it stays; failing to remove
@@ -235,12 +261,12 @@ impl Gitleaks {
             &report.display().to_string(),
         ]
         .map(str::to_owned);
-        let scanned = match self.run(&arguments, directory, input) {
+        let scanned = match self.run(&arguments, directory, &led(input)) {
             Err(ProcessError::NotStarted { .. }) => Err(Unscanned::NotStarted),
             Err(_) => Err(Unscanned::TimedOut),
             Ok(exited) if exited.code == Some(0) => Ok(Vec::new()),
             Ok(exited) if exited.code == Some(FOUND) => match read_report(&report) {
-                Some(found) if !found.is_empty() => Ok(found),
+                Some(found) if !found.is_empty() => Ok(unlead(found)),
                 _ => Err(Unscanned::Unreadable),
             },
             Ok(exited) => Err(Unscanned::Exited(exited.code)),
@@ -259,14 +285,11 @@ impl Gitleaks {
     /// A second scan checks the result, and a text in which gitleaks still
     /// finds one is shown as `*` whole.
     ///
-    /// gitleaks 8.30.1 gives byte columns from 1, inclusive, on the first
-    /// line of its input, and one more than that on every later line, since
-    /// it counts the newline before the line; a decoded match, such as one
-    /// in `U+` escapes, can end before it starts. On a later line the span
-    /// shown runs from the start that reading gives to one byte past its
-    /// end, so it covers the match whether a release counts from 1 or 2
-    /// there, and to the end of its last line when its end comes before
-    /// its start.
+    /// gitleaks 8.30.1 gives byte columns from 2 on every line after the
+    /// first, and [`LEAD`] is the first; a decoded match, such as one in
+    /// `U+` escapes, can end before it starts. The span shown runs one byte
+    /// past its end, so it covers the match whether a release counts from 1
+    /// or 2, and to the end of its last line when its end comes first.
     pub fn redact(&self, texts: &mut [String]) -> Result<bool, Unscanned> {
         let mut changed = false;
         for round in 0..2 {
@@ -305,92 +328,8 @@ impl Gitleaks {
     }
 }
 
-/// `texts` as one input, each ending with a newline, and the byte range
-/// each takes in it, without that newline.
-fn joined(texts: &[String]) -> (String, Vec<(usize, usize)>) {
-    let mut input = String::new();
-    let mut starts = Vec::with_capacity(texts.len());
-    for text in texts {
-        let from = input.len();
-        input.push_str(text);
-        starts.push((from, input.len()));
-        if !text.is_empty() && !text.ends_with('\n') {
-            input.push('\n');
-        }
-    }
-    (input, starts)
-}
-
-/// The byte offset each line of `input` starts at.
-fn line_starts(input: &str) -> Vec<usize> {
-    std::iter::once(0)
-        .chain(input.match_indices('\n').map(|(at, _)| at + 1))
-        .collect()
-}
-
-/// The byte range of `input` that `finding` covers, widened as
-/// [`Gitleaks::redact`] says.
-fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, usize) {
-    let line = |number: u64| {
-        let at = usize::try_from(number.max(1) - 1).unwrap_or(usize::MAX);
-        let start = lines.get(at).copied().unwrap_or(input.len());
-        let end = (lines.get(at + 1)).map_or(input.len(), |next| next - 1);
-        (start, end.max(start))
-    };
-    let column = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
-    let (first, first_end) = line(finding.line);
-    let (last, last_end) = line(finding.end_line.max(finding.line));
-    // The first line's columns count from 1; a later line's from 2.
-    let before = if finding.line <= 1 { 1 } else { 2 };
-    let start = (first + column(finding.start_column).saturating_sub(before)).min(first_end);
-    let backwards = finding.end_line <= finding.line && finding.end_column < finding.start_column;
-    let end = if finding.end_column == 0 || backwards {
-        last_end
-    } else {
-        last.saturating_add(column(finding.end_column))
-            .min(last_end)
-    };
-    (start, end.max(start))
-}
-
-/// `text` with each of `cuts`, byte ranges, shown as `*`, each widened to
-/// whole characters and overlapping ones joined.
-fn cut_out(text: &str, mut cuts: Vec<(usize, usize)>) -> String {
-    cuts.sort_unstable();
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (start, end) in cuts {
-        let mut start = start.min(text.len());
-        while !text.is_char_boundary(start) {
-            start -= 1;
-        }
-        let mut end = end.min(text.len());
-        while !text.is_char_boundary(end) {
-            end += 1;
-        }
-        if end <= at {
-            continue;
-        }
-        if start >= at {
-            out.push_str(&text[at..start]);
-            out.push_str(REDACTED);
-        }
-        at = end;
-    }
-    out.push_str(&text[at..]);
-    out
-}
+mod spans;
+use spans::{cut_out, joined, line_starts, span};
 
 #[cfg(test)]
-mod tests {
-    use super::{OLDEST, version};
-
-    #[test]
-    fn a_version_reads_with_or_without_its_v_and_orders_by_number() {
-        assert_eq!(version("8.30.1"), Some((8, 30, 1)));
-        assert_eq!(version("v8.19.0\n"), Some((8, 19, 0)));
-        assert!(version("8.18.4") < Some(OLDEST));
-        assert!(version("8.19.0") >= Some(OLDEST));
-        assert_eq!(version("dev"), None);
-    }
-}
+mod tests;

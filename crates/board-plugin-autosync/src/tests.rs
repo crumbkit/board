@@ -603,3 +603,109 @@ fn a_gitleaks_file_in_the_state_folder_lets_no_token_in_a_message_or_path_throug
         );
     }
 }
+
+/// A mac that runs the real gitleaks, a repository with a first commit,
+/// and a scan whose state is the mac's home.
+fn scanning_repository() -> (Mac, tempfile::TempDir, String, crate::scan::Scan) {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let base = committed(repository.path(), None, "notes/a.md", "plain\n", "start");
+    let scan = crate::scan::Scan {
+        state: mac.home.path().to_path_buf(),
+        fingerprints: None,
+        deadline: Duration::from_secs(30),
+    };
+    (mac, repository, base, scan)
+}
+
+fn pushing(base: &str, new: &str) -> board_ops::Pushing {
+    board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    }
+}
+
+#[test]
+fn a_pushed_commit_whose_message_starts_with_a_prefix_gitleaks_reads_as_a_program_and_holds_a_token_is_held_and_a_plain_one_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    for prefix in ["MZ", "BZh", "%PDF"] {
+        let held = committed(
+            at,
+            Some(&base),
+            "notes/b.md",
+            "plain\n",
+            &format!("{prefix} first\n\nthen {token}"),
+        );
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => {
+                assert_eq!(found[0].file, "commit message", "{prefix}: {found:?}");
+                assert_eq!(found[0].line, 3, "{prefix}: {found:?}");
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("{prefix}: {other:?}"),
+        }
+        let plain = committed(
+            at,
+            Some(&base),
+            "notes/b.md",
+            "plain\n",
+            &format!("{prefix} first"),
+        );
+        assert_eq!(
+            scan.run(&mac, at, &pushing(&base, &plain)),
+            crate::scan::Scanned::Clean,
+            "{prefix}"
+        );
+    }
+}
+
+/// Sets `name` to `value` in the repository at `at`'s own config.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test sets a repository's config, as its owner could with git"
+)]
+fn configured(at: &Path, name: &str, value: &str) {
+    let ran = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(["config", name, value])
+        .output()
+        .unwrap();
+    assert!(ran.status.success());
+}
+
+#[test]
+fn a_repository_whose_log_encoding_is_utf16_has_its_messages_scanned_as_utf8_and_a_plain_push_stays_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    let held = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let plain = committed(at, Some(&base), "notes/c.md", "plain\n", "add c");
+    configured(at, "i18n.logOutputEncoding", "UTF-16LE");
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}

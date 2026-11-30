@@ -228,7 +228,9 @@ impl Scan {
 
     /// The findings in the messages of the commits `range` names in
     /// `board`, and in the paths each touches, from `gitleaks stdin` at nice
-    /// 10, run in `scratch`, where its report goes. A finding names its commit, `commit
+    /// 10, run in `scratch`, where its report goes, after
+    /// [`board_ops::gitleaks::LEAD`], so no message can make gitleaks read
+    /// the input as a program and skip it. A finding names its commit, `commit
     /// message` or `file name` for its file, and its line among that
     /// commit's message lines or paths; it holds neither text. A line
     /// ending `gitleaks:allow` is not let through.
@@ -246,6 +248,10 @@ impl Scan {
             &[
                 "-c",
                 "core.quotePath=false",
+                // A repository's own setting could re-encode each message,
+                // such as to UTF-16, into bytes gitleaks does not match.
+                "-c",
+                "i18n.logOutputEncoding=UTF-8",
                 "log",
                 "--format=%x00%H%n%B%x01",
                 "--name-only",
@@ -283,7 +289,7 @@ impl Scan {
                 program: NICE,
                 arguments: &arguments,
                 directory: Some(scratch),
-                input: input.as_bytes(),
+                input: &board_ops::gitleaks::led(input.as_bytes()),
                 deadline: self.deadline,
                 added: &[],
             },
@@ -299,9 +305,9 @@ impl Scan {
             Ok(exited) => return Err(ScanFailure::Exited(exited.code)),
         };
         let reported = reported.ok_or(ScanFailure::Unreadable)?;
-        (reported.into_iter())
+        (board_ops::gitleaks::unlead(reported).into_iter())
             .map(|found| {
-                let at = usize::try_from(found.line.max(1) - 1).ok();
+                let at = (found.line.checked_sub(1)).and_then(|at| usize::try_from(at).ok());
                 let (commit, file, line) = at
                     .and_then(|at| lines.get(at))
                     .ok_or(ScanFailure::Unreadable)?;

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use board_model::Code;
+use board_ops::gitleaks::OLDEST;
 use board_ops::{BeforePush, Elsewhere, Guard, Host, Limit, PluginError, Pushing, literal};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -413,7 +414,10 @@ impl Round<'_> {
                 name,
                 Outcome::ScannerMissing,
                 Some("autosync::scan::scanner_missing"),
-                format!("gitleaks {version} is older than 8.19.0, so nothing was pushed"),
+                format!(
+                    "gitleaks {version} is older than {}.{}.{}, so nothing was pushed",
+                    OLDEST.0, OLDEST.1, OLDEST.2
+                ),
             )),
         }
     }

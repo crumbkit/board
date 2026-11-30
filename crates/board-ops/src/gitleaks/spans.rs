@@ -1,0 +1,80 @@
+//! The byte spans [`Gitleaks::redact`](super::Gitleaks::redact) cuts:
+//! the input it builds from many texts, where each line starts, and the
+//! range each finding covers.
+
+use super::{REDACTED, Reported};
+
+/// `texts` as one input, each ending with a newline, and the byte range
+/// each takes in it, without that newline.
+pub(super) fn joined(texts: &[String]) -> (String, Vec<(usize, usize)>) {
+    let mut input = String::new();
+    let mut starts = Vec::with_capacity(texts.len());
+    for text in texts {
+        let from = input.len();
+        input.push_str(text);
+        starts.push((from, input.len()));
+        if !text.is_empty() && !text.ends_with('\n') {
+            input.push('\n');
+        }
+    }
+    (input, starts)
+}
+
+/// The byte offset each line of `input` starts at.
+pub(super) fn line_starts(input: &str) -> Vec<usize> {
+    std::iter::once(0)
+        .chain(input.match_indices('\n').map(|(at, _)| at + 1))
+        .collect()
+}
+
+/// The byte range of `input` that `finding` covers, widened as
+/// [`Gitleaks::redact`](super::Gitleaks::redact) says.
+pub(super) fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, usize) {
+    let line = |number: u64| {
+        let at = usize::try_from(number.max(1) - 1).unwrap_or(usize::MAX);
+        let start = lines.get(at).copied().unwrap_or(input.len());
+        let end = (lines.get(at + 1)).map_or(input.len(), |next| next - 1);
+        (start, end.max(start))
+    };
+    let column = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
+    let (first, first_end) = line(finding.line);
+    let (last, last_end) = line(finding.end_line.max(finding.line));
+    // Every line comes after LEAD, so its columns count from 2.
+    let start = (first + column(finding.start_column).saturating_sub(2)).min(first_end);
+    let backwards = finding.end_line <= finding.line && finding.end_column < finding.start_column;
+    let end = if finding.end_column == 0 || backwards {
+        last_end
+    } else {
+        last.saturating_add(column(finding.end_column))
+            .min(last_end)
+    };
+    (start, end.max(start))
+}
+
+/// `text` with each of `cuts`, byte ranges, shown as `*`, each widened to
+/// whole characters and overlapping ones joined.
+pub(super) fn cut_out(text: &str, mut cuts: Vec<(usize, usize)>) -> String {
+    cuts.sort_unstable();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end) in cuts {
+        let mut start = start.min(text.len());
+        while !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        let mut end = end.min(text.len());
+        while !text.is_char_boundary(end) {
+            end += 1;
+        }
+        if end <= at {
+            continue;
+        }
+        if start >= at {
+            out.push_str(&text[at..start]);
+            out.push_str(REDACTED);
+        }
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    out
+}
