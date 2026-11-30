@@ -119,6 +119,16 @@ fn the_check_output_schema_admits_a_null_or_string_largest_and_refuses_a_number(
                 "kind": "standing",
                 "show": "failing",
             }],
+            "patterns": [{
+                "rule": "/rules/lines",
+                "requirement": "Cite by path.",
+                "files": 1,
+                "findings": [{"file": "/docs/a.md", "line": 3, "text": "main.rs:273"}],
+                "omitted": null,
+                "unreadable": [],
+                "kind": "standing",
+                "show": "edit",
+            }],
             "stated": [],
             "read": [],
             "warnings": [],
@@ -536,7 +546,7 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_check_is_answered() {
     let answered = Rules.call(&host, &check, json!({})).unwrap();
     assert_eq!(
         answered,
-        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "stated": [], "read": [], "warnings": []})
+        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "patterns": [], "stated": [], "read": [], "warnings": []})
     );
 }
 
