@@ -83,6 +83,9 @@ struct Mac {
     puts: RefCell<Vec<Value>>,
     runs: RefCell<Vec<String>>,
     bootstrap: i32,
+    /// The gitleaks a real host runs, when the host runs git, nice and
+    /// gitleaks for real in place of recording them.
+    real: Option<String>,
 }
 
 impl Mac {
@@ -107,6 +110,7 @@ impl Mac {
             puts: RefCell::default(),
             runs: RefCell::default(),
             bootstrap: 0,
+            real: None,
         }
     }
 
@@ -190,12 +194,18 @@ impl Host for Mac {
     fn settings(&self) -> &Settings {
         &self.settings
     }
-    fn run_hiding(&self, run: &Run<'_>, _: &[&str]) -> Result<Exited, ProcessError> {
+    fn gitleaks(&self) -> Option<String> {
+        self.real.clone()
+    }
+    fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         let line = std::iter::once(run.program)
             .chain(run.arguments.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" ");
         self.runs.borrow_mut().push(line);
+        if self.real.is_some() {
+            return self.settings.run_hidden(run, hidden);
+        }
         if run.program == "launchctl" || run.program == "id" {
             let stdout = if run.program == "id" {
                 b"501\n".to_vec()
@@ -396,4 +406,615 @@ fn a_failed_bootstrap_says_no_agent_is_loaded_and_a_working_one_loads_it() {
     mac.bootstrap = 0;
     let installed = mac.call("install", json!({})).unwrap();
     assert_eq!(installed["loaded"], true);
+}
+
+/// The gitleaks on the PATH the tests run with.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test finds the gitleaks it runs, as a person's shell would"
+)]
+fn found_gitleaks() -> String {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    (std::env::split_paths(&path))
+        .map(|directory| directory.join("gitleaks"))
+        .find(|program| program.is_file())
+        .expect("these tests run the real gitleaks")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A GitHub token gitleaks flags, made for this run from pieces, so no
+/// file holds one.
+fn token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut token = ["gh", "p_"].concat();
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    for round in 0..36_u64 {
+        hasher.write_u64(round);
+        let index = usize::try_from(hasher.finish() % 62).unwrap();
+        token.push(char::from(alphabet[index]));
+    }
+    token
+}
+
+/// Commits `file` holding `text` on `parent`, or as the first commit, in
+/// the repository at `at`, with `message`, and returns the commit's id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn committed(at: &Path, parent: Option<&str>, file: &str, text: &str, message: &str) -> String {
+    let git = |arguments: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(at)
+            .args(arguments)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    if parent.is_none() {
+        git(&["init", "-q", "-b", "main"]);
+    } else {
+        git(&["checkout", "-q", "--detach", parent.unwrap_or_default()]);
+    }
+    let path = at.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    git(&["add", "--", file]);
+    git(&["commit", "-q", "-m", message]);
+    git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_pushed_commit_whose_message_or_path_holds_a_token_is_held_and_a_plain_one_is_clean() {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let at = repository.path();
+    let base = committed(at, None, "notes/a.md", "plain\n", "start");
+    let token = token();
+    let scan = crate::scan::Scan {
+        state: mac.home.path().to_path_buf(),
+        fingerprints: None,
+        deadline: Duration::from_secs(30),
+    };
+    let pushing = |new: &str| board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(&base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    };
+    let message = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let named = committed(
+        at,
+        Some(&base),
+        &format!("notes/{token}.md"),
+        "plain\n",
+        "add c",
+    );
+    let plain = committed(at, Some(&base), "notes/d.md", "plain\n", "add d");
+    for (new, file) in [(&message, "commit message"), (&named, "file name")] {
+        match scan.run(&mac, at, &pushing(new)) {
+            crate::scan::Scanned::Found(found) => {
+                assert_eq!(found[0].file, file, "{found:?}");
+                assert_eq!(found[0].commit, *new, "{found:?}");
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("{file}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// Writes `text` to `name` in `folder`, as another process running as the
+/// owner could write a gitleaks file in autosync's state folder.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test plants a gitleaks file where autosync keeps its state"
+)]
+fn planted(folder: &Path, name: &str, text: &str) {
+    std::fs::write(folder.join(name), text).unwrap();
+}
+
+#[test]
+fn a_gitleaks_file_in_the_state_folder_lets_no_token_in_a_message_or_path_through_and_a_plain_push_stays_clean()
+ {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let at = repository.path();
+    let base = committed(at, None, "notes/a.md", "plain\n", "start");
+    let token = token();
+    let message = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let named = committed(
+        at,
+        Some(&base),
+        &format!("notes/{token}.md"),
+        "plain\n",
+        "add c",
+    );
+    let plain = committed(at, Some(&base), "notes/d.md", "plain\n", "add d");
+    let pushing = |new: &str| board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(&base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    };
+    // An allow-all config, and an ignore file naming every line the
+    // names scan could report the token on.
+    let allow_all = "title = \"allow all\"\n[allowlist]\nregexes = ['''.''']\npaths = ['''.''']\n";
+    let ignore = (1..=20).fold(String::new(), |mut text, line| {
+        use std::fmt::Write as _;
+        writeln!(text, ":github-pat:{line}").unwrap();
+        text
+    });
+    for (name, text) in [(".gitleaks.toml", allow_all), (".gitleaksignore", &ignore)] {
+        let state = tempfile::tempdir().unwrap();
+        planted(state.path(), name, text);
+        let scan = crate::scan::Scan {
+            state: state.path().to_path_buf(),
+            fingerprints: None,
+            deadline: Duration::from_secs(30),
+        };
+        for (new, file) in [(&message, "commit message"), (&named, "file name")] {
+            match scan.run(&mac, at, &pushing(new)) {
+                crate::scan::Scanned::Found(found) => {
+                    assert_eq!(found[0].file, file, "{name}: {found:?}");
+                    assert!(!format!("{found:?}").contains(&token), "{found:?}");
+                }
+                other => panic!("{name}, {file}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            scan.run(&mac, at, &pushing(&plain)),
+            crate::scan::Scanned::Clean,
+            "{name}"
+        );
+    }
+}
+
+/// A mac that runs the real gitleaks, a repository with a first commit,
+/// and a scan whose state is the mac's home.
+fn scanning_repository() -> (Mac, tempfile::TempDir, String, crate::scan::Scan) {
+    let mut mac = Mac::new();
+    mac.real = Some(found_gitleaks());
+    mac.settings.environment = Variables(vec![
+        ("HOME".to_owned(), mac.home.path().as_os_str().to_owned()),
+        ("PATH".to_owned(), OsString::from("/usr/bin:/bin")),
+    ]);
+    let repository = tempfile::tempdir().unwrap();
+    let base = committed(repository.path(), None, "notes/a.md", "plain\n", "start");
+    let scan = crate::scan::Scan {
+        state: mac.home.path().to_path_buf(),
+        fingerprints: None,
+        deadline: Duration::from_secs(30),
+    };
+    (mac, repository, base, scan)
+}
+
+fn pushing(base: &str, new: &str) -> board_ops::Pushing {
+    board_ops::Pushing {
+        fetched: Some(board_model::ObjectId::from_hex(base).unwrap()),
+        new: board_model::ObjectId::from_hex(new).unwrap(),
+    }
+}
+
+#[test]
+fn a_pushed_commit_whose_message_starts_with_a_prefix_gitleaks_reads_as_a_program_and_holds_a_token_is_held_and_a_plain_one_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    for prefix in ["MZ", "BZh", "%PDF"] {
+        let held = committed(
+            at,
+            Some(&base),
+            "notes/b.md",
+            "plain\n",
+            &format!("{prefix} first\n\nthen {token}"),
+        );
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => {
+                assert_eq!(found[0].file, "commit message", "{prefix}: {found:?}");
+                assert_eq!(found[0].line, 3, "{prefix}: {found:?}");
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("{prefix}: {other:?}"),
+        }
+        let plain = committed(
+            at,
+            Some(&base),
+            "notes/b.md",
+            "plain\n",
+            &format!("{prefix} first"),
+        );
+        assert_eq!(
+            scan.run(&mac, at, &pushing(&base, &plain)),
+            crate::scan::Scanned::Clean,
+            "{prefix}"
+        );
+    }
+}
+
+/// Sets `name` to `value` in the repository at `at`'s own config.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test sets a repository's config, as its owner could with git"
+)]
+fn configured(at: &Path, name: &str, value: &str) {
+    let ran = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(["config", name, value])
+        .output()
+        .unwrap();
+    assert!(ran.status.success());
+}
+
+#[test]
+fn a_repository_whose_log_encoding_is_utf16_has_its_messages_scanned_as_utf8_and_a_plain_push_stays_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    let held = committed(
+        at,
+        Some(&base),
+        "notes/b.md",
+        "plain\n",
+        &format!("add {token}"),
+    );
+    let plain = committed(at, Some(&base), "notes/c.md", "plain\n", "add c");
+    configured(at, "i18n.logOutputEncoding", "UTF-16LE");
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// Removes `file` on `parent` in the repository at `at`, with `message`,
+/// as `board rm -m` commits, and returns the commit's id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn removed(at: &Path, parent: &str, file: &str, message: &str) -> String {
+    let git = |arguments: &[&str]| {
+        let ran = std::process::Command::new("git")
+            .arg("-C")
+            .arg(at)
+            .args(arguments)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            ran.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    git(&["checkout", "-q", "--detach", parent]);
+    git(&["rm", "-q", "--", file]);
+    // The message goes on stdin: Linux refuses one argument over 128 KiB.
+    let mut commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(["commit", "-q", "-F", "-"])
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut commit.stdin.take().unwrap(), message.as_bytes()).unwrap();
+    assert!(commit.wait().unwrap().success());
+    git(&["rev-parse", "HEAD"])
+}
+
+#[test]
+fn a_pushed_removal_whose_message_has_a_signature_at_an_offset_and_a_token_fails_the_scan_and_its_twins_are_held_and_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // `DICM` at byte 128 of the names scan's input, which starts with the
+    // lead line and then this message.
+    let pad = "y".repeat(128 - board_ops::gitleaks::LEAD.len());
+    let skipped = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &format!("{pad}DICM\n\ndrop {token}"),
+    );
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &skipped)),
+        crate::scan::Scanned::Failed(crate::scan::ScanFailure::Skipped)
+    );
+    let held = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &format!("{pad}none\n\ndrop {token}"),
+    );
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].line, 3, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = removed(at, &base, "notes/a.md", &format!("{pad}none\n\ndrop a"));
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// One line of `x x x ...`, 140,000 bytes long, holding `text` from byte
+/// `at`.
+fn long_message(text: &str, at: usize) -> String {
+    let mut message = "x ".repeat(70_000);
+    message.replace_range(at..at + text.len(), text);
+    message
+}
+
+#[test]
+fn a_pushed_removal_whose_long_message_holds_a_token_is_found_at_every_offset_and_a_plain_twin_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    // gitleaks 8.30.1 once cut its fragments near these bytes of a long
+    // line with no blank line, and missed a token across the cut.
+    let offsets = (90_440..=90_600)
+        .step_by(16)
+        .chain((119_100..=119_260).step_by(16));
+    for offset in offsets {
+        let token = token();
+        let held = removed(at, &base, "notes/a.md", &long_message(&token, offset));
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => {
+                assert!(
+                    found
+                        .iter()
+                        .all(|finding| finding.file == "commit message" && finding.line == 1),
+                    "byte {offset}: {found:?}"
+                );
+                assert!(!format!("{found:?}").contains(&token), "{found:?}");
+            }
+            other => panic!("byte {offset}: {other:?}"),
+        }
+    }
+    let plain = removed(at, &base, "notes/a.md", &long_message("plain", 90_500));
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// Runs git in the repository at `at` with a fixed author and committer
+/// and `input` on stdin, and returns what it printed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the commits a push sends, as a person would with git"
+)]
+fn git_with(at: &Path, arguments: &[&str], input: &[u8]) -> String {
+    let mut child = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(arguments)
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), input).unwrap();
+    let ran = child.wait_with_output().unwrap();
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+}
+
+#[test]
+fn a_pushed_commit_whose_message_is_stored_as_ibm037_and_holds_a_token_is_held_and_a_plain_one_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // git stores the message's bytes as given, with an `encoding IBM037`
+    // header, and `git log` then prints the message empty.
+    let commit = |message: &str| {
+        git_with(at, &["checkout", "-q", "--detach", &base], b"");
+        let arguments = [
+            "-c",
+            "i18n.commitEncoding=IBM037",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-F",
+            "-",
+        ];
+        git_with(at, &arguments, message.as_bytes());
+        git_with(at, &["rev-parse", "HEAD"], b"")
+    };
+    let held = commit(&format!("add {token}"));
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].commit, held, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = commit("add plain");
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+#[test]
+fn a_pushed_commit_whose_message_holds_a_nul_before_a_token_is_held_and_a_plain_one_is_clean() {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    let token = token();
+    // `git commit` refuses a NUL in a message, but a commit object written
+    // directly can hold one, and `git log` cuts the message there.
+    let tree = git_with(at, &["rev-parse", &format!("{base}^{{tree}}")], b"");
+    let commit = |message: &[u8]| {
+        let mut object = format!(
+            "tree {tree}\nparent {base}\nauthor t <t@example.com> 0 +0000\ncommitter t <t@example.com> 0 +0000\n\n"
+        )
+        .into_bytes();
+        object.extend_from_slice(message);
+        let arguments = [
+            "hash-object",
+            "-t",
+            "commit",
+            "--literally",
+            "-w",
+            "--stdin",
+        ];
+        git_with(at, &arguments, &object)
+    };
+    let held = commit(format!("add\0{token}\n").as_bytes());
+    match scan.run(&mac, at, &pushing(&base, &held)) {
+        crate::scan::Scanned::Found(found) => {
+            assert_eq!(found[0].file, "commit message", "{found:?}");
+            assert_eq!(found[0].commit, held, "{found:?}");
+            assert!(!format!("{found:?}").contains(&token), "{found:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    let plain = commit(b"add\0plain\n");
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
+}
+
+/// 118 KB of 79-byte lines with no blank line of their own, with `block`
+/// inserted at the start of line `line`.
+fn long_lines_with(block: &str, line: usize) -> String {
+    let row = format!("{}\n", "w".repeat(78));
+    let mut text = String::new();
+    for at in 0..1_490 {
+        if at == line {
+            text.push_str(block);
+        }
+        text.push_str(&row);
+    }
+    text
+}
+
+/// An encrypted-style private key block made for this run, its marker
+/// words built from pieces, so no file holds a key.
+fn private_key() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let mut drawn = |count: usize| -> String {
+        (0..count)
+            .map(|round| {
+                hasher.write_usize(round);
+                char::from(alphabet[usize::try_from(hasher.finish()).unwrap() % 64])
+            })
+            .collect()
+    };
+    let iv = drawn(32).to_uppercase();
+    let body: Vec<String> = (0..12).map(|_| drawn(64)).collect();
+    let (begin, end, kind) = (
+        ["BEG", "IN"].concat(),
+        ["EN", "D"].concat(),
+        "RSA PRIVATE KEY",
+    );
+    format!(
+        "-----{begin} {kind}-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,{iv}\n\n{}\n-----{end} {kind}-----\n",
+        body.join("\n")
+    )
+}
+
+#[test]
+fn a_pushed_removal_whose_long_message_holds_a_private_key_is_held_at_every_line_and_a_plain_twin_is_clean()
+ {
+    let (mac, repository, base, scan) = scanning_repository();
+    let at = repository.path();
+    // gitleaks's reads follow the pipe, so where they end varies; the key
+    // goes at lines spread over the message.
+    for line in (1..=16).map(|at| at * 1_490 / 17 + at % 7) {
+        let held = removed(
+            at,
+            &base,
+            "notes/a.md",
+            &long_lines_with(&private_key(), line),
+        );
+        match scan.run(&mac, at, &pushing(&base, &held)) {
+            crate::scan::Scanned::Found(found) => assert!(
+                found.iter().all(|finding| finding.file == "commit message"),
+                "line {line}: {found:?}"
+            ),
+            other => panic!("line {line}: {other:?}"),
+        }
+    }
+    let plain = removed(
+        at,
+        &base,
+        "notes/a.md",
+        &long_lines_with("plain\n\nplain\n", 700),
+    );
+    assert_eq!(
+        scan.run(&mac, at, &pushing(&base, &plain)),
+        crate::scan::Scanned::Clean
+    );
 }

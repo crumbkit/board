@@ -100,6 +100,10 @@ pub struct Environment {
     pub binary: Option<OsString>,
     /// Every variable Board inherited, which a capability's `env` may name.
     pub inherited: Inherited,
+    /// The gitleaks `board put` runs: `board_ops::gitleaks::TRUSTED` on the
+    /// command line, which no variable moves, or a test's scratch program.
+    /// No plugin inherits it.
+    pub gitleaks: Option<OsString>,
 }
 
 /// Every variable of Board's own environment whose name is UTF-8. Its
@@ -452,6 +456,7 @@ impl Environment {
             inherited: (given.into_iter())
                 .map(|(name, value)| (OsString::from(name), value))
                 .collect(),
+            gitleaks: self.gitleaks.clone(),
         })
     }
 }

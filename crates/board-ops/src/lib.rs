@@ -13,6 +13,7 @@ mod checkout;
 mod effects;
 mod enable;
 mod get_note;
+pub mod gitleaks;
 mod history;
 mod host;
 mod id;
@@ -76,9 +77,9 @@ pub use crate::plugins::{
     SchemaProblem,
 };
 pub use crate::put::{
-    Bulk, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED, Mended, Mending, Mends,
-    Named, PutError, PutReport, Referrer, Referrers, Refused, Removed, Removing, Unmatched, Vars,
-    With, Written, folder_text,
+    Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
+    Mended, Mending, Mends, Named, PutError, PutReport, Redacted, Referrer, Referrers, Refused,
+    Removed, Removing, Unmatched, Vars, With, Written, folder_text, shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};

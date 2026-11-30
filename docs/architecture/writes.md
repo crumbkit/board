@@ -114,3 +114,10 @@ are in [merging.md](writes/merging.md)), `pushed`, `attempts` and `kept` (each
 kept file's `path`, `code` and `hint`).
 A plugin can run a sync that skips the fetch when the clone was fetched
 less than a window ago ([fresh.md](writes/sync/fresh.md)).
+
+# Credentials
+
+Every write that reaches `Board::write_all` is checked for credentials
+with gitleaks before it is staged, and a finding refuses it with
+`board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
+says how.
