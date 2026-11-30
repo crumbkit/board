@@ -218,7 +218,7 @@ Examples:
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
-        /// Name the board by its id, as board://~<id>/<path>, in place of its origin.
+        /// Name the board by its id, as `board://~<id>/<path>`, in place of its origin.
         #[arg(long)]
         by_id: bool,
     },

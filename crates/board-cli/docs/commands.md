@@ -169,7 +169,7 @@ Print a record's board:// URI
 ### Arguments
 
 - `<PATH>`: The record's logical path, such as /tasks/a, or a from /tasks. Required.
-- `--by-id`: Name the board by its id, as board://\~\<id\>/\<path\>, in place of its origin
+- `--by-id`: Name the board by its id, as `board://~<id>/<path>`, in place of its origin
 
 Effects: read-only, closed-world.
 
