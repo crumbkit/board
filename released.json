@@ -6457,16 +6457,6 @@
           "string"
         ]
       },
-      "input.paths": {
-        "type": [
-          "array"
-        ]
-      },
-      "input.paths[]": {
-        "type": [
-          "string"
-        ]
-      },
       "input.proves": {
         "type": [
           "string"
@@ -6501,16 +6491,6 @@
           "string"
         ]
       },
-      "output.paths": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.paths[]": {
-        "type": [
-          "string"
-        ]
-      },
       "output.sections": {
         "type": [
           "array"
@@ -6526,32 +6506,6 @@
         ]
       },
       "output.text": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.warnings": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.warnings[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "code",
-            "detail"
-          ]
-        ]
-      },
-      "output.warnings[].code": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.warnings[].detail": {
         "type": [
           "string"
         ]
@@ -21227,7 +21181,6 @@
     "board::plugin::not_installed",
     "board::plugin::schema_differs",
     "board::plugin::schema_missing",
-    "board::plugin::schema_newer",
     "board::plugin::too_deep",
     "board::put::bulk_reason",
     "board::put::failed",
@@ -21311,8 +21264,6 @@
     "board::ui::slot_invalid",
     "board::ui::slot_mismatch",
     "board::ui::unknown_kind",
-    "board::upgrade::machine_unnamed",
-    "board::upgrade::release_unreachable",
     "board::uri::ambiguous",
     "board::uri::invalid",
     "board::uri::no_remote",
@@ -21332,10 +21283,8 @@
     "changes::agent::not_set",
     "changes::agent::not_started",
     "changes::agent::timeout",
-    "changes::amend::approval_lapsed",
     "changes::amend::no_plan",
     "changes::amend::nothing",
-    "changes::amend::paths_added",
     "changes::amend::section_held",
     "changes::approve::not_chosen",
     "changes::ask::no_plan",
@@ -21431,17 +21380,11 @@
     "changes::sync::unread",
     "changes::task::not_a_task_path",
     "changes::task::unrouted",
-    "changes::ux::acceptance_dangling",
-    "changes::ux::acceptance_elsewhere",
-    "changes::ux::acceptance_not_answer",
-    "changes::ux::acceptance_not_owner",
-    "changes::ux::acceptance_unrelated",
     "changes::ux::no_neighbours",
     "changes::ux::no_version",
     "changes::ux::not_agreed",
     "changes::ux::not_conformed",
     "changes::wip::bad_active_days",
-    "changes::wip::bad_limit",
     "changes::wip::full",
     "changes::wip::over_limit",
     "changes::wip::timeout",
@@ -21493,7 +21436,6 @@
     "github::push::failed",
     "github::push::lfs",
     "github::push::not_commit",
-    "github::push::too_large",
     "github::record::degraded",
     "github::record::not_github",
     "github::record::old_version",
