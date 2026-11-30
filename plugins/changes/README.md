@@ -1132,7 +1132,8 @@ these rules in `controls`, under `/controls/`, and names the kinds
 `controlled-paths` and `planned-controlled`; it reads as `rules`, each path
 in its `/rules/` form, with the new kind names, and keeps its version path.
 `rules.migrate --rename` stores it again under the new names. A rule is found at
-either prefix and of either type, `rules/rule/v1` or `controls/control/v1`.
+either prefix and of any of its types, `rules/rule/v1`, `rules/rule/v2` or
+`controls/control/v1`.
 
 A check's `actor` (`agent`, the default, `owner` or `reviewer`) says who
 can make it pass. A check with `blocks: false` is reported but never

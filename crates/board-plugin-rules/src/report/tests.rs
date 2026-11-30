@@ -24,7 +24,7 @@ fn with_git(mut host: Recording, variables: &[(&str, &str)]) -> Recording {
 }
 
 /// The type `report` prints.
-const REPORT: &str = "rules/report/v2";
+const REPORT: &str = "rules/report/v3";
 
 /// A board that enables rules, runs, boundary, github, plans and review, holding
 /// `files`, with git on the host's `PATH` and `variables` set.
@@ -442,7 +442,17 @@ fn lists_are_cut_at_20_and_say_how_many_they_left_out() {
     assert_eq!(each["over"].as_array().unwrap().len(), LISTED);
     assert_eq!(
         each["omitted"],
-        json!({"files": 3, "over": 3, "behind": 0, "pins": 0})
+        json!({
+            "files": 3,
+            "over": 3,
+            "behind": 0,
+            "pins": 0,
+            "findings": 0,
+            "over_level": 0,
+            "too_deep": 0,
+            "unreached": 0,
+            "broken_links": 0,
+        })
     );
     assert_eq!(each["result"], "over");
 }

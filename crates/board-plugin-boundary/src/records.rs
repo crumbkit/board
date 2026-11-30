@@ -58,13 +58,14 @@ fn check_or_former(schema: &mut Schema) {
     or_former_names(schema, &[("rule", "control")]);
 }
 
-/// The rules plugin's record, which a check and a verdict name, of either
+/// The rules plugin's record, which a check and a verdict name, of any
 /// type the plugin reads.
 #[derive(Debug)]
 pub enum Rule {}
 
 impl Accepts for Rule {
-    const TYPES: &'static [&'static str] = &["rules/rule/v1", "controls/control/v1"];
+    const TYPES: &'static [&'static str] =
+        &["rules/rule/v2", "rules/rule/v1", "controls/control/v1"];
 }
 
 /// `boundary/crossing/v1`: the verdicts on one content, at

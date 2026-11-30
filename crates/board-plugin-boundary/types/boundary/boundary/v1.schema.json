@@ -25,6 +25,7 @@
           "format": "board-ref",
           "type": "string",
           "x-board-type": [
+            "rules/rule/v2",
             "rules/rule/v1",
             "controls/control/v1"
           ]
@@ -44,6 +45,7 @@
           "format": "board-ref",
           "type": "string",
           "x-board-type": [
+            "rules/rule/v2",
             "rules/rule/v1",
             "controls/control/v1"
           ]
