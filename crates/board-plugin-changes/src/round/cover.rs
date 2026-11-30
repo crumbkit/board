@@ -134,8 +134,8 @@ impl<'h> Rounds<'h> {
                 Ok(rebuilt) => {
                     if !stale(&rebuilt, &round.items) {
                         found.skipped.push(format!(
-                            "round {id} shows a line or type its records do not give, so it \
-                             counts for nothing"
+                            "round {id} shows a line, type or question path its records do not \
+                             give, so it counts for nothing"
                         ));
                     }
                     continue;
@@ -178,9 +178,31 @@ fn stale(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
 }
 
 /// Whether every record `rebuilt` gives the item the owner `signed`.
+///
+/// Any signed item with no `question_path` is compared with the rebuilt
+/// item's left out, whether its round was asked before Board wrote the
+/// field or written by hand since. This rule is permanent and grants
+/// nothing: the item's `digest` covers the answer's whole body, its
+/// `question` field included, so the path binds nothing the digest leaves
+/// unbound; and the effect id and the owner's signature bind the shown
+/// record's bytes, so removing `question_path` from a signed round makes
+/// another record that `parsed` or `Host::decided` rejects. Keep the
+/// digest covering the `question` field if this changes.
 fn same(rebuilt: &[Option<Item>], signed: &[Item]) -> bool {
     rebuilt.len() == signed.len()
-        && (rebuilt.iter().zip(signed)).all(|(now, was)| now.as_ref() == Some(was))
+        && (rebuilt.iter().zip(signed)).all(|(now, was)| {
+            now.as_ref().is_some_and(|now| {
+                if was.question_path.is_none() {
+                    let older = Item {
+                        question_path: None,
+                        ..now.clone()
+                    };
+                    older == *was
+                } else {
+                    now == was
+                }
+            })
+        })
 }
 
 /// The boards a round's items name, each opened once: the one the caller

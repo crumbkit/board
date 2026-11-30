@@ -406,6 +406,16 @@
   the path was added. Build, review and land carry the check from plan,
   and `next` waits on the owner there only when such a path lapsed the
   approval, or when Board cannot list the plan's revisions to tell.
+- Each answer item of a `changes round` names its question's path in a new
+  `question_path` field, beside the question's digest, so a reader of the
+  round sees which question the answer names. A round counts only when that
+  path is the one the answer names. A round signed before this release has
+  no `question_path` and still counts. A Board older than this release
+  refuses a round item it does not know, so until a machine upgrades, its
+  older Board ignores a round asked with this release: its owner checks
+  read missing, and it may ask the owner to sign the same answer again.
+  The round counts there once that machine runs this release; nobody needs
+  to do anything else.
 
 ## 0.1.9 (2026-11-29)
 

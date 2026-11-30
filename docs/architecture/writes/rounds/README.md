@@ -32,6 +32,9 @@ board's mounts, and reads the record there. Each item names:
   binds the question as well as the answer. A question that gives two options the
   same id has no chosen option: `changes round` refuses an answer to it,
   no item matches one, and no gate reads either option;
+- `question_path`, for an answer: the question's path, as the answer's
+  `question` field gives it, so a reader sees which question the digest
+  names;
 - `line`: what the owner reads. An answer's line gives the chosen option's
   id and text, its `approves`, its `clears` as `<conformance>#<id>` and its
   `refs`, the answer's words, the question's `blocks` and who wrote the
@@ -53,10 +56,8 @@ board's mounts, and reads the record there. Each item names:
   character, the zero-width joiner and non-joiner, whitespace other than a
   space, and a space beside a space, `,` or `/` or at either end show
   escaped, as `\u{a0}`. A record whose prose holds a character that
-  `board_model::is_hidden` names, a control character other than
-  whitespace, a Unicode format character such as a bidirectional override
-  or isolate, a zero-width space, a soft hyphen or a byte-order mark, a
-  line or paragraph separator, or a Hangul filler, is refused, because the
+  `board_model::is_hidden` names, such as a control character, a
+  bidirectional override or a zero-width space, is refused, because the
   owner could read other text than a gate reads. The zero-width joiner and
   non-joiner are admitted, as in Board's paths;
 - `bound`: each record of these types that a typed field names, with the
@@ -93,15 +94,14 @@ The round asks Board's existing `decide` for the capability `changes.round`
 at `/rounds/<id>` in the personal board, showing `{"round": [items]}`. The
 `<id>` is the first 16 hex digits of the SHA-256 of that shown record, so the
 same list asks at the same path and gets the same effect id. The effect id
-covers the board root, plugin, op, path and shown record, so the signature
-covers every item and no other list. The statement is the `board/approve/v1`
+covers the board root, plugin, op, path and the whole shown record, so the
+signature covers every item and no other list, even when two lists' 16-digit
+prefixes collide. The statement is the `board/approve/v1`
 approval that `Effect::approval` builds for every capability, signed in the
 same namespace, so a round adds no statement layout and no namespace.
 
-The round's limit is 1,200 characters of lines, about 200 words, which a
-reader skims in the signer's 20 seconds at about 600 words a minute. A round
-of several answers therefore names few items; split a longer list into
-several rounds.
+A round's 1,200 characters of lines are about 200 words, which a reader
+skims in the signer's 20 seconds; split a longer list into several rounds.
 
 `changes round` refuses before it writes anything:
 
@@ -116,9 +116,6 @@ several rounds.
 | `changes::round::hidden_character` | a part of a line holds a control, bidirectional, zero-width or other format character |
 | `changes::round::unbound` | an answer's typed field or a decision's `decides` names a path the board holding the record does not hold, or one that is not a logical path |
 
-Two lists whose 16-digit prefixes collide still get different effect ids,
-since the id covers the full SHA-256 of the shown record.
-
 `changes round --unsigned true` writes nothing. It lists the attached
 answers and decisions of this board's open changes that no signature covers,
 by board, so an asker can build the next round from the list.
@@ -131,9 +128,8 @@ with every recorded path, at most 20, and its toast says the round waits
 for one Touch ID in the effects band. While recorded answers wait for a
 round, the pane shows a "Sign answers" button that asks the same round.
 When `changes.round` refuses a round of several answers as `too_long`,
-`hidden_character`, `unbound`, `repeated_option`, `unread` (an answer is
-gone or cannot be read) or `not_owner_record` (a path no longer holds an
-answer or decision), the pane asks again
+`hidden_character`, `unbound`, `repeated_option`, `unread` or
+`not_owner_record`, the pane asks again
 with half the answers and keeps the rest for the next round. When it
 refuses one answer on its own for one of those codes, which asking again
 cannot fix, that answer leaves the queue, the toast names it, and the
@@ -193,9 +189,14 @@ For each round with a matching item, observe then checks the round as
    for nothing, since `changes round` never asks one.
 2. Observe rebuilds every item from the current records, in the board each
    names, and the round counts only when the rebuilt list equals the signed
-   one. A line or type that the records do not give means an agent wrote the
-   round itself, so the round counts for nothing. A record or question that
-   changed since means the round is stale.
+   one. A line, type or question path that the records do not give means
+   an agent wrote the round itself, so the round counts for nothing. A
+   record or question that changed since means the round is stale. A signed
+   item with no `question_path`, from a round asked before Board wrote it,
+   is compared with the rebuilt item's left out, since the `question`
+   digest already binds the answer's `question` field. A Board older than
+   that field refuses an item that holds it, so a new round counts for
+   nothing there until that machine upgrades.
 3. It calls `Host::decided`, which checks the owner's signature against the
    allowed signers file.
 
@@ -313,6 +314,10 @@ plugins/changes/README.md).
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_labelled_answer_leaves_owner_approval_missing_until_the_owner_signs_a_round_of_it`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::round_refuses_each_bad_list_and_writes_no_effect_and_a_good_list_asks_once`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::unsigned_lists_an_attached_answer_until_a_round_covers_it`
+- `crates/board-plugin-changes/src/round/tests.rs::a_round_whose_question_path_differs_from_the_answers_question_covers_nothing_and_its_twin_covers`
+- `crates/board-plugin-changes/src/round/tests.rs::a_round_signed_without_question_path_still_covers_its_answer_and_one_signed_with_it_covers_too`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_round_naming_another_question_path_approves_nothing_and_its_twin_with_the_true_path_passes`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_round_signed_without_question_path_still_passes_owner_approval`
 - `plugins/plans/claude-code/tests/plans.test.tsx`, "a changes.round that
   fails keeps the answers for the next round"
 - `plugins/plans/claude-code/tests/plans.test.tsx`, "an answer too long to
@@ -334,15 +339,14 @@ plugins/changes/README.md).
   matches `<change>#<check>` in the chosen option's text, which a round
   shows whole.
 - An item names its board root, path, type, digest, and for an answer its
-  `question` digest and `chosen` text, its `line`, and its `bound` records;
+  `question` digest and path and `chosen` text, its `line`, and its `bound`
+  records;
   a round counts only when every one of these, rebuilt from the current
   records, is what the owner signed.
 - What an item does not bind stays bound by path only: the change record
   itself, tasks, and any other record type the table above does not list.
   A typed field that names a record the holding board does not hold
   refuses the item.
-- A round's effect id covers the board root, path, type and digest of every
-  item, so a signature over one list never covers another.
 - A round names at most 20 items, and its lines hold at most 1,200
   characters, no part shown in full over 600 and no hidden character.
 - A pending round that the owner never answers covers nothing, and a later

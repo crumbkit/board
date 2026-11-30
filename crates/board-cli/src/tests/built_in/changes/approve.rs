@@ -863,36 +863,82 @@ fn a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing()
     }
     // The path `changes round` gives a list, so only the false line, and
     // then only the count, is what is wrong.
-    let at_of = |items: &[Value]| {
-        let record = json!({"round": items});
-        let key = board_model::Digest::of(board_model::canonical_json(&record).as_bytes()).hex();
-        format!("/rounds/{}", &key[..16])
-    };
     for items in [items[..1].to_vec(), items.clone()] {
-        let at = at_of(&items);
-        let record = json!({"round": items}).to_string();
-        let decide = [
-            "decide",
-            "--capability",
-            "changes.round",
-            "--path",
-            &at,
-            "--record",
-            "-",
-        ];
-        let before = personal.pending();
-        let ran = personal.run_as(Some("changes"), personal.board.workdir(), &decide, &record);
-        let written: Vec<String> = (personal.pending().into_iter())
-            .filter(|each| !before.contains(each))
-            .collect();
-        let [effect] = written.as_slice() else {
-            panic!("one pending effect: {written:?} {}", text(&ran.stderr));
-        };
-        personal.answer(effect, "approve");
+        let at = approve_written(&personal, &items);
         let (status, detail) = approval(&personal);
         assert_eq!(status, "missing", "{at}: {detail}");
     }
     personal.sign(&[ANSWER]);
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// Writes a pending `changes.round` effect of `items` by hand, at the path
+/// `changes round` gives that list, as an agent could, and has the owner
+/// approve it; returns the path.
+fn approve_written(personal: &Personal, items: &[Value]) -> String {
+    let record = json!({"round": items});
+    let key = board_model::Digest::of(board_model::canonical_json(&record).as_bytes()).hex();
+    let at = format!("/rounds/{}", &key[..16]);
+    let record = record.to_string();
+    let decide = [
+        "decide",
+        "--capability",
+        "changes.round",
+        "--path",
+        &at,
+        "--record",
+        "-",
+    ];
+    let before = personal.pending();
+    let ran = personal.run_as(Some("changes"), personal.board.workdir(), &decide, &record);
+    let written: Vec<String> = (personal.pending().into_iter())
+        .filter(|each| !before.contains(each))
+        .collect();
+    let [effect] = written.as_slice() else {
+        panic!("one pending effect: {written:?} {}", text(&ran.stderr));
+    };
+    personal.answer(effect, "approve");
+    at
+}
+
+/// `changes round` names the question of each answer by its path as well
+/// as its digest. A round whose item names another question's path, once
+/// the owner approves it, leaves owner-approval missing; its twin with the
+/// true path passes.
+#[test]
+fn a_round_naming_another_question_path_approves_nothing_and_its_twin_with_the_true_path_passes() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    let (_, real) = called(&personal, "changes.round", &["--records", ANSWER]);
+    let honest = real["data"]["output"]["items"][0].clone();
+    assert_eq!(honest["question_path"], QUESTION, "{honest}");
+    let mut other = honest;
+    other["question_path"] = json!("/projects/a/questions/other");
+    let at = approve_written(&personal, &[other]);
+    let (status, detail) = approval(&personal);
+    assert_eq!(status, "missing", "{at}: {detail}");
+    let effect = real["data"]["output"]["effect"].as_str().unwrap();
+    personal.answer(effect, "approve");
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// A round the owner signed before Board wrote `question_path`, whose item
+/// leaves it out, still passes owner-approval.
+#[test]
+fn a_round_signed_without_question_path_still_passes_owner_approval() {
+    let personal = asked("Approve /changes/t as planned in /changes/t/plans/1.");
+    answered(&personal, &[]);
+    let (_, real) = called(&personal, "changes.round", &["--records", ANSWER]);
+    let mut old = real["data"]["output"]["items"][0].clone();
+    assert!(
+        old.as_object_mut()
+            .unwrap()
+            .remove("question_path")
+            .is_some(),
+        "{old}"
+    );
+    assert_eq!(approval(&personal).0, "missing");
+    approve_written(&personal, &[old]);
     assert_eq!(approval(&personal).0, "pass");
 }
 
