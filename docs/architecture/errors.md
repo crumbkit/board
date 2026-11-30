@@ -12,7 +12,8 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `frontmatter` | `parse`, `unsupported`; see docs/architecture/records/frontmatter.md |
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` |
 | `id` | `malformed`, `missing`, `duplicate`, `changed`, `taken`, `exhausted` |
-| `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere` |
+| `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere`, `board_id_changed` (a put drops or changes the board's id; cannot write) |
+| `uri` | `no_board_id` (`uri --by-id` in a board with no id; cannot write); see docs/architecture/paths/uris.md |
 | `schema` | `invalid`, `differs` |
 | `ref` | `malformed`, `dangling`, `unreadable`, `wrong_type` |
 | `path` | `malformed`, `shadowed`, `case_collision`, `not_found` |

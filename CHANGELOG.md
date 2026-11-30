@@ -12,9 +12,9 @@
   `board::config::board_id_changed`. A Board from before this release reads
   a board whose `min_board` holds the id and refuses every write and sync
   with `board::config::min_board_unreadable` until it is upgraded.
-  `board id board` prints the id, or says the board holds none; its
+  `board id show` prints the id, or says the board holds none; its
   `--apply` writes one only for a board that holds none, such as one an
-  older Board made, and prints `board/id-board-report/v1` with `--json`.
+  older Board made, and prints `board/id-show-report/v1` with `--json`.
   A built-in plugin reads the id through `Host::board_id` and
   `Host::board_id_at`.
 - Autosync names each board by its id, or by its canonical directory when

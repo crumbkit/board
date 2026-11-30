@@ -1058,6 +1058,7 @@ fn samples() -> Vec<(String, Value)> {
         ),
         (&["mount", "update", "/vendor/lib"], b""),
         (&["repo", "add", "crumbkit/board"], b""),
+        (&["id", "show", "--apply"], b""),
         (&["plugin", "list"], b""),
         (&["plugin", "find"], b""),
         (&["plugin", "enable", "tasks"], b""),

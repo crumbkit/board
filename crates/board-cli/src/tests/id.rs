@@ -142,30 +142,30 @@ fn configured(min_board: &str) -> Scenario {
 }
 
 #[test]
-fn id_board_says_a_board_has_no_id_and_with_apply_writes_one_that_a_rerun_keeps() {
+fn id_show_says_a_board_has_no_id_and_with_apply_writes_one_that_a_rerun_keeps() {
     let scenario = configured(r#""0.0.0""#);
     let run = |arguments: &[&str]| board_cached(scenario.workdir(), None, arguments);
-    let none = run(&["id", "board"]);
+    let none = run(&["id", "show"]);
     assert_eq!(none.code, 0, "{}", text(&none.stderr));
     assert!(
         text(&none.stdout).contains("no board id"),
         "{}",
         text(&none.stdout)
     );
-    assert!(text(&none.stdout).contains("board id board --apply"));
-    let unwritten = json(&run(&["id", "board", "--json"]));
-    assert_eq!(unwritten["schema"], "board/id-board-report/v1");
+    assert!(text(&none.stdout).contains("board id show --apply"));
+    let unwritten = json(&run(&["id", "show", "--json"]));
+    assert_eq!(unwritten["schema"], "board/id-show-report/v1");
     assert_eq!(
         unwritten["data"],
         serde_json::json!({"board_id": null, "written": false})
     );
-    let applied = json(&run(&["id", "board", "--apply", "--json"]));
+    let applied = json(&run(&["id", "show", "--apply", "--json"]));
     assert_eq!(applied["data"]["written"], true, "{applied}");
     let id = applied["data"]["board_id"].as_str().unwrap().to_owned();
     assert!(id.parse::<board_model::BoardId>().is_ok(), "{id}");
-    let again = run(&["id", "board", "--apply"]);
+    let again = run(&["id", "show", "--apply"]);
     assert_eq!(text(&again.stdout), format!("{id}\n"));
-    let printed = run(&["id", "board"]);
+    let printed = run(&["id", "show"]);
     assert_eq!(text(&printed.stdout), format!("{id}\n"));
 }
 
@@ -183,5 +183,5 @@ fn uri_by_id_prints_the_records_uri_by_its_boards_id_and_a_board_with_none_is_re
         "{}",
         text(&refused.stderr)
     );
-    assert!(text(&refused.stderr).contains("board id board --apply"));
+    assert!(text(&refused.stderr).contains("board id show --apply"));
 }

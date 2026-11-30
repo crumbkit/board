@@ -47,7 +47,7 @@ two clones of one origin are.
 
 | Code | When |
 | --- | --- |
-| `board::uri::no_board_id` | `board uri --by-id` in a board that holds no id; `board id board --apply` gives it one |
+| `board::uri::no_board_id` | `board uri --by-id` in a board that holds no id; `board id show --apply` gives it one |
 | `board::uri::not_found` | no board read holds the id the URI names |
 | `board::uri::invalid` | the text after `~` is no board id |
 
@@ -55,12 +55,12 @@ two clones of one origin are.
 
 | State | Meaning | Entered by | Left by |
 | --- | --- | --- | --- |
-| no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id, and autosync names it by its canonical path | every board made before the key | `board upgrade apply`, in the put that raises `min_board`; `board init` for a new board; `board id board --apply` for repair |
+| no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id, and autosync names it by its canonical path | every board made before the key | `board upgrade apply`, in the put that raises `min_board`; `board init` for a new board; `board id show --apply` for repair |
 | id held | `min_board` holds `board_id`, which never changes | upgrade apply, init or repair | nothing in Board; a hand edit can change it, which Board does not detect |
 
 Owners: `board upgrade apply` (crates/board-ops/src/upgrade.rs) and
 `board init` (crates/board-ops/src/init.rs) write the id;
-`board id board --apply` (crates/board-ops/src/id/board.rs) writes it for a
+`board id show --apply` (crates/board-ops/src/id/board.rs) writes it for a
 board neither reached. Every other config writer, such as `plugin enable`,
 keeps it, and the put check enforces that: a put of `/.board/board` that
 drops or changes a held `board_id` is refused with

@@ -413,7 +413,7 @@ fn generic(code: Code) -> &'static str {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
         }
         Code::ConfigBoardIdChanged => {
-            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id board` prints; a board's id never changes"
+            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes"
         }
         Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
@@ -756,7 +756,7 @@ fn generic(code: Code) -> &'static str {
             "give the board's repository an origin with `git remote add origin <url>`; a URI names a board by its origin"
         }
         Code::UriNoBoardId => {
-            "run `board id board --apply` to give this board its id, or print the URI by origin with `board uri <path>`"
+            "run `board id show --apply` to give this board its id; without --by-id, board uri names the board by its origin"
         }
         Code::UriNotFound => {
             "if you have a clone of the board the URI names, run `board -C <dir> get` with the clone as <dir> and the record's path; otherwise clone that board and list the clone in `$XDG_CONFIG_HOME/board/config.json` as {\"boards\": [\"<board directory>\"]}"

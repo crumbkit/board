@@ -49,6 +49,11 @@ const ALLOW: &[Allow] = &[
     Allow::new(Rule::RowsWhole, "query", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin list", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin find", WHOLE),
+    Allow::new(
+        Rule::ShowIds,
+        "id show",
+        "a board holds one id of its own, so the command shows that one and takes no ids",
+    ),
 ];
 
 /// Why a root command is one word.

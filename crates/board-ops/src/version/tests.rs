@@ -566,7 +566,7 @@ fn the_running_release_is_three_numbers_without_a_suffix() {
     );
 }
 
-/// A board id, as `board id board` prints one.
+/// A board id, as `board id show` prints one.
 const BOARD_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
 
 #[test]

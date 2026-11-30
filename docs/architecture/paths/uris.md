@@ -15,7 +15,8 @@ Board does not percent-decode a URI: each character is matched as written.
 with no origin is refused with `board::uri::no_remote`.
 
 `board uri --by-id` prints `board://~<id>/<path>`, which names the board by
-its id (docs/architecture/records/ids/board.md, URIs by id).
+its id (docs/architecture/records/ids/board.md, URIs by id). A board that
+holds no id is refused with `board::uri::no_board_id`.
 
 ## Resolution
 

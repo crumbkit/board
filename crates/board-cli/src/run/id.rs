@@ -1,5 +1,5 @@
 //! `board id find`: the paths that hold each record id
-//! (docs/architecture/records/ids.md); and `board id board`: the board's
+//! (docs/architecture/records/ids.md); and `board id show`: the board's
 //! own id (docs/architecture/records/ids/board.md).
 
 use std::path::Path;
@@ -13,10 +13,10 @@ use serde_json::json;
 use crate::render::{self, Answer, Printer};
 use crate::report::Output;
 
-/// What `board id board` prints.
-pub(crate) const ID_BOARD: Document<Answer> = Document::new(
+/// What `board id show` prints.
+pub(crate) const ID_SHOW: Document<Answer> = Document::new(
     "board",
-    "id-board-report",
+    "id-show-report",
     1,
     "The board's own id, or null when it holds none, and whether this run wrote it.",
 );
@@ -28,12 +28,9 @@ Board gives the record at its first write in a board whose ids are on, and
 that it keeps when the record is rewritten, moved in one put --batch or
 renamed with git mv. `board get --json` prints it as `id`.
 
-A board has its own id too, in `min_board` in .board/board.json, which
-`board id board` prints.
-
 Examples:
   board id find 01h8xgjwbwbkphmq0aqfj1kzy6
-  board id board";
+  board id show";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum IdCommand {
@@ -66,14 +63,13 @@ no id prints that it has none, and the run still exits 0.
 --apply is for repair, such as a board an older Board made: it writes a
 fresh id only when the board holds none, in one commit.
 
---json prints board/id-board-report/v1: `board_id` is the id or null, and
+--json prints board/id-show-report/v1: `board_id` is the id or null, and
 `written` says whether this run wrote it.
 
 Examples:
-  board id board
-  board id board --apply
-  board id board --json")]
-    Board {
+  board id show
+  board id show --json")]
+    Show {
         /// Write a fresh id when the board holds none; a board that holds one keeps it.
         #[arg(long)]
         apply: bool,
@@ -98,27 +94,27 @@ pub(super) fn run(
             Ok(located) => render::id_find(printer, &located),
             Err(error) => render::refused(printer, error.refusal()),
         },
-        IdCommand::Board { apply: false } => {
+        IdCommand::Show { apply: false } => {
             let report = BoardIdReport {
                 board_id: board.board_id().cloned(),
                 written: false,
             };
             board_report(printer, &report)
         }
-        IdCommand::Board { apply: true } => match board.give_board_id() {
+        IdCommand::Show { apply: true } => match board.give_board_id() {
             Ok(report) => board_report(printer, &report),
             Err(error) => render::refused(printer, error.refusal()),
         },
     }
 }
 
-/// `id board`: the id on a line, or a line saying the board holds none.
+/// `id show`: the id on a line, or a line saying the board holds none.
 fn board_report(printer: Printer, report: &BoardIdReport) -> Output {
     let id = report.board_id.as_ref().map(ToString::to_string);
     let text = match &id {
         Some(id) => format!("{id}\n"),
-        None => "this board holds no board id; `board id board --apply` writes one\n".to_owned(),
+        None => "this board holds no board id; `board id show --apply` writes one\n".to_owned(),
     };
     let value = json!({"board_id": id, "written": report.written});
-    printer.print(ID_BOARD, Ok(render::said(value, text)))
+    printer.print(ID_SHOW, Ok(render::said(value, text)))
 }

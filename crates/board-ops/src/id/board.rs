@@ -74,7 +74,7 @@ fn changed(held: &BoardId, given: Option<&str>) -> PutError {
     }
 }
 
-/// What `board id board` found or wrote.
+/// What `board id show` found or wrote.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoardIdReport {
     /// The board's id, if it holds one now.
@@ -125,7 +125,7 @@ impl Board {
         }
     }
 
-    /// `board id board --apply`: writes a fresh id into the configuration's
+    /// `board id show --apply`: writes a fresh id into the configuration's
     /// `min_board` when it holds none, expecting the blob it read, and
     /// writes nothing when it holds one. It is for repair, such as a board
     /// an older Board made; `board upgrade apply` and `board init` write the

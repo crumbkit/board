@@ -51,7 +51,7 @@ use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
-pub(crate) use id::{ID_BOARD, IdCommand};
+pub(crate) use id::{ID_SHOW, IdCommand};
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
@@ -271,7 +271,7 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
-    /// Find records by id.
+    /// Record and board ids.
     #[command(subcommand, after_help = id::HELP)]
     Id(IdCommand),
     /// Work with plugins.

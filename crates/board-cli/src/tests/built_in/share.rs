@@ -212,6 +212,7 @@ fn one_call_copies_an_eval_its_runs_their_evidence_and_its_schemas_in_one_commit
         output,
         json!({
             "repository": real(boards.team.workdir()),
+            "board": null,
             "commit": head.id.to_string(),
             "types": TYPES,
             "copied": SHARED,

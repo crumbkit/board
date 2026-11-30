@@ -129,7 +129,9 @@ fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_w
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
-    assert_eq!(config["min_board"], "0.1.10");
+    assert_eq!(config["min_board"]["version"], "0.1.10");
+    let id = config["min_board"]["board_id"].as_str().unwrap();
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{config}");
     for plugin in ["rules", "changes", "github"] {
         let listed = config["plugins"].as_array().unwrap();
         assert!(listed.contains(&serde_json::json!(plugin)), "{config}");

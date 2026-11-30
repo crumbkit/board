@@ -68,7 +68,7 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
     Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
-    (Leaf::new(&["id", "board"]).document(crate::run::ID_BOARD)).effects(ADDS.idempotent()),
+    (Leaf::new(&["id", "show"]).document(crate::run::ID_SHOW)).effects(ADDS.idempotent()),
     (Leaf::new(&["upgrade", "check"]).document(UPGRADE_CHECK)).effects(READS.open_world()),
     (Leaf::new(&["upgrade", "apply"]).document(UPGRADE_APPLY)).effects(ADDS.idempotent()),
     plugins::LIST.effects(READS),
@@ -489,7 +489,6 @@ board with no id is refused with board::uri::no_board_id.
 
 Examples:
   board uri /tasks/fix-login
-  board uri --by-id /tasks/fix-login
   board get board://acme/team-board/tasks/fix-login";
 
 /// `uri`: as text, the URI.
