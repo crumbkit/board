@@ -251,7 +251,9 @@ fn giving_a_board_that_holds_an_id_writes_nothing_and_names_the_held_one() {
 
 #[test]
 fn a_board_with_no_min_board_is_given_an_object_that_holds_only_its_id() {
+    // The board commits its puts, so it needs an identity of its own.
     let scenario = crate::tests::board();
+    scenario.identified();
     assert_eq!(crate::board_id_at(scenario.workdir()), None);
     let given = open(&scenario).give_board_id().unwrap();
     let id = given.board_id.unwrap().to_string();
