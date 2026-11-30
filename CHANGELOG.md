@@ -13,6 +13,10 @@
 - `changes plan` no longer warns about a section that a check asks for
   only under answers the plan does not give, and `changes brief` names
   several missing rules in one `changes::brief::no_rule` warning.
+- `board call changes.open` and every changes word that reads a change's
+  attached records answer faster: the gather of those records looks up
+  each named path instead of reading every record on the board. The output
+  is unchanged.
 - `board handoff write`, its settling and `board handoff adopt` group
   records by the board that holds them as well as by kind, subject and
   role. A write for `/projects/lead` in a board that mounts another board
@@ -30,6 +34,15 @@
   `src/lib.rs`, a later commit that edits it needs a review of the head, and
   the review check's detail names the doc and says it counts only as a
   Markdown file. The Review line of `changes pr` says the same.
+- `board github push`, `pr-create` and the pre-push hook scan every binary
+  file a commit changes except fonts and images (`woff2`, `woff`, `ttf`,
+  `otf`, `png`, `jpg`, `gif`, `ico` and `webp`, in any case), so a token or
+  a private name inside a SQLite fixture, a PDF or a zip is refused. Since
+  0.1.2 such a file was left out when most of its bytes were NULs or not
+  UTF-8. `binary_skipped` and the hook's warning now list only fonts and
+  images. A commit whose diff is larger than 16 MiB, the most the boundary
+  reads from git, is refused with `github::push::too_large`, which names
+  the commit and the limit; it used to fail with `github::git::failed`.
 - A board sets its WIP limit in a `changes/settings/v1` record at
   `/settings/changes`, whose `wip_limit` replaces the default of five; a
   bad record refuses moves into build with `changes::wip::bad_limit`.
