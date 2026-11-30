@@ -4,7 +4,8 @@
 
 - A rule can hold a docs tree to a word or byte budget for each folder
   level, and can require that each repository it names holds one of its
-  files. These are the `tree` and `exists` checkers of a new rule type,
+  files. A tree rule counts only `.md` files as docs, so an image under
+  docs/ is not measured. These are the `tree` and `exists` checkers of a new rule type,
   `rules/rule/v2`, which is `rules/rule/v1` with the two checkers; Board
   reads both, and a v1 rule reads as before. From a repository's root,
   DOCS.md is level 1, docs/<a>.md level 2, and so on, a folder's README.md

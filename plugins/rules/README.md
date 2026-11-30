@@ -91,8 +91,10 @@ such as a pull request body, instead of files.
     the new schema.
   - A tree checker, `rules/rule/v2` only, such as
     `{"check": "tree", "unit": "words", "levels": [400, 800, 1600, 3200], "exclude": ["docs/decisions/*"], "links": true}`,
-    holds each file the rule reaches to the budget of its level in its
-    repository's docs tree. A file's repository is the deepest mount it
+    holds each Markdown file the rule reaches, `.md` in any case, to the
+    budget of its level in its repository's docs tree. Any other file it reaches, such as an image
+    or an SVG, is no doc: it is not measured or listed as unreached, though
+    a link may lead to it. A file's repository is the deepest mount it
     lies beneath, or the board's own tree. From the repository's root,
     DOCS.md is level 1, docs/<a>.md level 2, docs/<a>/<b>.md level 3, and
     so on: a file's level is its number of path segments. A folder's

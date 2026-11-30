@@ -356,3 +356,41 @@ fn a_doc_that_is_not_utf8_counts_against_its_budget_and_no_link_in_it_is_followe
     assert_eq!(row["unreached"], json!(["/docs/b.md"]), "{row}");
     assert_eq!(row["unreadable"], json!([]), "{row}");
 }
+
+#[test]
+fn an_image_or_svg_under_docs_is_not_measured_or_unreached_and_its_markdown_twin_is() {
+    let rule = tree(&["DOCS.md", "docs/*"], &[400, 3], &json!({"links": true}));
+    let (_scenario, host) = recording(&[
+        ("rules/tree.json", &rule),
+        (
+            "DOCS.md",
+            "[A](docs/a.md) shows ![the logo](docs/logo.svg).",
+        ),
+        ("docs/a.md", "A."),
+        ("docs/logo.svg", "<svg> one two three four five </svg>"),
+        ("docs/wide.svg", "<svg> one two three four five </svg>"),
+        ("docs/deep/plot.png", "not really a png"),
+        ("docs/wide.md", "one two three four five"),
+        ("docs/deep/plot.md", "A plot."),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    let row = row(&output);
+    assert_eq!(
+        row["over_level"],
+        json!([{"file": "/docs/wide.md", "level": 2, "used": 5, "max": 3}]),
+        "{row}"
+    );
+    assert_eq!(
+        row["too_deep"],
+        json!([{"file": "/docs/deep/plot.md", "level": 3}]),
+        "{row}"
+    );
+    assert_eq!(
+        row["unreached"],
+        json!(["/docs/deep/plot.md", "/docs/wide.md"]),
+        "{row}"
+    );
+    assert_eq!(row["broken_links"], json!([]), "{row}");
+    assert_eq!(row["files"], 4, "{row}");
+}

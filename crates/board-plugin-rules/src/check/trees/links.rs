@@ -39,9 +39,10 @@ struct Link {
     leads: Option<LogicalPath>,
 }
 
-/// The docs among `texts` that `tree` counts: each file but those its
-/// `exclude` matches from its repository's root, with its links read when
-/// `tree` lists them and it is UTF-8.
+/// The docs among `texts` that `tree` counts: each Markdown file but those
+/// its `exclude` matches from its repository's root, with its links read
+/// when `tree` lists them and it is UTF-8. Any other file, such as an image,
+/// is no doc, though a link may still reach it.
 pub(crate) fn docs<'a>(
     texts: &[(&LogicalPath, &'a [u8])],
     tree: &Tree,
@@ -54,7 +55,7 @@ pub(crate) fn docs<'a>(
         .filter_map(|(path, text)| {
             let repository = repository_of(path, mounts);
             let relative = within(path, &repository);
-            if excluded(&relative) {
+            if !is_markdown(&relative) || excluded(&relative) {
                 return None;
             }
             let links = match (tree.links, std::str::from_utf8(text)) {
@@ -71,6 +72,14 @@ pub(crate) fn docs<'a>(
             })
         })
         .collect()
+}
+
+/// Whether `relative` names a Markdown file: its extension is `md` in any
+/// case.
+fn is_markdown(relative: &str) -> bool {
+    std::path::Path::new(relative)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))
 }
 
 /// The relative links in `text`, a doc at `relative` in `repository`.
