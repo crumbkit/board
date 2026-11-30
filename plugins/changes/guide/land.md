@@ -22,7 +22,9 @@ lists under "Closes at merge", which the merge closes.
 When a sync or an advance reports that gh could not read a pull request,
 such as `changes::sync::gh_failed` or `pull_not_found`, run `gh auth status`
 before you retry, since GitHub answers 404 for a repository gh's account
-cannot see. Run each other sync entry's `command`.
+cannot see. Run each other sync entry's `command`. An entry with no
+`command`, such as `changes::sync::unread`, says in its `detail` what to
+repair, such as the mount; repair it, then sync again.
 
 ## The work-in-progress limit
 

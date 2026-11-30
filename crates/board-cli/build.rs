@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 mod built;
 #[path = "build/commit.rs"]
 mod commit;
+#[path = "build/guide.rs"]
+mod guide;
 
 const SOURCE: [&str; 4] = ["crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"];
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -141,7 +143,8 @@ type Shipped = (PathBuf, PathBuf);
 /// plugin's directory name, its directory and each file's path within the
 /// skill and path on disk. A plugin's own skill, `plugins/<plugin>/SKILL.md`,
 /// is named after the plugin and ships its `SKILL.md`, its `README.md`,
-/// every file under its `guide/` directory as `guide/<path>`, and the
+/// each leaf `guide::leaves` finds under its `guide/` directory as
+/// `guide/<path>`, and the
 /// plugin's rows of `SHIPPED_DOCS`; a skill in
 /// `plugins/<plugin>/skills/<skill>/` ships every file in its directory.
 /// A row of `SHIPPED_DOCS` whose document is missing fails the build.
@@ -168,9 +171,7 @@ fn found(plugins: &Path) -> Vec<(String, String, PathBuf, Vec<Shipped>)> {
                 }
                 files.push((shipped.into(), file));
             }
-            let mut guide = Vec::new();
-            every_file(&plugin.join(GUIDE), &mut guide);
-            for file in guide {
+            for file in guide::leaves(&plugin.join(GUIDE)) {
                 let within = file.strip_prefix(&plugin).unwrap_or(&file).to_owned();
                 files.push((within, file));
             }

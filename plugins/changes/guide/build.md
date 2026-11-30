@@ -9,6 +9,9 @@ prints it now, as plain text. Read each rule in the brief's
 room still applies. A UI change's brief lists its `mockups` and warns
 `changes::ux::not_agreed` while one lacks the owner's decision.
 
+A prototype's builder commits and pushes to `proto/<name>` after every
+round with the owner, and edits only there.
+
 ## The write guard
 
 With the `board-changes` mod installed, an edit of the repository by an
