@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::doc::{
-    Front, GIVEN, actor, carried, held, named, now, order, read, split, superseded, unknown_actor,
+    Front, GIVEN, Key, actor, carried, held, named, now, order, read, split, superseded,
+    unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
 use crate::warn;
@@ -368,8 +369,6 @@ fn plan(
     })
 }
 
-/// A group of records of which one is current: kind, subject and role.
-type Key = (Kind, String, Option<Role>);
 // When the newest was written, its path, and its place in `planned`
 // when it is one of them.
 type Newest = (Option<std::time::SystemTime>, String, Option<usize>);
@@ -392,13 +391,19 @@ fn consider(
 /// current, among `planned` and the records the board already holds, and
 /// supersedes the rest by it.
 fn rank(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
-    let held = held(host)?;
+    let holdings = held(host)?;
+    // Each record is grouped with the others of the board that holds it,
+    // so an adopt never ranks or supersedes a mounted board's record.
+    let keys: Vec<Key> = (planned.iter())
+        .map(|plan| plan.front.key(&holdings.board_of(&plan.path)))
+        .collect();
+    let held = holdings.records;
     let mut newest: BTreeMap<Key, Newest> = BTreeMap::new();
     for (at, plan) in planned.iter().enumerate() {
         if plan.front.kind.supersedes_by_itself() {
             consider(
                 &mut newest,
-                plan.front.key(),
+                keys[at].clone(),
                 &plan.front.written,
                 &plan.path,
                 Some(at),
@@ -407,28 +412,27 @@ fn rank(host: &dyn Host, planned: &mut [Planned]) -> Result<(), PluginError> {
     }
     for record in held.iter().filter(|record| record.current()) {
         if let Some(kind) = record.kind.filter(|kind| kind.supersedes_by_itself()) {
-            let key = (kind, record.group.clone(), record.role);
+            let key = (
+                kind,
+                record.group.clone(),
+                record.role,
+                record.board.clone(),
+            );
             if newest.contains_key(&key) {
                 consider(&mut newest, key, &record.written, &record.path, None);
             }
         }
     }
     for (key, (_, path, at)) in &newest {
-        for plan in planned.iter_mut() {
-            if plan.front.kind.supersedes_by_itself()
-                && &plan.front.key() == key
-                && &plan.path != path
-            {
+        for (plan, planned_key) in planned.iter_mut().zip(&keys) {
+            if plan.front.kind.supersedes_by_itself() && planned_key == key && &plan.path != path {
                 plan.front.status = Status::Superseded;
                 plan.front.superseded_by = Some(path.clone());
             }
         }
         if let Some(at) = at {
             let marked: Vec<(String, String)> = (held.iter())
-                .filter(|record| record.current() && &record.path != path)
-                .filter(|record| {
-                    record.kind == Some(key.0) && record.group == key.1 && record.role == key.2
-                })
+                .filter(|record| record.current_in(key) && &record.path != path)
                 .map(|record| (record.path.clone(), record.blob.clone()))
                 .collect();
             planned[*at].supersedes = marked;
