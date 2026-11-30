@@ -1,0 +1,55 @@
+{
+  "additionalProperties": false,
+  "dependentRequired": {
+    "board": [
+      "id"
+    ],
+    "id": [
+      "board"
+    ]
+  },
+  "description": "`foreign/ref/v1`: a local record that stands for something outside this\nboard, so local records can name it with a typed reference. It names a\nrecord in another board by that board's repository and the record's\nstable id, a page by its URL, or neither for a thing that is only\nnamed. It holds no path into another board and no copy of the far\nrecord's title or status; `foreign.resolve` reads those live.",
+  "properties": {
+    "$type": {
+      "const": "foreign/ref/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "board": {
+      "description": "The record of the repository of the board that holds the far\nrecord, such as /repositories/octo/notes. It names a record in this\nboard's own tree, so a reference never crosses into another board.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-local": true,
+      "x-board-type": "board/repo/v2"
+    },
+    "description": {
+      "description": "More about it.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    },
+    "id": {
+      "description": "The far record's stable id, which `board` requires.",
+      "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
+      "type": "string"
+    },
+    "title": {
+      "description": "What the far thing is, in the creator's words.",
+      "pattern": "^\\S+( \\S+){0,24}$",
+      "type": "string"
+    },
+    "url": {
+      "description": "A page about it.",
+      "format": "uri",
+      "pattern": "^https?://([^/?#@]*@)?[^/?#@:][^/?#@]*([/?#]|$)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "title"
+  ],
+  "title": "ForeignRef",
+  "type": "object",
+  "x-board-folder": "/foreign/"
+}

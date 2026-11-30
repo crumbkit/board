@@ -32,6 +32,24 @@
   readers of older reports. A reader of the report, such as a dashboard,
   must accept `rules/report/v3` before a release with this change reaches
   the CI runs that publish reports.
+- The new `foreign` plugin writes foreign references, `foreign/ref/v1`
+  records at `/foreign/<slug>` that stand for a record in another board, a
+  page, or a thing that is only named. `board foreign add --title <t>
+  --target <path>` names a record in a mounted board by its repository
+  record and its stable id, never its path, and writes the repository
+  record when the board lacks it. `--target` works only for a record that
+  has an id, and records get ids only from the record-ids backfill, which
+  a later release brings, so until then a reference names a page or a
+  named thing. The boundary checks the title, slug, description, url and
+  the far board's remote before anything is written. `board foreign resolve` reads each
+  reference's far record live, so a rename or a move there keeps it
+  resolved, and `board foreign list` lists them with how many local
+  records name each.
+- A priorities entry's `covers` may name a foreign reference, and
+  `board priorities list` shows its resolved row. The `priorities/list/v1`
+  schema gains the type in place. A board that still holds the earlier
+  copy of that schema refuses priorities calls with
+  `board::plugin::schema_differs` until it holds the new one.
 - Board has a built-in `service-map` plugin. `board service-map publish`
   reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
   later) and writes them as `service-map/need/v1` and

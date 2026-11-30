@@ -10,7 +10,7 @@
           "type": "string"
         },
         "covers": {
-          "description": "The tasks and changes in this board that the priority covers. It\nmay be empty when the work lives in another board.",
+          "description": "The tasks, changes and foreign references in this board that the\npriority covers. Work in another board is covered through a foreign\nreference that stands for it.",
           "items": {
             "format": "board-ref",
             "type": "string",
@@ -18,7 +18,8 @@
             "x-board-type": [
               "changes/change/v2",
               "tasks/task/v2",
-              "tasks/task/v3"
+              "tasks/task/v3",
+              "foreign/ref/v1"
             ]
           },
           "maxItems": 20,

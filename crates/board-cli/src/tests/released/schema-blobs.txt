@@ -17,7 +17,7 @@ ea308437a88edac6e407d13de868fb6ac65b3355 crates/board-plugin-places/types/places
 1995b417c841e8596b4a07f4a98aa6a09de5ec03 crates/board-plugin-plans/types/plans/answer/v1.schema.json
 a649c6202b6309e55209449ed5ee85532395b321 crates/board-plugin-plans/types/plans/decision/v1.schema.json
 072a81452842d99f97bd28a3ac62aa220f7ce440 crates/board-plugin-plans/types/plans/question/v1.schema.json
-399f9b4aec73bca8d4205e51225a9e2c713e643c crates/board-plugin-priorities/types/priorities/list/v1.schema.json
+1ae102f490a44d51ad0629693648205e55c4bc05 crates/board-plugin-priorities/types/priorities/list/v1.schema.json
 5b719a5dca5fc211ab1c3004424b70cd161a0ebe crates/board-plugin-prompts/types/prompts/prompt/v1.schema.json
 b79f526bca8eedd3e0e22e80268514f8663dea90 crates/board-plugin-prompts/types/prompts/repos/v1.schema.json
 171200fbbeff5144ab8baa68cf7e0ffcc2bf59a2 crates/board-plugin-requests/types/requests/reply/v1.schema.json

@@ -40,6 +40,9 @@ changes.plan-amend disabled Write a new plan version that only adds text under t
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.
 evals.open disabled The evals not concluded or abandoned, here and in mounted boards.
 evals.migrate disabled Move each eval's decision text to informs, and set decision to the one decision record of this board that names the eval in its refs, when there is one. apply writes every line in one commit with a Board-Bulk trailer; without it nothing is written.
+foreign.add disabled Write a foreign reference at /foreign/<slug> after the boundary checks its title and slug. A target in a mounted board is named by its repository and id.
+foreign.resolve disabled What each foreign reference stands for, read live through the mount of its board: its state, the path read, and the far record's title and status.
+foreign.list disabled Each foreign reference with its target, its resolved row and how many local records name it.
 github.ref disabled Write the record of a pull request or issue, asking gh which it is and its title, or report the record already there without asking.
 github.push disabled Push the branch checked out to origin, once the boundary passes its name and each commit it would send.
 github.pr-create disabled Push the branch checked out and open a pull request from it, once the boundary passes the commits, title and body in one check, write the pull request's record and attach it to its change.
@@ -95,6 +98,3 @@ review.covered disabled The reports in the board's own tree that cover every com
 rules.for-path disabled The rules that apply to a path.
 rules.for-paths disabled The rules that apply to any of several files and SQLite GLOB patterns, each once with its summary and the paths that reached it.
 rules.check disabled Check the rules under a path, `/` when left out, measuring only the files under it. A rule with no checker is described. `passed` is false when a budget is over, a pin is behind, a pattern matches, a doc is over its tree level's budget, too deep or unreached, a link is broken, a repository lacks a file an exists rule requires, a file is unreadable or a zero rule's measures are not all 0 in its suite's latest run; fails when a rule is degraded or a version checker's capture or pattern is invalid.
-rules.evaluate disabled Check named parts of text against rules' budget, pattern, version and judged checkers, and return each rule's verdict on each part with its findings.
-rules.from-standards disabled The rules a standards repository's rule tables give a repository that adopts its profiles, as `board put --batch` lines that make a directory hold exactly them.
-rules.migrate disabled owed_by sets each obligation's owed_by from what its text and sources name; rename moves rules to /rules/ and rewrites every old name in the board's own unsigned records. apply writes in one bulk commit, a rename only with its dry run's digest; without apply nothing is written.
