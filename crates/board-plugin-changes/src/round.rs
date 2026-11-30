@@ -11,6 +11,7 @@
 
 use board_model::{Code, Digest, Refusal, canonical_json};
 use board_ops::{DecideReport, Elsewhere, Host, PluginError, Shown};
+use board_plugin::shape::Ref;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -20,6 +21,7 @@ use crate::change::{Referenced, attached, referenced};
 use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::ANSWER_TYPE;
 use crate::gates::typed::ANSWER_V2;
+use crate::records::OwnerQuestion;
 use crate::{PLUGIN, refusal, to_value};
 
 /// The capability the owner approves.
@@ -50,11 +52,12 @@ pub(crate) struct Input {
 
 /// One item of a round: the root of the board that holds the record, its
 /// path there, its type, the SHA-256 of its canonical JSON, for an answer
-/// the SHA-256 of the question it answers and the text of the option it
-/// chose, the line the owner reads, and each record a gate may read through
-/// it. The owner checks read an answer's meaning from its question, and
-/// read the records a decision's refs or an answer's option name, so the
-/// round binds those too, and an edit of any stops the item counting.
+/// the SHA-256 of the question it answers, that question's path and the
+/// text of the option it chose, the line the owner reads, and each record a
+/// gate may read through it. The owner checks read an answer's meaning from
+/// its question, and read the records a decision's refs or an answer's
+/// option name, so the round binds those too, and an edit of any stops the
+/// item counting.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RoundItem")]
@@ -66,6 +69,12 @@ pub(crate) struct Item {
     pub(crate) digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) question: Option<String>,
+    /// For an answer, the path of the question it names, in the board that
+    /// holds the answer, as its `question` field gives it. A round signed
+    /// before Board wrote this field leaves it out, and still counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Ref<OwnerQuestion>>")]
+    pub(crate) question_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) chosen: Option<String>,
     pub(crate) line: String,

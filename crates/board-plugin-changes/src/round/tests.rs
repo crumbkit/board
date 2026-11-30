@@ -72,6 +72,7 @@ fn item(root: &str, path: &str, content: &Map<String, Value>, asked: &Map<String
         kind: ANSWER_TYPE.to_owned(),
         digest: digest(content),
         question: Some(digest(asked)),
+        question_path: (content.get("question").and_then(Value::as_str)).map(str::to_owned),
         chosen: item::chosen(content, Some(asked)).map(str::to_owned),
         line: line_of(ANSWER_TYPE, content, Some(asked)).unwrap(),
         bound: Vec::new(),
@@ -177,6 +178,7 @@ fn an_item_naming_a_mounted_boards_record_covers_it_when_read_through_the_mount(
         kind: DECISION_TYPE.to_owned(),
         digest: digest(&decision),
         question: None,
+        question_path: None,
         chosen: None,
         line: line_of(DECISION_TYPE, &decision, None).unwrap(),
         bound: Vec::new(),
@@ -1371,4 +1373,89 @@ fn typed_paths_that_differ_never_show_the_same_line_and_a_plain_path_shows_as_it
         twin.contains("refs: /changes/t/understanding/data sheet,v2 /"),
         "{twin}"
     );
+}
+
+/// An answer's item names the path of the question the answer names, as
+/// its `question` field gives it, and a decision's item names none.
+#[test]
+fn an_answer_item_names_its_questions_path_and_a_decision_item_names_none() {
+    let mut owner = Owner::new(Vec::new(), Answer::Approved);
+    let decision = body(&json!({"$type": DECISION_TYPE, "decision": "Ship it."}));
+    owner
+        .records
+        .push(("/d/1".to_owned(), DECISION_TYPE.to_owned(), decision));
+    let items = built_from(&owner, &[ANSWER, "/d/1"]);
+    assert_eq!(items[0].question_path.as_deref(), Some(QUESTION));
+    assert_eq!(items[1].question_path, None);
+    let shown = serde_json::to_value(&items[1]).unwrap();
+    assert!(shown.get("question_path").is_none(), "{shown}");
+}
+
+/// A hand-written round whose item names another question's path than the
+/// one its answer names counts for nothing, and the detail says so; its
+/// twin with the true path counts. A decision's item that names a question
+/// path counts for nothing too.
+#[test]
+fn a_round_whose_question_path_differs_from_the_answers_question_covers_nothing_and_its_twin_covers()
+ {
+    let mut items = true_items();
+    items[0].question_path = Some("/projects/a/questions/other".to_owned());
+    let owner = Owner::new(items, Answer::Approved);
+    let content = answered();
+    let asked = asked_t();
+    let covered = owner.cover(&[candidate(ROOT, ANSWER, &content, Some(&asked))]);
+    assert!(covered.paths.is_empty());
+    assert!(
+        covered.skipped[0].contains("question path"),
+        "{:?}",
+        covered.skipped
+    );
+    assert_eq!(
+        Owner::new(true_items(), Answer::Approved).covered(),
+        BTreeSet::from([ANSWER.to_owned()])
+    );
+    let decision = body(&json!({"$type": DECISION_TYPE, "decision": "Ship it."}));
+    let mut owner = Owner::new(Vec::new(), Answer::Approved);
+    owner.records.push((
+        "/d/1".to_owned(),
+        DECISION_TYPE.to_owned(),
+        decision.clone(),
+    ));
+    let mut claimed = built_from(&owner, &["/d/1"]);
+    claimed[0].question_path = Some(QUESTION.to_owned());
+    owner.rounds[0].items = claimed;
+    let decided = |owner: &Owner| {
+        owner
+            .cover(&[candidate(ROOT, "/d/1", &decision, None)])
+            .paths
+    };
+    assert!(decided(&owner).is_empty());
+    owner.rounds[0].items = built_from(&owner, &["/d/1"]);
+    assert_eq!(decided(&owner), BTreeSet::from(["/d/1".to_owned()]));
+}
+
+/// A round the owner signed before Board wrote `question_path`, whose
+/// answer items leave it out, still covers its answers, at the path and
+/// with the effect id it was asked with; a round signed with the field
+/// covers them too. An old round still stops counting once its answer's
+/// question is rewritten.
+#[test]
+fn a_round_signed_without_question_path_still_covers_its_answer_and_one_signed_with_it_covers_too()
+{
+    let mut old = true_items();
+    assert_eq!(old[0].question_path.as_deref(), Some(QUESTION));
+    old[0].question_path = None;
+    let shown = serde_json::to_value(&old[0]).unwrap();
+    assert!(shown.get("question_path").is_none(), "{shown}");
+    let before = Owner::new(old.clone(), Answer::Approved);
+    assert_eq!(before.covered(), BTreeSet::from([ANSWER.to_owned()]));
+    assert_eq!(
+        Owner::new(true_items(), Answer::Approved).covered(),
+        BTreeSet::from([ANSWER.to_owned()])
+    );
+    let retargeted = question(
+        "/changes/u",
+        "Approve /changes/u as planned in /changes/u/plans/1.",
+    );
+    assert!(before.holding(QUESTION, &retargeted).covered().is_empty());
 }
