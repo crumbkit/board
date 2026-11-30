@@ -86,7 +86,8 @@ Such a stub names its plugin and hook in `written_by`, such as
 
 The changes plugin's owner checks count an answer or a decision only when
 the owner signed it, in a round of `changes round` that names it with its
-current content or with a `changes.approve` that followed it. Any writer
+current content. A signed `changes.approve` counts only as the owner's
+approval of the plan revision it names. Any writer
 can set `by.person` and `written_by`, so no gate reads them. The questions
 pane asks one round of the answers it recorded when its list empties or the
 owner presses "Sign answers". An option that names `<change>#<check id>` names a check,
@@ -181,8 +182,9 @@ a `refs` entry a record of one of the four types `refs` takes. It refuses
 with `plans::ask::unread_reference` when Board reads no record at a named
 path, `plans::ask::wrong_reference` when the record is of another type, and
 `plans::ask::unknown_difference` when the conformance record lists no
-difference with that id; each names the field and the path, and nothing is
-written.
+difference with that id, and `plans::ask::repeated_difference` when it
+gives that id to more than one difference; each names the field and the
+path, and nothing is written.
 
 Each output carries `line`, one sentence that says what happened. A
 question its schema refuses, such as one whose `by` names neither a session

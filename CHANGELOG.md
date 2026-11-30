@@ -4,7 +4,8 @@
 
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
-  content, or a signed `changes.approve` followed it. An answer's
+  content. A signed `changes.approve` counts only for owner-approval, as
+  the owner's approval of the plan revision it names. An answer's
   `written_by` and a decision's `by.person` no longer pass an owner check.
   `changes round --records <path>...` asks the owner to sign up to 20
   answers and decisions with one Touch ID, and `changes round --unsigned
@@ -46,15 +47,26 @@
   bidirectional or zero-width character, with
   `changes::round::hidden_character`. `changes approve` refuses an answer
   the owner could not read whole with `changes::approve::too_long` or
-  `changes::approve::hidden_character`. The questions pane drops an answer
-  no round can name on its own from its queue, so the answers after it are
-  still asked.
+  `changes::approve::hidden_character`, and refuses with
+  `changes::approve::unshown` an answer whose option sets `clears`, or
+  `refs` naming a record its statement does not list. A line shows each
+  typed path with any unusual whitespace escaped, so two paths that differ
+  only in their spaces never read the same. The questions pane halves a
+  round of several answers refused for a reason asking again cannot fix,
+  and drops an answer no round can name on its own from its queue, so the
+  answers after it are still asked.
 - A conformance difference clears only when the owner's signed answer chose
   the `accept` option of a question that blocks the change and whose
   `clears` names the conformance record and the difference's new optional
   `id`. A question whose answer chose another id, such as `keep`, clears
   nothing. The detail names why a difference still blocks
-  with a `changes::ux::question_*` or `changes::ux::acceptance_*` code.
+  with a `changes::ux::question_*` or `changes::ux::acceptance_*` code. A
+  conformance record that gives two differences one `id` clears none of
+  them (`changes::ux::repeated_difference`), and `plans.ask` refuses a
+  `clears` entry naming such an id with `plans::ask::repeated_difference`.
+- A signed decision counts for a check whose `where` names `owner_signed`
+  only when its round binds each flow draft or eval its `refs` name, so a
+  decision kept in a mounted board adopts nothing in this board.
 - `board call rules.check --path /` is faster. It reads the files each
   rule's `applies_to` reaches from the references the index already keeps
   for the rule, through the same snapshot as its other queries, in place of

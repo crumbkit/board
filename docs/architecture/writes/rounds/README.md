@@ -8,8 +8,9 @@ An answer's `written_by` and a decision's `by.person` are fields any writer
 can set, so no gate reads them. An owner check (owner-approval, data-signed,
 mockups, a waiver, a UX acceptance or clearance, and the flow-authoring
 decision checks) counts an attached answer or decision only when the owner
-signed it: an approved round names it with its current content, or a signed
-`changes.approve` statement followed it.
+signed it: an approved round names it with its current content. A signed
+`changes.approve` covers no answer. It counts only for owner-approval, as
+the owner's approval of the plan revision its statement names.
 
 ## What a round is
 
@@ -43,7 +44,11 @@ board's mounts, and reads the record there. Each item names:
   most 600 characters, its label included, and the whole line at most
   1,200, so a line never hides text a gate reads; a record with a longer
   part is refused rather than cut. The cut question keeps at least 60
-  characters. A record whose shown text holds a character that
+  characters. Prose is shown with each run of whitespace made one space,
+  but each typed path is shown as Board reads it: a whitespace character
+  other than a space, and a space beside another or at either end, is
+  escaped, as `\u{a0}`, so two paths that differ only in their spaces
+  never show as the same text. A record whose shown text holds a character that
   `board_model::is_hidden` names, a control character other than
   whitespace, a Unicode format character such as a bidirectional override
   or isolate, a zero-width space, a soft hyphen or a byte-order mark, a
@@ -123,19 +128,27 @@ When the answer it records empties its list, it runs `changes.round` once
 with every recorded path, at most 20, and its toast says the round waits
 for one Touch ID in the effects band. While recorded answers wait for a
 round, the pane shows a "Sign answers" button that asks the same round.
-When `changes.round` refuses a round as too long, the pane asks again with
-half the answers and keeps the rest for the next round. When it refuses one
-answer on its own as `too_long`, `hidden_character`, `unbound` or
-`repeated_option`, which asking again cannot fix, that answer leaves the
-queue, the toast names it, and the answers after it are still asked. When
+When `changes.round` refuses a round of several answers as `too_long`,
+`hidden_character`, `unbound` or `repeated_option`, the pane asks again
+with half the answers and keeps the rest for the next round. When it
+refuses one answer on its own for one of those codes, which asking again
+cannot fix, that answer leaves the queue, the toast names it, and the
+answers after it are still asked. When
 `changes.round` fails otherwise, the answers stay recorded for the next
 round, and the toast gives Board's code and the `board changes round`
 command that asks again.
 
-`changes.approve` shows the owner the answer it follows as a round line
-does, and refuses with `changes::approve::too_long` or
-`changes::approve::hidden_character` before it asks, so the Touch ID
-statement never covers an answer the owner could not read whole.
+`changes.approve` checks the answer it follows as a round checks a line,
+and refuses with `changes::approve::too_long` or
+`changes::approve::hidden_character` before it asks. Its Touch ID statement
+does not show the line: it shows the change, the plan revision, the
+chosen option's text and the paths of the records it binds, but no
+`clears` entry and no difference id. So `changes.approve` also refuses with
+`changes::approve::unshown` an answer whose option sets `clears`, or whose
+`refs` names a record the statement does not list among the records it
+binds. A signed approval counts only for owner-approval of the revision its
+statement names; data-signed, mockups, waivers and UX acceptance count the
+answer only once a round covers it.
 
 ## States
 
@@ -182,13 +195,16 @@ For each round with a matching item, observe then checks the round as
 3. It calls `Host::decided`, which checks the owner's signature against the
    allowed signers file.
 
-The paths those rounds name form `Observed::covered`, with the answer a
-signed `changes.approve` followed when that approval's statement binds the
-answer as a round binds it: its digest (`answer_digest`), its question's
-digest (`question_digest`) and the records its chosen option names
-(`bound`). An approval signed before rounds has no
-`answer_digest`. It still approves the plan, but it covers no answer. The
-predicate `gates::owner_gave` is true only for a path in that set.
+The paths those rounds name form `Observed::covered`. The predicate
+`gates::owner_gave` is true only for a path in that set. A signed
+`changes.approve` adds nothing to it. Its statement binds the answer it
+followed as a round binds it: the answer's digest (`answer_digest`), its
+question's digest (`question_digest`) and the records its chosen option
+names (`bound`), so an edit of any of them voids the approval. But the
+statement shows none of the option's typed fields, so the approval counts
+only for owner-approval, as an approval of the revision the statement
+names. An approval signed before rounds has no `answer_digest` and also
+approves that revision.
 
 A pending or refused round covers nothing. A board with no personal board
 has no rounds, so nothing is covered there. When Board cannot read the
@@ -217,7 +233,12 @@ question's `accept` option, the question `blocks` the change, the
 difference has an `id`, and the chosen option's `clears` names the
 conformance record and that id, which the round binds. So one acceptance
 clears only the differences its line shows. A difference whose `accepted`
-names an answer needs the same `clears` entry.
+names an answer needs the same `clears` entry. A conformance record that
+gives two differences the same `id` clears none of them: each stays
+blocking with `changes::ux::repeated_difference`, and `plans.ask` refuses a
+`clears` entry naming such an id with `plans::ask::repeated_difference`.
+The record's schema says each id is unique, but JSON Schema cannot check
+that, so these two checks enforce it.
 
 ## What an approval approves
 
@@ -276,7 +297,13 @@ plugins/changes/README.md).
 - `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_with_no_approving_record_waits_on_the_owner_and_one_with_an_answer_does_not`
 - `crates/board-plugin-changes/src/gates/tests/design.rs::an_accept_answer_clears_only_a_difference_its_question_names_for_this_change`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_plan_edited_in_place_after_the_owner_signs_a_round_makes_owner_approval_missing`
-- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_approve_stops_covering_its_answer_once_the_understanding_check_is_rewritten`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_approve_stops_approving_once_the_understanding_check_is_rewritten`
+- `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_approve_passes_owner_approval_only_and_data_signed_waits_for_a_round`
+- `crates/board-plugin-changes/src/approve/tests.rs::approve_refuses_an_option_whose_typed_fields_its_statement_does_not_show_and_asks_its_twin`
+- `crates/board-plugin-changes/src/gates/tests/design.rs::a_conformance_record_that_repeats_a_difference_id_clears_nothing_and_its_twin_with_distinct_ids_does`
+- `crates/board-plugin-changes/src/gates/kinds/tests.rs::an_owner_signed_decision_counts_only_for_refs_its_signature_binds`
+- `crates/board-cli/src/tests/built_in/changes/authoring.rs::a_signed_decision_in_a_mounted_board_adopts_nothing_and_its_twin_in_the_change_adopts_the_draft`
+- `crates/board-plugin-changes/src/round/tests.rs::a_typed_path_with_unusual_spaces_shows_them_escaped_and_its_plain_twin_shows_plainly`
 - `crates/board-plugin-changes/src/gates/tests/revision.rs::a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_approval`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_signed_answer_does_not_approve_another_change_once_its_question_is_rewritten`
 - `crates/board-cli/src/tests/built_in/changes/approve.rs::a_hand_written_round_of_twenty_one_items_with_a_false_line_approves_nothing`
@@ -288,12 +315,13 @@ plugins/changes/README.md).
   fails keeps the answers for the next round"
 - `plugins/plans/claude-code/tests/plans.test.tsx`, "an answer too long to
   sign on its own leaves the queue"
+- `plugins/plans/claude-code/tests/plans.test.tsx`, "a round of several
+  answers refused as ... drops the one answer at fault and asks the rest"
 
 ## Invariants
 
-- No gate counts an answer or a decision unless an approved round, or a
-  signed `changes.approve` statement, names its path with its current
-  content, and, for an answer, its question's current content, and the
+- No gate counts an answer or a decision unless an approved round names
+  its path with its current content, and, for an answer, its question's current content, and the
   current content of each record it binds: the plan revision it approves
   and that revision's text, and each understanding check, flow draft, eval,
   mockup version and conformance record it names.

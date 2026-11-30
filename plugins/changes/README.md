@@ -1165,7 +1165,8 @@ none of these fields, approves, clears and concerns nothing. Tests in
 Every owner check (`owner_signed`, `understood`, `mockups`, a waiver, and a
 UX acceptance or clearance) reads one rule. An answer or a decision counts
 only when the owner signed it: an approved round of `changes round` names it
-with its current content, or a signed `changes.approve` followed it.
+with its current content. A signed `changes.approve` counts only for
+owner-approval, as the owner's approval of the revision it names.
 docs/architecture/writes/rounds/README.md says how a round is read. A decision's
 `by.person` and an answer's `written_by` are labels no gate reads. A record
 edited after its round stops counting until a new round names it.
@@ -1205,11 +1206,16 @@ effects band or in Board.app. `next` and `advance` recompute the digest and
 read the approval with `decided`, which checks the signature against the
 allowed signers file each time. When Board cannot read the approval, the
 check's detail says why.
-A signed `changes.approve` also covers the answer it followed, so that
-answer counts for the change's other owner checks without a round. The
-statement binds that answer's digest as `answer_digest`, so an edit of the
-answer voids the approval. An approval signed before rounds binds no digest;
-it approves the plan and covers no answer.
+The statement binds that answer's digest as `answer_digest`, its
+question's digest and the records its option names, so an edit of any of
+them voids the approval. It does not show the option's `clears` or a
+difference id, so `changes.approve` refuses with `changes::approve::unshown`
+an answer whose option sets `clears`, or whose `refs` names a record the
+statement does not list among the records it binds. A signed approval
+counts only for owner-approval of the revision it names, and covers the
+answer for no other owner check: data-signed, mockups, waivers and UX
+acceptance count the answer only once a round covers it. An approval signed
+before rounds binds no digest and also approves only its revision.
 
 Only an explicit approval of the plan counts, and each names the revision
 of the plan it approves, a record under `<change>/plans/`. A decision
@@ -1397,7 +1403,9 @@ clears nothing. One acceptance clears only the differences its `clears`
 names, which the round shows in full and binds with the conformance
 record, so it cannot clear a difference the owner did not see, one added to
 the record later, or one in another change. A difference with no `id`
-cannot be cleared this way. When an
+cannot be cleared this way, and a record that gives two differences the
+same `id` clears none of them: each stays blocking with
+`changes::ux::repeated_difference`. When an
 answer to the question leaves a difference blocking, the detail names one
 code: `changes::ux::question_not_owner` when no round the owner signed names
 it with its current content, `changes::ux::question_unrelated` when the
