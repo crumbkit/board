@@ -13,7 +13,7 @@ use board_ops::PutError;
 
 use crate::doc::{
     Front, GIVEN, Held, actor, carried, folder, free_path, held, named, now, order, read, split,
-    subject_of, superseded, unknown_actor,
+    superseded, unknown_actor,
 };
 use crate::records::{Kind, Role, Status};
 use crate::{hinted, refused, warn, warn_hinted};
@@ -161,7 +161,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         path = free_path(&base, &front.written, &front.title, &|taken| {
             read(host, taken).is_ok()
         });
-        let olds = replaced(host, &front, given.supersedes.as_deref())?;
+        let olds = replaced(host, &front, &path, given.supersedes.as_deref())?;
         let mut lines = vec![json!({"path": path, "expect": "none", "text": text})];
         for old in &olds {
             let (held_text, blob) = read(host, &old.path)?;
@@ -251,11 +251,14 @@ pub(crate) fn settle(
     capability: &str,
 ) -> Result<Settled, PluginError> {
     let mut settled = Settled::default();
-    let (kind, group, role) = front.key();
+    let role = front.role;
     for _ in 0..TRIES {
-        let mut current: Vec<Held> = (held(host)?.into_iter())
-            .filter(|held| held.current() && held.kind == Some(kind))
-            .filter(|held| held.group == group && held.role == role)
+        // A record in a mounted board is that board's own, so settling
+        // reads and writes only the board that holds `path`.
+        let holdings = held(host)?;
+        let key = front.key(&holdings.board_of(path));
+        let mut current: Vec<Held> = (holdings.records.into_iter())
+            .filter(|held| held.current_in(&key))
             .collect();
         current.sort_by(|a, b| (order(&a.written), &a.path).cmp(&(order(&b.written), &b.path)));
         let Some(newest) = current.pop() else {
@@ -420,23 +423,22 @@ fn writer(host: &dyn Host, given: &Input, warnings: &mut Vec<String>) -> Actor {
     })
 }
 
-/// The records the write marks superseded: for a handoff or role state,
-/// the current one with the same kind, subject and role, and the record
-/// `--supersedes` names, which must be current.
+/// The records the write of `path` marks superseded: for a handoff or role
+/// state, the current one with the same kind, subject and role in the board
+/// that holds `path`, and the record `--supersedes` names, which must be
+/// current.
 fn replaced(
     host: &dyn Host,
     front: &Front,
+    path: &str,
     supersedes: Option<&str>,
 ) -> Result<Vec<Held>, PluginError> {
-    let all = held(host)?;
+    let holdings = held(host)?;
+    let key = front.key(&holdings.board_of(path));
+    let all = holdings.records;
     let mut replaced: Vec<Held> = Vec::new();
     if front.kind.supersedes_by_itself() {
-        replaced.extend(
-            (all.iter())
-                .filter(|held| held.current() && held.kind == Some(front.kind))
-                .filter(|held| held.group == subject_of(&front.subject) && held.role == front.role)
-                .cloned(),
-        );
+        replaced.extend((all.iter()).filter(|held| held.current_in(&key)).cloned());
     }
     let Some(named) = supersedes else {
         return Ok(replaced);
