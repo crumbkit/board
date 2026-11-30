@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import { bandRows } from '../hooks/band'
 import { begin, countCallsForList, end, isDue, LOST_MS, schedule, tickIsDue } from '../hooks/refresh'
-import { approvalText, blocking, countBadge, NAMES, namesWhole, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
+import { blocking, countBadge, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, roundText, waitingLabel } from '../hooks/plans'
 
 // These prove what the band and the panes draw, which `board` commands the
 // mod runs with which flags, and what the asking sessions are sent. `board`
@@ -62,8 +62,8 @@ type Answers = {
   waiting?: () => { exitCode: number; stdout: string }
   /** What plans.answer answers, or `timeout` when its run rejects; by default it records the answer. */
   answer?: () => { exitCode: number; stdout: string } | 'timeout'
-  /** What changes.approve answers; by default it asks the owner. */
-  approve?: () => { exitCode: number; stdout: string }
+  /** What changes.round answers; by default it asks the owner. */
+  round?: () => { exitCode: number; stdout: string }
   /** What changes.ready answers; by default the board has no changes plugin. */
   ready?: () => { exitCode: number; stdout: string }
   delivered?: boolean
@@ -109,8 +109,8 @@ function engine(on: On, answers: Answers = {}) {
       if (result.exitCode === 0) questions = questions.filter(q => q.path !== MERGE.path)
       return { value: { ...result, ...whole } }
     }
-    if (args[1] === 'changes.approve') {
-      return { value: { ...(answers.approve?.() ?? { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }), ...whole } }
+    if (args[1] === 'changes.round') {
+      return { value: { ...(answers.round?.() ?? { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }), ...whole } }
     }
     if (args[0] === 'call') return { value: { ...(answers.open?.() ?? { exitCode: 0, stdout: opened(questions) }), ...whole } }
     return { value: { exitCode: 0, stdout: answers.report ?? rows(['kind', 'path', 'at', 'title', 'detail'], [['since', null, '2026-10-24 07:00:00', null, null]]), ...whole } }
@@ -490,7 +490,8 @@ test('an answer whose attach was refused says it is recorded but not attached, a
   const elsewhere = '/vendor/projects/home/answers/20261024T1830Z-k3'
   const cases = [
     { attached: { change: '/changes/fix-the-sync', refused: 'changes::attach::no_plan' }, toast: 'Answered, and sent to local_ab12. The answer is recorded but was not attached to /changes/fix-the-sync: changes::attach::no_plan' },
-    { attached: { change: '/changes/fix-the-sync' }, toast: 'Answered, and sent to local_ab12' },
+    // The twin empties the list, so it asks the round of the one answer path both answers returned.
+    { attached: { change: '/changes/fix-the-sync' }, toast: 'Answered, and sent to local_ab12. The round of 1 answer waits for one Touch ID in the effects band' },
   ]
   let attached: object = cases[0]?.attached ?? {}
   const { sent, toasts } = engine(on, { answer: () => ({ exitCode: 0, stdout: answered(elsewhere, attached) }) })
@@ -586,88 +587,79 @@ test('a question shows the change it blocks by name, or the work in words, or no
   expect(blocking({ blocks: null, blocked_work: null })).toBe('')
 })
 
-test('an answer whose chosen option names the change it was attached to asks the owner to approve that change, and one that names no change does not', async ($, on) => {
+/** Three open questions, each answered at its own path, which plans.open stops listing once answered. */
+function three() {
+  let left = [MERGE, { ...MERGE, path: '/projects/home/questions/q2' }, { ...MERGE, path: '/projects/home/questions/q3' }]
+  let n = 0
+  return {
+    first: left.map(q => q.path),
+    open: () => ({ exitCode: 0, stdout: opened(left) }),
+    answer: () => {
+      n += 1
+      left = left.slice(1)
+      return { exitCode: 0, stdout: answered(`/projects/home/answers/a${n}`) }
+    },
+  }
+}
+
+const rounds = (ran: string[][]) => ran.filter(r => r[2] === 'changes.round')
+
+test('three answers lead to one changes.round call and no changes.approve call', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const change = '/changes/merge-home'
-  const approving = { ...MERGE, options: [{ id: 'a', text: `Merge, approving ${change}` }] }
-  const longer = { ...MERGE, path: '/projects/home/questions/20261024T1900Z-k4', options: [{ id: 'b', text: `Hold ${change}-two` }] }
-  const { ran, toasts } = engine(on, {
-    open: () => ({ exitCode: 0, stdout: opened([approving, longer]) }),
-    answer: () => ({ exitCode: 0, stdout: answered(ANSWER, { change }) }),
-  })
+  const queue = three()
+  const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer })
+  await start($)
+  for (const path of queue.first) {
+    const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+    await ui.press({ key: `${path}#a` })
+    await ui.unmount()
+  }
+  expect(rounds(ran)).toEqual([['--personal', 'call', 'changes.round', '--records=/projects/home/answers/a1', '--records=/projects/home/answers/a2', '--records=/projects/home/answers/a3']])
+  expect(ran.filter(r => r[2] === 'changes.approve')).toEqual([])
+  expect(toasts).toEqual(['Answered, and sent to local_ab12', 'Answered, and sent to local_ab12', 'Answered, and sent to local_ab12. The round of 3 answers waits for one Touch ID in the effects band'])
+})
+
+test('an answer that leaves questions open asks no round, and pressing Sign answers asks one for the answers recorded', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { ran, toasts } = engine(on)
   await start($)
   const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
   await ui.press({ key: `${MERGE.path}#a` })
-  expect(ran.filter(r => r[2] === 'changes.approve')).toEqual([['--personal', 'call', 'changes.approve', `--path=${change}`]])
-  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. The approval of ${change} waits for Touch ID in the effects band`)
   await ui.unmount()
-  // The twin: its option names only a longer path, so nothing is asked.
-  const twin = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await twin.press({ key: `${longer.path}#b` })
-  expect(ran.filter(r => r[2] === 'changes.approve')).toHaveLength(1)
+  expect(rounds(ran)).toEqual([])
   expect(toasts.pop()).toBe('Answered, and sent to local_ab12')
+  // The twin: the button asks for the one answer the pane recorded.
+  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+  await again.press({ key: 'sign' })
+  expect(rounds(ran)).toEqual([['--personal', 'call', 'changes.round', `--records=${ANSWER}`]])
+  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
 })
 
-test('a changes.approve that fails keeps the answer and the toast says no approval was asked and how to ask', async ($, on) => {
+test('a changes.round that fails keeps the answers for the next round, and the toast says no round was asked and how to ask', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const change = '/changes/merge-home'
-  const approving = { ...MERGE, options: [{ id: 'a', text: `Approve ${change}.` }] }
-  const refusal = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::approve::not_chosen', message: 'no answer' })
-  const { toasts } = engine(on, {
-    open: () => ({ exitCode: 0, stdout: opened([approving, COUNT]) }),
-    answer: () => ({ exitCode: 0, stdout: answered(ANSWER, { change }) }),
-    approve: () => ({ exitCode: 1, stdout: refusal }),
-  })
+  const refusal = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::unread', message: 'no record' })
+  let round = { exitCode: 1, stdout: refusal }
+  const { ran, toasts } = engine(on, { open: () => ({ exitCode: 0, stdout: opened([MERGE]) }), round: () => round })
   await start($)
   const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
   await ui.press({ key: `${MERGE.path}#a` })
-  expect(toasts).toEqual([
-    `Answered, and sent to local_ab12. No approval of ${change} was asked (changes::approve::not_chosen no answer); run board call changes.approve --path ${change}`,
-  ])
+  await ui.unmount()
+  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. No round was asked (changes::round::unread no record); run board changes round --records ${ANSWER}`)
+  // The twin: once Board asks, the same answer goes in the round the button asks.
+  round = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
+  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+  await again.press({ key: 'sign' })
+  expect(rounds(ran)).toHaveLength(2)
+  expect(rounds(ran)[1]).toEqual(['--personal', 'call', 'changes.round', `--records=${ANSWER}`])
+  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
 })
 
-test('the toast words the approval by the state changes.approve returns', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const change = '/changes/merge-home'
-  const approving = { ...MERGE, options: [{ id: 'a', text: `Approve ${change}.` }] }
-  let state = 'approved'
-  const { toasts } = engine(on, {
-    open: () => ({ exitCode: 0, stdout: opened([approving, { ...approving, path: '/projects/home/questions/20261024T1900Z-k4' }]) }),
-    answer: () => ({ exitCode: 0, stdout: answered(ANSWER, { change }) }),
-    approve: () => ({ exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state, effect: 'e1' } } }) }),
-  })
-  await start($)
-  const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await ui.press({ key: `${MERGE.path}#a` })
-  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. The owner has already approved ${change} as its plan stands`)
-  state = 'refused'
-  await ui.press({ key: '/projects/home/questions/20261024T1900Z-k4#a' })
-  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. The owner refused the approval of ${change} earlier; delete /effects/seen/e1 in the personal board to ask again`)
-  expect(approvalText(change, { state: 'asked' })).toBe(`. The approval of ${change} waits for Touch ID in the effects band`)
-})
-
-test('a path is named whole only when the code points on either side do not join it, a letter outside the BMP included', () => {
-  expect(namesWhole('Approve /changes/t.', '/changes/t')).toBe(true)
-  expect(namesWhole('\u{1D400}/changes/t', '/changes/t')).toBe(false)
-  expect(namesWhole('/changes/t\u{1D400}', '/changes/t')).toBe(false)
-  expect(namesWhole('\u{1F600} /changes/t', '/changes/t')).toBe(true)
-  expect(namesWhole('/changes/t-two', '/changes/t')).toBe(false)
-})
-
-test('a path followed by a fragment or a query is part of a longer name, and a sentence ending after it is not', () => {
-  expect(namesWhole('/changes/t#suite-run', '/changes/t')).toBe(false)
-  expect(namesWhole('https://claude.ai/artifact/m1?v=2', 'https://claude.ai/artifact/m1')).toBe(false)
-  expect(namesWhole('Approve /changes/t?', '/changes/t')).toBe(true)
-  expect(namesWhole('Waive /changes/t#suite-run', '/changes/t#suite-run')).toBe(true)
-  expect(namesWhole('Waive /changes/t#suite-runs', '/changes/t#suite-run')).toBe(false)
-})
-
-test('a path followed by a dot and a letter or digit is part of a longer name, and a dot that ends a sentence is not', () => {
-  expect(namesWhole('Agree https://claude.ai/artifact/m1.png', 'https://claude.ai/artifact/m1')).toBe(false)
-  expect(namesWhole('Agree /mockups/x.html', '/mockups/x')).toBe(false)
-  expect(namesWhole('Agree /mockups/x.', '/mockups/x')).toBe(true)
-  expect(namesWhole('Approve /changes/t. Then build it.', '/changes/t')).toBe(true)
-  expect(namesWhole('Waive /changes/t#suite-run.', '/changes/t#suite-run')).toBe(true)
+test('the toast words the round by the state changes.round returns', () => {
+  const two = ['/a/1', '/a/2']
+  expect(roundText(two, { state: 'asked' })).toBe('. The round of 2 answers waits for one Touch ID in the effects band')
+  expect(roundText(two, { state: 'approved' })).toBe('. The owner has already signed the round of 2 answers')
+  expect(roundText(two, { state: 'refused', effect: 'e1' })).toBe('. The owner refused the round of 2 answers earlier; delete /effects/seen/e1 in the personal board to ask again')
+  expect(roundText(two, {})).toBe('. changes.round gave no state for the round of 2 answers; run board changes round --records /a/1 --records /a/2')
 })
 
 // When the count and the list are read again. A draw here mounts the band and
