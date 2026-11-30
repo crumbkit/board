@@ -8,11 +8,9 @@ use board_ops::{Host, PluginError, literal};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::findings::{self, Home};
 use super::place::Place;
-use super::{
-    Compared, Outcome, Refused, Row, Severity, Source, Target, budget_row, names_files,
-    version_row, zero_row,
-};
+use super::{Compared, Outcome, Refused, Row, Severity, Source, Target, names_files, zero_row};
 use crate::check;
 use crate::index::{self, Control, from_mount};
 use crate::records::{Checker, RULE_TYPES};
@@ -27,6 +25,7 @@ use crate::{version, zero};
 pub(crate) fn own_rows(
     host: &dyn Host,
     place: &Place,
+    home: &Home,
     refused: &mut Vec<Refused>,
 ) -> Result<Vec<(Row, Option<Compared>)>, PluginError> {
     let Some((mount, _)) = &place.mount else {
@@ -79,24 +78,15 @@ pub(crate) fn own_rows(
         }
     }
     let reached = check::reach(host, mount, &measured)?;
+    let mounts = check::trees::mounts(host, &measured)?;
     let applying: Vec<&String> = measured.keys().collect();
-    let (budgets, versions) = check::measure_files(
-        host,
-        &applying,
-        &measured,
-        &reached.files,
-        &reached.unreadable,
-    )?;
+    let measured_rows = findings::measured(host, &applying, &measured, &reached, mount, &mounts)?;
     let source = Source::Repository;
-    for budget in budgets {
-        let control = &measured[&budget.rule];
-        let row = budget_row(place, control, &budget, source, refused);
-        rows.insert(budget.rule.clone(), (row, names_files(control)));
-    }
-    for pinned in versions {
-        let control = &measured[&pinned.rule];
-        let row = version_row(place, control, &pinned, source, refused);
-        rows.insert(pinned.rule.clone(), (row, names_files(control)));
+    for (logical, row) in
+        findings::file_rows(place, home, &measured, measured_rows, source, refused)
+    {
+        let files = names_files(&measured[&logical]);
+        rows.insert(logical, (row, files));
     }
     for zeroed in zero::zeroed(host, &applying, &measured) {
         let (rule, control) = (zeroed.rule.clone(), &measured[&zeroed.rule]);

@@ -27,8 +27,10 @@ use board_plugin::shape::{Record, schema_of};
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use records::{FORMER_SCHEMAS, GroupRecord, RENAMED, RuleRecord, SourceRecord};
-use report::{REPORT_V1, REPORT_V1_SCHEMA, ReportRecord};
+use records::{
+    FORMER_SCHEMAS, GroupRecord, RENAMED, RULE_V1, RULE_V1_SCHEMA, RuleRecord, SourceRecord,
+};
+use report::{REPORT_V1, REPORT_V1_SCHEMA, REPORT_V2, REPORT_V2_SCHEMA, ReportRecord};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rules;
@@ -47,8 +49,13 @@ impl Plugin for Rules {
             (name, schema)
         };
         let settings = SchemaSettings::draft2020_12;
+        let committed = |text: &str| -> Value {
+            serde_json::from_str(text).expect("a committed schema; a test reads it")
+        };
         let shipped = [
             schema(RuleRecord::TYPE, schema_of::<RuleRecord>(settings())),
+            // The rule type Board 0.1.9 released, frozen.
+            schema(RULE_V1, committed(RULE_V1_SCHEMA)),
             schema(SourceRecord::TYPE, schema_of::<SourceRecord>(settings())),
             schema(GroupRecord::TYPE, schema_of::<GroupRecord>(settings())),
             // Every key of a report is present, and null means none.
@@ -56,12 +63,9 @@ impl Plugin for Rules {
                 ReportRecord::TYPE,
                 schema_of::<ReportRecord>(settings().for_serialize()),
             ),
-            // The report Board 0.1.3 printed, kept for readers of old reports.
-            schema(
-                REPORT_V1,
-                serde_json::from_str(REPORT_V1_SCHEMA)
-                    .expect("a committed schema; a test reads it"),
-            ),
+            // The reports Board 0.1.9 and 0.1.3 printed, kept for readers of old reports.
+            schema(REPORT_V2, committed(REPORT_V2_SCHEMA)),
+            schema(REPORT_V1, committed(REPORT_V1_SCHEMA)),
         ];
         let former = (RENAMED.iter().zip(FORMER_SCHEMAS)).map(|((old, _), text)| {
             schema(
@@ -119,16 +123,20 @@ fn logical(path: &str) -> Result<LogicalPath, PluginError> {
 /// What the `check` capability does, as its manifest describes it.
 const CHECK: &str = "Check the rules under a path, `/` when left out, measuring only the files \
     under it. A rule with no checker is described. `passed` is false when a budget is over, a pin \
-    is behind, a file is unreadable or a zero rule's measures are not all 0 in its suite's latest \
-    run; fails when a rule is degraded or a version checker's capture is invalid.";
+    is behind, a pattern matches, a doc is over its tree level's budget, too deep or unreached, a \
+    link is broken, a repository lacks a file an exists rule requires, a file is unreadable or a \
+    zero rule's measures are not all 0 in its suite's latest run; fails when a rule is degraded or \
+    a version checker's capture or pattern is invalid.";
 
 /// The record types the plugin ships: its own, then those before the
 /// rename.
-const TYPES: [&str; 7] = [
+const TYPES: [&str; 9] = [
     RuleRecord::TYPE,
+    RULE_V1,
     SourceRecord::TYPE,
     GroupRecord::TYPE,
     ReportRecord::TYPE,
+    REPORT_V2,
     REPORT_V1,
     RENAMED[0].0,
     RENAMED[1].0,
@@ -136,7 +144,7 @@ const TYPES: [&str; 7] = [
 
 /// What the `report` capability does, as its manifest describes it, with
 /// the commands help shows at its top.
-const REPORT: &str = "Print one rules/report/v2 document of every rule, group and compliance \
+const REPORT: &str = "Print one rules/report/v3 document of every rule, group and compliance \
     suite that reaches a repository: each rule's result, each group's rolled-up state, each \
     suite's newest clean full run and the commits since it, where the repository's own rules \
     differ from the imposed set, every refusal, and the GitHub Actions run that made it, null \
@@ -146,7 +154,7 @@ const REPORT: &str = "Print one rules/report/v2 document of every rule, group an
     board rules report --path /repos/app --repository owner/app   # clone without origin\n\
     board rules report --path /repos/app --imposed /rules/imposed # set not at /rules\n\
     board rules report --path /                                   # repository is its own board\n\
-    board schemas show rules/report/v2";
+    board schemas show rules/report/v3";
 
 fn manifest() -> Value {
     let settings = || SchemaSettings::draft2020_12().for_serialize();

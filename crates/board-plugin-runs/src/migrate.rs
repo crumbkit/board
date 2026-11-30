@@ -33,8 +33,9 @@ const BULK: &str = "migrate suites";
 const LISTED: usize = 100;
 /// The type of an eval, whose name or `suites` may name a suite.
 const EVAL: &str = "evals/eval/v1";
-/// The type of a rule, whose zero checker may name a suite.
-const RULE: &str = "rules/rule/v1";
+/// The types of a rule, whose zero checker may name a suite. A v2 rule is a
+/// v1 rule that may also hold a tree or an exists checker.
+const RULES: [&str; 2] = ["rules/rule/v1", "rules/rule/v2"];
 /// The words the apply-standard skill starts a suite's method with.
 const APPLY_STANDARD: &str = "Audited by the apply-standard skill";
 /// The endings of a name rule 4 reads as a test suite's.
@@ -161,15 +162,17 @@ impl Neighbours {
             );
             evals.push(path);
         }
-        for (_, _, text) in own(host, RULE)? {
-            let rule = body(&text);
-            let checker = rule.get("checker");
-            if checker.and_then(|checker| checker.get("check")) == Some(&json!("zero"))
-                && let Some(suite) = checker
-                    .and_then(|checker| checker.get("suite"))
-                    .and_then(Value::as_str)
-            {
-                zeroed.push(suite.to_owned());
+        for kind in RULES {
+            for (_, _, text) in own(host, kind)? {
+                let rule = body(&text);
+                let checker = rule.get("checker");
+                if checker.and_then(|checker| checker.get("check")) == Some(&json!("zero"))
+                    && let Some(suite) = checker
+                        .and_then(|checker| checker.get("suite"))
+                        .and_then(Value::as_str)
+                {
+                    zeroed.push(suite.to_owned());
+                }
             }
         }
         Ok(Self {

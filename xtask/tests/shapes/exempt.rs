@@ -16,19 +16,25 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 120] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 132] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     (".board/rules/report/v2", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
+    (".board/rules/report/v3", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     (".board/rules/report/v1", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     (".board/rules/report/v2", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
+    (".board/rules/report/v3", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     (".board/rules/report/v1", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
     (".board/rules/report/v2", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
+    (".board/rules/report/v3", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
     (".board/rules/report/v1", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
     (".board/rules/report/v2", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
+    (".board/rules/report/v3", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
     (".board/rules/rule/v1", "/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
+    (".board/rules/rule/v2", "/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     (".board/rules/rule/v1", "/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
+    (".board/rules/rule/v2", "/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     // The schemas the plugins ship.
     ("artifacts/artifact/v1", "/area/-", Local, "an area tag groups only artifacts, for finding neighbouring work"),
     ("artifacts/artifact/v1", "/first_seen", UntilAdopted, "Timestamp, as plans' (audit rows 37 to 41)"),
@@ -99,14 +105,20 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 120] = [
     ("review/report/v1", "/source", UntilAdopted, "Url (audit row 13)"),
     ("rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     ("rules/report/v2", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
+    ("rules/report/v3", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     ("rules/report/v1", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     ("rules/report/v2", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
+    ("rules/report/v3", "/rules/-/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     ("rules/report/v1", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
     ("rules/report/v2", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
+    ("rules/report/v3", "/rules/-/zero/measures/{key}", UntilAdopted, "Prose: a measure's value as a label, as runs/run/v1's measures"),
     ("rules/report/v1", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
     ("rules/report/v2", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
+    ("rules/report/v3", "/suites/-/run/failed/-/case", UntilAdopted, "Slug, as runs/run/v1's case ids, once runs adopts it (audit row 55)"),
     ("rules/rule/v1", "/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
+    ("rules/rule/v2", "/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
     ("rules/rule/v1", "/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
+    ("rules/rule/v2", "/checker/measures/-", Local, "a measure name is any key a run of the named suite records under measures, which runs leaves free"),
     ("runs/run/v1", "/finished", UntilAdopted, "Timestamp (audit row 41)"),
     ("runs/run/v1", "/host/arch", UntilAdopted, "an inline enum (audit row 54)"),
     ("runs/run/v1", "/host/os", UntilAdopted, "an inline enum (audit row 53)"),

@@ -17,6 +17,37 @@
   `tasks/task/v3` gains `stands_for` in place, and a board that still
   holds the earlier copy of that schema refuses a task that carries it
   until it holds the new one.
+- A rule can hold a docs tree to a word or byte budget for each folder
+  level, and can require that each repository it names holds one of its
+  files. A tree rule counts only `.md` files as docs, so an image under
+  docs/ is not measured. These are the `tree` and `exists` checkers of a new rule type,
+  `rules/rule/v2`, which is `rules/rule/v1` with the two checkers; Board
+  reads both, and a v1 rule reads as before. From a repository's root,
+  DOCS.md is level 1, docs/<a>.md level 2, and so on, a folder's README.md
+  counts at the folder's level, a doc deeper than the rule's `levels` is
+  too deep, and `exclude` leaves files out, such as `docs/decisions/*`.
+  With `links` on, a tree rule also lists each doc that no chain of
+  relative Markdown links from DOCS.md reaches and each relative link
+  whose target is missing; a link inside a fenced code block is never
+  followed. `board rules check` lists both kinds in a new `trees` list,
+  at most 20 findings a row with a count of the rest, and any finding makes
+  `passed` false. An exists rule's row appears under any checked path that
+  holds a repository it names, even when no file matches. The rules Claude
+  Code mod shows a tree rule as
+  `(now 3 docs over budget, 2 too deep, 5 unreached in 14 repositories)`
+  and an exists rule as `(now every required doc exists)` or
+  `(now missing in 2 of 14 repositories)`.
+- `board rules report` prints `rules/report/v3`. Its rows give a pattern
+  rule's matches in `findings` and its result as `within` or `matched`,
+  where v2 gave `written`; a tree rule's `over_level`, `too_deep`,
+  `unreached` and `broken_links`, with the result `over`, `unlinked` or
+  `within`; and an exists rule's `missing`, the repository's name, with
+  the result `missing` or `within`. A pattern rule whose file cannot be
+  read or whose expression is invalid is one `unreadable` row, and the
+  report still answers. Board still ships the `rules/report/v2` schema for
+  readers of older reports. A reader of the report, such as a dashboard,
+  must accept `rules/report/v3` before a release with this change reaches
+  the CI runs that publish reports.
 - The new `foreign` plugin writes foreign references, `foreign/ref/v1`
   records at `/foreign/<slug>` that stand for a record in another board, a
   page, or a thing that is only named. `board foreign add --title <t>
