@@ -24,7 +24,10 @@
       "description": "The question the run left for the owner, whose `blocks` names the\nchange.",
       "format": "board-ref",
       "type": "string",
-      "x-board-type": "plans/question/v1"
+      "x-board-type": [
+        "plans/question/v1",
+        "plans/question/v2"
+      ]
     },
     "reason": {
       "description": "Why the run stopped.",

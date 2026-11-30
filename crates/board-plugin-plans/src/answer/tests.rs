@@ -88,7 +88,7 @@ fn an_answer_is_one_put_of_the_new_answer_and_the_question_unchanged() {
         host.puts.take(),
         [vec![
             json!({"path": "/projects/a/answers/q", "expect": "none", "record": {
-                "$type": "plans/answer/v1",
+                "$type": "plans/answer/v2",
                 "question": QUESTION,
                 "choice": "b",
                 "words": "Stay.",
@@ -133,7 +133,8 @@ fn a_question_quoted_in_sql_is_read_by_its_own_path() {
              WHERE q.logical = '/projects/o''brien/questions/q' \
              UNION ALL SELECT 'answer', a.logical, a.type, a.blob, a.body, NULL, NULL, NULL \
              FROM records a, records q \
-             WHERE q.logical = '/projects/o''brien/questions/q' AND a.type = 'plans/answer/v1' \
+             WHERE q.logical = '/projects/o''brien/questions/q' \
+             AND a.type IN ('plans/answer/v1', 'plans/answer/v2') \
              AND {}",
             crate::question::NAMES,
             own = "'/' || CASE WHEN q.path LIKE '%.json' THEN substr(q.path, 1, length(q.path) - 5) ELSE q.path END",
@@ -376,7 +377,7 @@ fn the_board_holds_the_answer_and_the_question_unchanged_after_the_call() {
     assert_eq!(
         read("projects/a/answers/q.json"),
         json!({
-            "$type": "plans/answer/v1",
+            "$type": "plans/answer/v2",
             "question": QUESTION,
             "choice": "a",
             "words": "Go.",
@@ -594,4 +595,19 @@ fn a_mounted_question_blocking_a_change_is_not_attached_and_its_root_twin_is() {
         assert_eq!(host.calls.borrow().len(), usize::from(attached), "{path}");
         assert_eq!(host.puts.borrow().len(), 1, "{path}");
     }
+}
+
+/// Test 13: an answer to a `plans/question/v2` is a `plans/answer/v2`, as an
+/// answer to a v1 question now is, and the question is left unchanged.
+#[test]
+fn an_answer_to_a_v2_question_is_a_v2_answer() {
+    let typed = json!({
+        "$type": "plans/question/v2",
+        "options": [{"id": "a", "text": "Go.", "approves": "/changes/t/plans/1"}, {"id": "b", "text": "Stay."}],
+    });
+    let host = at_now(rows("plans/question/v2", &typed, &[]));
+    answer(&host, &json!({"path": QUESTION, "option": "a"})).unwrap();
+    let puts = host.puts.take();
+    assert_eq!(puts[0][0]["record"]["$type"], json!("plans/answer/v2"));
+    assert_eq!(puts[0][1]["record"]["$type"], json!("plans/question/v2"));
 }

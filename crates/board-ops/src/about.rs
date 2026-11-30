@@ -254,7 +254,7 @@ macro_rules! own_path {
 /// Every answer's source and the question it names, read once.
 const NAMED: &str = "WITH named AS MATERIALIZED (SELECT a.source AS source, \
     CAST(json_extract(a.body, '$.question') AS TEXT) AS target \
-    FROM records a WHERE a.type = 'plans/answer/v1') ";
+    FROM records a WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2')) ";
 
 /// True when an answer in `named` names the question `q`, read as the
 /// plans plugin reads it.

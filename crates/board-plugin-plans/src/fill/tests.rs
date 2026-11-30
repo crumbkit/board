@@ -22,6 +22,9 @@ fn plans_fills_who_and_when_of_a_question_and_a_decision_and_a_questions_status(
             ("plans/question/v1", "by"),
             ("plans/question/v1", "asked"),
             ("plans/question/v1", "status"),
+            ("plans/question/v2", "by"),
+            ("plans/question/v2", "asked"),
+            ("plans/question/v2", "status"),
             ("plans/decision/v1", "by"),
             ("plans/decision/v1", "decided"),
         ]

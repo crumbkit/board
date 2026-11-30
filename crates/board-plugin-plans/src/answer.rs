@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 #[cfg(test)]
 pub(crate) use crate::question::question_sql;
 use crate::question::{self, answer_path_of, refused};
-use crate::records::{AnswerRecord, CHANGE_TYPES};
+use crate::records::{AnswerV2Record, CHANGE_TYPES};
 
 /// The owner's answer to the question at `path`.
 #[derive(Deserialize, JsonSchema)]
@@ -154,7 +154,7 @@ pub(crate) fn answer(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         .unwrap_or_default();
     let answered = board_model::utc_seconds(host.settings().now);
     let mut record = Map::new();
-    record.insert("$type".to_owned(), json!(AnswerRecord::TYPE));
+    record.insert("$type".to_owned(), json!(AnswerV2Record::TYPE));
     // A reference is read from the root of the board it is in, and the
     // answer lands in the question's board.
     record.insert("question".to_owned(), json!(asked.own));

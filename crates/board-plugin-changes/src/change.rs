@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::board::{self, body, readable, rows, text, tree_codes};
 use crate::gates::Revision;
+use crate::gates::typed::{ANSWER_TYPES, QUESTION_TYPES};
 use crate::records::{
     AttemptRecord, ChangeRecord, ChangeV1, DONE, DROPPED, Kind, PULL_TYPE, PlanRecord,
     PrototypeRecord, RUN_V1, State, TASK_TYPES, is_final,
@@ -48,14 +49,20 @@ pub(crate) struct Referenced {
 
 /// Whether `found`, a referenced record's type, counts as `wanted`, a type
 /// a stored flow names: the two types an attempt has had, two versions of
-/// a task, or a github type and the v2 that replaced it, so a stored flow
-/// that names github/pull/v1 or github/issue/v1 reads the v2 records
-/// `github migrate` writes.
+/// a task, the two versions of a question or of an answer, or a github type
+/// and the v2 that replaced it, so a stored flow that names github/pull/v1
+/// or github/issue/v1 reads the v2 records `github migrate` writes.
 fn same_kind(found: &str, wanted: &str) -> bool {
     [found, wanted]
         .iter()
         .all(|each| [AttemptRecord::TYPE, RUN_V1].contains(each))
         || [found, wanted].iter().all(|each| TASK_TYPES.contains(each))
+        || [found, wanted]
+            .iter()
+            .all(|each| QUESTION_TYPES.contains(each))
+        || [found, wanted]
+            .iter()
+            .all(|each| ANSWER_TYPES.contains(each))
         || board_plugin_github::records::REPLACED.contains(&(wanted, found))
 }
 

@@ -39,6 +39,20 @@ so it is written at its path. Its schema declares its folder too, so
   `outcome: already_answered` and a `line` that says so. Any other answer to an
   answered question is refused with `plans::answer::already_answered`, which
   names the stored answer.
+- `plans/question/v2` at the same path is a `plans/question/v1` whose
+  options may carry three typed fields, which owner checks read in place
+  of the option's text: `approves`, the `changes/plan/v1` revision choosing
+  the option approves; `clears`, a list of `{conformance, difference}`
+  entries naming each UX difference it accepts by its
+  `changes/conformance/v1` record and the difference's `id`; and `refs`, the
+  `changes/understanding/v1`, `changes/flow/v1`, `evals/eval/v1` and
+  `artifacts/version/v1` records it concerns. `plans.ask` writes v2. An
+  option of a v1 question has none of these fields, so an answer to it
+  approves, clears and concerns nothing.
+- `plans/answer/v2` at `/projects/<project>/answers/<id>` answers a question
+  of either version and has the fields of a `plans/answer/v1`;
+  `plans.answer` and the questions pane write it. Board keeps reading v1
+  answers.
 - `plans/answer/v1` at `/projects/<project>/answers/<id>`, with its question's
   id. `question` references the question; `choice` names an option's `id`, and
   is left out when the owner's words choose no option; `words` holds the owner's words verbatim; `answered` is when.
@@ -70,20 +84,19 @@ so it is written at its path. Its schema declares its folder too, so
 Such a stub names its plugin and hook in `written_by`, such as
 `runs/pr-create`, and the agent fills in `why` on its next turn.
 
-The changes plugin's owner checks count a decision as the owner's only when
-its `written_by` is empty and its `by.person` is a string that is not empty.
-They count an answer as the owner's when its `by.person` or its
-`written_by` is a string that is not empty, since an answer's `written_by`
-names the owner's surface. They compare the person with no name, so any
-writer can set it, and any writer can set `written_by` too. Only the owner's
-Touch ID approval of `changes.approve` proves the owner chose; the questions
-pane asks for it after an answer whose chosen option names the change it was
-attached to. An option that names `<change>#<check id>` names a check,
+The changes plugin's owner checks count an answer or a decision only when
+the owner signed it, in a round of `changes round` that names it with its
+current content. A signed `changes.approve` counts only as the owner's
+approval of the plan revision it names. Any writer
+can set `by.person` and `written_by`, so no gate reads them. The questions
+pane asks one round of the answers it recorded when its list empties or the
+owner presses "Sign answers". An option that names `<change>#<check id>` names a check,
 not the change, so it waives that check and asks for no approval. A
 decision approves a change's plan only when its `decides` is the plan
 revision it approves and its `refs` name the change; what its words say never decides
 it. An agent that records an approval the owner gave in chat names the
-owner as `person` and quotes the owner's words in `why`:
+owner as `person`, quotes the owner's words in `why`, and then asks the
+owner to sign the decision in a round:
 
 ```json
 {
@@ -139,14 +152,14 @@ and `blocking`, less the questions that block a change its Ready to land
 button counts.
 
 `board call plans.ask` with `{"project": "<project>", "question": {...}}` on
-stdin files a question, the record as a `plans/question/v1` holds it, under
+stdin files a question, the record as a `plans/question/v2` holds it, under
 `/projects/<project>/questions/`, open and asked now unless it says when.
 `board plans ask --project <project> --stdin` with the question on stdin
 merges the flag with it; without `--stdin`, Board does not read stdin. The question's fields may also sit at the top level beside
 `project`, as `{"project": "<project>", "question": "<text>", "by": {...}}`:
 when `question` is not an object, every field but `project` is read as the
 question's, `recommended` as `recommendation` unless `recommendation` is
-also given, and a field `plans/question/v1` does not hold is dropped. The
+also given, and a field `plans/question/v2` does not hold is dropped. The
 call's warnings name each field moved or dropped. A flat question without
 `question` text or `by` is refused with `board::plugin::bad_input` naming
 the missing field and each field dropped. It first looks in
@@ -161,6 +174,17 @@ the project for a question that asks the same words, matched as
   the `answer` (`path`, `choice`, `words`) and `decisions`, the decisions
   whose `refs` name the question or the answer. Nothing is filed.
 - Otherwise the question is filed: `outcome` is `filed` and `path` is new.
+
+Before it reads or writes, `plans.ask` checks each option's typed fields
+against the board: an `approves` must name a `changes/plan/v1`, a `clears`
+entry a `changes/conformance/v1` that lists a difference with that `id`, and
+a `refs` entry a record of one of the four types `refs` takes. It refuses
+with `plans::ask::unread_reference` when Board reads no record at a named
+path, `plans::ask::wrong_reference` when the record is of another type, and
+`plans::ask::unknown_difference` when the conformance record lists no
+difference with that id, and `plans::ask::repeated_difference` when it
+gives that id to more than one difference; each names the field and the
+path, and nothing is written.
 
 Each output carries `line`, one sentence that says what happened. A
 question its schema refuses, such as one whose `by` names neither a session
@@ -256,7 +280,7 @@ and `outcomes`. It reads changes of `changes/change/v2` only.
 Code mod's pane, Board.app and the ask skill all answer through it.
 `--option` is one of the question's option ids, or `none` with `--words`; a question with an option whose id is `none` takes
 `--option none` as that option. `--words` defaults to the chosen option's
-text. It writes one commit of two lines: a new `plans/answer/v1` at the
+text. It writes one commit of two lines: a new `plans/answer/v2` at the
 question's id under `answers/`, answered now, with no `choice` when `none`
 chooses no option, whose `question` names the
 question by its path in the board the answer lands in, and the question with its content unchanged,
@@ -282,9 +306,9 @@ question (`plans::answer::already_answered`), the question's status is not
 (`plans::answer::unknown_option`), or the option is `none` without words
 (`plans::answer::words_needed`). A question changed after the read fails with
 `plans::board::refused`, carrying Board's `board::put::stale`. It asks for no
-Touch ID. The pane then runs `changes.approve` on the attached change when
-the chosen option's text names it, and the owner approves that effect with
-Touch ID.
+Touch ID. The pane keeps the path of each answer it records, and asks the
+owner to sign them all with one `changes.round` when its list empties or he
+presses "Sign answers".
 
 `board plans withdraw --path <question> --reason <text>` withdraws a
 question that no longer matters: it rewrites the question with `status:
