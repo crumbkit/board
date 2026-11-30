@@ -7,6 +7,7 @@
 mod available;
 mod claim;
 mod dates;
+mod followed;
 mod lines;
 mod listing;
 mod migrate;

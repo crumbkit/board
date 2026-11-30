@@ -55,6 +55,26 @@
   `id`. A question whose answer chose another id, such as `keep`, clears
   nothing. The detail names why a difference still blocks
   with a `changes::ux::question_*` or `changes::ux::acceptance_*` code.
+- `board call rules.check --path /` is faster. It reads the files each
+  rule's `applies_to` reaches from the references the index already keeps
+  for the rule, through the same snapshot as its other queries, in place of
+  a second snapshot of the whole board. A rule the index keeps no
+  references for is still answered through `refs`. The output is unchanged.
+- A task can stand for a task in another board. `board tasks add --title
+  <t> --stands-for <path>`, with the far task's path through a mount,
+  writes a foreign reference to it with `foreign.add`, or reuses the one
+  there is, and writes the task in the board's own tree with a new
+  optional `stands_for` field naming it. `board tasks available` and
+  `board tasks tree` give each task a `through` row read live with
+  `foreign.resolve`: the far task's state, path, title and status, or
+  `{"unavailable": <code>}` for a stand-in whose reference does not
+  resolve, while the others still resolve. A stand-in's status follows the
+  far task's until it is marked done or dropped locally; a far status
+  other than open, done or dropped leaves the local one and sets
+  `through.status_ignored`.
+  `tasks/task/v3` gains `stands_for` in place, and a board that still
+  holds the earlier copy of that schema refuses a task that carries it
+  until it holds the new one.
 - A rule can hold a docs tree to a word or byte budget for each folder
   level, and can require that each repository it names holds one of its
   files. A tree rule counts only `.md` files as docs, so an image under

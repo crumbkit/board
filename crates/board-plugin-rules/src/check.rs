@@ -465,42 +465,6 @@ pub(crate) fn scope(host: &dyn Host, path: &str) -> Result<LogicalPath, PluginEr
     Ok(answer.map_err(|e| refused(&e))?.display)
 }
 
-/// For each of `controls`, the display path of each entry its `applies_to`
-/// reaches, every link replaced by its target. One `refs` answers every
-/// control, and no controls ask none.
-fn referenced(
-    host: &dyn Host,
-    controls: &[&str],
-) -> Result<BTreeMap<String, BTreeSet<LogicalPath>>, PluginError> {
-    if controls.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let paths = (controls.iter())
-        .map(|control| logical(control))
-        .collect::<Result<Vec<LogicalPath>, PluginError>>()?;
-    let refused = |error: &RefsError| PluginError::board_refused("rules", "refs", &error.refusal());
-    let answers = host
-        .refs(&paths, Absent::Refuse, &[])
-        .map_err(|e| refused(&e))?;
-    let mut found = BTreeMap::new();
-    for (control, answer) in controls.iter().zip(answers) {
-        let report = answer.map_err(|e| refused(&e))?;
-        let reached = (report.from.iter())
-            .filter(|outgoing| outgoing.pointer.starts_with("/applies_to/"))
-            .filter_map(|outgoing| {
-                let location = outgoing.location.as_ref()?;
-                Some(
-                    location
-                        .display_path()
-                        .unwrap_or_else(|| outgoing.target.clone()),
-                )
-            })
-            .collect();
-        found.insert((*control).to_owned(), reached);
-    }
-    Ok(found)
-}
-
 /// Each of `paths`, read through one `get_each`: its bytes, or Board's code
 /// for why it cannot be read.
 pub(crate) fn read(
@@ -764,11 +728,13 @@ fn degraded(broken: &[(String, Value)]) -> PluginError {
 pub(crate) mod patterns;
 mod reach;
 mod readings;
+mod referenced;
 pub(crate) mod trees;
 mod unread;
 
 pub(crate) use reach::{Reached, reach};
 pub(crate) use readings::{FileRows, Reach, file_rows};
+use referenced::referenced;
 use unread::unreadable_controls;
 #[cfg(test)]
 pub(crate) use unread::{TargetState, target_state, unread_detail};

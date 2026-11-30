@@ -18,6 +18,7 @@ mod migrate;
 mod owner;
 mod refs;
 mod schema;
+mod stands_for;
 mod trees;
 mod write;
 
