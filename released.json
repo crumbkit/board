@@ -22382,8 +22382,6 @@
     "projects::board::refused",
     "projects::call::bad_input",
     "projects::call::unknown_capability",
-    "projects::changes::unlinked",
-    "projects::evals::unlinked",
     "projects::project::invalid",
     "projects::project::misplaced",
     "projects::project::not_found",
