@@ -58,6 +58,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "evaluate",
             "from-standards",
             "migrate",
+            "owed",
             "report",
             "for-stage"
         ]
@@ -548,7 +549,7 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_check_is_answered() {
     assert_eq!(refused.code, "rules::call::unknown_capability");
     assert_eq!(
         refused.message,
-        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
+        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate, owed and report"
     );
     let check: CapabilityName = "check".parse().unwrap();
     let answered = Rules.call(&host, &check, json!({})).unwrap();

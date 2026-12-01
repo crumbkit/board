@@ -32,6 +32,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `plugin`, `skills` | see docs/plugins.md |
 | `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`, `unbound`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
 | `changes::approve` | `too_long`, `hidden_character`: the answer the approval follows cannot be read whole; `unshown`: its option sets `clears`, or `refs` naming a record the statement does not list; each refuses before the owner is asked (cannot write); see docs/architecture/writes/rounds/README.md |
+| `rules::owed` | `orphan` (a marker names no obligation that lists its file, or gives no next step) and `unmarked` (a file an obligation lists holds no marker): findings in `rules check`'s `owed` section that set `passed` false and refuse no write (warns); `not_adopted`, the warning for a repository that holds no marker yet; see plugins/rules/README.md, Owed markers |
 | `share::to` | `other_board` (cannot write); see plugins/share/README.md |
 | `plans::ask` | `unread_reference`, `wrong_reference`, `unknown_difference`, `repeated_difference`: an option's `approves`, `clears` or `refs` names no record, a record of another type, a difference id its conformance record does not list, or one it gives to two differences; refuses before writing (cannot write); see plugins/plans/README.md |
 | `settings` | `asked`, `refused`, `from_plugin`, `no_personal`, `not_found`, `unsigned`; see docs/architecture/writes/effects.md |

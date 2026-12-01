@@ -191,6 +191,48 @@ The plugin ships both schemas. `board plugin enable rules` writes them to
 `.board/types/controls/`, which Board still reads until a later pull request
 of the rename deletes them.
 
+## Owed markers
+
+An obligation records work a landed change left owed. The code it is owed
+in carries a marker on or above the shortcut: a comment that holds
+`owed`, a colon, the rule's path, ` - ` and the next step, written in
+docs as `owed: <rule path> - <next step>`. A marker counts after a comment
+opener (`//`, `#`, `/*`, `*`, `--` or `;`). In Markdown and HTML it counts
+only inside `<!-- -->`, so prose that quotes a marker does not count. A
+file with no comment syntax, such as `.json` or `.lock`, is never scanned
+and never needs a marker. A marker names a board rule by its path in the
+board, and a rule a mounted repository or board holds by its path from
+that repository's root.
+
+`check` scans the files of each mounted repository that holds the path or
+lies under it, and gives an `owed` section, left out when the path holds
+no obligation and no marker. Only files under the path give findings, and
+`passed` is false on either of two:
+
+- `rules::owed::orphan`: a marker names a path that holds no rule, a
+  standing rule, or an obligation that does not list the marker's file
+  in `applies_to` or `paths`, or it gives no next step.
+- `rules::owed::unmarked`: a file an obligation's `applies_to` references,
+  or a glob-free `paths` entry names, holds no marker naming the
+  obligation; or a `paths` glob matches files and none of them holds one.
+
+A repository that holds no marker yet reports each unmarked file as
+`rules::owed::not_adopted` instead, with one warning naming the repository
+and its obligations, and passes. Once it holds one marker, every unmarked
+file there fails. A file Board cannot read is listed in the row's
+`unreadable`, and `passed` is false.
+
+The markers of each blob are cached by blob id in Board's cache directory,
+so a later check reads only the files that changed. `board rules owed
+--path <path>` lists the same section and exits 0 whatever it finds: each
+obligation with its summary, `owed_by`, close line, the file, line and next
+step of each marker, and each unmarked file, those with an unmarked file
+first, then each orphan marker.
+
+When the work lands, one commit removes the shortcut and its markers, and
+the close line deletes the rule. Until both are done, `check` fails as
+unmarked or as orphaned.
+
 ## Rules registered against a stage
 
 A rule whose `show` is `{"stage": ..., "agent": ...}` gives what it

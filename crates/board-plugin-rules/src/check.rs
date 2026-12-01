@@ -31,8 +31,9 @@ pub(crate) struct Input {
 /// budget and version rule measured over the files under the path.
 /// `passed` is false when a budget is over its max, a file pins a version
 /// older than a rule's, a pattern matches a file, a tree or exists rule
-/// finds anything, a file is unreadable, or a zero rule's state is not
-/// `zero`.
+/// finds anything, a file is unreadable, a zero rule's state is not
+/// `zero`, a marker names no obligation that lists its file, or a file an
+/// obligation lists holds no marker naming it.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
@@ -58,6 +59,11 @@ pub(crate) struct Output {
     /// when Board did not run from a checkout of a mount the check read.
     #[serde(skip_serializing_if = "Option::is_none")]
     checkout: Option<Unmeasured>,
+    /// Each obligation that reaches a file of a mounted repository under
+    /// the path, with its owed markers, and each marker no obligation
+    /// lists; left out when the path holds neither.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owed: Option<owed::Owed>,
 }
 
 pub(crate) use crate::index::Warning;
@@ -366,9 +372,11 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             ),
         })
         .collect();
+    let owed = owed::scan(host, &scope, &controls)?;
     let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
-    let all_read = unread.is_empty() && mounted.unread.is_empty();
-    warnings.extend(unread.into_iter().chain(mounted.warnings()));
+    // Every control and mount was read, and no owed marker or marked file is missing.
+    let clean = unread.is_empty() && mounted.unread.is_empty() && owed.passed;
+    warnings.extend((unread.into_iter().chain(mounted.warnings())).chain(owed.warnings));
     let stated = stated(
         &applying,
         &controls,
@@ -392,7 +400,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         *shadows = mounted.shadowed(rule);
     }
     let output = Output {
-        passed: all_read
+        passed: clean
             && passed(&measured_controls, &versions, &zeros)
             && patterned.iter().all(patterns::Patterned::passed)
             && treed.iter().all(trees::Treed::passed),
@@ -405,6 +413,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         read,
         warnings,
         checkout,
+        owed: owed.owed,
     };
     Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
 }
@@ -725,6 +734,7 @@ fn degraded(broken: &[(String, Value)]) -> PluginError {
     }
 }
 
+pub(crate) mod owed;
 pub(crate) mod patterns;
 mod reach;
 mod readings;

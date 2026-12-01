@@ -317,8 +317,9 @@ fn check_reads_every_controls_references_in_one_query_and_reads_none_when_no_con
     check(&host, &json!({})).unwrap();
     assert_eq!(
         host.queries(),
-        5,
-        "degraded controls, controls, their references, matched files and mounts"
+        6,
+        "degraded controls, controls, their references, matched files, mounts, and the \
+         mounted files the owed markers are scanned in"
     );
     let refs: Vec<Call> = (host.resolved().into_iter())
         .filter(|call| matches!(call, Call::Refs(_)))

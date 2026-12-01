@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Code marks each owed shortcut with a comment that names the obligation
+  and the next step, written in docs as `owed: <rule path> - <next step>`.
+  `board rules check` gains an `owed` section and fails with
+  `rules::owed::orphan` when a marker names no obligation that lists its
+  file or gives no next step, and with `rules::owed::unmarked` when a file
+  an obligation lists holds no marker. A mounted repository with no marker
+  yet only warns, with `rules::owed::not_adopted`. `board rules owed
+  --path <path>` lists each obligation with the file and line of each of
+  its markers. Board's own obligations carry their markers, so
+  `board rules check --path` on Board's repository passes the new section.
 - Each board has an id of its own: 26 lowercase Crockford base32
   characters of random bits, held as `board_id` in the `min_board` object
   of `.board/board.json`, beside `version`, `built` and `ids`. `board
