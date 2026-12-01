@@ -796,28 +796,39 @@ fn turning_on_refuses_while_the_setting_itself_is_a_link_and_asks_once_it_is_gon
     assert_eq!(asked["answer"], "asked", "{asked}");
 }
 
-/// Whether the sqlite3 program can be started. CI's git-floor jobs run in a
-/// container without it, so there the forged-cache test checks only the
-/// unedited cache; the test jobs and a Mac have the program and forge it.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test starts the sqlite3 program to see whether it is installed"
-)]
-fn sqlite3_installed() -> bool {
-    std::process::Command::new("sqlite3")
-        .arg("-version")
-        .output()
-        .is_ok_and(|ran| ran.status.success())
+/// How the forged-cache test edits Board's index cache.
+#[derive(Clone, Copy, Debug)]
+enum Forge {
+    /// The cached body of the owner's answered approval gets another `op`.
+    Body,
+    /// The answered approval's worktree row names another file's blob.
+    Row,
 }
 
-/// Runs `sql` with the sqlite3 program on every index the personal board's
-/// runs keep in its cache folder, as an agent that points `XDG_CACHE_HOME`
-/// at a folder it owns can.
+/// The 40 hex digits right after the first `prefix` in `bytes`, and where
+/// they start, as a worktree row of Board's index stores a file's path, its
+/// logical path and then its blob.
+fn blob_after(bytes: &[u8], prefix: &[u8]) -> Option<(usize, Vec<u8>)> {
+    let start = bytes
+        .windows(prefix.len())
+        .position(|each| each == prefix)?
+        + prefix.len();
+    let blob = bytes.get(start..start + 40)?;
+    blob.iter()
+        .all(u8::is_ascii_hexdigit)
+        .then(|| (start, blob.to_vec()))
+}
+
+/// Edits, byte for byte, every index the personal board's runs keep in its
+/// cache folder, as an agent that points `XDG_CACHE_HOME` at a folder it
+/// owns can. SQLite keeps no checksum of a page, so a same-length edit is
+/// read back as stored. Board closes the index after each run, so the WAL
+/// is already folded into the file.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the test edits Board's index cache as an agent could, with the sqlite3 program"
+    reason = "the test edits Board's index cache as an agent could"
 )]
-fn forge_cache(personal: &Personal, sql: &str) {
+fn forge_cache(personal: &Personal, effect: &str, forge: Forge) {
     let mut forged = 0;
     for folder in std::fs::read_dir(personal.cache.path().join("board")).unwrap() {
         let folder = folder.unwrap().path();
@@ -828,19 +839,34 @@ fn forge_cache(personal: &Personal, sql: &str) {
             let file = file.unwrap().path();
             if file
                 .extension()
-                .is_some_and(|extension| extension == "sqlite")
+                .is_none_or(|extension| extension != "sqlite")
             {
-                let ran = std::process::Command::new("sqlite3")
-                    .arg(&file)
-                    .arg(sql)
-                    .output()
-                    .unwrap();
-                assert!(ran.status.success(), "{}", text(&ran.stderr));
-                forged += 1;
+                continue;
             }
+            let mut bytes = std::fs::read(&file).unwrap();
+            match forge {
+                Forge::Body => {
+                    let (from, to) = (b"changes.signed-rounds", b"changes.signed-roundz");
+                    while let Some(at) = bytes.windows(from.len()).position(|each| each == from) {
+                        bytes[at..at + to.len()].copy_from_slice(to);
+                        forged += 1;
+                    }
+                }
+                Forge::Row => {
+                    let row = format!("effects/answered/{effect}.json/effects/answered/{effect}");
+                    let (at, _) = blob_after(&bytes, row.as_bytes()).unwrap();
+                    let (_, other) = blob_after(&bytes, b"changes/t.json/changes/t").unwrap();
+                    bytes[at..at + 40].copy_from_slice(&other);
+                    forged += 1;
+                }
+            }
+            std::fs::write(&file, bytes).unwrap();
         }
     }
-    assert!(forged > 0, "no index in the cache folder");
+    assert!(
+        forged > 0,
+        "{forge:?} found nothing to edit in the cache folder"
+    );
 }
 
 /// Reviews a5 and b5's high finding: the owner's approvals are read from
@@ -851,26 +877,12 @@ fn forge_cache(personal: &Personal, sql: &str) {
 /// approval. The twin: the unedited cache reads the same.
 #[test]
 fn a_forged_index_cache_leaves_an_approved_on_board_on_as_the_unedited_cache_does() {
-    for forge in [
-        Some(
-            "UPDATE bodies SET body = json_set(body, '$.op', 'changes.other') \
-             WHERE json_extract(body, '$.op') = 'changes.signed-rounds'",
-        ),
-        Some(
-            "UPDATE worktree SET blob = \
-             (SELECT blob FROM worktree WHERE path = 'changes/t.json') \
-             WHERE path LIKE 'effects/answered/%'",
-        ),
-        None,
-    ] {
+    for forge in [Some(Forge::Body), Some(Forge::Row), None] {
         let personal = asked_off(APPROVE);
-        approved_then_removed(&personal);
+        let effect = approved_then_removed(&personal);
         assert_eq!(state(&personal), "on");
-        if let Some(sql) = forge {
-            if !sqlite3_installed() {
-                continue;
-            }
-            forge_cache(&personal, sql);
+        if let Some(forge) = forge {
+            forge_cache(&personal, &effect, forge);
         }
         let said = switch(&personal, &[]);
         assert_eq!(said["state"], "on", "{forge:?}: {said}");
@@ -913,4 +925,132 @@ fn an_approval_for_a_deleted_board_reads_this_board_on_and_one_for_a_board_that_
     assert!(why.contains("cannot be found"), "{why}");
     assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
     assert_eq!(approval(&personal).0, "missing");
+}
+
+/// Plants a pending `changes.signed-rounds` effect showing `record`, run in
+/// `directory` as the changes plugin's own process runs `board decide`, as
+/// any agent can: its id.
+fn planted(personal: &Personal, directory: &Path, record: &Value) -> String {
+    let ran = personal.run_as(
+        Some("changes"),
+        directory,
+        &[
+            "--json",
+            "decide",
+            "--capability",
+            "changes.signed-rounds",
+            "--path",
+            "/settings/signed-rounds",
+            "--record",
+            "-",
+        ],
+        &record.to_string(),
+    );
+    let document = json(&ran);
+    document["fields"]["effect"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{document}"))
+        .to_owned()
+}
+
+/// The record the owner's answered approval `effect` shows.
+fn approved_record(personal: &Personal, effect: &str) -> Value {
+    json_file(personal, &format!("effects/answered/{effect}.json"))["record"].clone()
+}
+
+/// Review b6's high finding: with `/settings` linked elsewhere, an agent
+/// plants a decide showing the owner's approved `on` at the new landing and
+/// refuses it with a plain `board answer`, which needs no signature. That
+/// refusal is not of the owner's own approval, so the board still reads on
+/// with the unreadable code. The twin: with no planted refusal it reads on
+/// the same way, and a refusal of the stored effect itself is the owner's
+/// answer (`a_refused_switch_leaves_the_state_and_a_rerun_asks_again`).
+#[test]
+fn a_refusal_planted_for_a_moved_landing_leaves_an_approved_on_board_on() {
+    for plant in [true, false] {
+        let personal = asked_off(APPROVE);
+        answered(&personal, &["--written_by", "plans/pane-answer"]);
+        let effect = approved(&personal, "on")["effect"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let removed = personal.run(&["rm", "/settings/signed-rounds"]);
+        assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+        let record = approved_record(&personal, &effect);
+        let elsewhere = json!({
+            "$type": "changes/signed-rounds/v1", "state": "off", "set": "2026-11-30T00:00:00Z",
+        });
+        put(&personal, "/elsewhere/x", &elsewhere);
+        put(
+            &personal,
+            "/settings",
+            &json!({"$type": "board/mount/v1", "path": "/elsewhere"}),
+        );
+        if plant {
+            let id = planted(&personal, personal.board.workdir(), &record);
+            assert_ne!(id, effect);
+            personal.answer(&id, "refuse");
+        }
+        let said = switch(&personal, &[]);
+        assert_eq!(said["state"], "on", "{plant}: {said}");
+        let why = said["why"].as_str().unwrap();
+        assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+        if plant {
+            assert!(why.contains("not of this approval"), "{why}");
+        }
+        assert_eq!(approval(&personal).0, "missing");
+    }
+}
+
+/// Review b6's high finding through macOS's `/System/Volumes/Data`
+/// firmlink: a decide planted from that path gets the alias root, and its
+/// unsigned refusal is not of the owner's approval, so a run from that path
+/// still reads on with the unreadable code. The twin: with no planted
+/// refusal it reads on the same way.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_refusal_planted_through_the_data_firmlink_leaves_an_approved_on_board_on() {
+    for plant in [true, false] {
+        let personal = asked_off(APPROVE);
+        let effect = approved_then_removed(&personal);
+        let record = approved_record(&personal, &effect);
+        let usual = personal.board.workdir().canonicalize().unwrap();
+        let firmlink = Path::new("/System/Volumes/Data").join(usual.strip_prefix("/").unwrap());
+        if plant {
+            let id = planted(&personal, &firmlink, &record);
+            personal.answer(&id, "refuse");
+        }
+        let ran = personal.run_in(&firmlink, &["--json", "call", "changes.signed-rounds"], "");
+        let document = json(&ran);
+        assert_eq!(ran.code, 0, "{document}");
+        let said = &document["data"]["output"];
+        assert_eq!(said["state"], "on", "{plant}: {said}");
+        let why = said["why"].as_str().unwrap();
+        assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    }
+}
+
+/// Reviews a6 and b6's low finding: an agent plants a pending `off` whose
+/// `set` is minutes after the time Board asked, which would never count
+/// once approved. The owner's `--state off` asks about a new record instead
+/// of reusing it. The twin: a planted `off` set no later than Board asked
+/// is the record the owner is asked about, as the command's own would be.
+#[test]
+fn turning_off_passes_over_a_planted_off_set_after_board_asked_and_reuses_one_set_no_later() {
+    for minutes in [3_u64, 0] {
+        let personal = asked_off(APPROVE);
+        approved_then_removed(&personal);
+        let at = std::time::SystemTime::now() + std::time::Duration::from_secs(minutes * 60);
+        let record = json!({
+            "$type": "changes/signed-rounds/v1", "state": "off", "set": board_model::utc(at),
+        });
+        let id = planted(&personal, personal.board.workdir(), &record);
+        let asked = switch(&personal, &["--state", "off"]);
+        assert_eq!(asked["answer"], "asked", "{asked}");
+        if minutes > 0 {
+            assert_ne!(asked["effect"], id.as_str(), "{asked}");
+        } else {
+            assert_eq!(asked["effect"], id.as_str(), "{asked}");
+        }
+    }
 }

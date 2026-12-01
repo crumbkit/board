@@ -375,3 +375,128 @@ fn a_labelled_answer_counts_for_the_revision_its_option_approves_and_a_decision_
         ]
     );
 }
+
+/// An answered `changes.signed-rounds` effect file's text.
+fn effect_text() -> String {
+    json!({
+        "$type": "board/effect/v1", "board": "/b", "plugin": "changes",
+        "op": "changes.signed-rounds", "path": "/settings/signed-rounds",
+    })
+    .to_string()
+}
+
+/// What [`super::stored::stored_within`] reads from `board`, with `most`
+/// files and `bytes` in each, as one word per file or the refusal.
+fn read_stored(
+    board: &board_scenario::Scenario,
+    most: usize,
+    bytes: u64,
+) -> Result<Vec<String>, String> {
+    use super::stored::{Stored, stored_within};
+    stored_within(board.workdir(), most, bytes).map(|found| {
+        (found.iter())
+            .map(|each| match each {
+                Stored::Ours { logical, .. } => format!("ours {logical}"),
+                Stored::Broken { id, why } => format!("broken {id}: {why}"),
+            })
+            .collect()
+    })
+}
+
+/// Reviews a6 and b6's test gap: the folders may hold as many files as the
+/// cap and no more; past it the read fails, so every board reads on.
+#[test]
+fn stored_reads_files_up_to_the_cap_and_refuses_one_more() {
+    use board_scenario::{Item, Scenario};
+    let board = Scenario::new();
+    let text = effect_text();
+    for id in ["a", "b", "c"] {
+        board.write(&format!("effects/answered/{id}.json"), Item::File(&text));
+    }
+    assert_eq!(
+        read_stored(&board, 3, 1 << 20).map(|found| found.len()),
+        Ok(3)
+    );
+    board.write("effects/pending/d.json", Item::File(&text));
+    let refused = read_stored(&board, 3, 1 << 20).unwrap_err();
+    assert!(refused.contains("more than 3"), "{refused}");
+}
+
+/// Review a6's low finding: a file of exactly the size limit is read, and
+/// one byte over it is a file Board cannot read, named by its size and not
+/// as an approval of `on`.
+#[test]
+fn stored_reads_a_file_at_the_size_limit_and_not_one_byte_over() {
+    use board_scenario::{Item, Scenario};
+    let board = Scenario::new();
+    let text = effect_text();
+    board.write("effects/answered/a.json", Item::File(&text));
+    let size = text.len() as u64;
+    assert_eq!(
+        read_stored(&board, 10, size),
+        Ok(vec!["ours /effects/answered/a".to_owned()])
+    );
+    let over = read_stored(&board, 10, size - 1).unwrap();
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert!(over[0].starts_with("broken a: "), "{over:?}");
+    assert!(
+        over[0].contains(&format!("more than {} bytes", size - 1)),
+        "{over:?}"
+    );
+    assert!(!over[0].contains("of on"), "{over:?}");
+    assert!(super::stored::MOST_BYTES >= 6 * board_model::MAX_DECIDE_BYTES as u64);
+}
+
+/// Reviews a6 and b6's test gap: an `<id>.json` that is a folder or a
+/// symbolic link is an answered file Board cannot read. The twin: the plain
+/// file is read.
+#[test]
+fn stored_reads_a_folder_or_link_named_as_an_effect_as_broken_and_a_plain_file_as_read() {
+    use board_scenario::{Item, Scenario};
+    let board = Scenario::new();
+    let text = effect_text();
+    board
+        .write("effects/answered/plain.json", Item::File(&text))
+        .write("effects/answered/folder.json/inner.txt", Item::File("x"))
+        .write("effects/answered/link.json", Item::Symlink("plain.json"));
+    let mut found = read_stored(&board, 10, 1 << 20).unwrap();
+    found.sort();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[0].starts_with("broken folder: "), "{found:?}");
+    assert!(found[0].contains("not a plain file"), "{found:?}");
+    assert!(found[1].starts_with("broken link: "), "{found:?}");
+    assert!(found[1].contains("not a plain file"), "{found:?}");
+    assert_eq!(found[2], "ours /effects/answered/plain");
+}
+
+/// Reviews a6 and b6's test gap and b6's low finding: an effect folder that
+/// cannot be listed, or that is a symbolic link, which `Host::decided` does
+/// not follow, makes the read fail, so every board reads on. The twin: the
+/// same files in plain folders are read.
+#[test]
+fn stored_refuses_an_unlistable_or_linked_effect_folder_and_reads_plain_folders() {
+    use board_scenario::{Item, Scenario};
+    let text = effect_text();
+    let unlistable = Scenario::new();
+    unlistable.write("effects/answered", Item::File("not a folder"));
+    assert!(read_stored(&unlistable, 10, 1 << 20).is_err());
+    for link in ["effects", "effects/answered"] {
+        let board = Scenario::new();
+        board.write("elsewhere/effects/answered/a.json", Item::File(&text));
+        board.write("elsewhere/answered/a.json", Item::File(&text));
+        let target = if link == "effects" {
+            "elsewhere/effects"
+        } else {
+            "../elsewhere/answered"
+        };
+        board.write(link, Item::Symlink(target));
+        let refused = read_stored(&board, 10, 1 << 20).unwrap_err();
+        assert!(refused.contains("symbolic link"), "{link}: {refused}");
+    }
+    let plain = Scenario::new();
+    plain.write("effects/answered/a.json", Item::File(&text));
+    assert_eq!(
+        read_stored(&plain, 10, 1 << 20),
+        Ok(vec!["ours /effects/answered/a".to_owned()])
+    );
+}

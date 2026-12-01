@@ -92,7 +92,13 @@ pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<
         }
     }
     for (each, why) in unconfirmed {
-        let line = format!("approval {} of on could not be confirmed: {why}", each.id);
+        // A file Board could not read is not called an approval of `on`:
+        // it may be any plugin's effect.
+        let line = if each.record.is_null() {
+            format!("answered effect {} could not be confirmed: {why}", each.id)
+        } else {
+            format!("approval {} of on could not be confirmed: {why}", each.id)
+        };
         let outranked = found.is_some_and(|(best, when)| {
             best.state == Switch::Off && moment(&each.set).is_some_and(|at| when > at)
         });
@@ -104,6 +110,14 @@ pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<
     }
     newest.approved = found.map(|(each, _)| each);
     newest
+}
+
+/// Whether `each`, set `at`, was set no later than the time Board asked the
+/// owner about it, as the command always sets its record before it asks.
+pub(crate) fn set_by_board(each: &Asked, at: SystemTime) -> bool {
+    (each.requested.as_deref())
+        .and_then(moment)
+        .is_some_and(|when| at <= when)
 }
 
 /// Why the approved `off` `each`, set `at`, does not count at `now`: dated

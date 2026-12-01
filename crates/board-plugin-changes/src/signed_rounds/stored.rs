@@ -8,20 +8,28 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use board_model::Effect;
+use board_model::{Effect, MAX_DECIDE_BYTES};
 use serde_json::Value;
 
 use super::CAPABILITY;
 use crate::round::root_of;
 
-/// The most effect files the two folders may hold together. Past it the
-/// read fails, so every board reads on; reading every file on each run
-/// costs time in proportion to their number.
-pub(crate) const MOST_FILES: usize = 10_000;
+/// The most `<id>.json` files the two folders may hold together, every
+/// plugin's counted, since an answered file of any plugin may hide an
+/// approval. Past it the read fails, so every board reads on; reading
+/// every file on each run costs time in proportion to their number.
+pub(crate) const MOST_FILES: usize = 100_000;
 
-/// The most bytes one effect file may hold. A larger answered file is read
-/// as one Board cannot read; a larger pending file is passed over.
-const MOST_BYTES: u64 = 1 << 20;
+/// The most bytes one effect file may hold: eight times the most a decide
+/// may show, above the largest effect Board writes, whose shown text JSON
+/// escapes to at most six bytes for each byte, plus the effect's other
+/// fields. A larger answered file is read as one Board cannot read; a
+/// larger pending file is passed over.
+pub(crate) const MOST_BYTES: u64 = 8 * MAX_DECIDE_BYTES as u64;
+
+/// The folders `stored` reads, which must be folders and not symbolic
+/// links, as `Host::decided` reads them.
+const FOLDERS: [&str; 3] = ["effects", "effects/answered", "effects/pending"];
 
 /// The type every effect file holds.
 const EFFECT: &str = "board/effect/v1";
@@ -44,6 +52,25 @@ pub(crate) enum Stored {
 /// A file that is not named `<id>.json` is left out, as Board's index
 /// leaves it out. `Err` says why the folders could not be read.
 pub(crate) fn stored(root: &Path) -> Result<Vec<Stored>, String> {
+    stored_within(root, MOST_FILES, MOST_BYTES)
+}
+
+/// [`stored`] with at most `most_files` files and `most_bytes` in each.
+pub(super) fn stored_within(
+    root: &Path,
+    most_files: usize,
+    most_bytes: u64,
+) -> Result<Vec<Stored>, String> {
+    for folder in FOLDERS {
+        let linked = std::fs::symlink_metadata(root.join(folder))
+            .is_ok_and(|meta| meta.file_type().is_symlink());
+        if linked {
+            return Err(format!(
+                "{folder} in the personal board's folder is a symbolic link, which Board does \
+                 not follow to the owner's answers"
+            ));
+        }
+    }
     let mut found = Vec::new();
     let mut files = 0;
     for folder in ["answered", "pending"] {
@@ -63,14 +90,14 @@ pub(crate) fn stored(root: &Path) -> Result<Vec<Stored>, String> {
                 continue;
             };
             files += 1;
-            if files > MOST_FILES {
+            if files > most_files {
                 return Err(format!(
-                    "the personal board holds more than {MOST_FILES} answered and pending \
+                    "the personal board holds more than {most_files} answered and pending \
                      effect files"
                 ));
             }
             let logical = format!("/effects/{folder}/{id}");
-            match read(&path)? {
+            match read(&path, most_bytes)? {
                 Ok(body) if body.get("op").and_then(Value::as_str) == Some(CAPABILITY) => {
                     found.push(Stored::Ours { logical, body });
                 }
@@ -91,14 +118,14 @@ pub(crate) fn stored(root: &Path) -> Result<Vec<Stored>, String> {
 /// Board can read, or why not. An effect for [`CAPABILITY`] is returned
 /// whole even when it does not parse as one, for the caller to judge. The
 /// outer `Err` is a file Board found but could not read.
-fn read(path: &Path) -> Result<Result<Value, String>, String> {
+fn read(path: &Path, most_bytes: u64) -> Result<Result<Value, String>, String> {
     let meta =
         std::fs::symlink_metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
     if !meta.is_file() {
         return Ok(Err("it is not a plain file".to_owned()));
     }
-    if meta.len() > MOST_BYTES {
-        return Ok(Err(format!("it holds more than {MOST_BYTES} bytes")));
+    if meta.len() > most_bytes {
+        return Ok(Err(format!("it holds more than {most_bytes} bytes")));
     }
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {

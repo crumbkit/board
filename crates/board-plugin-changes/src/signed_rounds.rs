@@ -16,6 +16,45 @@
 //! decisions ([`labelled`]) to what owner checks count, so no check's code
 //! changes; on a board that is on, nothing differs from signed rounds
 //! alone.
+//!
+//! Invariant: Once the owner's approved "on" exists for a board, only a
+//! record the owner signed can make that board read off, and every unsigned
+//! or ambiguous input reads on. The exceptions are edits of the owner's own
+//! files outside Board, which the doc's Limits list.
+//!
+//! What the reading consumes, and how each input keeps the invariant:
+//!
+//! - The board's record, read through the index: it can only add `on`.
+//! - Board's index and cache folder (`XDG_CACHE_HOME`): read only for the
+//!   record, never for approvals.
+//! - The owner's known boards file in the passwd home, and the run's: both
+//!   must name one personal board, or the board reads on. Rewriting the
+//!   owner's file is a stated exception.
+//! - `HOME`, `XDG_CONFIG_HOME`, `BOARD_PLUGIN`: none moves the owner's file
+//!   or the effect folders; a changed plugin changes the id, so reads on.
+//! - The effect folders: a listing error, a symbolic link at `effects`,
+//!   `effects/answered` or `effects/pending`, or more than
+//!   [`stored::MOST_FILES`] files reads on. Deleting them is a stated
+//!   exception.
+//! - Each answered file: one that is not a plain file, over
+//!   [`stored::MOST_BYTES`], not JSON, another type, or an effect that does
+//!   not parse reads on. Deleting it, or a one-field edit that leaves a
+//!   valid effect, is a stated exception.
+//! - Pending files: never count; `shown` reuses no `off` set after Board
+//!   asked.
+//! - The named board's path, by device and inode: unknown reads on. A
+//!   moved board with another folder at its old path, a copy, or a second
+//!   mount reads off, a stated exception.
+//! - `Host::decided` (the seen record, its signature, the landing): only a
+//!   signed approval confirms; an unanswered or unconfirmed `on` reads on;
+//!   a refusal counts only for the stored effect's own id. Rewriting the
+//!   seen record to a refusal is a stated exception.
+//! - Links and mounts at `/settings`: they change the id `decided`
+//!   recomputes, so an `on` reads on.
+//! - `set`, `asked` and the clock: an `on` with no readable `set` reads on;
+//!   an `off` counts only when signed, set no later than its `asked` and no
+//!   more than 10 minutes ahead; a tie reads on.
+//! - The allowed signers file: missing or replaced reads on.
 
 use std::time::SystemTime;
 
@@ -181,7 +220,8 @@ fn symlinked(root: &str) -> Option<&'static str> {
 /// asked for this board with that state, pending or approved, when it is
 /// newer than every approval of the other state, so a rerun after the
 /// owner answers finds the same effect; otherwise a new record set now. A
-/// refused one is asked again with a new record.
+/// refused one is asked again with a new record, and so is an `off` whose
+/// `set` is later than the time Board asked, which never counts.
 fn shown(host: &dyn Host, found: &[reading::Asked], wanted: Switch, now: SystemTime) -> Value {
     let judged: Vec<(&reading::Asked, Option<reading::Verdict>)> = (found.iter())
         .map(|each| (each, each.answered.then(|| reading::verdict(host, each))))
@@ -198,6 +238,9 @@ fn shown(host: &dyn Host, found: &[reading::Asked], wanted: Switch, now: SystemT
         })
         .filter_map(|(each, _)| Some((*each, moment(&each.set)?)))
         .filter(|(_, at)| other.is_none_or(|other| *at > other) && *at <= now + reading::AHEAD)
+        // An `off` set after Board asked would never count once approved,
+        // so asking the owner about it again would leave the board on.
+        .filter(|(each, at)| each.state == Switch::On || newest::set_by_board(each, *at))
         .collect();
     usable.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
     if let Some((each, _)) = usable.first() {

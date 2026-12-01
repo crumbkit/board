@@ -261,7 +261,8 @@ fn parsed(logical: &str, body: &Value) -> Option<(Asked, String)> {
 
 /// The owner's answer to `asked`, confirmed with `Host::decided` on the
 /// board `host` reads, which checks the owner's signature and that the
-/// effect names this board's root.
+/// effect names this board's root. A refusal counts only when its id is
+/// `asked`'s own.
 pub(crate) fn verdict(host: &dyn Host, asked: &Asked) -> Verdict {
     if let Some(why) = &asked.unreadable {
         return Verdict::Unconfirmed(format!("Board cannot read it: {why}"));
@@ -273,7 +274,19 @@ pub(crate) fn verdict(host: &dyn Host, asked: &Asked) -> Verdict {
     match host.decided(CAPABILITY, &at, Some(&Shown::Record(bytes))) {
         Ok(Some(_)) => Verdict::Approved,
         Ok(None) => Verdict::Unanswered,
-        Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => Verdict::Refused,
+        // A refusal counts only as the owner's answer to this effect. A
+        // refusal of another id, such as one planted for a landing an agent
+        // moved, needs no signature, so it cannot be tied to the owner.
+        Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {
+            match refusal.fields.get("effect").and_then(Value::as_str) {
+                Some(id) if id == asked.id => Verdict::Refused,
+                other => Verdict::Unconfirmed(format!(
+                    "Board found a refusal of effect {}, not of this approval, and a refusal \
+                     needs no signature",
+                    other.unwrap_or("with no id")
+                )),
+            }
+        }
         Err(refusal) => Verdict::Unconfirmed(said(&refusal)),
     }
 }
