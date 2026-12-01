@@ -240,8 +240,14 @@ pub(crate) struct Member {
     pub(crate) path: String,
     pub(crate) kind: Option<String>,
     pub(crate) decision: Option<String>,
+    /// Its `decided`, `answered` or `asked` time, as written.
     pub(crate) stamp: Option<String>,
+    /// That time in UTC, to the second.
+    pub(crate) utc: Option<String>,
 }
+
+/// A plans record's `decision`, its time as written, and that time in UTC.
+type Stamped = (Option<String>, Option<String>, Option<String>);
 
 impl Member {
     pub(crate) fn is_decision(&self) -> bool {
@@ -276,11 +282,15 @@ pub(crate) fn members(
         "SELECT logical, type FROM entries WHERE ({within}) AND logical IS NOT NULL \
          AND (kind = 'record' OR logical GLOB '*.md') ORDER BY logical"
     );
+    // SQLite's strftime reads the time with its offset and writes it in
+    // UTC to the second, or gives null for text that is no time, so the
+    // latest time is the greatest text.
     let fields = format!(
-        "SELECT logical, json_extract(body, '$.decision'), \
+        "SELECT logical, json_extract(body, '$.decision'), stamp, \
+         strftime('%Y-%m-%dT%H:%M:%SZ', stamp) FROM (SELECT logical, body, \
          COALESCE(json_extract(body, '$.decided'), json_extract(body, '$.answered'), \
-         json_extract(body, '$.asked')) FROM records WHERE ({within}) \
-         AND type IN ({}) AND logical IS NOT NULL",
+         json_extract(body, '$.asked')) AS stamp FROM records WHERE ({within}) \
+         AND type IN ({}) AND logical IS NOT NULL)",
         stamped.join(", ")
     );
     let read = |sql: &str| {
@@ -288,11 +298,11 @@ pub(crate) fn members(
             .map(|report| report.rows)
             .map_err(|error| refused("query", &error.refusal()))
     };
-    let mut extra: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+    let mut extra: BTreeMap<String, Stamped> = BTreeMap::new();
     for row in read(&fields)? {
-        if let [Value::String(logical), decision, stamp] = row.as_slice() {
+        if let [Value::String(logical), decision, stamp, utc] = row.as_slice() {
             let text = |value: &Value| value.as_str().map(str::to_owned);
-            extra.insert(logical.clone(), (text(decision), text(stamp)));
+            extra.insert(logical.clone(), (text(decision), text(stamp), text(utc)));
         }
     }
     for row in read(&entries)? {
@@ -304,12 +314,13 @@ pub(crate) fn members(
         }) else {
             continue;
         };
-        let (decision, stamp) = extra.remove(logical).unwrap_or_default();
+        let (decision, stamp, utc) = extra.remove(logical).unwrap_or_default();
         let member = Member {
             path: logical.clone(),
             kind: kind.as_str().map(str::to_owned),
             decision,
             stamp,
+            utc,
         };
         (by_folder.entry((*folder).to_owned()).or_default()).push(member);
     }
@@ -319,10 +330,7 @@ pub(crate) fn members(
 /// The latest of the times the plans records among `members` state, in
 /// UTC, or none when none states one that reads as a time.
 pub(crate) fn last_activity(members: &[Member]) -> Option<String> {
-    (members.iter())
-        .filter_map(|member| member.stamp.as_deref()?.parse::<jiff::Timestamp>().ok())
-        .max()
-        .map(|latest| latest.to_string())
+    members.iter().filter_map(|member| member.utc.clone()).max()
 }
 
 /// The waiting questions of `plans.open` under `path`, or the code it was

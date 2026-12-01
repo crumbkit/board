@@ -460,7 +460,6 @@ dependencies = [
  "board-plugin",
  "board-tree",
  "board-validate",
- "jiff 0.2.37",
  "schemars",
  "serde",
  "serde_json",

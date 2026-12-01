@@ -380,6 +380,32 @@ fn list_counts_each_projects_children_root_tasks_waiting_questions_decisions_and
 }
 
 #[test]
+fn last_activity_compares_times_in_utc_whatever_offset_each_record_writes() {
+    let boards = Boards::new();
+    // 08:30 UTC, before the decision at 09:00 UTC, though its text sorts
+    // after it.
+    boards.personal.write(
+        "projects/board/answers/answered.json",
+        &json!({"$type": "plans/answer/v1",
+            "question": "/projects/board/questions/answered",
+            "words": "This way", "answered": "2026-10-04T10:30:00+02:00"})
+        .to_string(),
+    );
+    assert_eq!(
+        boards.listed("/projects/board.md")["last_activity"],
+        "2026-10-04T09:00:00Z"
+    );
+    boards.personal.write(
+        "projects/board/answers/answered.json",
+        &json!({"$type": "plans/answer/v1",
+            "question": "/projects/board/questions/answered",
+            "words": "This way", "answered": "2026-10-04T11:30:00+02:00"})
+        .to_string(),
+    );
+    assert_eq!(boards.board()["last_activity"], "2026-10-04T09:30:00Z");
+}
+
+#[test]
 fn show_gives_the_project_with_its_ancestors_brief_children_and_repositories() {
     let boards = Boards::new();
     let output = boards.board();
