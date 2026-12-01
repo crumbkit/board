@@ -42,15 +42,32 @@ nothing. A board is on when either:
   Board's `decided`, which checks the owner's signature.
 
 So rewriting, removing or replaying the record leaves an approved `on` in
-force, and only a newer approved `off` turns the board off. An `off` whose
-`set` is more than 10 minutes after the reading clock is ignored, so an
-approval dated far ahead cannot win every later comparison. An approval
-Board cannot confirm is passed over and named in the reason.
+force, and only a newer approved `off` turns the board off. A board with no
+record whose newest approval says `off` is off. An `off` does not count
+when its `set` is more than 10 minutes after the reading clock, or more
+than 10 minutes after the time Board asked the owner about it (the
+effect's `asked`, which the owner answered after), or when the effect
+names no such time; so an approval dated ahead never wins later. An
+approval of `off` Board cannot confirm is passed over and named in the
+reason. An approval of `on` Board cannot confirm, for example because the
+allowed signers file is missing, the key was replaced or the signature
+check timed out, makes the board read on unless a newer confirmed `off`
+outranks it.
 
-A record Board cannot read (degraded, the wrong type, or not parsing) and
-approvals Board cannot read make the board read on, and the reason names
-`changes::signed_rounds::unreadable` with Board's refusal. A personal
-board that is not named in the known boards file holds no approvals.
+The owner's approvals are read from the personal board only when it is
+the one that `.config/board/config.json` in the home the passwd entry
+names also names, the folder that holds the allowed signers file. `HOME`
+and the XDG variables never move that file, so a caller who points them
+elsewhere cannot hide the approvals.
+
+A record Board cannot read (degraded, the wrong type, or not parsing), and
+approvals Board cannot read, make the board read on, and the reason names
+`changes::signed_rounds::unreadable` with Board's refusal. The approvals
+cannot be read when no personal board is named, for the run or in the
+owner's known boards file, when the two name different boards, or when
+the personal board cannot be opened. So a machine with no personal board
+reads every board on. `--state` then asks nothing and refuses with
+`changes::signed_rounds::unasked`.
 
 ## What changes with the state
 
@@ -66,8 +83,11 @@ as before rounds. Each counts for every record its typed fields name,
 without a digest. What an answer means is still read only from the typed
 fields of the option it chose, so an answer to a `plans/question/v1`
 counts as the owner's but approves, clears and concerns nothing, on every
-board. `signed_rounds::labelled` is the one place that decides which
-labelled records count.
+board. A waiver reads the text of the chosen option, so on a board that is
+off it does not count a labelled answer to a `plans/question/v1` that no
+round covers; a labelled answer to a `plans/question/v2` waives as a
+signed one does. `signed_rounds::labelled` is the one place that decides
+which labelled records count.
 
 On a board that is on, nothing differs from rounds alone.
 
@@ -95,11 +115,24 @@ board is on; turn the mounted board on to sign it.
 
 ## Limits
 
-An agent that removes an approval with git outside Board, or rewrites the
-known boards file, can make a board read off, as for any approval
-([effects](../effects.md)). A Board older than this setting ignores the
-record (`board check` lists it as an unknown type), so a Mac that has not
-upgraded passes an on board's checks with labelled answers until it
-upgrades. A board receives the schema when Board's upgrade re-enables the
-changes plugin; until then `--state on` is refused with
-`record::unknown_type`.
+Removing an approval can turn a board off. An agent that deletes the
+approval's file, `effects/answered/<id>.json` or its seen record under
+`effects/seen/` in the personal board, with a plain file deletion and no
+Board command, removes the owner's `on`; once the record is also removed,
+which needs no signature, the board reads off. This is the first place
+where removing an approval loosens a control: everywhere else in
+[effects](../effects.md), removing an approval revokes what it allowed. An
+agent that writes a pending effect by hand with an `asked` time it chose,
+and has the owner approve it, can also date an `off` ahead.
+
+Approvals are matched to a board by its filesystem path, canonical, as the
+effect names its root. A copy or clone of a board at another path, such
+as `cp -R`, `git clone`, a workspace clone or the same board at another
+path on another Mac, holds none of its approvals, so once its record is
+removed it reads off. Binding approvals to the board's id is a follow-up.
+
+A Board older than this setting ignores the record (`board check` lists it
+as an unknown type), so a Mac that has not upgraded passes an on board's
+checks with labelled answers until it upgrades. A board receives the
+schema when Board's upgrade re-enables the changes plugin; until then
+`--state on` is refused with `record::unknown_type`.

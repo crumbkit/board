@@ -48,7 +48,8 @@ board's mounts, and reads the record there. Each item names:
   owner spot a record he did not give. Each part shown in full holds at
   most 600 characters, its label included, and the whole line at most
   1,200, so a line never hides text a gate reads; a record with a longer
-  part is refused rather than cut. Prose is shown with each run of whitespace made one space,
+  part is refused rather than cut. The cut question keeps at least 60
+  characters. Prose is shown with each run of whitespace made one space,
   but each typed path is shown as Board reads it, so two different paths
   never show as the same text and one path never reads as two refs or as
   another part of the line: a backslash shows doubled, and a hidden
@@ -114,8 +115,7 @@ A round's 1,200 characters (about 200 words) fit the signer's 20 seconds.
 | `changes::round::hidden_character` | a part of a line holds a control, bidirectional, zero-width or other format character |
 | `changes::round::unbound` | an answer's typed field or a decision's `decides` names a path the board holding the record does not hold, or one that is not a logical path |
 
-`changes round` asks nothing for a record whose board is off and lists it
-under `not_required`. `changes round --unsigned true` writes nothing. It lists the attached
+`changes round --unsigned true` writes nothing. It lists the attached
 answers and decisions of this board's open changes that no signature covers,
 by board, so an asker can build the next round from the list.
 
