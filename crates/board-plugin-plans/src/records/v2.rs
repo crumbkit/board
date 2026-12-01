@@ -8,7 +8,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use board_plugin::shape::{Accepts, Actor, DifferenceRef, Prose, Record, Ref, Tag};
+use board_plugin::shape::{Accepts, Actor, DifferenceRef, Prose, Record, Ref, Tag, Timestamp};
 
 use super::{AnyWork, Evidence, QuestionRecord, Status};
 
@@ -194,10 +194,10 @@ pub struct EarlierAnswer {
     #[schemars(length(min = 1))]
     pub choice: Option<String>,
     /// The owner's words, verbatim.
-    #[schemars(length(min = 1))]
+    #[schemars(with = "Prose", length(min = 1))]
     pub words: String,
-    /// When the owner gave them.
-    #[schemars(extend("format" = "date-time"))]
+    /// When the owner gave them, in UTC.
+    #[schemars(with = "Timestamp")]
     pub answered: String,
     /// Who wrote that answer.
     pub by: Option<Actor>,

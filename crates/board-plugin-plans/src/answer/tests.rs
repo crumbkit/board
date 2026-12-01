@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
-use board_ops::{Limit, Plugins};
+use board_ops::{Limit, Plugin, Plugins};
 use board_plugin::Target;
 use board_scenario::Item;
 use serde_json::json;
@@ -248,6 +248,178 @@ fn a_new_answer_to_a_question_that_is_no_longer_open_is_still_refused() {
     let error = answer(&host, &json!({"path": QUESTION, "option": "b"})).unwrap_err();
     assert_eq!(error.code, "plans::answer::not_open");
     assert_eq!(host.puts.take().len(), 0);
+}
+
+/// The rows for the question at `QUESTION` with `answers`, each an answer's
+/// path, blob and body as the query returns them.
+fn rows_with(answers: &[(&str, Value, Value)]) -> Vec<Vec<Value>> {
+    let mut rows = rows("plans/question/v1", &json!({}), &[]);
+    for (path, blob, body) in answers {
+        rows.push(vec![
+            json!("answer"),
+            json!(path),
+            json!("plans/answer/v2"),
+            blob.clone(),
+            body.clone(),
+        ]);
+    }
+    rows
+}
+
+/// A question with a second answer beside the one at its own id is still
+/// refused with `already_answered`, naming both, and writes nothing. Its twin
+/// has only the answer at its own id, which the new answer replaces.
+#[test]
+fn a_second_answer_beside_the_one_at_the_questions_own_id_is_refused_and_its_twin_is_replaced() {
+    let own = (
+        "/projects/a/answers/q",
+        json!(ANSWER_BLOB),
+        json!(first_answer().to_string()),
+    );
+    let other = (
+        "/projects/a/answers/other",
+        json!(BLOB),
+        json!(first_answer().to_string()),
+    );
+    let input = json!({"path": QUESTION, "option": "b"});
+    let host = at_now(rows_with(&[own.clone(), other]));
+    let error = answer(&host, &input).unwrap_err();
+    assert_eq!(error.code, "plans::answer::already_answered");
+    assert!(
+        error.message.contains("/projects/a/answers/q")
+            && error.message.contains("/projects/a/answers/other"),
+        "{}",
+        error.message
+    );
+    assert_eq!(host.puts.take().len(), 0);
+    let host = at_now(rows_with(&[own]));
+    answer(&host, &input).unwrap();
+    assert_eq!(host.puts.take()[0][0]["expect"], ANSWER_BLOB);
+}
+
+/// An answer at the question's own id whose body does not read as an object
+/// cannot be replaced, so the call is refused with `already_answered` and
+/// writes nothing. Its twin's body is an object, which the new answer
+/// replaces.
+#[test]
+fn an_answer_at_the_own_id_whose_body_is_not_an_object_is_refused_and_its_twin_is_replaced() {
+    let input = json!({"path": QUESTION, "option": "b"});
+    for body in [json!("[\"Go.\"]"), Value::Null] {
+        let host = at_now(rows_with(&[(
+            "/projects/a/answers/q",
+            json!(ANSWER_BLOB),
+            body.clone(),
+        )]));
+        let error = answer(&host, &input).unwrap_err();
+        assert_eq!(error.code, "plans::answer::already_answered", "{body}");
+        assert_eq!(host.puts.take().len(), 0, "{body}");
+    }
+    let host = at_now(rows_with(&[(
+        "/projects/a/answers/q",
+        json!(ANSWER_BLOB),
+        json!(first_answer().to_string()),
+    )]));
+    answer(&host, &input).unwrap();
+    assert_eq!(host.puts.take().len(), 1);
+}
+
+/// An answer at the question's own id that the query returns with no blob
+/// cannot be replaced, since the put could not expect it, so the call is
+/// refused with `already_answered` and writes nothing. Its twin has a blob,
+/// which the put expects.
+#[test]
+fn an_answer_at_the_own_id_with_no_blob_is_refused_and_its_twin_with_a_blob_is_replaced() {
+    let input = json!({"path": QUESTION, "option": "b"});
+    let host = at_now(rows_with(&[(
+        "/projects/a/answers/q",
+        Value::Null,
+        json!(first_answer().to_string()),
+    )]));
+    let error = answer(&host, &input).unwrap_err();
+    assert_eq!(error.code, "plans::answer::already_answered");
+    assert_eq!(host.puts.take().len(), 0);
+    let host = at_now(rows_with(&[(
+        "/projects/a/answers/q",
+        json!(ANSWER_BLOB),
+        json!(first_answer().to_string()),
+    )]));
+    answer(&host, &input).unwrap();
+    assert_eq!(host.puts.take()[0][0]["expect"], ANSWER_BLOB);
+}
+
+/// The replaced answer's time moves into `earlier` in UTC with the offset
+/// `Z`, which the schema's Timestamp shape requires: an offset such as
+/// `+00:00` or `+01:00` is rewritten as the same moment, and a time that
+/// already ends in `Z` is kept as it was written.
+#[test]
+fn a_replaced_answers_time_moves_into_earlier_in_utc_with_z_and_a_z_time_is_kept() {
+    for (written, kept) in [
+        ("2026-11-04T20:00:00+00:00", "2026-11-04T20:00:00Z"),
+        ("2026-11-04T20:00:00+01:00", "2026-11-04T19:00:00Z"),
+        (
+            "2026-11-04T20:00:00.25-00:30",
+            "2026-11-04T20:30:00.250000Z",
+        ),
+        ("2026-11-04T20:00:00Z", "2026-11-04T20:00:00Z"),
+        ("2026-11-04T20:00:00.5Z", "2026-11-04T20:00:00.5Z"),
+    ] {
+        let mut stored = first_answer();
+        stored["answered"] = json!(written);
+        stored["earlier"] = json!([{"words": "Wait.", "answered": "2026-11-04T19:00:00Z"}]);
+        let host = at_now(rows_answered(&stored));
+        answer(&host, &json!({"path": QUESTION, "option": "b"})).unwrap();
+        let puts = host.puts.take();
+        let earlier = &puts[0][0]["record"]["earlier"];
+        assert_eq!(earlier[1]["answered"], kept, "{written}");
+        assert_eq!(earlier[0]["answered"], "2026-11-04T19:00:00Z", "{written}");
+    }
+}
+
+/// The answer schema's `earlier` entries use the shared shapes: `words` is
+/// Prose, and `answered` is a Timestamp, so a time with an offset other than
+/// `Z` is refused and its twin ending in `Z` is admitted.
+#[test]
+fn an_earlier_answers_words_are_prose_and_its_time_must_end_in_z() {
+    let schemas: std::collections::BTreeMap<String, Value> = (Plans.schemas().into_iter())
+        .map(|(name, schema)| (name.as_str().to_owned(), schema))
+        .collect();
+    let earlier = &schemas["plans/answer/v2"]["$defs"]["EarlierAnswer"]["properties"];
+    assert_eq!(earlier["words"]["x-board-prose"], true);
+    assert_eq!(earlier["answered"]["pattern"], "Z$");
+    let schema = board_validate::Schema::compile(schemas["plans/answer/v2"].clone()).unwrap();
+    let with = |answered: &str| {
+        let mut record = first_answer();
+        record["earlier"] = json!([{"words": "Go.", "answered": answered}]);
+        record
+    };
+    assert!(schema.validate(&with("2026-11-04T20:00:00+00:00")).is_err());
+    assert!(schema.validate(&with("2026-11-04T20:00:00Z")).is_ok());
+}
+
+/// plans.answer can replace the owner's current answer, so its manifest
+/// entry is destructive, and idempotent because a repeat writes nothing; its
+/// description says a different answer replaces the current one and keeps
+/// it in `earlier`.
+#[test]
+fn plans_answer_is_declared_destructive_and_idempotent_and_says_it_replaces_the_answer() {
+    let manifest = crate::manifest();
+    let capability = (manifest["capabilities"].as_array().unwrap().iter())
+        .find(|capability| capability["name"] == "answer")
+        .unwrap();
+    let hints = &capability["annotations"];
+    assert_eq!(
+        (
+            &hints["readOnlyHint"],
+            &hints["destructiveHint"],
+            &hints["idempotentHint"]
+        ),
+        (&json!(false), &json!(true), &json!(true))
+    );
+    let description = capability["description"].as_str().unwrap();
+    assert!(
+        description.contains("replaces the current answer") && description.contains("earlier"),
+        "{description}"
+    );
 }
 
 /// Each refusal beside its twin, which differs in one thing and is admitted:
@@ -532,6 +704,67 @@ fn a_question_changed_after_the_read_is_refused_by_board_and_nothing_is_written(
             assert!(answer_file.exists());
         }
     }
+}
+
+/// A replacement expects the current answer's blob, so an answer rewritten
+/// after the read is refused by Board with `board::put::stale` and the
+/// rewritten answer is left as it is. Its twin, with no rewrite, replaces the
+/// answer.
+#[test]
+fn an_answer_changed_after_the_read_is_refused_by_board_and_its_twin_is_replaced() {
+    for changed in [true, false] {
+        let (scenario, board) = plans_board(&[
+            ("projects/a/questions/q", question(&json!({}))),
+            ("projects/a/answers/q", json!(first_answer().to_string())),
+        ]);
+        let mut host = at_now(Vec::new());
+        host.board = Some(board);
+        let scenario = Rc::new(scenario);
+        let mut rewritten = first_answer();
+        rewritten["words"] = json!("Go, today.");
+        let rewritten = rewritten.to_string();
+        if changed {
+            let there = Rc::clone(&scenario);
+            let text = rewritten.clone();
+            *host.between.borrow_mut() = Some(Box::new(move || {
+                there.write("projects/a/answers/q.json", Item::File(&text));
+            }));
+        }
+        let result = answer(&host, &json!({"path": QUESTION, "option": "b"}));
+        let file = scenario.workdir().join("projects/a/answers/q.json");
+        let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        if changed {
+            let refused = result.unwrap_err();
+            assert_eq!(refused.code, "plans::board::refused");
+            assert_eq!(refused.fields["code"], json!("board::put::stale"));
+            assert_eq!(stored["words"], "Go, today.", "the rewrite is kept");
+            assert_eq!(stored.get("earlier"), None);
+        } else {
+            result.unwrap();
+            assert_eq!(stored["choice"], "b");
+            assert_eq!(stored["earlier"][0]["words"], "Go.");
+        }
+    }
+}
+
+/// An answer written by hand with an offset other than `Z` is replaced on a
+/// real board: its time moves into `earlier` in UTC, which the schema's
+/// Timestamp admits.
+#[test]
+fn an_answer_written_with_an_offset_is_replaced_on_a_board_and_kept_in_utc() {
+    let mut stored = first_answer();
+    stored["answered"] = json!("2026-11-04T20:00:00+00:00");
+    let (scenario, board) = plans_board(&[
+        ("projects/a/questions/q", question(&json!({}))),
+        ("projects/a/answers/q", json!(stored.to_string())),
+    ]);
+    let mut host = at_now(Vec::new());
+    host.board = Some(board);
+    answer(&host, &json!({"path": QUESTION, "option": "b"})).unwrap();
+    let file = scenario.workdir().join("projects/a/answers/q.json");
+    let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(stored["choice"], "b");
+    assert_eq!(stored["earlier"][0]["answered"], "2026-11-04T20:00:00Z");
 }
 
 #[test]

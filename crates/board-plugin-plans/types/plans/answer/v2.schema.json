@@ -33,8 +33,9 @@
       "description": "An answer that a later answer to the same question replaced, with the\nfields it had when it was current.",
       "properties": {
         "answered": {
-          "description": "When the owner gave them.",
+          "description": "When the owner gave them, in UTC.",
           "format": "date-time",
+          "pattern": "Z$",
           "type": "string"
         },
         "by": {
@@ -53,7 +54,8 @@
         "words": {
           "description": "The owner's words, verbatim.",
           "minLength": 1,
-          "type": "string"
+          "type": "string",
+          "x-board-prose": true
         },
         "written_by": {
           "description": "The plugin and hook, or the client and surface, that wrote that\nanswer.",

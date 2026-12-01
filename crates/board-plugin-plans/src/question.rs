@@ -69,15 +69,22 @@ pub(crate) struct Asked {
     /// names it by; its logical path in the root board.
     pub(crate) own: String,
     pub(crate) fields: Map<String, Value>,
-    pub(crate) answers: Vec<String>,
-    /// The blob of each answer in `answers`, in the same order.
-    pub(crate) answer_blobs: Vec<String>,
-    /// The fields of each answer in `answers`, in the same order; none for
-    /// an answer whose body does not read as an object.
-    pub(crate) stored: Vec<Option<Map<String, Value>>>,
+    /// Each answer that names the question.
+    pub(crate) answers: Vec<Named>,
     /// The logical path and type of the record the question's `blocks`
     /// names, when the board holds one there.
     pub(crate) work: Option<(String, String)>,
+}
+
+/// An answer that names a question, as the question's read found it.
+pub(crate) struct Named {
+    /// The answer's logical path.
+    pub(crate) path: String,
+    /// The answer's blob; none when the query gave none, so no put can
+    /// expect it.
+    pub(crate) blob: Option<String>,
+    /// The answer's fields; none when its body does not read as an object.
+    pub(crate) fields: Option<Map<String, Value>>,
 }
 
 /// `/…/questions/<id>` with `answers` in place of `questions`; `None` when
@@ -130,26 +137,17 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
             "run `board check` on the path and fix the question",
         ));
     };
-    let (answers, stored): (Vec<_>, Vec<_>) = (rows.iter())
+    let answers = (rows.iter())
         .filter(|row| row.first().and_then(Value::as_str) == Some("answer"))
         .filter_map(|row| {
             let path = row.get(1).and_then(Value::as_str)?.to_owned();
+            let blob = row.get(3).and_then(Value::as_str).map(str::to_owned);
             let body = row.get(4).and_then(Value::as_str);
             let fields = match body.and_then(|body| parse_json(body.as_bytes()).ok()) {
                 Some(Value::Object(fields)) => Some(fields),
                 _ => None,
             };
-            Some((path, fields))
-        })
-        .unzip();
-    let answer_blobs = (rows.iter())
-        .filter(|row| row.first().and_then(Value::as_str) == Some("answer"))
-        .filter(|row| row.get(1).and_then(Value::as_str).is_some())
-        .map(|row| {
-            row.get(3)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+            Some(Named { path, blob, fields })
         })
         .collect();
     let text = |at: usize| own.get(at).and_then(Value::as_str);
@@ -159,8 +157,6 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
         own: text(0).unwrap_or(path).to_owned(),
         fields,
         answers,
-        answer_blobs,
-        stored,
         work: work.map(|(path, kind)| (path.to_owned(), kind.to_owned())),
     })
 }
@@ -175,7 +171,14 @@ impl Asked {
         choice: &str,
         words: &str,
     ) -> Option<(&str, &Map<String, Value>)> {
-        let ([path], [Some(fields)]) = (self.answers.as_slice(), self.stored.as_slice()) else {
+        let [
+            Named {
+                path,
+                fields: Some(fields),
+                ..
+            },
+        ] = self.answers.as_slice()
+        else {
             return None;
         };
         let stored_choice = fields
@@ -187,14 +190,17 @@ impl Asked {
     }
 
     /// The answer stored at `answer_path`, with its blob, when it is the only
-    /// answer that names the question and reads as an object: the current
-    /// answer, which a new answer replaces.
+    /// answer that names the question, reads as an object and has a blob the
+    /// put can expect: the current answer, which a new answer replaces.
     pub(crate) fn current(&self, answer_path: &str) -> Option<(&str, &Map<String, Value>)> {
-        let ([path], [Some(fields)], [blob]) = (
-            self.answers.as_slice(),
-            self.stored.as_slice(),
-            self.answer_blobs.as_slice(),
-        ) else {
+        let [
+            Named {
+                path,
+                blob: Some(blob),
+                fields: Some(fields),
+            },
+        ] = self.answers.as_slice()
+        else {
             return None;
         };
         (path == answer_path).then_some((blob.as_str(), fields))
@@ -211,7 +217,10 @@ impl Asked {
                 path,
                 format!(
                     "{path} already has an answer at {}, so nothing was recorded",
-                    self.answers.join(", ")
+                    (self.answers.iter())
+                        .map(|answer| answer.path.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
                 "read that answer with `board get`; plans.answer replaces only the answer at the question's own id under answers/",
             ));

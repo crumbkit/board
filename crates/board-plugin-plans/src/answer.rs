@@ -220,12 +220,35 @@ fn history(replaced: &Map<String, Value>) -> Vec<Value> {
         "evidence",
         "written_by",
     ];
-    let was: Map<String, Value> = (replaced.iter())
+    let mut was: Map<String, Value> = (replaced.iter())
         .filter(|(key, _)| kept.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
+    if let Some(Value::String(answered)) = was.get_mut("answered") {
+        *answered = in_utc(answered);
+    }
     earlier.push(Value::Object(was));
     earlier
+}
+
+/// `answered` in UTC with the offset `Z`, which an earlier answer's
+/// Timestamp needs: a time that ends in `Z` as it was written, and one at
+/// another offset, such as `+00:00` written by hand, as the same moment, to
+/// the second or, when it has a fraction, the microsecond. Text that is no
+/// time is kept, and the schema refuses the put.
+fn in_utc(answered: &str) -> String {
+    if answered.ends_with('Z') {
+        return answered.to_owned();
+    }
+    let Some(moment) = board_model::moment(answered) else {
+        return answered.to_owned();
+    };
+    let fraction = (moment.duration_since(std::time::UNIX_EPOCH)).map_or(0, |at| at.subsec_nanos());
+    if fraction == 0 {
+        board_model::utc_seconds(moment)
+    } else {
+        board_model::utc(moment)
+    }
 }
 
 /// The stored answer at `answer` to the question at `path`, which a repeat
