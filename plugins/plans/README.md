@@ -84,11 +84,13 @@ so it is written at its path. Its schema declares its folder too, so
 Such a stub names its plugin and hook in `written_by`, such as
 `runs/pr-create`, and the agent fills in `why` on its next turn.
 
-The changes plugin's owner checks count an answer or a decision only when
-the owner signed it, in a round of `changes round` that names it with its
-current content. A signed `changes.approve` counts only as the owner's
-approval of the plan revision it names. Any writer
-can set `by.person` and `written_by`, so no gate reads them. The questions
+On a board whose signed rounds are on, the changes plugin's owner checks
+count an answer or a decision only when the owner signed it, in a round of
+`changes round` that names it with its current content. A signed
+`changes.approve` counts only as the owner's approval of the plan revision
+it names. Any writer can set `by.person` and `written_by`, so no gate there
+reads them. Signed rounds are off by default, and then an answer with
+`written_by` or `by.person` and a decision with `by.person` count too. The questions
 pane asks one round of the answers it recorded when its list empties or the
 owner presses "Sign answers". An option that names `<change>#<check id>` names a check,
 not the change, so it waives that check and asks for no approval. A

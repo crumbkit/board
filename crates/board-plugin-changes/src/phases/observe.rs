@@ -60,6 +60,9 @@ pub(crate) struct Known {
     pub(crate) cited: Vec<String>,
     /// What Board reads of each of `cited`.
     pub(crate) records: Referenced,
+    /// Whether the board's signed rounds are on, read once for every
+    /// change the caller observes; none to read it here.
+    pub(crate) signed_rounds: Option<crate::signed_rounds::Reading>,
 }
 
 /// The board's root, or none when Board names none. It costs a `refs`
@@ -97,6 +100,7 @@ pub(crate) fn observe_known(
     if known.is_none() {
         wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
     }
+    let reading = known.as_ref().and_then(|known| known.signed_rounds.clone());
     let mut found = match known {
         Some(known) => given(host, path, change, flow, &wanted, known)?,
         None => unknown(host, path, change, flow, &wanted)?,
@@ -167,18 +171,25 @@ pub(crate) fn observe_known(
         found.accepted = accepted_answers(host, &found.records)?;
     }
     if wanted.contains(&Read::Covered) {
-        covered(host, &mut found)?;
+        covered(host, &mut found, reading)?;
     }
     Ok(found)
 }
 
 /// Adds to `found` the answers and decisions the owner signed: those an
 /// approved round in the personal board names with their current content,
-/// or why Board could not read the rounds. A signed `changes.approve`
+/// or why Board could not read the rounds. It then reads whether the
+/// board's signed rounds are on, unless `reading` gives it; on a board that
+/// is off, the labelled
+/// answers and decisions count too (`signed_rounds::apply`). A signed `changes.approve`
 /// covers no answer here: its statement shows none of the typed fields of
 /// the answer it followed, so it counts only as the owner's approval of the
 /// revision it names (`gates::revision::approvals`).
-fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
+fn covered(
+    host: &dyn Host,
+    found: &mut Observed,
+    reading: Option<crate::signed_rounds::Reading>,
+) -> Result<(), PluginError> {
     let root = match (host.board_root(), &found.board) {
         (None, Some(root)) => round::root_of(std::path::Path::new(root)),
         _ => round::host_root(host)?,
@@ -194,6 +205,9 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
         }
         Err(why) => found.covered_unread = Some(why),
     }
+    let reading = reading
+        .unwrap_or_else(|| crate::signed_rounds::reading::read(host, &root, host.settings().now));
+    crate::signed_rounds::apply(found, reading);
     Ok(())
 }
 

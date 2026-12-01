@@ -369,7 +369,11 @@ async function signRound($: EngineInterface, options: PluginOptions, local: Loca
     if (ran?.exitCode === 0) {
       local.unsigned = local.unsigned.filter(r => !records.includes(r))
       const left = local.unsigned.length
-      return roundText(records, parseRound(ran.stdout)) + (left === 0 ? '' : `; ${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`) + said()
+      // A round whose answers' boards are all off asks nothing, and its sentence is empty.
+      const asked = roundText(records, parseRound(ran.stdout))
+      const waits = left === 0 ? '' : `${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`
+      const joined = asked === '' ? (waits === '' ? '' : `. ${waits}`) : waits === '' ? asked : `${asked}; ${waits}`
+      return joined + said()
     }
     const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
     const code = ran === null ? undefined : refused(ran.stdout)?.split(' ')[0]

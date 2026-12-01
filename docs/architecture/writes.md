@@ -116,8 +116,8 @@ A plugin can run a sync that skips the fetch when the clone was fetched
 less than a window ago ([fresh.md](writes/sync/fresh.md)).
 
 The owner signs a list of answers and decisions with one Touch ID through
-`changes round`, and the changes gates count only what a signed round
-covers ([rounds](writes/rounds/README.md)).
+`changes round`. Where a board turns this on (off by default), the gates
+count only what a signed round covers ([rounds](writes/rounds/README.md)).
 
 # Credentials
 

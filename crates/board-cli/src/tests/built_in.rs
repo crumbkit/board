@@ -914,8 +914,9 @@ impl Personal {
     }
 
     /// Asks the owner to sign a round of `records` with `changes.round`,
-    /// and approves it as the owner: the round's effect id.
-    fn sign(&self, records: &[&str]) -> String {
+    /// and approves it as the owner: the round's effect id, or none when
+    /// the records' board is off, so the round asks nothing.
+    fn sign(&self, records: &[&str]) -> Option<String> {
         // The `=` form, which the plans pane passes for each answer.
         let flags: Vec<String> = records
             .iter()
@@ -926,12 +927,29 @@ impl Personal {
         let asked = self.run(&arguments);
         let document = json(&asked);
         assert_eq!(asked.code, 0, "{document}");
-        let effect = document["data"]["output"]["effect"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let output = &document["data"]["output"];
+        // A board whose signed rounds are off needs no round: owner checks
+        // count its records by their labels.
+        let Some(effect) = output["effect"].as_str().map(str::to_owned) else {
+            assert!(output["not_required"].is_array(), "{output}");
+            return None;
+        };
         self.answer(&effect, "approve");
-        effect
+        Some(effect)
+    }
+
+    /// Turns the personal board's signed rounds on by writing its
+    /// `/settings/signed-rounds`, as an agent may, since a record that says
+    /// on only makes the owner checks stricter.
+    fn rounds_on(&self) -> &Self {
+        self.write(
+            "settings/signed-rounds.json",
+            &json!({
+                "$type": "changes/signed-rounds/v1", "state": "on",
+                "set": "2026-11-30T00:00:00Z",
+            })
+            .to_string(),
+        )
     }
 }
 

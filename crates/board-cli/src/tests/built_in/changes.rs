@@ -26,6 +26,7 @@ mod prototype;
 mod ready;
 mod rechecks;
 mod run;
+mod signed_rounds;
 mod start;
 mod sync;
 mod wip;
@@ -481,6 +482,16 @@ impl Changes {
         APPROVED
     }
 
+    /// Turns the board's signed rounds on by writing its
+    /// `/settings/signed-rounds`, as an agent may, since a record that says
+    /// on only makes the owner checks stricter.
+    fn rounds_on(&self) {
+        self.write(
+            "settings/signed-rounds.json",
+            r#"{"$type": "changes/signed-rounds/v1", "state": "on", "set": "2026-11-30T00:00:00Z"}"#,
+        );
+    }
+
     /// Asks the owner to sign a round of `records` with `changes.round`,
     /// and approves it as the owner with `board answer`, which the test
     /// signer signs in place of Touch ID. The first round names this board
@@ -503,8 +514,11 @@ impl Changes {
         let document = json(&asked);
         assert_eq!(asked.code, 0, "{document}");
         let output = &document["data"]["output"];
-        // The same records with the same content were signed already.
-        if output["state"] == "approved" {
+        // The same records with the same content were signed already, or
+        // the board's signed rounds are off, so owner checks count the
+        // records by their labels and the round asks nothing.
+        if output["state"] == "approved" || output["state"].is_null() {
+            assert!(output["state"] == "approved" || output["not_required"].is_array());
             return;
         }
         assert_eq!(output["state"], "asked", "{output}");
@@ -939,6 +953,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
             "stop",
             "approve",
             "round",
+            "signed-rounds",
             "plan-amend"
         ])
     );

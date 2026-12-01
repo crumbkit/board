@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 mod conformance;
 mod fix;
 mod settings;
+mod signed_rounds;
 mod understanding;
 
 pub(crate) use conformance::ConformanceRecord;
 pub(crate) use fix::FixRecord;
 pub(crate) use settings::{SETTINGS_PATH, SettingsRecord};
+pub(crate) use signed_rounds::{SIGNED_ROUNDS_PATH, SignedRoundsRecord, Switch};
 pub(crate) use understanding::{Subject, UnderstandingRecord};
 
 /// The record types a change's `tickets` may reference; the jira and github

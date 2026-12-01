@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Observed, objects};
+use super::{DECISION_TYPE, Observed, Status, objects};
 use crate::flow::{self, Kind as CheckKind};
 
 /// Whether `each` counts what the owner gave: a waivable check, an
@@ -28,6 +28,51 @@ pub(super) fn owner_check(each: &flow::Check) -> bool {
 /// them.
 pub(crate) fn owner_gave(observed: &Observed, path: &str) -> bool {
     observed.covered.contains(path)
+}
+
+/// The attached decisions the owner signed, by path.
+pub(crate) fn signed_decisions(
+    observed: &Observed,
+) -> impl Iterator<Item = (&str, &Map<String, Value>)> {
+    (observed.records.of_type(DECISION_TYPE)).filter(|(path, _)| owner_gave(observed, path))
+}
+
+/// The `detail` and remedy `said` of the check `each`, each naming whether
+/// the board's signed rounds are on when `each` is a missing owner check and
+/// observe read the state, so the reader knows which records count. A check
+/// missing only because the plan gives no typed answer is the agent's, and
+/// says nothing of the state.
+pub(super) fn stated(
+    observed: &Observed,
+    each: &flow::Check,
+    status: Status,
+    detail: String,
+    said: String,
+) -> (String, String) {
+    let Some(reading) = observed.signed_rounds.as_ref() else {
+        return (detail, said);
+    };
+    let agents = !super::left_out(observed, each).is_empty();
+    if status != Status::Missing || !owner_check(each) || agents {
+        return (detail, said);
+    }
+    let state = reading.state.word();
+    let detail = format!(
+        "{detail}; signed rounds are {state} in this board: {}",
+        reading.why
+    );
+    let counts = if reading.on() {
+        "only an answer or a decision that a round the owner signed names counts, or a signed \
+         changes.approve for the plan"
+    } else {
+        "an attached answer whose written_by or by.person is set, or a decision whose by.person \
+         is set, also counts without a round"
+    };
+    let said = format!(
+        "{said} Signed rounds are {state} in this board, so {counts}; `board changes \
+         signed-rounds` shows why."
+    );
+    (detail, said)
 }
 
 /// What a missing owner check's detail adds when Board could not read the

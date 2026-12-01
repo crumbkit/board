@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "description": "`changes/signed-rounds/v1`: whether the board's owner checks need signed\napproval rounds.\n\nIt lives at `/settings/signed-rounds`, and `changes signed-rounds\n--state` writes it once the owner approves with Touch ID. Without it,\nand without an approval of the owner's that says on, the board is off.",
+  "properties": {
+    "$type": {
+      "const": "changes/signed-rounds/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "set": {
+      "description": "When the owner was asked; the newest approval by this time decides.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "state": {
+      "description": "Whether owner checks need signed rounds.",
+      "enum": [
+        "on",
+        "off"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "state",
+    "set"
+  ],
+  "title": "SignedRoundsRecord",
+  "type": "object"
+}

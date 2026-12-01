@@ -1005,6 +1005,7 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
 #[test]
 fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_question_is_read() {
     let board = Changes::new();
+    board.rounds_on();
     let (base, head) = reviewing(&board, &[]);
     let plan = ux_plan(
         &format!("### Mockups\n\n- {MOCKUP}, version v1\n\n### Neighbours\n\n- /changes/other\n"),
@@ -1119,6 +1120,7 @@ fn understanding_record() -> Value {
 #[test]
 fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_understanding_check() {
     let board = Changes::new();
+    board.rounds_on();
     planned_change(
         &board,
         &ux_plan(

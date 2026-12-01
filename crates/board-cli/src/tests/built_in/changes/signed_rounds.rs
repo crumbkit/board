@@ -1,0 +1,192 @@
+//! Signed approval rounds are a setting of each board, off by default. On a
+//! board that is off, the owner checks count a labelled answer as they did
+//! before signed rounds, and `changes round` asks nothing; on a board that
+//! is on, only a signed round counts. `changes signed-rounds --state`
+//! switches the setting only with the owner's approval, which the test
+//! signer gives in place of Touch ID, and rewriting, removing or replaying
+//! the record leaves an approved `on` in force. Each refusal has an
+//! admitted twin.
+
+use super::approve::{ANSWER, answered, approval, asked_off, called};
+use super::*;
+
+const APPROVE: &str = "Approve /changes/t as planned in /changes/t/plans/1.";
+
+/// `changes.signed-rounds` with `flags`: its output.
+fn switch(personal: &Personal, flags: &[&str]) -> Value {
+    let (code, document) = called(personal, "changes.signed-rounds", flags);
+    assert_eq!(code, 0, "{document}");
+    document["data"]["output"].clone()
+}
+
+/// The board's state as `changes signed-rounds` says it.
+fn state(personal: &Personal) -> String {
+    switch(personal, &[])["state"].as_str().unwrap().to_owned()
+}
+
+/// Asks the owner for `wanted` and approves it as the owner, then reruns
+/// the command, which writes the record.
+fn approved(personal: &Personal, wanted: &str) -> Value {
+    let asked = switch(personal, &["--state", wanted]);
+    assert_eq!(asked["answer"], "asked", "{asked}");
+    assert_eq!(asked["wrote"], false, "{asked}");
+    personal.answer(asked["effect"].as_str().unwrap(), "approve");
+    let rerun = switch(personal, &["--state", wanted]);
+    assert_eq!(rerun["effect"], asked["effect"], "{rerun}");
+    rerun
+}
+
+#[test]
+fn a_labelled_answer_passes_owner_approval_on_an_off_board_and_stays_missing_once_it_is_on() {
+    for label in [["--written_by", "plans/pane-answer"], ["--person", "pat"]] {
+        let personal = asked_off(APPROVE);
+        answered(&personal, &label);
+        assert_eq!(approval(&personal).0, "pass", "{label:?}");
+        personal.rounds_on();
+        let (status, detail) = approval(&personal);
+        assert_eq!(status, "missing", "{label:?}");
+        assert!(
+            detail.contains("signed rounds are on in this board"),
+            "{detail}"
+        );
+    }
+}
+
+#[test]
+fn an_unlabelled_answer_stays_missing_on_an_off_board_and_the_detail_and_remedy_say_it_is_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &[]);
+    let (code, document) = called(&personal, "changes.next", &["--path", "/changes/t"]);
+    assert_eq!(code, 0, "{document}");
+    let gate = document["data"]["output"]["gate"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let check = gate
+        .iter()
+        .find(|each| each["check"] == "owner-approval")
+        .unwrap();
+    assert_eq!(check["status"], "missing", "{check}");
+    let detail = check["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("signed rounds are off in this board"),
+        "{detail}"
+    );
+    let remedy = check["remedy"].as_str().unwrap();
+    assert!(
+        remedy.contains("Signed rounds are off in this board"),
+        "{remedy}"
+    );
+}
+
+#[test]
+fn round_asks_nothing_for_a_record_on_an_off_board_and_asks_once_the_board_is_on() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let (code, off) = called(&personal, "changes.round", &["--records", ANSWER]);
+    assert_eq!(code, 0, "{off}");
+    let output = &off["data"]["output"];
+    assert_eq!(output["not_required"], json!([ANSWER]), "{output}");
+    assert!(output.get("effect").is_none(), "{output}");
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    let (_, unsigned) = called(&personal, "changes.round", &["--unsigned", "true"]);
+    assert_eq!(
+        unsigned["data"]["output"]["unsigned"],
+        json!([]),
+        "{unsigned}"
+    );
+    personal.rounds_on();
+    let (code, on) = called(&personal, "changes.round", &["--records", ANSWER]);
+    assert_eq!(code, 0, "{on}");
+    assert_eq!(on["data"]["output"]["state"], "asked", "{on}");
+    assert_eq!(personal.pending().len(), 1);
+}
+
+#[test]
+fn turning_on_needs_the_owners_approval_and_writes_the_record_only_after_it() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "off", "{said}");
+    let asked = switch(&personal, &["--state", "on"]);
+    assert_eq!(
+        (&asked["answer"], &asked["wrote"]),
+        (&json!("asked"), &json!(false))
+    );
+    assert_eq!(asked["state"], "off", "{asked}");
+    assert!(personal.record("/settings/signed-rounds").is_none());
+    assert_eq!(approval(&personal).0, "pass");
+    let rerun = approved(&personal, "on");
+    assert_eq!(
+        (&rerun["state"], &rerun["wrote"]),
+        (&json!("on"), &json!(true))
+    );
+    assert_eq!(
+        personal.record("/settings/signed-rounds").unwrap()["state"],
+        "on"
+    );
+    assert_eq!(approval(&personal).0, "missing");
+}
+
+#[test]
+fn removing_or_rewriting_the_record_leaves_an_approved_on_and_a_newer_approved_off_turns_it_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    approved(&personal, "on");
+    let signed_on = personal.record("/settings/signed-rounds").unwrap();
+    let file = "settings/signed-rounds.json";
+    personal.board.write(file, Item::Deleted);
+    assert_eq!(state(&personal), "on");
+    assert_eq!(approval(&personal).0, "missing");
+    let mut rewritten = signed_on.clone();
+    rewritten["state"] = json!("off");
+    personal.write("settings/signed-rounds.json", &rewritten.to_string());
+    assert_eq!(state(&personal), "on");
+    assert_eq!(approval(&personal).0, "missing");
+    let off = approved(&personal, "off");
+    assert_eq!(
+        (&off["state"], &off["wrote"]),
+        (&json!("off"), &json!(true))
+    );
+    assert_eq!(approval(&personal).0, "pass");
+    // Replaying the signed `on` record makes the board stricter again.
+    personal.write("settings/signed-rounds.json", &signed_on.to_string());
+    assert_eq!(state(&personal), "on");
+    personal.board.write(file, Item::Deleted);
+    assert_eq!(state(&personal), "off");
+}
+
+#[test]
+fn a_refused_switch_leaves_the_state_and_a_rerun_asks_again() {
+    let personal = asked_off(APPROVE);
+    let asked = switch(&personal, &["--state", "on"]);
+    personal.answer(asked["effect"].as_str().unwrap(), "refuse");
+    assert_eq!(state(&personal), "off");
+    let again = switch(&personal, &["--state", "on"]);
+    assert_eq!(again["answer"], "asked", "{again}");
+    assert_ne!(again["effect"], asked["effect"], "{again}");
+}
+
+#[test]
+fn an_unreadable_record_reads_on_and_a_readable_off_record_reads_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let bad = json!({"$type": "changes/signed-rounds/v1", "state": "maybe", "set": "x"});
+    personal.write("settings/signed-rounds.json", &bad.to_string());
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    let (status, detail) = approval(&personal);
+    assert_eq!(status, "missing");
+    assert!(
+        detail.contains("changes::signed_rounds::unreadable"),
+        "{detail}"
+    );
+    let off = json!({
+        "$type": "changes/signed-rounds/v1", "state": "off", "set": "2026-11-30T00:00:00Z",
+    });
+    personal.write("settings/signed-rounds.json", &off.to_string());
+    assert_eq!(state(&personal), "off");
+    assert_eq!(approval(&personal).0, "pass");
+}

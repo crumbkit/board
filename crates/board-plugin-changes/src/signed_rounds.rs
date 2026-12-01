@@ -1,0 +1,190 @@
+//! `changes.signed-rounds`: whether a board's owner checks need signed
+//! approval rounds, a setting each board holds at `/settings/signed-rounds`
+//! that is off when nothing is there.
+//!
+//! With `state`, the command asks the owner's Touch ID through
+//! `Host::decide` for the capability `changes.signed-rounds`, showing the
+//! record it would write, and writes the record once the owner has
+//! approved. Both directions need the owner: on, because a board that needs
+//! rounds without a signer passes no owner check; off, so that an agent on
+//! the Mac cannot switch a board off to make its own answers count. The
+//! command adds no statement layout and no signing namespace: Board signs
+//! the approval as it signs every approval.
+//!
+//! Observe reads the state ([`reading::read`]) whenever an owner check
+//! runs. On a board that is off, [`apply`] adds the labelled answers and
+//! decisions ([`labelled`]) to what owner checks count, so no check's code
+//! changes; on a board that is on, nothing differs from signed rounds
+//! alone.
+
+use std::time::SystemTime;
+
+use board_model::{moment, utc};
+use board_ops::{Host, PluginError, Shown};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::board::logical;
+use crate::flow::blob_at;
+use crate::gates::Observed;
+use crate::records::{SIGNED_ROUNDS_PATH, SignedRoundsRecord, Switch};
+use crate::round::{self, State};
+use crate::{PLUGIN, refusal, to_value};
+
+/// The capability the owner approves.
+pub(crate) const CAPABILITY: &str = "changes.signed-rounds";
+/// The code a missing owner check's detail names when Board could not read
+/// the setting or the owner's approvals of it, so the board reads on.
+pub(crate) const UNREADABLE: &str = "changes::signed_rounds::unreadable";
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "SignedRoundsInput")]
+pub(crate) struct Input {
+    /// The state to ask the owner to approve for this board: on, so owner
+    /// checks count an answer or a decision only when a round the owner
+    /// signed names it, or off. Without it, the command says the board's
+    /// state and why, and writes nothing.
+    #[serde(default)]
+    state: Option<Switch>,
+}
+
+/// The board's state, and what the command asked and wrote.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "SignedRoundsOutput")]
+pub(crate) struct Output {
+    /// Whether this board's owner checks need signed rounds now.
+    state: Switch,
+    /// Why: what `/settings/signed-rounds` says, the owner's newest
+    /// approval, and anything Board could not read or confirm.
+    why: String,
+    /// The state the owner was asked to approve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asked: Option<Switch>,
+    /// Whether the owner has approved, refused or not yet answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answer: Option<State>,
+    /// The effect's id, which `board answer <effect> approve` answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect: Option<String>,
+    /// Whether this run wrote `/settings/signed-rounds`.
+    wrote: bool,
+}
+
+pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
+    let Input { state } = PluginError::read_input(PLUGIN, "signed-rounds", input)?;
+    let root = round::host_root(host)?;
+    let now = host.settings().now;
+    let Some(wanted) = state else {
+        let reading = reading::read(host, &root, now);
+        return Ok(to_value(Output {
+            state: reading.state,
+            why: reading.why,
+            asked: None,
+            answer: None,
+            effect: None,
+            wrote: false,
+        }));
+    };
+    let found = reading::asked(host, &root).map_err(|why| {
+        refusal(
+            UNREADABLE,
+            format!(
+                "Board could not read the owner's approvals of {CAPABILITY}: {why}; fix the \
+                 personal board and ask again"
+            ),
+            [("path", json!("/effects"))],
+        )
+    })?;
+    let record = shown(host, &found, wanted, now);
+    let bytes = serde_json::to_vec(&record).expect("a record of strings serializes");
+    let at = logical(SIGNED_ROUNDS_PATH, "decide")?;
+    let (answer, effect) =
+        round::outcome(host.decide(CAPABILITY, &at, Some(&Shown::Record(bytes))))?;
+    let held = reading::held(host);
+    let same = |state: Switch, set: &str| {
+        record.get("state") == Some(&json!(state.word())) && record.get("set") == Some(&json!(set))
+    };
+    let wrote = answer == State::Approved
+        && !matches!(&held, reading::Held::Holds(state, set) if same(*state, set));
+    if wrote {
+        let line = json!({
+            "path": SIGNED_ROUNDS_PATH,
+            "expect": blob_at(host, SIGNED_ROUNDS_PATH)?,
+            "record": record,
+        });
+        crate::board::put(host, &[line])?;
+    }
+    let reading = reading::read(host, &root, now);
+    Ok(to_value(Output {
+        state: reading.state,
+        why: reading.why,
+        asked: Some(wanted),
+        answer: Some(answer),
+        effect,
+        wrote,
+    }))
+}
+
+/// The record to ask the owner about for `wanted`: the newest one already
+/// asked for this board with that state, pending or approved, when it is
+/// newer than every approval of the other state, so a rerun after the
+/// owner answers finds the same effect; otherwise a new record set now. A
+/// refused one is asked again with a new record.
+fn shown(host: &dyn Host, found: &[reading::Asked], wanted: Switch, now: SystemTime) -> Value {
+    let judged: Vec<(&reading::Asked, Option<reading::Verdict>)> = (found.iter())
+        .map(|each| (each, each.answered.then(|| reading::verdict(host, each))))
+        .collect();
+    let other = (judged.iter())
+        .filter(|(each, verdict)| {
+            each.state != wanted && *verdict == Some(reading::Verdict::Approved)
+        })
+        .filter_map(|(each, _)| moment(&each.set))
+        .max();
+    let mut usable: Vec<(&reading::Asked, SystemTime)> = (judged.iter())
+        .filter(|(each, verdict)| {
+            each.state == wanted && matches!(verdict, None | Some(reading::Verdict::Approved))
+        })
+        .filter_map(|(each, _)| Some((*each, moment(&each.set)?)))
+        .filter(|(_, at)| other.is_none_or(|other| *at > other) && *at <= now + reading::AHEAD)
+        .collect();
+    usable.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    if let Some((each, _)) = usable.first() {
+        return each.record.clone();
+    }
+    to_value(SignedRoundsRecord {
+        tag: board_plugin::shape::Tag::default(),
+        state: wanted,
+        set: utc(now),
+    })
+}
+
+/// Records in `found` whether the board's signed rounds are on, as
+/// `reading` says, and on a board that is off adds each labelled answer and
+/// decision to what owner checks count, with the records its typed fields
+/// name. Rounds the owner signed count in both states.
+pub(crate) fn apply(found: &mut Observed, reading: Reading) {
+    if !reading.on() {
+        for (path, named) in labelled::labelled(&found.records, &found.accepted) {
+            found.covered.insert(path.clone());
+            found.bound.entry(path).or_default().extend(named);
+        }
+    }
+    found.signed_rounds = Some(reading);
+}
+
+/// Whether the board at `root`, read through `host`, needs signed rounds
+/// now, which `changes round` asks for each item's board.
+pub(crate) fn on(host: &dyn Host, root: &str) -> bool {
+    reading::read(host, root, host.settings().now).on()
+}
+
+pub(crate) mod labelled;
+pub(crate) mod reading;
+
+pub(crate) use reading::Reading;
+
+#[cfg(test)]
+mod tests;

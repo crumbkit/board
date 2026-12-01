@@ -1171,6 +1171,19 @@ check that counts that approval, such as flow-authoring's owner-confirms.
 docs/architecture/writes/rounds/README.md says how a round is read. A decision's
 `by.person` and an answer's `written_by` are labels no gate reads. A record
 edited after its round stops counting until a new round names it.
+
+That rule holds on a board whose signed rounds are on. Signed rounds are a
+setting of each board at `/settings/signed-rounds`, a
+`changes/signed-rounds/v1`, and are off when nothing is there. On a board
+that is off, an attached answer whose `written_by` or `by.person` is set,
+and a decision whose `by.person` is set and that no hook wrote, also count,
+for every record their typed fields name; signed rounds still count. A
+missing owner check's detail and remedy say which state the board is in.
+`signed-rounds` says the state and why; `signed-rounds --state on|off` asks
+the owner's Touch ID and, run again after the approval, writes the record.
+The board stays on while the record or the owner's newest approval says on,
+and anything unreadable reads on with `changes::signed_rounds::unreadable`.
+docs/architecture/writes/rounds/signed-rounds.md has the detail.
 A check reads only attached records, the paths in the `records` field of the
 change's plans; a decision the plan lists only in `uses` signs nothing.
 

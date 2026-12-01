@@ -16,6 +16,17 @@
 - `cargo xtask lint` holds each Markdown file under a plugin's `guide/`
   folder to the skills budget, as it holds a skill's body.
 
+- Signed approval rounds are a setting of each board, off by default. On a
+  board that is off, the changes gates count an answer whose `written_by` or
+  `by.person` is set and a decision whose `by.person` is set, as in 0.1.9,
+  and signed rounds count too; `changes round` asks nothing for such a
+  record and lists it under `not_required`, and the questions pane drops it
+  without a message. `board changes signed-rounds` says a board's state and
+  why, and `--state on|off` asks the owner's Touch ID and writes
+  `/settings/signed-rounds` once the owner approves. A board stays on while
+  that record or the owner's newest approval says on, so removing or
+  rewriting the record does not turn it off, and anything Board cannot read
+  makes it read on. The entries below describe a board that is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

@@ -160,6 +160,8 @@ pub(crate) struct Observed {
     /// Why Board could not read the owner's rounds, which a missing owner
     /// check's detail names.
     pub(crate) covered_unread: Option<String>,
+    /// Whether the board's signed rounds are on, read with the rounds.
+    pub(crate) signed_rounds: Option<crate::signed_rounds::Reading>,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
@@ -224,6 +226,7 @@ impl Observed {
             covered: BTreeSet::new(),
             bound: BTreeMap::new(),
             covered_unread: None,
+            signed_rounds: None,
         }
     }
 
@@ -473,6 +476,7 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                 let said = remedy::fill(remedy::ANSWER, &values);
                 ("changes::plan::no_answers", Actor::Agent, said)
             };
+            let (detail, said) = owner::stated(observed, each, status, detail, said);
             Some(Check {
                 check: each.id.clone(),
                 code,
@@ -676,11 +680,6 @@ fn verdict_missing(observed: &Observed) -> String {
     )
 }
 
-/// The attached decisions the owner signed, by path.
-fn signed_decisions(observed: &Observed) -> impl Iterator<Item = (&str, &Map<String, Value>)> {
-    (observed.records.of_type(DECISION_TYPE)).filter(|(path, _)| owner_gave(observed, path))
-}
-
 /// The strings of the list at `key`, ignoring anything else.
 pub(crate) fn strings<'a>(
     body: &'a Map<String, Value>,
@@ -785,7 +784,7 @@ pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
 mod owner;
 use owner::owner_check;
-pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
+pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread, signed_decisions};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;

@@ -46,6 +46,7 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
             "changes/prototype/v1",
             "changes/reopen/v1",
             "changes/settings/v1",
+            "changes/signed-rounds/v1",
             "changes/stop/v1",
             "changes/understanding/v1"
         ]
@@ -112,6 +113,7 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
             ("stop", vec![], None),
             ("approve", vec![], None),
             ("round", vec![], None),
+            ("signed-rounds", vec![], None),
             ("plan-amend", vec![], None),
         ]
     );
@@ -128,7 +130,12 @@ const OWED_AND_ASK: [&str; 7] = [
     "ask.by",
 ];
 /// The input properties of `approve` and `round`.
-const ROUND: [&str; 3] = ["approve.path", "round.records", "round.unsigned"];
+const ROUND: [&str; 4] = [
+    "approve.path",
+    "round.records",
+    "round.unsigned",
+    "signed-rounds.state",
+];
 /// The input properties of `next`.
 const NEXT: [&str; 2] = ["next.path", "next.through"];
 /// The input properties of `plan-amend`.
