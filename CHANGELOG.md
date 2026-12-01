@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `plans.answer` accepts a later, different answer to an answered question.
+  The new answer becomes the answer record's current choice, words and time,
+  and the record's `earlier` list keeps each answer it replaced, oldest
+  first. The same option and words still return `already_answered` and write
+  nothing. A question with an answer at another path, or with several, is
+  still refused with `plans::answer::already_answered`. An earlier
+  answer's time is kept in UTC, ending in `Z`.
 - Each board has an id of its own: 26 lowercase Crockford base32
   characters of random bits, held as `board_id` in the `min_board` object
   of `.board/board.json`, beside `version`, `built` and `ids`. `board

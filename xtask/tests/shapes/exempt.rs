@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 148] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 153] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -77,6 +77,11 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 148] = [
     ("plans/answer/v1", "/written_by", UntilAdopted, "HookName (audit row 47)"),
     ("plans/answer/v2", "/answered", UntilAdopted, "Timestamp (audit row 38)"),
     ("plans/answer/v2", "/choice", UntilAdopted, "Slug, when option ids are (audit row 34)"),
+    ("plans/answer/v2", "/earlier/-/choice", UntilAdopted, "Slug, when option ids are (audit row 34)"),
+    ("plans/answer/v2", "/earlier/-/evidence/entry", UntilAdopted, "Uuid (audit row 17)"),
+    ("plans/answer/v2", "/earlier/-/evidence/quote", UntilAdopted, "Prose"),
+    ("plans/answer/v2", "/earlier/-/evidence/session", UntilAdopted, "Uuid (audit row 16)"),
+    ("plans/answer/v2", "/earlier/-/written_by", UntilAdopted, "HookName (audit row 47)"),
     ("plans/answer/v2", "/evidence/entry", UntilAdopted, "Uuid (audit row 17)"),
     ("plans/answer/v2", "/evidence/quote", UntilAdopted, "Prose"),
     ("plans/answer/v2", "/evidence/session", UntilAdopted, "Uuid (audit row 16)"),
