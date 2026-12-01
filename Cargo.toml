@@ -26,6 +26,7 @@ members = [
     "crates/board-plugin-review",
     "crates/board-plugin-rules",
     "crates/board-plugin-runs",
+    "crates/board-plugin-schedules",
     "crates/board-plugin-service-map",
     "crates/board-plugin-share",
     "crates/board-plugin-tasks",
@@ -81,6 +82,7 @@ board-plugin-requests = { path = "crates/board-plugin-requests", version = "0.0.
 board-plugin-review = { path = "crates/board-plugin-review", version = "0.0.0" }
 board-plugin-rules = { path = "crates/board-plugin-rules", version = "0.0.0" }
 board-plugin-runs = { path = "crates/board-plugin-runs", version = "0.0.0" }
+board-plugin-schedules = { path = "crates/board-plugin-schedules", version = "0.0.0" }
 board-plugin-service-map = { path = "crates/board-plugin-service-map", version = "0.0.0" }
 board-plugin-share = { path = "crates/board-plugin-share", version = "0.0.0" }
 board-plugin-tasks = { path = "crates/board-plugin-tasks", version = "0.0.0" }
@@ -108,6 +110,10 @@ crumbkit-durable = "0.6.0"
 clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # board serve compares the per-launch token in constant time.
 constant_time_eq = "0.6.1"
+# The schedules plugin reads cron expressions and finds their slots. Without
+# default features it brings no date library: the plugin gives it wall times
+# through board-model, which owns jiff.
+croner = { version = "5.0.1", default-features = false, features = ["std"] }
 # board serve's per-launch token. gix already brings this version in.
 getrandom = "0.3.4"
 gix = { version = "0.88.0", default-features = false, features = ["excludes", "merge", "parallel", "revision", "sha1"] }
