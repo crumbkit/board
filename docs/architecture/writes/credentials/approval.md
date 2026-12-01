@@ -77,11 +77,19 @@ findings: everything the id covers except the lapse.
 - The same put then finds the ask record and the approval, checks its
   signature against the allowed signers file, and writes, still under the
   lock that read `prior`. After the commit it removes the ask record, so
-  the same request asks again with a new lapse. When it cannot remove the
-  record, the put report's `kept_asks` names it, through a mount too,
-  and the command line warns. A refusal refuses with `board::settings::refused` while the ask
-  record stands; once it is gone or lapsed, the same put asks again with
-  a new effect, as the hint says. A bad signature refuses with
+  the same request asks again with a new lapse. Once the put starts to
+  change files, it removes the ask record even when its commit, or
+  through a mount the move of the pin, then fails, and a re-run through a
+  mount that finds the mounted commit made removes each ask record for
+  those bytes at that path. When it cannot remove a record, the put
+  report's `kept_asks` or the failed put's hint names it, and the command
+  line warns.
+- A refusal refuses with `board::settings::refused` while the ask record
+  stands; once it is gone or lapsed, the same put asks again with a new
+  effect. To approve the refused effect after all, the owner removes
+  `/effects/seen/<id>` and runs the same put again, which files the
+  effect again while its ask record stands, then answers it. A bad
+  signature refuses with
   `board::settings::unsigned`. Other bytes, another path or another prior
   blob are another effect.
 - Only the command line takes the flag, so a plugin's put never asks.
@@ -97,8 +105,9 @@ findings: everything the id covers except the lapse.
 - `board answer` does not check a credential effect's lapse. If the owner
   approves a pending effect written by hand with a lapse months away, the
   approval is unusable until 24 hours before that lapse and then admits
-  the put until the lapse. The statement shows the lapse, so the owner
-  refuses an effect whose lapse is not about a day after the put asked.
+  the put until the lapse. The effect does not record when Board asked,
+  so the owner compares the lapse the statement shows with now and
+  refuses an effect that lapses more than 24 hours from now.
 - The lapse uses the Mac's clock.
 - The digest in the effect's text is public: the personal board is
   pushed, so anyone who reads its remote can compute the SHA-256 of a

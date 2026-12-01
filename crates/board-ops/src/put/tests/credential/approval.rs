@@ -692,3 +692,23 @@ fn an_approved_put_whose_commit_fails_after_its_files_are_applied_removes_or_nam
         }
     }
 }
+
+#[test]
+fn a_refused_effect_is_filed_again_by_the_same_put_once_its_refusal_is_removed_and_then_approved_writes()
+ {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let board = approving(&scenario, &mine, start());
+    let record = note(&token, "a");
+    let id = asked(put(&board, "/notes/a", &record));
+    answer(&owner(&mine), &id, Answer::Refuse, None, None).unwrap();
+    let refused = put(&board, "/notes/a", &record).unwrap_err();
+    let hint = refused.refusal().hint.unwrap_or_default();
+    assert!(hint.contains("runs the same put again"), "{hint}");
+    // The owner follows the hint: removes the refusal, runs the put again,
+    // which files the same effect, and approves it.
+    mine.write(&format!("effects/seen/{id}.json"), Item::Deleted);
+    assert_eq!(asked(put(&board, "/notes/a", &record)), id);
+    approve(&mine, &id);
+    put(&board, "/notes/a", &record).unwrap();
+    assert!(scenario.workdir().join("notes/a.json").exists());
+}
