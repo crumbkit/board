@@ -18,7 +18,12 @@
   A built-in plugin reads the id through `Host::board_id` and
   `Host::board_id_at`. A sync whose merge would replace the id a clone
   holds, such as when two clones each drew one before either pulled, is
-  refused with `board::config::board_id_changed` before HEAD moves. A
+  refused before HEAD moves: a plain sync with
+  `board::config::board_id_changed`, and a guarded sync, which autosync
+  runs, with `board::sync::conflicted`, since both sides changed
+  `.board/board.json`. A merge that takes settings holding no id, such as
+  ones an older Board changed before it pulled the id, keeps the id the
+  clone holds. A
   `board_id` that is not an id keeps reads working and refuses writes with
   `board::config::min_board_unreadable`. `board upgrade check` prints the
   id beside the floor.

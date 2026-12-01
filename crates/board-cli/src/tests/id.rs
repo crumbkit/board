@@ -222,8 +222,19 @@ fn a_malformed_board_id_keeps_reads_and_restoring_the_file_from_its_log_lets_wri
         "{}",
         text(&refused.stderr)
     );
-    // The recovery `git checkout <commit> -- .board/board.json` writes the
-    // file as the commit `log` named holds it.
+    // The refusal names the recovery: `board log /.board/board` names the
+    // commit, and `git checkout <commit> -- .board/board.json` writes the
+    // file as that commit holds it.
+    for named in [
+        "board log /.board/board",
+        "git checkout <commit> -- .board/board.json",
+    ] {
+        assert!(
+            text(&refused.stderr).contains(named),
+            "{}",
+            text(&refused.stderr)
+        );
+    }
     let committed = scenario.head().unwrap().files[".board/board.json"].clone();
     assert_eq!(scenario.head().unwrap().id, commit);
     let committed = String::from_utf8(committed).unwrap();

@@ -629,7 +629,17 @@ fn a_malformed_board_id_refuses_writes_and_still_reads_and_a_canonical_one_write
         let refused = running(&scenario, "9.9.9", None)
             .put(&path, Expect::Any, task("").as_bytes())
             .unwrap_err();
-        assert!(refused.to_string().contains("board_id"), "{refused}");
+        let message = refused.to_string();
+        assert!(message.contains("board_id"), "{message}");
+        // Both the message and the hint name the restore of the earlier file.
+        let hint = Code::ConfigMinBoardUnreadable.hint(&board_model::Fields::default());
+        for text in [&message, &hint] {
+            assert!(text.contains("board log /.board/board"), "{text}");
+            assert!(
+                text.contains("git checkout <commit> -- .board/board.json"),
+                "{text}"
+            );
+        }
     }
     let scenario = gated(Some(&format!(
         r#"{{"version": "1.0.0", "board_id": "{BOARD_ID}"}}"#

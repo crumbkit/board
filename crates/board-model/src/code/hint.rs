@@ -410,10 +410,10 @@ fn generic(code: Code) -> &'static str {
             "reads still work; `board upgrade check` prints the install step for this machine; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
         }
         Code::ConfigMinBoardUnreadable => {
-            "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or fix the value in `.board/board.json` if it is a typo"
+            "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or, for a value an edit broke, such as a malformed `board_id`, restore the earlier `.board/board.json`: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it; commit the restored file with git when the broken one was committed"
         }
         Code::ConfigBoardIdChanged => {
-            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again"
+            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again; when the remote's file holds no id and its `min_board` is not an object, put the held `board_id` back into that `min_board` as an object before the commit"
         }
         Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {

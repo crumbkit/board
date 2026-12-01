@@ -58,7 +58,7 @@ two clones of one origin are.
 | State | Meaning | Entered by | Left by |
 | --- | --- | --- | --- |
 | no id | `min_board` holds no `board_id`; the board matches nothing that names boards by id, and autosync names it by its canonical path | every board made before the key | `board upgrade apply`, in the put that raises `min_board`; `board init` for a new board; `board id show --apply` for repair |
-| id held | `min_board` holds `board_id`, which never changes | upgrade apply, init or repair | nothing in Board: a put and a sync that would change it are refused; a hand edit can change it, which Board does not detect unless the id is malformed |
+| id held | `min_board` holds `board_id`, which never changes | upgrade apply, init or repair | nothing in Board: a put and a sync whose merge would change it are refused; a hand edit can change it, which Board does not detect unless the id is malformed |
 
 Owners: `board upgrade apply` (crates/board-ops/src/upgrade.rs) and
 `board init` (crates/board-ops/src/init.rs) write the id;
@@ -98,14 +98,17 @@ it (`Board::keep_board_id`, called from `write_all`).
 | Apply stops before the config commit | config unchanged, no id, old floor | rerun apply, which draws a new id; no id was ever published | `apply_writes_one_board_id_with_the_raise_and_a_rerun_writes_nothing` in crates/board-ops/src/upgrade/tests.rs |
 | The config changed between apply's read and its put | nothing written, `board::put::stale` | rerun apply | `a_raise_that_finds_a_min_board_it_cannot_read_refuses_with_put_stale_and_leaves_it` in crates/board-ops/src/upgrade/tests.rs |
 | The commit lands and the push does not | the id exists on one Mac; nothing elsewhere refers to it yet | autosync pushes it on its next round | none in this change |
-| Both Macs raise before either pulls | each commit holds a different id; the second clone to sync would merge to the id pushed first | that sync, plain or guarded, is refused before HEAD moves with `board::config::board_id_changed`, naming both ids; in the clone whose id should go, take the remote's `.board/board.json` with `git checkout <remote>/<branch> -- .board/board.json`, commit it with git and sync again | `a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_and_moves_nothing` in crates/board-tree/src/tests/merging.rs |
+| Both Macs raise before either pulls | each commit holds a different id; the second clone to sync would merge to the id pushed first | a plain sync is refused before HEAD moves with `board::config::board_id_changed`, naming both ids; a guarded sync, which autosync runs, is refused first with `board::sync::conflicted`, because both sides changed `.board/board.json` and a sync takes a JSON file whole; either way HEAD, the index, the working tree and the remote-tracking ref stay as they were; in the clone whose id should go, take the remote's `.board/board.json` with `git checkout <remote>/<branch> -- .board/board.json`, commit it with git and sync again | `a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_and_moves_nothing` and `a_guarded_sync_where_both_clones_changed_the_settings_is_refused_as_a_conflict` in crates/board-tree/src/tests/merging.rs |
+| The other Mac, on an older Board, changes the settings before it pulls the id | the remote's `.board/board.json` holds no id, and the clone that holds one would merge to none | a plain sync takes the remote's file and puts the held id back: `min_board` is the clone's when the remote left it as the merge base held it, and the remote's with `board_id` added when the remote changed it to an object; any other `min_board` is refused with `board::config::board_id_changed`, and the recovery is the one above, with the held id put back into `min_board` before the commit; a guarded sync is refused with `board::sync::conflicted` when both sides changed the file, and a plain sync then merges it | `a_sync_that_brings_settings_with_no_board_id_keeps_the_id_its_clone_holds` and `a_sync_that_brings_settings_with_no_board_id_and_a_changed_text_floor_is_refused` in crates/board-tree/src/tests/merging.rs |
 | A hand edit leaves `board_id` malformed | reads work; every write and sync is refused with `board::config::min_board_unreadable` | `board log /.board/board` names the last good commit; `git checkout <commit> -- .board/board.json` restores it | `a_malformed_board_id_keeps_reads_and_restoring_the_file_from_its_log_lets_writes_run` in crates/board-cli/src/tests/id.rs |
 | A writer drops or changes the id | nothing written, `board::config::board_id_changed` | keep the key | crates/board-ops/src/put/tests/board_id.rs |
 
 ## Invariants
 
 - A board holds at most one id, and Board never changes a held one: a put
-  and a sync that would change it are refused.
+  and a sync whose merge would change it are refused, and a merge that
+  takes settings holding no id keeps the held one, as a clone with no id
+  takes the remote's.
 - A board with no id matches nothing that names boards by id.
 - A clone of a board holds the same id, because it is the same board.
 
