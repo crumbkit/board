@@ -47,14 +47,16 @@ impl Gitleaks {
     /// gitleaks finds a credential in, cut through the same windows and
     /// spans as [`Gitleaks::redact`](super::Gitleaks::redact), shown as
     /// `[redacted: <rule>, line <n>, <b> bytes]` or `lines <a>-<b>`, so the
-    /// text the owner signs says how much each cut hides. `Err` says why
-    /// it cannot be shown: gitleaks skips the text, a finding the put's
-    /// scan counted, a rule and a line, is not among those cut here, or
-    /// gitleaks still finds a credential once the text is cut.
+    /// text the owner signs says how much each cut hides; a cut that joins
+    /// findings of several rules names each, as `<rule> and <rule>`. `Err`
+    /// says why it cannot be shown: gitleaks skips the text, a finding the
+    /// put's scan counted, a rule with its first and last lines, is not
+    /// covered whole by one finding of that rule cut here, or gitleaks
+    /// still finds a credential once the text is cut.
     pub fn redact_for_approval(
         &self,
         text: &str,
-        counted: &[(&str, u64)],
+        counted: &[(&str, u64, u64)],
     ) -> Result<Result<String, &'static str>, Unscanned> {
         const SKIPPED: &str = "gitleaks skips its text";
         let (input, starts) = joined(&[text.to_owned()]);
@@ -66,10 +68,11 @@ impl Gitleaks {
                 found => found?,
             }
         };
-        let covered = |(rule, line): &(&str, u64)| {
+        let covered = |(rule, first, last): &(&str, u64, u64)| {
             (found.iter()).any(|finding| {
                 finding.rule == *rule
-                    && (finding.line..=finding.end_line.max(finding.line)).contains(line)
+                    && finding.line <= *first
+                    && finding.end_line.max(finding.line) >= *last
             })
         };
         if !counted.iter().all(covered) {
@@ -84,7 +87,7 @@ impl Gitleaks {
             let (start, end) = (start.max(from), end.min(to));
             (start < end).then(|| (start - from, end - from, finding.rule.as_str()))
         });
-        let shown = cut_marked(text, cuts.collect(), |rule, (start, end)| {
+        let shown = cut_marked(text, cuts.collect(), |rules, (start, end)| {
             let line = |at: usize| text[..at].matches('\n').count() + 1;
             let (first, last) = (line(start), line(end.saturating_sub(1).max(start)));
             let lines = if first == last {
@@ -92,7 +95,8 @@ impl Gitleaks {
             } else {
                 format!("lines {first}-{last}")
             };
-            format!("[redacted: {rule}, {lines}, {} bytes]", end - start)
+            let rules = rules.join(" and ");
+            format!("[redacted: {rules}, {lines}, {} bytes]", end - start)
         });
         let (checked, _) = joined(std::slice::from_ref(&shown));
         match self.stdin(checked.as_bytes()) {
@@ -155,19 +159,19 @@ pub(super) fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, 
 /// whole characters and overlapping ones joined.
 pub(super) fn cut_out(text: &str, cuts: Vec<(usize, usize)>) -> String {
     let marked = (cuts.into_iter()).map(|(start, end)| (start, end, ()));
-    cut_marked(text, marked.collect(), |(), _| REDACTED.to_owned())
+    cut_marked(text, marked.collect(), |_, _| REDACTED.to_owned())
 }
 
 /// `text` with each of `cuts`, byte ranges, widened to whole characters
-/// and overlapping ones joined under the first's tag, shown as what `mark`
-/// makes of its tag and the joined range.
+/// and overlapping ones joined, shown as what `mark` makes of the joined
+/// range and the tags of the cuts it joins, each once, in order.
 fn cut_marked<T: Ord + Copy>(
     text: &str,
     mut cuts: Vec<(usize, usize, T)>,
-    mark: impl Fn(T, (usize, usize)) -> String,
+    mark: impl Fn(&[T], (usize, usize)) -> String,
 ) -> String {
     cuts.sort_unstable();
-    let mut joined: Vec<(usize, usize, T)> = Vec::with_capacity(cuts.len());
+    let mut joined: Vec<(usize, usize, Vec<T>)> = Vec::with_capacity(cuts.len());
     for (start, end, tag) in cuts {
         let mut start = start.min(text.len());
         while !text.is_char_boundary(start) {
@@ -178,15 +182,20 @@ fn cut_marked<T: Ord + Copy>(
             end += 1;
         }
         match joined.last_mut() {
-            Some(last) if start < last.1 => last.1 = last.1.max(end),
-            _ => joined.push((start, end, tag)),
+            Some(last) if start < last.1 => {
+                last.1 = last.1.max(end);
+                if !last.2.contains(&tag) {
+                    last.2.push(tag);
+                }
+            }
+            _ => joined.push((start, end, vec![tag])),
         }
     }
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (start, end, tag) in joined {
         out.push_str(&text[at..start]);
-        out.push_str(&mark(tag, (start, end)));
+        out.push_str(&mark(&tag, (start, end)));
         at = end;
     }
     out.push_str(&text[at..]);

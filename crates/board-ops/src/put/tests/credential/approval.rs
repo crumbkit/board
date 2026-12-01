@@ -490,6 +490,78 @@ fn a_key_body_whose_end_only_the_path_supplies_is_refused_before_any_effect_and_
     }
 }
 
+#[test]
+fn a_second_key_whose_end_only_the_path_supplies_after_a_complete_key_is_refused_before_any_effect_and_its_twin_with_an_end_line_asks()
+ {
+    let (first, second) = (key_body(2), key_body(4));
+    for ended in [false, true] {
+        let (scenario, mine) = (board(), personal());
+        let board = approving_keys(&scenario, &mine);
+        let mut lines = vec![
+            "# keys".to_owned(),
+            "-----BEGIN PRIVATE KEY-----".to_owned(),
+        ];
+        lines.extend(first.iter().cloned());
+        lines.push("-----END PRIVATE KEY----- -----BEGIN PRIVATE KEY-----".to_owned());
+        lines.extend(second.iter().cloned());
+        if ended {
+            lines.push("-----END PRIVATE KEY-----".to_owned());
+        }
+        let text = lines.join("\n") + "\n";
+        let put = board.put_file(&path("/notes/KEY-----.md"), Expect::Any, text.as_bytes());
+        if ended {
+            let shown = pending(&mine, &asked(put)).text.unwrap();
+            assert!(!shown.contains(&second[0]), "{shown}");
+        } else {
+            let error = put.unwrap_err();
+            assert_eq!(error.code(), Code::PutCredential, "{error}");
+            assert!(error.to_string().contains("cannot cut"), "{error}");
+            assert!(!mine.workdir().join("effects").exists());
+        }
+        let held = every_byte(mine.workdir());
+        for line in first.iter().chain(&second) {
+            assert!(!held.windows(64).any(|w| w == line.as_bytes()));
+        }
+    }
+}
+
+#[test]
+fn a_token_inside_a_key_block_is_named_in_the_joined_mark_beside_the_key_and_a_key_alone_names_one_rule()
+ {
+    let body = key_body(4);
+    for with_token in [false, true] {
+        let (scenario, mine, token) = (board(), personal(), secret());
+        let mut board = scanning(
+            &scenario,
+            gitleaks(),
+            &["private-key", "github-pat"],
+            owner(&mine),
+        );
+        at(&mut board, start());
+        let mut lines = vec!["# Key".to_owned(), "-----BEGIN PRIVATE KEY-----".to_owned()];
+        lines.extend(body[..2].iter().cloned());
+        if with_token {
+            lines.push(format!("token = {token}"));
+        }
+        lines.extend(body[2..].iter().cloned());
+        lines.push("-----END PRIVATE KEY-----".to_owned());
+        let text = lines.join("\n") + "\n";
+        let put = board.put_file(&path("/notes/key.md"), Expect::Any, text.as_bytes());
+        let shown = pending(&mine, &asked(put)).text.unwrap();
+        assert!(!leaks(shown.as_bytes(), &token), "{shown}");
+        let marks = shown.matches("[redacted: ").count();
+        assert_eq!(marks, 1, "the overlapping cuts join: {shown}");
+        if with_token {
+            assert!(
+                shown.contains("[redacted: private-key and github-pat, lines "),
+                "{shown}"
+            );
+        } else {
+            assert!(shown.contains("[redacted: private-key, lines "), "{shown}");
+        }
+    }
+}
+
 /// A target board whose puts commit, holding the note type, so its
 /// `between` seam runs after the approval and before HEAD moves.
 fn committing_target() -> Scenario {

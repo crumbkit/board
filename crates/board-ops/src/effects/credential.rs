@@ -244,8 +244,8 @@ impl Board {
         let Some(credentials) = &self.credentials else {
             return Ok(text.to_owned());
         };
-        let counted: Vec<(&str, u64)> = (found.iter())
-            .map(|found| (found.rule.as_str(), found.line))
+        let counted: Vec<(&str, u64, u64)> = (found.iter())
+            .map(|found| (found.rule.as_str(), found.line, found.last))
             .collect();
         let shown = (credentials.gitleaks.redact_for_approval(text, &counted)).map_err(|why| {
             let source = PutError::Unscanned {

@@ -45,6 +45,9 @@ pub struct Credential {
     pub rule: String,
     /// From 1, in the file as written.
     pub line: u64,
+    /// The last line the finding spans, from 1. It is past the file's end
+    /// when the text gitleaks read after the file completes the finding.
+    pub last: u64,
     /// For a record, the JSON pointer of the value on that line.
     pub pointer: Option<String>,
     /// The commit that stores it, once the write commits: in a write
@@ -231,7 +234,7 @@ fn scan(
         counted.push((at, finding.rule, line, last));
     }
     let found = (counted.iter())
-        .map(|(at, rule, line, _)| {
+        .map(|(at, rule, line, last)| {
             let file = &files[*at];
             // A key on any line a finding in this file spans, counted or
             // held, shows as `*`, so a pointer never copies a key HEAD held.
@@ -253,6 +256,7 @@ fn scan(
                 file: file.file.to_owned(),
                 rule: rule.clone(),
                 line: *line,
+                last: *last,
                 pointer,
                 commit: None,
             };
