@@ -7,9 +7,11 @@
 //! What a labelled answer means is still read only from the typed fields of
 //! the option it chose (`gates::typed::Meant`), so an answer to a
 //! `plans/question/v1` counts as the owner's but approves, clears and
-//! concerns nothing, as on a board that is on. [`answer_counts`] is the one
+//! concerns nothing, as on a board that is on. [`untyped`] marks such an
+//! answer, so that a waiver, which reads the chosen option's text, does not
+//! count it without a round. [`answer_counts`] and [`untyped`] are the one
 //! place that decides which labelled answers count; a choice to let older
-//! answers count differently on boards that are off changes it and
+//! answers count differently on boards that are off changes them and
 //! `Meant::of`, and nothing else.
 
 use serde_json::{Map, Value};
@@ -17,6 +19,7 @@ use serde_json::{Map, Value};
 use crate::change::Referenced;
 use crate::gates::DECISION_TYPE;
 use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
+use crate::gates::typed::is_answer;
 use crate::round::named_paths;
 
 /// Each labelled answer and decision of `records` and `accepted`, by path,
@@ -41,6 +44,25 @@ pub(crate) fn labelled(records: &Referenced, accepted: &Referenced) -> Vec<(Stri
             if decision_counts(body) && !found.iter().any(|(seen, _)| seen == path) {
                 found.push((path.to_owned(), named_paths(DECISION_TYPE, body, None)));
             }
+        }
+    }
+    found
+}
+
+/// Each labelled answer of `records` and `accepted` that answers a
+/// `plans/question/v1` either holds, by path.
+pub(crate) fn untyped(records: &Referenced, accepted: &Referenced) -> Vec<String> {
+    let held = || (records.records.iter()).chain(accepted.records.iter());
+    let older = |path: &str| held().any(|(each, (kind, _))| each == path && kind == QUESTION_TYPE);
+    let mut found: Vec<String> = Vec::new();
+    for (path, (kind, body)) in held() {
+        let question = body.get("question").and_then(Value::as_str);
+        if is_answer(kind)
+            && answer_counts(body)
+            && question.is_some_and(older)
+            && !found.contains(path)
+        {
+            found.push(path.clone());
         }
     }
     found

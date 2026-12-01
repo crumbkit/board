@@ -185,6 +185,32 @@ fn an_off_dated_over_ten_minutes_after_board_asked_the_owner_never_counts_and_on
 }
 
 #[test]
+fn a_labelled_answer_to_a_v1_question_is_untyped_and_one_to_a_v2_question_is_not() {
+    let question = |kind: &str| json!({"$type": kind, "question": "Waive?", "options": []});
+    let answer = |question: &str| {
+        json!({
+            "$type": "plans/answer/v2", "question": question, "choice": "waive",
+            "written_by": "plans/pane-answer",
+        })
+    };
+    let held =
+        |path: &str, kind: &str, value: &Value| (path.to_owned(), (kind.to_owned(), body(value)));
+    let records = Referenced {
+        records: vec![
+            held("/q1", "plans/question/v1", &question("plans/question/v1")),
+            held("/q2", "plans/question/v2", &question("plans/question/v2")),
+            held("/a1", "plans/answer/v1", &answer("/q1")),
+            held("/a2", "plans/answer/v2", &answer("/q2")),
+        ],
+        ..Referenced::default()
+    };
+    assert_eq!(
+        super::labelled::untyped(&records, &Referenced::default()),
+        vec!["/a1".to_owned()]
+    );
+}
+
+#[test]
 fn an_unreadable_record_or_unreadable_approvals_read_on_and_a_readable_off_reads_off() {
     let bad = Held::Unreadable("/settings/signed-rounds is degraded with x".to_owned());
     let reading = judged(&bad, &[]);

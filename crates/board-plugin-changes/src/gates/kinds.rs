@@ -411,10 +411,10 @@ fn answered_refs<'a>(observed: &'a Observed, path: &'a str) -> impl Iterator<Ite
 }
 
 /// Each attached answer from the owner, by path, with the text of the
-/// option it chose.
+/// option it chose, leaving out each in `Observed::untyped`.
 pub(super) fn owner_choices(observed: &Observed) -> impl Iterator<Item = (&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter(|(path, _)| owner_gave(observed, path))
+        .filter(|(path, _)| owner_gave(observed, path) && !observed.untyped.contains(*path))
         .filter_map(|(path, body)| Some((path, chosen_option(observed, body)?)))
 }
 

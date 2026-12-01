@@ -168,9 +168,15 @@ fn shown(host: &dyn Host, found: &[reading::Asked], wanted: Switch, now: SystemT
 /// Records in `found` whether the board's signed rounds are on, as
 /// `reading` says, and on a board that is off adds each labelled answer and
 /// decision to what owner checks count, with the records its typed fields
-/// name. Rounds the owner signed count in both states.
+/// name, marking a labelled answer to a `plans/question/v1` that no round
+/// covers as untyped. Rounds the owner signed count in both states.
 pub(crate) fn apply(found: &mut Observed, reading: Reading) {
     if !reading.on() {
+        for path in labelled::untyped(&found.records, &found.accepted) {
+            if !found.covered.contains(&path) {
+                found.untyped.insert(path);
+            }
+        }
         for (path, named) in labelled::labelled(&found.records, &found.accepted) {
             found.covered.insert(path.clone());
             found.bound.entry(path).or_default().extend(named);

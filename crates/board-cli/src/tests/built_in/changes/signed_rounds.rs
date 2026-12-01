@@ -315,12 +315,64 @@ fn an_on_board_cannot_confirm_reads_on_and_a_newer_confirmed_off_turns_it_off() 
     assert_eq!(approval(&personal).0, "pass");
 }
 
+/// A Changes board named as the owner's personal board, off because nothing
+/// turned it on, holding /changes/t in build at [`HEAD`] with a full run
+/// missing, and the owner's labelled answer to a question of `version`
+/// whose chosen option's text names `/changes/t#suite-run`.
+fn waiving(version: &str) -> Changes {
+    let board = Changes::new();
+    board.own();
+    for kind in ["question", "answer"] {
+        board.write(
+            &format!(".board/types/plans/{kind}/{version}.schema.json"),
+            r#"{"type": "object"}"#,
+        );
+    }
+    let question = json!({
+        "$type": format!("plans/question/{version}"), "question": "Waive the run?",
+        "blocks": "/changes/t", "by": {"session": "s"}, "asked": "2026-11-01T10:00:00Z",
+        "status": "open",
+        "options": [
+            {"id": "waive", "text": "Waive /changes/t#suite-run"},
+            {"id": "keep", "text": "Keep the run."},
+        ],
+    });
+    board.write("questions/w.json", &question.to_string());
+    let answer = json!({
+        "$type": format!("plans/answer/{version}"), "question": "/questions/w", "choice": "waive",
+        "words": "Waive it.", "answered": "2026-11-01T10:01:00Z",
+        "written_by": "plans/pane-answer",
+    });
+    board.write("answers/w.json", &answer.to_string());
+    board.change_at(
+        "changes/t.json",
+        "build",
+        &json!({"head": HEAD, "plan": "/changes/t/plan.md",
+                "records": ["/questions/w", "/answers/w"]}),
+    );
+    board.write("changes/t/plan.md", PLAN);
+    board
+}
+
 /// The status of the check `id` that `next` shows for /changes/t.
 fn check_status(board: &Changes, id: &str) -> Value {
     let next = board.call("next", &json!({"path": "/changes/t"}));
     let gate = next["gate"].as_array().unwrap();
     let check = gate.iter().find(|each| each["check"] == id).unwrap();
     check["status"].clone()
+}
+
+/// Review B's medium finding: on a board that is off, the owner's labelled
+/// answer to a `plans/question/v1` whose option text names a waivable
+/// check waives nothing, as the owner chose that only typed questions
+/// count. The twin: the same answer to a `plans/question/v2` waives it.
+#[test]
+fn on_an_off_board_a_labelled_answer_to_a_v2_question_waives_a_check_and_one_to_a_v1_question_does_not()
+ {
+    let typed = waiving("v2");
+    assert_eq!(check_status(&typed, "suite-run"), "pass");
+    let older = waiving("v1");
+    assert_eq!(check_status(&older, "suite-run"), "missing");
 }
 
 /// Review B's low finding: on a board that is off, the data-signed check

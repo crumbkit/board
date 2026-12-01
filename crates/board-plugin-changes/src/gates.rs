@@ -160,6 +160,8 @@ pub(crate) struct Observed {
     /// Why Board could not read the owner's rounds, which a missing owner
     /// check's detail names.
     pub(crate) covered_unread: Option<String>,
+    /// Labelled answers to a `plans/question/v1` no round covers, which waive nothing.
+    pub(crate) untyped: BTreeSet<String>,
     /// Whether the board's signed rounds are on, read with the rounds.
     pub(crate) signed_rounds: Option<crate::signed_rounds::Reading>,
 }
@@ -226,6 +228,7 @@ impl Observed {
             covered: BTreeSet::new(),
             bound: BTreeMap::new(),
             covered_unread: None,
+            untyped: BTreeSet::new(),
             signed_rounds: None,
         }
     }
