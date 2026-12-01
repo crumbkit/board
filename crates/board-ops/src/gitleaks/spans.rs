@@ -77,7 +77,7 @@ impl Gitleaks {
         };
         if !counted.iter().all(covered) {
             return Ok(Err(
-                "gitleaks finds a credential across the end of the text, so the approval cannot cut it out",
+                "a finding the put's scan counted is not covered whole by one cut of its rule, so the approval cannot cut it out",
             ));
         }
         let (from, to) = starts.first().copied().unwrap_or_default();

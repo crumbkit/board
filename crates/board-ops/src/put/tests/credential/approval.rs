@@ -479,7 +479,10 @@ fn a_key_body_whose_end_only_the_path_supplies_is_refused_before_any_effect_and_
         } else {
             let error = put.unwrap_err();
             assert_eq!(error.code(), Code::PutCredential, "{error}");
-            assert!(error.to_string().contains("cannot cut"), "{error}");
+            assert!(
+                error.to_string().contains("not covered whole by one cut"),
+                "{error}"
+            );
             assert!(!mine.workdir().join("effects").exists());
         }
         assert!(
@@ -515,7 +518,10 @@ fn a_second_key_whose_end_only_the_path_supplies_after_a_complete_key_is_refused
         } else {
             let error = put.unwrap_err();
             assert_eq!(error.code(), Code::PutCredential, "{error}");
-            assert!(error.to_string().contains("cannot cut"), "{error}");
+            assert!(
+                error.to_string().contains("not covered whole by one cut"),
+                "{error}"
+            );
             assert!(!mine.workdir().join("effects").exists());
         }
         let held = every_byte(mine.workdir());
