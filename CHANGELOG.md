@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- A new Claude Code mod, `board-schedules`, fires Board schedules through
+  Claude Desktop scheduled tasks. At session start and every hour after, it
+  makes one `board-<name>` task match each schedule meant for Claude Code
+  on this machine: it creates the missing ones, rewrites the changed ones,
+  and deletes those whose schedule is gone or done. A schedule fires in one
+  Desktop account, the one whose session created its task, and a schedule
+  that comes back after its task was deleted gets a fresh id such as
+  `board-<name>-2`. It never rewrites or deletes a `board-` task it did not
+  create. When a scheduled task's session ends its turn, the mod records
+  the run with `schedules.ran`, recognising the run by its scheduled-trigger
+  origin, the app's task tag and a token written into the task's prompt. A
+  run started with "Run now" counts as the schedule's run. A cadence
+  that a cron in the machine's zone cannot express is named in the status
+  line and left unmirrored. Install it with `claude plugin install
+  board-schedules@board`.
 - `plans.answer` accepts a later, different answer to an answered question.
   The new answer becomes the answer record's current choice, words and time,
   and the record's `earlier` list keeps each answer it replaced, oldest

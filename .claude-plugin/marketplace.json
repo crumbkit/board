@@ -43,6 +43,10 @@
     {
       "name": "board-orders",
       "source": "./plugins/orders/claude-code"
+    },
+    {
+      "name": "board-schedules",
+      "source": "./plugins/schedules/claude-code"
     }
   ],
   "description": "Claude Code mods of Board and its plugins."

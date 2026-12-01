@@ -22,6 +22,7 @@ says what it writes.
 The orders plugin's mod, `board-orders`, puts the pinned orders in
 each session and opens the signing window for an order an agent drafted;
 [claude-code/attention.md](claude-code/attention.md) says what it runs.
+[claude-code/schedules.md](claude-code/schedules.md) says how `board-schedules` fires schedules.
 A change to a mod raises the `version` in its `plugin.json`, because
 `claude plugin update` installs only a new version; the `mods` workflow fails a
 pull request that changes a mod without raising it.
@@ -36,7 +37,7 @@ or from the folders `CLAUDE_CODE_PLUGIN_DIRS` names. `claude plugin validate`
 checks it and `claude plugin test` runs its `tests/*.test.ts`, which stand in
 for `board` and `gh`. The `mods` workflow runs each mod's tests and
 validates the marketplace below.
-The release archive of a plugin does not include its mod.
+A plugin's release archive leaves out its mod.
 
 The repository is also a Claude Code marketplace named `board`, listed in
 `.claude-plugin/marketplace.json`. To install a mod, add the marketplace once
