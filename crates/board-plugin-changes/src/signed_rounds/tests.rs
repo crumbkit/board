@@ -33,6 +33,7 @@ fn approval(id: &str, state: Switch, minutes: i64, verdict: Verdict) -> (Asked, 
         requested: Some(set.clone()),
         set,
         answered: true,
+        unreadable: None,
     };
     (asked, verdict)
 }
@@ -166,6 +167,24 @@ fn an_unconfirmed_on_reads_on_unless_a_newer_confirmed_off_outranks_it() {
         "{}",
         reading.why
     );
+}
+
+#[test]
+fn an_answered_on_board_neither_confirms_nor_refuses_reads_on_unless_a_newer_confirmed_off_outranks_it()
+ {
+    let doubted = [approval("e1", Switch::On, -30, Verdict::Unanswered)];
+    let reading = judged(&Held::Absent, &doubted);
+    assert_eq!(reading.state, Switch::On, "{reading:?}");
+    let unread = reading.unread.unwrap();
+    assert!(unread.contains("neither confirms nor refuses"), "{unread}");
+    let outranked = [
+        approval("e1", Switch::On, -60, Verdict::Unanswered),
+        approval("e2", Switch::Off, -30, Verdict::Approved),
+    ];
+    let reading = judged(&Held::Absent, &outranked);
+    assert_eq!((reading.state, reading.unread), (Switch::Off, None));
+    let refused = [approval("e1", Switch::On, -30, Verdict::Refused)];
+    assert_eq!(judged(&Held::Absent, &refused).state, Switch::Off);
 }
 
 #[test]

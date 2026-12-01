@@ -12,11 +12,12 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use board_model::{Code, Effect, Refusal, moment};
+use board_model::{Code, Effect, Refusal};
 use board_ops::{Elsewhere, Host, Shown};
 use board_plugin::shape::Record;
 use serde_json::Value;
 
+use super::newest::{Newest, newest};
 use super::{CAPABILITY, UNREADABLE};
 use crate::PLUGIN;
 use crate::board::{body, readable, rows, text};
@@ -29,11 +30,12 @@ use crate::round::{self, root_of};
 pub(crate) const AHEAD: Duration = Duration::from_mins(10);
 
 /// Every pending or answered `changes.signed-rounds` effect in the personal
-/// board.
-const ASKED: &str = "SELECT logical, body FROM records WHERE code IS NULL \
-     AND type = 'board/effect/v1' \
+/// board, degraded or not, with Board's code for a degraded one.
+const ASKED: &str = "SELECT logical, body, code FROM records \
+     WHERE type = 'board/effect/v1' \
      AND (logical LIKE '/effects/answered/%' OR logical LIKE '/effects/pending/%') \
-     AND json_extract(body, '$.op') = 'changes.signed-rounds'";
+     AND json_extract(CASE WHEN json_valid(body) THEN body END, '$.op') \
+     = 'changes.signed-rounds'";
 
 /// Whether the board's owner checks need signed rounds, why, and, when it
 /// reads on because Board could not read or confirm something, what.
@@ -73,6 +75,9 @@ pub(crate) struct Asked {
     /// When Board first asked the owner, as the effect records it.
     pub(crate) requested: Option<String>,
     pub(crate) answered: bool,
+    /// Why Board cannot read this answered effect, when it is degraded or
+    /// does not parse; it may be the owner's approval of `on`.
+    pub(crate) unreadable: Option<String>,
 }
 
 /// What `Host::decided` found of one answered effect.
@@ -166,11 +171,51 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
         ));
     }
     let found = rows(personal.as_ref(), ASKED).map_err(|error| error.message)?;
-    Ok((found.iter())
-        .filter_map(|row| parsed(text(row.first())?, text(row.get(1))?))
-        .filter(|each| each.1 == root)
-        .map(|(each, _)| each)
-        .collect())
+    let mut all = Vec::new();
+    for row in &found {
+        let (Some(logical), Some(body)) = (text(row.first()), text(row.get(1))) else {
+            continue;
+        };
+        let read = readable(row.get(2))
+            .then(|| parsed(logical, body))
+            .flatten();
+        match read {
+            Some((each, named)) if named == root => all.push(each),
+            Some(_) => {}
+            None => all.extend(unparsed(logical, body, row.get(2), root)),
+        }
+    }
+    Ok(all)
+}
+
+/// An answered effect at `logical` whose body is `body` that Board cannot
+/// read, degraded with `code` or not parsing as this plugin's effect, when
+/// the board it names is the one at `root` or it names none: it may be the
+/// owner's approval of `on`, so it is read as one Board cannot confirm.
+fn unparsed(logical: &str, body: &str, code: Option<&Value>, root: &str) -> Option<Asked> {
+    let (folder, id) = logical.rsplit_once('/')?;
+    if folder != "/effects/answered" {
+        return None;
+    }
+    let value: Value = serde_json::from_str(body).ok()?;
+    let board = value.get("board").and_then(Value::as_str);
+    if board.is_some_and(|board| root_of(Path::new(board)) != root) {
+        return None;
+    }
+    let why = if readable(code) {
+        "it does not parse as a changes.signed-rounds effect kept under its own id".to_owned()
+    } else {
+        format!("it is degraded with {}", text(code).unwrap_or_default())
+    };
+    Some(Asked {
+        id: id.to_owned(),
+        record: Value::Null,
+        state: Switch::On,
+        set: String::new(),
+        requested: None,
+        answered: true,
+        unreadable: Some(why),
+    })
 }
 
 /// The effect at `logical` whose body is `body`, with the root of the board
@@ -191,6 +236,7 @@ fn parsed(logical: &str, body: &str) -> Option<(Asked, String)> {
         set: shown.set,
         requested: effect.asked.clone(),
         answered: folder == "/effects/answered",
+        unreadable: None,
     };
     Some((asked, root_of(Path::new(&effect.board))))
 }
@@ -199,6 +245,9 @@ fn parsed(logical: &str, body: &str) -> Option<(Asked, String)> {
 /// board `host` reads, which checks the owner's signature and that the
 /// effect names this board's root.
 pub(crate) fn verdict(host: &dyn Host, asked: &Asked) -> Verdict {
+    if let Some(why) = &asked.unreadable {
+        return Verdict::Unconfirmed(format!("Board cannot read it: {why}"));
+    }
     let Ok(at) = SIGNED_ROUNDS_PATH.parse() else {
         return Verdict::Unanswered;
     };
@@ -214,106 +263,6 @@ pub(crate) fn verdict(host: &dyn Host, asked: &Asked) -> Verdict {
 /// Board's refusal as one line.
 fn said(refusal: &Refusal) -> String {
     format!("{} {}", refusal.code.as_str(), refusal.message)
-}
-
-/// What [`newest`] found among the owner's answered approvals.
-#[derive(Debug, Default)]
-pub(crate) struct Newest<'a> {
-    /// The newest approval Board confirmed, by its `set`.
-    pub(crate) approved: Option<&'a Asked>,
-    /// A line naming each approval passed over.
-    pub(crate) skipped: Vec<String>,
-    /// A line naming each approval of `on` that Board could not confirm and
-    /// that no newer confirmed `off` outranks, each of which makes the
-    /// board read on.
-    pub(crate) doubted: Vec<String>,
-}
-
-/// The newest of `approvals` the owner approved, by its `set`. An `off` is
-/// left out when its `set` is more than [`AHEAD`] after `now`, or more than
-/// [`AHEAD`] after the time Board asked the owner about it (the effect's
-/// `asked`), which the owner answered after, or when it has neither time;
-/// so an `off` dated ahead of the owner's answer never wins later. An
-/// approval with no readable `set` is left out too. An approval Board
-/// cannot confirm is left out, but one that says `on` and that no newer
-/// confirmed `off` outranks is doubted, so the board reads on.
-pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<'_> {
-    let mut newest = Newest::default();
-    let mut found: Option<(&Asked, SystemTime)> = None;
-    let mut unconfirmed: Vec<(&Asked, &str)> = Vec::new();
-    for (each, verdict) in approvals {
-        match verdict {
-            Verdict::Approved => {}
-            Verdict::Unconfirmed(why) if each.state == Switch::On => {
-                unconfirmed.push((each, why));
-                continue;
-            }
-            Verdict::Unconfirmed(why) => {
-                (newest.skipped).push(format!(
-                    "approval {} could not be confirmed: {why}",
-                    each.id
-                ));
-                continue;
-            }
-            Verdict::Unanswered | Verdict::Refused => continue,
-        }
-        let Some(at) = moment(&each.set) else {
-            (newest.skipped).push(format!("approval {} has no readable set", each.id));
-            continue;
-        };
-        if each.state == Switch::Off
-            && let Some(why) = ahead(each, at, now)
-        {
-            (newest.skipped).push(format!("approval {} of off {why}", each.id));
-            continue;
-        }
-        // On a tie the approval that says on wins, so a tie never turns a
-        // board off.
-        let newer = found.is_none_or(|(best, when)| {
-            at > when || (at == when && each.state == Switch::On && best.state == Switch::Off)
-        });
-        if newer {
-            found = Some((each, at));
-        }
-    }
-    for (each, why) in unconfirmed {
-        let line = format!("approval {} of on could not be confirmed: {why}", each.id);
-        let outranked = found.is_some_and(|(best, when)| {
-            best.state == Switch::Off && moment(&each.set).is_some_and(|at| when > at)
-        });
-        if outranked {
-            newest.skipped.push(line);
-        } else {
-            newest.doubted.push(line);
-        }
-    }
-    newest.approved = found.map(|(each, _)| each);
-    newest
-}
-
-/// Why the approved `off` `each`, set `at`, does not count at `now`: dated
-/// more than [`AHEAD`] after the clock or after Board asked the owner, or
-/// with no time Board asked.
-fn ahead(each: &Asked, at: SystemTime, now: SystemTime) -> Option<String> {
-    if at > now + AHEAD {
-        return Some(format!(
-            "is dated {}, more than 10 minutes ahead of the clock",
-            each.set
-        ));
-    }
-    let Some(asked) = each.requested.as_deref() else {
-        return Some("has no time Board asked the owner, so it cannot be ordered".to_owned());
-    };
-    match moment(asked) {
-        Some(when) if at <= when + AHEAD => None,
-        Some(_) => Some(format!(
-            "is dated {}, more than 10 minutes after Board asked the owner at {asked}",
-            each.set
-        )),
-        None => Some(format!(
-            "names a time Board asked, {asked}, that does not parse"
-        )),
-    }
 }
 
 /// Whether the board is on, from what it holds at `/settings/signed-rounds`
