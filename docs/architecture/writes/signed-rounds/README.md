@@ -44,23 +44,31 @@ nothing. A board is on when either:
 So rewriting, removing or replaying the record leaves an approved `on` in
 force, and only a newer approved `off` turns the board off. A board with no
 record whose newest approval says `off` is off. An `off` does not count
-when its `set` is more than 10 minutes after the reading clock, or more
-than 10 minutes after the time Board asked the owner about it (the
-effect's `asked`, which the owner answered after), or when the effect
-names no such time. Neither the effect's id nor the owner's signature
-covers `asked`, so this check holds only for an effect Board wrote (see
-Limits). An approval of `off` Board cannot confirm is passed over and
-named in the reason. An answered approval of `on` that Board does not
-confirm makes the board read on unless a newer confirmed `off` outranks
-it. That covers an approval Board cannot confirm (the allowed signers file
-is missing, the key was replaced or the signature check timed out), one
-`decided` neither confirms nor refuses (for example because a link at
-`/settings` moves where `/settings/signed-rounds` lands, so the effect id
-no longer matches), an answered effect for this board, or naming no
-board, that is degraded or does not parse, and an answered `on` whose
-named board cannot be found. These rules make Board fail closed when it
-cannot read or confirm an approval. They do not catch an agent that edits
-the owner's files on purpose (see Limits).
+when its `set` is more than 10 minutes after the reading clock, or later
+than the time Board asked the owner about it (the effect's `asked`), or
+when the effect names no such time. The command sets the record before it
+asks, in the same run, so an `off` it wrote is never later. Neither the
+effect's id nor the owner's signature covers `asked`, so this check holds
+only for an effect Board wrote (see Limits). An approval of `off` Board
+cannot confirm is passed over and named in the reason. An answered approval
+of `on` that Board does not confirm makes the board read on unless a newer
+confirmed `off` outranks it. That covers an approval Board cannot confirm
+(the allowed signers file is missing, the key was replaced or the signature
+check timed out), one `decided` neither confirms nor refuses (for example
+because a link at `/settings` moves where `/settings/signed-rounds` lands,
+so the effect id no longer matches), an answered effect for this board, or
+naming no board, that does not parse as an effect of this plugin, and an
+answered `on` whose named board cannot be found. These rules make Board
+fail closed when it cannot read or confirm an approval. They do not catch
+an agent that edits the owner's files on purpose (see Limits).
+
+Any file under `/effects/answered/` in the personal board that Board
+cannot read as a record, such as one that is cut short or holds merge
+conflict markers, or that is degraded, is read as an approval of `on`
+Board cannot confirm, whatever board or capability it was for. This fails
+closed on purpose: one such file makes every board read through that
+personal board read on, with the unreadable code, until the file is fixed
+or removed.
 
 An effect belongs to this board when the board it names and this board
 are the same directory, by device and inode, so the same directory
@@ -68,11 +76,17 @@ reached by another path, such as macOS's `/System/Volumes/Data` firmlink,
 still finds its approvals. When the named board cannot be found, an
 answered `on` may be this board's, so it reads on; a board the owner
 turned on and later deleted therefore keeps every board read through the
-same personal board on until its approval is removed.
+same personal board on. Turning that board off before deleting it does
+not help, because an `off` for a board that cannot be found is not read.
+The owner clears it by removing the approval's file from
+`/effects/answered/`, or by making a board at the deleted path again,
+which then holds the approval itself and can be turned off there.
 
 `--state` refuses with `changes::signed_rounds::moved` when `/settings` or
-`/settings/signed-rounds` is a link or a mount, so the owner never
-approves a record that would land elsewhere.
+`/settings/signed-rounds` is a link or a mount, or when `settings` or
+`settings/signed-rounds.json` in the board's folder is a symbolic link,
+before it writes any pending effect, so the owner never approves a record
+that would land elsewhere.
 
 The owner's approvals are read from the personal board only when it is
 the one that `.config/board/config.json` in the home the passwd entry
@@ -137,28 +151,41 @@ board is on; turn the mounted board on to sign it.
 
 An agent that can write the owner's files can make a board read off: by
 deleting an approval or its seen record, by a one-field edit of either
-(such as `answer` set to `refuse` in the seen record, or the `op`,
-`$type` or `board` of the answered effect), or by rewriting `personal` in
-`~/.config/board/config.json` in the passwd home, once it has also removed
-the board's record, which needs no signature. A commit that reaches the
-personal board through git or `board sync` does the same. This is the
-first place where removing an approval loosens a control: everywhere else
-in [effects](../effects.md), removing an approval revokes what it allowed. An
-agent that writes a pending effect by hand with an `asked` time it chose,
-and has the owner approve it, can also date an `off` ahead.
+(such as `answer` set to `refuse` in the seen record, or the `op` or
+`board` of the answered effect, while the file stays a valid effect), or by
+rewriting `personal` in `~/.config/board/config.json` in the passwd home,
+once it has also removed the board's record, which needs no signature. A
+commit that reaches the personal board through git or `board sync` does the
+same. This is the first place where removing an approval loosens a control:
+everywhere else in [effects](../effects.md), removing an approval revokes
+what it allowed. An agent that writes a pending effect by hand with an
+`asked` time it chose, and has the owner approve it, can also date an `off`
+ahead.
 
 The known boards file is an ordinary file that no rule forbids an agent to
 write. Pointing its `personal` at a scratch board makes the run and the
 owner's file name the same board, which holds no approvals, so the board
-reads off with no unreadable code.
+reads off with no unreadable code. A Board run under another account,
+container or virtual machine that shares the board's folder reads that
+home's known boards file, which the agent may own, with the same effect
+as rewriting the owner's.
 
 Protection belongs to one board root. Any other board, including a new
 board an agent creates that mounts the same repository, counts labelled
 answers until the owner turns it on. A copy or clone of a board at
 another path, such as `cp -R`, `git clone`, a workspace clone or the same
 board at another path on another Mac, holds none of its approvals, so once
-its record is removed it reads off. Binding approvals to the board's id is
-a follow-up.
+its record is removed it reads off. So does a board whose folder is moved
+or renamed, whether or not another folder is left at the old path,
+because its approvals name the old path; a board copied back to the same
+path keeps them. A second view of the same folder with its own device and
+inode, such as an SMB, NFS or FUSE loopback mount, also holds none of its
+approvals and reads off once the record is removed. Binding approvals to
+the board's id is a follow-up.
+
+Matching by device and inode through macOS's `/System/Volumes/Data`
+firmlink is tested only on macOS; CI runs on Linux, so CI does not run
+that test.
 
 A Board older than this setting ignores the record (`board check` lists it
 as an unknown type), so a Mac that has not upgraded passes an on board's
