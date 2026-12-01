@@ -961,6 +961,7 @@ mod params;
 mod places;
 mod plans;
 mod priorities;
+mod projects;
 mod prompts;
 mod review;
 mod rules;
