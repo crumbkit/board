@@ -126,7 +126,8 @@ the records, not git history.
   plugin cannot.
 - `projects::changes::unlinked` and `projects::evals::unlinked`: the code
   of the `changes` and `evals` sections until changes and evals name
-  their project.
+  their project. Both are temporary, so released.json does not freeze
+  them; do not rely on them.
 - `projects::board::refused`: Board refused a read; the message names
   Board's code.
 
@@ -137,3 +138,8 @@ the records, not git history.
 - A repository row does not say which mount reads the repository.
 - `list` reads no task tree, so its `tasks` count holds the root tasks a
   project lists and not the tasks under them.
+- A waiting question that `plans.open` cannot read, such as one with an
+  old option shape, counts under `records` and not `questions`, in both
+  `list` and `show`.
+- `show` reads the task tree once per root task, and each read lists
+  every task in this board and the boards it mounts.

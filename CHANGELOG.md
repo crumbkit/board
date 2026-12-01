@@ -20,7 +20,9 @@
   not enabled, is `{unavailable: <code>}`, and `changes` and `evals` are
   unavailable until changes and evals name their project. The type changes
   in place until a project view reads a real build; the capabilities and
-  codes are frozen.
+  codes are frozen, except `projects::changes::unlinked` and
+  `projects::evals::unlinked`, which are temporary and go once changes
+  and evals name their project.
 - Code marks each owed shortcut with a comment that names the obligation
   and the next step, written in docs as `owed: <rule path> - <next step>`.
   `board rules check` gains an `owed` section and fails with
