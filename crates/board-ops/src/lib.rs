@@ -51,7 +51,7 @@ pub use crate::check::{CheckError, CheckReport, Checked, Detail};
 pub use crate::checkout::Refused as CheckoutRefused;
 pub use crate::effects::{
     AnswerReport, Asker, DecideReport, EffectError, OwnerWriteError, Shown, SignOrderError,
-    Signing, VerifyOrderError, answer,
+    Signing, Superseded, VerifyOrderError, answer,
 };
 pub use crate::enable::{EnableError, EnableReport, Kept};
 pub use crate::get_note::{Asked, Beside, GetNote};

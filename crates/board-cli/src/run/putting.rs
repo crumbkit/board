@@ -58,6 +58,21 @@ pub(crate) struct Putting {
     /// How long to wait for the board's lock, with a unit: 500ms, 30s, 2m or 1h.
     #[arg(long, value_name = "DURATION", value_parser = duration, default_value = "5s")]
     pub(crate) wait: Duration,
+    /// Let this put store a value that gitleaks's RULE finds, such as github-pat; repeat it or join rules with commas.
+    ///
+    /// The put files a pending effect that shows the record with each credential redacted, which
+    /// the owner approves with `board answer <id> approve`, after Touch ID; then the same put,
+    /// run within 24 hours of the ask and over the same content at the path, writes and prints
+    /// each finding's autosync fingerprint. A plugin cannot pass it, and a batch does not take it.
+    #[arg(
+        long,
+        value_name = "RULE",
+        conflicts_with = "batch",
+        action = clap::ArgAction::Append,
+        value_delimiter = ',',
+        hide_short_help = true
+    )]
+    pub(crate) allow_credential: Vec<String>,
     #[command(flatten)]
     pub(crate) checking: Checking,
 }
@@ -104,10 +119,10 @@ pub(super) fn mending(context: &Context) -> Mending {
 /// How this run's writes are scanned for credentials: with the gitleaks
 /// the environment names, which is `board_ops::gitleaks::TRUSTED` on the
 /// command line and never one found on `PATH`, in scratch directories
-/// under the cache. With no cache directory every scan refuses as
-/// unscanned, so nothing is written unscanned. In a test that names no
-/// gitleaks, nothing is scanned.
-pub(crate) fn credentials(context: &Context) -> Option<Credentials> {
+/// under the cache, allowing the rules `--allow-credential` names. With no
+/// cache directory every scan refuses as unscanned, so nothing is written
+/// unscanned. In a test that names no gitleaks, nothing is scanned.
+pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Credentials> {
     let environment = &context.environment;
     let program = environment
         .gitleaks
@@ -127,5 +142,9 @@ pub(crate) fn credentials(context: &Context) -> Option<Credentials> {
         ),
         None => Gitleaks::without_cache(program, variables, Gitleaks::DEADLINE),
     };
-    Some(Credentials { gitleaks })
+    Some(Credentials {
+        gitleaks,
+        allowed: allowed.to_vec(),
+        now: None,
+    })
 }

@@ -97,6 +97,7 @@ fn mending(scenario: &board_scenario::Scenario) -> Board {
     board.scan_with(super::credentials(
         scenario,
         gitleaks(),
+        &[],
         std::time::Duration::from_secs(30),
     ));
     let settings = Settings {
@@ -189,6 +190,10 @@ fn a_batch_whose_every_refused_line_holds_a_token_has_the_credential_hint_and_a_
     };
     let credential = hint(&tokens);
     assert!(credential.contains("remove the credential"), "{credential}");
+    assert!(
+        !credential.contains("--allow-credential <rule>"),
+        "{credential}"
+    );
     scenario.write("notes/c.json", Item::File(r#"{"$type": "lr/note/v1"}"#));
     let mixed = format!(
         "{}\n{}\n",

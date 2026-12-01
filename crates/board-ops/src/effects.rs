@@ -33,7 +33,7 @@ pub struct Asker {
     /// it; Board's own writes of pending effects and answers do not.
     pub sign_owner_writes: bool,
     /// How the personal board's writes are scanned for credentials, as the
-    /// board that asks scans its own.
+    /// board that asks scans its own, allowing no rule.
     pub credentials: Option<crate::put::Credentials>,
 }
 
@@ -126,18 +126,46 @@ pub enum EffectError {
     Open { source: OpenError },
     #[error("the personal board refused a write: {source}")]
     Write { source: Box<PutError> },
+    #[error(
+        "the put of {path} stores a credential, so it waits for the owner to approve pending effect {id}"
+    )]
+    CredentialAsked {
+        path: LogicalPath,
+        id: String,
+        superseded: Option<Superseded>,
+    },
+    #[error("the put of {path} stores a credential, and the owner refused pending effect {id}")]
+    CredentialRefused { path: LogicalPath, id: String },
+    #[error(
+        "the put of {path} stores a credential, and the owner's approval cannot show it: {why}"
+    )]
+    CredentialUnshown {
+        path: LogicalPath,
+        code: Code,
+        why: String,
+    },
+}
+
+/// Why the owner's earlier approval of a put that stores a credential no
+/// longer applies, so Board asks again with a new effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Superseded {
+    /// The content at the path changed since Board asked.
+    Stale,
+    /// 24 hours passed since Board asked.
+    Lapsed,
 }
 
 impl EffectError {
     pub fn code(&self) -> Code {
         match self {
-            Self::Asked { .. } => Code::SettingsAsked,
-            Self::Refused { .. } => Code::SettingsRefused,
+            Self::Asked { .. } | Self::CredentialAsked { .. } => Code::SettingsAsked,
+            Self::Refused { .. } | Self::CredentialRefused { .. } => Code::SettingsRefused,
             Self::FromPlugin { .. } => Code::SettingsFromPlugin,
             Self::NoPersonal { .. } => Code::SettingsNoPersonal,
             Self::Unlanded { source, .. } => source.code(),
             Self::TooLarge { .. } => Code::JsonTooLarge,
-            Self::Unshown { code, .. } => *code,
+            Self::Unshown { code, .. } | Self::CredentialUnshown { code, .. } => *code,
             Self::Resolve { source } => source.code(),
             Self::NotFound { .. } | Self::Forged { .. } => Code::SettingsNotFound,
             Self::Unsigned { .. } | Self::OwnerUnsigned { .. } => Code::SettingsUnsigned,
@@ -164,7 +192,13 @@ impl EffectError {
                 path: path.clone(),
                 ..Fields::default()
             },
-            Self::Unlanded { path, .. } => Fields::at(path),
+            Self::Unlanded { path, .. } | Self::CredentialUnshown { path, .. } => Fields::at(path),
+            Self::CredentialAsked { path, id, .. } | Self::CredentialRefused { path, id } => {
+                Fields {
+                    effect: Some(id.clone()),
+                    ..Fields::at(path)
+                }
+            }
             Self::NotFound { id } | Self::Forged { id, .. } | Self::Unsigned { id, .. } => Fields {
                 effect: Some(id.clone()),
                 ..Fields::default()
@@ -188,8 +222,18 @@ impl EffectError {
         let shown = [Code::JsonTooLarge, Code::RecordNotARecord].contains(&self.code());
         match self {
             Self::Unshown { .. } if shown => refusal.with_hint(format!("a decide shows the owner a JSON object, or UTF-8 text, of at most {MAX_DECIDE_BYTES} bytes; give the content the op will write")),
-            // A credential in the personal board's own write.
-            Self::Write { source } if source.code() == Code::PutCredential => refusal.with_hint("remove the credential from the answer's reason or the text the decide shows, or use a placeholder gitleaks allows"),
+            Self::CredentialAsked { id, superseded, .. } => {
+                let earlier = match superseded {
+                    Some(Superseded::Stale) => "the earlier approval no longer applies, because the content at the path changed since Board asked; ",
+                    Some(Superseded::Lapsed) => "the earlier approval no longer applies, because 24 hours passed since Board asked; ",
+                    None => "",
+                };
+                refusal.with_hint(format!("{earlier}the owner runs `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then run the same put again within 24 hours"))
+            }
+            Self::CredentialUnshown { .. } => refusal.with_hint(format!("the owner's approval shows the put's UTF-8 text, with each credential redacted, in at most {MAX_DECIDE_BYTES} bytes; store a shorter UTF-8 file, or remove the value; nothing was written")),
+            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential; to change the answer, the owner removes /effects/seen/{id} in the personal board, and the same put asks again")),
+            // The personal board's own writes allow no rule.
+            Self::Write { source } if source.code() == Code::PutCredential => refusal.with_hint("remove the credential from the answer's reason or the text the decide shows; the personal board's writes of answers and pending effects take no --allow-credential"),
             _ => refusal,
         }
     }
@@ -438,7 +482,10 @@ impl Board {
     /// Who asks, when a plugin does.
     pub fn ask_as(&mut self, mut asker: Asker) {
         if asker.credentials.is_none() {
-            asker.credentials.clone_from(&self.credentials);
+            asker.credentials = self
+                .credentials
+                .as_ref()
+                .map(crate::put::Credentials::unallowed);
         }
         self.asker = asker;
     }
@@ -526,10 +573,12 @@ fn root(board: &Board) -> String {
     board.repository().path().display().to_string()
 }
 
+mod credential;
 mod decide;
 mod order;
 mod write;
 
+pub(crate) use credential::Approval;
 pub use decide::{AnswerReport, DecideReport, Shown, answer};
 pub use order::{SignOrderError, VerifyOrderError};
 pub(crate) use order::{legacy, order_signers, sign_order, verify_order};

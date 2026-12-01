@@ -1,15 +1,18 @@
 //! The credential scan of what a write adds
 //! (docs/architecture/writes/credentials/scan.md): every write sends its
 //! changed files, its new paths and its commit message to gitleaks, and a
-//! finding on an added line refuses the write. What a refusal shows is cut
-//! by gitleaks's own findings.
+//! finding on an added line refuses the write unless the owner approved
+//! it. What a refusal shows is cut by gitleaks's own findings.
 
 use std::borrow::Cow;
 
-use board_model::{LogicalPath, parse_json};
+use board_model::{LogicalPath, ObjectId, parse_json};
+
+use board_tree::Lock;
 
 use super::{Failure, Prepared, PutError, WriteError};
 use crate::board::Board;
+use crate::effects::Approval;
 use crate::gitleaks::Gitleaks;
 
 mod prefilter;
@@ -19,11 +22,16 @@ pub(crate) use prefilter::could_hold;
 pub use shown::shown_output;
 pub(crate) use shown::{field_texts, line_pointers, lined_texts, refusal_texts};
 
-/// What a put's credential scan needs: gitleaks. Every finding refuses
-/// the write; nothing admits one.
+/// What a put's credential scan needs: gitleaks, and the rules
+/// `--allow-credential` names, which the owner's approval lets one write
+/// store.
 #[derive(Clone, Debug)]
 pub struct Credentials {
     pub gitleaks: Gitleaks,
+    pub allowed: Vec<String>,
+    /// The time an approval's lapse is checked against: none reads the
+    /// Mac's clock, and a test sets one.
+    pub now: Option<std::time::SystemTime>,
 }
 
 /// A finding on a line a write adds. It holds no part of the secret.
@@ -39,6 +47,20 @@ pub struct Credential {
     pub line: u64,
     /// For a record, the JSON pointer of the value on that line.
     pub pointer: Option<String>,
+    /// The commit that stores it, once the write commits: in a write
+    /// through a mount, the mounted repository's commit.
+    pub commit: Option<ObjectId>,
+}
+
+impl Credentials {
+    /// The same scan, allowing no rule.
+    #[must_use]
+    pub fn unallowed(&self) -> Self {
+        Self {
+            allowed: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 /// What the scan of one write found.
@@ -210,6 +232,7 @@ fn scan(
                 rule: rule.clone(),
                 line: *line,
                 pointer,
+                commit: None,
             };
             (*at, credential)
         })
@@ -217,7 +240,8 @@ fn scan(
     Ok(found)
 }
 
-/// Refuses with the first finding [`scan`] makes in `files` and `names`.
+/// Refuses with the first finding [`scan`] makes in `files` and `names`,
+/// whatever `--allow-credential` names.
 fn refuse_first(gitleaks: &Gitleaks, files: &[Scanning<'_>], names: &str) -> Result<(), PutError> {
     match scan(gitleaks, files, names)?.into_iter().next() {
         Some((_, found)) => Err(PutError::Credential(Box::new(found))),
@@ -278,8 +302,8 @@ impl Board {
 
     /// Refuses `bytes`, all of what a put lands at `file`, which `path`
     /// names, when gitleaks finds a credential in them that HEAD's blob
-    /// did not already hold, or in `path` when HEAD has no `file`. An owner
-    /// write under
+    /// did not already hold, or in `path` when HEAD has no `file`,
+    /// whatever `--allow-credential` names. An owner write under
     /// `effects/` runs this before it builds the statement the owner
     /// signs, so no credential reaches that statement.
     pub(crate) fn refuse_any_credential(
@@ -309,7 +333,8 @@ impl Board {
 
     /// Refuses `bytes`, a `put --file` at `path` that goes to the board's
     /// store as an attachment, when gitleaks finds a credential in them,
-    /// so no credential reaches the store. The attachment record the put then writes is scanned as any
+    /// whatever `--allow-credential` names, so no credential reaches the
+    /// store. The attachment record the put then writes is scanned as any
     /// write is, path included.
     pub(crate) fn refuse_attached_credential(
         &self,
@@ -398,31 +423,68 @@ impl Board {
         }
     }
 
-    /// Refuses the write when `scan` found a credential, naming each
-    /// prepared file that holds one. No flag admits a finding.
-    pub(crate) fn refuse_found(scan: Scan) -> Result<(), Failure> {
-        if scan.found.is_empty() {
-            return Ok(());
-        }
-        let refused = (scan.found.into_iter())
-            .map(|(at, found)| (at, PutError::Credential(Box::new(found))))
+    /// Refuses `scan`'s findings whose rule `--allow-credential` does not
+    /// name. For the rest it needs the owner's signed approval of the bytes
+    /// over `previous`, the blob each file holds under `lock`: with none,
+    /// it releases `lock`, files the pending effect and refuses as asked.
+    /// Returns the lock and the key of each approval's ask record, which
+    /// [`Board::forget_credentials`] removes once the put commits.
+    pub(crate) fn approve_credentials(
+        &self,
+        lock: Lock,
+        (prepared, previous): (&[Prepared], &[Option<ObjectId>]),
+        written: &[Cow<'_, [u8]>],
+        scan: &Scan,
+    ) -> Result<(Lock, Vec<String>), Failure> {
+        let allowed = self.allowed_credentials();
+        let refused: Vec<(usize, PutError)> = (scan.found.iter())
+            .filter(|(_, found)| !allowed.contains(&found.rule))
+            .map(|(at, found)| (*at, PutError::Credential(Box::new(found.clone()))))
             .collect();
-        Err(Failure::Lines(refused))
+        if !refused.is_empty() {
+            return Err(Failure::Lines(refused));
+        }
+        let mut approved = Vec::new();
+        for (at, item) in prepared.iter().enumerate() {
+            let found: Vec<&Credential> = (scan.found.iter())
+                .filter(|(index, _)| *index == at)
+                .map(|(_, found)| found)
+                .collect();
+            if found.is_empty() {
+                continue;
+            }
+            let landing = (&item.path, item.target.path.as_str());
+            let put = (&*written[at], previous[at]);
+            let approval = self.credential_approval(landing, put, &found);
+            match approval.map_err(|error| Failure::Error(error.into()))? {
+                Approval::Approved(key) => approved.push(key),
+                Approval::Ask(asked) => {
+                    drop(lock);
+                    return Err(Failure::Error(self.ask_credential(*asked).into()));
+                }
+            }
+        }
+        Ok((lock, approved))
+    }
+
+    /// The rules `--allow-credential` names for this board's writes.
+    pub(crate) fn allowed_credentials(&self) -> &[String] {
+        (self.credentials.as_ref()).map_or(&[], |credentials| &credentials.allowed)
     }
 
     /// Scans this board's writes for credentials with `credentials`, and
     /// the personal board's writes this board makes, such as a pending
-    /// effect, with the same scan.
+    /// effect, with the same scan and no rule allowed.
     pub fn scan_with(&mut self, credentials: Credentials) {
-        self.asker.credentials = Some(credentials.clone());
+        self.asker.credentials = Some(credentials.unallowed());
         self.credentials = Some(credentials);
     }
 
-    /// Scans this board's writes as `other` scans its own, as a board a
-    /// plugin's host opens elsewhere does.
+    /// Scans this board's writes as `other` scans its own, allowing no
+    /// rule, as a board a plugin's host opens elsewhere does.
     pub(crate) fn scan_like(&mut self, other: &Self) {
         if let Some(credentials) = &other.credentials {
-            self.scan_with(credentials.clone());
+            self.scan_with(credentials.unallowed());
         }
     }
 }

@@ -1,16 +1,17 @@
-//! The credential scan of a put: the prefilter and the refusal, which
-//! never holds the credential. The scan tests run the real gitleaks on
-//! scratch boards; the signer is a software key in place of Touch ID.
+//! The credential scan of a put: the prefilter, the refusal, which never
+//! holds the credential, and the owner's Touch ID approval of
+//! `--allow-credential`. The scan tests run the real gitleaks on scratch
+//! boards; the signer is a software key in place of Touch ID.
 
 use std::time::Duration;
 
-use board_model::{Code, LogicalPath, canonical_json, parse_json};
+use board_model::{Answer, Code, Effect, LogicalPath, Seen, canonical_json, parse_json};
 use board_scenario::signer::Signer;
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
 use crate::Board;
-use crate::effects::{Asker, Shown, Signing};
+use crate::effects::{Asker, EffectError, Shown, Signing, answer};
 use crate::gitleaks::Gitleaks;
 use crate::put::credential::{could_hold, held_span, line_pointers};
 use crate::put::{Credentials, Expect, PutError, PutReport};
@@ -69,26 +70,39 @@ pub(crate) fn gitleaks() -> String {
     found.to_string_lossy().into_owned()
 }
 
-/// `scenario` opened with a credential scan that runs `program`, asked as
-/// `asker`.
-fn scanning(scenario: &Scenario, program: String, asker: Asker) -> Board {
+/// `scenario` opened with a credential scan that runs `program`, allowing
+/// `allowed`, asked as `asker`.
+fn scanning(scenario: &Scenario, program: String, allowed: &[&str], asker: Asker) -> Board {
     let mut board = Board::open(scenario.workdir(), None).unwrap();
     board.ask_as(asker);
-    board.scan_with(credentials(scenario, program, Duration::from_secs(30)));
+    board.scan_with(credentials(
+        scenario,
+        program,
+        allowed,
+        Duration::from_secs(30),
+    ));
     board
 }
 
-/// A scan that runs `program` with an empty environment, with scratch
-/// directories beside `scenario`, that gives up after `deadline`.
-pub(crate) fn credentials(scenario: &Scenario, program: String, deadline: Duration) -> Credentials {
+/// A scan that runs `program` with an empty environment, allowing
+/// `allowed`, with scratch directories beside `scenario`, that gives up
+/// after `deadline`.
+pub(crate) fn credentials(
+    scenario: &Scenario,
+    program: String,
+    allowed: &[&str],
+    deadline: Duration,
+) -> Credentials {
     let state = scenario.workdir().join("../scan-state");
     Credentials {
         gitleaks: Gitleaks::new(program, Vec::new(), state, deadline),
+        allowed: allowed.iter().map(|rule| (*rule).to_owned()).collect(),
+        now: None,
     }
 }
 
 fn scanned(scenario: &Scenario) -> Board {
-    scanning(scenario, gitleaks(), Asker::default())
+    scanning(scenario, gitleaks(), &[], Asker::default())
 }
 
 fn put(board: &Board, at: &str, record: &str) -> Result<PutReport, PutError> {
@@ -306,7 +320,8 @@ fn an_edit_to_a_record_that_head_already_holds_the_token_in_is_written_and_one_o
         (".board/types/lr/note/v1.schema.json", NOTE_SCHEMA),
         ("notes/a.json", &held),
     ]);
-    put(&scanned(&scenario), "/notes/a", &note(&token, "b")).unwrap();
+    let report = put(&scanned(&scenario), "/notes/a", &note(&token, "b")).unwrap();
+    assert_eq!(report.allowed, Vec::new());
 }
 
 #[test]
@@ -318,7 +333,7 @@ fn every_put_with_gitleaks_missing_is_refused_and_a_plain_one_with_gitleaks_is_w
         .join("gitleaks")
         .to_string_lossy()
         .into_owned();
-    let missing = scanning(&scenario, program, Asker::default());
+    let missing = scanning(&scenario, program, &[], Asker::default());
     for (at, record) in [
         ("/notes/a", note("none", "a")),
         ("/notes/b", note(&secret(), "b")),
@@ -348,7 +363,11 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
     let path_first = vec![("PATH".to_owned(), fake.workdir().as_os_str().to_owned())];
     let state = scenario.workdir().join("../scan-state");
     let trusted = Gitleaks::new(gitleaks(), path_first, state, Duration::from_secs(30));
-    board.scan_with(Credentials { gitleaks: trusted });
+    board.scan_with(Credentials {
+        gitleaks: trusted,
+        allowed: Vec::new(),
+        now: None,
+    });
     let error = put(&board, "/notes/a", &note(&token, "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     let marked = format!("export GH={token} # gitleaks:allow\n");
@@ -362,10 +381,74 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
         .join("gitleaks")
         .to_string_lossy()
         .into_owned();
-    let faked = scanning(&scenario, program, Asker::default());
+    let faked = scanning(&scenario, program, &[], Asker::default());
     let error = put(&faked, "/notes/faked", &note(&token, "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
     assert!(!scenario.workdir().join("notes/faked.json").exists());
+}
+
+#[test]
+fn allow_credential_files_a_pending_effect_without_the_token_and_writes_only_after_the_owner_approves()
+ {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let asked = put(&board, "/notes/a", &record).unwrap_err();
+    assert_eq!(asked.code(), Code::SettingsAsked);
+    let id = asked.fields().effect.unwrap();
+    assert!(!scenario.workdir().join("notes/a.json").exists());
+    assert!(
+        mine.workdir()
+            .join(format!("effects/pending/{id}.json"))
+            .exists()
+    );
+    assert!(!holds(&every_byte(mine.workdir()), &token));
+    assert!(!asked.refusal().hint.unwrap_or_default().contains(&token));
+    answer(&owner(&mine), &id, Answer::Approve, None, None).unwrap();
+    assert!(!holds(&every_byte(mine.workdir()), &token));
+    let report = put(&board, "/notes/a", &record).unwrap();
+    assert!(scenario.workdir().join("notes/a.json").exists());
+    let allowed = &report.allowed[0];
+    assert_eq!(
+        (allowed.rule.as_str(), allowed.file.as_str()),
+        ("github-pat", "notes/a.json")
+    );
+    // Other bytes are another request, which waits for its own answer.
+    let other = put(&board, "/notes/a", &note(&secret(), "a")).unwrap_err();
+    assert_eq!(other.code(), Code::SettingsAsked);
+    assert_ne!(other.fields().effect.unwrap(), id);
+}
+
+#[test]
+fn a_refused_answer_a_rule_not_allowed_and_a_plugin_write_nothing() {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = put(&board, "/notes/a", &record)
+        .unwrap_err()
+        .fields()
+        .effect
+        .unwrap();
+    answer(&owner(&mine), &id, Answer::Refuse, None, None).unwrap();
+    let refused = put(&board, "/notes/a", &record).unwrap_err();
+    assert_eq!(refused.code(), Code::SettingsRefused);
+    let hint = refused.refusal().hint.unwrap_or_default();
+    assert!(hint.contains(&format!("/effects/seen/{id}")), "{hint}");
+    let other_rule = scanning(&scenario, gitleaks(), &["aws-access-token"], owner(&mine));
+    assert_eq!(
+        put(&other_rule, "/notes/a", &record).unwrap_err().code(),
+        Code::PutCredential
+    );
+    let plugin = Asker {
+        plugin: Some("notes".parse().unwrap()),
+        ..owner(&mine)
+    };
+    let from_plugin = scanning(&scenario, gitleaks(), &["github-pat"], plugin);
+    match put(&from_plugin, "/notes/a", &record).unwrap_err() {
+        PutError::Effect(effect) => assert!(matches!(*effect, EffectError::FromPlugin { .. })),
+        other => panic!("not refused as a plugin's: {other}"),
+    }
+    assert!(!scenario.workdir().join("notes/a.json").exists());
 }
 
 /// A throwaway private key, the test signer's, made for this run.
@@ -395,6 +478,17 @@ fn flagged(text: &str) -> bool {
         .stdin(format!("{text}\n").as_bytes())
         .unwrap()
         .is_empty()
+}
+
+fn pending(mine: &Scenario, id: &str) -> Effect {
+    let file = mine.workdir().join(format!("effects/pending/{id}.json"));
+    Effect::from_value(&parse_json(&std::fs::read(file).unwrap()).unwrap()).unwrap()
+}
+
+fn asked(put: Result<PutReport, PutError>) -> String {
+    let error = put.unwrap_err();
+    assert_eq!(error.code(), Code::SettingsAsked, "{error}");
+    error.fields().effect.unwrap()
 }
 
 #[test]
@@ -428,8 +522,8 @@ fn a_file_that_is_not_utf8_is_scanned_and_its_token_refused() {
 }
 
 #[test]
-fn a_token_used_as_a_key_is_shown_as_a_star_in_the_refusal() {
-    let (scenario, token) = (board(), secret());
+fn a_token_used_as_a_key_is_shown_as_a_star_in_the_refusal_and_the_pending_effect() {
+    let (scenario, mine, token) = (board(), personal(), secret());
     let mut devices = serde_json::Map::new();
     devices.insert(token.clone(), json!("laptop"));
     let record = json!({"$type": "lr/note/v1", "devices": devices}).to_string();
@@ -437,6 +531,15 @@ fn a_token_used_as_a_key_is_shown_as_a_star_in_the_refusal() {
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     assert!(!shown(&error).contains(&token), "{}", shown(&error));
     assert_eq!(error.refusal().fields["pointer"], "/devices/*");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = asked(put(&board, "/notes/a", &record));
+    assert!(
+        pending(&mine, &id)
+            .text
+            .unwrap_or_default()
+            .contains("/devices/*")
+    );
+    assert!(!holds(&every_byte(mine.workdir()), &token));
 }
 
 #[test]
@@ -467,7 +570,7 @@ fn a_plugin_decide_that_shows_a_token_writes_no_pending_effect() {
         plugin: Some("review".parse().unwrap()),
         ..owner(&mine)
     };
-    let board = scanning(&scenario, gitleaks(), plugin);
+    let board = scanning(&scenario, gitleaks(), &[], plugin);
     let text = Shown::Text(format!("export GH={token}\n").into_bytes());
     let decided = board.decide_capability("review.comment", &path("/pulls/7"), Some(&text));
     let error = decided.unwrap_err();
@@ -477,10 +580,59 @@ fn a_plugin_decide_that_shows_a_token_writes_no_pending_effect() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "it signs the approval with another test key, as a forger would"
+)]
+fn an_approval_signed_by_a_key_the_owner_does_not_list_is_refused_and_writes_nothing() {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = asked(put(&board, "/notes/a", &record));
+    let forged = Signer::new().sign(&pending(&mine, &id).approval());
+    let mut no_signer = owner(&mine);
+    no_signer.signing.signer = None;
+    let refused = answer(&no_signer, &id, Answer::Approve, None, Some(forged.clone()));
+    assert_eq!(refused.unwrap_err().code(), Code::SettingsUnsigned);
+    let mut seen = Seen::new(&id, Answer::Approve, None);
+    seen.signature = Some(forged);
+    let text = json!(seen).to_string();
+    mine.write(&format!("effects/seen/{id}.json"), Item::File(&text));
+    let error = put(&board, "/notes/a", &record).unwrap_err();
+    assert_eq!(error.code(), Code::SettingsUnsigned, "{error}");
+    assert!(!scenario.workdir().join("notes/a.json").exists());
+}
+
+#[test]
+fn bytes_approved_at_one_path_ask_again_at_another() {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = asked(put(&board, "/notes/a", &record));
+    answer(&owner(&mine), &id, Answer::Approve, None, None).unwrap();
+    let other = asked(put(&board, "/notes/b", &record));
+    assert_ne!(other, id);
+    assert!(!scenario.workdir().join("notes/b.json").exists());
+    put(&board, "/notes/a", &record).unwrap();
+}
+
+#[test]
+fn a_put_that_stopped_before_writing_its_pending_effect_asks_again_with_the_same_id() {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = asked(put(&board, "/notes/a", &record));
+    let file = format!("effects/pending/{id}.json");
+    mine.write(&file, Item::Deleted);
+    assert_eq!(asked(put(&board, "/notes/a", &record)), id);
+    assert!(mine.workdir().join(&file).exists());
+}
+
+#[test]
 fn a_scan_that_outlasts_its_deadline_refuses_as_unscanned_and_writes_nothing() {
     let (scenario, token) = (board(), secret());
     let mut board = Board::open(scenario.workdir(), None).unwrap();
-    let hurried = credentials(&scenario, gitleaks(), Duration::from_nanos(1));
+    let hurried = credentials(&scenario, gitleaks(), &[], Duration::from_nanos(1));
     board.scan_with(hurried);
     let error = put(&board, "/notes/a", &note(&token, "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
@@ -512,8 +664,13 @@ fn short_key() -> String {
 }
 
 #[test]
-fn a_short_key_gitleaks_flags_shows_as_a_star_in_the_refusal() {
-    let (scenario, key) = (board(), short_key());
+#[expect(
+    clippy::disallowed_methods,
+    reason = "it reads the statement the owner would sign, to show it holds no key"
+)]
+fn a_short_key_gitleaks_flags_shows_as_a_star_in_the_refusal_the_pending_effect_and_the_statement()
+{
+    let (scenario, mine, key) = (board(), personal(), short_key());
     assert!(key.len() < 20 && !could_hold(&key), "{key}");
     let mut devices = serde_json::Map::new();
     devices.insert(key.clone(), json!("laptop"));
@@ -524,6 +681,18 @@ fn a_short_key_gitleaks_flags_shows_as_a_star_in_the_refusal() {
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     assert!(!shown(&error).contains(&key), "{}", shown(&error));
     assert_eq!(error.refusal().fields["pointer"], "/devices/*");
+    let board = scanning(&scenario, gitleaks(), &["generic-api-key"], owner(&mine));
+    let id = asked(put(&board, "/notes/a", &record));
+    let effect = pending(&mine, &id);
+    assert!(
+        effect
+            .text
+            .clone()
+            .unwrap_or_default()
+            .contains("/devices/*")
+    );
+    assert!(!holds(effect.approval().as_bytes(), &key));
+    assert!(!holds(&every_byte(mine.workdir()), &key));
 }
 
 /// The board, committed with `held` at `notes/key.md`, which is also on
@@ -593,7 +762,7 @@ fn a_finding_on_a_line_board_did_not_send_refuses_as_unscanned() {
         "exit 3",
     );
     let (_fake, program) = fake_gitleaks("8.30.1", script);
-    let board = scanning(&scenario, program, Asker::default());
+    let board = scanning(&scenario, program, &[], Asker::default());
     let error = put(&board, "/notes/a", &note(&secret(), "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
     assert!(
@@ -652,7 +821,12 @@ fn a_plugin_decide_scans_the_personal_board_when_the_asker_is_set_after_the_scan
     // The command line calls scan_with and then ask_as, with an asker
     // whose own scan may be unset.
     let mut board = Board::open(scenario.workdir(), None).unwrap();
-    board.scan_with(credentials(&scenario, gitleaks(), Duration::from_secs(30)));
+    board.scan_with(credentials(
+        &scenario,
+        gitleaks(),
+        &[],
+        Duration::from_secs(30),
+    ));
     board.ask_as(Asker {
         plugin: Some("review".parse().unwrap()),
         credentials: None,
@@ -663,13 +837,13 @@ fn a_plugin_decide_scans_the_personal_board_when_the_asker_is_set_after_the_scan
     let error = decided.unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     let hint = error.refusal().hint.unwrap_or_default();
-    assert!(hint.contains("the text the decide shows"), "{hint}");
+    assert!(!hint.contains("--allow-credential <rule>"), "{hint}");
     assert!(!mine.workdir().join("effects/pending").exists());
     assert!(!holds(&every_byte(mine.workdir()), &token));
 }
 
 #[test]
-fn a_token_in_a_new_path_is_refused_with_a_hint_to_remove_it_from_the_path() {
+fn a_token_in_a_new_path_is_refused_with_a_hint_that_does_not_offer_allow_credential() {
     let (scenario, token) = (board(), secret());
     let error = put(
         &scanned(&scenario),
@@ -679,12 +853,29 @@ fn a_token_in_a_new_path_is_refused_with_a_hint_to_remove_it_from_the_path() {
     .unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     let hint = error.refusal().hint.unwrap_or_default();
-    assert!(
-        hint.contains("remove the credential from the path"),
-        "{hint}"
-    );
+    assert!(hint.contains("cannot admit"), "{hint}");
 }
 
+#[test]
+fn an_approved_credential_put_through_a_mount_names_the_mounted_commit_that_stores_it() {
+    use super::through::{commit_in, library, mounting};
+    let (library, _) = library();
+    let commit = commit_in(
+        &library,
+        &[(".board/types/lr/note/v1.schema.json", NOTE_SCHEMA)],
+    );
+    let (scenario, mine, token) = (mounting(&library, commit), personal(), secret());
+    let record = note(&token, "a");
+    let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+    let id = asked(put(&board, "/vendor/notes/a", &record));
+    answer(&owner(&mine), &id, Answer::Approve, None, None).unwrap();
+    let report = put(&board, "/vendor/notes/a", &record).unwrap();
+    let stored = library.head().unwrap().id;
+    assert_ne!(Some(stored), report.commit);
+    assert_eq!(report.allowed[0].commit, Some(stored));
+}
+
+mod approval;
 mod echo;
 mod fragments;
 mod shapes;
@@ -742,12 +933,13 @@ fn an_owner_scan_of_a_new_path_refuses_a_token_in_the_path_and_admits_a_plain_on
 }
 
 #[test]
-fn a_put_to_a_path_head_held_with_a_token_never_names_the_path_and_a_plain_path_is_named() {
-    // The commit message names the path and is always scanned, so a
-    // refusal never names a path gitleaks flags.
+fn a_put_to_a_path_head_held_with_a_token_is_refused_before_any_pending_effect_and_a_plain_path_asks()
+ {
+    // The commit message names the path and is always scanned, so no
+    // pending effect is ever built for a path gitleaks flags.
     let (path_token, token) = (secret(), secret());
     for (name, flagged) in [(path_token.as_str(), true), ("plain", false)] {
-        let scenario = board();
+        let (scenario, mine) = (board(), personal());
         let file = format!("notes/{name}.md");
         scenario.commit(&[
             (".board/board.json", CONFIG),
@@ -755,13 +947,19 @@ fn a_put_to_a_path_head_held_with_a_token_never_names_the_path_and_a_plain_path_
             (&file, "# Note\n"),
         ]);
         scenario.write(&file, Item::File("# Note\n"));
+        let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
         let text = format!("# Note\n\nexport GH={token}\n");
-        let put =
-            scanned(&scenario).put_file(&path(&format!("/{file}")), Expect::Any, text.as_bytes());
-        let error = put.unwrap_err();
-        assert_eq!(error.code(), Code::PutCredential, "{error}");
-        assert_eq!(shown(&error).contains(name), !flagged, "{}", shown(&error));
-        assert!(!shown(&error).contains(&token), "{}", shown(&error));
+        let put = board.put_file(&path(&format!("/{file}")), Expect::Any, text.as_bytes());
+        if flagged {
+            let error = put.unwrap_err();
+            assert_eq!(error.code(), Code::PutCredential, "{error}");
+            assert!(!shown(&error).contains(name), "{}", shown(&error));
+            assert!(!mine.workdir().join("effects/pending").exists());
+        } else {
+            let effect = pending(&mine, &asked(put));
+            assert!(effect.path.ends_with("/notes/plain.md"), "{effect:?}");
+        }
+        assert!(!holds(&every_byte(mine.workdir()), &token));
     }
 }
 
@@ -865,7 +1063,7 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
     ] {
         let scenario = board();
         let (_fake, program) = fake_gitleaks(version, script);
-        let board = scanning(&scenario, program, Asker::default());
+        let board = scanning(&scenario, program, &[], Asker::default());
         let error = put(&board, "/notes/a", &note("none", "a")).unwrap_err();
         assert_eq!(error.code(), Code::PutUnscanned, "{why}: {error}");
         assert!(error.to_string().contains(why), "{why}: {error}");
@@ -879,7 +1077,7 @@ fn a_gitleaks_too_old_one_that_exits_with_another_code_or_one_with_an_unreadable
         "exit 3",
     );
     let (_fake, program) = fake_gitleaks("8.27.0", token);
-    let board = scanning(&scenario, program, Asker::default());
+    let board = scanning(&scenario, program, &[], Asker::default());
     put(&board, "/notes/a", &note("none", "a")).unwrap();
     assert!(scenario.workdir().join("notes/a.json").exists());
 }
@@ -905,7 +1103,7 @@ fn a_large_file_that_takes_gitleaks_longer_than_the_least_deadline_is_stored_and
     let scenario = storing();
     let (_fake, program) = slow_gitleaks(2_500_000);
     let mut opened = Board::open(scenario.workdir(), None).unwrap();
-    opened.scan_with(credentials(&scenario, program, Duration::from_secs(1)));
+    opened.scan_with(credentials(&scenario, program, &[], Duration::from_secs(1)));
     let line = "A plain line of an attachment, with nothing in it.\n";
     let large = line.repeat(3_000_000 / line.len());
     (opened.put_file(&path("/notes/big.md"), Expect::Any, large.as_bytes())).unwrap();
@@ -922,7 +1120,7 @@ fn a_large_file_that_takes_gitleaks_longer_than_the_least_deadline_is_stored_and
     let scenario = board();
     let (_fake, program) = fake_gitleaks("8.30.1", "sleep 3; exit 3");
     let mut opened = Board::open(scenario.workdir(), None).unwrap();
-    opened.scan_with(credentials(&scenario, program, Duration::from_secs(1)));
+    opened.scan_with(credentials(&scenario, program, &[], Duration::from_secs(1)));
     let error = put(&opened, "/notes/a", &note("none", "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutUnscanned, "{error}");
     assert!(error.to_string().contains("deadline of 1 s"), "{error}");

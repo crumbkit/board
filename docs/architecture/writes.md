@@ -121,7 +121,7 @@ covers ([rounds](writes/rounds/README.md)).
 
 # Credentials
 
-Every write that reaches `Board::write_all` is checked for credentials
-with gitleaks before it is staged, and a finding refuses it with
-`board::put::credential`; [credentials/scan.md](writes/credentials/scan.md)
-says how.
+Every write that reaches `Board::write_all` is checked with gitleaks
+before it is staged ([scan](writes/credentials/scan.md)); a finding
+refuses it with `board::put::credential` unless the owner approves
+([approval](writes/credentials/approval.md)).

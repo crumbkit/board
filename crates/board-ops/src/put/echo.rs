@@ -9,8 +9,8 @@ use super::{PutError, credential, remove};
 use crate::board::Board;
 
 /// What to do about a batch, or a plugin's write, whose every refused line
-/// holds a credential.
-const CREDENTIAL_LINES: &str = "remove the credential from what each listed line writes, such as a record's value or the title or text a command made it from, and run the command or send the batch again; nothing was written";
+/// holds a credential, which neither may store with `--allow-credential`.
+const CREDENTIAL_LINES: &str = "remove the credential from what each listed line writes, such as a record's value or the title or text a command made it from, and run the command or send the batch again; a batch and a plugin's write take no --allow-credential, and nothing was written";
 
 /// A refusal as it is shown once each span gitleaks finds a credential in
 /// is `*`: its code, message, hint and fields.
@@ -35,10 +35,10 @@ impl PutError {
         match self {
             Self::Effect(error) => error.refusal(),
             Self::Refs(error) => remove::unsearched(error),
-            // A finding in a path or the commit message names only its rule.
+            // A finding in a path or the commit message cannot be allowed.
             Self::NamedCredential { .. } => Refusal::new(self.code(), self, &self.fields())
                 .with_hint(
-                    "remove the credential from the path, the commit message (such as rm's -m) or --bulk's reason, and run the command again",
+                    "remove the credential from the path, the commit message (such as rm's -m) or --bulk's reason, and run the command again; --allow-credential cannot admit a credential in a path or the commit message",
                 ),
             Self::Redacted(shown) => {
                 let refusal = Refusal::new(shown.code, &shown.message, &shown.fields);

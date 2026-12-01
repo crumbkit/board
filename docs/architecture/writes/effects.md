@@ -38,7 +38,8 @@ Each is a Board type, checked by its Rust type, with no schema file.
   - `digest` is the SHA-256 of the text's exact bytes, a final newline
     included, or of the record's canonical JSON, as a `Digest`.
   - An answer refuses an effect that shows content without its digest.
-  - Board never sets `prior` yet.
+  - Only `put --allow-credential` sets `prior`; it also keeps a copy at
+    `/effects/credential/<key>` ([approval](credentials/approval.md)).
 - `board/seen/v1`: the owner's answer at `/effects/seen/<id>`: `approve` or
   `refuse`, with an optional `reason`. An approval holds the owner's
   `signature`. Its `effect` names `/effects/answered/<id>`, where the

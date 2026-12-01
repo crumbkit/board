@@ -36,6 +36,7 @@ pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
 pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
+use report::temporary_repo;
 pub use report::{PutReport, Removed, Written};
 
 // owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
@@ -345,7 +346,8 @@ impl Board {
         let scan = self
             .scan_credentials(prepared, &written, &self.marked(message))
             .map_err(Failure::Error)?;
-        Self::refuse_found(scan)?;
+        let approving = (prepared, previous.as_slice());
+        let (lock, approved) = self.approve_credentials(lock, approving, &written, &scan)?;
         for ((item, bytes), previous) in prepared.iter().zip(&written).zip(previous) {
             let blob = repository.blob_id(bytes);
             let location = Location {
@@ -380,6 +382,7 @@ impl Board {
             .map_err(|error| Failure::Error(error.into()))?;
         let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
         drop(lock);
+        self.forget_credentials(&approved);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
         for (written, item) in writes.iter_mut().zip(prepared) {
@@ -398,6 +401,7 @@ impl Board {
         Ok(PutReport {
             removed,
             mended,
+            allowed: Credential::stored(scan.found, commit),
             ..PutReport::new(writes, commit)
         })
     }
@@ -742,24 +746,6 @@ impl PutError {
             | Self::Input { .. } => Fields::default(),
         }
     }
-}
-
-/// The `repo` of `admitted` when it is a mount under a directory the system
-/// empties. It names the usual places on Linux and macOS; a `TMPDIR`
-/// elsewhere, or a relative `repo`, is missed, which costs only the warning.
-fn temporary_repo(admitted: &Admitted) -> Option<String> {
-    const TEMPORARY: [&str; 6] = [
-        "/tmp",
-        "/private/tmp",
-        "/var/tmp",
-        "/private/var/tmp",
-        "/var/folders",
-        "/private/var/folders",
-    ];
-    let repo = admitted.value.get("repo")?.as_str()?;
-    let path = std::path::Path::new(repo);
-    (admitted.pointer && TEMPORARY.iter().any(|root| path.starts_with(root)))
-        .then(|| repo.to_owned())
 }
 
 /// `bytes` classified as a record, once they are one JSON object with a

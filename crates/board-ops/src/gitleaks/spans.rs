@@ -42,6 +42,42 @@ impl Gitleaks {
         }
         Ok(changed)
     }
+
+    /// `text` as the owner's approval of a credential shows it: each span
+    /// gitleaks finds a credential in, cut through the same windows and
+    /// spans as [`Gitleaks::redact`](super::Gitleaks::redact), shown as
+    /// `[redacted: <rule>]`. `None` when gitleaks skips the text, or still
+    /// finds a credential once it is cut, since the approval then cannot
+    /// show it.
+    pub fn redact_for_approval(&self, text: &str) -> Result<Option<String>, Unscanned> {
+        let (input, starts) = joined(&[text.to_owned()]);
+        if input.is_empty() {
+            return Ok(Some(String::new()));
+        }
+        let found = match self.stdin(input.as_bytes()) {
+            Err(Unscanned::Skipped) => return Ok(None),
+            found => found?,
+        };
+        let (from, to) = starts[0];
+        let lines = line_starts(&input);
+        let cuts = (found.iter()).filter_map(|finding| {
+            let (start, end) = span(&input, &lines, finding);
+            let (start, end) = (start.max(from), end.min(to));
+            (start < end).then(|| {
+                (
+                    start - from,
+                    end - from,
+                    format!("[redacted: {}]", finding.rule),
+                )
+            })
+        });
+        let shown = cut_marked(text, cuts.collect());
+        let (checked, _) = joined(std::slice::from_ref(&shown));
+        match self.stdin(checked.as_bytes()) {
+            Err(Unscanned::Skipped) => Ok(None),
+            found => Ok(found?.is_empty().then_some(shown)),
+        }
+    }
 }
 
 /// `texts` as one input, each ending with a newline, and the byte range
@@ -94,11 +130,18 @@ pub(super) fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, 
 
 /// `text` with each of `cuts`, byte ranges, shown as `*`, each widened to
 /// whole characters and overlapping ones joined.
-pub(super) fn cut_out(text: &str, mut cuts: Vec<(usize, usize)>) -> String {
+pub(super) fn cut_out(text: &str, cuts: Vec<(usize, usize)>) -> String {
+    let marked = (cuts.into_iter()).map(|(start, end)| (start, end, REDACTED.to_owned()));
+    cut_marked(text, marked.collect())
+}
+
+/// `text` with each of `cuts`, byte ranges, shown as its mark, each widened
+/// to whole characters and overlapping ones joined under the first's mark.
+fn cut_marked(text: &str, mut cuts: Vec<(usize, usize, String)>) -> String {
     cuts.sort_unstable();
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
-    for (start, end) in cuts {
+    for (start, end, mark) in cuts {
         let mut start = start.min(text.len());
         while !text.is_char_boundary(start) {
             start -= 1;
@@ -112,7 +155,7 @@ pub(super) fn cut_out(text: &str, mut cuts: Vec<(usize, usize)>) -> String {
         }
         if start >= at {
             out.push_str(&text[at..start]);
-            out.push_str(REDACTED);
+            out.push_str(&mark);
         }
         at = end;
     }

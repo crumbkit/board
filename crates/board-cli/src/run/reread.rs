@@ -64,7 +64,11 @@ pub(super) fn ask(
     context: &Context,
     command: &Command,
 ) -> Result<(), Box<Refusal>> {
-    if let Some(credentials) = credentials(context) {
+    let allowed = match command {
+        Command::Put(putting) => putting.allow_credential.as_slice(),
+        _ => &[],
+    };
+    if let Some(credentials) = credentials(context, allowed) {
         board.scan_with(credentials);
     }
     if let Command::Put(Putting {
@@ -81,13 +85,20 @@ pub(super) fn ask(
         board.mend(mending(context));
     }
     let personal = match command {
-        Command::Put(_)
-        | Command::Rm(_)
-        | Command::Mount(MountCommand::Add { .. })
-        | Command::Repo(_) => false,
+        Command::Put(_) => !allowed.is_empty(),
+        Command::Rm(_) | Command::Mount(MountCommand::Add { .. }) | Command::Repo(_) => false,
         Command::Decide(_) => context.environment.plugin.is_some(),
         _ => return Ok(()),
     };
-    board.ask_as(effects::asker(context, personal)?);
+    let asker = effects::asker(context, personal)?;
+    if let Some(plugin) = asker.plugin.clone().filter(|_| !allowed.is_empty()) {
+        let error = board_ops::EffectError::FromPlugin {
+            plugin,
+            path: None,
+            what: "store a credential with --allow-credential".to_owned(),
+        };
+        return Err(Box::new(error.refusal()));
+    }
+    board.ask_as(asker);
     Ok(())
 }

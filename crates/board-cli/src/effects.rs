@@ -212,7 +212,7 @@ pub(crate) fn asker(context: &Context, personal: bool) -> Result<Asker, Box<Refu
         context.home.clone(),
         signing(context),
     )?;
-    asker.credentials = crate::run::credentials(context);
+    asker.credentials = crate::run::credentials(context, &[]);
     Ok(asker)
 }
 

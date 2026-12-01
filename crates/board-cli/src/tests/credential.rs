@@ -1,7 +1,9 @@
 //! `board put`'s credential scan on the command line: a batch line holding
 //! a token is refused without printing it, the run refuses when gitleaks is
-//! missing, and no flag admits a credential. An answer's reason and a
-//! plugin's decide text, which the personal board stores, are scanned too.
+//! missing, and only the owner's put outside a batch takes
+//! `--allow-credential`. An answer's reason and a plugin's decide text,
+//! which the personal board stores, are scanned too. The approval itself
+//! is tested in board-ops.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -120,34 +122,32 @@ fn a_put_that_needs_a_scan_with_gitleaks_missing_is_refused_as_unscanned() {
 }
 
 #[test]
-fn put_takes_no_flag_that_admits_a_credential_and_a_put_without_one_writes() {
-    let scenario = uncommitted();
-    let record = task("a", "plain");
-    let flagged = ["put", "/tasks/a", "--allow-credential", "github-pat"];
-    let ran = scanned(
-        scenario.workdir(),
-        gitleaks(),
-        None,
-        &flagged,
-        record.as_bytes(),
-    );
+fn allow_credential_is_refused_in_a_batch_and_under_a_plugin() {
+    let scenario = board();
+    let batch = ["put", "--batch", "--allow-credential", "github-pat"];
+    let ran = scanned(scenario.workdir(), gitleaks(), None, &batch, b"");
     assert_ne!(ran.code, 0);
     assert!(
         text(&ran.stderr).contains("--allow-credential"),
         "{}",
         text(&ran.stderr)
     );
-    assert!(!scenario.workdir().join("tasks/a.json").exists());
-    let plain = ["put", "/tasks/a"];
+    let put = ["put", "/tasks/a", "--allow-credential", "github-pat"];
+    let record = task("a", "plain");
     let ran = scanned(
         scenario.workdir(),
         gitleaks(),
-        None,
-        &plain,
+        Some("notes"),
+        &put,
         record.as_bytes(),
     );
-    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
-    assert!(scenario.workdir().join("tasks/a.json").exists());
+    assert_ne!(ran.code, 0);
+    assert!(
+        text(&ran.stderr).contains("board::settings::from_plugin"),
+        "{}",
+        text(&ran.stderr)
+    );
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
 }
 
 /// A board whose puts do not commit, so a test needs no git identity.
@@ -228,6 +228,7 @@ fn an_answer_whose_refusal_reason_holds_a_token_is_refused_and_stores_nothing() 
     assert_ne!(ran.code, 0, "{shown}");
     assert!(shown.contains("board::put::credential"), "{shown}");
     assert!(!shown.contains(&token), "{shown}");
+    assert!(!shown.contains("--allow-credential <rule>"), "{shown}");
     assert!(
         !personal
             .workdir()
@@ -324,7 +325,7 @@ fn rm_with_a_token_in_its_message_is_refused_with_a_hint_that_names_the_message(
 }
 
 #[test]
-fn mount_add_at_a_path_holding_a_token_is_refused_with_a_mount_add_hint() {
+fn mount_add_at_a_path_holding_a_token_is_refused_with_a_hint_that_takes_no_allow_credential() {
     let (scenario, token) = (uncommitted(), secret());
     let library = Scenario::new();
     library.commit(&[("a.md", "one")]);
@@ -332,6 +333,7 @@ fn mount_add_at_a_path_holding_a_token_is_refused_with_a_mount_add_hint() {
     let (code, shown) = scanning_run(&scenario, &["mount", "add", &at, &library.path()]);
     assert_ne!(code, 0, "{shown}");
     assert!(shown.contains("board::put::credential"), "{shown}");
+    assert!(!shown.contains("--allow-credential <rule>"), "{shown}");
     assert!(shown.contains("mount add"), "{shown}");
     assert!(!shown.contains(&token), "{shown}");
     let (code, shown) = scanning_run(&scenario, &["mount", "add", "/repos/lib", &library.path()]);

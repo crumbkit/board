@@ -2,8 +2,9 @@
 
 use board_model::{Code, Location, LogicalPath, ObjectId};
 
-use super::{Mended, Named};
+use super::{Credential, Mended, Named};
 use crate::check::Detail;
+use crate::verdict::Admitted;
 
 /// One file a put wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +45,9 @@ pub struct PutReport {
     /// Each path rm removed that only a change's `surfaced` list or a
     /// Markdown link still names, with those referrers, which rm warns of.
     pub referenced_softly: Vec<Named>,
+    /// The credentials the owner approved this write storing, each of
+    /// which autosync refuses to push until its fingerprint is listed.
+    pub allowed: Vec<Credential>,
 }
 
 impl PutReport {
@@ -56,6 +60,7 @@ impl PutReport {
             commit,
             mended: Vec::new(),
             referenced_softly: Vec::new(),
+            allowed: Vec::new(),
         }
     }
 
@@ -66,4 +71,32 @@ impl PutReport {
             ..Self::new(Vec::new(), None)
         }
     }
+}
+
+impl Credential {
+    /// Each of `found`, a write's findings by prepared file, as the put
+    /// report lists it once `commit` stores it.
+    pub(crate) fn stored(found: Vec<(usize, Self)>, commit: Option<ObjectId>) -> Vec<Self> {
+        (found.into_iter())
+            .map(|(_, found)| Self { commit, ..found })
+            .collect()
+    }
+}
+
+/// The `repo` of `admitted` when it is a mount under a directory the system
+/// empties. It names the usual places on Linux and macOS; a `TMPDIR`
+/// elsewhere, or a relative `repo`, is missed, which costs only the warning.
+pub(super) fn temporary_repo(admitted: &Admitted) -> Option<String> {
+    const TEMPORARY: [&str; 6] = [
+        "/tmp",
+        "/private/tmp",
+        "/var/tmp",
+        "/private/var/tmp",
+        "/var/folders",
+        "/private/var/folders",
+    ];
+    let repo = admitted.value.get("repo")?.as_str()?;
+    let path = std::path::Path::new(repo);
+    (admitted.pointer && TEMPORARY.iter().any(|root| path.starts_with(root)))
+        .then(|| repo.to_owned())
 }

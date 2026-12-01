@@ -279,7 +279,11 @@ pub fn answer(
         blob,
     };
     let put = personal
-        .write_answer(&records, &pending, &format!("{BINARY_NAME} answer {id}"))
+        .write_answer(
+            &records,
+            std::slice::from_ref(&pending),
+            &format!("{BINARY_NAME} answer {id}"),
+        )
         .map_err(|source| EffectError::Write {
             source: Box::new(source),
         })?;
@@ -362,12 +366,12 @@ pub(super) fn signature(signing: &Signing, root: &Path, statement: &str) -> Resu
 
 impl Board {
     /// Writes each of `records`, by logical path, if its file is as it
-    /// expects, and removes `pending`, if it still holds its blob, under one
-    /// lock and in one commit.
-    fn write_answer(
+    /// expects, and removes each of `removed`, if it still holds its blob,
+    /// under one lock and in one commit.
+    pub(super) fn write_answer(
         &self,
         records: &[(LogicalPath, serde_json::Value, Expect)],
-        pending: &Removal,
+        removed: &[Removal],
         message: &str,
     ) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(LOCK_WAIT)?;
@@ -385,7 +389,7 @@ impl Board {
                 bytes.as_bytes(),
             )?);
         }
-        self.write_all(lock, &prepared, std::slice::from_ref(pending), message)
+        self.write_all(lock, &prepared, removed, message)
             .map_err(Failure::one)
     }
 }

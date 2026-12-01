@@ -26,10 +26,11 @@ before `stage_commit`, so no git object holds a credential Board refused.
 This covers `board put`, `put --file`, `put --batch`, a put through a
 mount, a built-in plugin's `Host::put`, a put through a board that
 `Host::board` opens, and the personal board's writes of pending effects
-and answers. A `put --file` that goes
+and answers, which scan with no rule allowed. A `put --file` that goes
 to the board's store as an attachment, because it is over 1 MiB or is
 not UTF-8, sends its bytes to the same scan before they reach the store,
-and any finding refuses it, so nothing is stored. The command line always turns the check on. A run
+and any finding refuses it whatever `--allow-credential` names, so
+nothing is stored. The command line always turns the check on. A run
 that knows no cache directory refuses every write with
 `board::put::unscanned`, because the scan has nowhere to run. A board
 opened in a test that names no gitleaks checks nothing.
@@ -103,7 +104,8 @@ opened in a test that names no gitleaks checks nothing.
   counts. A finding on a line Board did not send refuses with
   `board::put::unscanned`.
 - A finding in a path or the commit message refuses the whole write with
-  `board::put::credential`, naming only the rule.
+  `board::put::credential`, naming only the rule, and `--allow-credential`
+  cannot admit it.
 - Any other finding refuses the whole write with `board::put::credential`,
   naming the path, the rule, the line and, for a record, the pointer of the
   value on that line in `fields.pointer`. A pointer shows `*` for each key
@@ -160,8 +162,8 @@ gitleaks finds, and it never decides whether a write is scanned.
   `board::put::unscanned` and nothing is written. Autosync's push scan
   stays as a second check.
 - Put passes gitleaks `--ignore-gitleaks-allow`, so a line ending
-  `gitleaks:allow` is scanned like any other. Nothing lets a credential
-  into a record.
+  `gitleaks:allow` is scanned like any other. Only the owner's approval
+  lets a credential into a record.
 - A gitleaks older than 8.27.0, a report without the check token, another
   exit code, a run past its deadline, an unreadable report or a scratch
   directory Board cannot make in its cache folder refuses with
@@ -256,7 +258,16 @@ These gaps are known and not closed by this scan.
 
 ## Storing a credential on purpose
 
-No flag lets a put store a value gitleaks finds: every finding refuses
-the write. A test value is a placeholder gitleaks allows, or is built at
-run time. Autosync's push scan still honours `gitleaks:allow` on a line
-edited by hand.
+`board put --allow-credential <rule>`, repeatable, lets one put or
+`put --file` store values its rules find, once the owner approves with
+Touch ID ([approval](approval.md)). A batch refuses the
+flag with `board::cli::usage`, and a run under `BOARD_PLUGIN` refuses it
+with `board::settings::from_plugin`. A put through a board that a
+plugin's `Host::board` opens, and the personal board's writes of answers
+and pending effects, allow no rule. The written report lists each allowed
+finding with its autosync fingerprint, `<commit>:<file>:<rule>:<line>`,
+whose commit holds the file: through a mount, the mounted repository's.
+Autosync refuses to push that commit until the owner adds the line to
+`~/.config/board/autosync/gitleaksignore`, which Board never writes.
+Autosync's push scan still honours `gitleaks:allow` on a line edited by
+hand.

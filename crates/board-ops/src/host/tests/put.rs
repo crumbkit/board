@@ -311,7 +311,7 @@ fn a_put_through_a_board_the_host_opens_elsewhere_is_scanned_for_credentials() {
     );
     let mut board = open(&scenario);
     board.build_in(built(vec![fixture]));
-    let scan = credentials(&scenario, gitleaks(), Duration::from_secs(30));
+    let scan = credentials(&scenario, gitleaks(), &[], Duration::from_secs(30));
     board.scan_with(scan);
     let refusal = call_base(&board, &Plugins::default())
         .unwrap_err()
@@ -354,7 +354,12 @@ fn an_owner_write_a_plugin_asks_to_sign_holding_a_token_is_refused_before_any_st
         ),
     ] {
         let mut board = open(&scenario);
-        board.scan_with(credentials(&scenario, gitleaks(), Duration::from_secs(30)));
+        board.scan_with(credentials(
+            &scenario,
+            gitleaks(),
+            &[],
+            Duration::from_secs(30),
+        ));
         board.build_in(built(vec![signing(record)]));
         let report = call_base(&board, &Plugins::default()).unwrap();
         let error = report.output["error"]
