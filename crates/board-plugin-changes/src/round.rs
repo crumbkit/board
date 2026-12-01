@@ -9,6 +9,8 @@
 //! `Host::decide` in the personal board, so it adds no statement layout and
 //! no signing namespace: Board signs it as it signs every approval.
 
+// owed: /rules/board/signing-optional-replan-after-signed-rounds - revise the signing-optional plan so an unsigned answer counts only while signing is off
+
 use board_model::{Code, Digest, Refusal, canonical_json};
 use board_ops::{DecideReport, Elsewhere, Host, PluginError, Shown};
 use board_plugin::shape::Ref;

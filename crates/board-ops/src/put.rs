@@ -38,6 +38,7 @@ pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
 pub use report::{PutReport, Removed, Written};
 
+// owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expect {

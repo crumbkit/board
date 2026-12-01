@@ -50,9 +50,11 @@ const UNFROZEN: &[&str] = &[
     "crates/board-plugin-map/types/",
     "crates/board-plugin-schedules/types/",
     "schedules.",
+    // owed: /rules/board/timing-check-report-unfrozen - remove this entry and list its fields in released.json once the budgets leave their silent week
     "board/timing-check-report/v2",
     "board/about-report/v1",
     "board/where-report/v1",
+    // owed: /rules/board/upgrade-reports-unfrozen - remove these two entries and list their fields in released.json once one release is applied on every machine
     "board/upgrade-check-report/v1",
     "board/upgrade-apply-report/v1",
 ];

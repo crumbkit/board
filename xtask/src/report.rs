@@ -188,6 +188,7 @@ pub(crate) enum Output<'a> {
     Json(&'a serde_json::Value),
     Against(&'a [Compared]),
     Migrated(&'a Migrated),
+    // owed: /rules/board/migrate-shapes-xtask-deletion - delete this output with the migrate-shapes xtask
     MigratedShapes(&'a serde_json::Value),
     Failure {
         code: &'static str,
