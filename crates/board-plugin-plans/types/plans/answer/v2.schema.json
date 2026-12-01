@@ -28,6 +28,47 @@
       },
       "type": "object"
     },
+    "EarlierAnswer": {
+      "additionalProperties": false,
+      "description": "An answer that a later answer to the same question replaced, with the\nfields it had when it was current.",
+      "properties": {
+        "answered": {
+          "description": "When the owner gave them, in UTC.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Actor",
+          "description": "Who wrote that answer."
+        },
+        "choice": {
+          "description": "The `id` of the option the owner chose; absent when the owner's words\nchose no option.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence",
+          "description": "Where the owner gave that answer."
+        },
+        "words": {
+          "description": "The owner's words, verbatim.",
+          "minLength": 1,
+          "type": "string",
+          "x-board-prose": true
+        },
+        "written_by": {
+          "description": "The plugin and hook, or the client and surface, that wrote that\nanswer.",
+          "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "words",
+        "answered"
+      ],
+      "type": "object"
+    },
     "Evidence": {
       "additionalProperties": false,
       "description": "Where the owner gave an answer. Nothing checks it yet; it is written so\nthat a later check can.",
@@ -54,7 +95,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`plans/answer/v2`: the owner's answer to a `plans/question/v1` or\n`plans/question/v2`.\n\nIt lives at `/projects/<project>/answers/<id>`, with its question's id, so\na question has one answer. Never put a secret value in an answer.",
+  "description": "`plans/answer/v2`: the owner's answer to a `plans/question/v1` or\n`plans/question/v2`.\n\nIt lives at `/projects/<project>/answers/<id>`, with its question's id, so\na question has one current answer. When the owner answers again, the new\nanswer replaces the fields below and the earlier ones move into `earlier`.\nNever put a secret value in an answer.",
   "properties": {
     "$type": {
       "const": "plans/answer/v2",
@@ -74,6 +115,13 @@
       "description": "The `id` of the option the owner chose; absent when the owner's words\nchoose no option.",
       "minLength": 1,
       "type": "string"
+    },
+    "earlier": {
+      "description": "The answers this one replaced, oldest first; absent when the owner\nanswered once.",
+      "items": {
+        "$ref": "#/$defs/EarlierAnswer"
+      },
+      "type": "array"
     },
     "evidence": {
       "$ref": "#/$defs/Evidence",
