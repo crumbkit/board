@@ -26,6 +26,7 @@ pub(super) fn owner_check(each: &flow::Check) -> bool {
 /// counts it on its own as the owner's approval of the plan. `by.person`
 /// and `written_by` are claims any writer can make, so no owner check reads
 /// them.
+// owed: /rules/board/signing-optional-replan-after-signed-rounds - count an unsigned answer only while signing is off, in the rebased signing-optional change
 pub(crate) fn owner_gave(observed: &Observed, path: &str) -> bool {
     observed.covered.contains(path)
 }

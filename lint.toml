@@ -1,5 +1,10 @@
 "$type" = "board/lint-config/v1"
 
+# This repository carries markers for its obligations; the adoption line
+# below keeps a discharge that removes the last one while the obligation
+# remains failing `board rules check`.
+# owed: adopted
+
 # Budgets enforced by `cargo xtask lint`, which bin/lint runs. Words are
 # whitespace-separated, counted across the whole file, code blocks included.
 # Raise a number only in a change that says why; every run prints usage so the
