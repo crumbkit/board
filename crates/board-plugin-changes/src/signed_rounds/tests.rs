@@ -188,9 +188,10 @@ fn an_answered_on_board_neither_confirms_nor_refuses_reads_on_unless_a_newer_con
 }
 
 #[test]
-fn an_off_dated_over_ten_minutes_after_board_asked_the_owner_never_counts_and_one_within_does() {
+fn an_off_dated_after_board_asked_the_owner_never_counts_and_one_dated_no_later_does() {
     let on = approval("e1", Switch::On, -120, Verdict::Approved);
     for (asked, why) in [
+        (Some(-6), "after Board asked"),
         (Some(-60), "after Board asked"),
         (None, "no time Board asked"),
     ] {
@@ -199,8 +200,10 @@ fn an_off_dated_over_ten_minutes_after_board_asked_the_owner_never_counts_and_on
         assert_eq!(reading.state, Switch::On, "{reading:?}");
         assert!(reading.why.contains(why), "{}", reading.why);
     }
-    let within = [on, asked_at("e2", Switch::Off, -5, Some(-14))];
-    assert_eq!(judged(&Held::Absent, &within).state, Switch::Off);
+    for asked in [-5, -4] {
+        let within = [on.clone(), asked_at("e2", Switch::Off, -5, Some(asked))];
+        assert_eq!(judged(&Held::Absent, &within).state, Switch::Off, "{asked}");
+    }
 }
 
 #[test]

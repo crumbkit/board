@@ -668,3 +668,110 @@ fn turning_on_refuses_while_settings_is_a_link_and_asks_once_it_is_gone() {
     let asked = switch(&personal, &["--state", "on"]);
     assert_eq!(asked["answer"], "asked", "{asked}");
 }
+
+/// Review a4's medium finding: the owner's answered approval of `on` cut
+/// short, wrapped in merge conflict markers, or edited to another `op` and
+/// left degraded, is no record Board can read, so the board reads on with
+/// the unreadable code. The twin: the intact approval, beside an unrelated
+/// answered effect, reads on through the approval with no unreadable code.
+#[test]
+fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_one_as_before() {
+    for damage in ["truncated", "conflict", "degraded", "intact"] {
+        let personal = asked_off(APPROVE);
+        let effect = approved_then_removed(&personal);
+        let refused = switch(&personal, &["--state", "off"]);
+        personal.answer(refused["effect"].as_str().unwrap(), "refuse");
+        let file = format!("effects/answered/{effect}.json");
+        let mut body = json_file(&personal, &file);
+        let text = body.to_string();
+        let damaged = match damage {
+            "truncated" => Some(text[..text.len() / 2].to_owned()),
+            "conflict" => Some(format!(
+                "<<<<<<< ours\n{text}\n=======\n{{}}\n>>>>>>> theirs\n"
+            )),
+            "degraded" => {
+                body["op"] = json!("other.op");
+                body["extra"] = json!(1);
+                Some(body.to_string())
+            }
+            _ => None,
+        };
+        if let Some(damaged) = damaged {
+            personal.write(&file, &damaged);
+        }
+        let said = switch(&personal, &[]);
+        assert_eq!(said["state"], "on", "{damage}: {said}");
+        let why = said["why"].as_str().unwrap();
+        if damage == "intact" {
+            assert!(why.contains("the owner's newest approval"), "{why}");
+            assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
+        } else {
+            assert!(
+                why.contains("not a record Board can read"),
+                "{damage}: {why}"
+            );
+            assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+        }
+        assert_eq!(approval(&personal).0, "missing");
+    }
+}
+
+/// Review b4's low finding: with the record's own file a symbolic link to a
+/// record elsewhere in the board, the setting would land at the link's
+/// target, so `--state` refuses before it asks the owner. The twin: the
+/// same record kept as a plain file is asked for.
+#[test]
+fn turning_on_refuses_while_the_records_file_is_a_symbolic_link_and_asks_once_it_is_a_file() {
+    for link in [true, false] {
+        let personal = asked_off(APPROVE);
+        let record = json!({
+            "$type": "changes/signed-rounds/v1", "state": "off", "set": "2026-11-30T00:00:00Z",
+        });
+        personal.write("elsewhere/x.json", &record.to_string());
+        if link {
+            personal.board.write(
+                "settings/signed-rounds.json",
+                Item::Symlink("../elsewhere/x.json"),
+            );
+        } else {
+            personal.write("settings/signed-rounds.json", &record.to_string());
+        }
+        let (code, said) = called(&personal, "changes.signed-rounds", &["--state", "on"]);
+        if link {
+            assert_ne!(code, 0, "{said}");
+            assert_eq!(said["code"], "changes::signed_rounds::moved", "{said}");
+            assert_eq!(personal.pending(), Vec::<String>::new());
+        } else {
+            assert_eq!(code, 0, "{said}");
+            assert_eq!(said["data"]["output"]["answer"], "asked", "{said}");
+        }
+    }
+}
+
+/// Review b4's test gap: a mount record at `/settings/signed-rounds` itself
+/// would send the setting elsewhere, so `--state` refuses before it asks.
+/// The twin: once the mount is removed it asks.
+#[test]
+fn turning_on_refuses_while_the_setting_itself_is_a_link_and_asks_once_it_is_gone() {
+    let personal = asked_off(APPROVE);
+    let record = json!({
+        "$type": "changes/signed-rounds/v1", "state": "off", "set": "2026-11-30T00:00:00Z",
+    });
+    put(&personal, "/elsewhere/x", &record);
+    put(
+        &personal,
+        "/settings/signed-rounds",
+        &json!({"$type": "board/mount/v1", "path": "/elsewhere/x"}),
+    );
+    let (code, refused) = called(&personal, "changes.signed-rounds", &["--state", "on"]);
+    assert_ne!(code, 0, "{refused}");
+    assert_eq!(
+        refused["code"], "changes::signed_rounds::moved",
+        "{refused}"
+    );
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    let removed = personal.run(&["rm", "/settings/signed-rounds"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    let asked = switch(&personal, &["--state", "on"]);
+    assert_eq!(asked["answer"], "asked", "{asked}");
+}

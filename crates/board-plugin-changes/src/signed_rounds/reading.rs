@@ -37,6 +37,13 @@ const ASKED: &str = "SELECT logical, body, code FROM records \
      AND json_extract(CASE WHEN json_valid(body) THEN body END, '$.op') \
      = 'changes.signed-rounds'";
 
+/// Every answered effect file in the personal board that Board cannot read
+/// as a record, such as one that is not valid JSON or holds merge conflict
+/// markers, or that is degraded, with Board's code for it.
+const BROKEN: &str = "SELECT logical, code FROM entries \
+     WHERE logical LIKE '/effects/answered/%' AND path LIKE '%.json' \
+     AND (type IS NULL OR status = 'degraded')";
+
 /// Whether the board's owner checks need signed rounds, why, and, when it
 /// reads on because Board could not read or confirm something, what.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,10 +179,12 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
     }
     let found = rows(personal.as_ref(), ASKED).map_err(|error| error.message)?;
     let mut all = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for row in &found {
         let (Some(logical), Some(body)) = (text(row.first()), text(row.get(1))) else {
             continue;
         };
+        seen.insert(logical);
         let read = readable(row.get(2))
             .then(|| parsed(logical, body))
             .flatten();
@@ -195,6 +204,28 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
             },
             None => all.extend(unparsed(logical, body, row.get(2), root)),
         }
+    }
+    // A file Board cannot read, and the query of `ASKED` therefore did not
+    // judge, may be the owner's approval of `on` for any board, so every
+    // board read through this personal board reads on until it is fixed.
+    let broken = rows(personal.as_ref(), BROKEN).map_err(|error| error.message)?;
+    for row in &broken {
+        let Some(logical) = text(row.first()).filter(|logical| !seen.contains(logical)) else {
+            continue;
+        };
+        let Some((_, id)) = logical.rsplit_once('/') else {
+            continue;
+        };
+        let code = text(row.get(1)).unwrap_or("no type");
+        all.push(Asked {
+            id: id.to_owned(),
+            record: Value::Null,
+            state: Switch::On,
+            set: String::new(),
+            requested: None,
+            answered: true,
+            unreadable: Some(format!("its file is not a record Board can read ({code})")),
+        });
     }
     Ok(all)
 }

@@ -100,6 +100,17 @@ pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, Plu
             wrote: false,
         }));
     };
+    if let Some(link) = symlinked(&root) {
+        return Err(refusal(
+            MOVED,
+            format!(
+                "{link} in the board's folder is a symbolic link, so {SIGNED_ROUNDS_PATH} does \
+                 not land at itself and the owner would approve a record elsewhere; remove it \
+                 and ask again"
+            ),
+            [("path", json!(link))],
+        ));
+    }
     if let Some(row) = crate::board::rows(host, MOVING)?.first() {
         let (at, kind) = (text(row.first()), text(row.get(1)));
         return Err(refusal(
@@ -152,6 +163,18 @@ pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, Plu
         effect,
         wrote,
     }))
+}
+
+/// The first of `settings` and `settings/signed-rounds.json` in the board's
+/// folder at `root` that is a symbolic link, which Board's walk lists as
+/// what it leads to, so the query of [`MOVING`] cannot see it.
+fn symlinked(root: &str) -> Option<&'static str> {
+    ["settings", "settings/signed-rounds.json"]
+        .into_iter()
+        .find(|part| {
+            std::fs::symlink_metadata(std::path::Path::new(root).join(part))
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+        })
 }
 
 /// The record to ask the owner about for `wanted`: the newest one already

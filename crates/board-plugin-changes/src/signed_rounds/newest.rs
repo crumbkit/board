@@ -29,9 +29,9 @@ pub(crate) struct Newest<'a> {
 }
 
 /// The newest of `approvals` the owner approved, by its `set`. An `off` is
-/// left out when its `set` is more than [`AHEAD`] after `now`, or more than
-/// [`AHEAD`] after the time Board asked the owner about it (the effect's
-/// `asked`), which the owner answered after, or when it has neither time.
+/// left out when its `set` is more than [`AHEAD`] after `now`, or later than
+/// the time Board asked the owner about it (the effect's `asked`), since
+/// the command sets the record before it asks, or when it has no `asked`.
 /// Neither the effect's id nor the owner's signature covers `asked`, so
 /// this holds only for an effect Board wrote. An
 /// approval with no readable `set` is left out too. An approval Board
@@ -99,8 +99,8 @@ pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<
 }
 
 /// Why the approved `off` `each`, set `at`, does not count at `now`: dated
-/// more than [`AHEAD`] after the clock or after Board asked the owner, or
-/// with no time Board asked.
+/// more than [`AHEAD`] after the clock or later than Board asked the owner,
+/// or with no time Board asked.
 fn ahead(each: &Asked, at: SystemTime, now: SystemTime) -> Option<String> {
     if at > now + AHEAD {
         return Some(format!(
@@ -112,9 +112,9 @@ fn ahead(each: &Asked, at: SystemTime, now: SystemTime) -> Option<String> {
         return Some("has no time Board asked the owner, so it cannot be ordered".to_owned());
     };
     match moment(asked) {
-        Some(when) if at <= when + AHEAD => None,
+        Some(when) if at <= when => None,
         Some(_) => Some(format!(
-            "is dated {}, more than 10 minutes after Board asked the owner at {asked}",
+            "is dated {}, after Board asked the owner at {asked}",
             each.set
         )),
         None => Some(format!(
