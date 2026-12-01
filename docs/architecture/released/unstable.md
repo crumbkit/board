@@ -146,3 +146,13 @@ released test leaves it out through the same `UNFROZEN` list, whose entries
 match a report's `schema` as well as a schema file's path, and released.json
 does not list its fields. The change that ends the silent week removes that
 entry and lists the report.
+
+The schedules plugin's `schedules/schedule/v1` and `schedules/run/v1`, and
+its `schedules.add`, `schedules.ran` and `schedules.due` capabilities,
+change in place until a harness has fired schedules through them. The
+released test leaves them out through `UNFROZEN`, whose
+`crates/board-plugin-schedules/types/` entry matches the schema files and
+whose `schedules.` entry matches the capabilities' names, and released.json
+does not list them. The `schedules::` codes are not exempt, so the next
+release lists them. The change that freezes the plugin removes both
+entries and lists the types and capabilities.

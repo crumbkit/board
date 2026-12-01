@@ -420,6 +420,9 @@ macro_rules! patterned {
     )+};
 }
 
+mod cadence;
+pub use cadence::{CallName, Cron, Duration, TimeZone};
+
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
     /// `local_84ccdcef-4c52-487a-9ac6-ebf2f157e440`.
@@ -492,22 +495,13 @@ patterned! {
     /// A record type as a record's `$type` names it: a namespace, a kind
     /// and a version, such as `changes/flow/v1`.
     TypeName = "^[a-z0-9-]+/[a-z0-9-]+/v[1-9][0-9]*$";
-}
-
-patterned! {
     /// A logical path with no placeholder, such as `/repos/board`, where a
     /// reference cannot go, as in the key of a JSON object.
     PathKey = "^/[^\\s{}]*$";
-}
-
-patterned! {
     /// A logical path that may hold `{name}` placeholders, such as
     /// `/controls/{repo}/ui-paths`, which its reader fills in before it
     /// resolves the path.
     PathTemplate = "^/\\S*$";
-}
-
-patterned! {
     /// An mxv workspace's id: 32 lowercase hex digits, which mxv mints when
     /// it makes the workspace and keeps through archive and restore.
     WorkspaceId = "^[0-9a-f]{32}$";
@@ -665,11 +659,14 @@ pub fn registry() -> Map<String, Value> {
     let mut generator = SchemaGenerator::default();
     Map::from_iter([
         object::<Actor>(),
+        entry::<CallName>(&mut generator),
         entry::<CodeName>(&mut generator),
         entry::<CommitName>(&mut generator),
+        entry::<Cron>(&mut generator),
         entry::<Date>(&mut generator),
         object::<DifferenceRef>(),
         entry::<DottedVersion>(&mut generator),
+        entry::<Duration>(&mut generator),
         entry::<Glob>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<ObjectId>(&mut generator),
@@ -687,6 +684,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Slug>(&mut generator),
         entry::<Subject>(&mut generator),
         entry::<Summary>(&mut generator),
+        entry::<TimeZone>(&mut generator),
         entry::<Timestamp>(&mut generator),
         entry::<TypeName>(&mut generator),
         entry::<Url>(&mut generator),

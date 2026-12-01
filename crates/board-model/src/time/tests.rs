@@ -63,3 +63,58 @@ fn a_moment_refuses_what_is_no_time_and_a_fraction_of_ten_digits() {
     assert_eq!(moment("2026-11-08T09:00:00+xx:00"), None);
     assert_eq!(moment("2026-11-08T09:00:00.1234567890Z"), None);
 }
+
+/// The Unix second of an RFC 3339 `text`.
+fn second(text: &str) -> i64 {
+    let at = moment(text).unwrap();
+    i64::try_from(at.duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap()
+}
+
+fn wall(year: i16, month: i8, day: i8, hour: i8, minute: i8) -> Wall {
+    Wall {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second: 0,
+    }
+}
+
+#[test]
+fn a_zone_is_found_by_its_iana_name_and_an_unknown_name_finds_none() {
+    assert!(Zone::named("Europe/London").is_some());
+    assert!(Zone::named("UTC").is_some());
+    assert!(Zone::named("Europe/Nowhere").is_none());
+    assert!(Zone::named("").is_none());
+}
+
+#[test]
+fn a_moment_reads_as_the_zones_wall_time_and_weekday_from_sunday() {
+    let london = Zone::named("Europe/London").unwrap();
+    let summer = london.wall(second("2026-06-01T08:00:00Z")).unwrap();
+    assert_eq!(summer, (wall(2026, 6, 1, 9, 0), 1));
+    let winter = london.wall(second("2026-12-06T08:00:00Z")).unwrap();
+    assert_eq!(winter, (wall(2026, 12, 6, 8, 0), 0));
+}
+
+#[test]
+fn a_wall_time_is_placed_once_twice_where_the_clock_goes_back_or_skipped_where_it_jumps() {
+    let london = Zone::named("Europe/London").unwrap();
+    assert_eq!(
+        london.place(wall(2026, 6, 1, 9, 0)),
+        Some(Placed::Once(second("2026-06-01T08:00:00Z")))
+    );
+    assert_eq!(
+        london.place(wall(2026, 10, 25, 1, 30)),
+        Some(Placed::Twice(
+            second("2026-10-25T00:30:00Z"),
+            second("2026-10-25T01:30:00Z")
+        ))
+    );
+    assert_eq!(
+        london.place(wall(2026, 3, 29, 1, 30)),
+        Some(Placed::Skipped)
+    );
+    assert_eq!(london.place(wall(2026, 2, 30, 9, 0)), None);
+}

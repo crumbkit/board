@@ -68,7 +68,7 @@ pub use crate::repo::{
 };
 pub use crate::stage::{AgentKind, Stage, UnknownName};
 pub use crate::stat::{Change, Stat};
-pub use crate::time::{moment, utc, utc_seconds};
+pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};
 pub use crate::ui::{
     BINDING_TYPE, Binding, ComponentKind, DERIVED_TYPE, Fill, PatchError, Slot, UiError, VIEW_TYPE,
     View, check as check_ui,

@@ -20,6 +20,7 @@ written  priorities           skills/priorities
 written  prompts              skills/prompts
 written  review               skills/review
 written  rules                skills/rules
+written  schedules            skills/schedules
 written  service-map          skills/service-map
 written  share                skills/share
 written  suite-loop           skills/suite-loop
