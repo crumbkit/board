@@ -58,6 +58,12 @@ fn commits_on_put() -> bool {
 }
 
 impl Config {
+    /// The board's own id, which `min_board` holds once it is written
+    /// (docs/architecture/records/ids/board.md).
+    pub fn board_id(&self) -> Option<&board_model::BoardId> {
+        self.min_board.as_ref().and_then(MinBoard::board_id)
+    }
+
     /// The configuration a parsed `board/config/v1` record holds. A plugin
     /// enabled twice is refused.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {

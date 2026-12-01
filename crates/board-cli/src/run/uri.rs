@@ -3,12 +3,29 @@
 
 use std::path::{Path, PathBuf};
 
-use board_model::{Code, Refusal, URI_SCHEME};
+use board_model::{Code, LogicalPath, Refusal, URI_SCHEME};
+use board_ops::Board;
 
 use super::history::Logging;
 use super::lookup::Refs;
 use super::{Cli, Command, Given, plain};
 use crate::config::Context;
+use crate::render::{self, Printer};
+use crate::report::Output;
+
+/// `board uri`: the URI of the record at `path`, by the board's origin, or
+/// with `by_id` by its id.
+pub(super) fn print(board: &Board, printer: Printer, path: &LogicalPath, by_id: bool) -> Output {
+    let uri = if by_id {
+        board.uri_by_id(path)
+    } else {
+        board_ops::uri_of(board.repository(), path)
+    };
+    match uri {
+        Ok(uri) => render::uri(printer, &uri, path),
+        Err(refusal) => render::refused(printer, *refusal),
+    }
+}
 
 /// The root of the board the URIs among the paths `cli`'s command reads
 /// name, looked up from the directory the run started in, with each URI
@@ -78,7 +95,7 @@ fn read_paths(command: &mut Command) -> Vec<&mut Given> {
         Command::Get { paths, .. }
         | Command::Ls { paths, .. }
         | Command::Refs(Refs { paths, .. }) => paths.iter_mut().collect(),
-        Command::Uri { path } => vec![path],
+        Command::Uri { path, .. } => vec![path],
         _ => Vec::new(),
     }
 }

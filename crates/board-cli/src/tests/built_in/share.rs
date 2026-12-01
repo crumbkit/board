@@ -212,6 +212,7 @@ fn one_call_copies_an_eval_its_runs_their_evidence_and_its_schemas_in_one_commit
         output,
         json!({
             "repository": real(boards.team.workdir()),
+            "board": null,
             "commit": head.id.to_string(),
             "types": TYPES,
             "copied": SHARED,
@@ -1558,4 +1559,20 @@ fn a_share_onto_an_id_the_team_holds_at_another_path_is_taken_and_writes_nothing
     boards.publish(&[("elsewhere.json", r#"{"$type": "evals/eval/v1"}"#)]);
     boards.share(&["--path", "/evals/x"]);
     assert_eq!(boards.team_id("evals/x.json").as_deref(), Some(SHARED_ID));
+}
+
+/// A `--board` that is no board id is refused as input before the share
+/// reads the destination, and a well-formed id the destination does not
+/// hold passes the input and is refused as another board.
+#[test]
+fn a_board_that_is_no_board_id_is_refused_as_input_and_a_well_formed_one_reaches_the_destination() {
+    let boards = boards();
+    boards.standard();
+    let before = boards.head();
+    let refused = boards.refused(&["--path", "/evals/x", "--board", "team"]);
+    assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+    let well_formed = "01h8xgjwbwbkphmq0aqfj1kzy6";
+    let refused = boards.refused(&["--path", "/evals/x", "--board", well_formed]);
+    assert_eq!(refused["code"], "share::to::other_board", "{refused}");
+    assert_eq!(boards.head().id, before.id, "nothing is written");
 }

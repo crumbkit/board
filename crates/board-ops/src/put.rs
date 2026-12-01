@@ -338,6 +338,8 @@ impl Board {
                 .collect();
             return Err(Failure::Lines(stale));
         }
+        self.keep_board_id(prepared, removed)
+            .map_err(Failure::Lines)?;
         let written = self.identified(prepared, removed)?;
         let scan = self
             .scan_credentials(prepared, &written, &self.marked(message))
