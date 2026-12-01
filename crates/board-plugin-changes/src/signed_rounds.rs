@@ -25,7 +25,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::board::logical;
+use crate::board::{logical, text};
 use crate::flow::blob_at;
 use crate::gates::Observed;
 use crate::records::{SIGNED_ROUNDS_PATH, SignedRoundsRecord, Switch};
@@ -40,6 +40,15 @@ pub(crate) const UNREADABLE: &str = "changes::signed_rounds::unreadable";
 /// The code `--state` refuses with when Board cannot read the owner's
 /// approvals of the setting, so it asks nothing.
 pub(crate) const UNASKED: &str = "changes::signed_rounds::unasked";
+/// The code `--state` refuses with when `/settings/signed-rounds` would not
+/// land at itself, so the owner would approve a record somewhere else.
+pub(crate) const MOVED: &str = "changes::signed_rounds::moved";
+
+/// What stands at `/settings` or `/settings/signed-rounds` other than the
+/// setting's own record: a link or a mount, which moves where the setting
+/// lands.
+const MOVING: &str = "SELECT logical, kind FROM entries WHERE logical = '/settings' \
+     OR (logical = '/settings/signed-rounds' AND kind <> 'record') ORDER BY logical LIMIT 1";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -91,6 +100,19 @@ pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, Plu
             wrote: false,
         }));
     };
+    if let Some(row) = crate::board::rows(host, MOVING)?.first() {
+        let (at, kind) = (text(row.first()), text(row.get(1)));
+        return Err(refusal(
+            MOVED,
+            format!(
+                "{} is a {}, so {SIGNED_ROUNDS_PATH} does not land at itself and the owner \
+                 would approve a record elsewhere; remove it and ask again",
+                at.unwrap_or("/settings"),
+                kind.unwrap_or("file")
+            ),
+            [("path", json!(at))],
+        ));
+    }
     let found = reading::asked(host, &root).map_err(|why| {
         refusal(
             UNASKED,

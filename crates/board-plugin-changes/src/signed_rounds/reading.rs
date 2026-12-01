@@ -180,12 +180,52 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
             .then(|| parsed(logical, body))
             .flatten();
         match read {
-            Some((each, named)) if named == root => all.push(each),
-            Some(_) => {}
+            Some((each, named)) => match same_directory(&named, root) {
+                Same::Yes => all.push(each),
+                // The board it names cannot be found, so it may be this
+                // one: an answered `on` is read as one Board cannot confirm.
+                Same::Unknown if each.answered && each.state == Switch::On => all.push(Asked {
+                    unreadable: Some(format!(
+                        "the board it names, {named}, cannot be found, so Board cannot tell \
+                         whether it is this board"
+                    )),
+                    ..each
+                }),
+                Same::No | Same::Unknown => {}
+            },
             None => all.extend(unparsed(logical, body, row.get(2), root)),
         }
     }
     Ok(all)
+}
+
+/// Whether an effect's board and this board are the same directory.
+#[derive(Debug, PartialEq, Eq)]
+enum Same {
+    Yes,
+    No,
+    /// Board cannot read one of them, so it cannot tell.
+    Unknown,
+}
+
+/// Whether the board root `named` is the directory `root`, by its device
+/// and inode, so the same directory reached by another path, such as
+/// macOS's `/System/Volumes/Data` firmlink, which canonicalizing keeps,
+/// still matches. When either cannot be read, equal canonical paths match
+/// and anything else is unknown.
+fn same_directory(named: &str, root: &str) -> Same {
+    use std::os::unix::fs::MetadataExt as _;
+    let identity = |path: &str| {
+        std::fs::metadata(path)
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()))
+    };
+    match (identity(named), identity(root)) {
+        (Some(named), Some(root)) if named == root => Same::Yes,
+        (Some(_), Some(_)) => Same::No,
+        _ if root_of(Path::new(named)) == root => Same::Yes,
+        _ => Same::Unknown,
+    }
 }
 
 /// An answered effect at `logical` whose body is `body` that Board cannot
@@ -199,7 +239,7 @@ fn unparsed(logical: &str, body: &str, code: Option<&Value>, root: &str) -> Opti
     }
     let value: Value = serde_json::from_str(body).ok()?;
     let board = value.get("board").and_then(Value::as_str);
-    if board.is_some_and(|board| root_of(Path::new(board)) != root) {
+    if board.is_some_and(|board| same_directory(board, root) == Same::No) {
         return None;
     }
     let why = if readable(code) {

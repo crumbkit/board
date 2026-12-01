@@ -31,8 +31,9 @@ pub(crate) struct Newest<'a> {
 /// The newest of `approvals` the owner approved, by its `set`. An `off` is
 /// left out when its `set` is more than [`AHEAD`] after `now`, or more than
 /// [`AHEAD`] after the time Board asked the owner about it (the effect's
-/// `asked`), which the owner answered after, or when it has neither time;
-/// so an `off` dated ahead of the owner's answer never wins later. An
+/// `asked`), which the owner answered after, or when it has neither time.
+/// Neither the effect's id nor the owner's signature covers `asked`, so
+/// this holds only for an effect Board wrote. An
 /// approval with no readable `set` is left out too. An approval Board
 /// cannot confirm is left out, but one that says `on` and that no newer
 /// confirmed `off` outranks is doubted, so the board reads on.

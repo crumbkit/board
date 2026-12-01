@@ -464,10 +464,18 @@ fn linking_settings_elsewhere_leaves_an_approved_on_board_on_and_a_board_with_no
 /// Reviews a2 and b2's low finding: one unknown field in the owner's
 /// answered approval of `on` makes it unparsable, so the board reads on
 /// with the unreadable code rather than off. The twin: the same file edited
-/// to name another board's root is not this board's, and the board is off.
+/// to name another board's root, a directory that exists, is not this
+/// board's, and the board is off. A root that cannot be found may be this
+/// board, so it reads on.
 #[test]
 fn an_unparsable_answered_approval_naming_this_board_reads_on_and_one_naming_another_does_not() {
-    for (field, value) in [("extra", json!(1)), ("board", json!("/elsewhere/board"))] {
+    let another = uncommitted();
+    let elsewhere = another.workdir().display().to_string();
+    for (field, value) in [
+        ("extra", json!(1)),
+        ("board", json!("/no/such/board")),
+        ("board", json!(elsewhere)),
+    ] {
         let personal = asked_off(APPROVE);
         answered(&personal, &["--written_by", "plans/pane-answer"]);
         let effect = approved(&personal, "on")["effect"]
@@ -482,13 +490,18 @@ fn an_unparsable_answered_approval_naming_this_board_reads_on_and_one_naming_ano
             &std::fs::read_to_string(personal.board.workdir().join(&file)).unwrap(),
         )
         .unwrap();
-        body[field] = value;
+        body[field] = value.clone();
         personal.write(&file, &body.to_string());
         let said = switch(&personal, &[]);
-        if field == "extra" {
+        if value == json!("/no/such/board") {
+            assert_eq!(said["state"], "on", "{said}");
+            let why = said["why"].as_str().unwrap();
+            assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+        } else if field == "extra" {
             assert_eq!(said["state"], "on", "{said}");
             let why = said["why"].as_str().unwrap();
             assert!(why.contains("Board cannot read it"), "{why}");
+            assert!(why.contains("degraded with"), "{why}");
             assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
             assert_eq!(approval(&personal).0, "missing");
         } else {
@@ -518,4 +531,140 @@ fn a_run_naming_another_real_personal_board_reads_on_and_one_naming_the_owners_r
     assert!(why.contains("is not"), "{why}");
     assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
     assert_eq!(approval_elsewhere(&personal, elsewhere()).0, "missing");
+}
+
+/// The JSON at `file` in the personal board's working tree.
+fn json_file(personal: &Personal, file: &str) -> Value {
+    let text = std::fs::read_to_string(personal.board.workdir().join(file)).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// An approved `on` board whose record an agent removed: its effect id.
+fn approved_then_removed(personal: &Personal) -> String {
+    answered(personal, &["--written_by", "plans/pane-answer"]);
+    let effect = approved(personal, "on")["effect"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    personal
+        .board
+        .write("settings/signed-rounds.json", Item::Deleted);
+    effect
+}
+
+/// Review a3's high finding: on macOS the Data volume's firmlink gives the
+/// board a second path, which canonicalizing keeps. A run started under it
+/// still finds the owner's approved `on`, because Board matches the
+/// effect's board by device and inode, and reads on with the unreadable
+/// code. The twin: the run under the usual path reads on through the
+/// approval.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_approved_on_board_run_through_the_data_firmlink_reads_on_as_through_its_usual_path() {
+    let personal = asked_off(APPROVE);
+    approved_then_removed(&personal);
+    let usual = personal.board.workdir().canonicalize().unwrap();
+    let firmlink = Path::new("/System/Volumes/Data").join(usual.strip_prefix("/").unwrap());
+    assert!(firmlink.is_dir(), "{}", firmlink.display());
+    let called_in = |directory: &Path, arguments: &[&str]| {
+        let ran = personal.run_in(directory, arguments, "");
+        let document = json(&ran);
+        assert_eq!(ran.code, 0, "{document}");
+        document["data"]["output"].clone()
+    };
+    let there = called_in(&firmlink, &["--json", "call", "changes.signed-rounds"]);
+    assert_eq!(there["state"], "on", "{there}");
+    let why = there["why"].as_str().unwrap();
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    let next = called_in(
+        &firmlink,
+        &["--json", "call", "changes.next", "--path", "/changes/t"],
+    );
+    let gate = next["gate"].as_array().unwrap();
+    let check = (gate.iter())
+        .find(|each| each["check"] == "owner-approval")
+        .unwrap();
+    assert_eq!(check["status"], "missing", "{check}");
+    let here = called_in(&usual, &["--json", "call", "changes.signed-rounds"]);
+    assert_eq!(here["state"], "on", "{here}");
+    let why = here["why"].as_str().unwrap();
+    assert!(why.contains("the owner's newest approval"), "{why}");
+    assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
+}
+
+/// Review b3's low finding: the owner's answered approval of `on` kept
+/// under a file name that is not its id parses as no effect of this
+/// plugin, though it is not degraded, so the board reads on. The twin: the
+/// same file under its own id reads on through the approval.
+#[test]
+fn an_answered_approval_kept_under_another_id_reads_on_with_the_unreadable_code() {
+    let personal = asked_off(APPROVE);
+    let effect = approved_then_removed(&personal);
+    let said = switch(&personal, &[]);
+    let why = said["why"].as_str().unwrap();
+    assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
+    let body = json_file(&personal, &format!("effects/answered/{effect}.json"));
+    personal
+        .board
+        .write(&format!("effects/answered/{effect}.json"), Item::Deleted);
+    let other = format!("{}0", &effect[..effect.len() - 1]);
+    let other = if other == effect {
+        format!("{}1", &effect[..effect.len() - 1])
+    } else {
+        other
+    };
+    personal.write(&format!("effects/answered/{other}.json"), &body.to_string());
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("does not parse"), "{why}");
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    assert_eq!(approval(&personal).0, "missing");
+}
+
+/// Review b3's medium finding, a stated limit: rewriting the owner's seen
+/// record of an approved `on` to a refusal, a plain file edit in the
+/// personal board, makes the approval count as refused, so the board reads
+/// off. The twin: the unedited seen record keeps the board on.
+#[test]
+fn a_seen_record_rewritten_to_a_refusal_drops_the_approval_and_the_unedited_one_keeps_it() {
+    let personal = asked_off(APPROVE);
+    let effect = approved_then_removed(&personal);
+    assert_eq!(state(&personal), "on");
+    assert_eq!(approval(&personal).0, "missing");
+    let file = format!("effects/seen/{effect}.json");
+    let mut seen = json_file(&personal, &file);
+    seen["answer"] = json!("refuse");
+    seen.as_object_mut().unwrap().remove("signature");
+    personal.write(&file, &seen.to_string());
+    assert_eq!(state(&personal), "off");
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// Review b3's low finding: with a link at `/settings`, the setting would
+/// land elsewhere, so `--state` refuses before it asks the owner. The twin:
+/// without the link it asks.
+#[test]
+fn turning_on_refuses_while_settings_is_a_link_and_asks_once_it_is_gone() {
+    let personal = asked_off(APPROVE);
+    let record = json!({
+        "$type": "changes/signed-rounds/v1", "state": "off", "set": "2026-11-30T00:00:00Z",
+    });
+    put(&personal, "/elsewhere/x", &record);
+    put(
+        &personal,
+        "/settings",
+        &json!({"$type": "board/mount/v1", "path": "/elsewhere"}),
+    );
+    let (code, refused) = called(&personal, "changes.signed-rounds", &["--state", "on"]);
+    assert_ne!(code, 0, "{refused}");
+    assert_eq!(
+        refused["code"], "changes::signed_rounds::moved",
+        "{refused}"
+    );
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    let removed = personal.run(&["rm", "/settings"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    let asked = switch(&personal, &["--state", "on"]);
+    assert_eq!(asked["answer"], "asked", "{asked}");
 }
