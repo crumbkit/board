@@ -284,7 +284,7 @@ async function refreshCount($: EngineInterface, options: PluginOptions, local: L
 
 /**
  * Records the owner's answer through `plans.answer`, which refuses a question
- * that is no longer open or already has an answer at any id, and attaches the
+ * that is no longer open or has an answer at another id, and attaches the
  * answer to the change the question blocks. Then it tries to send the answer
  * to the session that asked and to each session that asked the same question.
  * A question a person asked without a session is sent only to those other

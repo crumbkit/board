@@ -355,35 +355,39 @@ fn a_mounted_answer_naming_its_question_in_its_own_board_answers_it() {
             "/projects/m/questions/done"
         ]
     );
-    for (capability, flag, value) in [
-        ("plans.answer", "--option", "none"),
-        ("plans.withdraw", "--reason", "Stale."),
-    ] {
-        let flags = [
+    // A different answer would replace the mounted answer, which a read-only
+    // mount refuses to write; withdrawing an answered question is refused.
+    let refused = board.refusal(
+        "plans.answer",
+        &[
             "--path",
             "/lib/projects/m/questions/done",
-            flag,
-            value,
+            "--option",
+            "none",
             // The stored answer's words are Neither., so these differ.
             "--words",
             "Both.",
-        ];
-        let flags = if capability == "plans.answer" {
-            &flags[..]
-        } else {
-            &flags[..4]
-        };
-        let refused = board.refusal(capability, flags);
-        let code = format!("{}::already_answered", capability.replace('.', "::"));
-        assert_eq!(refused["code"], json!(code), "{refused}");
-        assert!(
-            refused["message"]
-                .as_str()
-                .unwrap()
-                .contains("/lib/projects/m/answers/done"),
-            "{refused}"
-        );
-    }
+        ],
+    );
+    assert_eq!(refused["code"], "plans::board::refused", "{refused}");
+    assert_eq!(refused["fields"]["code"], "board::put::through_mount");
+    let refused = board.refusal(
+        "plans.withdraw",
+        &[
+            "--path",
+            "/lib/projects/m/questions/done",
+            "--reason",
+            "Stale.",
+        ],
+    );
+    assert_eq!(refused["code"], "plans::withdraw::already_answered");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("/lib/projects/m/answers/done"),
+        "{refused}"
+    );
 }
 
 /// `plans.answer` writes through a mount into the question's own board, so
@@ -1168,9 +1172,9 @@ fn get_of_a_question_that_plans_answer_answered_names_the_answer() {
 /// Answering again with the option and words already recorded, as an agent
 /// does when it retries after a timeout, succeeds, shows the stored answer
 /// and writes nothing. The twins give another option, or the same option
-/// with other words, and are refused, naming the stored answer.
+/// with other words, and replace the stored answer, keeping it as history.
 #[test]
-fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is_refused() {
+fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_replaces_it() {
     let board = board();
     let options = json!([{"id": "a", "text": "Go."}, {"id": "b", "text": "Stay."}]);
     board.write(
@@ -1203,19 +1207,35 @@ fn answering_again_with_the_same_option_and_words_succeeds_and_another_answer_is
         );
         assert_eq!(board.head(), head, "a repeat writes no commit");
     }
-    for flags in [
-        &["--path", question, "--option", "a"][..],
+    // Another option, or the same option with other words, is a new answer:
+    // it becomes the stored answer and the earlier one is kept in `earlier`.
+    let second = board.call(
+        "plans.answer",
         &["--path", question, "--option", "b", "--words", "Stay put."],
-    ] {
-        let refused = board.refusal("plans.answer", flags);
-        assert_eq!(
-            refused["code"], "plans::answer::already_answered",
-            "{refused}"
-        );
-        let message = refused["message"].as_str().unwrap();
-        assert!(message.contains("/projects/a/answers/q"), "{message}");
-    }
-    assert_eq!(board.head(), head);
+    );
+    assert_eq!(second.get("outcome"), None, "{second}");
+    assert_eq!(second["words"], "Stay put.");
+    let third = board.call("plans.answer", &["--path", question, "--option", "a"]);
+    assert_eq!(third["choice"], "a", "{third}");
+    let stored = board.read("projects/a/answers/q.json");
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        (&stored["choice"], &stored["words"]),
+        (&json!("a"), &json!("Go."))
+    );
+    let earlier: Vec<&Value> = stored["earlier"].as_array().unwrap().iter().collect();
+    assert_eq!(earlier.len(), 2);
+    assert_eq!(earlier[0]["words"], "Stay.");
+    assert_eq!(earlier[1]["words"], "Stay put.");
+    // `open` still leaves the question out, and `get` names the newest answer.
+    let (paths, _) = listed(&board, &[]);
+    assert!(paths.is_empty(), "{paths:?}");
+    let shown = board.run(&["get", question]);
+    assert!(
+        text(&shown.stderr).contains("a, \"Go.\""),
+        "{}",
+        text(&shown.stderr)
+    );
 }
 
 #[test]

@@ -70,6 +70,8 @@ pub(crate) struct Asked {
     pub(crate) own: String,
     pub(crate) fields: Map<String, Value>,
     pub(crate) answers: Vec<String>,
+    /// The blob of each answer in `answers`, in the same order.
+    pub(crate) answer_blobs: Vec<String>,
     /// The fields of each answer in `answers`, in the same order; none for
     /// an answer whose body does not read as an object.
     pub(crate) stored: Vec<Option<Map<String, Value>>>,
@@ -128,7 +130,7 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
             "run `board check` on the path and fix the question",
         ));
     };
-    let (answers, stored) = (rows.iter())
+    let (answers, stored): (Vec<_>, Vec<_>) = (rows.iter())
         .filter(|row| row.first().and_then(Value::as_str) == Some("answer"))
         .filter_map(|row| {
             let path = row.get(1).and_then(Value::as_str)?.to_owned();
@@ -140,6 +142,16 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
             Some((path, fields))
         })
         .unzip();
+    let answer_blobs = (rows.iter())
+        .filter(|row| row.first().and_then(Value::as_str) == Some("answer"))
+        .filter(|row| row.get(1).and_then(Value::as_str).is_some())
+        .map(|row| {
+            row.get(3)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
     let text = |at: usize| own.get(at).and_then(Value::as_str);
     let work = text(1).zip(text(2));
     Ok(Asked {
@@ -147,6 +159,7 @@ pub(crate) fn read(host: &dyn Host, call: &str, path: &str) -> Result<Asked, Plu
         own: text(0).unwrap_or(path).to_owned(),
         fields,
         answers,
+        answer_blobs,
         stored,
         work: work.map(|(path, kind)| (path.to_owned(), kind.to_owned())),
     })
@@ -173,6 +186,20 @@ impl Asked {
         (stored_choice == choice && stored_words == Some(words)).then_some((path.as_str(), fields))
     }
 
+    /// The answer stored at `answer_path`, with its blob, when it is the only
+    /// answer that names the question and reads as an object: the current
+    /// answer, which a new answer replaces.
+    pub(crate) fn current(&self, answer_path: &str) -> Option<(&str, &Map<String, Value>)> {
+        let ([path], [Some(fields)], [blob]) = (
+            self.answers.as_slice(),
+            self.stored.as_slice(),
+            self.answer_blobs.as_slice(),
+        ) else {
+            return None;
+        };
+        (path == answer_path).then_some((blob.as_str(), fields))
+    }
+
     /// Refuses with `plans::<call>::already_answered` when an answer names
     /// the question, and with `plans::<call>::not_open` when its status is
     /// not `open`.
@@ -186,9 +213,15 @@ impl Asked {
                     "{path} already has an answer at {}, so nothing was recorded",
                     self.answers.join(", ")
                 ),
-                "read that answer with `board get`; a question has one answer",
+                "read that answer with `board get`; plans.answer replaces only the answer at the question's own id under answers/",
             ));
         }
+        self.status_open(call, path)
+    }
+
+    /// Refuses with `plans::<call>::not_open` when the question's status is
+    /// not `open`.
+    pub(crate) fn status_open(&self, call: &str, path: &str) -> Result<(), PluginError> {
         let status = self.fields.get("status").cloned().unwrap_or(Value::Null);
         if status != "open" {
             let status = status

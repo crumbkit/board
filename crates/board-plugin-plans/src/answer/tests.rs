@@ -15,6 +15,7 @@ use crate::open::tests::{Answering, body, host, plans_board};
 
 const QUESTION: &str = "/projects/a/questions/q";
 const BLOB: &str = "4b825dc642cb6eb9a060e54bf8d69288fbe4904d";
+const ANSWER_BLOB: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
 /// 2026-11-04T22:50:00Z.
 fn now() -> SystemTime {
@@ -58,6 +59,33 @@ fn rows(kind: &str, fields: &Value, answers: &[&str]) -> Vec<Vec<Value>> {
         ]
     });
     std::iter::once(asked).chain(answered).collect()
+}
+
+/// The rows for the question at `QUESTION` with the answer stored at
+/// `/projects/a/answers/q` as `stored`, whose blob is `ANSWER_BLOB`.
+fn rows_answered(stored: &Value) -> Vec<Vec<Value>> {
+    let mut rows = rows("plans/question/v1", &json!({}), &[]);
+    rows.push(vec![
+        json!("answer"),
+        json!("/projects/a/answers/q"),
+        json!("plans/answer/v2"),
+        json!(ANSWER_BLOB),
+        json!(stored.to_string()),
+    ]);
+    rows
+}
+
+/// An answer to `QUESTION` that chose `a`, given at 2026-11-04T20:00:00Z.
+fn first_answer() -> Value {
+    json!({
+        "$type": "plans/answer/v2",
+        "question": QUESTION,
+        "choice": "a",
+        "words": "Go.",
+        "answered": "2026-11-04T20:00:00Z",
+        "by": {"session": "local_0c"},
+        "written_by": "board-app/phone",
+    })
 }
 
 /// A host answering with `rows` at `now`.
@@ -140,6 +168,86 @@ fn a_question_quoted_in_sql_is_read_by_its_own_path() {
             own = "'/' || CASE WHEN q.path LIKE '%.json' THEN substr(q.path, 1, length(q.path) - 5) ELSE q.path END",
         )
     );
+}
+
+#[test]
+fn a_new_answer_replaces_the_current_one_and_keeps_the_earlier_one_as_history() {
+    let host = at_now(rows_answered(&first_answer()));
+    let output = answer(
+        &host,
+        &json!({"path": QUESTION, "option": "b", "words": "Stay, for now."}),
+    )
+    .unwrap();
+    assert_eq!(output.get("outcome"), None, "the answer was written");
+    assert_eq!(output["answer"], "/projects/a/answers/q");
+    assert_eq!(output["choice"], "b");
+    let puts = host.puts.take();
+    assert_eq!(
+        puts[0][0],
+        json!({"path": "/projects/a/answers/q", "expect": ANSWER_BLOB, "record": {
+            "$type": "plans/answer/v2",
+            "question": QUESTION,
+            "choice": "b",
+            "words": "Stay, for now.",
+            "answered": "2026-11-04T22:50:00Z",
+            "earlier": [{
+                "choice": "a",
+                "words": "Go.",
+                "answered": "2026-11-04T20:00:00Z",
+                "by": {"session": "local_0c"},
+                "written_by": "board-app/phone",
+            }],
+        }})
+    );
+    assert_eq!(puts[0][1]["path"], QUESTION, "the question is put back too");
+}
+
+#[test]
+fn a_third_answer_appends_to_the_history_oldest_first() {
+    let mut second = first_answer();
+    second["choice"] = json!("b");
+    second["words"] = json!("Stay.");
+    second["answered"] = json!("2026-11-04T21:00:00Z");
+    second["earlier"] = json!([{"words": "Go.", "answered": "2026-11-04T20:00:00Z"}]);
+    let host = at_now(rows_answered(&second));
+    answer(&host, &json!({"path": QUESTION, "option": "a"})).unwrap();
+    let puts = host.puts.take();
+    let earlier = &puts[0][0]["record"]["earlier"];
+    assert_eq!(earlier[0]["answered"], "2026-11-04T20:00:00Z");
+    assert_eq!(earlier[1]["words"], "Stay.");
+    assert_eq!(earlier.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn the_same_option_and_words_as_the_current_answer_write_nothing() {
+    let host = at_now(rows_answered(&first_answer()));
+    let output = answer(&host, &json!({"path": QUESTION, "option": "a"})).unwrap();
+    assert_eq!(output["outcome"], "already_answered");
+    assert_eq!(output["choice"], "a");
+    assert_eq!(host.puts.take().len(), 0);
+}
+
+#[test]
+fn an_answer_that_repeats_an_earlier_one_but_not_the_current_one_is_written() {
+    let mut current = first_answer();
+    current["choice"] = json!("b");
+    current["words"] = json!("Stay.");
+    current["earlier"] =
+        json!([{"choice": "a", "words": "Go.", "answered": "2026-11-04T19:00:00Z"}]);
+    let host = at_now(rows_answered(&current));
+    let output = answer(&host, &json!({"path": QUESTION, "option": "a"})).unwrap();
+    assert_eq!(output.get("outcome"), None);
+    assert_eq!(host.puts.take().len(), 1);
+}
+
+#[test]
+fn a_new_answer_to_a_question_that_is_no_longer_open_is_still_refused() {
+    let mut rows = rows_answered(&first_answer());
+    rows[0][4] = question(&json!({"status": "withdrawn"}));
+    let host = at_now(rows);
+    let error = answer(&host, &json!({"path": QUESTION, "option": "b"})).unwrap_err();
+    assert_eq!(error.code, "plans::answer::not_open");
+    assert_eq!(host.puts.take().len(), 0);
 }
 
 /// Each refusal beside its twin, which differs in one thing and is admitted:
@@ -427,7 +535,7 @@ fn a_question_changed_after_the_read_is_refused_by_board_and_nothing_is_written(
 }
 
 #[test]
-fn board_calls_plans_answer_in_its_own_process_and_a_second_answer_with_other_words_is_refused() {
+fn board_calls_plans_answer_in_its_own_process_and_a_second_answer_with_other_words_replaces_it() {
     let (scenario, board) = plans_board(&[("projects/a/questions/q", question(&json!({})))]);
     let target: Target = "plans.answer".parse().unwrap();
     let input = format!(r#"{{"path": "{QUESTION}", "option": "none", "words": "Neither."}}"#);
@@ -437,12 +545,8 @@ fn board_calls_plans_answer_in_its_own_process_and_a_second_answer_with_other_wo
     assert_eq!(report.output["answer"], "/projects/a/answers/q");
     assert_eq!(report.output["choice"], "none");
     assert_eq!(board.take_trace().work.get("started"), Some(&0));
-    assert!(
-        scenario
-            .workdir()
-            .join("projects/a/answers/q.json")
-            .exists()
-    );
+    let file = scenario.workdir().join("projects/a/answers/q.json");
+    assert!(file.exists());
     let board = board_ops::Board::open(scenario.workdir(), None).map(|mut board| {
         board.build_in(&[&Plans]);
         board
@@ -453,11 +557,20 @@ fn board_calls_plans_answer_in_its_own_process_and_a_second_answer_with_other_wo
         .unwrap();
     assert_eq!(again.output["outcome"], "already_answered");
     let other = format!(r#"{{"path": "{QUESTION}", "option": "none", "words": "Both."}}"#);
-    let refused = board
+    let replaced = board
         .call(&target, other.as_bytes(), &Plugins::default())
-        .unwrap_err()
-        .refusal();
-    assert_eq!(refused.code.as_str(), "plans::answer::already_answered");
+        .unwrap();
+    assert_eq!(replaced.output.get("outcome"), None);
+    let stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(stored["words"], "Both.");
+    assert_eq!(stored["earlier"][0]["words"], "Neither.");
+    // Readers see the newest answer: repeating it is a repeat, and repeating
+    // the first one is a new answer.
+    let repeat = board
+        .call(&target, other.as_bytes(), &Plugins::default())
+        .unwrap();
+    assert_eq!(repeat.output["outcome"], "already_answered");
+    assert_eq!(repeat.output["words"], "Both.");
 }
 
 /// Each actor input reaches the answer's `by`, and a blank agent name

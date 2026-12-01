@@ -146,7 +146,9 @@ impl Accepts for AnyQuestion {
 /// `plans/question/v2`.
 ///
 /// It lives at `/projects/<project>/answers/<id>`, with its question's id, so
-/// a question has one answer. Never put a secret value in an answer.
+/// a question has one current answer. When the owner answers again, the new
+/// answer replaces the fields below and the earlier ones move into `earlier`.
+/// Never put a secret value in an answer.
 #[derive(Debug, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-board-folder" = "/projects/{project}/answers/"))]
@@ -174,6 +176,35 @@ pub struct AnswerV2Record {
     /// record, such as `plans/pane-answer` or `board-app/phone`, when the
     /// owner answered through it rather than to an agent; absent when an
     /// agent or a person wrote it.
+    #[schemars(regex(pattern = r"^[a-z0-9-]+/[a-z0-9-]+$"))]
+    pub written_by: Option<String>,
+    /// The answers this one replaced, oldest first; absent when the owner
+    /// answered once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier: Vec<EarlierAnswer>,
+}
+
+/// An answer that a later answer to the same question replaced, with the
+/// fields it had when it was current.
+#[derive(Debug, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EarlierAnswer {
+    /// The `id` of the option the owner chose; absent when the owner's words
+    /// chose no option.
+    #[schemars(length(min = 1))]
+    pub choice: Option<String>,
+    /// The owner's words, verbatim.
+    #[schemars(length(min = 1))]
+    pub words: String,
+    /// When the owner gave them.
+    #[schemars(extend("format" = "date-time"))]
+    pub answered: String,
+    /// Who wrote that answer.
+    pub by: Option<Actor>,
+    /// Where the owner gave that answer.
+    pub evidence: Option<Evidence>,
+    /// The plugin and hook, or the client and surface, that wrote that
+    /// answer.
     #[schemars(regex(pattern = r"^[a-z0-9-]+/[a-z0-9-]+$"))]
     pub written_by: Option<String>,
 }

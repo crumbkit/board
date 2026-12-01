@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `plans.answer` accepts a later, different answer to an answered question.
+  The new answer becomes the answer record's current choice, words and time,
+  and the record's `earlier` list keeps each answer it replaced, oldest
+  first. The same option and words still return `already_answered` and write
+  nothing. A question with an answer at another path, or with several, is
+  still refused with `plans::answer::already_answered`. Run
+  `board plugin enable plans` to refresh the answer schema.
 - A plugin command's `--help` lists each input property that goes only on
   stdin on its own line, with the description its input schema gives it,
   so `board changes plan --help` explains `answers`, `considered` and
