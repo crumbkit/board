@@ -214,7 +214,7 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         .collect();
     let tasks = Section::from(trees(host, &roots));
     let questions = Section::from(waiting(host, held.folder()));
-    let waiting_paths = questions.items().map(question_paths).unwrap_or_default();
+    let waiting_paths = questions.items().map_or_default(question_paths);
     let Folder {
         decisions,
         records,
