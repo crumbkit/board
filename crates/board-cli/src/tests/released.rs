@@ -50,7 +50,7 @@ const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
-    // owed: /rules/board/projects-types-unfrozen - freeze the projects types once PR 2's migrate ships in a release
+    // owed: /rules/board/projects-types-unfrozen - freeze the projects types once Flightdeck's project view reads a real Board build
     "crates/board-plugin-projects/types/",
     "crates/board-plugin-schedules/types/",
     "schedules.",
