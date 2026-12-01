@@ -12,7 +12,7 @@ use board_tree::Lock;
 
 use super::{Failure, Prepared, PutError, WriteError};
 use crate::board::Board;
-use crate::effects::Approval;
+use crate::effects::{Approval, EffectError};
 use crate::gitleaks::Gitleaks;
 
 mod prefilter;
@@ -32,6 +32,11 @@ pub struct Credentials {
     /// The time an approval's lapse is checked against: none reads the
     /// Mac's clock. Only a test sets one, through `Credentials::at`.
     now: Option<std::time::SystemTime>,
+    /// Set for the board a put reaches through a mount, whose root board's
+    /// lock is held while it writes: it leaves the ask and the removal of
+    /// ask records to the root, which makes them once that lock is
+    /// released, since the root may be the personal board.
+    through_mount: bool,
 }
 
 /// A finding on a line a write adds. It holds no part of the secret.
@@ -64,7 +69,13 @@ impl Credentials {
             gitleaks,
             allowed,
             now: None,
+            through_mount: false,
         }
+    }
+
+    /// Marks this scan as the one a put reached through a mount runs.
+    pub(crate) const fn through_mount(&mut self) {
+        self.through_mount = true;
     }
 
     /// The time an approval's lapse is checked against.
@@ -452,8 +463,9 @@ impl Board {
     /// Refuses `scan`'s findings whose rule `--allow-credential` does not
     /// name. For the rest it needs the owner's signed approval of the bytes
     /// over `previous`, the blob each file holds under `lock`: with none,
-    /// it releases `lock`, files the pending effect and refuses as asked.
-    /// Returns the lock and the key of each approval's ask record, which
+    /// it releases `lock`, files the pending effect and refuses as asked,
+    /// or, reached through a mount, leaves the filing to the root board.
+    /// Returns the lock and the path of each approval's ask record, which
     /// [`Board::forget_credentials`] removes once the put commits.
     pub(crate) fn approve_credentials(
         &self,
@@ -461,7 +473,7 @@ impl Board {
         (prepared, previous): (&[Prepared], &[Option<ObjectId>]),
         written: &[Cow<'_, [u8]>],
         scan: &Scan,
-    ) -> Result<(Lock, Vec<String>), Failure> {
+    ) -> Result<(Lock, Vec<LogicalPath>), Failure> {
         let allowed = self.allowed_credentials();
         let refused: Vec<(usize, PutError)> = (scan.found.iter())
             .filter(|(_, found)| !allowed.contains(&found.rule))
@@ -483,14 +495,24 @@ impl Board {
             let put = (&*written[at], previous[at]);
             let approval = self.credential_approval(landing, put, &found);
             match approval.map_err(|error| Failure::Error(error.into()))? {
-                Approval::Approved(key) => approved.push(key),
+                Approval::Approved(ask) => approved.push(ask),
                 Approval::Ask(asked) => {
                     drop(lock);
-                    return Err(Failure::Error(self.ask_credential(*asked).into()));
+                    let error = if self.through_mount() {
+                        EffectError::CredentialUnfiled(asked)
+                    } else {
+                        self.ask_credential(*asked)
+                    };
+                    return Err(Failure::Error(error.into()));
                 }
             }
         }
         Ok((lock, approved))
+    }
+
+    /// Whether a put reached this board through a mount.
+    pub(crate) fn through_mount(&self) -> bool {
+        (self.credentials.as_ref()).is_some_and(|credentials| credentials.through_mount)
     }
 
     /// The rules `--allow-credential` names for this board's writes.

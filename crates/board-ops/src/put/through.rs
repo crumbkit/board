@@ -10,6 +10,7 @@ use board_tree::{Inside, Lock, PinError, Through, WriteError};
 use super::batch::{message, refused_lines, shown_as};
 use super::{Checked, Expect, Failure, Prepared, PutError, PutReport, ReadLine, Schemas, Written};
 use crate::board::{Board, OpenError};
+use crate::effects::EffectError;
 
 /// A line that leads through a mount: its number, its path from the root,
 /// the mount it passes and where it lands in the mounted board.
@@ -37,6 +38,8 @@ struct Mounted<'a> {
     message: String,
     /// What the mounted board's credential scan allowed.
     allowed: Vec<super::Credential>,
+    /// The ask records of the approvals it used, which the root removes.
+    asks: Vec<LogicalPath>,
 }
 
 impl Board {
@@ -91,13 +94,27 @@ impl Board {
         mounted.ask_as(self.asker.clone());
         mounted.bulk.clone_from(&self.bulk);
         mounted.mend.clone_from(&self.mend);
+        if let Some(credentials) = mounted.credentials.as_mut() {
+            credentials.through_mount();
+        }
         // Refuses a `follow` that names nothing, as `mount update` does.
         let pin = self.repositories().pin(mount)?;
         let root = match sent {
             Sent::Record(..) => Some(format!("{BINARY_NAME} put {}", first.path)),
             Sent::Batch(_) => None,
         };
-        let written = mounted.put_mounted(crossings, &pin.follow, sent, wait)?;
+        let written = match mounted.put_mounted(crossings, &pin.follow, sent, wait) {
+            // The root board may be the personal board, so the pending
+            // effect is filed once this board's lock is released.
+            Err(PutError::Effect(error)) => match *error {
+                EffectError::CredentialUnfiled(asked) => {
+                    drop(lock);
+                    return Err(self.ask_credential(*asked).into());
+                }
+                error => return Err(error.into()),
+            },
+            written => written?,
+        };
         let new = written.commit;
         // Repinned even when the pointer already names `new`, so a pin moved
         // by a put killed before the root committed it is committed now.
@@ -109,6 +126,7 @@ impl Board {
         let commit = self
             .repin(lock, mount, pin.target, pin.blob, &canonical, &message)?
             .commit;
+        let kept_asks = self.forget_credentials(&written.asks);
         let mut view = self.repositories().snapshot().ok();
         // References in each record are read in the mounted commit the root
         // now pins.
@@ -149,6 +167,7 @@ impl Board {
         Ok(PutReport {
             mended,
             allowed: written.allowed,
+            kept_asks,
             ..PutReport::new(writes, commit)
         })
     }
@@ -247,11 +266,15 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let (commit, allowed) = if committed {
-            (head, Vec::new())
+        let (commit, allowed, asks) = if committed {
+            (head, Vec::new(), Vec::new())
         } else {
             let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
-            (report.commit.unwrap_or(head), report.allowed)
+            (
+                report.commit.unwrap_or(head),
+                report.allowed,
+                report.kept_asks,
+            )
         };
         Ok(Mounted {
             prepared,
@@ -260,6 +283,7 @@ impl Board {
             commit,
             message,
             allowed,
+            asks,
         })
     }
 }

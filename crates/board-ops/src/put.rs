@@ -382,7 +382,12 @@ impl Board {
             .map_err(|error| Failure::Error(error.into()))?;
         let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
         drop(lock);
-        let kept_asks = self.forget_credentials(&approved);
+        // Through a mount, the root board removes them once it is unlocked.
+        let kept_asks = if self.through_mount() {
+            approved
+        } else {
+            self.forget_credentials(&approved)
+        };
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
         for (written, item) in writes.iter_mut().zip(prepared) {

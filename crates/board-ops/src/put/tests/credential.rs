@@ -868,6 +868,64 @@ fn an_approved_credential_put_through_a_mount_names_the_mounted_commit_that_stor
     assert_eq!(report.allowed[0].commit, Some(stored));
 }
 
+/// The ask record files in `mine`.
+fn ask_records(mine: &Scenario) -> usize {
+    let directory = mine.workdir().join("effects/credential");
+    std::fs::read_dir(directory).into_iter().flatten().count()
+}
+
+#[test]
+fn a_credential_put_through_a_mount_of_the_personal_board_asks_and_writes_and_its_twin_with_another_personal_board_does_too()
+ {
+    use super::through::{commit_in, library, mounting};
+    for personal_is_root in [true, false] {
+        let (library, _) = library();
+        let schema = [(".board/types/lr/note/v1.schema.json", NOTE_SCHEMA)];
+        let commit = commit_in(&library, &schema);
+        let (scenario, other, token) = (mounting(&library, commit), personal(), secret());
+        let mine = if personal_is_root { &scenario } else { &other };
+        let record = note(&token, "a");
+        let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(mine));
+        let id = asked(put(&board, "/vendor/notes/a", &record));
+        assert_eq!(ask_records(mine), 1);
+        answer(&owner(mine), &id, Answer::Approve, None, None).unwrap();
+        let report = put(&board, "/vendor/notes/a", &record).unwrap();
+        assert_eq!(report.allowed.len(), 1, "{personal_is_root}");
+        assert_eq!(report.kept_asks.len(), 0, "{:?}", report.kept_asks);
+        assert_eq!(ask_records(mine), 0, "the ask record is removed");
+    }
+}
+
+#[test]
+fn an_ask_record_a_put_through_a_mount_cannot_remove_is_named_in_its_report_and_its_twin_is_removed()
+ {
+    use super::through::{commit_in, library, mounting};
+    for blocked in [true, false] {
+        let (library, _) = library();
+        let schema = [(".board/types/lr/note/v1.schema.json", NOTE_SCHEMA)];
+        let commit = commit_in(&library, &schema);
+        let (scenario, mine, token) = (mounting(&library, commit), personal(), secret());
+        let record = note(&token, "a");
+        let board = scanning(&scenario, gitleaks(), &["github-pat"], owner(&mine));
+        let id = asked(put(&board, "/vendor/notes/a", &record));
+        answer(&owner(&mine), &id, Answer::Approve, None, None).unwrap();
+        // Another Board holds the personal board's lock through the put.
+        let held = Board::open(mine.workdir(), None).unwrap();
+        let lock = blocked.then(|| held.repositories().lock(Duration::from_secs(1)).unwrap());
+        let report = put(&board, "/vendor/notes/a", &record).unwrap();
+        drop(lock);
+        let kept: Vec<String> = report.kept_asks.iter().map(ToString::to_string).collect();
+        if blocked {
+            assert_eq!(kept.len(), 1, "{kept:?}");
+            assert!(kept[0].starts_with("/effects/credential/"), "{kept:?}");
+            assert_eq!(ask_records(&mine), 1);
+        } else {
+            assert_eq!(kept.len(), 0, "{kept:?}");
+            assert_eq!(ask_records(&mine), 0);
+        }
+    }
+}
+
 mod approval;
 mod echo;
 mod fragments;

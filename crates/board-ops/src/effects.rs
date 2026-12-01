@@ -134,6 +134,15 @@ pub enum EffectError {
         id: String,
         superseded: Option<Superseded>,
     },
+    /// A put reached through a mount that needs the owner's approval: the
+    /// put through the mount files the pending effect once the root board's
+    /// lock is released, and refuses with [`EffectError::CredentialAsked`].
+    /// It never leaves board-ops.
+    #[error(
+        "the put of {} stores a credential and waits to ask the owner once the root board's lock is released",
+        .0.path()
+    )]
+    CredentialUnfiled(Box<credential::Asked>),
     #[error("the put of {path} stores a credential, and the owner refused pending effect {id}")]
     CredentialRefused { path: LogicalPath, id: String },
     #[error(
@@ -159,7 +168,9 @@ pub enum Superseded {
 impl EffectError {
     pub fn code(&self) -> Code {
         match self {
-            Self::Asked { .. } | Self::CredentialAsked { .. } => Code::SettingsAsked,
+            Self::Asked { .. } | Self::CredentialAsked { .. } | Self::CredentialUnfiled(_) => {
+                Code::SettingsAsked
+            }
             Self::Refused { .. } | Self::CredentialRefused { .. } => Code::SettingsRefused,
             Self::FromPlugin { .. } => Code::SettingsFromPlugin,
             Self::NoPersonal { .. } => Code::SettingsNoPersonal,
@@ -193,6 +204,7 @@ impl EffectError {
                 ..Fields::default()
             },
             Self::Unlanded { path, .. } | Self::CredentialUnshown { path, .. } => Fields::at(path),
+            Self::CredentialUnfiled(asked) => Fields::at(asked.path()),
             Self::CredentialAsked { path, id, .. } | Self::CredentialRefused { path, id } => {
                 Fields {
                     effect: Some(id.clone()),

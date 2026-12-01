@@ -32,8 +32,8 @@ const ASKED: &str = "effects/credential";
 /// Whether the owner approved a put that stores a credential.
 #[derive(Debug)]
 pub(crate) enum Approval {
-    /// Approved: the key of the ask record to remove once the put commits.
-    Approved(String),
+    /// Approved: the path of the ask record to remove once the put commits.
+    Approved(LogicalPath),
     /// No answer yet: this effect waits for one.
     Ask(Box<Asked>),
 }
@@ -41,11 +41,25 @@ pub(crate) enum Approval {
 /// An effect to ask the owner about, the path the refusal names, the key
 /// of its ask record, and why an earlier approval no longer applies.
 #[derive(Debug)]
-pub(crate) struct Asked {
+pub struct Asked {
     effect: Effect,
     path: LogicalPath,
     key: String,
     superseded: Option<Superseded>,
+}
+
+impl Asked {
+    /// The path the put's refusal names.
+    pub(crate) const fn path(&self) -> &LogicalPath {
+        &self.path
+    }
+}
+
+/// The path of the ask record at `key` in the personal board.
+fn ask_path(key: &str) -> LogicalPath {
+    format!("/{ASKED}/{key}")
+        .parse()
+        .expect("a key is 64 hex digits, so the path is well formed")
 }
 
 /// What one approval is asked for: the put of `bytes` at `landed` in the
@@ -209,7 +223,7 @@ impl Board {
             });
         }
         match seen(&personal, &effect, self.asker.signing.allowed.as_deref())? {
-            Some(Answer::Approve) => Ok(Approval::Approved(key)),
+            Some(Answer::Approve) => Ok(Approval::Approved(ask_path(&key))),
             Some(Answer::Refuse) => Err(EffectError::CredentialRefused {
                 path: path.clone(),
                 id: effect.id(),
@@ -282,35 +296,31 @@ impl Board {
         }
     }
 
-    /// Removes the ask record of each of `keys` from the personal board,
-    /// once the put they approved has committed, so the same request asks
-    /// again. Returns the path of each record that may still be there,
-    /// which the put report names: while it stays, the same bytes write
-    /// again whenever the path returns to its prior blob, until its signed
-    /// lapse.
-    pub(crate) fn forget_credentials(&self, keys: &[String]) -> Vec<LogicalPath> {
-        if keys.is_empty() {
+    /// Removes each of `asks`, ask records in the personal board, once the
+    /// put they approved has committed and no lock of a board the put holds
+    /// is held, so the same request asks again. Returns the path of each
+    /// record that may still be there, which the put report names: while
+    /// it stays, the same bytes write again whenever the path returns to
+    /// its prior blob, until its signed lapse.
+    pub(crate) fn forget_credentials(&self, asks: &[LogicalPath]) -> Vec<LogicalPath> {
+        if asks.is_empty() {
             return Vec::new();
         }
-        let at = |key: &String| -> LogicalPath {
-            format!("/{ASKED}/{key}")
-                .parse()
-                .expect("a key is 64 hex digits, so the path is well formed")
-        };
         let Ok(personal) = self.asker.personal(String::new) else {
-            return keys.iter().map(at).collect();
+            return asks.to_vec();
         };
         let mut kept = Vec::new();
         let mut removals = Vec::new();
-        for key in keys {
-            match read_held(&personal, &format!("{ASKED}/{key}"), EFFECT_TYPE) {
+        for ask in asks {
+            let file = ask.as_str().trim_start_matches('/');
+            match read_held(&personal, file, EFFECT_TYPE) {
                 Ok(Some((_, blob))) => removals.push(Removal {
-                    path: at(key),
-                    file: format!("{ASKED}/{key}.json"),
+                    path: ask.clone(),
+                    file: format!("{file}.json"),
                     blob,
                 }),
                 Ok(None) => {}
-                Err(_) => kept.push(at(key)),
+                Err(_) => kept.push(ask.clone()),
             }
         }
         let message = "board put: an approved credential was written";
