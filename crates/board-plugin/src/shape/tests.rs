@@ -241,6 +241,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         registry.keys().map(String::as_str).collect::<Vec<_>>(),
         [
             "Actor",
+            "BoardId",
             "CallName",
             "CodeName",
             "CommitName",

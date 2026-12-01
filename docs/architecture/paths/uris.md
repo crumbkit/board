@@ -14,6 +14,10 @@ Board does not percent-decode a URI: each character is matched as written.
 `board uri <path>` prints it for a record in the current board. A board
 with no origin is refused with `board::uri::no_remote`.
 
+`board uri --by-id` prints `board://~<id>/<path>`, which names the board by
+its id (docs/architecture/records/ids/board.md, URIs by id). A board that
+holds no id is refused with `board::uri::no_board_id`.
+
 ## Resolution
 
 Only `check`, `get`, `ls`, `refs` and `uri` take a URI in place of a path.

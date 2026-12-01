@@ -20,7 +20,7 @@ Board: a fast, validated view of a git tree.
 - [`board sync`](#board-sync): Merge the remote branch and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
-- [`board id`](#board-id): Find records by id
+- [`board id`](#board-id): Record and board ids
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
 - [`board call`](#board-call): Call a plugin's capability
@@ -169,6 +169,7 @@ Print a record's board:// URI
 ### Arguments
 
 - `<PATH>`: The record's logical path, such as /tasks/a, or a from /tasks. Required.
+- `--by-id`: Name the board by its id, as `board://~<id>/<path>`, in place of its origin
 
 Effects: read-only, closed-world.
 
@@ -289,11 +290,12 @@ Effects: additive, idempotent, closed-world.
 
 ## `board id`
 
-Find records by id
+Record and board ids
 
 ### Commands
 
 - [`board id find`](#board-id-find): Print the path of each record that holds each id
+- [`board id show`](#board-id-show): Print this board's own id, or say it holds none
 
 ## `board id find`
 
@@ -304,6 +306,16 @@ Print the path of each record that holds each id
 - `<IDS>`: Each id to find, such as 01h8xgjwbwbkphmq0aqfj1kzy6. Required. Takes more than one value.
 
 Effects: read-only, closed-world.
+
+## `board id show`
+
+Print this board's own id, or say it holds none
+
+### Arguments
+
+- `--apply`: Write a fresh id when the board holds none; a board that holds one keeps it
+
+Effects: additive, idempotent, closed-world.
 
 ## `board plugin`
 

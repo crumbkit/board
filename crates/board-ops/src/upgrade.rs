@@ -174,6 +174,10 @@ pub struct Applied {
     /// Each machine that has left no note for this release, which must
     /// install it before it writes the board again.
     pub waiting: Vec<String>,
+    /// Whether the raise left the board with no id, because the system's
+    /// random source could not be read; `board id show --apply` gives it
+    /// one later.
+    pub no_board_id: bool,
 }
 
 /// What `apply` reads besides the board: where plugins are installed and
@@ -292,7 +296,7 @@ impl Board {
             running: running.version.to_string(),
             source: running.is_source(),
             newest: newest.map_err(|error| error.refusal()),
-            min_board: (self.config().min_board.as_ref()).map(ToString::to_string),
+            min_board: (self.config().min_board.as_ref()).map(MinBoard::described),
             machine,
             state,
             schemas,
@@ -404,9 +408,10 @@ impl Board {
         // newer release may have written unstamped.
         let raise = raising.filter(|_| applied.refused.is_empty() && guard.is_none());
         if let Some(release) = raise
-            && self.raise_min_board(&release)?
+            && let Some(no_board_id) = self.raise_min_board(&release)?
         {
             applied.raised = Some(release.to_string());
+            applied.no_board_id = no_board_id;
         }
         let target = match (pending, own) {
             (Some((path, blob)), _) => Some((path, Expect::Blob(blob))),
@@ -467,12 +472,16 @@ impl Board {
             .collect())
     }
 
-    /// Writes `min_board` as `release`, keeping a build date it names, and
-    /// returns whether it wrote. It reads `min_board` again and writes
+    /// Writes `min_board` as `release`, keeping a build date it names. It
+    /// returns `None` when it wrote nothing, and else whether the board is
+    /// left with no id because the system's random source could not be
+    /// read. It reads `min_board` again and writes
     /// nothing when that is already at or above `release`, as it is when
     /// another machine's raise arrived after the board was opened, so apply
-    /// never lowers it.
-    fn raise_min_board(&self, release: &Version) -> Result<bool, UpgradeError> {
+    /// never lowers it. The same put writes the board's id when the board
+    /// holds none, and keeps the one it holds
+    /// (docs/architecture/records/ids/board.md).
+    fn raise_min_board(&self, release: &Version) -> Result<Option<bool>, UpgradeError> {
         let (blob, mut config, _) =
             config_file(self.repositories()).map_err(|_| UpgradeError::Changed)?;
         let fields = config.as_object_mut().ok_or(UpgradeError::Changed)?;
@@ -486,9 +495,9 @@ impl Board {
             },
         };
         if (fresh.as_ref().and_then(MinBoard::version)).is_some_and(|fresh| fresh >= *release) {
-            return Ok(false);
+            return Ok(None);
         }
-        let raised = match fields.get("min_board") {
+        let mut raised = match fields.get("min_board") {
             Some(Value::Object(pair)) => {
                 let mut pair = pair.clone();
                 pair.insert("version".to_owned(), Value::String(release.to_string()));
@@ -499,11 +508,19 @@ impl Board {
             }
             _ => Value::String(release.to_string()),
         };
+        let held = fresh.as_ref().and_then(MinBoard::board_id);
+        let mut no_board_id = false;
+        if held.is_none() {
+            match crate::id::draw_board_id() {
+                Some(id) => raised = crate::id::with_board_id(Some(&raised), &id),
+                None => no_board_id = true,
+            }
+        }
         fields.insert("min_board".to_owned(), raised);
         let path: LogicalPath = "/.board/board".parse().map_err(|_| UpgradeError::Changed)?;
         let bytes = canonical_json(&config).into_bytes();
         self.put(&path, Expect::Blob(blob), &bytes)?;
-        Ok(true)
+        Ok(Some(no_board_id))
     }
 
     /// Each plugin whose stored schemas are older and each that a release

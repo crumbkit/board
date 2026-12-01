@@ -607,3 +607,18 @@ fn enable_refuses_to_replace_a_schema_stamped_newer_and_replaces_one_stamped_old
         .unwrap();
     assert_eq!(report.replaced, [at]);
 }
+
+#[test]
+fn enable_keeps_the_board_id_the_configuration_holds() {
+    let held = "01h8xgjwbwbkphmq0aqfj1kzy6";
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"board_id": "{held}"}}}}"#
+    );
+    let (board, _data, plugins) = installed_with(&config, MANIFEST, SCHEMA);
+    open(&board)
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    let written: Value = serde_json::from_slice(&read(&board, ".board/board.json")).unwrap();
+    assert_eq!(written["plugins"], serde_json::json!(["notes"]));
+    assert_eq!(written["min_board"]["board_id"], held);
+}

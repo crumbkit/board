@@ -60,7 +60,7 @@ pub use crate::host::{
     BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
     Variables, literal,
 };
-pub use crate::id::{IDS_SINCE, IdRefused, Located};
+pub use crate::id::{BoardIdReport, IDS_SINCE, IdRefused, Located, board_id_at};
 pub use crate::index::{RefreshError, Refreshed};
 pub use crate::init::{InitError, InitReport, PERSONAL_PLUGINS, init};
 pub use crate::known::{

@@ -7,7 +7,7 @@ design and the reasons for it; this file says how to call it.
 
 ## The call
 
-    board share to --path /evals/x --to /team [--yes] [--allow-uncopied] [--local_attachments]
+    board share to --path /evals/x --to /team [--yes] [--allow-uncopied] [--local_attachments] [--board <id>]
 
 - `path` names a record or file in this board's own tree, not one read through
   a mount.
@@ -27,6 +27,9 @@ design and the reasons for it; this file says how to call it.
   makes the call refuse.
 - `local_attachments` copies an attachment whose bytes are on this machine.
   Pass it only when every reader of the destination can read that location.
+- `board`, with `yes`, is the board id the destination must hold, as the
+  preview's `next` passes it. A destination that holds another id, or none,
+  is refused with `share::to::other_board` and nothing is written.
 
 Each boolean flag may be given bare, so `--yes` means `--yes true`.
 
@@ -133,9 +136,10 @@ The output is:
   `from`, the part that names it, and `back_refs`, how many decisions and
   questions it added, which may be none, with `wholes_total` counting them
   all;
-- `next`, the command that writes: the same call with `--yes`, and with
+- `next`, the command that writes: the same call with `--yes`, with
   `--allow-uncopied` when `not_copied` lists anything but a `withheld`
-  back-ref. It starts
+  back-ref, and with `--board <id>` when the destination holds a board id.
+  It starts
   `board -C <root>`, where `<root>` is this board's repository, so it writes
   the same board from any directory. It is null after a write;
 - `repository`, the repository the mount reaches;
@@ -145,7 +149,9 @@ The output is:
 - `copied`, at most 100 paths, with `total` and `truncated`;
 - `uris`, the `board://` URI of each path in `copied`, empty when the
   destination's repository has no origin;
-- `unchanged`, the number of paths the destination already held equally.
+- `unchanged`, the number of paths the destination already held equally;
+- `board`, the destination's board id
+  (docs/architecture/records/ids/board.md), null when it holds none.
 
 ## Setting up a shared board
 
@@ -198,6 +204,7 @@ refuses in its `paths` field.
 | `share::file::unsupported` | a file in the set is not UTF-8, or is a `.json` file without `$type`, which a batch line cannot write |
 | `share::attachment::local` | an attachment's `location` is a path on this machine, without `local_attachments` |
 | `share::target::differs` | the destination holds a different record, file or schema at a path in the set |
+| `share::to::other_board` | with `yes`, `board` names a board id the destination does not hold |
 
 A record is the same when its JSON value is equal, so key order and spacing do
 not matter; a file must have equal bytes. A refusal from `board` itself is
