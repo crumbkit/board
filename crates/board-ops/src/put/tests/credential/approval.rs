@@ -694,6 +694,22 @@ fn an_approved_put_whose_commit_fails_after_its_files_are_applied_removes_or_nam
 }
 
 #[test]
+fn an_approval_for_a_put_in_one_board_leaves_the_same_put_in_another_board_asked_and_its_twin_in_the_first_writes()
+ {
+    let (first, second, mine, token) = (board(), board(), personal(), secret());
+    let record = note(&token, "a");
+    let one = approving(&first, &mine, start());
+    let id = asked(put(&one, "/notes/a", &record));
+    approve(&mine, &id);
+    let other = approving(&second, &mine, start());
+    let again = asked(put(&other, "/notes/a", &record));
+    assert_ne!(again, id, "another board is another effect");
+    assert!(!second.workdir().join("notes/a.json").exists());
+    put(&one, "/notes/a", &record).unwrap();
+    assert!(first.workdir().join("notes/a.json").exists());
+}
+
+#[test]
 fn a_refused_effect_is_filed_again_by_the_same_put_once_its_refusal_is_removed_and_then_approved_writes()
  {
     let (scenario, mine, token) = (board(), personal(), secret());
