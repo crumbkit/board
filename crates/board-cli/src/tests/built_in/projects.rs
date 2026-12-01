@@ -72,9 +72,8 @@ fn question(asked: &str) -> String {
 /// /repos/notes, which holds a task with an id and a project of its own.
 struct Boards {
     personal: Personal,
-    /// The far board's repository, kept so that its directory lasts as
-    /// long as the mount that names it.
-    _far: Scenario,
+    /// The far board's repository, which the mount names.
+    far: Scenario,
 }
 
 impl Boards {
@@ -96,10 +95,7 @@ impl Boards {
         );
         git(far.workdir(), &["remote", "add", "origin", ORIGIN]);
         personal.write("repos/notes.json", &mount_of(&far.path(), commit));
-        let boards = Self {
-            personal,
-            _far: far,
-        };
+        let boards = Self { personal, far };
         boards.seed();
         boards
     }
@@ -297,6 +293,28 @@ impl Boards {
         }
     }
 
+    /// Commits `files` as the far board's whole tree, beside its config
+    /// and the schemas of tasks and projects, and moves the mount to that
+    /// commit.
+    fn far_at(&self, files: &[(&str, String)]) {
+        let config =
+            json!({"$type": "board/config/v1", "plugins": ["tasks", "projects"]}).to_string();
+        let mut tree: Vec<(&str, &str)> = vec![(".board/board.json", &config)];
+        let schemas: Vec<(String, String)> = ["tasks", "projects"]
+            .iter()
+            .flat_map(|plugin| shipped(plugin))
+            .collect();
+        tree.extend(
+            schemas
+                .iter()
+                .map(|(path, text)| (path.as_str(), text.as_str())),
+        );
+        tree.extend(files.iter().map(|(path, text)| (*path, text.as_str())));
+        let commit = self.far.commit(&tree);
+        self.personal
+            .write("repos/notes.json", &mount_of(&self.far.path(), commit));
+    }
+
     /// Removes the far board's mount.
     fn unmount(&self) {
         self.personal.board.write("repos/notes.json", Item::Deleted);
@@ -403,6 +421,198 @@ fn last_activity_compares_times_in_utc_whatever_offset_each_record_writes() {
         .to_string(),
     );
     assert_eq!(boards.board()["last_activity"], "2026-10-04T09:30:00Z");
+}
+
+#[test]
+fn show_of_a_mounted_boards_project_reads_its_tasks_and_repositories_in_that_board_and_a_local_project_reads_this_ones()
+ {
+    let boards = Boards::new();
+    boards.far_at(&[
+        ("daily/.gitkeep", String::new()),
+        (
+            "projects/team.md",
+            project(
+                "Team",
+                "active",
+                &json!({"tasks": ["/tasks/ship.md"],
+                    "repositories": ["/repositories/octo/notes"]}),
+            ),
+        ),
+        (
+            "tasks/ship.md",
+            task("Ship the far release", "open", &json!({})),
+        ),
+        (
+            "repositories/octo/notes.json",
+            json!({"$type": "board/repo/v2", "remote": "octo/notes"}).to_string(),
+        ),
+    ]);
+    let team = boards.call("show", &json!({"path": "/repos/notes/projects/team.md"}));
+    assert_eq!(
+        (&team["project"]["tasks"], &team["project"]["repositories"]),
+        (
+            &json!(["/repos/notes/tasks/ship.md"]),
+            &json!(["/repos/notes/repositories/octo/notes"])
+        ),
+        "{team}"
+    );
+    assert_eq!(
+        team["repositories"],
+        json!([{"path": "/repos/notes/repositories/octo/notes", "remote": "octo/notes",
+            "code": null}])
+    );
+    let row = &team["tasks"][0];
+    assert_eq!(
+        (&row["path"], &row["title"]),
+        (
+            &json!("/repos/notes/tasks/ship.md"),
+            &json!("Ship the far release")
+        ),
+        "{team}"
+    );
+    let local = boards.board();
+    assert_eq!(local["tasks"][0]["path"], "/tasks/ship.md");
+    assert_eq!(local["tasks"][0]["title"], "Ship projects");
+}
+
+#[test]
+fn list_and_show_both_count_a_waiting_question_in_a_nested_questions_folder() {
+    let boards = Boards::new();
+    boards.personal.write(
+        "projects/board/sub/questions/nested.json",
+        &question("2026-10-01T10:00:00Z"),
+    );
+    let listed = boards.listed("/projects/board.md");
+    let shown = boards.board();
+    assert_eq!(
+        (&listed["counts"]["questions"], &listed["counts"]["records"]),
+        (&json!(2), &json!(3)),
+        "{listed}"
+    );
+    assert_eq!(
+        (&shown["counts"]["questions"], &shown["counts"]["records"]),
+        (&json!(2), &json!(3))
+    );
+    let home = boards.listed("/projects/home.md");
+    assert_eq!(home["counts"]["questions"], 0);
+}
+
+#[test]
+fn a_project_record_outside_the_top_of_projects_is_listed_as_misplaced_and_refused_by_show_and_at_the_top_it_is_admitted()
+ {
+    let boards = Boards::new();
+    let record = project("Old", "active", &json!({}));
+    boards.personal.write("projects/board/old.md", &record);
+    let output = boards.call("list", &json!({}));
+    assert_eq!(
+        output["unreadable"],
+        json!([{"path": "/projects/board/old.md", "code": "projects::project::misplaced"}])
+    );
+    let refused = boards.refused("show", &json!({"path": "/projects/board/old.md"}));
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["code"]),
+        (
+            &json!("projects::project::invalid"),
+            &json!("projects::project::misplaced")
+        ),
+        "{refused}"
+    );
+    boards
+        .personal
+        .board
+        .write("projects/board/old.md", Item::Deleted);
+    boards.personal.write("projects/old.md", &record);
+    assert_eq!(boards.listed("/projects/old.md")["name"], "old");
+    assert_eq!(boards.call("list", &json!({}))["unreadable"], json!([]));
+}
+
+#[test]
+fn a_project_that_its_own_boards_schema_admits_but_the_plugin_cannot_read_is_unreadable_and_its_plain_twin_is_listed()
+ {
+    let boards = Boards::new();
+    let (_, mut schema) = shipped("projects").remove(0);
+    let mut open: Value = serde_json::from_str(&schema).unwrap();
+    open["additionalProperties"] = json!(true);
+    schema = open.to_string();
+    let extra = project("Team", "active", &json!({"owner": "ana"}));
+    boards.far_at(&[
+        (
+            ".board/types/projects/project/v1.schema.json",
+            schema.clone(),
+        ),
+        ("projects/team.md", extra),
+    ]);
+    let output = boards.call("list", &json!({}));
+    assert_eq!(
+        output["unreadable"],
+        json!([{"path": "/repos/notes/projects/team.md",
+            "code": "projects::project::unreadable"}]),
+        "{output}"
+    );
+    boards.far_at(&[
+        (".board/types/projects/project/v1.schema.json", schema),
+        ("projects/team.md", project("Team", "active", &json!({}))),
+    ]);
+    assert_eq!(
+        boards.listed("/repos/notes/projects/team.md")["title"],
+        "Team"
+    );
+}
+
+#[test]
+fn decisions_are_listed_newest_first_by_their_time_in_utc_whatever_offset_each_writes() {
+    let boards = Boards::new();
+    // 08:30 UTC, before the decision at 09:00 UTC, though its text sorts
+    // after it.
+    boards.personal.write(
+        "projects/board/decisions/offset.json",
+        &json!({"$type": "plans/decision/v1", "decision": "Read through tasks.tree",
+            "why": "One reader", "by": {"session": "local_0a1b"},
+            "decided": "2026-10-04T10:30:00+02:00"})
+        .to_string(),
+    );
+    let paths: Vec<String> = (boards.board()["decisions"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/projects/board/decisions/plugin",
+            "/projects/board/decisions/offset"
+        ]
+    );
+}
+
+#[test]
+fn a_task_under_two_listed_roots_is_shown_and_counted_once() {
+    let boards = Boards::new();
+    boards.personal.write(
+        "projects/twice.md",
+        &project(
+            "Twice",
+            "active",
+            &json!({"tasks": ["/tasks/ship.md", "/tasks/ship-list.md"]}),
+        ),
+    );
+    let shown = boards.call("show", &json!({"path": "/projects/twice.md"}));
+    let paths: Vec<&str> = (shown["tasks"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/tasks/ship.md",
+            "/tasks/ship-list.md",
+            "/tasks/ship-show.md"
+        ]
+    );
+    assert_eq!(
+        (
+            &shown["counts"]["tasks_open"],
+            &shown["counts"]["tasks_done"]
+        ),
+        (&json!(2), &json!(1))
+    );
 }
 
 #[test]

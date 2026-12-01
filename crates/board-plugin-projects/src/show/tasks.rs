@@ -1,6 +1,8 @@
 //! The `tasks` section of `show`: each root task's tree, read through
 //! `tasks.tree`, as rows in tree order with each one's depth.
 
+use std::collections::BTreeSet;
+
 use board_ops::Host;
 use board_plugin::shape::{BoardPath, Prose};
 use schemars::JsonSchema;
@@ -43,7 +45,8 @@ impl TaskRow {
 /// broken reference, in order. A root whose reference is broken, or which
 /// `tasks.tree` refuses for its path, is one row with the code; any other
 /// refusal of `tasks.tree`, such as the plugin not being enabled, leaves
-/// the section unavailable with its code.
+/// the section unavailable with its code. A task that two roots both reach
+/// is listed once, where it first appears.
 pub(crate) fn trees(
     host: &dyn Host,
     roots: &[(String, Option<String>)],
@@ -52,16 +55,22 @@ pub(crate) fn trees(
         .parse()
         .expect("tasks.tree is <plugin>.<capability>");
     let mut rows = Vec::new();
+    let mut seen = BTreeSet::new();
     for (path, code) in roots {
+        if seen.contains(path) {
+            continue;
+        }
         if let Some(code) = code {
+            seen.insert(path.clone());
             rows.push(broken(path, code));
             continue;
         }
         match host.call(&target, &json!({"path": path})) {
-            Ok(report) => flatten(&report.output["tree"], 0, None, &mut rows),
+            Ok(report) => flatten(&report.output["tree"], 0, None, &mut seen, &mut rows),
             Err(refusal) => {
                 let code = refusal.code.as_str().to_owned();
                 if refusal.fields.get("path").and_then(Value::as_str) == Some(path) {
+                    seen.insert(path.clone());
                     rows.push(broken(path, &code));
                 } else {
                     return Err(code);
@@ -86,11 +95,20 @@ fn broken(path: &str, code: &str) -> TaskRow {
 }
 
 /// Pushes `node`, a node of `tasks.tree`, and its children by title, each
-/// one deeper.
-fn flatten(node: &Value, depth: usize, parent: Option<&str>, rows: &mut Vec<TaskRow>) {
+/// one deeper, skipping any task already in `seen`.
+fn flatten(
+    node: &Value,
+    depth: usize,
+    parent: Option<&str>,
+    seen: &mut BTreeSet<String>,
+    rows: &mut Vec<TaskRow>,
+) {
     let Some(path) = node.get("path").and_then(Value::as_str) else {
         return;
     };
+    if !seen.insert(path.to_owned()) {
+        return;
+    }
     let text = |field: &str| node.get(field).and_then(Value::as_str).map(str::to_owned);
     rows.push(TaskRow {
         path: path.to_owned(),
@@ -105,6 +123,6 @@ fn flatten(node: &Value, depth: usize, parent: Option<&str>, rows: &mut Vec<Task
         .into_iter()
         .flatten()
     {
-        flatten(child, depth + 1, Some(path), rows);
+        flatten(child, depth + 1, Some(path), seen, rows);
     }
 }

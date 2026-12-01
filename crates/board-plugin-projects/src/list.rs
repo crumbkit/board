@@ -7,9 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::read::{
-    Held, Unreadable, last_activity, members, projects, questions_by_folder, waiting,
-};
+use crate::read::{Held, Unreadable, last_activity, members, projects, questions_under, waiting};
 use crate::records::{Project, Status};
 
 /// No input.
@@ -72,13 +70,11 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let folders: Vec<&str> = found.projects.values().map(Held::folder).collect();
     let mut members = members(host, &folders)?;
     let questions = waiting(host, "/").ok();
-    let waiting_in = questions.as_deref().map(questions_by_folder);
     let rows = (found.projects.values())
         .map(|held| {
             let folder = held.folder();
             let held_members = members.remove(folder).unwrap_or_default();
-            let questions =
-                (waiting_in.as_ref()).map(|counts| counts.get(folder).copied().unwrap_or(0));
+            let questions = (questions.as_deref()).map(|waiting| questions_under(waiting, folder));
             let decisions = held_members
                 .iter()
                 .filter(|each| each.is_decision())

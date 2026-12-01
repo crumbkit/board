@@ -272,16 +272,16 @@ fn folder(host: &dyn Host, held: &Held, waiting: &BTreeSet<String>) -> Result<Fo
         .unwrap_or_default();
     let activity = last_activity(&held_members);
     held_members.retain(|member| !waiting.contains(&member.path));
-    let (decided, others): (Vec<Member>, Vec<Member>) =
+    let (mut decided, others): (Vec<Member>, Vec<Member>) =
         held_members.into_iter().partition(Member::is_decision);
-    let mut decisions: Vec<DecisionRow> = (decided.into_iter())
+    decided.sort_by(|a, b| (&b.utc, &a.path).cmp(&(&a.utc, &b.path)));
+    let decisions = (decided.into_iter())
         .map(|member| DecisionRow {
             path: member.path,
             decision: member.decision,
             decided: member.stamp,
         })
         .collect();
-    decisions.sort_by(|a, b| (&b.decided, &a.path).cmp(&(&a.decided, &b.path)));
     let records = (others.into_iter())
         .map(|member| Other {
             path: member.path,
@@ -328,7 +328,11 @@ fn resolved(
             if let Some(remote) = remote.filter(|_| code.is_none()) {
                 remotes.insert(outgoing.pointer.clone(), remote);
             }
-            targets.insert(outgoing.pointer, (outgoing.target.to_string(), code));
+            // `refs` reports each target as the record writes it, within the
+            // record's own board, so a mounted board's project gets the
+            // mount prefixed to read the target in this board.
+            let target = held.logical(outgoing.target.as_str());
+            targets.insert(outgoing.pointer, (target, code));
         }
     }
     let read = (host.get_each(std::slice::from_ref(&path)))

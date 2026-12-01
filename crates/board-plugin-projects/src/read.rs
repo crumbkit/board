@@ -69,29 +69,41 @@ pub(crate) struct Unreadable {
     pub(crate) code: String,
 }
 
-/// Every project, by logical path, and those that cannot be read.
+/// Every project, by logical path, and those that cannot be read, with
+/// each project's parent and children worked out once.
+#[derive(Default)]
 pub(crate) struct Found {
     pub(crate) projects: BTreeMap<String, Held>,
     pub(crate) unreadable: Vec<Unreadable>,
+    /// Each project's parent, when it names one, by path.
+    parents: BTreeMap<String, Option<String>>,
+    /// The paths of the projects whose parent is each path.
+    children: BTreeMap<String, Vec<String>>,
 }
 
 impl Found {
-    /// Each project's parent, when it names one, by path.
-    fn parents(&self) -> BTreeMap<String, Option<String>> {
-        (self.projects.iter())
+    /// Works out each project's parent and children from `projects`.
+    fn indexed(mut self) -> Self {
+        self.parents = (self.projects.iter())
             .map(|(path, held)| (path.clone(), held.parent()))
-            .collect()
+            .collect();
+        for (path, parent) in &self.parents {
+            if let Some(parent) = parent {
+                (self.children.entry(parent.clone()).or_default()).push(path.clone());
+            }
+        }
+        self
     }
 
     /// The ancestors of the project at `path`, realm first, and its realm.
     pub(crate) fn lineage(&self, path: &str) -> (Vec<String>, String) {
-        lineage(&self.parents(), path)
+        lineage(&self.parents, path)
     }
 
     /// The projects whose parent is the one at `path`, by path.
     pub(crate) fn children(&self, path: &str) -> Vec<&Held> {
-        (self.projects.values())
-            .filter(|held| held.parent().as_deref() == Some(path))
+        (self.children.get(path).into_iter().flatten())
+            .filter_map(|child| self.projects.get(child))
             .collect()
     }
 }
@@ -107,10 +119,7 @@ pub(crate) fn projects(host: &dyn Host) -> Result<Found, PluginError> {
     let rows = (host.query(&sql, Limit::ALL))
         .map_err(|error| refused("query", &error.refusal()))?
         .rows;
-    let mut found = Found {
-        projects: BTreeMap::new(),
-        unreadable: Vec::new(),
-    };
+    let mut found = Found::default();
     for row in &rows {
         let [Value::String(logical), Value::String(path), code, body] = row.as_slice() else {
             continue;
@@ -142,7 +151,7 @@ pub(crate) fn projects(host: &dyn Host) -> Result<Found, PluginError> {
             }
         }
     }
-    Ok(found)
+    Ok(found.indexed())
 }
 
 /// The project at `path`, or at `path` with `.md` added, else
@@ -346,16 +355,14 @@ pub(crate) fn waiting(host: &dyn Host, path: &str) -> Result<Vec<Value>, String>
         .unwrap_or_default())
 }
 
-/// How many of `questions` each project folder holds, by the folder
-/// `plans.open` names in each question's `project`.
-pub(crate) fn questions_by_folder(questions: &[Value]) -> BTreeMap<String, usize> {
-    let mut counts = BTreeMap::new();
-    for question in questions {
-        if let Some(folder) = question.get("project").and_then(Value::as_str) {
-            *counts.entry(folder.to_owned()).or_insert(0) += 1;
-        }
-    }
-    counts
+/// How many of `questions` sit anywhere under `folder`, as `plans.open`
+/// with `folder` as its path counts them.
+pub(crate) fn questions_under(questions: &[Value], folder: &str) -> usize {
+    let prefix = format!("{folder}/");
+    (questions.iter())
+        .filter_map(|question| question.get("path").and_then(Value::as_str))
+        .filter(|path| path.starts_with(&prefix))
+        .count()
 }
 
 /// The paths of `questions`.
