@@ -505,6 +505,36 @@ test('with the other accounts unreadable, a held task missing here is neither cr
   expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; other accounts unread: board-sweep')
 })
 
+for (const list of ['unreadable', 'unparsable'] as const) {
+  test(`with another account's task list ${list}, a held task missing here is neither created again nor dropped, and an ended schedule's entry is kept`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on)
+    inOtherAccount(w)
+    w.elsewhere.clear()
+    w.lists.set('acct-other', list)
+    w.store.mirrored = { ...mirrored(w), 'board-gone': own('gone', 'y') }
+    await start($)
+    await clock.advance(0)
+    expect(w.tools()).toEqual(['list_scheduled_tasks'])
+    expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'Go.')), 'board-gone': own('gone', 'y') })
+    expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; other accounts unread: board-sweep')
+  })
+}
+
+test("with another account's task list missing, that account lists nothing, so a held task no account lists is created again and an ended schedule's entry is dropped", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w)
+  w.elsewhere.clear()
+  w.lists.set('acct-other', 'missing')
+  w.store.mirrored = { ...mirrored(w), 'board-gone': own('gone', 'y') }
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-sweep-2'])
+  const token = tokenOf(w, 'board-sweep-2')
+  expect(mirrored(w)).toEqual({ 'board-sweep-2': own('sweep', hash('sweep', 'Go.', '0 9 * * *', token), token) })
+})
+
 test('a leftover folder without the mod token and an id another account lists are never touched, and the next free id is used', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)

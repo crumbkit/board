@@ -85,6 +85,8 @@ export function world(on: On, env: Record<string, string> = {}) {
     files: new Map<string, string>(),
     /** The task ids each other account lists in its own scheduled-tasks.json, by account. */
     elsewhere: new Map<string, string[]>(),
+    /** Other accounts whose scheduled-tasks.json is missing, cannot be read, or holds text that is not JSON. */
+    lists: new Map<string, 'missing' | 'unreadable' | 'unparsable'>(),
     /** Whether the app's support folder can be listed, for the other accounts' lists. */
     accountsReadable: true,
     /** Whether the reconcile lock is held, and since when. */
@@ -203,6 +205,10 @@ export function world(on: On, env: Record<string, string> = {}) {
   on('fs.read', (_, e) => {
     if (e.path === MINE) return { value: listing([...w.tasks.keys()]) }
     const other = account(e.path)
+    const list = other === undefined ? undefined : w.lists.get(other)
+    if (list === 'missing') throw missingFile(e.path)
+    if (list === 'unreadable') throw Object.assign(new Error(`EACCES: permission denied, open '${e.path}'`), { code: 'EACCES' })
+    if (list === 'unparsable') return { value: '{"scheduledTasks": [{"id": "board-sw' }
     if (other !== undefined && w.elsewhere.has(other)) return { value: listing(w.elsewhere.get(other) ?? []) }
     const file = w.files.get(e.path)
     if (file === undefined) throw missingFile(e.path)
@@ -210,12 +216,17 @@ export function world(on: On, env: Record<string, string> = {}) {
   })
   on('fs.list', (_, e) => {
     if (e.path.startsWith(APP) && !w.accountsReadable) throw missingFile(e.path)
-    if (e.path === `${APP}/claude-code-sessions`) return { value: ['acct-mine', ...w.elsewhere.keys()].map(n => entry(n, 'dir')) }
+    if (e.path === `${APP}/claude-code-sessions`) return { value: ['acct-mine', ...w.elsewhere.keys(), ...w.lists.keys()].map(n => entry(n, 'dir')) }
     if (e.path === `${APP}/local-agent-mode-sessions`) return { value: [] }
     if (e.path.startsWith(`${APP}/claude-code-sessions/`)) return { value: [entry('org-1', 'dir')] }
     throw missingFile(e.path)
   })
-  on('fs.exists', (_, e) => ({ value: w.files.has(e.path) || [...w.files.keys()].some(p => p.startsWith(`${e.path}/`)) }))
+  const listExists = (path: string) => {
+    if (path === MINE) return true
+    const other = account(path)
+    return other !== undefined && (w.elsewhere.has(other) || (w.lists.has(other) && w.lists.get(other) !== 'missing'))
+  }
+  on('fs.exists', (_, e) => ({ value: listExists(e.path) || w.files.has(e.path) || [...w.files.keys()].some(p => p.startsWith(`${e.path}/`)) }))
   on('fs.stat', (_, e) => {
     if (e.path === LOCK && w.lock !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: w.lock, isLink: false } }
     throw missingFile(e.path)

@@ -41,8 +41,9 @@ async function names($: EngineInterface, path: string): Promise<string[] | undef
 
 /**
  * The ids every account on this Mac lists, this one's included; undefined
- * when the app's folder cannot be listed. A list file that cannot be read or
- * parsed is passed over, so an id only it lists is missed.
+ * when the app's folder cannot be listed, or when a list file exists but
+ * cannot be read or parsed, as while the app rewrites it. An org folder with
+ * no list file lists nothing.
  */
 export async function listedAnywhere($: EngineInterface): Promise<Set<string> | undefined> {
   const root = `${await home($)}/Library/Application Support/Claude`
@@ -54,11 +55,13 @@ export async function listedAnywhere($: EngineInterface): Promise<Set<string> | 
     readable = true
     for (const account of accounts) {
       for (const org of (await names($, `${root}/${kind}/${account}`)) ?? []) {
+        const path = `${root}/${kind}/${account}/${org}/scheduled-tasks.json`
         try {
-          const file = JSON.parse(await $.fs.read(`${root}/${kind}/${account}/${org}/scheduled-tasks.json`)) as { scheduledTasks?: { id?: unknown }[] }
+          if (!(await $.fs.exists(path))) continue
+          const file = JSON.parse(await $.fs.read(path)) as { scheduledTasks?: { id?: unknown }[] }
           for (const task of file.scheduledTasks ?? []) if (typeof task.id === 'string') ids.add(task.id)
         } catch {
-          // no list in this folder, or one the app is rewriting: pass over it
+          return undefined
         }
       }
     }

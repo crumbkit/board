@@ -59,8 +59,9 @@ reads these files and never writes them:
 - When a schedule's task is gone from every account but its folder stays,
   the mod creates the task under the next id with no folder, in no list
   and in no store entry. It never touches an old folder.
-- When the account lists cannot be read, the mod neither creates such a
-  task again nor drops its entry.
+- When the account lists cannot be read, or one account's list exists but
+  cannot be read or parsed, the mod neither creates such a task again nor
+  drops its entry, and tries again at the next reconcile.
 
 ## Cadence
 
