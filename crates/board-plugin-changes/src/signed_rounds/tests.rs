@@ -30,10 +30,19 @@ fn approval(id: &str, state: Switch, minutes: i64, verdict: Verdict) -> (Asked, 
         id: id.to_owned(),
         record: json!({"$type": "changes/signed-rounds/v1", "state": state.word(), "set": set}),
         state,
+        requested: Some(set.clone()),
         set,
         answered: true,
     };
     (asked, verdict)
+}
+
+/// [`approval`] of `state`, whose effect says Board asked the owner
+/// `asked` minutes after [`now`], or names no time.
+fn asked_at(id: &str, state: Switch, minutes: i64, asked: Option<i64>) -> (Asked, Verdict) {
+    let (mut each, verdict) = approval(id, state, minutes, Verdict::Approved);
+    each.requested = asked.map(|asked| approval(id, state, asked, Verdict::Approved).0.set);
+    (each, verdict)
 }
 
 fn judged(record: &Held, approvals: &[(Asked, Verdict)]) -> Reading {
@@ -128,6 +137,51 @@ fn a_refused_pending_or_unconfirmed_off_does_not_count_and_an_unconfirmed_one_is
             );
         }
     }
+}
+
+#[test]
+fn an_unconfirmed_on_reads_on_unless_a_newer_confirmed_off_outranks_it() {
+    let unconfirmed = || Verdict::Unconfirmed("settings::unsigned no allowed signers".to_owned());
+    for approvals in [
+        vec![approval("e1", Switch::On, -30, unconfirmed())],
+        vec![
+            approval("e1", Switch::Off, -60, Verdict::Approved),
+            approval("e2", Switch::On, -30, unconfirmed()),
+        ],
+    ] {
+        let reading = judged(&Held::Absent, &approvals);
+        assert_eq!(reading.state, Switch::On, "{reading:?}");
+        let unread = reading.unread.unwrap();
+        assert!(unread.starts_with(UNREADABLE), "{unread}");
+        assert!(unread.contains("could not be confirmed"), "{unread}");
+    }
+    let outranked = [
+        approval("e1", Switch::On, -60, unconfirmed()),
+        approval("e2", Switch::Off, -30, Verdict::Approved),
+    ];
+    let reading = judged(&Held::Absent, &outranked);
+    assert_eq!((reading.state, reading.unread), (Switch::Off, None));
+    assert!(
+        reading.why.contains("could not be confirmed"),
+        "{}",
+        reading.why
+    );
+}
+
+#[test]
+fn an_off_dated_over_ten_minutes_after_board_asked_the_owner_never_counts_and_one_within_does() {
+    let on = approval("e1", Switch::On, -120, Verdict::Approved);
+    for (asked, why) in [
+        (Some(-60), "after Board asked"),
+        (None, "no time Board asked"),
+    ] {
+        let approvals = [on.clone(), asked_at("e2", Switch::Off, -5, asked)];
+        let reading = judged(&Held::Absent, &approvals);
+        assert_eq!(reading.state, Switch::On, "{reading:?}");
+        assert!(reading.why.contains(why), "{}", reading.why);
+    }
+    let within = [on, asked_at("e2", Switch::Off, -5, Some(-14))];
+    assert_eq!(judged(&Held::Absent, &within).state, Switch::Off);
 }
 
 #[test]

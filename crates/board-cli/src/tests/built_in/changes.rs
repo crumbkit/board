@@ -492,20 +492,27 @@ impl Changes {
         );
     }
 
+    /// Names this board as the owner's personal one, in the known boards
+    /// file Board reads and in the owner's beside the allowed signers file,
+    /// with the test signer, so the board reads its signed rounds setting
+    /// and is off until something turns it on.
+    fn own(&self) {
+        if self.owner.borrow().is_none() {
+            let xdg = Scenario::new();
+            let known = json!({"personal": self.board.path()}).to_string();
+            xdg.write("board/config.json", Item::File(&known));
+            let signer = Signer::new();
+            signer.write("config.json", Item::File(&known));
+            *self.owner.borrow_mut() = Some(Owner { signer, xdg });
+        }
+    }
+
     /// Asks the owner to sign a round of `records` with `changes.round`,
     /// and approves it as the owner with `board answer`, which the test
     /// signer signs in place of Touch ID. The first round names this board
     /// as the personal one.
     fn sign(&self, records: &[&str]) {
-        if self.owner.borrow().is_none() {
-            let xdg = Scenario::new();
-            let known = json!({"personal": self.board.path()}).to_string();
-            xdg.write("board/config.json", Item::File(&known));
-            *self.owner.borrow_mut() = Some(Owner {
-                signer: Signer::new(),
-                xdg,
-            });
-        }
+        self.own();
         let mut arguments = vec!["--json", "call", "changes.round"];
         for each in records {
             arguments.extend(["--records", each]);

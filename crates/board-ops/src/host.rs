@@ -22,7 +22,7 @@ use crate::effects::{
 };
 use crate::known::{self, KnownBoards};
 use crate::mount::{MountError, MountUpdateReport};
-use crate::plugins::Plugins;
+use crate::plugins::{OwnerBoards, Plugins};
 use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
@@ -32,6 +32,7 @@ use crate::{Board, Located, OpenError};
 
 mod built_in;
 mod error;
+use error::prefixes;
 mod limit;
 mod memo;
 mod settings;
@@ -332,6 +333,11 @@ pub trait Host {
     fn known_boards(&self) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// The root of the personal board the known boards file in the owner's
+    /// passwd home names ([`OwnerBoards`]); a test's host refuses.
+    fn owners_personal(&self) -> Result<PathBuf, Box<Refusal>> {
+        OwnerBoards::default().personal()
+    }
     /// Shows the owner the statement of their put of `record` at `path` in
     /// the personal board through the signer, and returns their armored
     /// signature once it verifies against the allowed signers file. A
@@ -481,18 +487,6 @@ impl Hosted<'_> {
     fn plugin(&self) -> Result<PluginName, PutError> {
         (self.plugin.clone()).map_err(|text| PutError::BadPlugin { text })
     }
-}
-
-/// The logical path of each of `places`, or the refusal of the first whose
-/// path is too long to be one, so a caller never mistakes a dropped place
-/// for no place.
-fn prefixes(places: &[board_tree::Place]) -> Result<Vec<LogicalPath>, Box<Refusal>> {
-    (places.iter())
-        .map(|place| {
-            (place.prefix())
-                .map_err(|error| Box::new(Refusal::new(error.code(), &error, &Fields::default())))
-        })
-        .collect()
 }
 
 fn opened(error: &OpenError) -> Refusal {
@@ -766,6 +760,10 @@ impl Host for Hosted<'_> {
 
     fn known_boards(&self) -> Vec<PathBuf> {
         self.plugins.known.map_or_default(KnownBoards::boards)
+    }
+
+    fn owners_personal(&self) -> Result<PathBuf, Box<Refusal>> {
+        self.plugins.owner.personal()
     }
 
     #[expect(

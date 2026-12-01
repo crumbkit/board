@@ -37,6 +37,9 @@ pub(crate) const CAPABILITY: &str = "changes.signed-rounds";
 /// The code a missing owner check's detail names when Board could not read
 /// the setting or the owner's approvals of it, so the board reads on.
 pub(crate) const UNREADABLE: &str = "changes::signed_rounds::unreadable";
+/// The code `--state` refuses with when Board cannot read the owner's
+/// approvals of the setting, so it asks nothing.
+pub(crate) const UNASKED: &str = "changes::signed_rounds::unasked";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -90,10 +93,11 @@ pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, Plu
     };
     let found = reading::asked(host, &root).map_err(|why| {
         refusal(
-            UNREADABLE,
+            UNASKED,
             format!(
-                "Board could not read the owner's approvals of {CAPABILITY}: {why}; fix the \
-                 personal board and ask again"
+                "Board could not read the owner's approvals of {CAPABILITY}: {why}; run Board \
+                 with the known boards file in the owner's home, or fix the personal board, and \
+                 ask again"
             ),
             [("path", json!("/effects"))],
         )

@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use board_model::{APPROVAL_HEADER, Answer, Code, Fields, MAX_DECIDE_BYTES, PluginName, Refusal};
-use board_ops::{AnswerReport, Asker, Board, EffectError, Shown, Signing};
+use board_ops::{AnswerReport, Asker, Board, EffectError, OwnerBoards, Shown, Signing};
 
 use crate::config::{ALLOWED_SIGNERS, Context};
 use crate::render::{self, Printer};
@@ -230,6 +230,20 @@ pub(crate) fn signing(context: &Context) -> Signing {
         environment: (passed.into_iter())
             .filter_map(|(name, value)| Some((name, value.clone()?)))
             .collect(),
+    }
+}
+
+/// The known boards file in the owner's passwd home, which the changes
+/// plugin's signed rounds setting reads its approvals through:
+/// `config.json` beside the allowed signers file, which is
+/// `.config/board/config.json` in that home, so `HOME` and the XDG
+/// variables never move it. A test names its own allowed signers file, and
+/// so its own owner's known boards file beside it.
+pub(crate) fn owner_boards(context: &Context) -> OwnerBoards {
+    let folder = context.allowed_signers.as_deref().and_then(Path::parent);
+    OwnerBoards {
+        file: folder.map(|folder| folder.join("config.json")),
+        home: (folder.and_then(Path::parent).and_then(Path::parent)).map(Path::to_path_buf),
     }
 }
 

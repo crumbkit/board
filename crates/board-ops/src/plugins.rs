@@ -26,9 +26,40 @@ pub struct Plugins<'a> {
     pub known: Option<&'a KnownBoards>,
     /// How the owner's approval of a built-in plugin's decide is checked.
     pub signing: Signing,
+    /// The known boards file in the owner's passwd home, which
+    /// [`Host::owners_personal`](crate::Host::owners_personal) reads.
+    pub owner: OwnerBoards,
     /// Whether a process plugin a nested call starts leads its own process
     /// group, as `board_plugin::Context::leads` says.
     pub leads: bool,
+}
+
+/// The known boards file in the home the passwd entry names, and that home,
+/// which a mount's `~/` in the file means there. `HOME` and the XDG
+/// variables are the caller's to set, so they never move it; none is known
+/// when board-cli did not find the owner's home, as in a test that names
+/// none.
+#[derive(Clone, Debug, Default)]
+pub struct OwnerBoards {
+    pub file: Option<PathBuf>,
+    pub home: Option<PathBuf>,
+}
+
+impl OwnerBoards {
+    /// The root of the personal board the owner's known boards file names,
+    /// refused when no file is known, it cannot be read, or it names no
+    /// personal board.
+    pub fn personal(&self) -> Result<PathBuf, Box<Refusal>> {
+        let Some(file) = &self.file else {
+            let message = "Board knows no known boards file in the owner's passwd home";
+            return Err(Box::new(Refusal::new(
+                Code::SettingsNoPersonal,
+                message,
+                &Fields::default(),
+            )));
+        };
+        KnownBoards::parse(file, std::fs::read(file))?.personal(self.home.as_deref())
+    }
 }
 
 /// A call that failed: the plugin's or Board's refusal.

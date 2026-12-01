@@ -1,6 +1,7 @@
-//! A built-in plugin's own refusal.
+//! A built-in plugin's own refusal, and Board's refusal of a place whose
+//! path is too long to be a logical path.
 
-use board_model::Refusal;
+use board_model::{Fields, LogicalPath, Refusal};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -58,4 +59,16 @@ impl PluginError {
             hint: None,
         })
     }
+}
+
+/// The logical path of each of `places`, or the refusal of the first whose
+/// path is too long to be one, so a caller never mistakes a dropped place
+/// for no place.
+pub(super) fn prefixes(places: &[board_tree::Place]) -> Result<Vec<LogicalPath>, Box<Refusal>> {
+    (places.iter())
+        .map(|place| {
+            (place.prefix())
+                .map_err(|error| Box::new(Refusal::new(error.code(), &error, &Fields::default())))
+        })
+        .collect()
 }

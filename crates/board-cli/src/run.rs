@@ -38,6 +38,7 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
         cache: context.cache.as_deref(),
         known: None,
         signing: effects::signing(context),
+        owner: effects::owner_boards(context),
         leads: false,
     }
 }

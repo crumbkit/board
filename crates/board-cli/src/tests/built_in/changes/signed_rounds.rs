@@ -8,6 +8,7 @@
 //! admitted twin.
 
 use super::approve::{ANSWER, answered, approval, asked_off, called};
+use super::phases::decision;
 use super::*;
 
 const APPROVE: &str = "Approve /changes/t as planned in /changes/t/plans/1.";
@@ -189,4 +190,170 @@ fn an_unreadable_record_reads_on_and_a_readable_off_record_reads_off() {
     personal.write("settings/signed-rounds.json", &off.to_string());
     assert_eq!(state(&personal), "off");
     assert_eq!(approval(&personal).0, "pass");
+}
+
+/// The status and detail of the change's owner-approval check when `board`
+/// runs with the known boards file and home `elsewhere`.
+fn approval_elsewhere(
+    personal: &Personal,
+    elsewhere: (Option<PathBuf>, Option<PathBuf>),
+) -> (String, String) {
+    let arguments = ["--json", "call", "changes.next", "--path", "/changes/t"];
+    let ran = personal.run_elsewhere(elsewhere, &arguments);
+    let document = json(&ran);
+    assert_eq!(ran.code, 0, "{document}");
+    let gate = document["data"]["output"]["gate"].as_array().unwrap();
+    let check = (gate.iter())
+        .find(|each| each["check"] == "owner-approval")
+        .unwrap();
+    let field = |name: &str| check[name].as_str().unwrap().to_owned();
+    (field("status"), field("detail"))
+}
+
+/// The board's state and why when `board` runs with the known boards file
+/// and home `elsewhere`.
+fn state_elsewhere(
+    personal: &Personal,
+    elsewhere: (Option<PathBuf>, Option<PathBuf>),
+) -> (String, String) {
+    let ran = personal.run_elsewhere(elsewhere, &["--json", "call", "changes.signed-rounds"]);
+    let document = json(&ran);
+    assert_eq!(ran.code, 0, "{document}");
+    let output = &document["data"]["output"];
+    let field = |name: &str| output[name].as_str().unwrap().to_owned();
+    (field("state"), field("why"))
+}
+
+/// Both security reviews' high finding: an approved `on` whose record an
+/// agent removed stays on when the run reads a known boards file and home
+/// in an empty folder, as a caller who points `XDG_CONFIG_HOME` and `HOME`
+/// there runs it, because the owner's approvals are found through the
+/// known boards file in the owner's passwd home. The twin: the run with
+/// the owner's own known boards file reads on through the approval.
+#[test]
+fn an_approved_on_stays_on_when_the_run_reads_known_boards_in_an_empty_folder() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    approved(&personal, "on");
+    personal
+        .board
+        .write("settings/signed-rounds.json", Item::Deleted);
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("the owner's newest approval"), "{why}");
+    assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
+    assert_eq!(approval(&personal).0, "missing");
+    let empty = tempfile::tempdir().unwrap();
+    let elsewhere = || {
+        let folder = empty.path().to_path_buf();
+        (Some(folder.join("board/config.json")), Some(folder))
+    };
+    let (state, why) = state_elsewhere(&personal, elsewhere());
+    assert_eq!(state, "on", "{why}");
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    let (status, detail) = approval_elsewhere(&personal, elsewhere());
+    assert_eq!(status, "missing", "{detail}");
+    assert!(
+        detail.contains("changes::signed_rounds::unreadable"),
+        "{detail}"
+    );
+}
+
+/// A known boards file that names no personal board, for the run or in the
+/// owner's home, reads on, since Board cannot read the owner's approvals.
+/// The twin: with both naming the personal board and no approval, the board
+/// is off and a labelled answer passes.
+#[test]
+fn a_known_boards_file_that_names_no_personal_board_reads_on_and_one_that_names_it_reads_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    assert_eq!(state(&personal), "off");
+    assert_eq!(approval(&personal).0, "pass");
+    let other = Scenario::new();
+    other.write("board/config.json", Item::File(r#"{"boards": []}"#));
+    let elsewhere = || (Some(other.workdir().join("board/config.json")), None);
+    let (state_there, why) = state_elsewhere(&personal, elsewhere());
+    assert_eq!(state_there, "on", "{why}");
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    assert_eq!(approval_elsewhere(&personal, elsewhere()).0, "missing");
+    personal.signer.write("config.json", Item::File("{}"));
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("owner's known boards file"), "{why}");
+    assert_eq!(approval(&personal).0, "missing");
+}
+
+/// Both security reviews' medium finding: an approved `on` that Board can
+/// no longer confirm, because the allowed signers file now lists another
+/// key, keeps the board on although its record is gone. The twin: with
+/// the key restored, a newer approved `off` turns the board off.
+#[test]
+fn an_on_board_cannot_confirm_reads_on_and_a_newer_confirmed_off_turns_it_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    approved(&personal, "on");
+    let file = "settings/signed-rounds.json";
+    personal.board.write(file, Item::Deleted);
+    let kept = std::fs::read_to_string(personal.signer.allowed()).unwrap();
+    let other = Signer::new();
+    let replaced = std::fs::read_to_string(other.allowed()).unwrap();
+    personal
+        .signer
+        .write("allowed_signers", Item::File(&replaced));
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("of on could not be confirmed"), "{why}");
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    assert_eq!(approval(&personal).0, "missing");
+    personal.signer.write("allowed_signers", Item::File(&kept));
+    approved(&personal, "off");
+    personal.board.write(file, Item::Deleted);
+    assert_eq!(state(&personal), "off");
+    assert_eq!(approval(&personal).0, "pass");
+}
+
+/// The status of the check `id` that `next` shows for /changes/t.
+fn check_status(board: &Changes, id: &str) -> Value {
+    let next = board.call("next", &json!({"path": "/changes/t"}));
+    let gate = next["gate"].as_array().unwrap();
+    let check = gate.iter().find(|each| each["check"] == id).unwrap();
+    check["status"].clone()
+}
+
+/// Review B's low finding: on a board that is off, the data-signed check
+/// passes with the owner's labelled decision that signs off the data
+/// understanding check, and stays missing once the board is on.
+#[test]
+fn on_an_off_board_a_labelled_decision_passes_data_signed_and_once_it_is_on_it_does_not() {
+    let board = Changes::new();
+    board.own();
+    let understood = "/changes/t/understanding/data";
+    board.write(
+        "changes/t/understanding/data.json",
+        &typed(
+            "changes/understanding/v1",
+            &json!({"change": "/changes/t", "subject": "data",
+                    "questions": [{"question": "Q?", "answer": "A.", "design": "A."}]}),
+        ),
+    );
+    board.write(
+        "decisions/data.json",
+        &decision(&json!({"refs": ["/changes/t"], "decides": understood})),
+    );
+    board.change_at(
+        "changes/t.json",
+        "plan",
+        &json!({"plan": "/changes/t/plan.md", "route": "owner",
+                "records": [understood, "/decisions/data"]}),
+    );
+    let mut plan = board.read("changes/t/plans/1.json");
+    plan["answers"] = json!({"ux": "none", "data": "stored", "lifecycle": "none"});
+    board.write("changes/t/plans/1.json", &plan.to_string());
+    board.write("changes/t/plan.md", PLAN);
+    assert_eq!(check_status(&board, "data-signed"), "pass");
+    board.rounds_on();
+    assert_eq!(check_status(&board, "data-signed"), "missing");
 }

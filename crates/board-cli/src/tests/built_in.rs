@@ -3,6 +3,7 @@
 //! plugins.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use board_scenario::signer::Signer;
 
@@ -818,6 +819,9 @@ impl Personal {
         };
         let known = json!({"personal": personal.board.path()}).to_string();
         personal.xdg.write("board/config.json", Item::File(&known));
+        // The owner's known boards file, beside the allowed signers file as
+        // in the passwd home, names the same personal board.
+        personal.signer.write("config.json", Item::File(&known));
         personal.enable(personal.board.workdir(), plugins);
         personal
     }
@@ -845,12 +849,37 @@ impl Personal {
         arguments: &[&str],
         stdin: &str,
     ) -> Output {
+        let boards = self.xdg.workdir().join("board/config.json");
+        self.run_known(plugin, directory, arguments, stdin, (Some(boards), None))
+    }
+
+    /// `board` in the personal board's root with `arguments`, reading the
+    /// known boards file and the home `elsewhere` gives, as a caller who
+    /// sets `XDG_CONFIG_HOME` and `HOME` runs it, with the same signer and
+    /// allowed signers file.
+    fn run_elsewhere(
+        &self,
+        elsewhere: (Option<PathBuf>, Option<PathBuf>),
+        arguments: &[&str],
+    ) -> Output {
+        self.run_known(None, self.board.workdir(), arguments, "", elsewhere)
+    }
+
+    /// [`Personal::run_as`] with the known boards file and home `known`.
+    fn run_known(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+        (boards, home): (Option<PathBuf>, Option<PathBuf>),
+    ) -> Output {
         let context = Context {
             start: directory.to_path_buf(),
-            home: None,
+            home,
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
-            boards: Some(self.xdg.workdir().join("board/config.json")),
+            boards,
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),

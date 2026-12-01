@@ -73,8 +73,8 @@ pub use crate::machine::{
 pub use crate::mount::{MountError, MountUpdateReport, quoted};
 pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
-    CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
-    SchemaProblem,
+    CallFailed, Found, OwnerBoards, PluginEntry, PluginFindReport, PluginListReport, PluginState,
+    Plugins, SchemaProblem,
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
