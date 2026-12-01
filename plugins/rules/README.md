@@ -223,7 +223,10 @@ file there fails. A file Board cannot read is listed in the row's
 `unreadable`, and `passed` is false.
 
 The markers of each blob are cached by blob id in Board's cache directory,
-so a later check reads only the files that changed. `board rules owed
+so a later check reads only the files that changed, and the markers of
+each mounted commit are cached in one entry, so a warm check reads one
+cache file per mount. A commit with a file Board could not read is kept
+only for the day, so the file is tried again the next day. `board rules owed
 --path <path>` lists the same section and exits 0 whatever it finds: each
 obligation with its summary, `owed_by`, close line, the file, line and next
 step of each marker, and each unmarked file, those with an unmarked file

@@ -122,6 +122,8 @@ pub(crate) fn scan(
         .filter_map(|file| {
             Some(Scanned {
                 path: &file.path,
+                source: &file.source,
+                inner: &file.inner,
                 blob: &file.blob,
                 syntax: marker::syntax(file.path.as_str())?,
             })
@@ -139,9 +141,10 @@ pub(crate) fn scan(
         controls,
         own: &own.controls,
     };
-    let inside: Vec<&Held> = (files.iter())
+    let mut inside: Vec<&Held> = (files.iter())
         .filter(|file| under(&file.path, scope))
         .collect();
+    inside.sort_by(|one, other| one.path.as_str().cmp(other.path.as_str()));
     let mut found = Found::default();
     for file in &inside {
         if let Some(Ok(markers)) = read.get(&file.path) {
@@ -155,9 +158,7 @@ pub(crate) fn scan(
         .map(|file| &file.repository)
         .collect();
     for (logical, control) in &rules.obligations {
-        let reached: Vec<&Held> = (inside.iter().copied())
-            .filter(|file| rules.lists(logical, &file.path))
-            .collect();
+        let reached = rules.reached(logical, &inside);
         if !reached.is_empty() {
             rules.unmarked(logical, control, &reached, &read, &adopted, &mut found);
         }
@@ -242,6 +243,35 @@ impl<'a> Rules<'a> {
             .is_some_and(|files| files.contains(file))
             || (self.obligations[logical].paths.iter().flatten())
                 .any(|pattern| glob::glob(pattern, &file.as_str()[1..]))
+    }
+
+    /// The files of `inside`, sorted by path, that the obligation at
+    /// `logical` lists. Each pattern is compared only with the files that
+    /// start with its literal prefix, since a board that mounts many
+    /// repositories holds tens of thousands of files.
+    fn reached<'f>(&self, logical: &str, inside: &[&'f Held]) -> Vec<&'f Held> {
+        let mut reached: BTreeSet<usize> = BTreeSet::new();
+        if let Some(files) = self.applies.get(logical) {
+            for file in files {
+                if let Ok(at) =
+                    inside.binary_search_by(|held| held.path.as_str().cmp(file.as_str()))
+                {
+                    reached.insert(at);
+                }
+            }
+        }
+        for pattern in self.obligations[logical].paths.iter().flatten() {
+            let prefix = format!("/{}", glob::prefix(pattern));
+            let first = inside.partition_point(|held| held.path.as_str() < prefix.as_str());
+            let candidates = (inside[first..].iter().enumerate())
+                .take_while(|(_, held)| held.path.as_str().starts_with(&prefix));
+            for (at, held) in candidates {
+                if glob::glob(pattern, &held.path.as_str()[1..]) {
+                    reached.insert(first + at);
+                }
+            }
+        }
+        reached.into_iter().map(|at| inside[at]).collect()
     }
 
     /// Places the marker `each` of `file`: in its obligation's row, or as

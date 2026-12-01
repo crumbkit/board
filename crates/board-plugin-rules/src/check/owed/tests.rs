@@ -53,6 +53,12 @@ fn a_changed_blob_s_markers_are_read_again() {
     let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
     assert!(scanned(&host).passed);
     assert_eq!(read(&host), [["/repos/lib/a.rs", "/repos/lib/b.rs"]]);
+    let kept = std::fs::read_dir(cache.workdir().join("board-rules/markers")).unwrap();
+    assert_eq!(
+        kept.count(),
+        3,
+        "one entry for each blob and one for the commit"
+    );
     let (_board, _library, changed) =
         mounted(&[("a.rs", &marked), ("b.rs", "fn c() {}\n")], &cache);
     assert!(scanned(&changed).passed);
