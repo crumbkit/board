@@ -747,7 +747,9 @@ fn a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_
     let second = holding_id(SECOND_ID);
     commit_here(&one, &[("a.json", "0"), (".board/board.json", &first)]);
     let held = commit_here(&two, &[("a.json", "0"), (".board/board.json", &second)]);
+    two.track(held);
     assert!(sync(&one, true).pushed);
+    let (index, tracking) = (two.index(), tracking_ref(&two));
     let refused = (two.open())
         .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
         .unwrap_err();
@@ -758,9 +760,136 @@ fn a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_
         "{message}"
     );
     assert_eq!(two.head().unwrap().id, held);
+    assert_eq!(two.index(), index);
+    assert_eq!(tracking_ref(&two), tracking);
     assert_eq!(records(&two), Vec::<Conflict>::new());
     let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
     assert_eq!(on_disk, second);
+}
+
+/// The remote-tracking ref's file.
+fn tracking_ref(clone: &Scenario) -> String {
+    std::fs::read_to_string(clone.workdir().join(".git/refs/remotes/origin/main")).unwrap()
+}
+
+/// `.board/board.json` as a Board without board ids writes it: no id, and
+/// `min_board` as `floor` and `plugins` as `plugins`, both JSON.
+fn holding_no_id(floor: &str, plugins: &str) -> String {
+    format!(r#"{{"$type": "board/config/v1", "min_board": {floor}, "plugins": {plugins}}}"#)
+}
+
+/// The settings of `clone`'s HEAD, as JSON.
+fn settings(clone: &Scenario) -> serde_json::Value {
+    serde_json::from_str(&text(clone, ".board/board.json")).unwrap()
+}
+
+/// A clone that holds an id meets a remote whose settings a clone on an
+/// older Board changed before it pulled the id, such as by enabling a
+/// plugin: the merge takes the remote's settings and keeps the held id in
+/// them, as a clone with no id takes the remote's. `min_board` is the held
+/// one when the remote left it as it was, and the remote's with the id
+/// added when the remote changed it to an object.
+#[test]
+fn a_sync_that_brings_settings_with_no_board_id_keeps_the_id_its_clone_holds() {
+    for (remote_floor, kept_floor) in [
+        (
+            r#""0.0.0""#,
+            serde_json::json!({"version": "0.0.0", "board_id": SECOND_ID}),
+        ),
+        (
+            r#"{"version": "0.1.0"}"#,
+            serde_json::json!({"version": "0.1.0", "board_id": SECOND_ID}),
+        ),
+    ] {
+        let base = holding_no_id(r#""0.0.0""#, "[]");
+        let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+        let theirs = holding_no_id(remote_floor, r#"["tasks"]"#);
+        commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+        let held = holding_id(SECOND_ID);
+        commit_here(&two, &[("a.json", "1"), (".board/board.json", &held)]);
+        assert!(sync(&one, true).pushed);
+        let synced = sync(&two, true);
+        assert!(synced.merged && synced.pushed);
+        let kept = settings(&two);
+        assert_eq!(kept["min_board"], kept_floor);
+        assert_eq!(kept["plugins"], serde_json::json!(["tasks"]));
+        assert_eq!(text(&two, "a.json"), "1");
+        let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+        assert_eq!(on_disk, text(&two, ".board/board.json"));
+        // The older clone then takes the id with the rest of the merge.
+        sync(&one, false);
+        assert_eq!(settings(&one)["min_board"]["board_id"], SECOND_ID);
+    }
+}
+
+/// The twin: a remote whose settings change `min_board` to something other
+/// than an object, and hold no id, is refused, as two ids are, and moves
+/// nothing.
+#[test]
+fn a_sync_that_brings_settings_with_no_board_id_and_a_changed_text_floor_is_refused() {
+    let base = holding_no_id(r#""0.0.0""#, "[]");
+    let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+    let theirs = holding_no_id(r#""0.1.0""#, r#"["tasks"]"#);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+    let mine = holding_id(SECOND_ID);
+    let held = commit_here(&two, &[("a.json", "1"), (".board/board.json", &mine)]);
+    two.track(held);
+    assert!(sync(&one, true).pushed);
+    let (index, tracking) = (two.index(), tracking_ref(&two));
+    let refused = (two.open())
+        .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::ConfigBoardIdChanged);
+    assert!(refused.to_string().contains(SECOND_ID), "{refused}");
+    assert_eq!(two.head().unwrap().id, held);
+    assert_eq!(two.index(), index);
+    assert_eq!(tracking_ref(&two), tracking);
+    let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+    assert_eq!(on_disk, mine);
+}
+
+/// A guarded sync, which autosync runs, refuses any file both sides changed
+/// before it looks at ids, so two clones that each changed the settings
+/// meet `board::sync::conflicted`, whatever ids they hold, and nothing
+/// moves.
+#[test]
+fn a_guarded_sync_where_both_clones_changed_the_settings_is_refused_as_a_conflict() {
+    for theirs in [
+        holding_id(FIRST_ID),
+        holding_no_id(r#""0.0.0""#, r#"["tasks"]"#),
+    ] {
+        let base = holding_no_id(r#""0.0.0""#, "[]");
+        let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+        commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+        let held = commit_here(
+            &two,
+            &[
+                ("a.json", "0"),
+                (".board/board.json", &holding_id(SECOND_ID)),
+            ],
+        );
+        two.track(held);
+        assert!(sync(&one, true).pushed);
+        let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+        let mut guard = crate::Guard {
+            branch: "main".to_owned(),
+            before_push: &mut push,
+        };
+        let refused = (two.open())
+            .sync_guarded(
+                true,
+                &mut guard,
+                Deadline::after(GIT_DEADLINE),
+                Duration::ZERO,
+            )
+            .unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        assert_eq!(two.head().unwrap().id, held);
+    }
 }
 
 /// The twin: a clone that holds no id yet takes the first one the remote

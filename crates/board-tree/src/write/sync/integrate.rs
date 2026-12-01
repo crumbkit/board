@@ -20,6 +20,8 @@ use crate::git::{Repository, model_id};
 use crate::transport::{Deadline, Upstream};
 use crate::{LOCK_WAIT, WriteError};
 
+mod board_id;
+
 /// What a merge left besides its commit.
 #[derive(Default)]
 struct Outcome {
@@ -171,14 +173,14 @@ impl Repository {
                 });
             }
         }
-        self.refuse_board_id_change(upstream, local_tree, remote_tree, merged.tree)?;
+        let kept = self.keep_board_id(upstream, base_tree, local_tree, remote_tree, merged.tree)?;
         let mut outcome = Outcome {
             pins: merged.pins,
             failing,
             ..Outcome::default()
         };
         // Settled only now, past the refusal, so a refused sync draws no id.
-        let mut tree = self.gix_id(merge::settle_kept(self, merged.tree)?)?;
+        let mut tree = self.gix_id(merge::settle_kept(self, kept)?)?;
         if !merged.conflicts.is_empty() {
             let mut editor = git
                 .edit_tree(tree)
@@ -364,50 +366,6 @@ impl Repository {
         path: &str,
     ) -> Result<Option<gix::ObjectId>, SyncError> {
         self.entry_in(self.tree_of(commit)?, path)
-    }
-
-    /// Refuses a merge whose tree would hold another board id than the one
-    /// HEAD's tree holds, such as when two clones each drew an id before
-    /// either pulled the other's: Board never changes a held id
-    /// (docs/architecture/records/ids/board.md). A HEAD with no id takes
-    /// the merge's.
-    fn refuse_board_id_change(
-        &self,
-        upstream: &Upstream,
-        local: gix::ObjectId,
-        remote: gix::ObjectId,
-        merged: ObjectId,
-    ) -> Result<(), SyncError> {
-        let Some(held) = self.board_id_in(local)? else {
-            return Ok(());
-        };
-        if self.board_id_in(self.gix_id(merged)?)?.as_deref() == Some(held.as_str()) {
-            return Ok(());
-        }
-        Err(SyncError::BoardIdChanged {
-            remote: upstream.remote.clone(),
-            branch: upstream.branch.clone(),
-            held,
-            fetched: self.board_id_in(remote)?,
-            unrestored: false,
-        })
-    }
-
-    /// The text `min_board.board_id` holds in the tree `tree`'s
-    /// `.board/board.json`, if it holds one. A file that does not parse
-    /// holds none here; opening the board reports it.
-    fn board_id_in(&self, tree: gix::ObjectId) -> Result<Option<String>, SyncError> {
-        let Some(blob) = self.entry_in(tree, ".board/board.json")? else {
-            return Ok(None);
-        };
-        let Some(bytes) = self.read_blob(model_id(&blob))? else {
-            return Ok(None);
-        };
-        let value = parse_json(&bytes).ok();
-        let id = value
-            .as_ref()
-            .and_then(|value| value.get("min_board")?.get("board_id"));
-        Ok(id.and_then(|id| id.as_str()).map(str::to_owned))
     }
 
     /// The object the tree `tree` holds at `path`.
