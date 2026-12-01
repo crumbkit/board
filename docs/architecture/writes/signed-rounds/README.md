@@ -25,13 +25,22 @@ effect goes to the personal board, as every decide's does, and names the
 board's root. Once the owner approves with Touch ID, the same command run
 again finds that effect, because it reuses the newest record already asked
 for that state, and writes the record. Any agent may ask; only the owner's
-approval writes. Both directions need the owner: turning on, because a
+approval writes. A pending `off` whose `set` is later than the time Board
+asked is never reused, because it would never count. Both directions need
+the owner: turning on, because a
 board that needs rounds passes no owner check without a signer, and
 turning off, so that an agent cannot switch a board off to make its own
 answers count. A refused request is asked again with a new record. The
 command adds no statement layout and no signing namespace.
 
 ## Reading the state
+
+The reading keeps one invariant: Once the owner's approved "on" exists for
+a board, only a record the owner signed can make that board read off, and
+every unsigned or ambiguous input reads on. The exceptions are edits of the
+owner's own files outside Board, which Limits lists. The module doc of
+`signed_rounds.rs` lists every input the reading consumes and how each
+keeps it.
 
 `signed_rounds::reading::read` reads the state on each run and caches
 nothing. A board is on when either:
@@ -56,7 +65,9 @@ confirmed `off` outranks it. That covers an approval Board cannot confirm
 (the allowed signers file is missing, the key was replaced or the signature
 check timed out), one `decided` neither confirms nor refuses (for example
 because a link at `/settings` moves where `/settings/signed-rounds` lands,
-so the effect id no longer matches), an answered effect for this board, or
+so the effect id no longer matches), a refusal `decided` reports for
+another effect id than the stored approval's, which needs no signature and
+so cannot be tied to the owner, an answered effect for this board, or
 naming no board, that does not parse as an effect of this plugin, and an
 answered `on` whose named board cannot be found. An approved `on` whose
 `set` does not parse is doubted too, and no `off` outranks it, since
@@ -67,7 +78,8 @@ owner's files on purpose (see Limits).
 Any `<id>.json` file under `effects/answered/` in the personal board that
 is not an effect Board can read is read as an approval of `on` Board cannot
 confirm, whatever board or capability it was for: a file that is not a
-plain file or holds more than 1 MiB, one that is not valid JSON (cut short,
+plain file or holds more than 8 MiB, more than the largest effect Board
+writes, one that is not valid JSON (cut short,
 or holding merge conflict markers), a record of another type than
 `board/effect/v1`, or an effect that does not parse. This fails closed on
 purpose: one such file makes every board read through that personal board
@@ -109,7 +121,7 @@ approvals Board cannot read, make the board read on, and the reason names
 cannot be read when no personal board is named, for the run or in the
 owner's known boards file, when the two name different boards, when the
 personal board cannot be opened, or when its effect folders cannot be read
-or hold more than 10,000 files together. So a machine with no personal
+or hold more than 100,000 files together. So a machine with no personal
 board reads every board on. `--state` then asks nothing and refuses with
 `changes::signed_rounds::unasked`.
 
@@ -160,9 +172,10 @@ board is on; turn the mounted board on to sign it.
 ## Limits
 
 An agent that can write the owner's files can make a board read off: by
-deleting an approval or its seen record, by a one-field edit of either
-(such as `answer` set to `refuse` in the seen record, or the `op` or
-`board` of the answered effect, while the file stays a valid effect), or by
+deleting the answered approval, or the effect folders, by a one-field edit
+of the answered approval or its seen record (such as `answer` set to
+`refuse` in the seen record, or the `op` or `board` of the answered
+effect, while the file stays a valid effect), or by
 rewriting `personal` in `~/.config/board/config.json` in the passwd home,
 once it has also removed the board's record, which needs no signature. A
 commit that reaches the personal board through git or `board sync` does the
@@ -172,7 +185,9 @@ what it allowed. An agent that writes a pending effect by hand with an
 `asked` time it chose, and has the owner approve it, can also date an `off`
 ahead. An `on` the owner approves by its id, such as one an agent planted
 with `board decide`, counts only by the `set` it shows, so one dated before
-a newer approved `off` counts for nothing.
+a newer approved `off` counts for nothing. Deleting only the seen record
+reads on, because `decided` then neither confirms nor refuses the
+approval.
 
 The known boards file is an ordinary file that no rule forbids an agent to
 write. Pointing its `personal` at a scratch board makes the run and the
@@ -199,11 +214,17 @@ inode, such as an SMB, NFS or FUSE loopback mount, also holds none of its
 approvals and reads off once the record is removed. Binding approvals to
 the board's id is a follow-up.
 
-An agent that writes more than 10,000 effect files under
-`effects/pending/`, for example with `board decide`, makes the approvals
-unreadable, so every board read through that personal board reads on and
-`--state` refuses with `changes::signed_rounds::unasked` until the owner
-removes them. This fails closed.
+The reading opens every `<id>.json` file under `effects/answered/` and
+`effects/pending/`, every plugin's, because any answered file may hide an
+approval. More than 100,000 such files make the approvals unreadable, so
+every board read through that personal board reads on and `--state` refuses
+with `changes::signed_rounds::unasked`. Board never removes answered
+effects, so the owner's own approvals of every plugin count towards the
+bound, as do pending effects an agent writes with `board decide`. When it
+is reached, the owner removes answered and pending effects no plugin still
+needs. This fails closed. A symbolic link at `effects/`,
+`effects/answered/` or `effects/pending/` also reads on, because `decided`
+does not follow it.
 
 Matching by device and inode through macOS's `/System/Volumes/Data`
 firmlink is tested only on macOS; CI runs on Linux, so CI does not run
