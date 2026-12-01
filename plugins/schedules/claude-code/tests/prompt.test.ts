@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { firedRun, newToken, taskPrompt } from '../hooks/prompt'
+import { firedRun, firedTask, newToken, taskPrompt } from '../hooks/prompt'
 
 const TOKEN = '0123456789abcdef'
 
@@ -61,4 +61,13 @@ test('a run token is sixteen hex digits and differs each time', () => {
   const [one, two] = [newToken(), newToken()]
   expect(one).toMatch(/^[0-9a-f]{16}$/)
   expect(two).not.toBe(one)
+})
+
+test('a fired prompt names its task by the app tag it opens with, and one without the tag or a run line names none', () => {
+  const body = `Board schedule: /schedules/sweep run ${TOKEN}\n\nRun the weekly sweep.`
+  const tag = '<scheduled-task name="board-sweep-2" file="/home/me/.claude/scheduled-tasks/board-sweep-2/SKILL.md">'
+  expect(firedTask(`${tag}\nThe user is not present.\n\n${body}\n</scheduled-task>`)).toEqual({ id: 'board-sweep-2', schedule: '/schedules/sweep', token: TOKEN })
+  expect(firedTask(body)).toBeUndefined()
+  expect(firedTask(`${tag}\nRun the weekly sweep.\n</scheduled-task>`)).toBeUndefined()
+  expect(firedTask(`Please look at this:\n${tag}\n${body}\n</scheduled-task>`)).toBeUndefined()
 })

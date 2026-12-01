@@ -4,6 +4,8 @@
 import type { Action } from '../types'
 
 const LINE = /^Board schedule: (\/schedules\/[a-z0-9][a-z0-9-]*) run ([0-9a-f]{16})$/
+// The tag the Desktop app wraps a fired task's prompt in, as the live check of 1 Dec 2026 saw it.
+const TAG = /^<scheduled-task name="([^"]+)" file="[^"]*">/
 
 /** The first line of the prompt of the task that mirrors the schedule at `path`, carrying the task's run token. */
 export const runLine = (path: string, token: string): string => `Board schedule: ${path} run ${token}`
@@ -41,4 +43,17 @@ export function firedRun(text: string): { schedule: string; token: string } | un
     if (found !== null) return { schedule: found[1]!, token: found[2]! }
   }
   return undefined
+}
+
+/**
+ * The task, schedule and run token of a prompt the Desktop app sent when a
+ * scheduled task fired: the text opens with the app's `<scheduled-task
+ * name="<task id>" file="<SKILL.md path>">` tag, and the task's prompt inside
+ * it carries a run line. Undefined when either is missing.
+ */
+export function firedTask(text: string): { id: string; schedule: string; token: string } | undefined {
+  const tag = TAG.exec(text.trimStart())
+  if (tag === null) return undefined
+  const run = firedRun(text)
+  return run === undefined ? undefined : { id: tag[1]!, ...run }
 }

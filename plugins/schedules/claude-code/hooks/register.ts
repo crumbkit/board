@@ -3,8 +3,9 @@ import type { EngineInterface, PluginOptions, PromptOrigin, Register, TurnComple
 
 import type { Noted } from '../types'
 import { call } from './board'
-import { firedRun } from './prompt'
-import { KEY, PREFIX, held, reconcile } from './reconcile'
+import { firedTask } from './prompt'
+import { reconcile } from './reconcile'
+import { load } from './store'
 
 // The mod mirrors Board schedules into Claude Desktop scheduled tasks at
 // session start and every `interval_minutes` after, and records each turn a
@@ -13,13 +14,13 @@ import { KEY, PREFIX, held, reconcile } from './reconcile'
 
 const noted = atom({ plugin: 'board-schedules', key: 'noted' } as const, null as Noted)
 
-// A prompt from one of these may be a scheduled task firing: the in-process
-// scheduler marks its own, and the Desktop app starts a task's session through
-// the SDK. A prompt the composer marks as typed, or another session sent, is
-// never a run. Text a person types or pastes in Desktop also arrives as sdk or
-// unclassified, so a prompt from these counts only when it carries the run
-// token the mod wrote into that task's stored prompt and keeps in its store.
-const FIRED: readonly PromptOrigin['kind'][] = ['scheduled-trigger', 'sdk', 'unclassified']
+// A Desktop scheduled task's run arrives with the transcript origin
+// {kind: task-notification, subkind: scheduled-trigger}, which Claude Code
+// passes to a hook as the kind scheduled-trigger (live check, 1 Dec 2026). A
+// prompt of any other origin, typed, pasted, sent by the SDK or by another
+// session, is never a run. "Run now" in the app sends the same origin as a
+// timed run, so a run started by hand counts as the schedule's run too.
+const FIRED: PromptOrigin['kind'] = 'scheduled-trigger'
 
 type Config = { board: string; intervalMs: number }
 
@@ -114,10 +115,11 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     try {
-      const fired = FIRED.includes(e.origin.kind) ? firedRun(e.text) : undefined
+      const fired = e.origin.kind === FIRED ? firedTask(e.text) : undefined
       if (fired !== undefined) {
-        const id = PREFIX + fired.schedule.slice('/schedules/'.length)
-        if (held(await $.store.get(KEY))[id]?.token === fired.token) {
+        // The task the app's tag names must be one the mod made for this schedule, with this token.
+        const entry = (await load($))[fired.id]
+        if (entry !== undefined && `/schedules/${entry.schedule}` === fired.schedule && entry.token === fired.token) {
           const started = await $.clock.now()
           await update($, noted, () => ({ schedule: fired.schedule, started }))
         }

@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 
 import type { Mirrored } from '../types'
 import { digest } from '../hooks/cadence'
-import { NOW, daily, row, world } from './world'
+import { NOW, daily, row, skill, skillText, world } from './world'
 import type { World } from './world'
 
 // These prove how a reconcile makes the Desktop app's `board-` scheduled tasks
@@ -16,7 +16,10 @@ const HOUR = 3_600_000
 const TOKEN = 'aaaaaaaaaaaaaaaa'
 const prompt = (name: string, text: string, token = TOKEN) => `Board schedule: /schedules/${name} run ${token}\n\n${text}`
 const hash = (name: string, text: string, cron = '0 9 * * *', token = TOKEN) => digest(prompt(name, text, token), { cronExpression: cron })
-const held = (hash?: string, token = TOKEN) => ({ token, ...(hash === undefined ? {} : { hash }) })
+/** A store entry for the task of schedule `schedule`, as the mod writes one. */
+const held = (hash?: string, token = TOKEN, schedule?: string) => ({ ...(schedule === undefined ? {} : { schedule }), token, ...(hash === undefined ? {} : { hash }) })
+/** The same entry with the schedule named, as every entry the mod now writes names it. */
+const own = (schedule: string, hash?: string, token = TOKEN) => held(hash, token, schedule)
 const mirrored = (w: World) => w.store.mirrored as Mirrored | undefined
 /** The token the mod gave the task `id` when it created it. */
 const tokenOf = (w: World, id: string) => mirrored(w)?.[id]?.token ?? ''
@@ -30,7 +33,8 @@ function current(w: World, name: string, text = 'Go.') {
   w.rows.push(row(name, 'ok'))
   w.records[`/schedules/${name}`] = daily(text)
   w.tasks.set(`board-${name}`, { taskId: `board-${name}`, cronExpression: '0 9 * * *', prompt: prompt(name, text), enabled: true })
-  w.store.mirrored = { ...mirrored(w), [`board-${name}`]: held(hash(name, text)) }
+  w.files.set(skill(`board-${name}`), skillText(`board-${name}`, prompt(name, text)))
+  w.store.mirrored = { ...mirrored(w), [`board-${name}`]: own(name, hash(name, text)) }
 }
 
 test('a reconcile creates, updates, adopts and deletes board- tasks, and leaves every other task alone', async ($, on) => {
@@ -77,9 +81,9 @@ test('a reconcile creates, updates, adopts and deletes board- tasks, and leaves 
   })
   expect(w.tasks.has('daily-standup')).toBe(true)
   expect(mirrored(w)).toEqual({
-    'board-changed': held(hash('changed', 'Now this.', '0 10 * * *')),
-    'board-fresh': held(hash('fresh', 'Go.', '0 9 * * *', fresh), fresh),
-    'board-adopted': held(hash('adopted', 'Kept.')),
+    'board-changed': own('changed', hash('changed', 'Now this.', '0 10 * * *')),
+    'board-fresh': own('fresh', hash('fresh', 'Go.', '0 9 * * *', fresh), fresh),
+    'board-adopted': own('adopted', hash('adopted', 'Kept.')),
   })
   expect(w.status()).toBe('board schedules: 3 mirrored, 1 due, 1 missed')
 })
@@ -157,7 +161,7 @@ test('a refused create leaves no store entry and is named, and the next reconcil
   await clock.advance(HOUR)
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh', 'list_scheduled_tasks', 'create_scheduled_task board-fresh'])
   const token = tokenOf(w, 'board-fresh')
-  expect(mirrored(w)).toEqual({ 'board-fresh': held(hash('fresh', 'Go.', '0 9 * * *', token), token) })
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', hash('fresh', 'Go.', '0 9 * * *', token), token) })
   expect(w.status()).toBe('board schedules: 1 mirrored, 1 due, 0 missed')
 })
 
@@ -176,7 +180,7 @@ test('a board- task whose schedule is gone, and one whose one-shot ran, are each
 
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'delete_scheduled_task board-once', 'delete_scheduled_task board-gone'])
   expect(w.board[1]?.argv).toEqual(['board', '--personal', '--json', 'get', '/schedules/kept'])
-  expect(mirrored(w)).toEqual({ 'board-kept': held(hash('kept', 'Go.')) })
+  expect(mirrored(w)).toEqual({ 'board-kept': own('kept', hash('kept', 'Go.')) })
   expect(w.status()).toBe('board schedules: 1 mirrored, 0 due, 0 missed')
 })
 
@@ -255,7 +259,7 @@ test('a crash before a create, after its token is stored, is repaired by a creat
   await clock.advance(0)
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh'])
   expect(w.calls[1]?.args.prompt).toBe(prompt('fresh', 'Go.'))
-  expect(mirrored(w)).toEqual({ 'board-fresh': held(hash('fresh', 'Go.')) })
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', hash('fresh', 'Go.')) })
 })
 
 test('a crash while storing a new token stops the reconcile before the create, and the next reconcile creates the task', async ($, on) => {
@@ -285,11 +289,11 @@ test('a crash after a create and before its digest is stored leaves a task that 
   await clock.advance(0)
   expect(w.tasks.has('board-fresh')).toBe(true)
   const token = tokenOf(w, 'board-fresh')
-  expect(mirrored(w)).toEqual({ 'board-fresh': held(undefined, token) })
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', undefined, token) })
 
   await clock.advance(HOUR)
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh', 'list_scheduled_tasks'])
-  expect(mirrored(w)).toEqual({ 'board-fresh': held(hash('fresh', 'Go.', '0 9 * * *', token), token) })
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', hash('fresh', 'Go.', '0 9 * * *', token), token) })
 })
 
 test('a crash after an update and before the store write is repaired by the same update again when the list shows no prompt', async ($, on) => {
@@ -304,7 +308,7 @@ test('a crash after an update and before the store write is repaired by the same
   await clock.advance(HOUR)
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'update_scheduled_task board-sweep', 'list_scheduled_tasks', 'update_scheduled_task board-sweep'])
   expect(w.calls[3]?.args).toEqual(w.calls[1]?.args)
-  expect(mirrored(w)).toEqual({ 'board-sweep': held(hash('sweep', 'New.')) })
+  expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'New.')) })
 })
 
 test('a failed list read creates, updates and deletes nothing, and the status line says why', async ($, on) => {
@@ -348,7 +352,7 @@ test('a schedule whose record cannot be read, or that due cannot read, keeps its
   expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; unread: broken, lost')
 })
 
-test('a schedule that comes back after its task was deleted gets a new task with the same id and a new token', async ($, on) => {
+test('a schedule that comes back after its task was deleted gets a fresh id, because the app leaves the old folder and refuses its id', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)
   current(w, 'sweep')
@@ -357,13 +361,17 @@ test('a schedule that comes back after its task was deleted gets a new task with
   await start($)
   await clock.advance(0)
   expect(w.tasks.has('board-sweep')).toBe(false)
+  expect(w.files.has(skill('board-sweep'))).toBe(true)
   w.rows = kept.rows
   w.records = kept.records
   await clock.advance(HOUR)
-  expect(w.tools()).toEqual(['list_scheduled_tasks', 'delete_scheduled_task board-sweep', 'list_scheduled_tasks', 'create_scheduled_task board-sweep'])
-  const token = tokenOf(w, 'board-sweep')
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'delete_scheduled_task board-sweep', 'list_scheduled_tasks', 'create_scheduled_task board-sweep-2'])
+  const token = tokenOf(w, 'board-sweep-2')
   expect(token).not.toBe(TOKEN)
-  expect(mirrored(w)).toEqual({ 'board-sweep': held(hash('sweep', 'Go.', '0 9 * * *', token), token) })
+  expect(w.calls[3]?.args.prompt).toBe(prompt('sweep', 'Go.', token))
+  expect(mirrored(w)).toEqual({ 'board-sweep-2': own('sweep', hash('sweep', 'Go.', '0 9 * * *', token), token) })
+  expect(w.files.get(skill('board-sweep'))).toBe(skillText('board-sweep', prompt('sweep', 'Go.')))
+  expect(w.status()).toBe('board schedules: 1 mirrored, 0 due, 0 missed')
 })
 
 test('a cadence no cron expresses is left unmirrored, keeps any task it had, and is named in the status line', async ($, on) => {
@@ -402,4 +410,223 @@ test('the configured board and interval are used, and the reconcile runs again e
   expect(w.board[0]?.argv).toEqual(['board', '-C', '/boards/home', '--json', 'call', 'schedules.due'])
   await clock.advance(15 * 60_000)
   expect(w.tools()).toEqual(['list_scheduled_tasks', 'list_scheduled_tasks'])
+})
+
+// Every Desktop account on a Mac shares one folder of task prompts, while each
+// account lists its own tasks. These prove that a schedule fires in one
+// account only, the one whose session created its task first, and that a
+// session of another account never drops that account's store entry.
+
+/** The store entry, folder and list entry of `board-sweep`, as the account `other` created it. */
+function inOtherAccount(w: World, entry = true) {
+  w.rows = [row('sweep', 'ok')]
+  w.records = { '/schedules/sweep': daily('Go.') }
+  w.files.set(skill('board-sweep'), skillText('board-sweep', prompt('sweep', 'Go.')))
+  w.elsewhere.set('acct-other', ['board-sweep'])
+  if (entry) w.store.mirrored = { 'board-sweep': own('sweep', hash('sweep', 'Go.')) }
+}
+
+test('a session of a second account leaves a task another account lists to that account and keeps its store entry, and that account still updates it', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w)
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'Go.')) })
+  expect(w.status()).toBe('board schedules: 1 mirrored, 0 due, 0 missed; in another account: board-sweep')
+
+  // The next reconcile runs in the account that lists the task, after the schedule changed.
+  w.elsewhere.clear()
+  w.tasks.set('board-sweep', { taskId: 'board-sweep', cronExpression: '0 9 * * *', prompt: prompt('sweep', 'Go.'), enabled: true })
+  w.records['/schedules/sweep'] = daily('Go further.')
+  await clock.advance(HOUR)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'list_scheduled_tasks', 'update_scheduled_task board-sweep'])
+  expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'Go further.')) })
+})
+
+test('a session of a second account whose store lost the entry still leaves the task to the account that lists it', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w, false)
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(w.status()).toBe('board schedules: 1 mirrored, 0 due, 0 missed; in another account: board-sweep')
+})
+
+test('a hand-made board- task in another account is named taken and never rewritten, here or there', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w, false)
+  w.files.set(skill('board-sweep'), skillText('board-sweep', 'Sweep by hand.'))
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(w.files.get(skill('board-sweep'))).toBe(skillText('board-sweep', 'Sweep by hand.'))
+  expect(mirrored(w)).toBeUndefined()
+  expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; taken: board-sweep')
+})
+
+test('the account that lists a task whose store entry was lost takes the token back from its prompt, with no write', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  current(w, 'sweep')
+  w.store.mirrored = {}
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'Go.')) })
+  expect(w.status()).toBe('board schedules: 1 mirrored, 0 due, 0 missed')
+})
+
+test('a held task that no account lists and whose folder stays, as after a delete by hand, is mirrored again under a fresh id', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w)
+  w.elsewhere.clear()
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-sweep-2'])
+  const token = tokenOf(w, 'board-sweep-2')
+  expect(mirrored(w)).toEqual({ 'board-sweep-2': own('sweep', hash('sweep', 'Go.', '0 9 * * *', token), token) })
+  expect(w.files.get(skill('board-sweep'))).toBe(skillText('board-sweep', prompt('sweep', 'Go.')))
+})
+
+test('with the other accounts unreadable, a held task missing here is neither created again nor dropped', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  inOtherAccount(w)
+  w.accountsReadable = false
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(mirrored(w)).toEqual({ 'board-sweep': own('sweep', hash('sweep', 'Go.')) })
+  expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; other accounts unread: board-sweep')
+})
+
+test('a leftover folder without the mod token and an id another account lists are never touched, and the next free id is used', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('sweep', 'due')]
+  w.records = { '/schedules/sweep': daily('Go.') }
+  w.files.set(skill('board-sweep'), skillText('board-sweep', 'Left over from a task made by hand.'))
+  w.elsewhere.set('acct-other', ['board-sweep-2'])
+  w.files.set(skill('board-sweep-2'), skillText('board-sweep-2', 'Another hand-made task.'))
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-sweep-3'])
+  expect(w.files.get(skill('board-sweep'))).toBe(skillText('board-sweep', 'Left over from a task made by hand.'))
+  expect(w.files.get(skill('board-sweep-2'))).toBe(skillText('board-sweep-2', 'Another hand-made task.'))
+  expect(Object.keys(mirrored(w) ?? {})).toEqual(['board-sweep-3'])
+})
+
+test('an entry whose task another account lists is kept when no schedule owns it, for that account to delete', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.store.mirrored = { 'board-gone': own('gone', 'y') }
+  w.elsewhere.set('acct-other', ['board-gone'])
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(mirrored(w)).toEqual({ 'board-gone': own('gone', 'y') })
+})
+
+test('a refused create of a token stored by an earlier reconcile keeps the entry, and the next reconcile creates with that token', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.store.mirrored = { 'board-fresh': own('fresh') }
+  w.refuse.create_scheduled_task = 'The app is busy.'
+  await start($)
+  await clock.advance(0)
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh') })
+  await clock.advance(HOUR)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh', 'list_scheduled_tasks', 'create_scheduled_task board-fresh'])
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', hash('fresh', 'Go.')) })
+})
+
+// Every session reconciles on its own timer. These prove that one reconcile
+// runs at a time on a Mac, and that a store write changes only its own entry.
+
+test('a reconcile while another session holds the lock calls no tool, writes nothing and says so', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.lock = NOW - 60_000
+  await start($)
+  await clock.advance(0)
+  expect(w.calls).toEqual([])
+  expect(mirrored(w)).toBeUndefined()
+  expect(w.lock).toBe(NOW - 60_000)
+  expect(w.status()).toBe('board schedules: another session is reconciling, the next tick tries again')
+})
+
+test('a lock older than 15 minutes, left by a session that stopped, is taken over and released after the reconcile', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.lock = NOW - 16 * 60_000
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh'])
+  expect(w.lock).toBeUndefined()
+})
+
+test('the lock is released after a reconcile that stops on an error', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.storeSetFails = true
+  await start($)
+  await clock.advance(0)
+  expect(w.status()).toBe('board schedules: the reconcile stopped, the next one repairs it')
+  expect(w.lock).toBeUndefined()
+})
+
+test('a store write keeps an entry another session wrote while the reconcile ran', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.elsewhere.set('acct-other', ['board-other'])
+  w.meanwhile = () => {
+    w.store.mirrored = { ...mirrored(w), 'board-other': own('other', 'h', 'bbbbbbbbbbbbbbbb') }
+  }
+  await start($)
+  await clock.advance(0)
+  const token = tokenOf(w, 'board-fresh')
+  expect(mirrored(w)).toEqual({
+    'board-other': own('other', 'h', 'bbbbbbbbbbbbbbbb'),
+    'board-fresh': own('fresh', hash('fresh', 'Go.', '0 9 * * *', token), token),
+  })
+})
+
+test('a lock folder that cannot be made at all does not stop the reconcile', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on, { TMPDIR: '/nowhere' })
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh'])
+})
+
+test('a held id with no digest whose listed task carries no run line of the mod is named taken and not rewritten', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('sweep', 'due')]
+  w.records = { '/schedules/sweep': daily('Go.') }
+  // Another session stored this token for a create that a hand-made task with the same id got to first.
+  w.store.mirrored = { 'board-sweep': own('sweep') }
+  w.tasks.set('board-sweep', { taskId: 'board-sweep', cronExpression: '0 6 * * 1', prompt: 'Sweep by hand.', enabled: true })
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks'])
+  expect(w.tasks.get('board-sweep')?.prompt).toBe('Sweep by hand.')
+  expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; taken: board-sweep')
 })

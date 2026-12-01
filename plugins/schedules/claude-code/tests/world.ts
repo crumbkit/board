@@ -5,9 +5,22 @@ import type { On } from 'claude-code'
 // server, so the tests see every command the mod runs and every tool it calls.
 // The server's answers copy the app's own texts: a list is pretty-printed JSON,
 // or "No scheduled tasks found." when empty, and a missing task is
-// `Scheduled task "<id>" not found.`
+// `Scheduled task "<id>" not found.` As the live check of 1 Dec 2026 found,
+// every account's prompts share one folder, `~/.claude/scheduled-tasks/<id>/`,
+// which a create makes and a delete leaves; a create whose folder exists is
+// refused; and each account lists its own tasks in its own
+// `scheduled-tasks.json` under the app's support folder.
 
 export const NOW = Date.UTC(2026, 11, 1, 8, 0, 0)
+export const HOME = '/home/me'
+export const TASKS = `${HOME}/.claude/scheduled-tasks`
+export const APP = `${HOME}/Library/Application Support/Claude`
+export const LOCK = '/tmp/me/board-schedules-reconcile.lock'
+const MINE = `${APP}/claude-code-sessions/acct-mine/org-1/scheduled-tasks.json`
+/** The path of the SKILL.md that holds the prompt of the task `id`, in the folder every account shares. */
+export const skill = (id: string) => `${TASKS}/${id}/SKILL.md`
+/** A SKILL.md as the app writes one: front matter, then the prompt. */
+export const skillText = (id: string, prompt: string) => `---\nname: ${id}\ndescription: ${id}\n---\n\n${prompt}\n`
 
 export type Task = { taskId: string; cronExpression?: string; fireAt?: string; prompt?: string; enabled: boolean }
 export type Row = {
@@ -59,7 +72,7 @@ export function world(on: On, env: Record<string, string> = {}) {
     store: {} as Record<string, unknown>,
     /** Each scheduled-tasks tool call, in order. */
     calls: [] as Call[],
-    /** Each `board` command, its argv and its stdin parsed. */
+    /** Each `board` command, its argv and its stdin parsed; the lock's `mkdir` and `rmdir` are left out. */
     board: [] as { argv: readonly string[]; input: unknown }[],
     statuses: [] as (string | undefined)[],
     logs: [] as { text: string; to: string }[],
@@ -68,6 +81,16 @@ export function world(on: On, env: Record<string, string> = {}) {
     /** The `schedules.due` refusal to answer with, as Board prints it. */
     dueFails: undefined as object | undefined,
     listFails: false,
+    /** The files the mod may read, by path: each task's SKILL.md, in the folder every account shares. */
+    files: new Map<string, string>(),
+    /** The task ids each other account lists in its own scheduled-tasks.json, by account. */
+    elsewhere: new Map<string, string[]>(),
+    /** Whether the app's support folder can be listed, for the other accounts' lists. */
+    accountsReadable: true,
+    /** Whether the reconcile lock is held, and since when. */
+    lock: undefined as number | undefined,
+    /** Runs inside the next scheduled-tasks tool call, as another session writing the store meanwhile. */
+    meanwhile: undefined as (() => void) | undefined,
     /** One refusal for the next call of each tool named. */
     refuse: {} as Record<string, string>,
     /** Whether a `$.store.set` throws, as a crash before the write would leave it, after `storeSetSkips` writes succeed. */
@@ -80,6 +103,16 @@ export function world(on: On, env: Record<string, string> = {}) {
 
   on('process.run', (_, e) => {
     const argv = e.argv
+    if (argv[0] === 'mkdir' || argv[0] === 'rmdir') {
+      if (argv[1] !== LOCK) return { value: { exitCode: 1, stdout: '', ...whole, stderr: `mkdir: ${argv[1]}: not the lock` } }
+      if (argv[0] === 'rmdir') {
+        w.lock = undefined
+        return { value: { exitCode: 0, stdout: '', ...whole } }
+      }
+      if (w.lock !== undefined) return { value: { exitCode: 1, stdout: '', ...whole, stderr: `mkdir: ${LOCK}: File exists` } }
+      w.lock = NOW
+      return { value: { exitCode: 0, stdout: '', ...whole } }
+    }
     const stdin = e.init?.stdin
     w.board.push({ argv, input: stdin === undefined || stdin === '' ? undefined : JSON.parse(stdin) })
     const at = argv.indexOf('call')
@@ -119,6 +152,9 @@ export function world(on: On, env: Record<string, string> = {}) {
     if (e.server !== 'scheduled-tasks') throw new Error(`no server ${e.server}`)
     const args = e.args
     w.calls.push({ tool: e.tool, args })
+    const meanwhile = w.meanwhile
+    w.meanwhile = undefined
+    meanwhile?.()
     const id = String(args.taskId ?? '')
     const refused = w.refuse[e.tool]
     if (refused !== undefined) {
@@ -133,22 +169,56 @@ export function world(on: On, env: Record<string, string> = {}) {
         return { value: text(tasks.length === 0 ? 'No scheduled tasks found. Use create_scheduled_task to create one.' : JSON.stringify(tasks, null, 2)) }
       }
       case 'create_scheduled_task': {
-        if (w.tasks.has(id)) return { value: text(`A scheduled task with ID "${id}" already exists.`, true) }
+        if (w.tasks.has(id) || w.files.has(skill(id)))
+          return {
+            value: text(
+              `Nothing was created: the ID "${id}" is already in use on the user's computer (another task's folder has that name). Try "${id}-2".`,
+              true,
+            ),
+          }
         w.tasks.set(id, { taskId: id, prompt: String(args.prompt), enabled: true, ...trigger(args) })
+        w.files.set(skill(id), skillText(id, String(args.prompt)))
         return { value: text(`Created scheduled task "${id}".`) }
       }
       case 'update_scheduled_task': {
         const task = w.tasks.get(id)
         if (task === undefined) return { value: missing }
         w.tasks.set(id, { taskId: id, enabled: task.enabled, prompt: String(args.prompt ?? task.prompt), ...trigger(args) })
+        w.files.set(skill(id), skillText(id, String(args.prompt ?? task.prompt)))
         return { value: text(`Updated scheduled task "${id}".`) }
       }
       case 'delete_scheduled_task': {
+        // The app leaves the task's folder and its SKILL.md on disk.
         if (!w.tasks.delete(id)) return { value: missing }
-        return { value: text(`Deleted scheduled task "${id}".`) }
+        return { value: text(`Deleted scheduled task "${id}". Its SKILL.md stays at ${skill(id)}.`) }
       }
     }
     throw new Error(`no tool ${e.tool}`)
+  })
+
+  const listing = (ids: string[]) => JSON.stringify({ scheduledTasks: ids.map(id => ({ id, enabled: true, filePath: skill(id), madeByClaude: true })) })
+  const account = (path: string) => /^.*\/claude-code-sessions\/([^/]+)\/org-1\/scheduled-tasks\.json$/.exec(path)?.[1]
+  const missingFile = (path: string) => Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: 'ENOENT' })
+  const entry = (name: string, kind: 'file' | 'dir') => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })
+  on('fs.read', (_, e) => {
+    if (e.path === MINE) return { value: listing([...w.tasks.keys()]) }
+    const other = account(e.path)
+    if (other !== undefined && w.elsewhere.has(other)) return { value: listing(w.elsewhere.get(other) ?? []) }
+    const file = w.files.get(e.path)
+    if (file === undefined) throw missingFile(e.path)
+    return { value: file }
+  })
+  on('fs.list', (_, e) => {
+    if (e.path.startsWith(APP) && !w.accountsReadable) throw missingFile(e.path)
+    if (e.path === `${APP}/claude-code-sessions`) return { value: ['acct-mine', ...w.elsewhere.keys()].map(n => entry(n, 'dir')) }
+    if (e.path === `${APP}/local-agent-mode-sessions`) return { value: [] }
+    if (e.path.startsWith(`${APP}/claude-code-sessions/`)) return { value: [entry('org-1', 'dir')] }
+    throw missingFile(e.path)
+  })
+  on('fs.exists', (_, e) => ({ value: w.files.has(e.path) || [...w.files.keys()].some(p => p.startsWith(`${e.path}/`)) }))
+  on('fs.stat', (_, e) => {
+    if (e.path === LOCK && w.lock !== undefined) return { value: { kind: 'dir', size: 0, mtimeMs: w.lock, isLink: false } }
+    throw missingFile(e.path)
   })
 
   on('store.get', (_, e) => ({ value: w.store[e.key] }))
@@ -180,7 +250,7 @@ export function world(on: On, env: Record<string, string> = {}) {
   on('turn.start', () => ({ turnId: 't1' }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('session.id', () => ({ value: 'session-1' }))
-  mock.env(on, { TZ: 'Europe/London', BOARD_MACHINE: 'studio', CLAUDE_CODE_HOST_SESSION_ID: 'local_ab12', ...env })
+  mock.env(on, { TZ: 'Europe/London', BOARD_MACHINE: 'studio', CLAUDE_CODE_HOST_SESSION_ID: 'local_ab12', HOME, TMPDIR: '/tmp/me/', ...env })
   return w
 }
 

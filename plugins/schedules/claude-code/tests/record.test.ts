@@ -7,14 +7,21 @@ import type { World } from './world'
 // These prove that a turn a scheduled task started is recorded as a run of the
 // schedule its prompt names, for the slot that was latest when the turn
 // started, when the main loop's turn ends, with nothing asked of the agent;
-// and that no other turn is recorded. A run is recognised only by the token
-// the mod wrote into the task's prompt and kept in its store, so a typed or
-// pasted schedule line records nothing.
+// and that no other turn is recorded. A run is recognised as the live check of
+// 1 Dec 2026 saw one arrive: a prompt of origin scheduled-trigger, wrapped in
+// the app's `<scheduled-task name="<id>">` tag, holding the run line with the
+// token the mod wrote into that task's prompt and kept in its store.
 
 const TOKEN = '0123456789abcdef'
-const FIRED = `Board schedule: /schedules/sweep run ${TOKEN}\n\nRun the weekly sweep.`
+const LINE = `Board schedule: /schedules/sweep run ${TOKEN}`
+/** A prompt as the app sends a fired task's: its tag, a preamble, then the stored prompt. */
+const wrapped = (id: string, body: string) =>
+  `<scheduled-task name="${id}" file="/home/me/.claude/scheduled-tasks/${id}/SKILL.md">\n` +
+  'This is an automated run of a scheduled task. The user is not present to answer questions.\n\n' +
+  `${body}\n</scheduled-task>`
+const FIRED = wrapped('board-sweep', `${LINE}\n\nRun the weekly sweep.`)
 
-type Kind = 'scheduled-trigger' | 'composer' | 'sdk' | 'unclassified'
+type Kind = 'scheduled-trigger' | 'composer' | 'sdk' | 'unclassified' | 'peer'
 
 async function fire($: Engine, text: string, kind: Kind = 'scheduled-trigger') {
   await $.prompt.submit({ text, wait: false, origin: { kind } } as never)
@@ -28,7 +35,7 @@ const dues = (w: World) => w.board.filter(b => b.argv.includes('schedules.due'))
 function armed(on: Parameters<typeof world>[0], env: Record<string, string> = {}) {
   const w = world(on, env)
   w.server = false
-  w.store.mirrored = { 'board-sweep': { token: TOKEN, hash: 'h' } }
+  w.store.mirrored = { 'board-sweep': { schedule: 'sweep', token: TOKEN, hash: 'h' } }
   return w
 }
 
@@ -79,10 +86,10 @@ test('a scheduled turn that is refused or interrupted records a failed run that 
   ])
 })
 
-test('a desktop session started by the app with the schedule line records its run too', async ($, on) => {
+test('a run in a session with no local_ host id names the session as its agent', async ($, on) => {
   mock.clock(on, { now: NOW })
   const w = armed(on, { CLAUDE_CODE_HOST_SESSION_ID: '' })
-  await fire($, FIRED, 'sdk')
+  await fire($, FIRED)
   await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   expect(runs(w)[0]?.input).toMatchObject({ schedule: '/schedules/sweep', outcome: 'ok', program: 'claude-code', agent: 'session-1' })
 })
@@ -100,39 +107,53 @@ test('a run whose slot cannot be read leaves the slot to schedules.ran', async (
   expect(runs(w)).toHaveLength(2)
 })
 
-for (const kind of ['sdk', 'unclassified', 'scheduled-trigger'] as const) {
-  test(`a prompt of origin ${kind} with the schedule line but no token, a wrong token or only the task tag records nothing`, async ($, on) => {
+test('a scheduled-trigger prompt records nothing without the tag, the run line, the stored token, or a tag naming the task the store holds', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = armed(on)
+  for (const text of [
+    wrapped('board-sweep', 'Board schedule: /schedules/sweep\n\nRun the weekly sweep.'),
+    wrapped('board-sweep', 'Board schedule: /schedules/sweep run ffffffffffffffff\n\nRun the weekly sweep.'),
+    wrapped('board-sweep', `Board schedule: /schedules/other run ${TOKEN}\n\nRun it.`),
+    wrapped('board-sweep', 'Run the skill.'),
+    wrapped('board-other', `${LINE}\n\nRun the weekly sweep.`),
+    `${LINE}\n\nRun the weekly sweep.`,
+  ]) {
+    await fire($, text)
+    await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  }
+  expect(runs(w)).toEqual([])
+  await fire($, FIRED)
+  await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  expect(runs(w).map(r => (r.input as { schedule: string }).schedule)).toEqual(['/schedules/sweep'])
+})
+
+for (const kind of ['sdk', 'unclassified', 'composer', 'peer'] as const) {
+  test(`a prompt of origin ${kind} records nothing, even as the whole fired prompt with its token`, async ($, on) => {
     mock.clock(on, { now: NOW })
     const w = armed(on)
-    for (const text of [
-      'Board schedule: /schedules/sweep\n\nRun the weekly sweep.',
-      'Board schedule: /schedules/sweep run ffffffffffffffff\n\nRun the weekly sweep.',
-      'Board schedule: /schedules/other run 0123456789abcdef\n\nRun it.',
-      '<scheduled-task name="board-sweep" file="/x/SKILL.md">\nRun the skill.\n</scheduled-task>',
-    ]) {
-      await fire($, text, kind)
-      await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
-    }
-    expect(runs(w)).toEqual([])
-    await fire($, FIRED, kind)
+    await fire($, FIRED, kind as never)
     await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
-    expect(runs(w).map(r => (r.input as { schedule: string }).schedule)).toEqual(['/schedules/sweep'])
+    expect(runs(w)).toEqual([])
   })
 }
+
+test('a run of a task the mod gave a fresh id records a run of the schedule its entry names', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const w = armed(on)
+  w.store.mirrored = { 'board-sweep-2': { schedule: 'sweep', token: TOKEN, hash: 'h' } }
+  await fire($, FIRED)
+  await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  expect(runs(w)).toEqual([])
+  await fire($, wrapped('board-sweep-2', `${LINE}\n\nRun the weekly sweep.`))
+  await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
+  expect(runs(w).map(r => (r.input as { schedule: string }).schedule)).toEqual(['/schedules/sweep'])
+})
 
 test('a prompt that holds the token after the store dropped the task records nothing', async ($, on) => {
   mock.clock(on, { now: NOW })
   const w = armed(on)
   w.store.mirrored = {}
   await fire($, FIRED)
-  await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
-  expect(runs(w)).toEqual([])
-})
-
-test('a prompt the person typed records nothing, even when it carries the schedule line and its token', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const w = armed(on)
-  await fire($, FIRED, 'composer')
   await $.turn.complete({ answer: 'Swept.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   expect(runs(w)).toEqual([])
 })
