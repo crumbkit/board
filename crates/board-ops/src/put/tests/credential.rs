@@ -94,11 +94,8 @@ pub(crate) fn credentials(
     deadline: Duration,
 ) -> Credentials {
     let state = scenario.workdir().join("../scan-state");
-    Credentials {
-        gitleaks: Gitleaks::new(program, Vec::new(), state, deadline),
-        allowed: allowed.iter().map(|rule| (*rule).to_owned()).collect(),
-        now: None,
-    }
+    let allowed = allowed.iter().map(|rule| (*rule).to_owned()).collect();
+    Credentials::new(Gitleaks::new(program, Vec::new(), state, deadline), allowed)
 }
 
 fn scanned(scenario: &Scenario) -> Board {
@@ -363,11 +360,7 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
     let path_first = vec![("PATH".to_owned(), fake.workdir().as_os_str().to_owned())];
     let state = scenario.workdir().join("../scan-state");
     let trusted = Gitleaks::new(gitleaks(), path_first, state, Duration::from_secs(30));
-    board.scan_with(Credentials {
-        gitleaks: trusted,
-        allowed: Vec::new(),
-        now: None,
-    });
+    board.scan_with(Credentials::new(trusted, Vec::new()));
     let error = put(&board, "/notes/a", &note(&token, "a")).unwrap_err();
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     let marked = format!("export GH={token} # gitleaks:allow\n");

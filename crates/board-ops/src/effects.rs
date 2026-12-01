@@ -231,7 +231,7 @@ impl EffectError {
                 refusal.with_hint(format!("{earlier}the owner runs `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then run the same put again within 24 hours"))
             }
             Self::CredentialUnshown { .. } => refusal.with_hint(format!("the owner's approval shows the put's UTF-8 text, with each credential redacted, in at most {MAX_DECIDE_BYTES} bytes; store a shorter UTF-8 file, or remove the value; nothing was written")),
-            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential; to change the answer, the owner removes /effects/seen/{id} in the personal board, and the same put asks again")),
+            Self::CredentialRefused { id, .. } => refusal.with_hint(format!("remove the credential. The refusal binds only pending effect {id}: it does not stop a later put of the same bytes, which asks again with a new effect once its ask record is gone or 24 hours have passed. To approve this effect instead, the owner removes /effects/seen/{id} in the personal board and answers it again")),
             // The personal board's own writes allow no rule.
             Self::Write { source } if source.code() == Code::PutCredential => refusal.with_hint("remove the credential from the answer's reason or the text the decide shows; the personal board's writes of answers and pending effects take no --allow-credential"),
             _ => refusal,

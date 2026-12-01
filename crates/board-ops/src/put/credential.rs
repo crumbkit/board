@@ -30,8 +30,8 @@ pub struct Credentials {
     pub gitleaks: Gitleaks,
     pub allowed: Vec<String>,
     /// The time an approval's lapse is checked against: none reads the
-    /// Mac's clock, and a test sets one.
-    pub now: Option<std::time::SystemTime>,
+    /// Mac's clock. Only a test sets one ([`Credentials::at`]).
+    now: Option<std::time::SystemTime>,
 }
 
 /// A finding on a line a write adds. It holds no part of the secret.
@@ -53,6 +53,28 @@ pub struct Credential {
 }
 
 impl Credentials {
+    /// A scan with `gitleaks` that lets the owner approve what `allowed`'s
+    /// rules find, checking an approval's lapse by the Mac's clock.
+    #[must_use]
+    pub const fn new(gitleaks: Gitleaks, allowed: Vec<String>) -> Self {
+        Self {
+            gitleaks,
+            allowed,
+            now: None,
+        }
+    }
+
+    /// The time an approval's lapse is checked against.
+    pub(crate) fn now(&self) -> std::time::SystemTime {
+        self.now.unwrap_or_else(std::time::SystemTime::now)
+    }
+
+    /// Checks an approval's lapse against `now` in place of the clock.
+    #[cfg(test)]
+    pub(crate) const fn at(&mut self, now: std::time::SystemTime) {
+        self.now = Some(now);
+    }
+
     /// The same scan, allowing no rule.
     #[must_use]
     pub fn unallowed(&self) -> Self {

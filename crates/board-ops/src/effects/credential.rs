@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::{EffectError, PENDING, SEEN, Shape, Superseded, landed, read_held, root, seen};
 use crate::board::Board;
-use crate::put::{Credential, Expect, PutError, Removal};
+use crate::put::{Credential, Credentials, Expect, PutError, Removal};
 
 /// The plugin a credential effect names: Board itself, for the owner's put.
 const BOARD: &str = "board";
@@ -175,17 +175,19 @@ impl Board {
             prior: prior.map(|blob| blob.to_string()),
             bytes,
             found,
-            shown: self.shown_for_approval(path, bytes)?,
+            shown: self.shown_for_approval(path, bytes, found)?,
         };
         let personal = self.asker.personal(|| {
             format!("--allow-credential at {path} needs a pending effect in the personal board")
         })?;
-        let now = (self.credentials.as_ref())
-            .and_then(|credentials| credentials.now)
-            .unwrap_or_else(SystemTime::now);
+        let now = (self.credentials.as_ref()).map_or_else(SystemTime::now, Credentials::now);
+        let latest = now + LAPSE;
         let key = request.key();
         let record = read_held(&personal, &format!("{ASKED}/{key}"), EFFECT_TYPE)?;
-        let held = record.and_then(|(value, _)| request.matching(&value));
+        // Board writes a lapse 24 hours after it asks, so one further out
+        // was not written by Board, and the record counts as absent.
+        let held = (record.and_then(|(value, _)| request.matching(&value)))
+            .filter(|(_, lapses)| *lapses <= latest);
         let (effect, superseded) = match held {
             Some((effect, lapses)) if lapses > now => (effect, None),
             held => {
@@ -194,7 +196,7 @@ impl Board {
                 } else {
                     request.stale(&personal).then_some(Superseded::Stale)
                 };
-                (request.effect(&utc(now + LAPSE)), superseded)
+                (request.effect(&utc(latest)), superseded)
             }
         };
         if effect.text.as_ref().map_or(0, String::len) > MAX_DECIDE_BYTES {
@@ -222,10 +224,16 @@ impl Board {
     }
 
     /// `bytes` as the approval shows them: UTF-8 text with each credential
-    /// gitleaks finds shown as `[redacted: <rule>]`. Bytes that are not
-    /// UTF-8, or that gitleaks skips or still flags once cut, cannot be
-    /// shown.
-    fn shown_for_approval(&self, path: &LogicalPath, bytes: &[u8]) -> Result<String, EffectError> {
+    /// gitleaks finds shown as `[redacted: <rule>, ...]` with the lines and
+    /// bytes it hides. Bytes that are not UTF-8, that gitleaks skips or
+    /// still flags once cut, or in which the cut misses one of `found`,
+    /// which the put's scan counted, cannot be shown.
+    fn shown_for_approval(
+        &self,
+        path: &LogicalPath,
+        bytes: &[u8],
+        found: &[&Credential],
+    ) -> Result<String, EffectError> {
         let unshown = |code, why: &str| EffectError::CredentialUnshown {
             path: path.clone(),
             code,
@@ -236,7 +244,10 @@ impl Board {
         let Some(credentials) = &self.credentials else {
             return Ok(text.to_owned());
         };
-        let shown = (credentials.gitleaks.redact_for_approval(text)).map_err(|why| {
+        let counted: Vec<(&str, u64)> = (found.iter())
+            .map(|found| (found.rule.as_str(), found.line))
+            .collect();
+        let shown = (credentials.gitleaks.redact_for_approval(text, &counted)).map_err(|why| {
             let source = PutError::Unscanned {
                 why: why.describe(),
             };
@@ -244,12 +255,7 @@ impl Board {
                 source: Box::new(source),
             }
         })?;
-        shown.ok_or_else(|| {
-            unshown(
-                Code::PutCredential,
-                "gitleaks skips its text or still finds a credential once each is redacted",
-            )
-        })
+        shown.map_err(|why| unshown(Code::PutCredential, why))
     }
 
     /// Writes `asked`'s effect at its id in the personal board, with its ask
@@ -278,30 +284,40 @@ impl Board {
 
     /// Removes the ask record of each of `keys` from the personal board,
     /// once the put they approved has committed, so the same request asks
-    /// again. A record that cannot be removed stays; it admits nothing past
-    /// its signed lapse, and only while the path holds its prior blob.
-    pub(crate) fn forget_credentials(&self, keys: &[String]) {
+    /// again. Returns the path of each record that may still be there,
+    /// which the put report names: while it stays, the same bytes write
+    /// again whenever the path returns to its prior blob, until its signed
+    /// lapse.
+    pub(crate) fn forget_credentials(&self, keys: &[String]) -> Vec<LogicalPath> {
         if keys.is_empty() {
-            return;
+            return Vec::new();
         }
-        let Ok(personal) = self.asker.personal(String::new) else {
-            return;
+        let at = |key: &String| -> LogicalPath {
+            format!("/{ASKED}/{key}")
+                .parse()
+                .expect("a key is 64 hex digits, so the path is well formed")
         };
-        let removals: Vec<Removal> = (keys.iter())
-            .filter_map(|key| {
-                let file = format!("{ASKED}/{key}");
-                let (_, blob) = read_held(&personal, &file, EFFECT_TYPE).ok()??;
-                Some(Removal {
-                    path: format!("/{file}").parse().ok()?,
-                    file: format!("{file}.json"),
+        let Ok(personal) = self.asker.personal(String::new) else {
+            return keys.iter().map(at).collect();
+        };
+        let mut kept = Vec::new();
+        let mut removals = Vec::new();
+        for key in keys {
+            match read_held(&personal, &format!("{ASKED}/{key}"), EFFECT_TYPE) {
+                Ok(Some((_, blob))) => removals.push(Removal {
+                    path: at(key),
+                    file: format!("{ASKED}/{key}.json"),
                     blob,
-                })
-            })
-            .collect();
-        if !removals.is_empty() {
-            let message = "board put: an approved credential was written";
-            let _ = personal.write_answer(&[], &removals, message);
+                }),
+                Ok(None) => {}
+                Err(_) => kept.push(at(key)),
+            }
         }
+        let message = "board put: an approved credential was written";
+        if !removals.is_empty() && personal.write_answer(&[], &removals, message).is_err() {
+            kept.extend(removals.into_iter().map(|removal| removal.path));
+        }
+        kept
     }
 }
 

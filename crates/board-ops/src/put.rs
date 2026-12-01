@@ -382,7 +382,7 @@ impl Board {
             .map_err(|error| Failure::Error(error.into()))?;
         let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
         drop(lock);
-        self.forget_credentials(&approved);
+        let kept_asks = self.forget_credentials(&approved);
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
         for (written, item) in writes.iter_mut().zip(prepared) {
@@ -402,6 +402,7 @@ impl Board {
             removed,
             mended,
             allowed: Credential::stored(scan.found, commit),
+            kept_asks,
             ..PutReport::new(writes, commit)
         })
     }

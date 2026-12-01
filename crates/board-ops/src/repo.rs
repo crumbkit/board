@@ -22,7 +22,10 @@ use crate::read::{GetReport, ReadError};
 #[derive(Clone, Debug, PartialEq)]
 pub enum RepoAdded {
     /// It wrote the record of `remote`, with put's report.
-    Wrote { remote: Remote, report: PutReport },
+    Wrote {
+        remote: Remote,
+        report: Box<PutReport>,
+    },
     /// Something was already at the path of `remote`'s record, so it wrote
     /// nothing.
     Unchanged { remote: Remote },
@@ -209,7 +212,10 @@ impl Board {
         }
         let record = canonical_json(&RepositoryRecord::new(remote.clone()).to_value());
         let report = self.put(remote.path(), Expect::Absent, record.as_bytes())?;
-        Ok(RepoAdded::Wrote { remote, report })
+        Ok(RepoAdded::Wrote {
+            remote,
+            report: Box::new(report),
+        })
     }
 }
 

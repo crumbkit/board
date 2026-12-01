@@ -167,6 +167,7 @@ impl Host for Mac {
             mended: Vec::new(),
             referenced_softly: Vec::new(),
             allowed: Vec::new(),
+            kept_asks: Vec::new(),
         })
     }
     fn call(

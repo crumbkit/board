@@ -142,9 +142,5 @@ pub(crate) fn credentials(context: &Context, allowed: &[String]) -> Option<Crede
         ),
         None => Gitleaks::without_cache(program, variables, Gitleaks::DEADLINE),
     };
-    Some(Credentials {
-        gitleaks,
-        allowed: allowed.to_vec(),
-        now: None,
-    })
+    Some(Credentials::new(gitleaks, allowed.to_vec()))
 }

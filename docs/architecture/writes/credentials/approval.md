@@ -21,10 +21,13 @@ naming the board root, plugin `board`, op `put` and the landed path.
   length of the exact bytes the put writes; `replaces blob <hex>` or
   `creates the file`; `lapses <time>`, 24 hours after Board asked, in UTC
   to the microsecond; each finding's rule, line and pointer; and the bytes
-  as text, with each span gitleaks finds shown as `[redacted: <rule>]`.
-- The redaction cuts through the same windows and spans as a refusal's
-  `*` (`Gitleaks::redact_for_approval`), and a second scan of the result
-  must find nothing. The effect never holds the credential.
+  as text, with each span gitleaks finds shown as
+  `[redacted: <rule>, lines <a>-<b>, <n> bytes]`, so the owner sees how
+  much each cut hides, including any non-secret lines inside it.
+- The redaction (`Gitleaks::redact_for_approval`) cuts the spans a
+  refusal's `*` cuts. Board refuses with `board::put::credential` unless
+  it cuts each finding the put's scan counted and a second scan finds
+  nothing. The effect never holds the credential.
 - Bytes that are not UTF-8 refuse with `board::json::not_utf8`, and a text
   over 1 MiB with `board::json::too_large`, before anything is written,
   because the owner could not read what they approve.
@@ -43,7 +46,8 @@ findings: everything the id covers except the lapse.
 
 - Board uses the record only when the effect it rebuilds for this request
   with the record's lapse line equals the record, so its id recomputes,
-  and the lapse is later than now by the Mac's clock.
+  and the lapse is later than now and at most 24 hours after now by the
+  Mac's clock.
 - Otherwise Board builds a new effect lapsing 24 hours from now, so its id
   is new. The record is unsigned and only selects which signed effect to
   check, so an edited or forged record can point only at an approval the
@@ -65,8 +69,11 @@ findings: everything the id covers except the lapse.
 - The same put then finds the ask record and the approval, checks its
   signature against the allowed signers file, and writes, still under the
   lock that read `prior`. After the commit it removes the ask record, so
-  the same request asks again with a new lapse. A refusal refuses with
-  `board::settings::refused`, and a bad signature with
+  the same request asks again with a new lapse. When it cannot remove the
+  record, the put report's `kept_asks` names it and the command line
+  warns. A refusal refuses with `board::settings::refused` while the ask
+  record stands; once it is gone or lapsed, the same put asks again with
+  a new effect, as the hint says. A bad signature refuses with
   `board::settings::unsigned`. Other bytes, another path or another prior
   blob are another effect.
 - Only the command line takes the flag, so a plugin's put never asks.
@@ -74,12 +81,11 @@ findings: everything the id covers except the lapse.
 ## Bounds
 
 - One approval admits a write only while the path holds its prior blob
-  and only before its signed lapse. A new file has no prior blob, so a
-  write, a removal and the same put again rebuild the same request; the
-  removed ask record makes that re-run ask again. An agent that restores
-  the ask record can replay the same bytes while the path holds no file,
-  until the signed lapse; only a signed time is safe from writers of the
-  personal board.
+  and only before its signed lapse, which Board uses only when it is at
+  most 24 hours after now. An agent that restores the ask record can
+  replay the same bytes while the path holds its prior blob, or no file
+  for a new one, until that lapse. A record lapsing later counts as
+  absent, so no unsigned record extends an approval past 24 hours.
 - The lapse uses the Mac's clock.
 - The digest in the effect's text is public: the personal board is
   pushed, so anyone who reads its remote can compute the SHA-256 of a

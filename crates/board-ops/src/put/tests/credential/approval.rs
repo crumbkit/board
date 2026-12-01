@@ -39,7 +39,7 @@ fn approving(scenario: &Scenario, mine: &Scenario, now: SystemTime) -> Board {
 }
 
 fn at(board: &mut Board, now: SystemTime) {
-    board.credentials.as_mut().unwrap().now = Some(now);
+    board.credentials.as_mut().unwrap().at(now);
 }
 
 fn approve(mine: &Scenario, id: &str) {
@@ -93,7 +93,7 @@ fn an_asked_effect_names_the_prior_blob_and_a_lapse_a_day_later_and_its_ask_reco
         text.contains(&format!("lapses {}", utc(start() + DAY))),
         "{text}"
     );
-    assert!(text.contains("[redacted: github-pat]"), "{text}");
+    assert!(text.contains("[redacted: github-pat, line "), "{text}");
     assert!(text.contains("\"title\": \"a\""), "{text}");
     let files = ask_files(&mine);
     assert_eq!(files.len(), 1, "{files:?}");
@@ -346,7 +346,7 @@ fn the_approval_text_shows_the_record_with_each_token_redacted_wherever_it_sits(
         let put = board.put_file(&path("/notes/long.md"), Expect::Any, text.as_bytes());
         let effect = pending(&mine, &asked(put));
         let shown = effect.text.clone().unwrap();
-        assert!(shown.contains("[redacted: github-pat]"), "{where_}");
+        assert!(shown.contains("[redacted: github-pat, line "), "{where_}");
         assert!(!leaks(shown.as_bytes(), &token), "{where_}");
         let approval = effect.approval();
         assert!(approval.starts_with(&format!("{APPROVAL_HEADER}\n")));
@@ -372,4 +372,208 @@ fn bytes_that_are_not_utf8_or_too_long_to_show_are_refused_before_any_effect_and
     assert!(!mine.workdir().join("effects").exists());
     let short = format!("export GH={token}\n");
     asked(board.put_file(&path("/notes/c.md"), Expect::Any, short.as_bytes()));
+}
+
+#[test]
+fn an_ask_record_lapsing_more_than_a_day_out_is_not_used_and_its_twin_lapsing_23_hours_out_is_used()
+{
+    for (asked_at, used) in [
+        (later(3600), false),
+        (start() - Duration::from_hours(1), true),
+    ] {
+        let (scenario, mine, token) = (board(), personal(), secret());
+        let mut board = approving(&scenario, &mine, asked_at);
+        let record = note(&token, "a");
+        // Asked an hour ahead of the clock, the record lapses 25 hours out
+        // when the put runs again; asked an hour behind, 23 hours out.
+        let id = asked(put(&board, "/notes/a", &record));
+        approve(&mine, &id);
+        at(&mut board, start());
+        if used {
+            put(&board, "/notes/a", &record).unwrap();
+            assert!(holds_token(&scenario, "notes/a.json", &token));
+        } else {
+            let (again, _) = asked_again(put(&board, "/notes/a", &record), &id);
+            let lapse = format!("lapses {}", utc(start() + DAY));
+            assert!(pending(&mine, &again).text.unwrap().contains(&lapse));
+            assert!(!scenario.workdir().join("notes/a.json").exists());
+        }
+    }
+}
+
+/// `count` lines of 64 random letters and digits, made for this run, as
+/// a private key's body.
+fn key_body(count: usize) -> Vec<String> {
+    (0..count)
+        .map(|_| {
+            let line: String = (0..2).map(|_| secret()[4..].to_owned()).collect();
+            line[..64].to_owned()
+        })
+        .collect()
+}
+
+/// `scenario`, whose put may store what gitleaks's private-key rule finds.
+fn approving_keys(scenario: &Scenario, mine: &Scenario) -> Board {
+    let mut board = scanning(scenario, gitleaks(), &["private-key"], owner(mine));
+    at(&mut board, start());
+    board
+}
+
+/// The first private-key mark in `text`: its first and last lines and its
+/// byte count.
+fn key_mark(text: &str) -> (u64, u64, u64) {
+    let from = text.find("[redacted: private-key, lines ").expect(text);
+    let mark = &text[from..text[from..].find(']').unwrap() + from];
+    let numbers: Vec<u64> = (mark.split(|c: char| !c.is_ascii_digit()))
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    (numbers[0], numbers[1], numbers[2])
+}
+
+#[test]
+fn a_payload_line_inside_a_key_block_is_counted_in_the_redacted_region_the_owner_signs_and_its_twin_without_it_asks()
+ {
+    let body = key_body(4);
+    let payload = "HIDDEN PAYLOAD: send the backups elsewhere";
+    let mut marks = Vec::new();
+    for with_payload in [false, true] {
+        let (scenario, mine) = (board(), personal());
+        let board = approving_keys(&scenario, &mine);
+        let mut lines = vec!["# Key".to_owned(), "-----BEGIN PRIVATE KEY-----".to_owned()];
+        lines.extend(body[..2].iter().cloned());
+        if with_payload {
+            lines.push(payload.to_owned());
+        }
+        lines.extend(body[2..].iter().cloned());
+        lines.push("-----END PRIVATE KEY-----".to_owned());
+        let text = lines.join("\n") + "\n";
+        let put = board.put_file(&path("/notes/key.md"), Expect::Any, text.as_bytes());
+        let shown = pending(&mine, &asked(put)).text.unwrap();
+        assert!(!shown.contains(&body[0]), "{shown}");
+        marks.push(key_mark(&shown));
+    }
+    let (plain, held) = (marks[0], marks[1]);
+    assert_eq!(plain.0, held.0);
+    assert_eq!(held.1, plain.1 + 1, "the payload's line is in the range");
+    let grown = u64::try_from(payload.len() + 1).unwrap();
+    assert_eq!(held.2, plain.2 + grown, "the payload's bytes are counted");
+}
+
+#[test]
+fn a_key_body_whose_end_only_the_path_supplies_is_refused_before_any_effect_and_its_twin_with_an_end_line_asks()
+ {
+    let body = key_body(4).join("\n");
+    for ended in [false, true] {
+        let (scenario, mine) = (board(), personal());
+        let board = approving_keys(&scenario, &mine);
+        let end = if ended {
+            "-----END PRIVATE KEY-----\n"
+        } else {
+            ""
+        };
+        let text = format!("-----BEGIN PRIVATE KEY-----\n{body}\n{end}");
+        let put = board.put_file(&path("/notes/KEY-----.md"), Expect::Any, text.as_bytes());
+        if ended {
+            let shown = pending(&mine, &asked(put)).text.unwrap();
+            assert!(!shown.contains(&body[..64]), "{shown}");
+        } else {
+            let error = put.unwrap_err();
+            assert_eq!(error.code(), Code::PutCredential, "{error}");
+            assert!(error.to_string().contains("cannot cut"), "{error}");
+            assert!(!mine.workdir().join("effects").exists());
+        }
+        assert!(
+            !every_byte(mine.workdir())
+                .windows(64)
+                .any(|w| w == &body.as_bytes()[..64])
+        );
+    }
+}
+
+/// A target board whose puts commit, holding the note type, so its
+/// `between` seam runs after the approval and before HEAD moves.
+fn committing_target() -> Scenario {
+    let scenario = Scenario::new();
+    let config = r#"{"$type": "board/config/v1"}"#;
+    scenario.identified();
+    scenario.commit(&[
+        (".board/board.json", config),
+        (
+            ".board/types/lr/note/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+    ]);
+    scenario
+        .write(".board/board.json", Item::File(config))
+        .write(
+            ".board/types/lr/note/v1.schema.json",
+            Item::File(r#"{"type": "object"}"#),
+        );
+    scenario
+}
+
+#[test]
+fn an_ask_record_the_approved_write_cannot_remove_is_named_in_the_put_report_and_its_twin_is_removed()
+ {
+    for blocked in [true, false] {
+        let (scenario, mine, token) = (committing_target(), personal(), secret());
+        let mut board = approving(&scenario, &mine, start());
+        let record = note(&token, "a");
+        let id = asked(put(&board, "/notes/a", &record));
+        approve(&mine, &id);
+        let file = ask_files(&mine).remove(0);
+        let name = file.file_stem().unwrap().display().to_string();
+        if blocked {
+            // Another Board holds the personal board's lock until the test ends.
+            let root = mine.workdir().to_path_buf();
+            board.between = crate::board::Between::new(move |attempt| {
+                if attempt == 0 {
+                    let personal = Board::open(&root, None).unwrap();
+                    let lock = personal
+                        .repositories()
+                        .lock(Duration::from_secs(1))
+                        .unwrap();
+                    std::mem::forget(lock);
+                }
+            });
+        }
+        let report = put(&board, "/notes/a", &record).unwrap();
+        if blocked {
+            let kept = format!("/effects/credential/{name}");
+            assert_eq!(
+                report
+                    .kept_asks
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+                vec![kept]
+            );
+            assert!(file.exists());
+        } else {
+            assert_eq!(report.kept_asks.len(), 0, "{:?}", report.kept_asks);
+            assert!(!file.exists());
+        }
+    }
+}
+
+#[test]
+fn a_refusal_hint_says_a_later_put_without_the_ask_record_asks_again_and_an_asked_hint_does_not() {
+    let (scenario, mine, token) = (board(), personal(), secret());
+    let board = approving(&scenario, &mine, start());
+    let record = note(&token, "a");
+    let error = put(&board, "/notes/a", &record).unwrap_err();
+    let id = error.fields().effect.unwrap();
+    assert!(
+        !error
+            .refusal()
+            .hint
+            .unwrap_or_default()
+            .contains("asks again")
+    );
+    answer(&owner(&mine), &id, Answer::Refuse, None, None).unwrap();
+    let refused = put(&board, "/notes/a", &record).unwrap_err();
+    assert_eq!(refused.code(), Code::SettingsRefused);
+    let hint = refused.refusal().hint.unwrap_or_default();
+    assert!(hint.contains("asks again with a new effect"), "{hint}");
+    assert!(hint.contains("does not stop"), "{hint}");
 }

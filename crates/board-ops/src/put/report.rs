@@ -48,6 +48,9 @@ pub struct PutReport {
     /// The credentials the owner approved this write storing, each of
     /// which autosync refuses to push until its fingerprint is listed.
     pub allowed: Vec<Credential>,
+    /// The ask record of each approved credential this write stored that
+    /// Board could not remove from the personal board afterwards.
+    pub kept_asks: Vec<LogicalPath>,
 }
 
 impl PutReport {
@@ -61,6 +64,7 @@ impl PutReport {
             mended: Vec::new(),
             referenced_softly: Vec::new(),
             allowed: Vec::new(),
+            kept_asks: Vec::new(),
         }
     }
 

@@ -46,36 +46,59 @@ impl Gitleaks {
     /// `text` as the owner's approval of a credential shows it: each span
     /// gitleaks finds a credential in, cut through the same windows and
     /// spans as [`Gitleaks::redact`](super::Gitleaks::redact), shown as
-    /// `[redacted: <rule>]`. `None` when gitleaks skips the text, or still
-    /// finds a credential once it is cut, since the approval then cannot
-    /// show it.
-    pub fn redact_for_approval(&self, text: &str) -> Result<Option<String>, Unscanned> {
+    /// `[redacted: <rule>, line <n>, <b> bytes]` or `lines <a>-<b>`, so the
+    /// text the owner signs says how much each cut hides. `Err` says why
+    /// it cannot be shown: gitleaks skips the text, a finding the put's
+    /// scan counted, a rule and a line, is not among those cut here, or
+    /// gitleaks still finds a credential once the text is cut.
+    pub fn redact_for_approval(
+        &self,
+        text: &str,
+        counted: &[(&str, u64)],
+    ) -> Result<Result<String, &'static str>, Unscanned> {
+        const SKIPPED: &str = "gitleaks skips its text";
         let (input, starts) = joined(&[text.to_owned()]);
-        if input.is_empty() {
-            return Ok(Some(String::new()));
-        }
-        let found = match self.stdin(input.as_bytes()) {
-            Err(Unscanned::Skipped) => return Ok(None),
-            found => found?,
+        let found = if input.is_empty() {
+            Vec::new()
+        } else {
+            match self.stdin(input.as_bytes()) {
+                Err(Unscanned::Skipped) => return Ok(Err(SKIPPED)),
+                found => found?,
+            }
         };
-        let (from, to) = starts[0];
+        let covered = |(rule, line): &(&str, u64)| {
+            (found.iter()).any(|finding| {
+                finding.rule == *rule
+                    && (finding.line..=finding.end_line.max(finding.line)).contains(line)
+            })
+        };
+        if !counted.iter().all(covered) {
+            return Ok(Err(
+                "gitleaks finds a credential across the end of the text, so the approval cannot cut it out",
+            ));
+        }
+        let (from, to) = starts.first().copied().unwrap_or_default();
         let lines = line_starts(&input);
         let cuts = (found.iter()).filter_map(|finding| {
             let (start, end) = span(&input, &lines, finding);
             let (start, end) = (start.max(from), end.min(to));
-            (start < end).then(|| {
-                (
-                    start - from,
-                    end - from,
-                    format!("[redacted: {}]", finding.rule),
-                )
-            })
+            (start < end).then(|| (start - from, end - from, finding.rule.as_str()))
         });
-        let shown = cut_marked(text, cuts.collect());
+        let shown = cut_marked(text, cuts.collect(), |rule, (start, end)| {
+            let line = |at: usize| text[..at].matches('\n').count() + 1;
+            let (first, last) = (line(start), line(end.saturating_sub(1).max(start)));
+            let lines = if first == last {
+                format!("line {first}")
+            } else {
+                format!("lines {first}-{last}")
+            };
+            format!("[redacted: {rule}, {lines}, {} bytes]", end - start)
+        });
         let (checked, _) = joined(std::slice::from_ref(&shown));
         match self.stdin(checked.as_bytes()) {
-            Err(Unscanned::Skipped) => Ok(None),
-            found => Ok(found?.is_empty().then_some(shown)),
+            Err(Unscanned::Skipped) => Ok(Err(SKIPPED)),
+            found if found.as_ref().is_ok_and(Vec::is_empty) => Ok(Ok(shown)),
+            found => found.map(|_| Err("gitleaks still finds a credential once each is redacted")),
         }
     }
 }
@@ -131,17 +154,21 @@ pub(super) fn span(input: &str, lines: &[usize], finding: &Reported) -> (usize, 
 /// `text` with each of `cuts`, byte ranges, shown as `*`, each widened to
 /// whole characters and overlapping ones joined.
 pub(super) fn cut_out(text: &str, cuts: Vec<(usize, usize)>) -> String {
-    let marked = (cuts.into_iter()).map(|(start, end)| (start, end, REDACTED.to_owned()));
-    cut_marked(text, marked.collect())
+    let marked = (cuts.into_iter()).map(|(start, end)| (start, end, ()));
+    cut_marked(text, marked.collect(), |(), _| REDACTED.to_owned())
 }
 
-/// `text` with each of `cuts`, byte ranges, shown as its mark, each widened
-/// to whole characters and overlapping ones joined under the first's mark.
-fn cut_marked(text: &str, mut cuts: Vec<(usize, usize, String)>) -> String {
+/// `text` with each of `cuts`, byte ranges, widened to whole characters
+/// and overlapping ones joined under the first's tag, shown as what `mark`
+/// makes of its tag and the joined range.
+fn cut_marked<T: Ord + Copy>(
+    text: &str,
+    mut cuts: Vec<(usize, usize, T)>,
+    mark: impl Fn(T, (usize, usize)) -> String,
+) -> String {
     cuts.sort_unstable();
-    let mut out = String::with_capacity(text.len());
-    let mut at = 0;
-    for (start, end, mark) in cuts {
+    let mut joined: Vec<(usize, usize, T)> = Vec::with_capacity(cuts.len());
+    for (start, end, tag) in cuts {
         let mut start = start.min(text.len());
         while !text.is_char_boundary(start) {
             start -= 1;
@@ -150,13 +177,16 @@ fn cut_marked(text: &str, mut cuts: Vec<(usize, usize, String)>) -> String {
         while !text.is_char_boundary(end) {
             end += 1;
         }
-        if end <= at {
-            continue;
+        match joined.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => joined.push((start, end, tag)),
         }
-        if start >= at {
-            out.push_str(&text[at..start]);
-            out.push_str(&mark);
-        }
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end, tag) in joined {
+        out.push_str(&text[at..start]);
+        out.push_str(&mark(tag, (start, end)));
         at = end;
     }
     out.push_str(&text[at..]);

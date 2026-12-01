@@ -89,8 +89,14 @@ fn put_as(printer: Printer, report: &PutReport, text: String, note: Option<Strin
             ),
         })
     });
+    let kept = (report.kept_asks.iter()).map(|path| {
+        Note::Always(format!(
+            "warning: the ask record {path} in the personal board could not be removed after the approved write; while it stays, the same put writes again whenever the path holds its earlier content, until the approval lapses, so the owner removes it"
+        ))
+    });
     let notes = (dropped.chain(notes).chain(temporary))
         .chain(allowed)
+        .chain(kept)
         .chain(softly(report).map(Note::Always))
         .chain(note.map(Note::Text));
     printer.noted(PUT, answer, notes.collect())
