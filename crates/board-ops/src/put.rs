@@ -378,16 +378,17 @@ impl Board {
         } else {
             None
         };
-        Self::apply(repository, &lock, (prepared, &written), removed)
-            .map_err(|error| Failure::Error(error.into()))?;
-        let commit = self.finish_put(&lock, staged, seen, &files, message, writes.clone())?;
+        // From here files change, so the approvals are spent even if the put fails.
+        let spent = self.spend_credentials(approved);
+        let finished = (Self::apply(repository, &lock, (prepared, &written), removed))
+            .map_err(|error| Failure::Error(error.into()))
+            .and_then(|()| self.finish_put(&lock, staged, seen, &files, message, writes.clone()));
         drop(lock);
-        // Through a mount, the root board removes them once it is unlocked.
-        let kept_asks = if self.through_mount() {
-            approved
-        } else {
-            self.forget_credentials(&approved)
-        };
+        let kept_asks = self.forget_credentials(&spent);
+        let commit = finished.map_err(|failure| match failure {
+            Failure::Error(error) => Failure::Error(credential::naming_kept(error, &kept_asks)),
+            lines @ Failure::Lines(_) => lines,
+        })?;
         let mut view = self.repositories().snapshot().map_err(ResolveError::Git);
         let root = &mut self.repositories().root().reader();
         for (written, item) in writes.iter_mut().zip(prepared) {

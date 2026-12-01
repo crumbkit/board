@@ -10,7 +10,7 @@ use board_model::{LogicalPath, ObjectId, parse_json};
 
 use board_tree::Lock;
 
-use super::{Failure, Prepared, PutError, WriteError};
+use super::{Failure, Prepared, PutError, Redacted, WriteError};
 use crate::board::Board;
 use crate::effects::{Approval, EffectError};
 use crate::gitleaks::Gitleaks;
@@ -37,6 +37,9 @@ pub struct Credentials {
     /// ask records to the root, which makes them once that lock is
     /// released, since the root may be the personal board.
     through_mount: bool,
+    /// The ask records of the approvals a put reached through a mount
+    /// used, which the root removes once its lock is released.
+    spent: std::cell::RefCell<Vec<LogicalPath>>,
 }
 
 /// A finding on a line a write adds. It holds no part of the secret.
@@ -70,6 +73,7 @@ impl Credentials {
             allowed,
             now: None,
             through_mount: false,
+            spent: std::cell::RefCell::new(Vec::new()),
         }
     }
 
@@ -97,6 +101,30 @@ impl Credentials {
             ..self.clone()
         }
     }
+}
+
+/// `error`, a put that failed after it changed files an approval admitted,
+/// with its hint naming each of `kept`, the ask records Board could not
+/// remove, so the owner removes them.
+pub(crate) fn naming_kept(error: PutError, kept: &[LogicalPath]) -> PutError {
+    if kept.is_empty() {
+        return error;
+    }
+    let kept: Vec<&str> = kept.iter().map(LogicalPath::as_str).collect();
+    let note = format!(
+        "the personal board still holds the ask record {}; while it stays, the same put writes again whenever the path holds its earlier content, until the approval lapses, so the owner removes it",
+        kept.join(", ")
+    );
+    let hint = match error.refusal().hint {
+        Some(hint) => format!("{hint}; {note}"),
+        None => note,
+    };
+    PutError::Redacted(Box::new(Redacted {
+        code: error.code(),
+        message: error.to_string(),
+        hint: Some(hint),
+        fields: error.fields(),
+    }))
 }
 
 /// What the scan of one write found.
@@ -508,6 +536,26 @@ impl Board {
             }
         }
         Ok((lock, approved))
+    }
+
+    /// `asks`, the ask records of the approvals a write used, once it starts
+    /// to change files, so they are removed even if the write then fails.
+    /// Reached through a mount, the root removes them once its own lock is
+    /// released, so they are kept for it and none are returned.
+    pub(crate) fn spend_credentials(&self, asks: Vec<LogicalPath>) -> Vec<LogicalPath> {
+        match &self.credentials {
+            Some(credentials) if credentials.through_mount => {
+                credentials.spent.borrow_mut().extend(asks);
+                Vec::new()
+            }
+            _ => asks,
+        }
+    }
+
+    /// The ask records a put reached through this board spent, for the root
+    /// to remove.
+    pub(crate) fn spent_credentials(&self) -> Vec<LogicalPath> {
+        (self.credentials.as_ref()).map_or_else(Vec::new, |credentials| credentials.spent.take())
     }
 
     /// Whether a put reached this board through a mount.

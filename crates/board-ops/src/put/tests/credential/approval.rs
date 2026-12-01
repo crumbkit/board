@@ -7,13 +7,15 @@
 //! approval text shows the record with each credential redacted.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use board_model::{APPROVAL_HEADER, Answer, Code, Effect, parse_json, utc};
 use board_scenario::{Item, Scenario};
 
 use super::{
-    asked, board, every_byte, gitleaks, note, owner, path, pending, personal, put, scanning, secret,
+    asked, board, every_byte, gitleaks, moving_head, note, owner, path, pending, personal, put,
+    scanning, secret,
 };
 use crate::Board;
 use crate::effects::answer;
@@ -654,4 +656,39 @@ fn a_refusal_hint_says_a_later_put_without_the_ask_record_asks_again_and_an_aske
     let hint = refused.refusal().hint.unwrap_or_default();
     assert!(hint.contains("asks again with a new effect"), "{hint}");
     assert!(hint.contains("does not stop"), "{hint}");
+}
+
+#[test]
+fn an_approved_put_whose_commit_fails_after_its_files_are_applied_removes_or_names_its_ask_record_and_its_twin_writes()
+ {
+    for (fails, blocked) in [(true, false), (true, true), (false, false)] {
+        let (mine, token) = (personal(), secret());
+        let shared = Arc::new(Mutex::new(committing_target()));
+        let mut board = approving(&shared.lock().unwrap(), &mine, start());
+        let record = note(&token, "a");
+        let id = asked(put(&board, "/notes/a", &record));
+        approve(&mine, &id);
+        if fails {
+            moving_head(&mut board, &shared, "notes/a.json", "{}".to_owned());
+        }
+        let held = Board::open(mine.workdir(), None).unwrap();
+        let lock = blocked.then(|| held.repositories().lock(Duration::from_secs(1)).unwrap());
+        let result = put(&board, "/notes/a", &record);
+        drop(lock);
+        if !fails {
+            result.unwrap();
+            assert_eq!(ask_files(&mine).len(), 0);
+            continue;
+        }
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), Code::PutHeadMoved, "{error}");
+        let hint = error.refusal().hint.unwrap_or_default();
+        if blocked {
+            assert!(hint.contains("/effects/credential/"), "{hint}");
+            assert_eq!(ask_files(&mine).len(), 1);
+        } else {
+            assert!(!hint.contains("/effects/credential/"), "{hint}");
+            assert_eq!(ask_files(&mine).len(), 0);
+        }
+    }
 }

@@ -237,6 +237,45 @@ impl Board {
         }
     }
 
+    /// The ask records in the personal board for a put of `bytes` at `file`
+    /// in this board, whatever blob they replace, when the put names a rule
+    /// with `--allow-credential`. A put through a mount that finds its
+    /// mounted commit already made spends them, since the bytes are stored.
+    pub(crate) fn asks_naming(&self, file: &str, bytes: &[u8]) -> Vec<LogicalPath> {
+        if self.allowed_credentials().is_empty() {
+            return Vec::new();
+        }
+        let Ok(personal) = self.asker.personal(String::new) else {
+            return Vec::new();
+        };
+        let on_disk = self.repository().landing(file);
+        let shape = if is_json_file(&on_disk) {
+            Shape::Record
+        } else {
+            Shape::File
+        };
+        let (board, landed) = (root(self), landed(&on_disk, shape));
+        let writes = format!("\nwrites sha256:{} ", Digest::of(bytes).hex());
+        let directory = personal.repository().path().join(ASKED);
+        let entries = std::fs::read_dir(directory).into_iter().flatten().flatten();
+        let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+        let keys = names.filter_map(|name| name.strip_suffix(".json").map(str::to_owned));
+        keys.filter(|key| {
+            let held = read_held(&personal, &format!("{ASKED}/{key}"), EFFECT_TYPE);
+            let effect = held
+                .ok()
+                .flatten()
+                .and_then(|(value, _)| Effect::from_value(&value).ok());
+            effect.is_some_and(|effect| {
+                effect.board == board
+                    && effect.path == landed
+                    && effect.text.is_some_and(|text| text.contains(&writes))
+            })
+        })
+        .filter_map(|key| format!("/{ASKED}/{key}").parse().ok())
+        .collect()
+    }
+
     /// `bytes` as the approval shows them: UTF-8 text with each credential
     /// gitleaks finds shown as `[redacted: <rule>, ...]` with the lines and
     /// bytes it hides. Bytes that are not UTF-8, that gitleaks skips or

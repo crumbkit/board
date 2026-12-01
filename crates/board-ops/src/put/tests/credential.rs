@@ -3,6 +3,7 @@
 //! `--allow-credential`. The scan tests run the real gitleaks on scratch
 //! boards; the signer is a software key in place of Touch ID.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use board_model::{Answer, Code, Effect, LogicalPath, Seen, canonical_json, parse_json};
@@ -921,6 +922,105 @@ fn an_ask_record_a_put_through_a_mount_cannot_remove_is_named_in_its_report_and_
             assert_eq!(ask_records(&mine), 1);
         } else {
             assert_eq!(kept.len(), 0, "{kept:?}");
+            assert_eq!(ask_records(&mine), 0);
+        }
+    }
+}
+
+/// Commits what HEAD holds with `file` holding `text`, as another program
+/// would.
+fn commit_beside(scenario: &Scenario, file: &str, text: &str) {
+    let mut files = scenario.head().unwrap().files;
+    files.insert(file.to_owned(), text.as_bytes().to_vec());
+    let files: Vec<(String, String)> = (files.into_iter())
+        .map(|(at, bytes)| (at, String::from_utf8(bytes).unwrap()))
+        .collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(a, t)| (a.as_str(), t.as_str()))
+        .collect();
+    scenario.commit(&files);
+}
+
+/// Makes `board`'s next commit fail as `head_moved` after its files are
+/// applied: its `between` seam commits `file` holding `text` in `shared`
+/// on the first attempt.
+fn moving_head(board: &mut Board, shared: &Arc<Mutex<Scenario>>, file: &'static str, text: String) {
+    let shared = Arc::clone(shared);
+    board.between = crate::board::Between::new(move |attempt| {
+        if attempt == 0 {
+            commit_beside(&shared.lock().unwrap(), file, &text);
+        }
+    });
+}
+
+/// A board whose puts commit, mounting `library` at `/vendor` pinned to
+/// `commit`, committed and tracked, with an identity.
+fn committing_root(library: &Scenario, commit: board_model::ObjectId) -> Scenario {
+    let scenario = Scenario::new();
+    let pin = board_scenario::seed::mount_of(&library.path(), commit);
+    let files = [
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        (".board/types/lr/note/v1.schema.json", NOTE_SCHEMA),
+        ("vendor.json", pin.as_str()),
+    ];
+    for (at, text) in files {
+        scenario.write(at, Item::File(text));
+    }
+    let head = scenario.commit(&files);
+    scenario.track(head).identified();
+    scenario
+}
+
+#[test]
+fn an_approved_put_through_a_mount_whose_pin_cannot_move_removes_or_names_its_ask_record_a_rerun_removes_it_and_its_twin_writes()
+ {
+    use super::through::{commit_in, library};
+    for (fails, blocked) in [(true, false), (true, true), (false, false)] {
+        let (library, _) = library();
+        let schema = [(".board/types/lr/note/v1.schema.json", NOTE_SCHEMA)];
+        let commit = commit_in(&library, &schema);
+        let root = committing_root(&library, commit);
+        let pin = std::fs::read_to_string(root.workdir().join("vendor.json")).unwrap();
+        let shared = Arc::new(Mutex::new(root));
+        let (mine, token) = (personal(), secret());
+        let record = note(&token, "a");
+        let at = "/vendor/notes/a";
+        let mut board = scanning(
+            &shared.lock().unwrap(),
+            gitleaks(),
+            &["github-pat"],
+            owner(&mine),
+        );
+        let id = asked(put(&board, at, &record));
+        answer(&owner(&mine), &id, Answer::Approve, None, None).unwrap();
+        if fails {
+            // Another program commits the pin, reformatted, under the put.
+            moving_head(&mut board, &shared, "vendor.json", format!("{pin}\n\n"));
+        }
+        let held = Board::open(mine.workdir(), None).unwrap();
+        let lock = blocked.then(|| held.repositories().lock(Duration::from_secs(1)).unwrap());
+        let result = put(&board, at, &record);
+        drop(lock);
+        if !fails {
+            result.unwrap();
+            assert_eq!(ask_records(&mine), 0);
+            continue;
+        }
+        let error = result.unwrap_err();
+        assert_eq!(error.code(), Code::PutHeadMoved, "{error}");
+        let hint = error.refusal().hint.unwrap_or_default();
+        if blocked {
+            assert!(hint.contains("/effects/credential/"), "{hint}");
+            assert_eq!(ask_records(&mine), 1);
+            // The re-run finds the mounted commit made, moves the pin and
+            // removes the ask record.
+            board.between = crate::board::Between::default();
+            let report = put(&board, at, &record).unwrap();
+            assert_eq!(report.kept_asks.len(), 0, "{:?}", report.kept_asks);
+            assert_eq!(ask_records(&mine), 0);
+        } else {
+            assert!(!hint.contains("/effects/credential/"), "{hint}");
             assert_eq!(ask_records(&mine), 0);
         }
     }

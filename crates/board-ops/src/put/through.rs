@@ -38,8 +38,6 @@ struct Mounted<'a> {
     message: String,
     /// What the mounted board's credential scan allowed.
     allowed: Vec<super::Credential>,
-    /// The ask records of the approvals it used, which the root removes.
-    asks: Vec<LogicalPath>,
 }
 
 impl Board {
@@ -97,6 +95,31 @@ impl Board {
         if let Some(credentials) = mounted.credentials.as_mut() {
             credentials.through_mount();
         }
+        let crossed = self.cross(lock, &mounted, crossings, sent, wait);
+        // Every lock is released by now, and the approvals the mounted write
+        // used are spent once its files changed, whether or not the pin moved.
+        let kept_asks = self.forget_credentials(&mounted.spent_credentials());
+        match crossed {
+            Ok(report) => Ok(PutReport {
+                kept_asks,
+                ..report
+            }),
+            Err(error) => Err(super::credential::naming_kept(error, &kept_asks)),
+        }
+    }
+
+    /// The put of [`Board::put_crossing`] in `mounted`, then the pin moved
+    /// under `lock`, which is released when this returns.
+    fn cross(
+        &self,
+        lock: Lock,
+        mounted: &Board,
+        crossings: &[Crossing],
+        sent: Sent<'_>,
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
+        let first = &crossings[0];
+        let (mount, inside) = (&first.mount, &first.inside);
         // Refuses a `follow` that names nothing, as `mount update` does.
         let pin = self.repositories().pin(mount)?;
         let root = match sent {
@@ -126,7 +149,6 @@ impl Board {
         let commit = self
             .repin(lock, mount, pin.target, pin.blob, &canonical, &message)?
             .commit;
-        let kept_asks = self.forget_credentials(&written.asks);
         let mut view = self.repositories().snapshot().ok();
         // References in each record are read in the mounted commit the root
         // now pins.
@@ -167,7 +189,6 @@ impl Board {
         Ok(PutReport {
             mended,
             allowed: written.allowed,
-            kept_asks,
             ..PutReport::new(writes, commit)
         })
     }
@@ -266,15 +287,17 @@ impl Board {
                 failures.remove(0).1
             });
         }
-        let (commit, allowed, asks) = if committed {
-            (head, Vec::new(), Vec::new())
+        let (commit, allowed) = if committed {
+            // A put killed after its mounted commit, or whose pin did not
+            // move: the approvals of the bytes it stored are spent.
+            for item in &prepared {
+                let asks = self.asks_naming(&item.target.path, &item.canonical);
+                self.spend_credentials(asks);
+            }
+            (head, Vec::new())
         } else {
             let report = (self.write_all(lock, &prepared, &[], &message)).map_err(Failure::one)?;
-            (
-                report.commit.unwrap_or(head),
-                report.allowed,
-                report.kept_asks,
-            )
+            (report.commit.unwrap_or(head), report.allowed)
         };
         Ok(Mounted {
             prepared,
@@ -283,7 +306,6 @@ impl Board {
             commit,
             message,
             allowed,
-            asks,
         })
     }
 }
