@@ -670,13 +670,13 @@ fn turning_on_refuses_while_settings_is_a_link_and_asks_once_it_is_gone() {
 }
 
 /// Review a4's medium finding: the owner's answered approval of `on` cut
-/// short, wrapped in merge conflict markers, or edited to another `op` and
-/// left degraded, is no record Board can read, so the board reads on with
-/// the unreadable code. The twin: the intact approval, beside an unrelated
+/// short, wrapped in merge conflict markers, edited to another `op` and
+/// left degraded, or given another `$type`, is no record Board can read, so
+/// the board reads on with the unreadable code. The twin: the intact approval, beside an unrelated
 /// answered effect, reads on through the approval with no unreadable code.
 #[test]
 fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_one_as_before() {
-    for damage in ["truncated", "conflict", "degraded", "intact"] {
+    for damage in ["truncated", "conflict", "degraded", "retyped", "intact"] {
         let personal = asked_off(APPROVE);
         let effect = approved_then_removed(&personal);
         let refused = switch(&personal, &["--state", "off"]);
@@ -692,6 +692,10 @@ fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_o
             "degraded" => {
                 body["op"] = json!("other.op");
                 body["extra"] = json!(1);
+                Some(body.to_string())
+            }
+            "retyped" => {
+                body["$type"] = json!("other/thing/v1");
                 Some(body.to_string())
             }
             _ => None,
