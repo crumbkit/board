@@ -58,17 +58,20 @@ check timed out), one `decided` neither confirms nor refuses (for example
 because a link at `/settings` moves where `/settings/signed-rounds` lands,
 so the effect id no longer matches), an answered effect for this board, or
 naming no board, that does not parse as an effect of this plugin, and an
-answered `on` whose named board cannot be found. These rules make Board
-fail closed when it cannot read or confirm an approval. They do not catch
-an agent that edits the owner's files on purpose (see Limits).
+answered `on` whose named board cannot be found. An approved `on` whose
+`set` does not parse is doubted too, and no `off` outranks it, since
+neither can be ordered. These rules make Board fail closed when it cannot
+read or confirm an approval. They do not catch an agent that edits the
+owner's files on purpose (see Limits).
 
-Any file under `/effects/answered/` in the personal board that Board
-cannot read as a record, such as one that is cut short or holds merge
-conflict markers, or that is degraded, is read as an approval of `on`
-Board cannot confirm, whatever board or capability it was for. This fails
-closed on purpose: one such file makes every board read through that
-personal board read on, with the unreadable code, until the file is fixed
-or removed.
+Any `<id>.json` file under `effects/answered/` in the personal board that
+is not an effect Board can read is read as an approval of `on` Board cannot
+confirm, whatever board or capability it was for: a file that is not a
+plain file or holds more than 1 MiB, one that is not valid JSON (cut short,
+or holding merge conflict markers), a record of another type than
+`board/effect/v1`, or an effect that does not parse. This fails closed on
+purpose: one such file makes every board read through that personal board
+read on, with the unreadable code, until the file is fixed or removed.
 
 An effect belongs to this board when the board it names and this board
 are the same directory, by device and inode, so the same directory
@@ -88,19 +91,26 @@ which then holds the approval itself and can be turned off there.
 before it writes any pending effect, so the owner never approves a record
 that would land elsewhere.
 
-The owner's approvals are read from the personal board only when it is
-the one that `.config/board/config.json` in the home the passwd entry
-names also names, the folder that holds the allowed signers file. `HOME`
-and the XDG variables never move that file, so a caller who sets them
-cannot hide the approvals. Editing the file itself can (see Limits).
+The owner's approvals are read from the files under `effects/answered/` and
+`effects/pending/` in the personal board's folder, as `decided` reads the
+owner's answers. They are never read from Board's index, the SQLite cache
+kept in the run's cache folder (`XDG_CACHE_HOME`, or `~/.cache`), because a
+caller who points `XDG_CACHE_HOME` at a folder it owns can edit that cache.
+The personal board is read only when it is the one that
+`.config/board/config.json` in the home the passwd entry names also names,
+the folder that holds the allowed signers file. `HOME` and the XDG
+variables never move that file. So a caller who sets `HOME`,
+`XDG_CONFIG_HOME` or `XDG_CACHE_HOME` cannot hide the approvals. Editing
+the known boards file itself can (see Limits).
 
 A record Board cannot read (degraded, the wrong type, or not parsing), and
 approvals Board cannot read, make the board read on, and the reason names
 `changes::signed_rounds::unreadable` with Board's refusal. The approvals
 cannot be read when no personal board is named, for the run or in the
-owner's known boards file, when the two name different boards, or when
-the personal board cannot be opened. So a machine with no personal board
-reads every board on. `--state` then asks nothing and refuses with
+owner's known boards file, when the two name different boards, when the
+personal board cannot be opened, or when its effect folders cannot be read
+or hold more than 10,000 files together. So a machine with no personal
+board reads every board on. `--state` then asks nothing and refuses with
 `changes::signed_rounds::unasked`.
 
 ## What changes with the state
@@ -160,7 +170,9 @@ same. This is the first place where removing an approval loosens a control:
 everywhere else in [effects](../effects.md), removing an approval revokes
 what it allowed. An agent that writes a pending effect by hand with an
 `asked` time it chose, and has the owner approve it, can also date an `off`
-ahead.
+ahead. An `on` the owner approves by its id, such as one an agent planted
+with `board decide`, counts only by the `set` it shows, so one dated before
+a newer approved `off` counts for nothing.
 
 The known boards file is an ordinary file that no rule forbids an agent to
 write. Pointing its `personal` at a scratch board makes the run and the
@@ -175,13 +187,23 @@ board an agent creates that mounts the same repository, counts labelled
 answers until the owner turns it on. A copy or clone of a board at
 another path, such as `cp -R`, `git clone`, a workspace clone or the same
 board at another path on another Mac, holds none of its approvals, so once
-its record is removed it reads off. So does a board whose folder is moved
-or renamed, whether or not another folder is left at the old path,
-because its approvals name the old path; a board copied back to the same
-path keeps them. A second view of the same folder with its own device and
+its record is removed it reads off. A board whose folder is moved or
+renamed keeps approvals that name the old path. When another folder is
+left at the old path, the board reads off once its record is removed.
+When nothing is left there, its approved `on` names a board that cannot be
+found, so it reads on, as does every other board read through the same
+personal board, until the owner removes the approval or makes a board at
+the old path again. A board copied back to the same path keeps its
+approvals. A second view of the same folder with its own device and
 inode, such as an SMB, NFS or FUSE loopback mount, also holds none of its
 approvals and reads off once the record is removed. Binding approvals to
 the board's id is a follow-up.
+
+An agent that writes more than 10,000 effect files under
+`effects/pending/`, for example with `board decide`, makes the approvals
+unreadable, so every board read through that personal board reads on and
+`--state` refuses with `changes::signed_rounds::unasked` until the owner
+removes them. This fails closed.
 
 Matching by device and inode through macOS's `/System/Volumes/Data`
 firmlink is tested only on macOS; CI runs on Linux, so CI does not run
