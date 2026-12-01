@@ -147,6 +147,11 @@ fn rendered(printer: Printer, report: &InitReport, personal: Option<&Personal>) 
         Some(note) => answer.note(note),
         None => answer,
     };
+    let answer = if report.no_board_id {
+        answer.note(crate::run::NO_BOARD_ID)
+    } else {
+        answer
+    };
     printer.print(render::INIT, Ok(answer))
 }
 

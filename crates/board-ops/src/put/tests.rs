@@ -15,6 +15,7 @@ use crate::put::{Expect, PutReport, Schemas};
 use crate::tests::{MANIFEST, open, task};
 
 mod batch;
+mod board_id;
 pub(crate) mod credential;
 mod file;
 mod fill;

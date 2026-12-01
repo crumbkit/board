@@ -111,12 +111,16 @@ pub(crate) fn run(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     let mut boards = Vec::new();
     let mut synced = Vec::new();
     for (name, path, record) in records(host)? {
-        if started.elapsed() > RUN_TIME {
-            boards.push(round.entry(&name, Outcome::OutOfTime, None, String::new()));
-            continue;
-        }
-        let (entry, directory) = round.board(&name, &path, &record);
-        synced.extend(directory);
+        let mut entry = if started.elapsed() > RUN_TIME {
+            round.entry(&name, Outcome::OutOfTime, None, String::new())
+        } else {
+            let (entry, directory) = round.board(&name, &path, &record);
+            synced.extend(directory);
+            entry
+        };
+        let directory =
+            (record.get("path").and_then(Value::as_str)).map(|named| round.directory(named));
+        round.place(&mut entry, directory.as_deref(), &path);
         boards.push(entry);
     }
     boards.extend(round.unlisted(&synced));
@@ -124,8 +128,8 @@ pub(crate) fn run(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     if !given.dry_run {
         let before = Status::read(&state);
         for entry in &boards {
-            report::notify(host, entry, before.entry(&entry.name));
-            warnings.extend(report::task(host, entry, before.entry(&entry.name)));
+            report::notify(host, entry, before.entry(entry));
+            warnings.extend(report::task(host, entry, before.entry(entry)));
         }
         (Status {
             boards: boards.clone(),
@@ -185,10 +189,37 @@ enum Held {
     Failed(ScanFailure),
 }
 
+/// `path` canonical, or as given when it cannot be resolved, as text.
+fn canonical(path: &Path) -> String {
+    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    resolved.display().to_string()
+}
+
 impl Round<'_> {
+    /// The directory a record's `path` names, under the home for `~/`.
+    fn directory(&self, named: &str) -> PathBuf {
+        match named.strip_prefix("~/") {
+            Some(rest) => self.home.join(rest),
+            None => PathBuf::from(named),
+        }
+    }
+
+    /// Names `entry`'s board by its id and its canonical directory, or by
+    /// `record`, the logical path of its record, when it names no directory,
+    /// so that the status and the task find this board's last round by the
+    /// board and not by its name.
+    fn place(&self, entry: &mut Entry, directory: Option<&Path>, record: &str) {
+        entry.path = Some(directory.map_or_else(|| record.to_owned(), canonical));
+        entry.board_id = (directory.filter(|directory| directory.is_dir()))
+            .and_then(|directory| self.host.board_id_at(directory))
+            .map(|id| id.to_string());
+    }
+
     fn entry(&self, name: &str, outcome: Outcome, code: Option<&str>, message: String) -> Entry {
         Entry {
             name: name.to_owned(),
+            board_id: None,
+            path: None,
             time: self.now.clone(),
             outcome,
             code: code.map(str::to_owned),
@@ -224,10 +255,7 @@ impl Round<'_> {
         if let Err(error) = self.host.verify_owner_write(path, &fields, signature) {
             return (unsigned(&format!("has no good signature: {error}")), None);
         }
-        let directory = match record.path.strip_prefix("~/") {
-            Some(rest) => self.home.join(rest),
-            None => PathBuf::from(&record.path),
-        };
+        let directory = self.directory(&record.path);
         let entry = self.checked(name, &directory, &record);
         (entry, Some(directory))
     }
@@ -464,10 +492,11 @@ impl Round<'_> {
         }
     }
 
-    /// An entry for each known board no verified record names.
+    /// An entry for each known board no verified record names. Its name is
+    /// its folder's, which two boards may share, so it is matched by its id
+    /// or path.
     fn unlisted(&self, synced: &[PathBuf]) -> Vec<Entry> {
-        let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let synced: Vec<PathBuf> = synced.iter().map(|path| canonical(path)).collect();
+        let synced: Vec<String> = synced.iter().map(|path| canonical(path)).collect();
         (self.host.known_boards().iter())
             .filter(|board| !synced.contains(&canonical(board)))
             .map(|board| {
@@ -475,12 +504,14 @@ impl Round<'_> {
                     || board.display().to_string(),
                     |name| name.to_string_lossy().into_owned(),
                 );
-                self.entry(
+                let mut entry = self.entry(
                     &name,
                     Outcome::NotSynced,
                     None,
                     format!("{} has no autosync record", board.display()),
-                )
+                );
+                self.place(&mut entry, Some(board), "");
+                entry
             })
             .collect()
     }

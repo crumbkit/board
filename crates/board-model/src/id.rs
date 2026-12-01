@@ -10,6 +10,9 @@ use serde_json::Value;
 use crate::code::Code;
 use crate::record::{CONFIG_TYPE, RecordType};
 
+mod board;
+pub use board::{BOARD_ID_KEY, BoardId, BoardIdError};
+
 /// The key a record holds its id under: beside `$type` at the top of a JSON
 /// record, and in a Markdown record's frontmatter.
 pub const ID_KEY: &str = "$id";

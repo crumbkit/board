@@ -17,7 +17,8 @@ mount. A mounted board that sets none is therefore still gated by the root.
 - a UTC timestamp, `"2026-11-13T10:00:00Z"` (any RFC 3339 timestamp with a
   zone, which the board reads with jiff);
 - an object, `{"version": "0.4.0", "built": "2026-11-13T10:00:00Z"}`, with
-  either key or both.
+  either key or both, and optionally `board_id`
+  (docs/architecture/records/ids/board.md).
 
 ## The `ids` key
 
@@ -42,8 +43,7 @@ plugin's request opens in the same process. The warning says that it could not
 check the date.
 
 Source builds are numbered `0.0.0`, so a `min_board` version above `0.0.0`
-refuses them; use a timestamp to gate them by date. A version needs a release
-build to satisfy it, and a build date is what a source build can satisfy.
+refuses them; a timestamp gates them by date.
 
 A date gate trusts the date of the commit the build was made from, and does
 not check that the build contains any particular change. A branch cut before

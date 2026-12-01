@@ -40,7 +40,7 @@ pub use error::PluginError;
 pub use limit::{Limit, literal};
 pub(crate) use memo::Memo;
 use settings::cache_place;
-pub use settings::{Settings, Variables};
+pub use settings::{Run, Settings, Variables};
 
 /// A plugin compiled into Board, which runs in Board's own process.
 pub trait Plugin: Sync {
@@ -218,6 +218,14 @@ pub trait Host {
     fn board_root(&self) -> Option<&Path> {
         None
     }
+    /// The id in this host's board's settings (docs/architecture/records/ids/board.md).
+    fn board_id(&self) -> Option<board_model::BoardId> {
+        self.board_root().and_then(|root| self.board_id_at(root))
+    }
+    /// The id in the settings of the board whose root is `root`, if any.
+    fn board_id_at(&self, root: &Path) -> Option<board_model::BoardId> {
+        crate::board_id_at(root)
+    }
     /// Says that a walk passed over a path for what `refusal` names. Each
     /// distinct warning is printed once after the call, beside its output
     /// or its refusal.
@@ -352,23 +360,6 @@ pub trait Host {
     ) -> Result<(), OwnerWriteError> {
         Err(OwnerWriteError::NotOffered)
     }
-}
-
-/// A process a built-in plugin runs through [`Host::run`]: its program,
-/// found on the environment's `PATH`, its arguments, the directory it runs
-/// in, what it reads on stdin, and how long it may run.
-#[derive(Clone, Copy, Debug)]
-pub struct Run<'a> {
-    pub program: &'a str,
-    pub arguments: &'a [String],
-    /// The directory it runs in; none runs it in a new empty temporary
-    /// directory, removed when it exits.
-    pub directory: Option<&'a Path>,
-    pub input: &'a [u8],
-    pub deadline: Duration,
-    /// Variables set for this process alone, over the settings' variables
-    /// of the same names, such as a result a hook the process runs reads.
-    pub added: &'a [(&'a str, &'a str)],
 }
 
 /// Another board a built-in plugin acts on, as its own `board` opens it.

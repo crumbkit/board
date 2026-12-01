@@ -1,0 +1,1 @@
+this board holds no board id; `board id show --apply` writes one

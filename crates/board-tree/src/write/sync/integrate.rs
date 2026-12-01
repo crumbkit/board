@@ -20,6 +20,8 @@ use crate::git::{Repository, model_id};
 use crate::transport::{Deadline, Upstream};
 use crate::{LOCK_WAIT, WriteError};
 
+mod board_id;
+
 /// What a merge left besides its commit.
 #[derive(Default)]
 struct Outcome {
@@ -64,6 +66,22 @@ impl Repository {
                         remote,
                         branch,
                         paths,
+                        unrestored,
+                    });
+                }
+                Err(SyncError::BoardIdChanged {
+                    remote,
+                    branch,
+                    held,
+                    fetched: theirs,
+                    ..
+                }) => {
+                    let unrestored = !self.put_back(upstream, fetched, before.restore);
+                    return Err(SyncError::BoardIdChanged {
+                        remote,
+                        branch,
+                        held,
+                        fetched: theirs,
                         unrestored,
                     });
                 }
@@ -155,13 +173,14 @@ impl Repository {
                 });
             }
         }
+        let kept = self.keep_board_id(upstream, base_tree, local_tree, remote_tree, merged.tree)?;
         let mut outcome = Outcome {
             pins: merged.pins,
             failing,
             ..Outcome::default()
         };
         // Settled only now, past the refusal, so a refused sync draws no id.
-        let mut tree = self.gix_id(merge::settle_kept(self, merged.tree)?)?;
+        let mut tree = self.gix_id(merge::settle_kept(self, kept)?)?;
         if !merged.conflicts.is_empty() {
             let mut editor = git
                 .edit_tree(tree)

@@ -12,7 +12,8 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `frontmatter` | `parse`, `unsupported`; see docs/architecture/records/frontmatter.md |
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` |
 | `id` | `malformed`, `missing`, `duplicate`, `changed`, `taken`, `exhausted` |
-| `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere` |
+| `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere`, `board_id_changed` (a put or sync would change the board's id; cannot write) |
+| `uri` | `no_board_id` (`--by-id` on a board without one; cannot write) |
 | `schema` | `invalid`, `differs` |
 | `ref` | `malformed`, `dangling`, `unreadable`, `wrong_type` |
 | `path` | `malformed`, `shadowed`, `case_collision`, `not_found` |
@@ -31,6 +32,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `plugin`, `skills` | see docs/plugins.md |
 | `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`, `unbound`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
 | `changes::approve` | `too_long`, `hidden_character`: the answer the approval follows cannot be read whole; `unshown`: its option sets `clears`, or `refs` naming a record the statement does not list; each refuses before the owner is asked (cannot write); see docs/architecture/writes/rounds/README.md |
+| `share::to` | `other_board` (cannot write); see plugins/share/README.md |
 | `plans::ask` | `unread_reference`, `wrong_reference`, `unknown_difference`, `repeated_difference`: an option's `approves`, `clears` or `refs` names no record, a record of another type, a difference id its conformance record does not list, or one it gives to two differences; refuses before writing (cannot write); see plugins/plans/README.md |
 | `settings` | `asked`, `refused`, `from_plugin`, `no_personal`, `not_found`, `unsigned`; see docs/architecture/writes/effects.md |
 | `ui`, `serve` | see docs/architecture/ui/views.md and serve.md |

@@ -135,7 +135,14 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
     }
     assert_eq!(
         described,
-        ["allow-uncopied", "local_attachments", "path", "to", "yes"]
+        [
+            "allow-uncopied",
+            "board",
+            "local_attachments",
+            "path",
+            "to",
+            "yes"
+        ]
     );
     for flag in ["allow-uncopied", "local_attachments", "yes"] {
         assert_eq!(input["properties"][flag]["type"], "boolean", "{flag}");
@@ -585,9 +592,13 @@ const NOTE_SCHEMA: &str = r#"{"type": "object"}"#;
 /// at `/team` an empty team board that commits its puts, and the team
 /// board.
 fn note_and_team() -> (Racing, board_scenario::Scenario) {
+    note_and_team_config(r#"{"$type": "board/config/v1", "commit_on_put": true}"#)
+}
+
+/// `note_and_team`, with the team board configured by `config`.
+fn note_and_team_config(config: &str) -> (Racing, board_scenario::Scenario) {
     use board_scenario::{Item, Scenario};
     let team = Scenario::new();
-    let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
     team.write(".board/board.json", Item::File(config));
     let first = team.commit(&[(".board/board.json", config)]);
     team.track(first).identified();
@@ -679,4 +690,63 @@ fn a_different_schema_another_writer_stores_first_refuses_the_share_and_an_equal
         team.workdir().join("notes/a.json").exists(),
         "the set is copied"
     );
+}
+
+const TEAM_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// `note_and_team`, with the team board holding the board id `TEAM_ID`.
+fn note_and_identified_team() -> (Racing, board_scenario::Scenario) {
+    note_and_team_config(&format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": true, "min_board": {{"board_id": "{TEAM_ID}"}}}}"#
+    ))
+}
+
+#[test]
+fn a_preview_names_the_destinations_board_id_and_its_next_command_carries_it() {
+    let (host, _team) = note_and_identified_team();
+    let preview = to::share_to(&host, &json!({"path": "/notes/a", "to": "/team"})).unwrap();
+    assert_eq!(preview["board"], TEAM_ID);
+    let next = preview["next"].as_str().unwrap();
+    assert!(
+        next.ends_with(&format!("--yes --board {TEAM_ID}")),
+        "{next}"
+    );
+    let (host, _team) = note_and_team();
+    let preview = to::share_to(&host, &json!({"path": "/notes/a", "to": "/team"})).unwrap();
+    assert_eq!(preview["board"], Value::Null);
+    assert!(
+        !preview["next"].as_str().unwrap().contains("--board"),
+        "{preview}"
+    );
+}
+
+#[test]
+fn a_write_whose_board_differs_from_the_destinations_is_refused_and_one_that_names_it_is_written() {
+    let (host, team) = note_and_identified_team();
+    let other = "02h8xgjwbwbkphmq0aqfj1kzy6";
+    let input = json!({"path": "/notes/a", "to": "/team", "yes": true, "board": other});
+    let refused = to::share_to(&host, &input).unwrap_err();
+    assert_eq!(
+        refused.code, "share::to::other_board",
+        "{}",
+        refused.message
+    );
+    assert!(refused.message.contains(TEAM_ID) && refused.message.contains(other));
+    assert!(
+        !team.workdir().join("notes/a.json").exists(),
+        "nothing is written"
+    );
+    let input = json!({"path": "/notes/a", "to": "/team", "yes": true, "board": TEAM_ID});
+    let written = to::share_to(&host, &input).unwrap();
+    assert_eq!(written["board"], TEAM_ID);
+    assert!(team.workdir().join("notes/a.json").exists());
+}
+
+#[test]
+fn a_write_that_names_a_board_id_into_a_destination_with_none_is_refused() {
+    let (host, team) = note_and_team();
+    let input = json!({"path": "/notes/a", "to": "/team", "yes": true, "board": TEAM_ID});
+    let refused = to::share_to(&host, &input).unwrap_err();
+    assert_eq!(refused.code, "share::to::other_board");
+    assert!(!team.workdir().join("notes/a.json").exists());
 }

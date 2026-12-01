@@ -692,6 +692,20 @@ pub enum SyncError {
         paths: Vec<String>,
         unrestored: bool,
     },
+    #[error(
+        "the merge with {remote}/{branch} would change this board's id from {held} to {}, so HEAD, the index and the working tree did not move{}",
+        fetched.as_deref().unwrap_or("none"),
+        unrestored_note(*unrestored)
+    )]
+    BoardIdChanged {
+        remote: String,
+        branch: String,
+        /// The id this clone holds.
+        held: String,
+        /// The id the fetched commit holds, if any.
+        fetched: Option<String>,
+        unrestored: bool,
+    },
     #[error("the push of {new} was held before it was sent; HEAD holds it unpushed")]
     Held { new: ObjectId },
     #[error(transparent)]
@@ -741,6 +755,7 @@ impl SyncError {
             Self::OtherBranch { .. } => Code::SyncOtherBranch,
             Self::Staged { .. } => Code::SyncStaged,
             Self::Conflicted { .. } => Code::SyncConflicted,
+            Self::BoardIdChanged { .. } => Code::ConfigBoardIdChanged,
             Self::Held { .. } => Code::SyncHeld,
             Self::TimedOut { .. } => Code::SyncTimeout,
             Self::Write(error) => error.code(),

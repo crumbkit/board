@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Each board has an id of its own: 26 lowercase Crockford base32
+  characters of random bits, held as `board_id` in the `min_board` object
+  of `.board/board.json`, beside `version`, `built` and `ids`. `board
+  upgrade apply` writes it in the same put that raises `min_board`, and
+  `board init` writes it into every new board, so no one writes it by
+  hand. A board that holds an id keeps it, and a put of `.board/board.json`
+  that drops or changes it is refused with
+  `board::config::board_id_changed`. A Board from before this release reads
+  a board whose `min_board` holds the id and refuses every write and sync
+  with `board::config::min_board_unreadable` until it is upgraded.
+  `board id show` prints the id, or says the board holds none; its
+  `--apply` writes one only for a board that holds none, such as one an
+  older Board made, and prints `board/id-show-report/v1` with `--json`.
+  A built-in plugin reads the id through `Host::board_id` and
+  `Host::board_id_at`. A sync whose merge would replace the id a clone
+  holds, such as when two clones each drew one before either pulled, is
+  refused before HEAD moves: a plain sync with
+  `board::config::board_id_changed`, and a guarded sync, which autosync
+  runs, with `board::sync::conflicted`, since both sides changed
+  `.board/board.json`. A merge that takes settings holding no id, such as
+  ones an older Board changed before it pulled the id, keeps the id the
+  clone holds. A
+  `board_id` that is not an id keeps reads working and refuses writes with
+  `board::config::min_board_unreadable`. `board upgrade check` prints the
+  id beside the floor.
+- Autosync names each board by its id, or by its canonical directory when
+  it has none, never by its folder's name, so two boards in folders of one
+  name keep their own status and task. Each status entry gains `board_id`
+  and `path`, and a failing board's task ends with `Board id: <id>`, or
+  `Board path: <path>`. A task written before this release is found once
+  by its title and rewritten with that line, and a status entry written
+  before this release is matched by the board's name once.
+- `share to` prints the destination's board id as `board`, and its `next`
+  command passes it as `--board <id>`. A write whose `--board` names an id
+  the destination does not hold is refused with `share::to::other_board`
+  before anything is written.
+- `board uri --by-id <path>` prints `board://~<id>/<path>`, which names the
+  board by its id in place of its origin. `check`, `get`, `ls`, `refs` and
+  `uri` resolve such a URI to the board that holds the id, and a board with
+  no id is refused with `board::uri::no_board_id`.
 - A plugin command's `--help` lists each input property that goes only on
   stdin on its own line, with the description its input schema gives it,
   so `board changes plan --help` explains `answers`, `considered` and
