@@ -222,7 +222,14 @@ no obligation and no marker. Only files under the path give findings, and
   obligation; or a `paths` glob matches files and none of them holds one.
 - `rules::owed::deleted`: every file the obligation lists under the path
   is deleted, and no glob it lists matches a file, while the obligation
-  remains. Run its close line once the work is committed.
+  remains; or the files it lists that are left have no comment syntax,
+  such as JSON, and a glob-free entry it lists with comment syntax is
+  deleted. Run its close line once the work is committed.
+- `rules::owed::undeclared`: a repository holds a marker that answers an
+  obligation, but none of its files holds the adoption line, a comment
+  `owed: adopted` written like a marker. It is reported at the first such
+  marker. Add the line once, in any file with comment syntax, such as a
+  config file.
 
 Several boards can mount one repository, and its markers name the rules
 of the board it belongs to. Two boards judge whether a marker that no
@@ -233,13 +240,20 @@ another rule in the same folder, such as `/rules/app/` for
 `/rules/app/gap`. Otherwise the marker is no orphan for this check, so
 another board that mounts the repository without holding its rules does
 not fail. A rule deleted while its folder holds no other rule therefore
-leaves its markers unreported.
+leaves its markers unreported. Likewise a marker in a repository mounted
+inside a mounted board that resolves to an obligation of the checking
+board's own: the nearer board judges it, so when that obligation is
+deleted or stops listing the file, the marker is not reported.
 
-A repository that holds no marker yet reports each unmarked or deleted
-entry as `rules::owed::not_adopted` instead, with a `why` saying it only
-warns, and passes. It is not added to `warnings`, so the session-start mod
-does not print it. Once the repository holds one marker, each such entry
-there fails. A file Board cannot read is listed in the row's `unreadable`,
+A repository has adopted markers when any of its files holds a marker or
+the adoption line. A repository that has never adopted them, holding
+neither, reports each unmarked or deleted entry as
+`rules::owed::not_adopted` instead, with a `why` saying it only warns, and
+passes. It is not added to `warnings`, so the session-start mod does not
+print it. Once the repository holds either, each such entry there fails.
+Since `undeclared` makes every repository with markers carry the
+adoption line, and a discharge leaves the line, a repository that has
+adopted markers stays adopted after its last marker goes. A file Board cannot read is listed in the row's `unreadable`,
 and `passed` is false. An obligation whose listed files under the path all
 lack comment syntax gets a row with a `note` saying so.
 

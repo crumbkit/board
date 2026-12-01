@@ -11,9 +11,15 @@
   every file an obligation lists is deleted while the obligation remains.
   A marker that no obligation answers is an orphan only for a board that
   holds its rule path or another rule in the same folder, so another board
-  that mounts the repository does not fail. A mounted repository with no
-  marker yet only warns, with `rules::owed::not_adopted` in the owed
-  section and no session warning. `board rules owed
+  that mounts the repository does not fail. A repository that holds
+  markers carries the adoption line `owed: adopted` as a comment in any
+  file, and fails with `rules::owed::undeclared` until it does; the line
+  stays when the last marker goes, so a discharge that removes it while
+  the obligation remains still fails. A listed file with comment syntax
+  that is deleted beside a listed JSON file fails as deleted. A mounted
+  repository with neither a marker nor the adoption line only warns, with
+  `rules::owed::not_adopted` in the owed section and no session warning.
+  `board rules owed
   --path <path>` lists each obligation with the file and line of each of
   its markers. Board's own obligations carry their markers, so
   `board rules check --path` on Board's repository passes the new section.

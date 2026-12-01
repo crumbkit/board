@@ -12,10 +12,14 @@ const OWED: &str = concat!("owed", ":");
 /// The board rule the markers in these tests name.
 const GAP: &str = "/rules/x/gap";
 
-/// A Rust line comment marking `rule` with a next step.
+/// A Rust line comment marking `rule` with a next step, and the adoption
+/// line, which a repository that holds markers carries.
 fn marked(rule: &str) -> String {
-    format!("// {OWED} {rule} - do the work\nfn main() {{}}\n")
+    format!("// {OWED} {rule} - do the work\n{ADOPTED}fn main() {{}}\n")
 }
+
+/// The adoption line as a Rust line comment.
+const ADOPTED: &str = concat!("// owed", ": adopted\n");
 
 /// An obligation, a `rules/rule/v1` of kind `obligation`, with `fields`.
 fn obligation(fields: &Value) -> String {
@@ -136,7 +140,7 @@ fn a_marker_naming_a_standing_rule_fails_as_orphan() {
 #[test]
 fn a_marker_with_no_next_step_fails_as_orphan() {
     let rule = obligation(&json!({"applies_to": ["/repos/app/src/a.rs"]}));
-    let bare = format!("// {OWED} {GAP}\n");
+    let bare = format!("// {OWED} {GAP}\n{ADOPTED}");
     let (board, _app) = owing(&rule, &[("src/a.rs", &bare)]);
     let (passed, owed) = owed_at(&board, "/repos/app");
     assert_eq!(passed, false);
@@ -605,6 +609,104 @@ fn an_obligation_with_one_listed_file_left_and_marked_passes() {
     let listed = json!({"paths": ["repos/app/src/a.rs", "repos/app/src/b.rs"]});
     let marked_a = marked(GAP);
     let (board, _app) = listing(&listed, &[("src/a.rs", &marked_a)]);
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, true, "{owed}");
+    assert_eq!(unmarked(&owed), []);
+}
+
+#[test]
+fn removing_the_last_marker_while_the_obligation_remains_fails() {
+    let rule = obligation(&json!({"applies_to": ["/repos/app/src/a.rs"]}));
+    let (board, _app) = owing(
+        &rule,
+        &[("src/a.rs", "fn a() {}\n"), ("lint.toml", ADOPTED)],
+    );
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, false, "{owed}");
+    assert_eq!(
+        unmarked(&owed),
+        [pair("rules::owed::unmarked", "/repos/app/src/a.rs")]
+    );
+}
+
+#[test]
+fn removing_the_last_marker_and_deleting_the_obligation_passes() {
+    let board = board();
+    let _app = library(
+        &board,
+        "repos/app.json",
+        &[("src/a.rs", "fn a() {}\n"), ("lint.toml", ADOPTED)],
+    );
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, true, "{owed}");
+}
+
+/// The code, rule and file of each entry in `orphans` whose code is
+/// `rules::owed::undeclared`.
+fn undeclared(owed: &Value) -> Vec<(String, String)> {
+    (owed["orphans"].as_array().unwrap().iter())
+        .filter(|item| item["code"] == "rules::owed::undeclared")
+        .map(|item| {
+            (
+                item["rule"].as_str().unwrap().to_owned(),
+                item["file"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_repository_whose_markers_lack_the_adoption_line_fails_as_undeclared() {
+    let rule = obligation(&json!({"applies_to": ["/repos/app/src/a.rs"]}));
+    let undeclared_marker = format!("// {OWED} {GAP} - do the work\n");
+    let (board, _app) = owing(&rule, &[("src/a.rs", &undeclared_marker)]);
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, false, "{owed}");
+    assert_eq!(undeclared(&owed), [pair(GAP, "/repos/app/src/a.rs")]);
+    let why = owed["orphans"][0]["why"].as_str().unwrap();
+    assert!(
+        why.contains("adopted") && why.contains("/repos/app"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_repository_whose_markers_carry_the_adoption_line_passes() {
+    let rule = obligation(&json!({"applies_to": ["/repos/app/src/a.rs"]}));
+    let undeclared_marker = format!("// {OWED} {GAP} - do the work\n");
+    let (board, _app) = owing(
+        &rule,
+        &[("src/a.rs", &undeclared_marker), ("lint.toml", ADOPTED)],
+    );
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, true, "{owed}");
+    assert_eq!(owed["orphans"], json!([]));
+}
+
+#[test]
+fn an_obligation_listing_a_json_file_and_a_deleted_code_file_fails_as_deleted() {
+    let rule = obligation(&json!({"paths": ["repos/app/released.json", "repos/app/src/gone.rs"]}));
+    let (board, _app) = owing(&rule, &[("released.json", "{}"), ("lint.toml", ADOPTED)]);
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, false, "{owed}");
+    assert_eq!(
+        unmarked(&owed),
+        [pair("rules::owed::deleted", "/repos/app/src/gone.rs")]
+    );
+    let note = owed["rules"][0]["note"].as_str().unwrap();
+    assert!(
+        !note.contains("comment syntax, such as JSON, so none needs"),
+        "{note}"
+    );
+}
+
+#[test]
+fn an_obligation_listing_a_json_file_and_a_marked_code_file_passes() {
+    let rule = obligation(&json!({"paths": ["repos/app/released.json", "repos/app/src/gone.rs"]}));
+    let (board, _app) = owing(
+        &rule,
+        &[("released.json", "{}"), ("src/gone.rs", &marked(GAP))],
+    );
     let (passed, owed) = owed_at(&board, "/repos/app");
     assert_eq!(passed, true, "{owed}");
     assert_eq!(unmarked(&owed), []);

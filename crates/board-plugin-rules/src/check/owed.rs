@@ -86,7 +86,9 @@ struct Unmarked {
 }
 
 /// A marker that names no obligation listing its file, or gives no next
-/// step: `rules::owed::orphan`.
+/// step: `rules::owed::orphan`. Or the first marker a repository holds for
+/// an obligation when no file of the repository holds the adoption line:
+/// `rules::owed::undeclared`.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Orphan {
@@ -107,6 +109,7 @@ const UNMARKED: &str = "rules::owed::unmarked";
 const DELETED: &str = "rules::owed::deleted";
 const NOT_ADOPTED: &str = "rules::owed::not_adopted";
 const ORPHAN: &str = "rules::owed::orphan";
+const UNDECLARED: &str = "rules::owed::undeclared";
 
 /// What the scan found: the owed section, none when the path holds no
 /// obligation and no marker, and whether nothing failed. A repository with
@@ -121,8 +124,10 @@ pub(crate) struct Scan {
 /// under it for markers, and matches them with the obligations among
 /// `controls`, which hold the rules of the mounts holding `scope`. Under
 /// `/` the mounts' own rules are read here. Only files under `scope` give
-/// findings; a repository counts as holding a marker when any of its files
-/// does.
+/// findings; a repository has adopted markers when any of its files holds
+/// a marker or the adoption line, and a repository with a marker that
+/// answers an obligation must hold the adoption line, which a discharge
+/// leaves in place.
 pub(crate) fn scan(
     host: &dyn Host,
     scope: &LogicalPath,
@@ -161,7 +166,7 @@ pub(crate) fn scan(
     let mut found = Found::default();
     for file in &inside {
         if let Some(Ok(markers)) = read.get(&file.path) {
-            for each in markers {
+            for each in markers.iter().filter(|each| !each.adopts()) {
                 rules.place(file, each, &mut found);
             }
         }
@@ -170,15 +175,39 @@ pub(crate) fn scan(
         .filter(|file| matches!(read.get(&file.path), Some(Ok(markers)) if !markers.is_empty()))
         .map(|file| &file.repository)
         .collect();
+    let declared: BTreeSet<&LogicalPath> = (files.iter())
+        .filter(|file| {
+            matches!(read.get(&file.path), Some(Ok(markers))
+                if markers.iter().any(Marker::adopts))
+        })
+        .map(|file| &file.repository)
+        .collect();
+    let unsigned: Vec<Orphan> = (found.first.iter())
+        .filter(|(repository, _)| !declared.contains(*repository))
+        .map(|(_, (file, each))| undeclared(file, each))
+        .collect();
+    found.orphans.extend(unsigned);
     let repositories: BTreeSet<&LogicalPath> = files.iter().map(|file| &file.repository).collect();
     for (logical, control) in &rules.obligations {
         let reached = rules.reached(logical, &inside);
         if reached.is_empty() {
             let listed = rules.listed(logical, scope, &inside, &repositories);
             if listed.present {
-                Rules::uncommented(logical, control, &mut found);
+                // A listed file with no comment syntax is there, so only a
+                // deleted file that would have held a marker is reported.
+                let commented: Vec<&Gone<'_>> = (listed.gone.iter())
+                    .filter(|gone| {
+                        (gone.file.as_deref()).is_some_and(|file| marker::syntax(file).is_some())
+                    })
+                    .collect();
+                if commented.is_empty() {
+                    Rules::uncommented(logical, control, &mut found);
+                } else {
+                    Rules::gone(logical, control, &commented, false, &adopted, &mut found);
+                }
             } else if !listed.gone.is_empty() {
-                Rules::gone(logical, control, &listed.gone, &adopted, &mut found);
+                let gone: Vec<&Gone<'_>> = listed.gone.iter().collect();
+                Rules::gone(logical, control, &gone, true, &adopted, &mut found);
             }
         } else {
             rules.unmarked(logical, control, &reached, &read, &adopted, &mut found);
@@ -241,12 +270,14 @@ struct Rules<'a> {
 }
 
 /// What the scan has found so far: each obligation's row, the files under
-/// the path that hold a marker for each, and the orphan markers.
+/// the path that hold a marker for each, the orphan markers, and the first
+/// marker each repository holds for an obligation.
 #[derive(Default)]
 struct Found<'a> {
     rows: BTreeMap<&'a str, Row>,
     marking: BTreeMap<&'a str, BTreeSet<&'a LogicalPath>>,
     orphans: Vec<Orphan>,
+    first: BTreeMap<&'a LogicalPath, (&'a Held, Marker)>,
 }
 
 /// Why an obligation whose files under the path all lack comment syntax
@@ -384,6 +415,7 @@ impl<'a> Rules<'a> {
             return;
         };
         (found.marking.entry(logical).or_default()).insert(&file.path);
+        (found.first.entry(&file.repository)).or_insert_with(|| (file, each.clone()));
         let Some(next) = &each.next else {
             found.orphans.push(orphan(file, each, Some(logical), self));
             return;
@@ -568,24 +600,32 @@ impl<'a> Rules<'a> {
         row.note = Some(UNCOMMENTED.to_owned());
     }
 
-    /// Adds the row of an obligation that lists files under the path but
-    /// none that is there: each is `rules::owed::deleted`, so the check
-    /// fails until the close line deletes the obligation or the files are
-    /// restored. Only called when no listed file or glob matched, so a glob
-    /// in `gone` matched nothing.
+    /// Adds the row of an obligation that reaches no file with comment
+    /// syntax under the path, with each entry of `gone` as
+    /// `rules::owed::deleted`, so the check fails until the close line
+    /// deletes the obligation or the files are restored. `every` says no
+    /// listed file or glob matched, so a glob in `gone` matched nothing;
+    /// otherwise the files left lack comment syntax, such as JSON, and
+    /// `gone` holds the deleted files that had it.
     fn gone(
         logical: &'a str,
         control: &Control,
-        gone: &[Gone<'_>],
+        gone: &[&Gone<'_>],
+        every: bool,
         adopted: &BTreeSet<&LogicalPath>,
         found: &mut Found<'a>,
     ) {
         let row = (found.rows.entry(logical)).or_insert_with(|| row(logical, control));
-        row.note = Some(
-            "every file it lists under the path is deleted; if its work is committed, run \
-             its close line, otherwise restore the files or list where they moved"
-                .to_owned(),
-        );
+        let which = if every {
+            "every file it lists under the path is deleted"
+        } else {
+            "a file with comment syntax it lists under the path is deleted, and the files \
+             left have none"
+        };
+        row.note = Some(format!(
+            "{which}; if its work is committed, run its close line, otherwise restore the \
+             files or list where they moved"
+        ));
         for each in gone {
             row.unmarked.push(entry(
                 DELETED,
@@ -611,9 +651,9 @@ fn entry(
         (code, None)
     } else {
         let why = format!(
-            "the repository at {repository} holds no owed marker yet, so this entry only \
-             warns and does not fail the check; once the repository holds one marker, each \
-             entry like it there fails"
+            "the repository at {repository} holds no owed marker and no adoption line yet, \
+             so this entry only warns and does not fail the check; once the repository \
+             holds either, each entry like it there fails"
         );
         (NOT_ADOPTED, Some(why))
     };
@@ -680,6 +720,26 @@ fn orphan(file: &Held, found: &Marker, target: Option<&str>, rules: &Rules<'_>) 
         rule: rule.clone(),
         next: found.next.clone(),
         why,
+    }
+}
+
+/// An undeclared finding for `found`, the first marker `file`'s repository
+/// holds for an obligation, when no file of the repository holds the
+/// adoption line.
+fn undeclared(file: &Held, found: &Marker) -> Orphan {
+    let repository = &file.repository;
+    Orphan {
+        code: UNDECLARED.to_owned(),
+        file: file.path.to_string(),
+        line: found.line,
+        rule: found.rule.clone(),
+        next: found.next.clone(),
+        why: format!(
+            "the repository at {repository} holds markers but no adoption line; add \
+             `owed: adopted` as a comment to any file of it, such as a config file, so a \
+             discharge that removes its last marker while the obligation remains still \
+             fails"
+        ),
     }
 }
 
