@@ -68,10 +68,10 @@ async function start($: any, cwd = '/work/a') {
 
 test('crossing names the context limit first, then the first usage window at or over its share', () => {
   const limits = { contextTokens: 280_000, usage: 85 }
-  expect(crossing(usage(279_999), limits)).toBeUndefined()
-  expect(crossing(usage(280_000), limits)).toEqual({ key: 'context-tokens', why: 'its context holds 280,000 tokens, at or over its limit of 280,000' })
-  expect(crossing(usage(10_000, 85), limits)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 85% used', window: { kind: 'five_hour', resetsAt: RESET } })
-  expect(crossing(usage(10_000, 84.9, 90), limits)?.key).toBe('seven_day@2026-11-24T00:00:00Z')
+  expect(crossing(usage(279_999), limits, NOW)).toBeUndefined()
+  expect(crossing(usage(280_000), limits, NOW)).toEqual({ key: 'context-tokens', why: 'its context holds 280,000 tokens, at or over its limit of 280,000' })
+  expect(crossing(usage(10_000, 85), limits, NOW)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 85% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${RESET})`, window: { kind: 'five_hour', resetsAt: RESET } })
+  expect(crossing(usage(10_000, 84.9, 90), limits, NOW)?.key).toBe('seven_day@2026-11-24T00:00:00Z')
 })
 
 test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count and the limit, and tell no other session', async ($, on) => {
@@ -117,7 +117,7 @@ test('a usage window at its share makes the session hand off once and leaves a t
   await $.session.measure(usage(10_000, 87))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 86% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 86% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${RESET})`, resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
 })
 
 test('every other running session on the account is told within one poll of the trigger', async ($, on) => {
@@ -392,7 +392,7 @@ test('a session whose window fell back under its share is told again when it cro
   await $.session.measure(usage(10_000, 10, 86))
 
   expect(submitted).toHaveLength(2)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: `the seven_day usage limit is 86% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${SEVEN})`, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
 })
 
 test('a reading under the share leaves a trigger for another window alone, and writes nothing when there is no trigger', async ($, on) => {
@@ -634,4 +634,38 @@ test('a failed params refresh keeps the last good value, so the session is not r
   await $.session.measure(usage(200_000))
 
   expect(submitted).toHaveLength(1)
+})
+
+test('a 97% five_hour figure that is past its reset, has no reset time, is over 5 minutes old or is not a percentage tells no session', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+  const stale = (window: object) => ({ ...usage(10_000), rateLimits: [{ kind: 'five_hour', percentUsed: 97, ...window }] })
+
+  await $.session.measure(stale({ resetsAt: '2026-11-19T08:59:59Z' }))
+  await $.session.measure(stale({}))
+  await $.session.measure(stale({ resetsAt: RESET, measuredAt: NOW - 5 * 60_000 - 1 }))
+  await $.session.measure(stale({ resetsAt: RESET, measuredAt: '2026-11-19T08:00:00Z' }))
+  await $.session.measure(stale({ resetsAt: RESET, percentUsed: 197 }))
+
+  expect(submitted).toEqual([])
+  expect(disk.size).toBe(0)
+})
+
+test('a window the source does not report is not read as anything, and the same 97% figure measured just now still tells the session with its source and age', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'seven_day', percentUsed: 1, resetsAt: '2026-11-24T00:00:00Z' }] })
+  expect(submitted).toEqual([])
+
+  await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET, measuredAt: NOW - 2 * 60_000 }] })
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toMatch(/five_hour usage limit is 97% used \(Claude Code's rate-limit reading in this session's latest turn, measured 2 min ago, window resets 2026-11-19T12:00:00Z\)/)
+  expect(disk.has(`${STATE}/trigger.json`)).toBe(true)
 })

@@ -62,6 +62,15 @@ and writes a fresh trigger. A session whose reading is older than the trigger,
 such as an idle one, or that has no reading of that window yet, is told, once,
 until the window resets.
 
+The mod acts only on a fresh reading. It drops a window whose reset time is
+missing or already past, whose figure is not a percentage between 0 and 100,
+or that Claude Code says it measured over 5 minutes ago (`measuredAt`, when
+the payload carries it). A window the payload leaves out is read as no
+window, so a plan with no five-hour window never crosses one. The prompt says
+the figure came from Claude Code's reading in the session's latest turn and
+how old that reading is; a session told through `trigger.json` also learns
+when another session wrote it.
+
 A usage reset lowers a window's share but keeps its reset time. So when a
 session measures that window 10 points or more under its share, the mod marks
 the trigger expired. The margin keeps a session whose reading lags from

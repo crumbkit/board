@@ -9,7 +9,9 @@ import type { EngineInterface, Register } from 'claude-code'
 /** The context limit in tokens, and the share of a usage window, in percent, at which a session is told to hand off. */
 type Limits = { contextTokens: number; usage: number }
 export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined } }
-type Reading = { context: { tokens?: number }; rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[] }
+/** One usage window as Claude Code reports it. `measuredAt` is when Claude Code took the figure, an ISO time or epoch milliseconds, when it says. */
+export type Window = { kind: string; percentUsed: number; resetsAt?: string; measuredAt?: string | number }
+type Reading = { context: { tokens?: number }; rateLimits: readonly Window[] }
 type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: string }
 type Session = { cwd: string; asked: string[]; status: 'asked' | 'handed-off'; line?: string }
 
@@ -26,26 +28,49 @@ const MAX_LINES = 20
 // A window clears its trigger only this many points under its share. Each session's reading comes from its own last
 // response, so one that lags by a point or two must not clear a real crossing; a usage reset falls far below the share.
 const CLEAR_MARGIN = 10
+// A usage figure that Claude Code says it measured longer ago than this is not acted on.
+const MAX_READING_AGE_MS = 5 * 60_000
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
 
 /** A whole number with a comma every three digits: 280,000. */
 const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
+/**
+ * The windows a session may act on. Claude Code keeps the last figure it saw for a window, so a window is dropped when
+ * its reset time is missing or already past, when its figure is not a percentage, or when Claude Code says the figure
+ * is over MAX_READING_AGE_MS old. A window the source leaves out is simply absent; nothing stands in for it.
+ */
+export function freshWindows(windows: readonly Window[], now: number): Window[] {
+  return windows.filter(w => {
+    const resets = w.resetsAt === undefined ? Number.NaN : Date.parse(w.resetsAt)
+    if (!(resets > now) || !Number.isFinite(w.percentUsed) || w.percentUsed < 0 || w.percentUsed > 100) return false
+    const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
+    return measured === undefined || (Number.isFinite(measured) && now - measured <= MAX_READING_AGE_MS && measured <= now + 60_000)
+  })
+}
+
+/** Where a figure came from and how old it is, for the prompt. */
+function provenance(w: Window, now: number): string {
+  const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
+  const age = measured === undefined ? 'its age is not reported' : `measured ${Math.max(0, Math.round((now - measured) / 60_000))} min ago`
+  return `Claude Code's rate-limit reading in this session's latest turn, ${age}, window resets ${w.resetsAt}`
+}
+
 /** Everything a measurement crosses: the context limit, then each usage window at or over its share. */
-export function crossings(reading: Reading, limits: Limits): Crossing[] {
+export function crossings(reading: Reading, limits: Limits, now: number): Crossing[] {
   const found: Crossing[] = []
   const tokens = reading.context.tokens
   if (tokens !== undefined && tokens >= limits.contextTokens) {
     found.push({ key: CONTEXT, why: `its context holds ${count(tokens)} tokens, at or over its limit of ${count(limits.contextTokens)}` })
   }
   for (const w of reading.rateLimits) {
-    if (w.percentUsed >= limits.usage) found.push({ key: `${w.kind}@${w.resetsAt}`, why: `the ${w.kind} usage limit is ${w.percentUsed}% used`, window: { kind: w.kind, resetsAt: w.resetsAt } })
+    if (w.percentUsed >= limits.usage) found.push({ key: `${w.kind}@${w.resetsAt}`, why: `the ${w.kind} usage limit is ${w.percentUsed}% used (${provenance(w, now)})`, window: { kind: w.kind, resetsAt: w.resetsAt } })
   }
   return found
 }
 
 /** The first crossing of a measurement, if any. */
-export const crossing = (reading: Reading, limits: Limits): Crossing | undefined => crossings(reading, limits)[0]
+export const crossing = (reading: Reading, limits: Limits, now: number): Crossing | undefined => crossings(reading, limits, now)[0]
 
 /** The line that resumes a session: its directory and id, then its own handoff line when it wrote one. */
 export function resumeLine(id: string, cwd: string, handoff?: string): string {
@@ -234,7 +259,7 @@ export const register: Register = (on) => {
       // the trigger, as an idle session's is, does not hold the trigger back.
       const own = mem.usage.get(kindOf(trigger.key))
       if (own !== undefined && own.at > Date.parse(trigger.at) && own.percent < (await loadLimits($, mem)).usage) return
-      await ask($, mem, [{ key: trigger.key, why: trigger.why }])
+      await ask($, mem, [{ key: trigger.key, why: `${trigger.why}; another session on this account wrote this to trigger.json at ${trigger.at}` }])
     })
     return next(e)
   })
@@ -243,15 +268,16 @@ export const register: Register = (on) => {
     await sync($, mem)
     const limits = await loadLimits($, mem)
     const now = await $.clock.now()
-    for (const w of e.rateLimits) mem.usage.set(w.kind, { percent: w.percentUsed, at: now })
+    const windows = freshWindows(e.rateLimits, now)
+    for (const w of windows) mem.usage.set(w.kind, { percent: w.percentUsed, at: now })
     // Claude Code leaves `context.tokens` out only before the session has used any input tokens, such as just after
     // /clear; such a payload is no reading, so it makes no context check and re-arms nothing.
     const tokens = e.context.tokens
-    const reading: Reading = { context: tokens === undefined ? {} : { tokens }, rateLimits: e.rateLimits }
+    const reading: Reading = { context: tokens === undefined ? {} : { tokens }, rateLimits: windows }
     // A count back under the limit (after /compact) re-arms the context prompt.
     if (mem.asked.has(CONTEXT) && tokens !== undefined && tokens < limits.contextTokens) mem.asked.delete(CONTEXT)
     await rearm($, mem, reading, limits)
-    const fresh = crossings(reading, limits).filter(c => !mem.asked.has(c.key))
+    const fresh = crossings(reading, limits, now).filter(c => !mem.asked.has(c.key))
     for (const c of fresh) {
       if (c.window === undefined) continue
       const trigger: Trigger = { key: c.key, why: c.why, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }) }
