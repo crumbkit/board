@@ -6,9 +6,14 @@
   and the next step, written in docs as `owed: <rule path> - <next step>`.
   `board rules check` gains an `owed` section and fails with
   `rules::owed::orphan` when a marker names no obligation that lists its
-  file or gives no next step, and with `rules::owed::unmarked` when a file
-  an obligation lists holds no marker. A mounted repository with no marker
-  yet only warns, with `rules::owed::not_adopted`. `board rules owed
+  file or gives no next step, with `rules::owed::unmarked` when a file
+  an obligation lists holds no marker, and with `rules::owed::deleted` when
+  every file an obligation lists is deleted while the obligation remains.
+  A marker that no obligation answers is an orphan only for a board that
+  holds its rule path or another rule in the same folder, so another board
+  that mounts the repository does not fail. A mounted repository with no
+  marker yet only warns, with `rules::owed::not_adopted` in the owed
+  section and no session warning. `board rules owed
   --path <path>` lists each obligation with the file and line of each of
   its markers. Board's own obligations carry their markers, so
   `board rules check --path` on Board's repository passes the new section.

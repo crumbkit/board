@@ -11,10 +11,10 @@ use board_plugin::shape::{BoardPath, Prose};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{Unreadable, Warning, referenced, under};
+use super::{Unreadable, referenced, under};
 use crate::glob;
 use crate::index::{self, Control, Mounts};
-use crate::marker::{self, Held, Marker, Scanned};
+use crate::marker::{self, Held, Marker, Mounted, Scanned};
 use crate::records::Kind;
 
 /// Each obligation that reaches a file of a mounted repository under the
@@ -47,6 +47,11 @@ struct Row {
     markers: Vec<Placed>,
     unmarked: Vec<Unmarked>,
     unreadable: Vec<Unreadable>,
+    /// Why the obligation holds no marker under the path, when every file
+    /// it lists there has no comment syntax or is deleted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Prose>")]
+    note: Option<String>,
 }
 
 /// A marker by its file, its line and the next step it gives.
@@ -61,9 +66,10 @@ struct Placed {
 }
 
 /// A file the obligation lists, or a pattern whose files it matches, that
-/// holds no marker naming it: `rules::owed::unmarked`, which fails, or
-/// `rules::owed::not_adopted` in a repository that holds no marker yet,
-/// which warns.
+/// holds no marker naming it: `rules::owed::unmarked`, which fails;
+/// `rules::owed::deleted`, which fails when every file the obligation
+/// lists under the path is deleted; or `rules::owed::not_adopted` in place
+/// of either in a repository that holds no marker yet, which only warns.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Unmarked {
@@ -73,6 +79,10 @@ struct Unmarked {
     file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pattern: Option<String>,
+    /// Why a `rules::owed::not_adopted` entry only warns.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Prose>")]
+    why: Option<String>,
 }
 
 /// A marker that names no obligation listing its file, or gives no next
@@ -94,15 +104,16 @@ struct Orphan {
 }
 
 const UNMARKED: &str = "rules::owed::unmarked";
+const DELETED: &str = "rules::owed::deleted";
 const NOT_ADOPTED: &str = "rules::owed::not_adopted";
 const ORPHAN: &str = "rules::owed::orphan";
 
 /// What the scan found: the owed section, none when the path holds no
-/// obligation and no marker, the warnings for repositories with no marker,
-/// and whether nothing failed.
+/// obligation and no marker, and whether nothing failed. A repository with
+/// no marker yet is reported only in the section, never as a warning,
+/// since the session-start mod prints every warning.
 pub(crate) struct Scan {
     pub(crate) owed: Option<Owed>,
-    pub(crate) warnings: Vec<Warning>,
     pub(crate) passed: bool,
 }
 
@@ -117,7 +128,8 @@ pub(crate) fn scan(
     scope: &LogicalPath,
     controls: &BTreeMap<String, Control>,
 ) -> Result<Scan, PluginError> {
-    let files = marker::held(host, scope)?;
+    let mounted = marker::held(host, scope)?;
+    let files = &mounted.files;
     let readable: Vec<Scanned<'_>> = (files.iter())
         .filter_map(|file| {
             Some(Scanned {
@@ -130,7 +142,7 @@ pub(crate) fn scan(
         })
         .collect();
     let read = marker::scan(host, &readable)?;
-    let own = own_rules(host, scope, &files, controls)?;
+    let own = own_rules(host, scope, files, controls)?;
     let obligations: BTreeMap<&str, &Control> = (controls.iter().chain(own.controls.iter()))
         .filter(|(_, control)| control.kind() == Kind::Obligation)
         .map(|(logical, control)| (logical.as_str(), control))
@@ -140,6 +152,7 @@ pub(crate) fn scan(
         obligations,
         controls,
         own: &own.controls,
+        mounted: &mounted,
     };
     let mut inside: Vec<&Held> = (files.iter())
         .filter(|file| under(&file.path, scope))
@@ -157,13 +170,21 @@ pub(crate) fn scan(
         .filter(|file| matches!(read.get(&file.path), Some(Ok(markers)) if !markers.is_empty()))
         .map(|file| &file.repository)
         .collect();
+    let repositories: BTreeSet<&LogicalPath> = files.iter().map(|file| &file.repository).collect();
     for (logical, control) in &rules.obligations {
         let reached = rules.reached(logical, &inside);
-        if !reached.is_empty() {
+        if reached.is_empty() {
+            let listed = rules.listed(logical, scope, &inside, &repositories);
+            if listed.present {
+                Rules::uncommented(logical, control, &mut found);
+            } else if !listed.gone.is_empty() {
+                Rules::gone(logical, control, &listed.gone, &adopted, &mut found);
+            }
+        } else {
             rules.unmarked(logical, control, &reached, &read, &adopted, &mut found);
         }
     }
-    Ok(assembled(found.rows, found.orphans, found.waiting))
+    Ok(assembled(found.rows, found.orphans))
 }
 
 /// The rules the mounts hold themselves, read only under `/`, where
@@ -216,23 +237,86 @@ struct Rules<'a> {
     applies: BTreeMap<String, BTreeSet<LogicalPath>>,
     controls: &'a BTreeMap<String, Control>,
     own: &'a BTreeMap<String, Control>,
+    mounted: &'a Mounted,
 }
 
 /// What the scan has found so far: each obligation's row, the files under
-/// the path that hold a marker for each, the orphan markers, and the
-/// obligations with unmarked files in each repository that holds no marker.
+/// the path that hold a marker for each, and the orphan markers.
 #[derive(Default)]
 struct Found<'a> {
     rows: BTreeMap<&'a str, Row>,
     marking: BTreeMap<&'a str, BTreeSet<&'a LogicalPath>>,
     orphans: Vec<Orphan>,
-    waiting: BTreeMap<LogicalPath, BTreeSet<String>>,
+}
+
+/// Why an obligation whose files under the path all lack comment syntax
+/// holds no marker there.
+const UNCOMMENTED: &str =
+    "no file it lists under the path has comment syntax, such as JSON, so none needs a marker";
+
+/// What a board that judges an orphan marker holds: the rule at the
+/// marker's path, or only another rule in the same folder.
+enum Judged {
+    Rule(String),
+    Folder,
+}
+
+/// What an obligation lists under the path, as [`Rules::listed`] finds it.
+#[derive(Default)]
+struct Listed<'f> {
+    present: bool,
+    gone: Vec<Gone<'f>>,
+}
+
+/// A file or pattern an obligation lists under the path that names no
+/// file there any more, with the repository it would lie in.
+struct Gone<'f> {
+    file: Option<String>,
+    pattern: Option<&'f str>,
+    repository: &'f LogicalPath,
 }
 
 impl<'a> Rules<'a> {
     /// The rule at `logical`, the board's or a mount's own.
     fn rule(&self, logical: &str) -> Option<&'a Control> {
         self.controls.get(logical).or_else(|| self.own.get(logical))
+    }
+
+    /// Whether the board or a mount holds a rule whose path starts with
+    /// `prefix`.
+    fn holds_under(&self, prefix: &str) -> bool {
+        use std::ops::Bound::{Included, Unbounded};
+        [self.controls, self.own].iter().any(|rules| {
+            (rules.range::<str, _>((Included(prefix), Unbounded)).next())
+                .is_some_and(|(logical, _)| logical.starts_with(prefix))
+        })
+    }
+
+    /// Whether this check judges a marker in `file` that names `rule` and
+    /// that no obligation listing the file answers, and what it found
+    /// there to say why. Two boards judge it: the repository itself, and the
+    /// board that mounts the repository, which is the nearest mount above
+    /// it or else the checking board. Either judges it when it holds the
+    /// rule's path or another rule in the same folder. A board that holds
+    /// neither, such as another board that mounts the repository without
+    /// holding its rules, does not judge the marker, so it gives no
+    /// orphan.
+    fn judged(&self, file: &Held, rule: &str) -> Option<Judged> {
+        let mut enclosing = self.mounted.enclosing(&file.path).skip(1);
+        let home = enclosing.next().map_or("", LogicalPath::as_str);
+        let judges = [file.repository.as_str(), home];
+        let held = (judges.iter())
+            .map(|root| format!("{root}{rule}"))
+            .find(|logical| self.rule(logical).is_some());
+        if let Some(held) = held {
+            return Some(Judged::Rule(held));
+        }
+        let folder = &rule[..=rule.rfind('/')?];
+        (folder.len() > 1
+            && judges
+                .iter()
+                .any(|root| self.holds_under(&format!("{root}{folder}"))))
+        .then_some(Judged::Folder)
     }
 
     /// Whether the obligation at `logical` lists `file`, in `applies_to` or
@@ -274,23 +358,29 @@ impl<'a> Rules<'a> {
         reached.into_iter().map(|at| inside[at]).collect()
     }
 
-    /// Places the marker `each` of `file`: in its obligation's row, or as
-    /// an orphan. A marker with no next step still marks its file.
+    /// Places the marker `each` of `file`: in the row of the first
+    /// obligation at its path that lists the file, read from the root of
+    /// each mount that holds the file, the deepest first, then from the
+    /// board's; or as an orphan when a board that judges it says so.
+    /// A marker with no next step still marks its file.
     fn place(&self, file: &'a Held, each: &Marker, found: &mut Found<'a>) {
-        let target = [
-            each.rule.clone(),
-            format!("{}{}", file.repository, each.rule),
-        ]
-        .into_iter()
-        .find(|logical| self.rule(logical).is_some());
-        let listed = target.as_deref().and_then(|logical| {
-            let key = *self.obligations.get_key_value(logical)?.0;
-            self.lists(key, &file.path).then_some(key)
-        });
+        let roots = (self.mounted.enclosing(&file.path))
+            .map(LogicalPath::as_str)
+            .chain([""]);
+        let listed = roots
+            .map(|root| format!("{root}{}", each.rule))
+            .find_map(|logical| {
+                let key = *self.obligations.get_key_value(logical.as_str())?.0;
+                self.lists(key, &file.path).then_some(key)
+            });
         let Some(logical) = listed else {
-            found
-                .orphans
-                .push(orphan(file, each, target.as_deref(), self));
+            match self.judged(file, &each.rule) {
+                Some(Judged::Rule(target)) => {
+                    (found.orphans).push(orphan(file, each, Some(&target), self));
+                }
+                Some(Judged::Folder) => found.orphans.push(orphan(file, each, None, self)),
+                None => {}
+            }
             return;
         };
         (found.marking.entry(logical).or_default()).insert(&file.path);
@@ -358,61 +448,199 @@ impl<'a> Rules<'a> {
                 missing.push((matched[0], Some(pattern)));
             }
         }
+        let commented = reached
+            .iter()
+            .any(|file| marker::syntax(file.path.as_str()).is_some());
         let row = (found.rows.entry(logical)).or_insert_with(|| row(logical, control));
         row.unreadable.extend(unreadable);
+        if !commented {
+            row.note = Some(UNCOMMENTED.to_owned());
+        }
         for (file, pattern) in missing {
-            let code = if adopted.contains(&file.repository) {
-                UNMARKED
-            } else {
-                (found.waiting.entry(file.repository.clone()).or_default())
-                    .insert(logical.to_owned());
-                NOT_ADOPTED
+            row.unmarked.push(entry(
+                UNMARKED,
+                pattern.is_none().then(|| file.path.to_string()),
+                pattern,
+                &file.repository,
+                adopted,
+            ));
+        }
+    }
+
+    /// What the obligation at `logical`, which reaches no file with a
+    /// marker scan, lists under `scope` in one of `repositories`: whether
+    /// any file it lists is there, such as a JSON file, and each glob-free
+    /// entry that names neither a file nor a folder there and each glob
+    /// that matches no file of `inside`. Board lists a JSON file of a
+    /// mount at its path without `.json`, so that path counts as the file.
+    fn listed<'f>(
+        &'f self,
+        logical: &str,
+        scope: &LogicalPath,
+        inside: &[&Held],
+        repositories: &BTreeSet<&'f LogicalPath>,
+    ) -> Listed<'f> {
+        let within = |path: &str| {
+            let below = |root: &str| {
+                root == "/"
+                    || path
+                        .strip_prefix(root)
+                        .is_some_and(|rest| rest.starts_with('/'))
             };
-            row.unmarked.push(Unmarked {
-                code: code.to_owned(),
-                file: pattern.is_none().then(|| file.path.to_string()),
-                pattern: pattern.map(str::to_owned),
-            });
+            if !below(scope.as_str()) && path != scope.as_str() {
+                return None;
+            }
+            (repositories.iter())
+                .find(|repository| below(repository.as_str()))
+                .copied()
+        };
+        let at = |path: &str| {
+            let first = inside.partition_point(|held| held.path.as_str() < path);
+            inside.get(first).is_some_and(|held| {
+                let held = held.path.as_str();
+                held == path
+                    || held
+                        .strip_prefix(path)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        };
+        let named_there = |path: &str| at(path) || path.strip_suffix(".json").is_some_and(at);
+        let matched = |pattern: &str| {
+            let prefix = format!("/{}", glob::prefix(pattern));
+            let first = inside.partition_point(|held| held.path.as_str() < prefix.as_str());
+            (inside[first..].iter())
+                .take_while(|held| held.path.as_str().starts_with(&prefix))
+                .any(|held| {
+                    let path = held.path.as_str();
+                    glob::glob(pattern, &path[1..])
+                        || (json(&held.inner) && !json(path))
+                            && glob::glob(pattern, &format!("{}.json", &path[1..]))
+                })
+        };
+        let control = self.obligations[logical];
+        let mut named: BTreeSet<String> = (self.applies.get(logical).into_iter().flatten())
+            .map(ToString::to_string)
+            .collect();
+        let mut globs = Vec::new();
+        for pattern in control.paths.iter().flatten() {
+            if globbing(pattern) {
+                globs.push(pattern.as_str());
+            } else {
+                named.insert(format!("/{pattern}"));
+            }
+        }
+        let mut listed = Listed::default();
+        for path in named {
+            let Some(repository) = within(&path) else {
+                continue;
+            };
+            if named_there(&path) {
+                listed.present = true;
+            } else {
+                listed.gone.push(Gone {
+                    file: Some(path),
+                    pattern: None,
+                    repository,
+                });
+            }
+        }
+        for pattern in globs {
+            let Some(repository) = within(&format!("/{}", glob::prefix(pattern))) else {
+                continue;
+            };
+            if matched(pattern) {
+                listed.present = true;
+            } else {
+                listed.gone.push(Gone {
+                    file: None,
+                    pattern: Some(pattern),
+                    repository,
+                });
+            }
+        }
+        listed
+    }
+
+    /// Adds the row of an obligation whose files under the path all lack
+    /// comment syntax, such as JSON, so none needs a marker.
+    fn uncommented(logical: &'a str, control: &Control, found: &mut Found<'a>) {
+        let row = (found.rows.entry(logical)).or_insert_with(|| row(logical, control));
+        row.note = Some(UNCOMMENTED.to_owned());
+    }
+
+    /// Adds the row of an obligation that lists files under the path but
+    /// none that is there: each is `rules::owed::deleted`, so the check
+    /// fails until the close line deletes the obligation or the files are
+    /// restored. Only called when no listed file or glob matched, so a glob
+    /// in `gone` matched nothing.
+    fn gone(
+        logical: &'a str,
+        control: &Control,
+        gone: &[Gone<'_>],
+        adopted: &BTreeSet<&LogicalPath>,
+        found: &mut Found<'a>,
+    ) {
+        let row = (found.rows.entry(logical)).or_insert_with(|| row(logical, control));
+        row.note = Some(
+            "every file it lists under the path is deleted; if its work is committed, run \
+             its close line, otherwise restore the files or list where they moved"
+                .to_owned(),
+        );
+        for each in gone {
+            row.unmarked.push(entry(
+                DELETED,
+                each.file.clone(),
+                each.pattern,
+                each.repository,
+                adopted,
+            ));
         }
     }
 }
 
+/// An unmarked entry coded `code`, or `rules::owed::not_adopted` with why
+/// it only warns when `repository` holds no marker yet.
+fn entry(
+    code: &str,
+    file: Option<String>,
+    pattern: Option<&str>,
+    repository: &LogicalPath,
+    adopted: &BTreeSet<&LogicalPath>,
+) -> Unmarked {
+    let (code, why) = if adopted.contains(repository) {
+        (code, None)
+    } else {
+        let why = format!(
+            "the repository at {repository} holds no owed marker yet, so this entry only \
+             warns and does not fail the check; once the repository holds one marker, each \
+             entry like it there fails"
+        );
+        (NOT_ADOPTED, Some(why))
+    };
+    Unmarked {
+        code: code.to_owned(),
+        file,
+        pattern: pattern.map(str::to_owned),
+        why,
+    }
+}
+
 /// The scan's result from its rows and orphans: the rows with an unmarked
-/// file first, and a warning for each repository in `waiting`, which holds
-/// no marker yet, naming the obligations that list its files.
-fn assembled(
-    rows: BTreeMap<&str, Row>,
-    mut orphans: Vec<Orphan>,
-    waiting: BTreeMap<LogicalPath, BTreeSet<String>>,
-) -> Scan {
+/// file first. An entry coded `rules::owed::not_adopted` does not fail.
+fn assembled(rows: BTreeMap<&str, Row>, mut orphans: Vec<Orphan>) -> Scan {
     let (mut first, rest): (Vec<Row>, Vec<Row>) =
         rows.into_values().partition(|row| !row.unmarked.is_empty());
     first.extend(rest);
     orphans.sort_by(|one, other| (&one.file, one.line).cmp(&(&other.file, other.line)));
-    let warnings = (waiting.into_iter())
-        .map(|(repository, rules)| Warning {
-            code: NOT_ADOPTED.to_owned(),
-            detail: format!(
-                "the repository at {repository} holds no owed marker yet, so files its \
-                 obligations list are not checked for one: {}; once it holds one marker, \
-                 each unmarked file fails",
-                rules.into_iter().collect::<Vec<_>>().join(", ")
-            ),
-        })
-        .collect();
     let passed = orphans.is_empty()
         && (first.iter()).all(|row| {
-            row.unreadable.is_empty() && row.unmarked.iter().all(|item| item.code != UNMARKED)
+            row.unreadable.is_empty() && row.unmarked.iter().all(|item| item.code == NOT_ADOPTED)
         });
     let owed = (!first.is_empty() || !orphans.is_empty()).then_some(Owed {
         rules: first,
         orphans,
     });
-    Scan {
-        owed,
-        warnings,
-        passed,
-    }
+    Scan { owed, passed }
 }
 
 /// An empty row for the obligation at `logical`.
@@ -425,6 +653,7 @@ fn row(logical: &str, control: &Control) -> Row {
         markers: Vec::new(),
         unmarked: Vec::new(),
         unreadable: Vec::new(),
+        note: None,
     }
 }
 
@@ -452,6 +681,14 @@ fn orphan(file: &Held, found: &Marker, target: Option<&str>, rules: &Rules<'_>) 
         next: found.next.clone(),
         why,
     }
+}
+
+/// Whether `path` names a JSON file, which Board lists in a mount at its
+/// path without the extension.
+fn json(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "json")
 }
 
 /// Whether `pattern` holds a GLOB wildcard, so it names files by a

@@ -98,3 +98,30 @@ fn json_and_lock_files_have_no_syntax_and_toml_rust_and_markdown_do() {
     assert_eq!(syntax("/repos/a/Dockerfile"), Some(Syntax::Code));
     assert_eq!(syntax("/repos/a/README.md"), Some(Syntax::Markup));
 }
+
+#[test]
+fn an_html_comment_marker_quoted_in_markdown_inline_code_is_not_a_marker() {
+    let text = format!(
+        "Write `<!-- {OWED} /rules/a/b - next -->` above the section.\n\
+         Quote `<!--` and then\n  {OWED} /rules/c - two\n"
+    );
+    assert_eq!(markers(&text, Syntax::Markup), []);
+}
+
+#[test]
+fn an_html_comment_marker_in_a_markdown_fenced_block_is_not_a_marker() {
+    let text = format!(
+        "```html\n<!-- {OWED} /rules/a/b - next -->\n<!--\n```\n  {OWED} /rules/c - two\n\
+         <!-- {OWED} /rules/d - counted -->\n"
+    );
+    assert_eq!(
+        markers(&text, Syntax::Markup),
+        [marker(6, "/rules/d", Some("counted"))]
+    );
+}
+
+#[test]
+fn an_erlang_file_is_never_scanned_and_a_rust_file_is() {
+    assert_eq!(syntax("/repos/a/src/server.erl"), None);
+    assert_eq!(syntax("/repos/a/src/server.rs"), Some(Syntax::Code));
+}

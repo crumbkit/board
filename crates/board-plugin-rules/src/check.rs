@@ -376,7 +376,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
     // Every control and mount was read, and no owed marker or marked file is missing.
     let clean = unread.is_empty() && mounted.unread.is_empty() && owed.passed;
-    warnings.extend((unread.into_iter().chain(mounted.warnings())).chain(owed.warnings));
+    warnings.extend(unread.into_iter().chain(mounted.warnings()));
     let stated = stated(
         &applying,
         &controls,

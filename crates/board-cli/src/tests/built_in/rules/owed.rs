@@ -265,13 +265,18 @@ fn a_repository_with_no_marker_warns_not_adopted_and_passes() {
         unmarked(&output["owed"]),
         [pair("rules::owed::not_adopted", "/repos/app/src/a.rs")]
     );
-    let warning = (output["warnings"].as_array().unwrap().iter())
-        .find(|warning| warning["code"] == "rules::owed::not_adopted")
+    let why = output["owed"]["rules"][0]["unmarked"][0]["why"]
+        .as_str()
         .unwrap();
-    let detail = warning["detail"].as_str().unwrap();
     assert!(
-        detail.contains("/repos/app") && detail.contains(GAP),
-        "{detail}"
+        why.contains("/repos/app") && why.contains("warns") && !why.contains("not checked"),
+        "{why}"
+    );
+    let warned = (output["warnings"].as_array().unwrap().iter())
+        .any(|warning| warning["code"] == "rules::owed::not_adopted");
+    assert!(
+        !warned,
+        "the session-start mod prints every warning, so this stays in the owed rows: {output}"
     );
 }
 
@@ -402,4 +407,205 @@ fn a_path_no_obligation_reaches_lists_none() {
     let _lib = library(&board, "repos/lib.json", &[("src/b.rs", "fn b() {}\n")]);
     let output = board.call("rules.owed", &["--path", "/repos/lib"]);
     assert_eq!(output, json!({"rules": [], "orphans": []}));
+}
+
+/// A board mounting at /repos/team a board that holds `rules` and mounts at
+/// /repos/lib a repository of `files`. The repositories live as long as
+/// the values.
+fn nested(rules: &[(&str, String)], files: &[(&str, &str)]) -> (Fixture, Scenario, Scenario) {
+    let board = board();
+    let library = Scenario::new();
+    let at = library.commit(files);
+    let mut tree = rules.to_vec();
+    tree.push((
+        "repos/lib.json",
+        board_scenario::seed::mount_of(&library.path(), at),
+    ));
+    let (inner, commit) = repository(&["rules"], &tree);
+    mount(&board, "repos/team.json", &inner, commit);
+    (board, inner, library)
+}
+
+#[test]
+fn a_marker_in_a_repository_a_mounted_board_mounts_matches_that_board_s_rule() {
+    let own = obligation(&json!({"applies_to": ["/repos/lib/src/a.rs"]}));
+    let (board, _team, _lib) = nested(&[("rules/x/gap.json", own)], &[("src/a.rs", &marked(GAP))]);
+    for path in ["/repos/team/repos/lib", "/repos/team", "/"] {
+        let (passed, owed) = owed_at(&board, path);
+        assert_eq!(passed, true, "{path}: {owed}");
+        assert_eq!(
+            owed["rules"][0]["rule"], "/repos/team/rules/x/gap",
+            "{path}"
+        );
+        assert_eq!(
+            owed["rules"][0]["markers"][0]["file"], "/repos/team/repos/lib/src/a.rs",
+            "{path}"
+        );
+        assert_eq!(owed["orphans"], json!([]), "{path}");
+    }
+}
+
+#[test]
+fn a_marker_there_naming_a_rule_the_mounted_board_does_not_hold_fails_as_orphan() {
+    let own = obligation(&json!({"applies_to": ["/repos/lib/src/a.rs"]}));
+    let (board, _team, _lib) = nested(
+        &[("rules/x/gap.json", own)],
+        &[
+            ("src/a.rs", &marked(GAP)),
+            ("src/b.rs", &marked("/rules/x/none")),
+        ],
+    );
+    for path in ["/repos/team/repos/lib", "/repos/team", "/"] {
+        let (passed, owed) = owed_at(&board, path);
+        assert_eq!(passed, false, "{path}: {owed}");
+        assert_eq!(
+            orphans(&owed),
+            [pair("/rules/x/none", "/repos/team/repos/lib/src/b.rs")],
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn another_board_that_mounts_the_repository_and_holds_none_of_its_rules_finds_no_orphan() {
+    let board = board();
+    let _app = library(&board, "repos/app.json", &[("src/a.rs", &marked(GAP))]);
+    for path in ["/repos/app", "/"] {
+        let output = board.call("rules.check", &["--path", path]);
+        assert_eq!(output["passed"], true, "{path}: {output}");
+        assert_eq!(output.get("owed"), None, "{path}: {output}");
+    }
+    assert_eq!(
+        board.call("rules.owed", &[]),
+        json!({"rules": [], "orphans": []})
+    );
+}
+
+#[test]
+fn a_marker_naming_a_deleted_rule_in_a_folder_the_board_still_holds_fails_as_orphan() {
+    let board = board();
+    let standing = record(
+        json!({"$type": "rules/rule/v1", "requirement": "R.", "purpose": "P."}),
+        &json!({}),
+    );
+    board.write("rules/x/other.json", &standing);
+    let _app = library(&board, "repos/app.json", &[("src/a.rs", &marked(GAP))]);
+    for path in ["/repos/app", "/"] {
+        let (passed, owed) = owed_at(&board, path);
+        assert_eq!(passed, false, "{path}: {owed}");
+        assert_eq!(orphans(&owed), [pair(GAP, "/repos/app/src/a.rs")], "{path}");
+    }
+}
+
+/// A board holding [`GAP`] on /repos/app/src/a.rs, which mounts at
+/// /repos/app a repository that marks that file, and at /repos/team a board
+/// that holds `rules` and mounts a later commit of it at
+/// /repos/team/repos/app. Board lists a commit's files once, at its shortest
+/// path, so the two mounts name different commits, as two boards' pointers
+/// usually do.
+fn reached_twice(rules: &[(&str, String)]) -> (Fixture, Scenario, Scenario) {
+    let board = board();
+    let rule = obligation(&json!({"applies_to": ["/repos/app/src/a.rs"]}));
+    board.write("rules/x/gap.json", &rule);
+    let (app, _) = library(&board, "repos/app.json", &[("src/a.rs", &marked(GAP))]);
+    let at = app.commit(&[("src/a.rs", &marked(GAP)), ("src/z.rs", "fn z() {}\n")]);
+    let mut tree = rules.to_vec();
+    tree.push((
+        "repos/app.json",
+        board_scenario::seed::mount_of(&app.path(), at),
+    ));
+    let (inner, commit) = repository(&["rules"], &tree);
+    mount(&board, "repos/team.json", &inner, commit);
+    (board, app, inner)
+}
+
+#[test]
+fn a_repository_reached_through_a_mounted_board_that_holds_none_of_its_rules_gives_no_orphan() {
+    let (board, _app, _team) = reached_twice(&[]);
+    let (passed, owed) = owed_at(&board, "/");
+    assert_eq!(passed, true, "{owed}");
+    assert_eq!(owed["orphans"], json!([]));
+    assert_eq!(
+        owed["rules"][0]["markers"],
+        json!([{"file": "/repos/app/src/a.rs", "line": 1, "next": "do the work"}])
+    );
+}
+
+#[test]
+fn a_repository_reached_through_a_mounted_board_that_holds_the_rule_s_folder_gives_an_orphan() {
+    let standing = record(
+        json!({"$type": "rules/rule/v1", "requirement": "R.", "purpose": "P."}),
+        &json!({}),
+    );
+    let (board, _app, _team) = reached_twice(&[("rules/x/other.json", standing)]);
+    let (passed, owed) = owed_at(&board, "/");
+    assert_eq!(passed, false, "{owed}");
+    assert_eq!(
+        orphans(&owed),
+        [pair(GAP, "/repos/team/repos/app/src/a.rs")]
+    );
+}
+
+#[test]
+fn rules_owed_lists_an_obligation_whose_files_have_no_comment_syntax_and_says_why() {
+    let rule = obligation(&json!({"paths": ["repos/app/released.json"]}));
+    let (board, _app) = owing(
+        &rule,
+        &[("released.json", "{}"), ("src/a.rs", "fn a() {}\n")],
+    );
+    let output = board.call("rules.owed", &["--path", "/repos/app"]);
+    let row = &output["rules"][0];
+    assert_eq!(row["rule"], GAP, "{output}");
+    assert_eq!(row["markers"], json!([]));
+    assert_eq!(row["unmarked"], json!([]));
+    let note = row["note"].as_str().unwrap();
+    assert!(note.contains("comment syntax"), "{note}");
+    assert_eq!(owed_at(&board, "/repos/app").0, true);
+}
+
+/// A board holding [`GAP`] on `listed` and /rules/x/other on
+/// /repos/app/src/c.rs, mounting at /repos/app a repository of src/c.rs,
+/// marked for /rules/x/other, and `files`.
+fn listing(listed: &Value, files: &[(&str, &str)]) -> (Fixture, Scenario) {
+    let board = board();
+    board.write("rules/x/gap.json", &obligation(listed)).write(
+        "rules/x/other.json",
+        &obligation(&json!({"paths": ["repos/app/src/c.rs"]})),
+    );
+    let marked_c = marked("/rules/x/other");
+    let mut tree = vec![("src/c.rs", marked_c.as_str())];
+    tree.extend(files);
+    let (app, _) = library(&board, "repos/app.json", &tree);
+    (board, app)
+}
+
+#[test]
+fn an_obligation_whose_listed_files_were_all_deleted_fails() {
+    let listed = json!({"paths": ["repos/app/src/a.rs", "repos/app/src/m*"]});
+    let (board, _app) = listing(&listed, &[]);
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, false, "{owed}");
+    assert_eq!(
+        unmarked(&owed),
+        [
+            pair("rules::owed::deleted", "/repos/app/src/a.rs"),
+            pair("rules::owed::deleted", "repos/app/src/m*"),
+        ]
+    );
+    let output = board.call("rules.owed", &["--path", "/repos/app"]);
+    let row = (output["rules"].as_array().unwrap().iter())
+        .find(|row| row["rule"] == GAP)
+        .unwrap();
+    let note = row["note"].as_str().unwrap();
+    assert!(note.contains("deleted"), "{note}");
+}
+
+#[test]
+fn an_obligation_with_one_listed_file_left_and_marked_passes() {
+    let listed = json!({"paths": ["repos/app/src/a.rs", "repos/app/src/b.rs"]});
+    let marked_a = marked(GAP);
+    let (board, _app) = listing(&listed, &[("src/a.rs", &marked_a)]);
+    let (passed, owed) = owed_at(&board, "/repos/app");
+    assert_eq!(passed, true, "{owed}");
+    assert_eq!(unmarked(&owed), []);
 }

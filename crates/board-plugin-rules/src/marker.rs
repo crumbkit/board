@@ -40,8 +40,8 @@ const CODE: &[&str] = &[
     "rs", "py", "pyi", "rb", "rake", "go", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx",
     "swift", "kt", "kts", "java", "scala", "c", "h", "cc", "cpp", "hpp", "m", "mm", "cs", "sh",
     "bash", "zsh", "fish", "toml", "yaml", "yml", "sql", "lua", "hs", "el", "clj", "ex", "exs",
-    "erl", "css", "scss", "sass", "less", "php", "pl", "tf", "nix", "proto", "gradle", "ini",
-    "cfg", "conf", "erb",
+    "css", "scss", "sass", "less", "php", "pl", "tf", "nix", "proto", "gradle", "ini", "cfg",
+    "conf", "erb",
 ];
 const CODE_NAMES: &[&str] = &[
     "Dockerfile",
@@ -81,12 +81,30 @@ const WORD: &str = "owed:";
 /// What may stand before [`WORD`] on a line of code, after any spaces.
 const OPENERS: &[&str] = &["//", "//!", "#", "/*", "*", "--", ";"];
 
-/// Each marker in `text`, in line order.
+/// Each marker in `text`, in line order. In markup, a fenced code block
+/// and inline code are skipped, so a doc that quotes a marker's HTML form
+/// gives none.
 pub(crate) fn markers(text: &str, syntax: Syntax) -> Vec<Marker> {
     let mut found = Vec::new();
     // Whether an HTML comment opened on an earlier line is still open.
     let mut open = false;
+    // Whether a Markdown fenced code block is open.
+    let mut fenced = false;
     for (index, line) in text.lines().enumerate() {
+        let original = line;
+        let blanked;
+        let line = match syntax {
+            Syntax::Code => line,
+            Syntax::Markup if fence(line) => {
+                fenced = !fenced;
+                continue;
+            }
+            Syntax::Markup if fenced => continue,
+            Syntax::Markup => {
+                blanked = without_code(line);
+                blanked.as_str()
+            }
+        };
         for (at, _) in line.match_indices(WORD) {
             let before = &line[..at];
             let counts = match syntax {
@@ -96,7 +114,10 @@ pub(crate) fn markers(text: &str, syntax: Syntax) -> Vec<Marker> {
                 }
                 Syntax::Markup => inside_comment(before, open),
             };
-            if counts && let Some((rule, next)) = parsed(&line[at + WORD.len()..], syntax) {
+            // The next step is read from the line as written, so inline
+            // code in it is kept.
+            let rest = &original[at + WORD.len()..];
+            if counts && let Some((rule, next)) = parsed(rest, syntax) {
                 found.push(Marker {
                     line: index + 1,
                     rule,
@@ -109,6 +130,58 @@ pub(crate) fn markers(text: &str, syntax: Syntax) -> Vec<Marker> {
         }
     }
     found
+}
+
+/// Whether `line` opens or closes a Markdown fenced code block: three or
+/// more backticks or tildes after at most three spaces.
+fn fence(line: &str) -> bool {
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    let rest = &line[indent..];
+    indent <= 3 && (rest.starts_with("```") || rest.starts_with("~~~"))
+}
+
+// Deliberately short: a code span is a run of backticks closed by the next
+// run of the same length on the same line, as CommonMark has it, but a span
+// that continues onto the next line is not followed and stays text. A
+// Markdown parser would replace this if a doc needs more.
+/// `line` with each inline code span, backticks included, replaced by
+/// spaces of the same byte length, so offsets into it are offsets into
+/// `line`.
+fn without_code(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] != b'`' {
+            at += 1;
+            continue;
+        }
+        let run = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
+        let mut close = at + run;
+        let end = loop {
+            let Some(next) = bytes[close..].iter().position(|byte| *byte == b'`') else {
+                break None;
+            };
+            let start = close + next;
+            let length = bytes[start..]
+                .iter()
+                .take_while(|byte| **byte == b'`')
+                .count();
+            if length == run {
+                break Some(start + length);
+            }
+            close = start + length;
+        };
+        match end {
+            Some(end) => {
+                out[at..end].fill(b' ');
+                at = end;
+            }
+            None => at += run,
+        }
+    }
+    String::from_utf8(out)
+        .expect("only whole code spans, which start and end at ASCII, are blanked")
 }
 
 /// Whether text that ends with `before` lies just inside an HTML comment,
@@ -172,22 +245,19 @@ fn key(blob: &str) -> Vec<u8> {
 /// The cache key of what a commit's files with comment syntax hold, by
 /// their paths there. One entry per commit keeps a warm check of a board
 /// that mounts tens of thousands of files from reading a cache file for
-/// each of them. A commit with a file Board could not read is kept only
-/// for the `day` it was read, so the file is tried again the next day.
-fn commit_key(source: &str, day: Option<u64>) -> Vec<u8> {
-    match day {
-        None => format!("markers-commit-v1:{source}").into_bytes(),
-        Some(day) => format!("markers-commit-v1:{source}:{day}").into_bytes(),
-    }
+/// each of them. The version is v2 because v1 entries could hold files
+/// Board could not read.
+fn commit_key(source: &str) -> Vec<u8> {
+    format!("markers-commit-v2:{source}").into_bytes()
 }
 
-/// What a commit's files hold: the markers of each file that holds one,
-/// and Board's code for each file it could not read, by path in the
-/// commit.
+/// What a commit's files hold: the markers of each file that holds one, by
+/// path in the commit. A commit with a file Board could not read is never
+/// kept, so the next check reads that file again.
 #[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Kept {
     markers: BTreeMap<String, Vec<Marker>>,
-    unreadable: BTreeMap<String, String>,
 }
 
 /// A file to scan: its display path, the commit it is read from and its
@@ -203,15 +273,13 @@ pub(crate) struct Scanned<'a> {
 /// The markers in each of `files`, or Board's code for why it cannot be
 /// read. A commit's are read from one cache entry when it holds them;
 /// otherwise each blob's are, so only the files whose blobs changed are
-/// read, all through one `get_each`, and the commit's entry is written. A
-/// cache that cannot be written only means the work is done again next
-/// time.
+/// read, all through one `get_each`, and the commit's entry is written
+/// when every file of the commit was read. A cache that cannot be written
+/// only means the work is done again next time.
 pub(crate) fn scan(
     host: &dyn Host,
     files: &[Scanned<'_>],
 ) -> Result<BTreeMap<LogicalPath, Result<Vec<Marker>, String>>, PluginError> {
-    let day = (host.settings().now.duration_since(std::time::UNIX_EPOCH))
-        .map_or(0, |since| since.as_secs() / 86_400);
     let mut by_source: BTreeMap<&str, Vec<&Scanned<'_>>> = BTreeMap::new();
     for file in files {
         by_source.entry(file.source).or_default().push(file);
@@ -220,17 +288,12 @@ pub(crate) fn scan(
     let mut missing = Vec::new();
     let mut unkept: Vec<(&str, Vec<&Scanned<'_>>)> = Vec::new();
     for (source, files) in by_source {
-        let kept = [None, Some(day)].into_iter().find_map(|day| {
-            let bytes = host.cached(PLACE, &commit_key(source, day))?;
-            serde_json::from_slice::<Kept>(&bytes).ok()
-        });
+        let kept = (host.cached(PLACE, &commit_key(source)))
+            .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok());
         if let Some(kept) = kept {
             for file in files {
-                let answer = match kept.unreadable.get(file.inner) {
-                    Some(code) => Err(code.clone()),
-                    None => Ok(kept.markers.get(file.inner).cloned().unwrap_or_default()),
-                };
-                found.insert(file.path.clone(), answer);
+                let markers = kept.markers.get(file.inner).cloned().unwrap_or_default();
+                found.insert(file.path.clone(), Ok(markers));
             }
             continue;
         }
@@ -260,7 +323,7 @@ pub(crate) fn scan(
         };
         found.insert(file.path.clone(), answer);
     }
-    for (source, files) in unkept {
+    'commits: for (source, files) in unkept {
         let mut kept = Kept::default();
         for file in files {
             match &found[file.path] {
@@ -268,15 +331,12 @@ pub(crate) fn scan(
                 Ok(markers) => {
                     kept.markers.insert(file.inner.to_owned(), markers.clone());
                 }
-                Err(code) => {
-                    kept.unreadable.insert(file.inner.to_owned(), code.clone());
-                }
+                Err(_) => continue 'commits,
             }
         }
-        let day = (!kept.unreadable.is_empty()).then_some(day);
         let bytes = serde_json::to_vec(&kept).expect("markers are strings and numbers");
         // Soft limit: an uncached commit is read blob by blob next time.
-        let _ = host.cache(PLACE, &commit_key(source, day), &bytes);
+        let _ = host.cache(PLACE, &commit_key(source), &bytes);
     }
     Ok(found)
 }
@@ -292,11 +352,30 @@ pub(crate) struct Held {
     pub(crate) repository: LogicalPath,
 }
 
-/// Each file with comment syntax of each mounted repository that holds
-/// `scope` or lies under it, with its blob and its repository, in one
-/// query, which also lists every mount so each file is given the deepest
-/// one that holds it.
-pub(crate) fn held(host: &dyn Host, scope: &LogicalPath) -> Result<Vec<Held>, PluginError> {
+/// The files of the mounted repositories that hold a path or lie under
+/// it, and every mount of the board, the deepest first.
+pub(crate) struct Mounted {
+    pub(crate) files: Vec<Held>,
+    pub(crate) mounts: Vec<LogicalPath>,
+}
+
+impl Mounted {
+    /// The mounts that hold `path`, the deepest first.
+    pub(crate) fn enclosing<'a>(
+        &'a self,
+        path: &'a LogicalPath,
+    ) -> impl Iterator<Item = &'a LogicalPath> {
+        (self.mounts.iter()).filter(move |mount| {
+            (path.as_str().strip_prefix(mount.as_str())).is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+}
+
+/// Each file, with or without comment syntax, of each mounted repository
+/// that holds `scope` or lies under it, with its blob and its repository,
+/// in one query, which also lists every mount so each file is given the
+/// deepest one that holds it.
+pub(crate) fn held(host: &dyn Host, scope: &LogicalPath) -> Result<Mounted, PluginError> {
     let mounts = "WITH m(path) AS MATERIALIZED (SELECT e.logical FROM mounts m JOIN entries e \
                   ON e.source = m.source AND e.path = m.path \
                   WHERE m.target IS NOT NULL AND e.logical IS NOT NULL)";
@@ -343,8 +422,7 @@ pub(crate) fn held(host: &dyn Host, scope: &LogicalPath) -> Result<Vec<Held>, Pl
     let prefixes: Vec<(String, &LogicalPath)> = (mounts.iter())
         .map(|mount| (format!("{mount}/"), mount))
         .collect();
-    Ok((files.into_iter())
-        .filter(|(path, _)| syntax(path.as_str()).is_some())
+    let files = (files.into_iter())
         .filter_map(|(path, (blob, source, inner))| {
             let (_, repository) =
                 (prefixes.iter()).find(|(prefix, _)| path.as_str().starts_with(prefix.as_str()))?;
@@ -357,7 +435,8 @@ pub(crate) fn held(host: &dyn Host, scope: &LogicalPath) -> Result<Vec<Held>, Pl
                 repository,
             })
         })
-        .collect())
+        .collect();
+    Ok(Mounted { files, mounts })
 }
 
 #[cfg(test)]

@@ -85,3 +85,38 @@ fn an_unchanged_blob_is_read_from_the_cache() {
         json!([{"file": "/repos/lib/a.rs", "line": 1, "next": "do it"}])
     );
 }
+
+#[test]
+fn a_commit_with_an_unreadable_file_is_read_again_on_the_next_check() {
+    let cache = Scenario::new();
+    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
+    host.failing.borrow_mut().push("/repos/lib/a.rs".to_owned());
+    let failed = scanned(&host);
+    assert!(!failed.passed);
+    let owed = serde_json::to_value(failed.owed.unwrap()).unwrap();
+    assert_eq!(owed["rules"][0]["unreadable"][0]["file"], "/repos/lib/a.rs");
+    host.failing.borrow_mut().clear();
+    let _ = read(&host);
+    let repaired = scanned(&host);
+    assert!(
+        repaired.passed,
+        "the repaired file is read again the same day"
+    );
+    assert_eq!(
+        read(&host),
+        [["/repos/lib/a.rs"]],
+        "only the unreadable file"
+    );
+}
+
+#[test]
+fn a_commit_whose_files_all_read_is_kept_and_not_read_again() {
+    let cache = Scenario::new();
+    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
+    assert!(scanned(&host).passed);
+    let _ = read(&host);
+    assert!(scanned(&host).passed);
+    assert_eq!(read(&host), Vec::<Vec<String>>::new());
+}

@@ -41,6 +41,9 @@ pub(crate) struct Recording {
     /// what each run decides, as a board run from the command line keeps
     /// it; with none, each run decides in memory and keeps nothing.
     cache: Option<(Scenario, std::path::PathBuf)>,
+    /// The paths `get_each` answers as unreadable, as if Board could not
+    /// read their blobs.
+    pub(crate) failing: RefCell<Vec<String>>,
 }
 
 impl Recording {
@@ -116,7 +119,16 @@ impl Host for Recording {
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError> {
         self.calls.borrow_mut().push(Call::GetEach(named(paths)));
-        Ok(self.board.get_each(paths)?.collect())
+        let failing = self.failing.borrow();
+        Ok((paths.iter().zip(self.board.get_each(paths)?))
+            .map(|(path, answer)| {
+                if failing.iter().any(|failed| failed == path.as_str()) {
+                    Err(ReadError::NoHead)
+                } else {
+                    answer
+                }
+            })
+            .collect())
     }
 
     fn put(
@@ -241,6 +253,7 @@ pub(crate) fn enabling_in(
         unkept: RefCell::default(),
         refusing: std::cell::Cell::default(),
         cache: None,
+        failing: RefCell::default(),
     }
 }
 

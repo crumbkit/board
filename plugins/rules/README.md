@@ -198,16 +198,21 @@ in carries a marker on or above the shortcut: a comment that holds
 `owed`, a colon, the rule's path, ` - ` and the next step, written in
 docs as `owed: <rule path> - <next step>`. A marker counts after a comment
 opener (`//`, `#`, `/*`, `*`, `--` or `;`). In Markdown and HTML it counts
-only inside `<!-- -->`, so prose that quotes a marker does not count. A
-file with no comment syntax, such as `.json` or `.lock`, is never scanned
-and never needs a marker. A marker names a board rule by its path in the
-board, and a rule a mounted repository or board holds by its path from
-that repository's root.
+only inside `<!-- -->`, and never inside inline code or a fenced code
+block, so prose that quotes a marker does not count. A file with no
+comment syntax, such as `.json` or `.lock`, is never scanned and never
+needs a marker.
+
+A marker names a rule by its path in the board that holds it. `check`
+reads the path from the root of each mount that holds the file, the
+deepest first, then from the checking board's root, and the marker belongs
+to the first obligation there that lists the file. So a marker in a
+repository mounted inside a mounted board can name that board's rule.
 
 `check` scans the files of each mounted repository that holds the path or
 lies under it, and gives an `owed` section, left out when the path holds
 no obligation and no marker. Only files under the path give findings, and
-`passed` is false on either of two:
+`passed` is false on any of these:
 
 - `rules::owed::orphan`: a marker names a path that holds no rule, a
   standing rule, or an obligation that does not list the marker's file
@@ -215,26 +220,42 @@ no obligation and no marker. Only files under the path give findings, and
 - `rules::owed::unmarked`: a file an obligation's `applies_to` references,
   or a glob-free `paths` entry names, holds no marker naming the
   obligation; or a `paths` glob matches files and none of them holds one.
+- `rules::owed::deleted`: every file the obligation lists under the path
+  is deleted, and no glob it lists matches a file, while the obligation
+  remains. Run its close line once the work is committed.
 
-A repository that holds no marker yet reports each unmarked file as
-`rules::owed::not_adopted` instead, with one warning naming the repository
-and its obligations, and passes. Once it holds one marker, every unmarked
-file there fails. A file Board cannot read is listed in the row's
-`unreadable`, and `passed` is false.
+Several boards can mount one repository, and its markers name the rules
+of the board it belongs to. Two boards judge whether a marker that no
+obligation answers is an orphan: the repository itself, and the board that
+mounts it, which is the nearest mount above the repository or else the
+checking board. Either judges it when it holds the marker's rule path or
+another rule in the same folder, such as `/rules/app/` for
+`/rules/app/gap`. Otherwise the marker is no orphan for this check, so
+another board that mounts the repository without holding its rules does
+not fail. A rule deleted while its folder holds no other rule therefore
+leaves its markers unreported.
+
+A repository that holds no marker yet reports each unmarked or deleted
+entry as `rules::owed::not_adopted` instead, with a `why` saying it only
+warns, and passes. It is not added to `warnings`, so the session-start mod
+does not print it. Once the repository holds one marker, each such entry
+there fails. A file Board cannot read is listed in the row's `unreadable`,
+and `passed` is false. An obligation whose listed files under the path all
+lack comment syntax gets a row with a `note` saying so.
 
 The markers of each blob are cached by blob id in Board's cache directory,
 so a later check reads only the files that changed, and the markers of
 each mounted commit are cached in one entry, so a warm check reads one
-cache file per mount. A commit with a file Board could not read is kept
-only for the day, so the file is tried again the next day. `board rules owed
---path <path>` lists the same section and exits 0 whatever it finds: each
+cache file per mount. A commit with a file Board could not read gets no
+entry, so the next check reads that file again. `board rules owed --path
+<path>` lists the same section and exits 0 whatever it finds: each
 obligation with its summary, `owed_by`, close line, the file, line and next
 step of each marker, and each unmarked file, those with an unmarked file
 first, then each orphan marker.
 
 When the work lands, one commit removes the shortcut and its markers, and
 the close line deletes the rule. Until both are done, `check` fails as
-unmarked or as orphaned.
+unmarked, deleted or orphaned.
 
 ## Rules registered against a stage
 
