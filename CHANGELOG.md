@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- A new Claude Code mod, `board-schedules`, fires Board schedules through
+  Claude Desktop scheduled tasks. At session start and every hour after, it
+  makes one `board-<name>` task match each schedule meant for Claude Code
+  on this machine: it creates the missing ones, rewrites the changed ones,
+  and deletes those whose schedule is gone or done. When a task's session
+  ends its turn, the mod records the run with `schedules.ran`. A cadence
+  that a cron in the machine's zone cannot express is named in the status
+  line and left unmirrored. Install it with `claude plugin install
+  board-schedules@board`.
 - A plugin command's `--help` lists each input property that goes only on
   stdin on its own line, with the description its input schema gives it,
   so `board changes plan --help` explains `answers`, `considered` and
