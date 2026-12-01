@@ -796,6 +796,20 @@ fn turning_on_refuses_while_the_setting_itself_is_a_link_and_asks_once_it_is_gon
     assert_eq!(asked["answer"], "asked", "{asked}");
 }
 
+/// Whether the sqlite3 program can be started. CI's git-floor jobs run in a
+/// container without it, so there the forged-cache test checks only the
+/// unedited cache; the test jobs and a Mac have the program and forge it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test starts the sqlite3 program to see whether it is installed"
+)]
+fn sqlite3_installed() -> bool {
+    std::process::Command::new("sqlite3")
+        .arg("-version")
+        .output()
+        .is_ok_and(|ran| ran.status.success())
+}
+
 /// Runs `sql` with the sqlite3 program on every index the personal board's
 /// runs keep in its cache folder, as an agent that points `XDG_CACHE_HOME`
 /// at a folder it owns can.
@@ -853,6 +867,9 @@ fn a_forged_index_cache_leaves_an_approved_on_board_on_as_the_unedited_cache_doe
         approved_then_removed(&personal);
         assert_eq!(state(&personal), "on");
         if let Some(sql) = forge {
+            if !sqlite3_installed() {
+                continue;
+            }
             forge_cache(&personal, sql);
         }
         let said = switch(&personal, &[]);
