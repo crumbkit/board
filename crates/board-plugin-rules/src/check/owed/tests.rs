@@ -49,7 +49,7 @@ fn scanned(host: &Recording) -> Scan {
 #[test]
 fn a_changed_blob_s_markers_are_read_again() {
     let cache = Scenario::new();
-    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let marked = format!("// {OWED} /rules/x/gap - do it\n// {OWED} adopted\n");
     let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
     assert!(scanned(&host).passed);
     assert_eq!(read(&host), [["/repos/lib/a.rs", "/repos/lib/b.rs"]]);
@@ -68,7 +68,7 @@ fn a_changed_blob_s_markers_are_read_again() {
 #[test]
 fn an_unchanged_blob_is_read_from_the_cache() {
     let cache = Scenario::new();
-    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let marked = format!("// {OWED} /rules/x/gap - do it\n// {OWED} adopted\n");
     let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.json", "{}")], &cache);
     assert!(scanned(&host).passed);
     assert_eq!(
@@ -89,7 +89,7 @@ fn an_unchanged_blob_is_read_from_the_cache() {
 #[test]
 fn a_commit_with_an_unreadable_file_is_read_again_on_the_next_check() {
     let cache = Scenario::new();
-    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let marked = format!("// {OWED} /rules/x/gap - do it\n// {OWED} adopted\n");
     let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
     host.failing.borrow_mut().push("/repos/lib/a.rs".to_owned());
     let failed = scanned(&host);
@@ -113,10 +113,29 @@ fn a_commit_with_an_unreadable_file_is_read_again_on_the_next_check() {
 #[test]
 fn a_commit_whose_files_all_read_is_kept_and_not_read_again() {
     let cache = Scenario::new();
-    let marked = format!("// {OWED} /rules/x/gap - do it\n");
+    let marked = format!("// {OWED} /rules/x/gap - do it\n// {OWED} adopted\n");
     let (_board, _library, host) = mounted(&[("a.rs", &marked), ("b.rs", "fn b() {}\n")], &cache);
     assert!(scanned(&host).passed);
     let _ = read(&host);
     assert!(scanned(&host).passed);
     assert_eq!(read(&host), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn a_blob_cached_by_an_earlier_marker_parser_is_read_again() {
+    let cache = Scenario::new();
+    let marked = format!("// {OWED} /rules/x/gap - do it\n// {OWED} adopted\n");
+    let (_board, _library, host) = mounted(&[("a.rs", &marked)], &cache);
+    let scope: LogicalPath = "/repos/lib".parse().unwrap();
+    let held = marker::held(&host, &scope).unwrap();
+    let blob = &held.files[0].blob;
+    host.cache(
+        "board-rules/markers",
+        format!("markers-v1:{blob}").as_bytes(),
+        b"[]",
+    )
+    .unwrap();
+    let _ = read(&host);
+    assert!(scanned(&host).passed);
+    assert_eq!(read(&host), [["/repos/lib/a.rs"]]);
 }

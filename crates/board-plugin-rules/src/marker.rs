@@ -31,6 +31,19 @@ pub(crate) struct Marker {
     pub(crate) next: Option<String>,
 }
 
+/// The word the adoption line gives in place of a rule path. A repository
+/// whose files hold it has adopted markers for good, so removing its last
+/// marker while an obligation remains still fails.
+const ADOPTED: &str = "adopted";
+
+impl Marker {
+    /// Whether this is the adoption line rather than a marker naming a
+    /// rule. No rule path is a bare word, so the two never meet.
+    pub(crate) fn adopts(&self) -> bool {
+        self.rule == ADOPTED
+    }
+}
+
 // Deliberately short: the extensions and file names of the languages the
 // mounted repositories use, each with the one comment style it needs. A
 // file this table does not know, such as `.json`, `.lock` or `.txt`, is
@@ -132,6 +145,13 @@ pub(crate) fn markers(text: &str, syntax: Syntax) -> Vec<Marker> {
     found
 }
 
+// Deliberately short: CommonMark closes a fence only with a run of the
+// opener's character at least as long as the opener, but this toggles on
+// any line of three backticks or three tildes, whatever opened the block,
+// so a `~~~` line inside a ``` block, or a ``` line inside a ```` block,
+// flips the state. A quoted marker then counts and fails as an orphan, or
+// a real one is skipped and fails as unmarked, so the miss is loud. A
+// Markdown parser would replace this if a doc needs nested fences.
 /// Whether `line` opens or closes a Markdown fenced code block: three or
 /// more backticks or tildes after at most three spaces.
 fn fence(line: &str) -> bool {
@@ -213,12 +233,16 @@ fn still_open(line: &str, open: bool) -> bool {
 
 /// The rule path and next step of the text after [`WORD`], or none when it
 /// names no path from the root. The next step follows ` - ` and ends
-/// before a comment's closer.
+/// before a comment's closer. The adoption line gives [`ADOPTED`] in place
+/// of the path and has no next step.
 fn parsed(rest: &str, syntax: Syntax) -> Option<(String, Option<String>)> {
     let rest = rest.trim_start();
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
     let (rule, rest) = rest.split_at(end);
     let rule = (rule.strip_suffix("-->").or_else(|| rule.strip_suffix("*/"))).unwrap_or(rule);
+    if rule == ADOPTED {
+        return Some((ADOPTED.to_owned(), None));
+    }
     if !rule.starts_with('/') || rule.len() < 2 {
         return None;
     }
@@ -237,18 +261,26 @@ fn parsed(rest: &str, syntax: Syntax) -> Option<(String, Option<String>)> {
 const PLACE: &str = "board-rules/markers";
 
 /// The cache key of the markers in `blob`. The version leads it, so a
-/// change to what counts as a marker reads every blob again.
+/// change to what counts as a marker reads every blob again. It is v2
+/// because Markdown code is skipped and the adoption line is read.
 fn key(blob: &str) -> Vec<u8> {
-    format!("markers-v1:{blob}").into_bytes()
+    format!("markers-v2:{blob}").into_bytes()
 }
 
 /// The cache key of what a commit's files with comment syntax hold, by
 /// their paths there. One entry per commit keeps a warm check of a board
 /// that mounts tens of thousands of files from reading a cache file for
-/// each of them. The version is v2 because v1 entries could hold files
-/// Board could not read.
+/// each of them. The version is v3 because v1 entries could hold files
+/// Board could not read and v2 entries lack the adoption line.
+///
+/// AGENTS.md rule 2 keys derived data by blob or tree hash, never by
+/// commit. A commit id is sound here because it fixes its tree, so the
+/// entry cannot go stale for the commit it names, and `held` lists no
+/// worktree file. `entries.source`, which the scan already reads, gives the
+/// commit id; keying by the tree in `sources` instead would only let two
+/// commits with one tree share an entry.
 fn commit_key(source: &str) -> Vec<u8> {
-    format!("markers-commit-v2:{source}").into_bytes()
+    format!("markers-commit-v3:{source}").into_bytes()
 }
 
 /// What a commit's files hold: the markers of each file that holds one, by

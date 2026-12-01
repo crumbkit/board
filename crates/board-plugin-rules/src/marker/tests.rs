@@ -125,3 +125,23 @@ fn an_erlang_file_is_never_scanned_and_a_rust_file_is() {
     assert_eq!(syntax("/repos/a/src/server.erl"), None);
     assert_eq!(syntax("/repos/a/src/server.rs"), Some(Syntax::Code));
 }
+
+#[test]
+fn an_adoption_line_adopts_markers_and_names_no_rule() {
+    let code = format!("fn a() {{}}\n# {OWED} adopted\n");
+    let found = markers(&code, Syntax::Code);
+    assert_eq!(found, [marker(2, "adopted", None)]);
+    assert!(found[0].adopts());
+    let markup = format!("Prose `{OWED} adopted`.\n<!-- {OWED} adopted -->\n");
+    let found = markers(&markup, Syntax::Markup);
+    assert_eq!(found, [marker(2, "adopted", None)]);
+    assert!(found[0].adopts());
+}
+
+#[test]
+fn a_marker_naming_a_rule_does_not_adopt_and_neither_does_a_longer_word() {
+    let text = format!("# {OWED} /rules/a/b - next\n# {OWED} adoptedly\n");
+    let found = markers(&text, Syntax::Code);
+    assert_eq!(found, [marker(1, "/rules/a/b", Some("next"))]);
+    assert!(!found[0].adopts());
+}
