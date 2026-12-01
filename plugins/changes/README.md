@@ -1183,7 +1183,7 @@ missing owner check's detail and remedy say which state the board is in.
 the owner's Touch ID and, run again after the approval, writes the record.
 The board stays on while the record or the owner's newest approval says on,
 and anything unreadable reads on with `changes::signed_rounds::unreadable`.
-docs/architecture/writes/rounds/signed-rounds.md has the detail.
+docs/architecture/writes/signed-rounds/README.md has the detail.
 A check reads only attached records, the paths in the `records` field of the
 change's plans; a decision the plan lists only in `uses` signs nothing.
 

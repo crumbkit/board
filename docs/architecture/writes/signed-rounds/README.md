@@ -1,6 +1,6 @@
 # Signed rounds setting
 
-This file holds detail for [rounds](README.md). It says how each board
+This file holds detail for [rounds](../rounds/README.md). It says how each board
 chooses whether its owner checks need signed rounds, and what the changes
 plugin reads to decide.
 
@@ -47,18 +47,23 @@ record whose newest approval says `off` is off. An `off` does not count
 when its `set` is more than 10 minutes after the reading clock, or more
 than 10 minutes after the time Board asked the owner about it (the
 effect's `asked`, which the owner answered after), or when the effect
-names no such time; so an approval dated ahead never wins later. An
-approval of `off` Board cannot confirm is passed over and named in the
-reason. An approval of `on` Board cannot confirm, for example because the
-allowed signers file is missing, the key was replaced or the signature
-check timed out, makes the board read on unless a newer confirmed `off`
-outranks it.
+names no such time. Neither the effect's id nor the owner's signature
+covers `asked`, so this check holds only for an effect Board wrote (see
+Limits). An approval of `off` Board cannot confirm is passed over and
+named in the reason. An answered approval of `on` that Board does not
+confirm makes the board read on unless a newer confirmed `off` outranks
+it. That covers an approval Board cannot confirm (the allowed signers file
+is missing, the key was replaced or the signature check timed out), one
+`decided` neither confirms nor refuses (for example because a link at
+`/settings` moves where `/settings/signed-rounds` lands, so the effect id
+no longer matches), and an answered effect for this board, or naming no
+board, that is degraded or does not parse.
 
 The owner's approvals are read from the personal board only when it is
 the one that `.config/board/config.json` in the home the passwd entry
 names also names, the folder that holds the allowed signers file. `HOME`
-and the XDG variables never move that file, so a caller who points them
-elsewhere cannot hide the approvals.
+and the XDG variables never move that file, so a caller who sets them
+cannot hide the approvals. Editing the file itself can (see Limits).
 
 A record Board cannot read (degraded, the wrong type, or not parsing), and
 approvals Board cannot read, make the board read on, and the reason names
@@ -116,14 +121,20 @@ board is on; turn the mounted board on to sign it.
 ## Limits
 
 Removing an approval can turn a board off. An agent that deletes the
-approval's file, `effects/answered/<id>.json` or its seen record under
-`effects/seen/` in the personal board, with a plain file deletion and no
-Board command, removes the owner's `on`; once the record is also removed,
-which needs no signature, the board reads off. This is the first place
+approval's file, `effects/answered/<id>.json` in the personal board, with
+a plain file deletion and no Board command, removes the owner's `on`; once
+the record is also removed, which needs no signature, the board reads off. This is the first place
 where removing an approval loosens a control: everywhere else in
 [effects](../effects.md), removing an approval revokes what it allowed. An
 agent that writes a pending effect by hand with an `asked` time it chose,
 and has the owner approve it, can also date an `off` ahead.
+
+Rewriting the known boards file in the owner's home can turn every board
+off. `~/.config/board/config.json` in the passwd home is an ordinary file
+that no rule forbids an agent to write. An agent that points its
+`personal` at a scratch board, and removes a board's record, makes the run
+and the owner's file name the same board, which holds no approvals, so
+the board reads off with no unreadable code.
 
 Approvals are matched to a board by its filesystem path, canonical, as the
 effect names its root. A copy or clone of a board at another path, such

@@ -4,7 +4,7 @@ This file holds detail for docs/architecture/writes.md: how the owner signs
 answers and decisions with one Touch ID, and how the gates read it.
 
 Signed rounds are a setting of each board, off by default
-([signed-rounds.md](signed-rounds.md)); this file describes a board that is
+([signed rounds](../signed-rounds/README.md)); this file describes a board that is
 on. An answer's `written_by` and a decision's `by.person` are fields any
 writer can set, so no gate there reads them. An owner check (owner-approval, data-signed,
 mockups, a waiver, a UX acceptance or clearance, and the flow-authoring
