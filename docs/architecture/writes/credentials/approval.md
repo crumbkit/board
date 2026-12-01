@@ -23,11 +23,16 @@ naming the board root, plugin `board`, op `put` and the landed path.
   to the microsecond; each finding's rule, line and pointer; and the bytes
   as text, with each span gitleaks finds shown as
   `[redacted: <rule>, lines <a>-<b>, <n> bytes]`, so the owner sees how
-  much each cut hides, including any non-secret lines inside it.
+  much each cut hides, including any non-secret lines inside it. A cut
+  that joins overlapping findings of several rules names each rule.
 - The redaction (`Gitleaks::redact_for_approval`) cuts the spans a
-  refusal's `*` cuts. Board refuses with `board::put::credential` unless
-  it cuts each finding the put's scan counted and a second scan finds
-  nothing. The effect never holds the credential.
+  refusal's `*` cuts, found by scanning the file alone. The put's scan
+  also reads the new paths and the commit message after the file, so
+  Board refuses with `board::put::credential`, before building an effect,
+  unless each finding that scan counted lies, from its first line to its
+  last, within one finding of the same rule that the redaction cuts, and
+  a second scan of the cut text finds nothing. The effect never holds
+  the credential.
 - Bytes that are not UTF-8 refuse with `board::json::not_utf8`, and a text
   over 1 MiB with `board::json::too_large`, before anything is written,
   because the owner could not read what they approve.
@@ -60,7 +65,10 @@ findings: everything the id covers except the lapse.
   personal board, then refuses with `board::settings::asked`. Its `effect`
   field is the id, and its hint says to run `board answer <id> approve`,
   then the same put within 24 hours. An effect already pending, or one the
-  owner answered meanwhile, is left as it is.
+  owner answered meanwhile, is left as it is. Through a mount, the root
+  board holds its own lock while the mounted board writes and may itself
+  be the personal board, so the root files the pending effect, and after
+  the write removes the ask record, once its lock is released.
 - When Board asks again because an earlier approval no longer applies, the
   hint says why: the content at the path changed since Board asked (another
   ask record names the same bytes and path over another blob), or 24 hours
@@ -70,8 +78,8 @@ findings: everything the id covers except the lapse.
   signature against the allowed signers file, and writes, still under the
   lock that read `prior`. After the commit it removes the ask record, so
   the same request asks again with a new lapse. When it cannot remove the
-  record, the put report's `kept_asks` names it and the command line
-  warns. A refusal refuses with `board::settings::refused` while the ask
+  record, the put report's `kept_asks` names it, through a mount too,
+  and the command line warns. A refusal refuses with `board::settings::refused` while the ask
   record stands; once it is gone or lapsed, the same put asks again with
   a new effect, as the hint says. A bad signature refuses with
   `board::settings::unsigned`. Other bytes, another path or another prior
@@ -86,6 +94,11 @@ findings: everything the id covers except the lapse.
   replay the same bytes while the path holds its prior blob, or no file
   for a new one, until that lapse. A record lapsing later counts as
   absent, so no unsigned record extends an approval past 24 hours.
+- `board answer` does not check a credential effect's lapse. If the owner
+  approves a pending effect written by hand with a lapse months away, the
+  approval is unusable until 24 hours before that lapse and then admits
+  the put until the lapse. The statement shows the lapse, so the owner
+  refuses an effect whose lapse is not about a day after the put asked.
 - The lapse uses the Mac's clock.
 - The digest in the effect's text is public: the personal board is
   pushed, so anyone who reads its remote can compute the SHA-256 of a
