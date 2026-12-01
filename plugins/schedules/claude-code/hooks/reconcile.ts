@@ -107,7 +107,8 @@ async function evidence($: EngineInterface, listed: Map<string, Listed>, anywher
  * Where schedule `name`'s task is, or should be made: the id to create or
  * update, or why it is skipped. In order: a task this account lists that the
  * store holds for it, or whose prompt carries its run line; a task another
- * account lists for it, which that account keeps; a held id whose create a
+ * account lists for it, which that account keeps; nothing while the other
+ * accounts cannot be read; a held id whose create a
  * crash cut short; else a fresh id, because the app refuses an id whose
  * folder a deleted task left.
  */
@@ -125,6 +126,8 @@ async function place($: EngineInterface, name: string, seen: Seen): Promise<Plac
   }
   const other = [...held, ...carrying].find(id => anywhere?.has(id) === true)
   if (other !== undefined) return { skip: 'elsewhere', id: other }
+  // The other accounts cannot be read, so one of them may already hold this schedule's task: nothing is created until they read.
+  if (anywhere === undefined) return { skip: 'unsure', id: held[0] ?? primary }
 
   const folders = new Map<string, boolean>()
   const folder = async (id: string): Promise<boolean> => {
@@ -132,11 +135,6 @@ async function place($: EngineInterface, name: string, seen: Seen): Promise<Plac
     return folders.get(id) === true
   }
   for (const id of held) if (!(await folder(id))) return { id }
-  if (anywhere === undefined) {
-    // The other accounts cannot be read, so a held task, or a folder carrying this schedule's run line, may be live in one of them.
-    if (held[0] !== undefined) return { skip: 'unsure', id: held[0] }
-    if ((await folder(primary)) && (await runLineOf($, primary))?.schedule === `/schedules/${name}`) return { skip: 'unsure', id: primary }
-  }
   // Each held id now has a folder that no account lists: a task deleted by hand, whose folder blocks its id.
   for (const id of held) await put($, store, id, undefined, store[id]?.token)
   const listedAt = (id: string) => listed.has(id) || anywhere?.has(id) === true

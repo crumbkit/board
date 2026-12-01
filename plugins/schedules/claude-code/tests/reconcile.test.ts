@@ -521,6 +521,38 @@ for (const list of ['unreadable', 'unparsable'] as const) {
   })
 }
 
+for (const list of ['unreadable', 'unparsable'] as const) {
+  test(`with another account's task list ${list}, a new schedule's task is not created, and the next reconcile creates it once the list reads`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const w = world(on)
+    w.rows = [row('fresh', 'due')]
+    w.records = { '/schedules/fresh': daily('Go.') }
+    w.lists.set('acct-other', list)
+    await start($)
+    await clock.advance(0)
+    expect(w.tools()).toEqual(['list_scheduled_tasks'])
+    expect(mirrored(w)).toBeUndefined()
+    expect(w.status()).toBe('board schedules: 0 mirrored, 0 due, 0 missed; other accounts unread: board-fresh')
+
+    w.lists.set('acct-other', 'missing')
+    await clock.advance(HOUR)
+    expect(w.tools()).toEqual(['list_scheduled_tasks', 'list_scheduled_tasks', 'create_scheduled_task board-fresh'])
+  })
+}
+
+test("with another account's task list missing, a new schedule's task is created", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on)
+  w.rows = [row('fresh', 'due')]
+  w.records = { '/schedules/fresh': daily('Go.') }
+  w.lists.set('acct-other', 'missing')
+  await start($)
+  await clock.advance(0)
+  expect(w.tools()).toEqual(['list_scheduled_tasks', 'create_scheduled_task board-fresh'])
+  const token = tokenOf(w, 'board-fresh')
+  expect(mirrored(w)).toEqual({ 'board-fresh': own('fresh', hash('fresh', 'Go.', '0 9 * * *', token), token) })
+})
+
 test("with another account's task list missing, that account lists nothing, so a held task no account lists is created again and an ended schedule's entry is dropped", async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const w = world(on)
