@@ -189,6 +189,30 @@ fn personally(
     run(arguments, &context, &mut &stdin[..], &mut Ran::default())
 }
 
+#[test]
+fn the_owners_own_put_with_allow_credential_files_one_pending_effect_and_is_refused_as_asked() {
+    let (scenario, personal, token) = (uncommitted(), uncommitted(), secret());
+    let record = task("a", &token);
+    let arguments = ["put", "/tasks/a", "--allow-credential", "github-pat"];
+    let ran = personally(
+        scenario.workdir(),
+        &personal,
+        None,
+        &arguments,
+        record.as_bytes(),
+    );
+    let shown = format!("{}{}", text(&ran.stdout), text(&ran.stderr));
+    assert_ne!(ran.code, 0, "{shown}");
+    assert!(shown.contains("board::settings::asked"), "{shown}");
+    assert!(!shown.contains(&token), "{shown}");
+    let pending = std::fs::read_dir(personal.workdir().join("effects/pending"))
+        .unwrap()
+        .count();
+    assert_eq!(pending, 1, "{shown}");
+    assert!(!scenario.workdir().join("tasks/a.json").exists());
+    assert!(!everything(personal.workdir()).contains(&token));
+}
+
 /// Every byte of every file in `directory`, outside `.git`, as text.
 fn everything(directory: &Path) -> String {
     let mut found = String::new();
