@@ -56,8 +56,23 @@ it. That covers an approval Board cannot confirm (the allowed signers file
 is missing, the key was replaced or the signature check timed out), one
 `decided` neither confirms nor refuses (for example because a link at
 `/settings` moves where `/settings/signed-rounds` lands, so the effect id
-no longer matches), and an answered effect for this board, or naming no
-board, that is degraded or does not parse.
+no longer matches), an answered effect for this board, or naming no
+board, that is degraded or does not parse, and an answered `on` whose
+named board cannot be found. These rules make Board fail closed when it
+cannot read or confirm an approval. They do not catch an agent that edits
+the owner's files on purpose (see Limits).
+
+An effect belongs to this board when the board it names and this board
+are the same directory, by device and inode, so the same directory
+reached by another path, such as macOS's `/System/Volumes/Data` firmlink,
+still finds its approvals. When the named board cannot be found, an
+answered `on` may be this board's, so it reads on; a board the owner
+turned on and later deleted therefore keeps every board read through the
+same personal board on until its approval is removed.
+
+`--state` refuses with `changes::signed_rounds::moved` when `/settings` or
+`/settings/signed-rounds` is a link or a mount, so the owner never
+approves a record that would land elsewhere.
 
 The owner's approvals are read from the personal board only when it is
 the one that `.config/board/config.json` in the home the passwd entry
@@ -120,27 +135,30 @@ board is on; turn the mounted board on to sign it.
 
 ## Limits
 
-Removing an approval can turn a board off. An agent that deletes the
-approval's file, `effects/answered/<id>.json` in the personal board, with
-a plain file deletion and no Board command, removes the owner's `on`; once
-the record is also removed, which needs no signature, the board reads off. This is the first place
-where removing an approval loosens a control: everywhere else in
-[effects](../effects.md), removing an approval revokes what it allowed. An
+An agent that can write the owner's files can make a board read off: by
+deleting an approval or its seen record, by a one-field edit of either
+(such as `answer` set to `refuse` in the seen record, or the `op`,
+`$type` or `board` of the answered effect), or by rewriting `personal` in
+`~/.config/board/config.json` in the passwd home, once it has also removed
+the board's record, which needs no signature. A commit that reaches the
+personal board through git or `board sync` does the same. This is the
+first place where removing an approval loosens a control: everywhere else
+in [effects](../effects.md), removing an approval revokes what it allowed. An
 agent that writes a pending effect by hand with an `asked` time it chose,
 and has the owner approve it, can also date an `off` ahead.
 
-Rewriting the known boards file in the owner's home can turn every board
-off. `~/.config/board/config.json` in the passwd home is an ordinary file
-that no rule forbids an agent to write. An agent that points its
-`personal` at a scratch board, and removes a board's record, makes the run
-and the owner's file name the same board, which holds no approvals, so
-the board reads off with no unreadable code.
+The known boards file is an ordinary file that no rule forbids an agent to
+write. Pointing its `personal` at a scratch board makes the run and the
+owner's file name the same board, which holds no approvals, so the board
+reads off with no unreadable code.
 
-Approvals are matched to a board by its filesystem path, canonical, as the
-effect names its root. A copy or clone of a board at another path, such
-as `cp -R`, `git clone`, a workspace clone or the same board at another
-path on another Mac, holds none of its approvals, so once its record is
-removed it reads off. Binding approvals to the board's id is a follow-up.
+Protection belongs to one board root. Any other board, including a new
+board an agent creates that mounts the same repository, counts labelled
+answers until the owner turns it on. A copy or clone of a board at
+another path, such as `cp -R`, `git clone`, a workspace clone or the same
+board at another path on another Mac, holds none of its approvals, so once
+its record is removed it reads off. Binding approvals to the board's id is
+a follow-up.
 
 A Board older than this setting ignores the record (`board check` lists it
 as an unknown type), so a Mac that has not upgraded passes an on board's
