@@ -40,7 +40,9 @@ so it is written at its path. Its schema declares its folder too, so
   question whose one answer is at the question's id under `answers/` replaces
   it: the record keeps the new option, words and time, and its `earlier` list
   holds each answer it replaced, oldest first, with that answer's choice,
-  words, time, `by`, `evidence` and `written_by`. Readers see the newest
+  words, time, `by`, `evidence` and `written_by`. The time is kept in UTC: a
+  time written with another offset, such as `+00:00`, becomes the same moment
+  ending in `Z`. Readers see the newest
   answer, because it is the record at that path. A question with an answer at
   another path, or with more than one answer, is refused with
   `plans::answer::already_answered`, which names the stored answers.
@@ -306,12 +308,14 @@ board, so it cannot attach to a change in a mounted board.
 It writes nothing, and fails with its own code, when the path is not
 `.../questions/<id>` (`plans::answer::not_a_question_path`), nothing there is
 a question (`plans::answer::no_question`), an answer already names the
-question at another path or more than one answer
+question at another path, more than one answer names it, or the answer at
+the question's id does not read as an object
 (`plans::answer::already_answered`), the question's status is not
 `open` (`plans::answer::not_open`), the option is not one of the question's
 (`plans::answer::unknown_option`), or the option is `none` without words
-(`plans::answer::words_needed`). A question changed after the read fails with
-`plans::board::refused`, carrying Board's `board::put::stale`. It asks for no
+(`plans::answer::words_needed`). A question, or an answer it replaces,
+changed after the read fails with `plans::board::refused`, carrying Board's
+`board::put::stale`. It asks for no
 Touch ID. The pane keeps the path of each answer it records, and asks the
 owner to sign them all with one `changes.round` when its list empties or he
 presses "Sign answers".
