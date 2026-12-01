@@ -33,10 +33,12 @@ pub(crate) struct Newest<'a> {
 /// the time Board asked the owner about it (the effect's `asked`), since
 /// the command sets the record before it asks, or when it has no `asked`.
 /// Neither the effect's id nor the owner's signature covers `asked`, so
-/// this holds only for an effect Board wrote. An
-/// approval with no readable `set` is left out too. An approval Board
-/// cannot confirm is left out, but one that says `on` and that no newer
-/// confirmed `off` outranks is doubted, so the board reads on.
+/// this holds only for an effect Board wrote. An `off` with no readable
+/// `set` is left out too. An approval Board cannot confirm is left out, but
+/// one that says `on` and that no newer confirmed `off` outranks is
+/// doubted, so the board reads on; an approved `on` with no readable `set`
+/// is doubted the same way, and no `off` outranks it, since neither can be
+/// ordered.
 pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<'_> {
     let mut newest = Newest::default();
     let mut found: Option<(&Asked, SystemTime)> = None;
@@ -65,7 +67,13 @@ pub(crate) fn newest(approvals: &[(Asked, Verdict)], now: SystemTime) -> Newest<
             Verdict::Unanswered | Verdict::Refused => continue,
         }
         let Some(at) = moment(&each.set) else {
-            (newest.skipped).push(format!("approval {} has no readable set", each.id));
+            // An `on` that cannot be ordered may be the newest approval, so
+            // it is doubted; no `off` can be shown to outrank it.
+            if each.state == Switch::On {
+                unconfirmed.push((each, "it has no readable set"));
+            } else {
+                (newest.skipped).push(format!("approval {} has no readable set", each.id));
+            }
             continue;
         };
         if each.state == Switch::Off

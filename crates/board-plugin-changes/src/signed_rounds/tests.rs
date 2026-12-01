@@ -169,6 +169,70 @@ fn an_unconfirmed_on_reads_on_unless_a_newer_confirmed_off_outranks_it() {
     );
 }
 
+/// Reviews b4, a5 and b5's low finding: an approved `on` whose `set` does
+/// not parse cannot be ordered, so no `off` can be shown to be newer, and
+/// it is doubted: the board reads on with the unreadable code, whatever
+/// `off` the owner approved. The twin: the same approval with a readable
+/// `set` reads on through the approval, and a newer approved `off` turns
+/// the board off.
+#[test]
+fn an_approved_on_with_no_readable_set_reads_on_and_one_with_a_readable_set_is_ordered() {
+    let unreadable = || {
+        let (mut each, verdict) = approval("e1", Switch::On, -30, Verdict::Approved);
+        each.set = "soon".to_owned();
+        (each, verdict)
+    };
+    for approvals in [
+        vec![unreadable()],
+        vec![
+            approval("e0", Switch::Off, -60, Verdict::Approved),
+            unreadable(),
+        ],
+        vec![
+            unreadable(),
+            approval("e2", Switch::Off, -5, Verdict::Approved),
+        ],
+    ] {
+        let reading = judged(&Held::Absent, &approvals);
+        assert_eq!(reading.state, Switch::On, "{reading:?}");
+        let unread = reading.unread.unwrap();
+        assert!(unread.starts_with(UNREADABLE), "{unread}");
+        assert!(unread.contains("e1 of on"), "{unread}");
+        assert!(unread.contains("no readable set"), "{unread}");
+    }
+    let readable = [approval("e1", Switch::On, -30, Verdict::Approved)];
+    let reading = judged(&Held::Absent, &readable);
+    assert_eq!((reading.state, reading.unread), (Switch::On, None));
+    let outranked = [
+        approval("e1", Switch::On, -30, Verdict::Approved),
+        approval("e2", Switch::Off, -5, Verdict::Approved),
+    ];
+    let reading = judged(&Held::Absent, &outranked);
+    assert_eq!((reading.state, reading.unread), (Switch::Off, None));
+}
+
+/// Reviews a4, b4, a5 and b5's test gap: two paths to one directory are the
+/// same board, two directories are not, and a path that cannot be read is
+/// unknown unless it is the same path.
+#[test]
+fn same_directory_matches_one_folder_by_any_path_and_cannot_tell_for_a_missing_one() {
+    use super::stored::{Same, same_directory};
+    let crate_folder = env!("CARGO_MANIFEST_DIR");
+    let source = format!("{crate_folder}/src");
+    let around = format!("{crate_folder}/src/..");
+    assert_eq!(same_directory(&around, crate_folder), Same::Yes);
+    assert_eq!(same_directory(crate_folder, crate_folder), Same::Yes);
+    assert_eq!(same_directory(&source, crate_folder), Same::No);
+    assert_eq!(
+        same_directory("/no/such/board", crate_folder),
+        Same::Unknown
+    );
+    assert_eq!(
+        same_directory("/no/such/board", "/no/such/board"),
+        Same::Yes
+    );
+}
+
 #[test]
 fn an_answered_on_board_neither_confirms_nor_refuses_reads_on_unless_a_newer_confirmed_off_outranks_it()
  {

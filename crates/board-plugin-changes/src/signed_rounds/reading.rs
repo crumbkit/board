@@ -18,6 +18,7 @@ use board_plugin::shape::Record;
 use serde_json::Value;
 
 use super::newest::{Newest, newest};
+use super::stored::{Same, Stored, same_directory, stored};
 use super::{CAPABILITY, UNREADABLE};
 use crate::PLUGIN;
 use crate::board::{body, readable, rows, text};
@@ -28,21 +29,6 @@ use crate::round::{self, root_of};
 /// count: a clock a little fast on another Mac is allowed, a date far
 /// ahead is not.
 pub(crate) const AHEAD: Duration = Duration::from_mins(10);
-
-/// Every pending or answered `changes.signed-rounds` effect in the personal
-/// board, degraded or not, with Board's code for a degraded one.
-const ASKED: &str = "SELECT logical, body, code FROM records \
-     WHERE type = 'board/effect/v1' \
-     AND (logical LIKE '/effects/answered/%' OR logical LIKE '/effects/pending/%') \
-     AND json_extract(CASE WHEN json_valid(body) THEN body END, '$.op') \
-     = 'changes.signed-rounds'";
-
-/// Every answered effect file in the personal board that Board cannot read
-/// as a record, such as one that is not valid JSON or holds merge conflict
-/// markers, or that is degraded, with Board's code for it.
-const BROKEN: &str = "SELECT logical, code FROM entries \
-     WHERE logical LIKE '/effects/answered/%' AND path LIKE '%.json' \
-     AND (type IS NULL OR status = 'degraded')";
 
 /// Whether the board's owner checks need signed rounds, why, and, when it
 /// reads on because Board could not read or confirm something, what.
@@ -154,9 +140,11 @@ pub(crate) fn held(host: &dyn Host) -> Held {
 /// only when it is the one the known boards file in the owner's passwd
 /// home names, which `HOME` and the XDG variables do not move, as the
 /// allowed signers file is found; `Host::decided` confirms each approval
-/// in the same board. `Err` says why Board could not read them: no
-/// personal board is named there or for this run, it cannot be opened, or
-/// the two differ. The board then reads on, so a caller cannot hide the
+/// in the same board. The effects are read from the personal board's files
+/// ([`stored`]), never from Board's index, which the run's cache folder
+/// holds. `Err` says why Board could not read them: no personal board is
+/// named there or for this run, it cannot be opened, the two differ, or its
+/// effect folders cannot be read. The board then reads on, so a caller cannot hide the
 /// owner's approvals by pointing Board at another known boards file.
 pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
     let owners = host.owners_personal().map_err(|refusal| {
@@ -177,18 +165,27 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
             root_of(&owners)
         ));
     }
-    let found = rows(personal.as_ref(), ASKED).map_err(|error| error.message)?;
     let mut all = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for row in &found {
-        let (Some(logical), Some(body)) = (text(row.first()), text(row.get(1))) else {
-            continue;
+    for each in stored(Path::new(&named))? {
+        let (logical, body) = match each {
+            Stored::Ours { logical, body } => (logical, body),
+            // A file Board cannot read may be the owner's approval of `on`
+            // for any board, so every board read through this personal
+            // board reads on until it is fixed.
+            Stored::Broken { id, why } => {
+                all.push(Asked {
+                    id,
+                    record: Value::Null,
+                    state: Switch::On,
+                    set: String::new(),
+                    requested: None,
+                    answered: true,
+                    unreadable: Some(why),
+                });
+                continue;
+            }
         };
-        seen.insert(logical);
-        let read = readable(row.get(2))
-            .then(|| parsed(logical, body))
-            .flatten();
-        match read {
+        match parsed(&logical, &body) {
             Some((each, named)) => match same_directory(&named, root) {
                 Same::Yes => all.push(each),
                 // The board it names cannot be found, so it may be this
@@ -202,81 +199,31 @@ pub(crate) fn asked(host: &dyn Host, root: &str) -> Result<Vec<Asked>, String> {
                 }),
                 Same::No | Same::Unknown => {}
             },
-            None => all.extend(unparsed(logical, body, row.get(2), root)),
+            None => all.extend(unparsed(&logical, &body, root)),
         }
-    }
-    // A file Board cannot read, and the query of `ASKED` therefore did not
-    // judge, may be the owner's approval of `on` for any board, so every
-    // board read through this personal board reads on until it is fixed.
-    let broken = rows(personal.as_ref(), BROKEN).map_err(|error| error.message)?;
-    for row in &broken {
-        let Some(logical) = text(row.first()).filter(|logical| !seen.contains(logical)) else {
-            continue;
-        };
-        let Some((_, id)) = logical.rsplit_once('/') else {
-            continue;
-        };
-        let code = text(row.get(1)).unwrap_or("no type");
-        all.push(Asked {
-            id: id.to_owned(),
-            record: Value::Null,
-            state: Switch::On,
-            set: String::new(),
-            requested: None,
-            answered: true,
-            unreadable: Some(format!("its file is not a record Board can read ({code})")),
-        });
     }
     Ok(all)
 }
 
-/// Whether an effect's board and this board are the same directory.
-#[derive(Debug, PartialEq, Eq)]
-enum Same {
-    Yes,
-    No,
-    /// Board cannot read one of them, so it cannot tell.
-    Unknown,
-}
-
-/// Whether the board root `named` is the directory `root`, by its device
-/// and inode, so the same directory reached by another path, such as
-/// macOS's `/System/Volumes/Data` firmlink, which canonicalizing keeps,
-/// still matches. When either cannot be read, equal canonical paths match
-/// and anything else is unknown.
-fn same_directory(named: &str, root: &str) -> Same {
-    use std::os::unix::fs::MetadataExt as _;
-    let identity = |path: &str| {
-        std::fs::metadata(path)
-            .ok()
-            .map(|meta| (meta.dev(), meta.ino()))
-    };
-    match (identity(named), identity(root)) {
-        (Some(named), Some(root)) if named == root => Same::Yes,
-        (Some(_), Some(_)) => Same::No,
-        _ if root_of(Path::new(named)) == root => Same::Yes,
-        _ => Same::Unknown,
-    }
-}
-
-/// An answered effect at `logical` whose body is `body` that Board cannot
-/// read, degraded with `code` or not parsing as this plugin's effect, when
-/// the board it names is the one at `root` or it names none: it may be the
-/// owner's approval of `on`, so it is read as one Board cannot confirm.
-fn unparsed(logical: &str, body: &str, code: Option<&Value>, root: &str) -> Option<Asked> {
+/// An answered `changes.signed-rounds` effect at `logical` whose JSON is
+/// `body` that does not parse as this plugin's effect kept under its own
+/// id, when the board it names is the one at `root` or it names none: it
+/// may be the owner's approval of `on`, so it is read as one Board cannot
+/// confirm.
+fn unparsed(logical: &str, body: &Value, root: &str) -> Option<Asked> {
     let (folder, id) = logical.rsplit_once('/')?;
     if folder != "/effects/answered" {
         return None;
     }
-    let value: Value = serde_json::from_str(body).ok()?;
-    let board = value.get("board").and_then(Value::as_str);
+    let board = body.get("board").and_then(Value::as_str);
     if board.is_some_and(|board| same_directory(board, root) == Same::No) {
         return None;
     }
-    let why = if readable(code) {
-        "it does not parse as a changes.signed-rounds effect kept under its own id".to_owned()
-    } else {
-        format!("it is degraded with {}", text(code).unwrap_or_default())
+    let why = match Effect::from_value(body) {
+        Ok(_) => {
+            "it does not parse as a changes.signed-rounds effect kept under its own id".to_owned()
+        }
+        Err(error) => format!("it is not a valid board/effect/v1: {error}"),
     };
     Some(Asked {
         id: id.to_owned(),
@@ -292,8 +239,8 @@ fn unparsed(logical: &str, body: &str, code: Option<&Value>, root: &str) -> Opti
 /// The effect at `logical` whose body is `body`, with the root of the board
 /// it names, when it is this plugin's `changes.signed-rounds` kept under
 /// its own id and shows a `changes/signed-rounds/v1`.
-fn parsed(logical: &str, body: &str) -> Option<(Asked, String)> {
-    let effect = Effect::from_value(&serde_json::from_str(body).ok()?).ok()?;
+fn parsed(logical: &str, body: &Value) -> Option<(Asked, String)> {
+    let effect = Effect::from_value(body).ok()?;
     let (folder, id) = logical.rsplit_once('/')?;
     if effect.op != CAPABILITY || effect.plugin.as_str() != PLUGIN || effect.id() != id {
         return None;

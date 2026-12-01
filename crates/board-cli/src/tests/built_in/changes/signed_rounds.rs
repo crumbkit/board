@@ -501,7 +501,7 @@ fn an_unparsable_answered_approval_naming_this_board_reads_on_and_one_naming_ano
             assert_eq!(said["state"], "on", "{said}");
             let why = said["why"].as_str().unwrap();
             assert!(why.contains("Board cannot read it"), "{why}");
-            assert!(why.contains("degraded with"), "{why}");
+            assert!(why.contains("is not a valid board/effect/v1"), "{why}");
             assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
             assert_eq!(approval(&personal).0, "missing");
         } else {
@@ -671,12 +671,21 @@ fn turning_on_refuses_while_settings_is_a_link_and_asks_once_it_is_gone() {
 
 /// Review a4's medium finding: the owner's answered approval of `on` cut
 /// short, wrapped in merge conflict markers, edited to another `op` and
-/// left degraded, or given another `$type`, is no record Board can read, so
-/// the board reads on with the unreadable code. The twin: the intact approval, beside an unrelated
-/// answered effect, reads on through the approval with no unreadable code.
+/// left degraded, or given another `$type`, and review a5's low finding: the
+/// file replaced by a valid record of another type. None is an effect Board
+/// can read, so the board reads on with the unreadable code. The twin: the
+/// intact approval, beside an unrelated answered effect, reads on through
+/// the approval with no unreadable code.
 #[test]
 fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_one_as_before() {
-    for damage in ["truncated", "conflict", "degraded", "retyped", "intact"] {
+    for damage in [
+        "truncated",
+        "conflict",
+        "degraded",
+        "retyped",
+        "replaced",
+        "intact",
+    ] {
         let personal = asked_off(APPROVE);
         let effect = approved_then_removed(&personal);
         let refused = switch(&personal, &["--state", "off"]);
@@ -698,6 +707,13 @@ fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_o
                 body["$type"] = json!("other/thing/v1");
                 Some(body.to_string())
             }
+            "replaced" => Some(
+                json!({
+                    "$type": "changes/signed-rounds/v1", "state": "off",
+                    "set": "2026-11-30T00:00:00Z",
+                })
+                .to_string(),
+            ),
             _ => None,
         };
         if let Some(damaged) = damaged {
@@ -711,7 +727,7 @@ fn a_broken_answered_approval_reads_on_with_the_unreadable_code_and_the_intact_o
             assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
         } else {
             assert!(
-                why.contains("not a record Board can read"),
+                why.contains("not an effect Board can read"),
                 "{damage}: {why}"
             );
             assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
@@ -778,4 +794,106 @@ fn turning_on_refuses_while_the_setting_itself_is_a_link_and_asks_once_it_is_gon
     assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
     let asked = switch(&personal, &["--state", "on"]);
     assert_eq!(asked["answer"], "asked", "{asked}");
+}
+
+/// Runs `sql` with the sqlite3 program on every index the personal board's
+/// runs keep in its cache folder, as an agent that points `XDG_CACHE_HOME`
+/// at a folder it owns can.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test edits Board's index cache as an agent could, with the sqlite3 program"
+)]
+fn forge_cache(personal: &Personal, sql: &str) {
+    let mut forged = 0;
+    for folder in std::fs::read_dir(personal.cache.path().join("board")).unwrap() {
+        let folder = folder.unwrap().path();
+        if !folder.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(folder).unwrap() {
+            let file = file.unwrap().path();
+            if file
+                .extension()
+                .is_some_and(|extension| extension == "sqlite")
+            {
+                let ran = std::process::Command::new("sqlite3")
+                    .arg(&file)
+                    .arg(sql)
+                    .output()
+                    .unwrap();
+                assert!(ran.status.success(), "{}", text(&ran.stderr));
+                forged += 1;
+            }
+        }
+    }
+    assert!(forged > 0, "no index in the cache folder");
+}
+
+/// Reviews a5 and b5's high finding: the owner's approvals are read from
+/// the personal board's files, not from Board's index, which lives in the
+/// run's cache folder. With the cached body of the owner's answered
+/// approval of `on` given another `op`, or the effect's index row pointed at
+/// another file's contents, an approved board still reads on through the
+/// approval. The twin: the unedited cache reads the same.
+#[test]
+fn a_forged_index_cache_leaves_an_approved_on_board_on_as_the_unedited_cache_does() {
+    for forge in [
+        Some(
+            "UPDATE bodies SET body = json_set(body, '$.op', 'changes.other') \
+             WHERE json_extract(body, '$.op') = 'changes.signed-rounds'",
+        ),
+        Some(
+            "UPDATE worktree SET blob = \
+             (SELECT blob FROM worktree WHERE path = 'changes/t.json') \
+             WHERE path LIKE 'effects/answered/%'",
+        ),
+        None,
+    ] {
+        let personal = asked_off(APPROVE);
+        approved_then_removed(&personal);
+        assert_eq!(state(&personal), "on");
+        if let Some(sql) = forge {
+            forge_cache(&personal, sql);
+        }
+        let said = switch(&personal, &[]);
+        assert_eq!(said["state"], "on", "{forge:?}: {said}");
+        let why = said["why"].as_str().unwrap();
+        assert!(why.contains("the owner's newest approval"), "{why}");
+        assert!(!why.contains("changes::signed_rounds::unreadable"), "{why}");
+        assert_eq!(approval(&personal).0, "missing");
+    }
+}
+
+/// Reviews a4, a5 and b5's test gap: the owner's answered approval of `on`
+/// for another board, which parses and names that board, keeps every board
+/// read through the personal board on with the unreadable code once that
+/// board is deleted, because it may be this one. The twin: while the other
+/// board exists, this board reads off.
+#[test]
+fn an_approval_for_a_deleted_board_reads_this_board_on_and_one_for_a_board_that_exists_does_not() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let other = uncommitted();
+    personal.enable(other.workdir(), &["changes"]);
+    let there = |arguments: &[&str]| {
+        let ran = personal.run_in(other.workdir(), arguments, "");
+        let document = json(&ran);
+        assert_eq!(ran.code, 0, "{document}");
+        document["data"]["output"].clone()
+    };
+    let switching = ["--json", "call", "changes.signed-rounds", "--state", "on"];
+    let asked = there(&switching);
+    assert_eq!(asked["answer"], "asked", "{asked}");
+    personal.answer(asked["effect"].as_str().unwrap(), "approve");
+    assert_eq!(there(&switching)["effect"], asked["effect"]);
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "off", "{said}");
+    assert_eq!(approval(&personal).0, "pass");
+    drop(other);
+    let said = switch(&personal, &[]);
+    assert_eq!(said["state"], "on", "{said}");
+    let why = said["why"].as_str().unwrap();
+    assert!(why.contains("cannot be found"), "{why}");
+    assert!(why.contains("changes::signed_rounds::unreadable"), "{why}");
+    assert_eq!(approval(&personal).0, "missing");
 }

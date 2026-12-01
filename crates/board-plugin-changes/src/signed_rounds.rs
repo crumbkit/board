@@ -239,6 +239,7 @@ pub(crate) fn on(host: &dyn Host, root: &str) -> bool {
 pub(crate) mod labelled;
 pub(crate) mod newest;
 pub(crate) mod reading;
+pub(crate) mod stored;
 
 pub(crate) use reading::Reading;
 
