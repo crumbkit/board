@@ -30,7 +30,7 @@ pub struct Credentials {
     pub gitleaks: Gitleaks,
     pub allowed: Vec<String>,
     /// The time an approval's lapse is checked against: none reads the
-    /// Mac's clock. Only a test sets one ([`Credentials::at`]).
+    /// Mac's clock. Only a test sets one, through `Credentials::at`.
     now: Option<std::time::SystemTime>,
 }
 
