@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 148] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -154,6 +154,7 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 147] = [
     ("runs/suite/v1", "/measures/-/name", UntilAdopted, "Slug, an identifier the audit did not list"),
     ("runs/suite/v1", "/measures/-/unit", UntilAdopted, "an inline enum of units (audit row 52)"),
     ("runs/suite/v1", "/method", UntilAdopted, "Prose"),
+    ("schedules/schedule/v1", "/action/input/{key}", Local, "a value of a plugin call's input, which only the called capability's input schema judges"),
     ("service-map/need/v1", "/file", UntilAdopted, "RepoPath (audit row 35): a file path relative to the checkout mxv read"),
     ("service-map/need/v1", "/from", Local, "a port, route, unit or socket name in mxv's manifest grammar, which only mxv parses"),
     ("service-map/need/v1", "/provider/contract", Local, "a contract name of mxv's manifest grammar, which no catalogue resolves yet"),

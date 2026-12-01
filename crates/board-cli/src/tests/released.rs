@@ -40,11 +40,16 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
 /// `upgrade check`'s and `upgrade apply`'s reports stay unfrozen until one
-/// release has been applied through them on every machine.
+/// release has been applied through them on every machine. The schedules
+/// plugin's types and capabilities stay unfrozen until a harness has fired
+/// schedules through them; an entry also matches a capability's
+/// `<plugin>.<capability>` name.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
+    "crates/board-plugin-schedules/types/",
+    "schedules.",
     "board/timing-check-report/v2",
     "board/about-report/v1",
     "board/where-report/v1",
@@ -1235,8 +1240,9 @@ fn fields(input: &Value, output: &Value) -> BTreeMap<String, Field> {
     fields
 }
 
-/// Each built-in plugin's capability with the fields its input and output
-/// schemas declare, as `plugin find` lists them in a board.
+/// Each built-in plugin's capability outside [`UNFROZEN`], with the fields
+/// its input and output schemas declare, as `plugin find` lists them in a
+/// board.
 fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
     let board = board();
     let context = Context {
@@ -1266,7 +1272,9 @@ fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
             row["plugin"].as_str().unwrap(),
             row["capability"].as_str().unwrap()
         );
-        capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        if !unfrozen(&name) {
+            capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        }
     }
     capabilities
 }
@@ -1488,6 +1496,18 @@ fn every_released_type_report_and_code_is_as_it_was_released() {
     assert!(
         check.contains_key("input.path") && check.contains_key("output.measured"),
         "{check:?}"
+    );
+    // The schedules plugin's types and capabilities change in place until
+    // a later release, so a release lists neither, while rules' are listed.
+    assert!(
+        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-schedules/")),
+        "{:?}",
+        present.types.keys()
+    );
+    assert!(
+        !(present.capabilities.keys()).any(|name| name.starts_with("schedules.")),
+        "{:?}",
+        present.capabilities.keys()
     );
     // Each capability field carries its type, read from the schemas Board
     // serves, so a capability another change adds is listed with no edit here.
