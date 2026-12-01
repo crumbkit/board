@@ -8,8 +8,8 @@ The schedules plugin stores schedules and says which are due, and never
 starts work (docs/plugins/built-in/schedules/README.md). `board-schedules`,
 in `plugins/schedules/claude-code/`, is the harness that fires them in
 Claude Code. It mirrors each schedule into one Desktop scheduled task, and
-records each run that task starts as a `schedules/run/v1`. The agent does
-nothing extra. The mod adds no capability, no record type and no context
+records each run that task starts as a `schedules/run/v1`, with nothing
+asked of the agent. The mod adds no capability, record type or context
 block.
 
 ## Options
@@ -22,7 +22,10 @@ block.
 ## Reconcile
 
 At session start, and every `interval_minutes` after, the mod reconciles.
-It reads, in order:
+One session on the Mac reconciles at a time, holding the folder
+`board-schedules-reconcile.lock` in the temporary directory. A session that
+finds it skips this reconcile; a lock older than 15 minutes is taken over.
+The reconcile reads, in order:
 
 1. `board call schedules.due` with `all`, `harness: claude-code` and this
    machine's label as `machine`. The label is read as Board reads it:
@@ -38,8 +41,10 @@ When any of the three fails, the reconcile writes nothing and the status
 line names the failure. A session without the `scheduled-tasks` server,
 such as one in a terminal, reconciles nothing and says so.
 
-Each schedule has one task, with the id `board-<schedule name>`. The mod
-owns only the tasks it created, whose ids its store holds:
+Each schedule has one task. Its id is `board-<schedule name>`, or
+`board-<schedule name>-2` and on when that id is in use (see Where the app
+keeps a task). The mod owns only the tasks it created: those its store
+holds, and those whose prompt carries its run line (see Prompts).
 
 - A schedule with no task gets one through `create_scheduled_task`, with
   `notifyOnCompletion: false`.
@@ -47,18 +52,44 @@ owns only the tasks it created, whose ids its store holds:
   through `update_scheduled_task`. The mod compares the schedule with what
   it last wrote, not with the listed task, so a hand edit to a mirrored
   task stays until the schedule changes.
-- When a task the store does not hold already has the wanted id, such as
-  one a person named `board-<something>`, the mod leaves it and the status
-  line lists it as taken.
+- When a task with no run line of the mod's already has the id
+  `board-<schedule name>` in any account, such as a person's, the
+  mod leaves it and the status line lists it as taken.
 - A task the mod created whose schedule is gone, `done` (a one-shot that
   ran) or meant for another harness or machine is deleted through
   `delete_scheduled_task`. When the list shows the prompt, the mod deletes
   the task only if the prompt still carries the mod's run line; otherwise
-  it leaves the task, drops its store entry and logs it. The app leaves a
-  deleted task's `SKILL.md` on disk.
+  it leaves the task, drops its store entry and logs it.
 - A task whose schedule `due` or `board get` could not read is left alone.
 
-The mod never rewrites or deletes a task its store does not hold.
+## Where the app keeps a task
+
+A live check of the app on 1 Dec 2026 found this:
+
+- Every Desktop account on the Mac keeps its task prompts in one shared
+  folder, `~/.claude/scheduled-tasks/<task id>/SKILL.md`.
+- Each account lists its own tasks in its own `scheduled-tasks.json`,
+  under `~/Library/Application Support/Claude/claude-code-sessions/` or
+  `local-agent-mode-sessions/`, then `<account>/<org>/`.
+- The app's delete removes the task from the account's list and leaves its
+  folder. The app's create refuses an id whose folder exists, in any
+  account.
+
+The mod reads these files and never writes them:
+
+- A schedule fires in one account only: the account whose session created
+  its task first. A session of another account finds the task in that
+  account's list, leaves it, keeps its store entry and lists it in the
+  status line as in another account. Only sessions of the owning account
+  update or delete it. To move a schedule, delete its task in the owning
+  account; the next reconcile of any account creates a new one.
+- When a schedule's task is gone from every account but its folder stays,
+  the mod creates the task under the next free id, `board-<name>-2` and
+  on: one with no folder, in no account's list and in no store entry. It
+  never touches an old folder; a person may remove one.
+- When the app's support folder cannot be listed, the mod cannot tell a
+  task in another account from a leftover folder, so it neither creates
+  the task again nor drops its entry.
 
 ## Cadence
 
@@ -90,19 +121,30 @@ still reports its misses.
 Each task's prompt starts with the run line
 `Board schedule: /schedules/<name> run <token>` and a blank line. The token
 is sixteen random hex digits that the mod draws when it creates the task
-and keeps in its store. A prompt action follows verbatim. A task action
-tells the session to run `board tasks add` with the title and text, and a
-call action tells it to run `board call <call>` with the input on stdin.
+and keeps in its store. When a store entry is lost, the owning account's
+next reconcile takes the token back from the task's prompt. The token
+tells the task's own prompt from typed text; it is not a secret, because
+any session can read the prompt. A prompt action follows verbatim. A task
+action tells the session to run `board tasks add` with the title and text,
+and a call action tells it to run `board call <call>` with the input on
+stdin.
 
 ## Recording a run
 
-A prompt that Claude Code marks as a scheduled trigger, that the SDK sent,
-or whose origin it cannot name, starts a run only when one of its lines is
-a run line whose token matches the token the store holds for that task.
-Desktop sends what a person types or pastes through the SDK too, so a
-typed or pasted schedule line with no token or a wrong token, or a
-`<scheduled-task>` tag alone, starts nothing. A prompt typed in Claude
-Code's own composer never starts a run.
+In the live check, a fired task's first prompt had the transcript origin
+`{kind: task-notification, subkind: scheduled-trigger}`, which Claude Code
+passes to a hook as the kind `scheduled-trigger`. Its text was the app's
+tag `<scheduled-task name="<task id>" file="<SKILL.md path>">`, a preamble,
+the task's prompt, then `</scheduled-task>`.
+
+A prompt starts a run only when its origin is `scheduled-trigger`, it
+opens with the app's tag, and it carries a run line whose schedule and
+token the store holds for the task the tag names. A prompt of any other
+origin, such as typed or pasted text, never starts a run.
+
+"Run now" in the app sends the same origin, with `fireReason: scheduled`,
+so the mod cannot tell it from a timed run. A run started by hand counts
+as the schedule's run, for the slot that was latest when it started.
 
 When the main loop's turn ends, the mod reads `schedules.due` at the
 turn's start time and calls `schedules.ran` with the slot that was latest
@@ -119,26 +161,22 @@ the slot as missed after its grace.
 
 The status line reads `board schedules: 3 mirrored, 1 due, 0 missed`, then
 lists the schedules not mirrored, those it could not read, the ids taken,
-and each task whose create, update or delete the app refused. A refused
+the tasks in another account or left while other accounts are unread, and
+each task whose create, update or delete the app refused. A refused
 delete keeps the task and its store entry, and the next reconcile retries.
 
-The store key `mirrored` holds, for each task the mod created, its run
-token and a digest of the prompt and trigger last written. A new task's
-token is written before the create and each digest after its tool call, so
-the next reconcile repairs a crash between the two. A refused create drops
-the token. An entry whose task and schedule are both gone is dropped.
-
-## Accounts
-
-Each Claude Desktop account keeps its own task list. Each account whose
-sessions run the mod gets its own copy of each task, so a schedule fires
-once per such account.
+The store key `mirrored` holds, for each task the mod created, the
+schedule it mirrors, its run token and a digest of the prompt and trigger
+last written. Every account's sessions share this one store, and each
+write reads it again and changes only its own entry. A new task's token is
+written before the create and each digest after its tool call, so the next
+reconcile repairs a crash between the two. A refused create drops only a
+token the same reconcile drew. An entry is dropped when its task is
+deleted, or when no account lists its task and no live schedule owns it.
 
 ## What the tests do not show
 
-`claude plugin test` stands in for `board` and the app. The tool names,
-arguments and answers were read from the app's bundle and have not yet
-been seen working in a live session, and neither has the way the app
-frames a task's prompt when it starts the task's session. If the app sends
-only its `<scheduled-task>` tag without the stored prompt, no run is
-recorded, and Board reports each slot as missed after its grace.
+`claude plugin test` stands in for `board` and the app's tools and files,
+as the live check saw them. The tests do not show the app firing on time or
+while the Mac sleeps. The live check used one account, so a second
+account's refused create is taken from the create tool's own answer.
