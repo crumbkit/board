@@ -126,7 +126,7 @@ pub struct Choice {
 /// `plans/answer/v1`: the owner's answer to a `plans/question/v1`.
 ///
 /// It lives at `/projects/<project>/answers/<id>`, with its question's id, so
-/// a question has one current answer. Never put a secret value in an answer.
+/// a question has one answer. Never put a secret value in an answer.
 #[derive(Debug, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-board-folder" = "/projects/{project}/answers/"))]

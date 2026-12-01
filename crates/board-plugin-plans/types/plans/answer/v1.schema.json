@@ -54,7 +54,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`plans/answer/v1`: the owner's answer to a `plans/question/v1`.\n\nIt lives at `/projects/<project>/answers/<id>`, with its question's id, so\na question has one current answer. Never put a secret value in an answer.",
+  "description": "`plans/answer/v1`: the owner's answer to a `plans/question/v1`.\n\nIt lives at `/projects/<project>/answers/<id>`, with its question's id, so\na question has one answer. Never put a secret value in an answer.",
   "properties": {
     "$type": {
       "const": "plans/answer/v1",
