@@ -3,8 +3,8 @@ import type { EngineInterface, PluginOptions, PromptOrigin, Register, TurnComple
 
 import type { Noted } from '../types'
 import { call } from './board'
-import { scheduleOf } from './prompt'
-import { reconcile } from './reconcile'
+import { firedRun } from './prompt'
+import { KEY, PREFIX, held, reconcile } from './reconcile'
 
 // The mod mirrors Board schedules into Claude Desktop scheduled tasks at
 // session start and every `interval_minutes` after, and records each turn a
@@ -15,7 +15,10 @@ const noted = atom({ plugin: 'board-schedules', key: 'noted' } as const, null as
 
 // A prompt from one of these may be a scheduled task firing: the in-process
 // scheduler marks its own, and the Desktop app starts a task's session through
-// the SDK. A prompt the person typed, or another session sent, is never a run.
+// the SDK. A prompt the composer marks as typed, or another session sent, is
+// never a run. Text a person types or pastes in Desktop also arrives as sdk or
+// unclassified, so a prompt from these counts only when it carries the run
+// token the mod wrote into that task's stored prompt and keeps in its store.
 const FIRED: readonly PromptOrigin['kind'][] = ['scheduled-trigger', 'sdk', 'unclassified']
 
 type Config = { board: string; intervalMs: number }
@@ -49,11 +52,27 @@ function outcome(e: TurnCompleteInput): { outcome: 'ok' } | { outcome: 'failed';
   }
 }
 
-/** Records the noted run through `schedules.ran`. A failure is logged, never thrown. */
+/** The schedule's latest slot when the run started, as `schedules.due` reads it; undefined when it cannot be read, so `schedules.ran` picks the slot. */
+async function slot($: EngineInterface, board: string, run: NonNullable<Noted>): Promise<string | undefined> {
+  const due = await call<{ rows: { schedule: string; slot: string | null }[] }>($, board, 'schedules.due', { at: iso(run.started), all: true })
+  if ('refused' in due) return undefined
+  return due.output.rows.find(r => r.schedule === run.schedule)?.slot ?? undefined
+}
+
+/** Records the noted run through `schedules.ran`, for the slot that was latest when it started. A failure is logged, never thrown. */
 async function record($: EngineInterface, board: string, run: NonNullable<Noted>, e: TurnCompleteInput) {
   try {
     const finished = await $.clock.now()
-    const input = { schedule: run.schedule, ...outcome(e), harness: 'claude-code', started: iso(run.started), finished: iso(finished), ...(await actor($)) }
+    const due = await slot($, board, run)
+    const input = {
+      schedule: run.schedule,
+      ...outcome(e),
+      ...(due === undefined ? {} : { due }),
+      harness: 'claude-code',
+      started: iso(run.started),
+      finished: iso(finished),
+      ...(await actor($)),
+    }
     const ran = await call<{ path: string }>($, board, 'schedules.ran', input)
     if ('refused' in ran) $.ui.log(`board schedules: no run of ${run.schedule}: ${ran.refused.code} ${ran.refused.message}`, { to: 'transcript' })
     else $.ui.log(`board schedules: recorded the run of ${run.schedule} as ${ran.output.path}`, { to: 'transcript' })
@@ -95,10 +114,13 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     try {
-      const schedule = FIRED.includes(e.origin.kind) ? scheduleOf(e.text) : undefined
-      if (schedule !== undefined) {
-        const started = await $.clock.now()
-        await update($, noted, () => ({ schedule, started }))
+      const fired = FIRED.includes(e.origin.kind) ? firedRun(e.text) : undefined
+      if (fired !== undefined) {
+        const id = PREFIX + fired.schedule.slice('/schedules/'.length)
+        if (held(await $.store.get(KEY))[id]?.token === fired.token) {
+          const started = await $.clock.now()
+          await update($, noted, () => ({ schedule: fired.schedule, started }))
+        }
       }
     } catch (error) {
       $.ui.log(`board schedules: ${String(error)}`, { to: 'debug' })

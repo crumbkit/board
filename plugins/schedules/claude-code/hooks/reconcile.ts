@@ -2,20 +2,23 @@
 // the Board schedules meant for Claude Code on this machine. It reads
 // `schedules.due`, the schedule records and `list_scheduled_tasks` first, and
 // writes no task when any of those reads fails. The store keeps, for each task
-// it wrote, a digest of what it wrote, and is written only after the tool
-// call succeeded, so a crash between the two is repaired by the next
-// reconcile.
+// the mod created, the run token in its prompt and a digest of what it wrote.
+// A new task's token is stored before the create and its digest after, and an
+// update's or delete's store write follows the tool call, so a crash between
+// the two is repaired by the next reconcile. A `board-` task the store does
+// not hold was made by someone else, and the mod never rewrites or deletes
+// it.
 
 import type { EngineInterface } from 'claude-code'
 
-import type { Action, Cadence, Mirrored, Trigger } from '../types'
+import type { Action, Cadence, Held, Mirrored, Trigger } from '../types'
 import { boardCommand, call, get, machine, zone } from './board'
 import { digest, trigger } from './cadence'
-import { taskPrompt } from './prompt'
+import { newToken, runLine, taskPrompt } from './prompt'
 
 export const SERVER = 'scheduled-tasks'
 export const PREFIX = 'board-'
-const KEY = 'mirrored'
+export const KEY = 'mirrored'
 const HARNESS = 'claude-code'
 
 type Row = { name: string; schedule: string; summary: string | null; state: 'missed' | 'due' | 'ok' | 'done' | null; code: string | null }
@@ -63,6 +66,24 @@ function holds(task: Listed, prompt: string, wanted: Trigger): boolean {
   return task.cronExpression === undefined && task.fireAt !== undefined && Date.parse(task.fireAt) === Date.parse(wanted.fireAt)
 }
 
+/** Whether a listed task's prompt, where the list shows one, still carries the run line the mod wrote for schedule `name` with `token`. */
+function carries(task: Listed, name: string, token: string): boolean {
+  if (task.prompt === undefined) return true
+  const line = runLine(`/schedules/${name}`, token)
+  return task.prompt.split('\n').some(each => each.trim() === line)
+}
+
+/** The store's entries, keeping only those of the shape this mod writes. */
+export function held(value: unknown): Mirrored {
+  const store: Mirrored = {}
+  if (typeof value !== 'object' || value === null) return store
+  for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+    const each = entry as Partial<Held> | null
+    if (typeof each?.token === 'string') store[id] = { token: each.token, ...(typeof each.hash === 'string' ? { hash: each.hash } : {}) }
+  }
+  return store
+}
+
 const NOT_FOUND = /^Scheduled task ".*" not found|task not found during delete/
 
 /** Runs one reconcile against `board`, the configured board directory. A failed read stops it before any write. */
@@ -79,13 +100,13 @@ export async function reconcile($: EngineInterface, board: string): Promise<void
   const listed = await list($)
   if (listed === undefined) return say($, 'list_scheduled_tasks failed, nothing changed')
 
-  const store: Mirrored = { ...((await $.store.get(KEY)) as Mirrored | undefined) }
+  const store = held(await $.store.get(KEY))
   const save = () => $.store.set(KEY, store)
   const [where, now] = [await zone($), await $.clock.now()]
   const command = boardCommand(board).join(' ')
   // The ids of the tasks a live schedule still owns, which no delete touches.
   const kept = new Set<string>()
-  const found = { notMirrored: [] as string[], unread: [] as string[], refused: { create: [] as string[], update: [] as string[], delete: [] as string[] } }
+  const found = { notMirrored: [] as string[], unread: [] as string[], taken: [] as string[], letGo: [] as string[], refused: { create: [] as string[], update: [] as string[], delete: [] as string[] } }
   const count = { mirrored: 0, due: 0, missed: 0 }
 
   for (const row of rows) {
@@ -103,25 +124,40 @@ export async function reconcile($: EngineInterface, board: string): Promise<void
       log($, `${row.name} is not mirrored: ${converted.unmirrored}`, 'debug')
       continue
     }
-    const prompt = taskPrompt(row.schedule, record.action, command)
-    const hash = digest(prompt, converted.trigger)
     const task = listed.get(id)
+    const mine = store[id]
+    if (task !== undefined && mine === undefined) {
+      found.taken.push(id)
+      continue
+    }
+    const token = mine?.token ?? newToken()
+    const prompt = taskPrompt(row.schedule, record.action, command, token)
+    const hash = digest(prompt, converted.trigger)
     const description = row.summary ?? record.summary
     let wrote: Answer | undefined
     let verb: 'create' | 'update' = 'create'
     if (task === undefined) {
+      // The token is stored before the create, so a task left by a crash after the create is one the store holds.
+      if (mine === undefined) {
+        store[id] = { token }
+        await save()
+      }
       wrote = await tool($, 'create_scheduled_task', { taskId: id, title: id, prompt, description, ...converted.trigger, notifyOnCompletion: false })
-    } else if (store[id] !== hash && !(store[id] === undefined && holds(task, prompt, converted.trigger))) {
+    } else if (mine !== undefined && mine.hash !== hash && !(mine.hash === undefined && holds(task, prompt, converted.trigger))) {
       verb = 'update'
       wrote = await tool($, 'update_scheduled_task', { taskId: id, prompt, description, ...converted.trigger })
     }
     if (wrote?.isError === true) {
       found.refused[verb].push(id)
       log($, `${verb} ${id} refused: ${wrote.text}`)
+      if (verb === 'create') {
+        delete store[id]
+        await save()
+      }
       continue
     }
-    if (store[id] !== hash) {
-      store[id] = hash
+    if (store[id]?.hash !== hash) {
+      store[id] = { token, hash }
       await save()
     }
     count.mirrored++
@@ -129,8 +165,18 @@ export async function reconcile($: EngineInterface, board: string): Promise<void
     if (row.state === 'missed') count.missed++
   }
 
-  for (const id of listed.keys()) {
+  for (const [id, task] of listed) {
     if (!id.startsWith(PREFIX) || kept.has(id)) continue
+    const mine = store[id]
+    // A task the mod did not create, such as one a person named board-<something>.
+    if (mine === undefined) continue
+    // A task whose prompt no longer carries the mod's run line was rewritten by hand: it is left, and the store lets it go.
+    if (!carries(task, id.slice(PREFIX.length), mine.token)) {
+      found.letGo.push(id)
+      delete store[id]
+      await save()
+      continue
+    }
     const answer = await tool($, 'delete_scheduled_task', { taskId: id })
     if (answer.isError && !NOT_FOUND.test(answer.text)) {
       found.refused.delete.push(id)
@@ -149,10 +195,16 @@ export async function reconcile($: EngineInterface, board: string): Promise<void
     await save()
   }
 
+  if (found.letGo.length > 0) {
+    const [names, one] = [[...found.letGo].sort().join(', '), found.letGo.length === 1]
+    log($, `left ${names}: ${one ? 'its prompt no longer carries' : 'their prompts no longer carry'} the run line the mod wrote`)
+  }
+
   const parts = [`${count.mirrored} mirrored, ${count.due} due, ${count.missed} missed`]
   const named = (what: string, names: string[]) => names.length > 0 && parts.push(`${what}: ${[...names].sort().join(', ')}`)
   named('not mirrored', found.notMirrored)
   named('unread', found.unread)
+  named('taken', found.taken)
   named('create refused', found.refused.create)
   named('update refused', found.refused.update)
   named('delete refused', found.refused.delete)

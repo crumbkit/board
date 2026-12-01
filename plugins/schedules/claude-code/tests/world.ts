@@ -70,8 +70,9 @@ export function world(on: On, env: Record<string, string> = {}) {
     listFails: false,
     /** One refusal for the next call of each tool named. */
     refuse: {} as Record<string, string>,
-    /** Whether the next `$.store.set` throws, as a crash before the write would leave it. */
+    /** Whether a `$.store.set` throws, as a crash before the write would leave it, after `storeSetSkips` writes succeed. */
     storeSetFails: false,
+    storeSetSkips: 0,
     ranFails: undefined as object | undefined,
     status: () => w.statuses.at(-1),
     tools: () => w.calls.map(c => `${c.tool} ${String(c.args.taskId ?? '')}`.trim()),
@@ -152,8 +153,9 @@ export function world(on: On, env: Record<string, string> = {}) {
 
   on('store.get', (_, e) => ({ value: w.store[e.key] }))
   on('store.set', (_, e) => {
-    if (w.storeSetFails) {
+    if (w.storeSetFails && w.storeSetSkips-- <= 0) {
       w.storeSetFails = false
+      w.storeSetSkips = 0
       throw new Error('the process stopped before the store was written')
     }
     w.store[e.key] = JSON.parse(JSON.stringify(e.value))

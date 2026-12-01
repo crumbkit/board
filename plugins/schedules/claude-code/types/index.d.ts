@@ -11,11 +11,19 @@ export type Action =
 export type Trigger = { cronExpression: string } | { fireAt: string }
 
 /**
- * The `$.store` value under `mirrored`: for each `board-<name>` task id, the
- * digest of the prompt and trigger the mod last wrote to it. It stays on this
- * machine.
+ * What the store keeps for one task the mod created: the run token written
+ * into its prompt, and the digest of the prompt and trigger the mod last
+ * wrote. `hash` is missing between storing a new token and confirming the
+ * create that uses it.
  */
-export type Mirrored = Record<string, string>
+export type Held = { token: string; hash?: string }
+
+/**
+ * The `$.store` value under `mirrored`: for each `board-<name>` task id the
+ * mod created, what it holds of that task. A `board-` task not in this map
+ * is never rewritten or deleted. It stays on this machine.
+ */
+export type Mirrored = Record<string, Held>
 
 /** The schedule a turn that a scheduled task started names, and when the turn started, in milliseconds; null when there is none. */
 export type Noted = { schedule: string; started: number } | null
