@@ -39,7 +39,9 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
         cache: context.cache.as_deref(),
         known: None,
         signing: effects::signing(context),
-        signed_rounds: SignedRoundsFile::at(context.signed_rounds.clone()),
+        // A loader variable in Board's own environment reads every board on.
+        signed_rounds: SignedRoundsFile::at(context.signed_rounds.clone())
+            .loaded_by(context.environment.inherited.names()),
         leads: false,
     }
 }

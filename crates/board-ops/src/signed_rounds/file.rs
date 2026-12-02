@@ -26,6 +26,13 @@ pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
                 "is not named by the host this plugin call runs in".to_owned(),
             );
         }
+        Named::Loader(name) => {
+            return Listed::Doubtful(format!(
+                "is not trusted: Board's environment sets {name}, which makes the dynamic \
+                 loader load other code into Board, and that code could answer the passwd \
+                 lookup with another home; run Board without {name}"
+            ));
+        }
         Named::NoOwnerHome => {
             return Listed::Doubtful(
                 "cannot be read: Board found no owner's home in the passwd entry, which a \

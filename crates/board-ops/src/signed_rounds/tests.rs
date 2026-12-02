@@ -618,3 +618,31 @@ fn an_entry_not_checked_before_the_deadline_has_no_result_and_one_checked_in_tim
     assert!(results[0].is_some());
     assert!(results[1].is_none());
 }
+
+/// Board's environment sets a variable that makes the dynamic loader load
+/// other code into Board, which could answer the passwd lookup with another
+/// home and so another file: every board reads on, naming the variable.
+/// The twin: an environment without one reads the file as it says.
+#[test]
+fn a_loader_variable_in_boards_environment_reads_every_board_on_and_an_environment_without_one_reads_the_file()
+ {
+    let fixture = Fixture::new();
+    for name in [
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_LIBRARY_PATH",
+        "DYLD_FRAMEWORK_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "LD_AUDIT",
+        "LD_LIBRARY_PATH",
+    ] {
+        let file = fixture.file().loaded_by(["PATH", name]);
+        let read = SignedRounds::read(&file, &fixture.other);
+        assert!(read.on, "{name}: {read:?}");
+        assert!(read.unreadable, "{name}: {read:?}");
+        assert!(read.doubt.as_deref().unwrap().contains(name), "{read:?}");
+    }
+    let file = fixture.file().loaded_by(["PATH", "HOME", "LD", "XDYLD_X"]);
+    let read = SignedRounds::read(&file, &fixture.other);
+    assert!(!read.on, "{read:?}");
+}

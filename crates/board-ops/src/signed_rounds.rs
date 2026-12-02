@@ -5,7 +5,9 @@
 //!
 //! Board never writes the file and never caches what it reads. board-cli's
 //! config module derives the file's path as it derives the allowed signers
-//! file's, so `HOME` and the XDG variables never move it.
+//! file's, so `HOME` and the XDG variables never move it, and a variable
+//! that makes the dynamic loader load other code into Board reads every
+//! board on ([`SignedRoundsFile::loaded_by`]).
 //!
 //! A board is listed by its root folder, and so is every folder that shares
 //! its repository's common git directory: a linked worktree of it, or a
@@ -44,6 +46,10 @@ pub enum Named {
     NoOwnerHome,
     /// The file's path.
     At(PathBuf),
+    /// Board's environment sets this variable, which makes the dynamic
+    /// loader load other code into Board, and that code could answer the
+    /// passwd lookup with another home: every board reads on.
+    Loader(String),
 }
 
 /// The owner's file as a host names it, and the board's root as the host
@@ -337,12 +343,35 @@ impl SignedRoundsFile {
         }
     }
 
+    /// This file, untrusted when one of `names`, the variables of Board's
+    /// environment, makes the dynamic loader load other code into Board:
+    /// every `DYLD_` variable, and `LD_PRELOAD`, `LD_AUDIT` and
+    /// `LD_LIBRARY_PATH`. Such code could answer the passwd lookup with
+    /// another home, and so another file, so every board reads on. Code that
+    /// removes its variable before Board reads the environment, or a Board
+    /// built by someone else, is beyond what a check inside Board can see.
+    #[must_use]
+    pub fn loaded_by<'a>(self, names: impl IntoIterator<Item = &'a str>) -> Self {
+        let loads = |name: &&str| {
+            name.starts_with("DYLD_")
+                || matches!(*name, "LD_PRELOAD" | "LD_AUDIT" | "LD_LIBRARY_PATH")
+        };
+        match names.into_iter().find(loads) {
+            Some(name) => Self {
+                named: Named::Loader(name.to_owned()),
+                ..self
+            },
+            None => self,
+        }
+    }
+
     /// The file's path as a reading names it.
     fn shown(&self) -> String {
         match &self.named {
             Named::Unnamed => "(unnamed)".to_owned(),
             Named::NoOwnerHome => "(no owner's home)".to_owned(),
             Named::At(path) => path.display().to_string(),
+            Named::Loader(_) => "in the owner's home".to_owned(),
         }
     }
 }

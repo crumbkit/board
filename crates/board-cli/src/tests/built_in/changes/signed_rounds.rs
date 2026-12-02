@@ -607,3 +607,39 @@ fn a_folder_whose_git_file_names_the_listed_boards_git_directory_reads_on_and_wi
         .write("signed-rounds.json", Item::File(&file.to_string()));
     assert_eq!(outcome_in(&personal, &alias), "pass");
 }
+
+/// Reviewer A3's probe: `DYLD_INSERT_LIBRARIES` can load code that answers
+/// the passwd lookup with another home. With it in Board's environment,
+/// every board reads on and the detail names it. The twin: the same run
+/// without it reads off, as no file lists the board.
+#[test]
+fn a_loader_variable_in_boards_environment_reads_the_board_on_and_the_same_run_without_it_reads_off()
+ {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let ran = |inherited: &[(&str, &str)]| {
+        let inherited: board_plugin::Inherited = (inherited.iter())
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect();
+        let ran = personal.run_adjusted(
+            None,
+            personal.board.workdir(),
+            &["--json", "call", "changes.next", "--path", "/changes/t"],
+            "",
+            &|context| context.environment.inherited = inherited.clone(),
+        );
+        let document = json(&ran);
+        assert_eq!(ran.code, 0, "{document}");
+        let gate = document["data"]["output"]["gate"].as_array().unwrap();
+        (gate.iter())
+            .find(|each| each["check"] == "owner-approval")
+            .unwrap()
+            .clone()
+    };
+    let loaded = ran(&[("DYLD_INSERT_LIBRARIES", "/tmp/interpose.dylib")]);
+    assert_eq!(loaded["status"], "missing", "{loaded}");
+    let detail = loaded["detail"].as_str().unwrap();
+    assert!(detail.contains("DYLD_INSERT_LIBRARIES"), "{detail}");
+    let plain = ran(&[("LANG", "C")]);
+    assert_eq!(plain["status"], "pass", "{plain}");
+}
