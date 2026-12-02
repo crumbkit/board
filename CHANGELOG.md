@@ -17,7 +17,9 @@
   that reads the board runs this release.
 - An owner approval lapses when a later revision of the plan changes its
   `gates` answer or its Gate changes section; a `gates` answer left out
-  compares equal to none. `changes ask` on a plan that loosens a gate
+  compares equal to none. Such a revision written in build, review or land
+  also brings the change back to the owner, as an added source path does.
+  `changes ask` on a plan that loosens a gate
   quotes its Gate changes section in the question, and the approving
   option names that section.
 - `changes plan` no longer warns about a section that a check asks for

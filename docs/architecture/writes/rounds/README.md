@@ -221,8 +221,9 @@ An approval counts only when the owner signed it, but the owner-approval
 check that a later phase carries judges a lapse over every approving answer
 and decision, signed or not. So a change past plan whose approval no round
 covers yet keeps its phase, and still goes back to the owner when a later
-revision adds a path that lapses that approval: any added path that is
-not a test, doc or CHANGELOG path, as before rounds. A change past plan
+revision lapses that approval by adding a path that is not a test, doc
+or CHANGELOG path, as before rounds, or by changing its `gates` answer or
+its Gate changes section. A change past plan
 with no approving answer or decision attached at all, signed or not, has
 no approval to carry, so the carried check is missing and the change waits
 on the owner as in plan.

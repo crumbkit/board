@@ -925,3 +925,96 @@ fn a_gates_answer_of_none_where_the_approved_revision_gave_none_keeps_the_approv
     assert_eq!(status, Status::Missing, "{detail}");
     assert!(detail.contains("changes its `gates` answer;"), "{detail}");
 }
+
+/// `given` moved to the later phase `phase`.
+fn in_phase(mut given: Given, phase: &'static str) -> Given {
+    given.phase = phase;
+    given
+}
+
+/// Review r2's first finding: `changes plan` keeps the change's phase, so
+/// a revision written in build or review that turns `gates` to loosens, or
+/// rewrites the Gate changes section, lapses the owner's earlier approval
+/// there too, and the carried owner-approval and loosening-decision checks
+/// stop the change. A revision in build or review that changes only a
+/// routine section keeps the approval, and neither check is listed.
+#[test]
+fn a_later_phase_waits_on_the_owner_when_a_revision_loosens_a_gate_or_rewrites_its_gate_changes() {
+    let loosening = format!("{PLAN}{LOOSENING}");
+    let wider = loosening.replace("warns where it refused.", "skips the review check.");
+    let problem = loosening.replace("Suites hang.", "Suites hang for hours.");
+    for phase in ["build", "review"] {
+        let turned = in_phase(
+            approved_before(&stores(), PLAN, &with_gates("loosens"), &loosening),
+            phase,
+        );
+        for id in ["owner-approval", "loosening-decision"] {
+            let (status, detail) = check_of(&turned, id);
+            assert_eq!(status, Status::Missing, "{phase} {id}: {detail}");
+            assert!(
+                detail.contains("its `gates` answer"),
+                "{phase} {id}: {detail}"
+            );
+            assert!(
+                detail.contains("its Gate changes section"),
+                "{phase} {id}: {detail}"
+            );
+        }
+        let rewritten = in_phase(
+            approved_before(
+                &with_gates("loosens"),
+                &loosening,
+                &with_gates("loosens"),
+                &wider,
+            ),
+            phase,
+        );
+        for id in ["owner-approval", "loosening-decision"] {
+            let (status, detail) = check_of(&rewritten, id);
+            assert_eq!(status, Status::Missing, "{phase} {id}: {detail}");
+            assert!(
+                detail.contains("changes its Gate changes section;"),
+                "{phase} {id}: {detail}"
+            );
+        }
+        // The twin: the current revision changes only its Problem section
+        // since the approved one, which loosened the same gate.
+        let routine = in_phase(
+            approved_before(
+                &with_gates("loosens"),
+                &loosening,
+                &with_gates("loosens"),
+                &problem,
+            ),
+            phase,
+        );
+        let statuses = routine.statuses();
+        for id in ["owner-approval", "loosening-decision"] {
+            assert!(!statuses.contains_key(id), "{phase} {id}: {statuses:?}");
+        }
+    }
+}
+
+/// A gates answer of tightens given in build after an approval of none
+/// lapses the approval there too, since the owner approves every gate
+/// change; an Outcome rewrite after plan still does not stop the change.
+#[test]
+fn a_later_phase_waits_on_the_owner_when_a_revision_turns_gates_to_tightens() {
+    let tightens = in_phase(
+        approved_before(&stores(), PLAN, &with_gates("tightens"), PLAN),
+        "build",
+    );
+    let (status, detail) = check_of(&tightens, "owner-approval");
+    assert_eq!(status, Status::Missing, "{detail}");
+    assert!(detail.contains("changes its `gates` answer;"), "{detail}");
+    let outcome = PLAN.replace("A suite stops.", "A suite stops and retries.");
+    let rewritten = in_phase(
+        approved_before(&stores(), PLAN, &stores(), &outcome),
+        "build",
+    );
+    assert!(
+        !rewritten.statuses().contains_key("owner-approval"),
+        "{:?}",
+        rewritten.statuses()
+    );
+}

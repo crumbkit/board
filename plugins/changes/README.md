@@ -1266,13 +1266,14 @@ lapse applies in full only while the change is in plan. The gate of each
 later phase carries the flow's owner-approval checks of earlier phases,
 with their `when`, and lists one only when it is missing: when no approval
 counts and at least one approving answer or decision lapsed through an
-added path that is not a test, doc or CHANGELOG path, whether a round covers
-it or not, or when Board cannot list the
-plan's revisions, so it cannot tell; the check then quotes Board's refusal. `next` then waits
-on the owner, and an approval of the current revision passes it. A plan
-rewritten in build, review or land in its Outcome, Out of scope, UX or
-Data text, or its answers, is not judged against the owner's approval
-again. And an answer's approval is judged against the approved revision's
+added path that is not a test, doc or CHANGELOG path, or through a changed
+`gates` answer or Gate changes section, whether a round covers it or not,
+or when Board cannot list the plan's revisions, so it cannot tell; the
+check then quotes Board's refusal. `next` then waits on the owner, and an
+approval of the current revision passes it. So a plan rewritten in build,
+review or land to loosen a gate goes back to the owner. A plan rewritten
+there in its Outcome, Out of scope, UX or Data text, or its `ux`, `data`
+or `lifecycle` answer, is not judged against the owner's approval again. And an answer's approval is judged against the approved revision's
 record and text as Board holds them now, so it trusts that no one edits a
 revision's files in place; only the Touch ID approval's digest notices
 such an edit.
