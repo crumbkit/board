@@ -58,6 +58,12 @@ fn commits_on_put() -> bool {
 }
 
 impl Config {
+    /// The board's own id, which `min_board` holds once it is written
+    /// (docs/architecture/records/ids/board.md).
+    pub fn board_id(&self) -> Option<&board_model::BoardId> {
+        self.min_board.as_ref().and_then(MinBoard::board_id)
+    }
+
     /// The configuration a parsed `board/config/v1` record holds. A plugin
     /// enabled twice is refused.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
@@ -99,6 +105,9 @@ pub struct Board {
     /// Where a put reads the index to learn which ids the board holds:
     /// see [`Board::index_in`].
     pub(crate) cache: Option<PathBuf>,
+    /// How a write is scanned for credentials: see [`Board::scan_with`].
+    /// None scans nothing.
+    pub(crate) credentials: Option<crate::put::Credentials>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -182,6 +191,7 @@ impl Board {
             between: Between::default(),
             draw: crate::id::Draw::default(),
             cache: None,
+            credentials: None,
         };
         board.gate_writes();
         board.give_ids();
@@ -208,6 +218,7 @@ impl Board {
         let mut board = Self::open(start, home)?;
         board.running_as(self.running.clone());
         board.cache.clone_from(&self.cache);
+        board.credentials.clone_from(&self.credentials);
         Ok(board)
     }
 

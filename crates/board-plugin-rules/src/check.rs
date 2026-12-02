@@ -1,6 +1,7 @@
-//! `check`: the controls that apply under a path, each budget, version and
-//! pattern rule applied to the files it covers, and each zero rule against
-//! its suite's latest run.
+//! `check`: the controls that apply under a path, each budget, version,
+//! pattern and tree rule applied to the files it covers, each exists rule
+//! to the repositories it names, and each zero rule against its suite's
+//! latest run.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::index::{self, Control};
 use crate::logical;
-use crate::records::{Kind, Measure, Per, ShowAt, Version};
+use crate::records::{Kind, Per, ShowAt, Unit, Version};
 use crate::version;
 use crate::zero;
 
@@ -29,8 +30,10 @@ pub(crate) struct Input {
 /// The controls that apply under the path, by the control's path, each
 /// budget and version rule measured over the files under the path.
 /// `passed` is false when a budget is over its max, a file pins a version
-/// older than a rule's, a pattern matches a file, a file is unreadable, or
-/// a zero rule's state is not `zero`.
+/// older than a rule's, a pattern matches a file, a tree or exists rule
+/// finds anything, a contains rule lacks an expression or reaches no file, a file is unreadable, a zero rule's state is not
+/// `zero`, a marker names no obligation that lists its file, or a file an
+/// obligation lists holds no marker naming it.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
@@ -42,6 +45,13 @@ pub(crate) struct Output {
     /// Each pattern rule with `paths`, its pattern file applied to the
     /// files it covers under the path.
     patterns: Vec<patterns::Patterned>,
+    /// Each tree rule with `paths`, its docs under the path measured by
+    /// level, and each exists rule that names a repository under the path
+    /// or reaches a file there.
+    trees: Vec<trees::Treed>,
+    /// Each contains rule with `paths`, its pattern file looked for in the
+    /// files it covers under the path.
+    contains: Vec<contains::Contained>,
     stated: Vec<Stated>,
     read: Vec<Read>,
     /// What Board wrote nothing about but wants read: for now, a standing
@@ -52,6 +62,11 @@ pub(crate) struct Output {
     /// when Board did not run from a checkout of a mount the check read.
     #[serde(skip_serializing_if = "Option::is_none")]
     checkout: Option<Unmeasured>,
+    /// Each obligation that reaches a file of a mounted repository under
+    /// the path, with its owed markers, and each marker no obligation
+    /// lists; left out when the path holds neither.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owed: Option<owed::Owed>,
 }
 
 pub(crate) use crate::index::Warning;
@@ -165,14 +180,15 @@ pub(crate) struct FileBehind {
 }
 
 /// A budget control and what its files under the path use: all of them
-/// summed, or its largest file when `per` is `file`, which only then
-/// carries `per`, `largest` and `over`. `unreadable` lists each file it
+/// summed, its largest file when `per` is `file`, or its largest directory
+/// when `per` is `directory`, which only then carry `per`, `largest` and
+/// `over`. `unreadable` lists each file it
 /// could not read, which counts nothing toward `used`.
 #[derive(Serialize, JsonSchema)]
 pub(crate) struct Checked {
     pub(crate) rule: String,
     pub(crate) requirement: String,
-    pub(crate) budget: Measure,
+    pub(crate) budget: Unit,
     pub(crate) max: u64,
     pub(crate) used: u64,
     pub(crate) files: Vec<String>,
@@ -211,8 +227,9 @@ impl Checked {
     }
 }
 
-/// What a per-file budget adds: the file it measured as `used`, null when
-/// it has none, and every file over `max`.
+/// What a per-file or per-directory budget adds: the file or directory it
+/// measured as `used`, null when it has none, and every file or directory
+/// over `max`, a directory named in `file`.
 #[derive(Serialize, JsonSchema)]
 pub(crate) struct EachFile {
     pub(crate) per: Each,
@@ -223,14 +240,16 @@ pub(crate) struct EachFile {
     pub(crate) over: Vec<FileUsed>,
 }
 
-/// `per` of a budget that limits each file on its own.
+/// `per` of a budget that limits each file or each directory on its own.
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Each {
     File,
+    Directory,
 }
 
-/// What one file uses of a per-file budget.
+/// What one file, or one directory, uses of a per-file or per-directory
+/// budget.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FileUsed {
@@ -319,15 +338,36 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         return Err(degraded(&own_broken));
     }
     mounted.merge_into(&mut controls);
+    let mounts = trees::mounts(host, &controls)?;
+    let mut reached = reach(host, &scope, &controls)?;
+    contains::widen(host, &scope, &mounts, &controls, &mut reached)?;
     let Reached {
         files,
         unnamed,
         unreadable,
-        applying,
-    } = reach(host, &scope, &controls)?;
+        mut applying,
+    } = reached;
+    trees::add_holding(&mut applying, &controls, &mounts, &scope);
     let applying: Vec<&String> = applying.iter().collect();
-    let (mut measured_controls, mut versions, mut patterned) =
-        file_rows(host, &applying, &controls, &files, &unreadable)?;
+    let within = readings::Reach {
+        path: &scope,
+        mounts: &mounts,
+        files: &files,
+        unreadable: &unreadable,
+    };
+    let FileRows {
+        budgets: mut measured_controls,
+        mut versions,
+        patterns,
+        trees: mut treed,
+        contains: contained,
+    } = file_rows(host, &applying, &controls, &within)?;
+    let mut contained = (contained.into_iter())
+        .map(|(_, applied)| applied)
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut patterned = (patterns.into_iter())
+        .map(|(_, applied)| applied)
+        .collect::<Result<Vec<_>, _>>()?;
     let mut zeros = zero::zeroed(host, &applying, &controls);
     let own = root && (applying.iter()).any(|logical| unnamed.contains_key(*logical));
     let read = sources(
@@ -345,11 +385,63 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
             ),
         })
         .collect();
+    let owed = owed::scan(host, &scope, &controls)?;
     let unread = unreadable_controls(host, &[unread, own_unread].concat())?;
-    let all_read = unread.is_empty() && mounted.unread.is_empty();
+    // Every control and mount was read, and no owed marker or marked file is missing.
+    let clean = unread.is_empty() && mounted.unread.is_empty() && owed.passed;
     warnings.extend(unread.into_iter().chain(mounted.warnings()));
-    let stated = (applying.into_iter())
-        .filter(|logical| !controls[*logical].measured() && !patterns::reads(&controls[*logical]))
+    let stated = stated(
+        &applying,
+        &controls,
+        &files,
+        root.then_some(&unnamed),
+        &mounted,
+    );
+    let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
+    let mut rows = Rows {
+        budgets: &mut measured_controls,
+        versions: &mut versions,
+        zeros: &mut zeros,
+        patterns: &mut patterned,
+        trees: &mut treed,
+        contains: &mut contained,
+    };
+    rows.name_shadows(&mounted);
+    let output = Output {
+        passed: clean && rows.passed(),
+        measured: measured_controls,
+        versions,
+        zeros,
+        patterns: patterned,
+        trees: treed,
+        contains: contained,
+        stated,
+        read,
+        warnings,
+        checkout,
+        owed: owed.owed,
+    };
+    Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
+}
+
+/// The rows of the controls among `applying` that `check` does not
+/// measure, each with the number of its files under the path; `unnamed`,
+/// given only under `/`, adds those with no display path.
+fn stated(
+    applying: &[&String],
+    controls: &BTreeMap<String, Control>,
+    files: &BTreeMap<String, BTreeSet<LogicalPath>>,
+    unnamed: Option<&BTreeMap<String, usize>>,
+    mounted: &index::Own,
+) -> Vec<Stated> {
+    (applying.iter().copied())
+        .filter(|logical| {
+            let control = &controls[*logical];
+            !control.measured()
+                && !patterns::reads(control)
+                && !trees::reads(control)
+                && !contains::reads(control)
+        })
         .map(|logical| {
             let control = &controls[logical];
             Stated {
@@ -364,50 +456,10 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 shadows: mounted.shadowed(logical),
                 paths: control.paths.clone().unwrap_or_default(),
                 files: files[logical].len()
-                    + if root {
-                        unnamed.get(logical).copied().unwrap_or(0)
-                    } else {
-                        0
-                    },
+                    + unnamed.map_or(0, |unnamed| unnamed.get(logical).copied().unwrap_or(0)),
             }
         })
-        .collect();
-    let checkout = unmeasured(host, &scope, &read, path.as_deref().unwrap_or("/"));
-    let rows = (measured_controls
-        .iter_mut()
-        .map(|row| (&row.rule, &mut row.shadows)))
-    .chain(versions.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
-    .chain(zeros.iter_mut().map(|row| (&row.rule, &mut row.shadows)))
-    .chain(
-        patterned
-            .iter_mut()
-            .map(|row| (&row.rule, &mut row.shadows)),
-    );
-    for (rule, shadows) in rows {
-        *shadows = mounted.shadowed(rule);
-    }
-    let output = Output {
-        passed: all_read
-            && passed(&measured_controls, &versions, &zeros)
-            && patterned.iter().all(patterns::Patterned::passed),
-        measured: measured_controls,
-        versions,
-        zeros,
-        patterns: patterned,
-        stated,
-        read,
-        warnings,
-        checkout,
-    };
-    Ok(serde_json::to_value(output).expect("Output holds only strings, numbers and lists"))
-}
-
-/// Whether every budget is met, no pin is behind, every file was read and
-/// every zero rule's measures are 0.
-fn passed(budgets: &[Checked], versions: &[Pinned], zeros: &[zero::Zeroed]) -> bool {
-    budgets.iter().all(Checked::passed)
-        && (versions.iter()).all(|item| item.behind.is_empty() && item.unreadable.is_empty())
-        && (zeros.iter()).all(zero::Zeroed::passed)
+        .collect()
 }
 
 /// The display path `path` resolves to, through any link or mount.
@@ -421,42 +473,6 @@ pub(crate) fn scope(host: &dyn Host, path: &str) -> Result<LogicalPath, PluginEr
         .map_err(|e| refused(&e))?;
     let [answer] = <[_; 1]>::try_from(answers).expect("refs answers each path it is asked once");
     Ok(answer.map_err(|e| refused(&e))?.display)
-}
-
-/// For each of `controls`, the display path of each entry its `applies_to`
-/// reaches, every link replaced by its target. One `refs` answers every
-/// control, and no controls ask none.
-fn referenced(
-    host: &dyn Host,
-    controls: &[&str],
-) -> Result<BTreeMap<String, BTreeSet<LogicalPath>>, PluginError> {
-    if controls.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let paths = (controls.iter())
-        .map(|control| logical(control))
-        .collect::<Result<Vec<LogicalPath>, PluginError>>()?;
-    let refused = |error: &RefsError| PluginError::board_refused("rules", "refs", &error.refusal());
-    let answers = host
-        .refs(&paths, Absent::Refuse, &[])
-        .map_err(|e| refused(&e))?;
-    let mut found = BTreeMap::new();
-    for (control, answer) in controls.iter().zip(answers) {
-        let report = answer.map_err(|e| refused(&e))?;
-        let reached = (report.from.iter())
-            .filter(|outgoing| outgoing.pointer.starts_with("/applies_to/"))
-            .filter_map(|outgoing| {
-                let location = outgoing.location.as_ref()?;
-                Some(
-                    location
-                        .display_path()
-                        .unwrap_or_else(|| outgoing.target.clone()),
-                )
-            })
-            .collect();
-        found.insert((*control).to_owned(), reached);
-    }
-    Ok(found)
 }
 
 /// Each of `paths`, read through one `get_each`: its bytes, or Board's code
@@ -586,16 +602,23 @@ pub(crate) fn under(path: &LogicalPath, scope: &LogicalPath) -> bool {
         .all(|segment| segments.next() == Some(segment))
 }
 
-/// The words or bytes in `data`. Words are separated by whitespace as
-/// Python's `str.split` finds it: Unicode whitespace and the four ASCII
-/// separators U+001C to U+001F, which Rust's `char::is_whitespace` leaves out.
-pub(crate) fn measure(data: &[u8], budget: Measure) -> u64 {
+/// The words, bytes or lines in `data`. Words are separated by whitespace
+/// as Python's `str.split` finds it: Unicode whitespace and the four ASCII
+/// separators U+001C to U+001F, which Rust's `char::is_whitespace` leaves
+/// out. Lines are the newlines, and one more for text after the last.
+pub(crate) fn measure(data: &[u8], budget: Unit) -> u64 {
     let count = match budget {
-        Measure::Bytes => data.len(),
-        Measure::Words => String::from_utf8_lossy(data)
+        Unit::Bytes => data.len(),
+        Unit::Words => String::from_utf8_lossy(data)
             .split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
             .filter(|word| !word.is_empty())
             .count(),
+        // Splitting at each newline gives one piece more than there are
+        // newlines; that piece is empty when the text ends with one.
+        Unit::Lines => {
+            let pieces = data.split(|byte| *byte == b'\n').count();
+            pieces - usize::from(data.is_empty() || data.ends_with(b"\n"))
+        }
     };
     u64::try_from(count).expect("a count of bytes in memory fits in u64")
 }
@@ -603,7 +626,7 @@ pub(crate) fn measure(data: &[u8], budget: Measure) -> u64 {
 fn checked(
     logical: &str,
     control: &Control,
-    (budget, per): (Measure, Per),
+    (budget, per): (Unit, Per),
     max: u64,
     texts: &[(&LogicalPath, &[u8])],
     unreadable: Vec<Unreadable>,
@@ -626,10 +649,12 @@ fn checked(
         shadows: None,
         each: None,
     };
-    if per == Per::Total {
-        return checked;
-    }
-    // The first of the sorted files with the most usage, so ties name the same file every run.
+    let (usage, each) = match per {
+        Per::Total => return checked,
+        Per::File => (usage, Each::File),
+        Per::Directory => (by_directory(&usage), Each::Directory),
+    };
+    // The first of the sorted entries with the most usage, so ties name the same one every run.
     let most = usage.iter().map(|(_, used)| *used).max();
     let largest = (usage.iter())
         .find(|(_, used)| Some(*used) == most)
@@ -643,11 +668,25 @@ fn checked(
         .collect();
     checked.used = most.unwrap_or(0);
     checked.each = Some(EachFile {
-        per: Each::File,
+        per: each,
         largest,
         over,
     });
     checked
+}
+
+/// What each directory's files use, summed over the files directly inside
+/// it, by the directory's display path, sorted.
+fn by_directory(usage: &[(String, u64)]) -> Vec<(String, u64)> {
+    let mut directories: BTreeMap<String, u64> = BTreeMap::new();
+    for (path, used) in usage {
+        let directory = match path.rsplit_once('/') {
+            Some(("", _)) | None => "/",
+            Some((directory, _)) => directory,
+        };
+        *directories.entry(directory.to_owned()).or_default() += used;
+    }
+    directories.into_iter().collect()
 }
 
 /// The display paths of the files a control reaches under the path, read
@@ -719,14 +758,20 @@ fn degraded(broken: &[(String, Value)]) -> PluginError {
     }
 }
 
-mod patterns;
+pub(crate) mod contains;
+pub(crate) mod owed;
+pub(crate) mod patterns;
 mod reach;
 mod readings;
+mod referenced;
+mod rows;
+pub(crate) mod trees;
 mod unread;
 
 pub(crate) use reach::{Reached, reach};
-use readings::file_rows;
-pub(crate) use readings::measure_files;
+pub(crate) use readings::{FileRows, Reach, file_rows};
+use referenced::referenced;
+use rows::Rows;
 use unread::unreadable_controls;
 #[cfg(test)]
 pub(crate) use unread::{TargetState, target_state, unread_detail};

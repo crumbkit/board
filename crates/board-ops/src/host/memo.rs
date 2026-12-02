@@ -30,6 +30,8 @@
 //! board. A host opened on another board that writes back through a mount
 //! into this board does not drop these snapshots.
 
+// owed: /rules/board/read-only-dependency-gap - refuse a write when a record the call read but does not write changed after its snapshot
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;

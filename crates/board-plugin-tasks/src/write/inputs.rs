@@ -157,8 +157,8 @@ pub(crate) struct AddInput {
     #[serde(default)]
     #[schemars(
         schema_with = "kind",
-        description = "task, as when left out, or project, which writes a tasks/task/v2 project \
-                       task until projects move to their own records."
+        description = "task, as when left out. project is refused: a project is a \
+                       projects/project/v1 record, which board projects new writes."
     )]
     pub(crate) kind: Option<String>,
     #[schemars(
@@ -181,6 +181,15 @@ pub(crate) struct AddInput {
                        as /tasks/ship-flows-editor.md."
     )]
     pub(crate) parent: Option<String>,
+    #[schemars(
+        with = "Option<BoardPath>",
+        description = "A task in another board that this task stands for, by its path through \
+                       a mount, such as /repos/notes-personal/tasks/x.md. The call writes a \
+                       foreign reference to it with foreign.add, or reuses the one there is, \
+                       and the task, in the board's own tree, names it; readers show the far \
+                       task's title and status through it."
+    )]
+    pub(crate) stands_for: Option<String>,
     #[schemars(
         regex(pattern = r"^/"),
         description = "The repo to write the task to: / for the board's own tree, which needs \

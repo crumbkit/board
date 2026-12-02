@@ -98,6 +98,10 @@ pub(crate) struct Task {
     pub(crate) refs: Vec<String>,
 }
 
+/// Each task that stands for a far task, by its path, with the board path
+/// of the foreign reference it names.
+pub(crate) type Standing = BTreeMap<String, String>;
+
 /// The tasks in `roots`, in every status, and how many of their files are
 /// degraded or hold a value the model cannot read. A task file is degraded
 /// whatever its status when it is no task record, when check
@@ -105,8 +109,19 @@ pub(crate) struct Task {
 /// the board's schema admitted. A date-time without an offset is local
 /// time, `offset` seconds east of UTC.
 pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, usize) {
+    let (tasks, degraded, _) = read_standing(rows, roots, offset);
+    (tasks, degraded)
+}
+
+/// [`read`], with the tasks among them that stand for a far task.
+pub(crate) fn read_standing(
+    rows: &[Row],
+    roots: &[String],
+    offset: i32,
+) -> (Vec<Task>, usize, Standing) {
     let mut tasks = Vec::new();
     let mut degraded = 0;
+    let mut standing = Standing::new();
     for [repo, path, code, body] in rows {
         let at = root(&shown(repo));
         if !roots.contains(&at) {
@@ -127,6 +142,9 @@ pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, u
         };
         let brief = task.brief.map(|path| repo.board_path(&path));
         let refs = task.refs.iter().map(|path| repo.board_path(path)).collect();
+        if let Some(stands_for) = &task.stands_for {
+            standing.insert(path.clone(), repo.board_path(stands_for));
+        }
         tasks.push(Task {
             path,
             title: task.title,
@@ -145,7 +163,7 @@ pub(crate) fn read(rows: &[Row], roots: &[String], offset: i32) -> (Vec<Task>, u
             repo: at,
         });
     }
-    (tasks, degraded)
+    (tasks, degraded, standing)
 }
 
 /// The most of a task's `refs` a listed row shows; `refs_total` counts

@@ -65,6 +65,19 @@ impl Board {
         sent: Sent<'_>,
         wait: Duration,
     ) -> Result<PutReport, PutError> {
+        // A refusal never prints a crossing's path that holds a credential.
+        let shown = &crossings[0].path;
+        (self.put_crossing(lock, crossings, sent, wait))
+            .map_err(|error| self.unechoed(shown, error))
+    }
+
+    fn put_crossing(
+        &self,
+        lock: Lock,
+        crossings: &[Crossing],
+        sent: Sent<'_>,
+        wait: Duration,
+    ) -> Result<PutReport, PutError> {
         let first = &crossings[0];
         let (mount, inside) = (&first.mount, &first.inside);
         if inside.repository == self.repository().path() {

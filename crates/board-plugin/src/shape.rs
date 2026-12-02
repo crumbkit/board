@@ -420,6 +420,9 @@ macro_rules! patterned {
     )+};
 }
 
+mod cadence;
+pub use cadence::{CallName, Cron, Duration, TimeZone};
+
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
     /// `local_84ccdcef-4c52-487a-9ac6-ebf2f157e440`.
@@ -448,10 +451,6 @@ patterned! {
     /// A git object id: 40 lowercase hex digits in a SHA-1 repository, or
     /// 64 in a SHA-256 one.
     ObjectId = "^[0-9a-f]{40}([0-9a-f]{24})?$";
-    /// A record's stable id, its `$id`: 26 lowercase Crockford base32
-    /// characters that spell 128 random bits, such as
-    /// `01h8xgjwbwbkphmq0aqfj1kzy6` (docs/architecture/records/ids.md).
-    RecordId = "^[0-7][0-9a-hjkmnp-tv-z]{25}$";
     /// A git commit named by its id or by at least 7 of its leading
     /// lowercase hex digits, as `git rev-parse --short` abbreviates it.
     CommitName = "^[0-9a-f]{7,40}$";
@@ -492,22 +491,13 @@ patterned! {
     /// A record type as a record's `$type` names it: a namespace, a kind
     /// and a version, such as `changes/flow/v1`.
     TypeName = "^[a-z0-9-]+/[a-z0-9-]+/v[1-9][0-9]*$";
-}
-
-patterned! {
     /// A logical path with no placeholder, such as `/repos/board`, where a
     /// reference cannot go, as in the key of a JSON object.
     PathKey = "^/[^\\s{}]*$";
-}
-
-patterned! {
     /// A logical path that may hold `{name}` placeholders, such as
     /// `/controls/{repo}/ui-paths`, which its reader fills in before it
     /// resolves the path.
     PathTemplate = "^/\\S*$";
-}
-
-patterned! {
     /// An mxv workspace's id: 32 lowercase hex digits, which mxv mints when
     /// it makes the workspace and keeps through archive and restore.
     WorkspaceId = "^[0-9a-f]{32}$";
@@ -655,6 +645,11 @@ pub struct Pinned {
     pub blob: String,
 }
 
+mod difference;
+pub use difference::{Conformance, DifferenceRef};
+mod ids;
+pub use ids::{BoardId, RecordId};
+
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
 /// schema is one of its entries.
@@ -662,12 +657,17 @@ pub fn registry() -> Map<String, Value> {
     let mut generator = SchemaGenerator::default();
     Map::from_iter([
         object::<Actor>(),
+        entry::<CallName>(&mut generator),
         entry::<CodeName>(&mut generator),
         entry::<CommitName>(&mut generator),
+        entry::<Cron>(&mut generator),
         entry::<Date>(&mut generator),
+        object::<DifferenceRef>(),
         entry::<DottedVersion>(&mut generator),
+        entry::<Duration>(&mut generator),
         entry::<Glob>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
+        entry::<BoardId>(&mut generator),
         entry::<ObjectId>(&mut generator),
         entry::<PathKey>(&mut generator),
         entry::<PathTemplate>(&mut generator),
@@ -683,6 +683,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Slug>(&mut generator),
         entry::<Subject>(&mut generator),
         entry::<Summary>(&mut generator),
+        entry::<TimeZone>(&mut generator),
         entry::<Timestamp>(&mut generator),
         entry::<TypeName>(&mut generator),
         entry::<Url>(&mut generator),

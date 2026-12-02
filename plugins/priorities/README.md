@@ -37,8 +37,10 @@ This writes the schema it ships to `.board/types/priorities/`.
 - `id` names the entry. It stays the same when the entry's title changes
   or it moves, and is unique across both lists.
 - `title` is one line of at most 25 words.
-- `covers` names up to 20 `tasks/task/v2`, `tasks/task/v3` and
-  `changes/change/v2` records. Its items carry `x-board-local`, so a path
+- `covers` names up to 20 `tasks/task/v2`, `tasks/task/v3`,
+  `changes/change/v2` and `foreign/ref/v1` records. A foreign reference
+  stands for work in another board, a page or a thing only named
+  (plugins/foreign/README.md). Its items carry `x-board-local`, so a path
   reached through a mount makes `board check` mark the record
   `board::ref::through_mount`. It may be empty.
 - `confirmed` is the day the owner last confirmed the entry. It is absent
@@ -57,7 +59,8 @@ and the call can run again. A refused call writes nothing.
   `rank`, `horizon`, `id`, `title`, `confirmed`, `unconfirmed` and
   `stale`, and each covered record as `{path, type, title, status}`, where
   `status` is a task's status or a change's phase, or `{path, missing:
-  true}`. With no record both lists are empty. `stale_after` is the number
+  true}`. A covered foreign reference also carries `resolved`, the row
+  `foreign.resolve` gives it, read live. With no record both lists are empty. `stale_after` is the number
   of commits an entry may see.
 - `set --horizon <h> --id <id> --title <t> [--at <rank>]` adds an entry or
   replaces the one with that id, moving it between horizons when needed.
@@ -96,9 +99,11 @@ decide.
 - `priorities::horizon::full`: the horizon holds 7 entries; the refusal
   names the lowest-ranked in `lowest`.
 - `priorities::covers::too_many`: more than 20 covered records.
-- `priorities::covers::wrong_type`: a covered path names no task or change.
+- `priorities::covers::wrong_type`: a covered path names no task, change
+  or foreign reference.
 - `priorities::covers::through_mount`: a covered path is in a mounted
-  board.
+  board. The hint names `board foreign add`, which writes a local
+  reference to cover instead.
 - `priorities::confirm::unnamed`: `confirm` was given neither or both of
   `--id` and `--all`.
 - `priorities::record::unreadable`: `/priorities` holds something the

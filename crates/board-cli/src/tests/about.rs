@@ -18,10 +18,12 @@ fn fixture(plans: bool) -> Scenario {
     for kind in ["changes/change/v2", "plans/decision/v1"] {
         scenario.write(&format!(".board/types/{kind}.schema.json"), Item::File(ANY));
     }
-    scenario.write(
-        ".board/types/plans/question/v1.schema.json",
-        Item::File(r#"{"type": "object", "x-board-folder": "/projects/{project}/questions/"}"#),
-    );
+    for version in ["v1", "v2"] {
+        scenario.write(
+            &format!(".board/types/plans/question/{version}.schema.json"),
+            Item::File(r#"{"type": "object", "x-board-folder": "/projects/{project}/questions/"}"#),
+        );
+    }
     scenario.write(
         "changes/about.json",
         Item::File(
@@ -124,7 +126,7 @@ fn where_names_the_capability_an_enabled_plugin_declares_it_writes() {
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     assert_eq!(
         text(&output.stdout),
-        "question: plans/question/v1\nfolder: /projects/board/questions/\nwrite: board plans ask\n"
+        "question: plans/question/v2\nfolder: /projects/board/questions/\nwrite: board plans ask\n"
     );
     // Its twin in a board that does not enable plans writes with put.
     let scenario = fixture(false);
@@ -162,10 +164,12 @@ fn where_handoff_names_its_folder_and_a_command_that_finds_handoff_files() {
 const WRITERS: &[(&str, &str, &str)] = &[
     ("changes", "plan", "changes/plan/v1"),
     ("changes", "start", "changes/change/v2"),
-    ("plans", "answer", "plans/answer/v1"),
-    ("plans", "ask", "plans/question/v1"),
+    ("plans", "answer", "plans/answer/v2"),
+    ("plans", "ask", "plans/question/v2"),
     ("plans", "decide", "plans/decision/v1"),
     ("review", "run", "review/report/v1"),
+    ("schedules", "add", "schedules/schedule/v1"),
+    ("schedules", "ran", "schedules/run/v1"),
     ("tasks", "add", "tasks/task/v3"),
 ];
 

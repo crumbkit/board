@@ -174,8 +174,12 @@ impl Host for Holding {
         unreachable!("owing calls no plugin")
     }
 
+    /// Names no personal board, so no round the owner signed covers
+    /// anything here.
     fn board(&self, _elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        unreachable!("owing opens no other board")
+        let none = board_model::Code::SettingsNoPersonal;
+        let fields = board_model::Fields::default();
+        Err(Box::new(Refusal::new(none, "no personal board", &fields)))
     }
 
     fn decide(

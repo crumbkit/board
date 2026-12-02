@@ -74,6 +74,18 @@ type Zeroed = Stated & {
   code?: string
 }
 type Patterned = Stated & { files: number; findings?: unknown[]; omitted?: number | null; unreadable?: unknown[] }
+type Contained = Stated & { files: number; lacking?: unknown[]; omitted?: number | null; missing?: unknown[]; unreadable?: unknown[] }
+type Treed = Stated & {
+  check?: string
+  repositories?: number
+  over_level?: unknown[]
+  too_deep?: unknown[]
+  unreached?: unknown[]
+  broken_links?: unknown[]
+  missing?: unknown[]
+  omitted?: Record<string, unknown> | null
+  unreadable?: unknown[]
+}
 
 /** `, N unreadable` when a measured rule could not read N of its files. */
 function unread(list: unknown[] | undefined): string {
@@ -92,6 +104,48 @@ function matched(p: Patterned): string {
   const files = `${p.files} file${p.files === 1 ? '' : 's'}`
   if (found === 0) return `no match in ${files}`
   return `${found} match${found === 1 ? '' : 'es'} in ${files}`
+}
+
+/**
+ * What a contains rule found, such as `2 expressions lacking in 14 files`,
+ * `missing in 1 repository` or `every expression found in 3 files`.
+ */
+function contained(c: Contained): string {
+  const missing = Array.isArray(c.missing) ? c.missing.length : 0
+  if (missing > 0) return `missing in ${missing === 1 ? '1 repository' : `${missing} repositories`}`
+  const lacking = (Array.isArray(c.lacking) ? c.lacking.length : 0) + (typeof c.omitted === 'number' ? c.omitted : 0)
+  const files = `${c.files} file${c.files === 1 ? '' : 's'}`
+  if (lacking === 0) return `every expression found in ${files}`
+  return `${lacking} expression${lacking === 1 ? '' : 's'} lacking in ${files}`
+}
+
+/** `n` and `word`, made plural with `s` unless `n` is 1. */
+function counted(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** How many findings a tree row holds in `list`, those its `omitted` left out included. */
+function total(t: Treed, list: keyof Treed & string): number {
+  const shown = t[list]
+  const left = t.omitted?.[list]
+  return (Array.isArray(shown) ? shown.length : 0) + (typeof left === 'number' ? left : 0)
+}
+
+/**
+ * What a tree or exists rule found, such as `3 docs over budget, 2 too deep,
+ * 5 unreached in 14 repositories` or `every required doc exists`.
+ */
+function treeFound(t: Treed): string {
+  const repositories = typeof t.repositories === 'number' ? t.repositories : 0
+  if (t.check === 'exists') {
+    const missing = total(t, 'missing')
+    if (missing === 0) return 'every required doc exists'
+    return `missing in ${missing} of ${repositories === 1 ? '1 repository' : `${repositories} repositories`}`
+  }
+  const broken = total(t, 'broken_links')
+  const links = broken > 0 ? `, ${counted(broken, 'broken link')}` : ''
+  const where = repositories === 1 ? '1 repository' : `${repositories} repositories`
+  return `${counted(total(t, 'over_level'), 'doc')} over budget, ${total(t, 'too_deep')} too deep, ${total(t, 'unreached')} unreached${links} in ${where}`
 }
 
 /** A run's age in whole minutes, hours or days. */
@@ -132,7 +186,17 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
     const versionList = Array.isArray(found.versions) ? (found.versions as Pinned[]) : []
     const zeroList = Array.isArray(found.zeros) ? (found.zeros as Zeroed[]) : []
     const patternList = Array.isArray(found.patterns) ? (found.patterns as Patterned[]) : []
-    const all = [...(found.measured as Measured[]), ...versionList, ...zeroList, ...patternList, ...(found.stated as Stated[])]
+    const treeList = Array.isArray(found.trees) ? (found.trees as Treed[]) : []
+    const containsList = Array.isArray(found.contains) ? (found.contains as Contained[]) : []
+    const all = [
+      ...(found.measured as Measured[]),
+      ...versionList,
+      ...zeroList,
+      ...patternList,
+      ...treeList,
+      ...containsList,
+      ...(found.stated as Stated[]),
+    ]
     if (!all.every(item => typeof item.rule === 'string')) {
       return { kind: 'failed', root, code: UNREADABLE, message: 'rules.check named a rule in a way this mod does not read; update the mod and Board together' }
     }
@@ -164,6 +228,20 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       usage: `${matched(p)}${unread(p.unreadable)}`,
       ...closing(p),
     }))
+    const trees = treeList.map(t => ({
+      kind: (t.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
+      rule: t.rule,
+      requirement: t.requirement,
+      usage: `${treeFound(t)}${unread(t.unreadable)}`,
+      ...closing(t),
+    }))
+    const contains = containsList.map(c => ({
+      kind: (c.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
+      rule: c.rule,
+      requirement: c.requirement,
+      usage: `${contained(c)}${unread(c.unreadable)}`,
+      ...closing(c),
+    }))
     const stated = (found.stated as Stated[]).map(s => ({
       kind: (s.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
       rule: s.rule,
@@ -174,7 +252,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
     const warnings = (Array.isArray(found.warnings) ? (found.warnings as Warning[]) : []).filter(
       w => typeof w?.code === 'string' && typeof w?.detail === 'string',
     )
-    const rules = [...measured, ...versions, ...zeros, ...patterns, ...stated]
+    const rules = [...measured, ...versions, ...zeros, ...patterns, ...trees, ...contains, ...stated]
     return { kind: 'read', root, rules, ...(warnings.length > 0 ? { warnings } : {}) }
   }
   const failed = failure(exitCode, stdout, stderr)

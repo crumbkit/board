@@ -10,6 +10,7 @@ use board_scenario::{Item, Scenario};
 use serde_json::{Map, json};
 
 use super::*;
+use crate::query::MAX_LIMIT;
 use crate::tests::open;
 use crate::{CallFailed, Plugins};
 
@@ -1211,4 +1212,27 @@ fn a_warning_given_on_a_board_the_host_opened_reaches_the_call() {
         Ok(json!({"count": 0}))
     }));
     assert_eq!(report.unwrap().warnings.len(), 1);
+}
+
+#[test]
+fn a_built_in_reads_its_boards_id_and_another_boards_and_none_where_a_board_holds_none() {
+    let held = "01h8xgjwbwbkphmq0aqfj1kzy6";
+    let scenario = board(&[("fixture", true)], &["fixture"], Holds::Same);
+    let config = json!({"$type": "board/config/v1", "plugins": ["fixture"], "min_board": {"board_id": held}});
+    scenario.write(".board/board.json", Item::File(&config.to_string()));
+    let other = board(&[], &[], Holds::Same);
+    let root = other.workdir().to_path_buf();
+    let mut board = open(&scenario);
+    board.build_in(built(vec![answering(
+        "fixture",
+        Box::new(move |host| {
+            let own = host.board_id().map(|id| id.to_string());
+            let other = host.board_id_at(&root).map(|id| id.to_string());
+            Ok(json!({"count": 0, "own": own, "other": other}))
+        }),
+    )]));
+    assert_eq!(
+        call_base(&board, &Plugins::default()).unwrap().output,
+        json!({"count": 0, "own": held, "other": null})
+    );
 }

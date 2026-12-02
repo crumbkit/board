@@ -339,15 +339,21 @@ pub(crate) fn apply(printer: Printer, applied: &Applied) -> Output {
         "waiting": applied.waiting,
     });
     let raised = applied.raised.as_deref();
-    let notes = (raised.filter(|_| !applied.waiting.is_empty())).map(|raised| {
+    let waiting = (raised.filter(|_| !applied.waiting.is_empty())).map(|raised| {
         render::Note::Always(format!(
             "note: {} left no note for Board {raised}, so each installs it before it writes this board again; `board upgrade check` there prints the step",
             applied.waiting.join(", ")
         ))
     });
+    let no_id = applied
+        .no_board_id
+        .then(|| render::Note::Always(NO_BOARD_ID.to_owned()));
     printer.noted(
         render::UPGRADE_APPLY,
         render::said(value, text),
-        notes.into_iter().collect(),
+        waiting.into_iter().chain(no_id).collect(),
     )
 }
+
+/// The note after a write that left a board with no id.
+pub(crate) const NO_BOARD_ID: &str = "note: the system's random source could not be read, so this board holds no board id yet; run `board id show --apply` once it can be read";

@@ -42,12 +42,17 @@ fn answer(question: &str, choice: Option<&str>, words: &str) -> Value {
     answer
 }
 
-/// The one note plans declares, for questions.
+/// The note plans declares for v1 questions, which is the one it declares
+/// for v2 questions too.
 fn note() -> &'static board_ops::GetNote {
-    let [note] = Plans.get_notes() else {
-        panic!("plans declares one note")
+    let [note, v2] = Plans.get_notes() else {
+        panic!("plans declares one note for each question version")
     };
-    assert_eq!(note.record_type, "plans/question/v1");
+    assert_eq!(
+        (note.record_type, v2.record_type),
+        ("plans/question/v1", "plans/question/v2")
+    );
+    assert!(std::ptr::fn_addr_eq(note.line, v2.line));
     note
 }
 

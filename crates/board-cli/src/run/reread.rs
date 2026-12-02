@@ -8,7 +8,7 @@ use board_model::Refusal;
 use board_ops::{Board, Bulk};
 
 use super::mount::MountCommand;
-use super::putting::{Checking, mending};
+use super::putting::{Checking, credentials, mending};
 use super::{Command, Putting, run, run_typed};
 use crate::config::Context;
 use crate::effects;
@@ -64,6 +64,9 @@ pub(super) fn ask(
     context: &Context,
     command: &Command,
 ) -> Result<(), Box<Refusal>> {
+    if let Some(credentials) = credentials(context) {
+        board.scan_with(credentials);
+    }
     if let Command::Put(Putting {
         bulk: Some(reason), ..
     }) = command

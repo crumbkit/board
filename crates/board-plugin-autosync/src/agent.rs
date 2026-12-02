@@ -63,7 +63,8 @@ fn plist(home: &Path) -> PathBuf {
 }
 
 /// The plist that runs `board` every `interval` seconds and at load, with
-/// `path` as its `PATH`, so it finds git and gitleaks as this run did. Its
+/// `path` as its `PATH`, so it finds git as this run did; gitleaks runs from
+/// its fixed Homebrew path. Its
 /// output goes to /dev/null: the status file and the log keep each run.
 pub(crate) fn text(board: &str, interval: u64, path: &str, home: &str) -> String {
     let escaped = |text: &str| {

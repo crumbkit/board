@@ -19,12 +19,17 @@ pub struct InitReport {
     pub root: PathBuf,
     /// Whether `init` wrote `.board/board.json`; false when one was there.
     pub created: bool,
+    /// Whether the board `init` made holds no id, because the system's
+    /// random source could not be read; `board id show --apply` gives it
+    /// one later.
+    pub no_board_id: bool,
 }
 
 /// Makes the working tree of the git repository holding `start` a board, by
-/// writing a minimal `.board/board.json` at its root, through the resolver
-/// as `put` writes. A valid one is left as it is, and anything else at that
-/// path is refused. Nothing is committed.
+/// writing a minimal `.board/board.json` at its root, which holds the new
+/// board's id in `min_board`, through the resolver as `put` writes. A valid
+/// one is left as it is, and anything else at that path is refused. Nothing
+/// is committed.
 pub fn init(start: &Path) -> Result<InitReport, InitError> {
     let root = repository_root(start).ok_or_else(|| InitError::NotARepository {
         start: start.to_path_buf(),
@@ -46,16 +51,29 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
         return Ok(InitReport {
             root,
             created: false,
+            no_board_id: false,
         });
     }
     let target = repositories.target(&path, false).map_err(write)?;
-    let config = canonical_json(&json!({ "$type": CONFIG_TYPE })).into_bytes();
+    // A new board holds its id from the start
+    // (docs/architecture/records/ids/board.md); the rare machine whose random
+    // source cannot be read makes one without, says so in its report, and
+    // `board id show --apply` repairs it.
+    let drawn = crate::id::draw_board_id();
+    let config = match &drawn {
+        Some(id) => {
+            json!({ "$type": CONFIG_TYPE, "min_board": crate::id::with_board_id(None, id) })
+        }
+        None => json!({ "$type": CONFIG_TYPE }),
+    };
+    let config = canonical_json(&config).into_bytes();
     repository
         .write_file(&lock, &target.path, &config)
         .map_err(write)?;
     Ok(InitReport {
         root,
         created: true,
+        no_board_id: drawn.is_none(),
     })
 }
 

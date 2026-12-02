@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`schedules/run/v1`: one run of a schedule, at\n`/schedules/<name>/runs/<yyyymmddThhmmssZ>`, named by when it started.\nIt holds who ran it and how it ended, never the work's output.",
+  "properties": {
+    "$type": {
+      "const": "schedules/run/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who ran it."
+    },
+    "due": {
+      "description": "The slot it ran for.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "finished": {
+      "description": "When it finished.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "harness": {
+      "description": "The harness it ran in, such as `claude-code`.",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "type": "string"
+    },
+    "machine": {
+      "description": "The machine it ran on.",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "type": "string"
+    },
+    "note": {
+      "description": "Why it failed or was skipped.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "outcome": {
+      "description": "How it ended.",
+      "enum": [
+        "ok",
+        "failed",
+        "skipped"
+      ],
+      "type": "string"
+    },
+    "schedule": {
+      "description": "The schedule it fulfils.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "schedules/schedule/v1"
+    },
+    "started": {
+      "description": "When it started.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "schedule",
+    "due",
+    "started",
+    "outcome"
+  ],
+  "title": "RunRecord",
+  "type": "object",
+  "x-board-folder": "/schedules/{schedule}/runs/"
+}

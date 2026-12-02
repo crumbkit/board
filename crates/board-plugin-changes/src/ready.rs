@@ -155,10 +155,10 @@ fn questions(host: &dyn Host) -> Result<BTreeMap<String, Vec<Asked>>, PluginErro
     let sql = format!(
         "WITH named AS MATERIALIZED (SELECT a.source AS source, \
          CAST(json_extract(a.body, '$.question') AS TEXT) AS target FROM records a \
-         WHERE a.type = 'plans/answer/v1') \
+         WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2')) \
          SELECT q.logical, q.code, json_extract(q.body, '$.question'), \
          substr(q.logical, 1, length(q.logical) - length({own})) || json_extract(q.body, '$.blocks') \
-         FROM records q WHERE q.type = 'plans/question/v1' \
+         FROM records q WHERE q.type IN ('plans/question/v1', 'plans/question/v2') \
          AND json_extract(q.body, '$.status') = 'open' AND json_extract(q.body, '$.blocks') IS NOT NULL \
          AND NOT (EXISTS (SELECT 1 FROM named n WHERE n.source = 'worktree' AND n.target = q.logical) \
          OR EXISTS (SELECT 1 FROM named n WHERE n.source = q.source AND n.target = q.logical) \

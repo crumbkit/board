@@ -22,14 +22,14 @@ fn stores() -> Value {
 /// approves the change as planned in `revision`.
 fn owners_answer(revision: &str) -> Records {
     let options = json!([
-        {"id": "approve", "text": format!("Approve {PATH} as planned in {revision}.")},
+        {"id": "approve", "text": format!("Approve {PATH} as planned in {revision}."), "approves": revision},
         {"id": "revise", "text": "Revise the plan, then ask again."},
     ]);
     let question = json!({"question": "Approve?", "options": options, "blocks": PATH});
     let body = json!({"question": "/q/1", "choice": "approve", "by": {"person": PERSON}});
     vec![
-        ("/q/1", ("plans/question/v1", question)),
-        ("/a/1", ("plans/answer/v1", body)),
+        ("/q/1", ("plans/question/v2", question)),
+        ("/a/1", ("plans/answer/v2", body)),
     ]
 }
 
@@ -256,9 +256,8 @@ fn a_decision_whose_refs_name_the_current_revision_approves_only_when_it_decides
     assert_eq!(status, Status::Missing);
     assert!(
         detail.starts_with(
-            "no plans/decision/v1 that the owner signed with by.person whose refs name \
-             /changes/t and that decides a revision of the plan, such as /changes/t/plans/1, is \
-             attached"
+            "no plans/decision/v1 whose refs name /changes/t and whose decides names a revision of \
+             the plan, such as /changes/t/plans/1, is attached"
         ),
         "{detail}"
     );
@@ -283,14 +282,14 @@ fn a_decision_deciding_another_change_s_revision_or_a_section_approves_nothing()
 /// The approval question `changes ask` filed for the change.
 fn asked(revision: &str, blocks: &str) -> (&'static str, (&'static str, Value)) {
     let options = json!([
-        {"id": "approve", "text": format!("Approve {PATH} as planned in {revision}.")},
+        {"id": "approve", "text": format!("Approve {PATH} as planned in {revision}."), "approves": revision},
         {"id": "revise", "text": "Revise the plan, then ask again."},
     ]);
     let question = json!({
         "question": format!("Do you approve the plan {revision} of {PATH} (T)?"),
         "options": options, "blocks": blocks,
     });
-    ("/q/ask", ("plans/question/v1", question))
+    ("/q/ask", ("plans/question/v2", question))
 }
 
 /// The owner's answer choosing `choice` in the approval question `asked`
@@ -301,7 +300,7 @@ fn answering(
     attached: bool,
 ) -> Records {
     let body = json!({"question": question.0, "choice": choice, "by": {"person": PERSON}});
-    let mut records = vec![("/a/ask", ("plans/answer/v1", body))];
+    let mut records = vec![("/a/ask", ("plans/answer/v2", body))];
     if attached {
         records.push(question);
     }
@@ -319,13 +318,13 @@ fn a_decision_deciding_the_approval_question_approves_nothing() {
     assert_eq!(owner_approval(&given).0, Status::Missing);
 }
 
-/// An answer approves the plan only when it chose the `approve` option of
-/// an attached approval question blocking the change, whose text names
-/// the change and one of its revisions. A choice to revise, a question
+/// An answer approves the plan only when it chose an option of an attached
+/// approval question blocking the change whose `approves` names one of its
+/// revisions. A choice to revise, a question
 /// that is not attached, a question blocking another change, an `approve`
-/// option naming another change's revision, and a content question whose
-/// chosen option names the change and the current revision all approve
-/// nothing.
+/// option approving another change's revision, and a content question whose
+/// chosen option's text names the change and the current revision all
+/// approve nothing.
 #[test]
 fn only_the_approve_option_of_the_attached_approval_question_approves_the_plan() {
     let status = |records: Records| {
@@ -363,7 +362,7 @@ fn only_the_approve_option_of_the_attached_approval_question_approves_the_plan()
     let content = json!({"question": "Rows or files?", "options": options, "blocks": PATH});
     assert_eq!(
         status(answering(
-            ("/q/ask", ("plans/question/v1", content)),
+            ("/q/ask", ("plans/question/v2", content)),
             "a",
             true
         )),
@@ -408,14 +407,14 @@ fn a_decision_deciding_a_revision_s_text_file_approves_that_revision_wherever_it
 #[test]
 fn an_answer_whose_option_names_a_revision_approves_that_revision() {
     let options = json!([
-        {"id": "approve", "text": format!("Approve {PATH} as planned in {EARLIER}.")},
+        {"id": "approve", "text": format!("Approve {PATH} as planned in {EARLIER}."), "approves": EARLIER},
         {"id": "revise", "text": "Revise the plan, then ask again."},
     ]);
     let question = json!({"question": "Approve?", "options": options, "blocks": PATH});
     let body = json!({"question": "/q/1", "choice": "approve", "by": {"person": PERSON}});
     let records = vec![
-        ("/q/1", ("plans/question/v1", question)),
-        ("/a/1", ("plans/answer/v1", body)),
+        ("/q/1", ("plans/question/v2", question)),
+        ("/a/1", ("plans/answer/v2", body)),
     ];
     let text = PLAN.replace("A suite stops.", "A suite stops and retries.");
     let given = revised(records.clone(), &[], PLAN, &text, &stores(), &json!({}));
@@ -479,7 +478,9 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
         &stores(),
         &json!({"paths": ["/repos/x/tests/a.rs"]}),
     );
-    let signed = || Approval::Signed(EARLIER.to_owned());
+    let signed = || Approval::Signed {
+        revision: EARLIER.to_owned(),
+    };
     assert_eq!(
         approval(&none, signed()),
         (
@@ -501,7 +502,12 @@ fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapse
     );
     let current = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
     assert_eq!(
-        approval(&current, Approval::Signed(CURRENT.to_owned())),
+        approval(
+            &current,
+            Approval::Signed {
+                revision: CURRENT.to_owned(),
+            }
+        ),
         (Status::Pass, String::new())
     );
 }
@@ -511,7 +517,12 @@ fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
     let text = PLAN.replace("A suite stops.", "A suite stops and retries.");
     let given = answered_earlier(&text, &stores(), &json!({}));
     assert_eq!(
-        approval(&given, Approval::Signed(CURRENT.to_owned())),
+        approval(
+            &given,
+            Approval::Signed {
+                revision: CURRENT.to_owned(),
+            }
+        ),
         (Status::Pass, String::new())
     );
 }
@@ -528,8 +539,8 @@ fn an_answer_naming_the_change_but_no_revision_does_not_approve_and_its_twin_doe
     let question = json!({"question": "Rows or files?", "options": options});
     let body = json!({"question": "/q/1", "choice": "a", "by": {"person": PERSON}});
     let content = vec![
-        ("/q/1", ("plans/question/v1", question)),
-        ("/a/1", ("plans/answer/v1", body)),
+        ("/q/1", ("plans/question/v2", question)),
+        ("/a/1", ("plans/answer/v2", body)),
     ];
     let given = revised(content, &[], PLAN, PLAN, &stores(), &json!({}));
     assert_eq!(owner_approval(&given).0, Status::Missing);
@@ -712,4 +723,92 @@ fn a_later_phase_waits_when_board_cannot_list_the_revisions_and_passes_when_it_c
         "{:?}",
         listed.statuses()
     );
+}
+
+/// The owner-approval check's status and detail at `given`; none when the
+/// gate lists no owner-approval check.
+fn owner_check(given: &Given) -> Option<(Status, String)> {
+    (gate(&given.observed()).into_iter())
+        .find(|each| each.check == "owner-approval")
+        .map(|check| (check.status, check.detail))
+}
+
+/// Review B's carried-check gap: past plan, an approving answer no round
+/// covers yet keeps the change's phase, but a later revision that adds a
+/// path lapsing that approval brings the change back to the owner, covered
+/// or not. An added test path keeps it.
+#[test]
+fn a_later_phase_waits_on_the_owner_when_an_added_path_lapses_an_uncovered_approval() {
+    let in_build = |paths: Value| {
+        let mut given = answered_earlier(PLAN, &stores(), &json!({"paths": paths}));
+        given.phase = "build";
+        given
+    };
+    let source = json!(["/repos/x/src/main.rs"]);
+    for given in [in_build(source.clone()).uncovered(), in_build(source)] {
+        let (status, detail) = owner_check(&given).expect("the carried check");
+        assert_eq!(status, Status::Missing);
+        assert!(detail.contains("adding /repos/x/src/main.rs"), "{detail}");
+    }
+    let tested = in_build(json!(["/repos/x/tests/a.rs"])).uncovered();
+    assert_eq!(owner_check(&tested), None);
+}
+
+/// Review H's carried-check finding: past plan, a change with no approving
+/// record attached at all, signed or not, waits on the owner, since there
+/// is no approval to carry; with the owner's answer attached, it does not.
+#[test]
+fn a_later_phase_with_no_approving_record_waits_on_the_owner_and_one_with_an_answer_does_not() {
+    let in_build = |records: Records| {
+        let mut given = revised(records, &[], PLAN, PLAN, &stores(), &json!({}));
+        given.phase = "build";
+        given
+    };
+    let (status, detail) = owner_check(&in_build(Vec::new())).expect("the carried check");
+    assert_eq!(status, Status::Missing);
+    assert!(
+        detail.starts_with("no plans/decision/v1 whose refs name"),
+        "{detail}"
+    );
+    assert_eq!(owner_check(&in_build(owners_answer(CURRENT))), None);
+    assert_eq!(
+        owner_check(&in_build(owners_answer(CURRENT)).uncovered()),
+        None
+    );
+}
+
+/// A revision that adds a source path lapses the owner's approval, in plan
+/// and after it, whether a round covers the approval or not; one that adds
+/// only a test, doc or CHANGELOG path keeps it. A security fix does not
+/// widen what an approval covers.
+#[test]
+fn an_added_source_path_lapses_the_approval_and_an_added_test_doc_or_changelog_path_keeps_it() {
+    let source = json!({"paths": ["/repos/x/src/main.rs"]});
+    let (status, detail) = owner_check(&answered_earlier(PLAN, &stores(), &source)).unwrap();
+    assert_eq!(status, Status::Missing);
+    assert!(
+        detail.starts_with(
+            "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, \
+             adding /repos/x/src/main.rs, which is not a test, doc or CHANGELOG path; ask the \
+             owner again"
+        ),
+        "{detail}"
+    );
+    let kept = json!({"paths": [
+        "/repos/x/tests/a.rs", "/repos/x/docs/a.md", "/repos/x/CHANGELOG.md",
+    ]});
+    let (status, detail) = owner_check(&answered_earlier(PLAN, &stores(), &kept)).unwrap();
+    assert_eq!(status, Status::Pass, "{detail}");
+    let built = |fields: &Value| {
+        let mut given = answered_earlier(PLAN, &stores(), fields);
+        given.phase = "build";
+        given
+    };
+    for given in [built(&source), built(&source).uncovered()] {
+        let (status, _) = owner_check(&given).expect("the carried check");
+        assert_eq!(status, Status::Missing);
+    }
+    for given in [built(&kept), built(&kept).uncovered()] {
+        assert_eq!(owner_check(&given), None);
+    }
 }

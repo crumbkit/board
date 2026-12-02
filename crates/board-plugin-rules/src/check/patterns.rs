@@ -2,7 +2,7 @@
 //! against the files its `paths` cover under the path checked.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use board_model::LogicalPath;
 use board_ops::{Host, PluginError};
@@ -32,6 +32,9 @@ fn rule_of(control: &Control) -> Option<&Pattern> {
         _ => None,
     }
 }
+
+/// A pattern rule by its path, and its row or why it could not be applied.
+pub(crate) type Applied = (String, Result<Patterned, PluginError>);
 
 /// A pattern rule, how many of its files under the path were read, and the
 /// first 20 matches in them, in file and then line order.
@@ -82,16 +85,17 @@ pub(crate) struct FileFound {
 }
 
 /// Each pattern rule among `read_by`, applied to the files `readings` read
-/// for it. Each pattern file is read once, through one `get_each`, and
-/// compiled once per rule; one Board cannot read is
-/// `rules::checker::unreadable`, and an invalid expression is
-/// `rules::pattern::invalid`.
+/// for it, or why it could not be. Each pattern file is read once, through
+/// one `get_each`, and compiled once per rule; for a rule whose file Board
+/// cannot read, `rules::checker::unreadable`, and for one whose expression
+/// is invalid, `rules::pattern::invalid`. `check` fails with the first;
+/// `report` gives each rule its own row.
 pub(crate) fn patterned(
     host: &dyn Host,
     readings: &Readings,
     read_by: &[&String],
     controls: &BTreeMap<String, Control>,
-) -> Result<Vec<Patterned>, PluginError> {
+) -> Result<Vec<Applied>, PluginError> {
     let rules: Vec<(&String, &Control, &Pattern)> = (read_by.iter())
         .filter_map(|logical| {
             let control = &controls[*logical];
@@ -99,35 +103,46 @@ pub(crate) fn patterned(
         })
         .collect();
     let sources = sources(host, &rules)?;
-    (rules.into_iter())
+    Ok((rules.into_iter())
         .map(|(logical, control, rule)| {
-            let expressions = pattern::expressions(logical, rule, &sources[rule.file.as_str()])?;
-            Ok(applied(logical, control, rule, &expressions, readings))
+            let applied = match &sources[rule.file.as_str()] {
+                Ok(bytes) => pattern::expressions(logical, rule, bytes)
+                    .map(|expressions| applied(logical, control, rule, &expressions, readings)),
+                Err(code) => Err(pattern::unreadable(logical, &rule.file, code)),
+            };
+            (logical.clone(), applied)
         })
-        .collect()
+        .collect())
 }
 
 /// The bytes of each pattern file `rules` name, by the path each rule
-/// gives.
+/// gives, or Board's code for why it cannot be read.
 fn sources<'a>(
     host: &dyn Host,
     rules: &[(&'a String, &Control, &'a Pattern)],
-) -> Result<BTreeMap<&'a str, Vec<u8>>, PluginError> {
-    let mut named: BTreeMap<&str, (&str, LogicalPath)> = BTreeMap::new();
-    for (control, _, rule) in rules {
-        if !named.contains_key(rule.file.as_str()) {
-            named.insert(&rule.file, (control.as_str(), logical(&rule.file)?));
+) -> Result<BTreeMap<&'a str, Result<Vec<u8>, String>>, PluginError> {
+    files(host, rules.iter().map(|(_, _, rule)| rule.file.as_str()))
+}
+
+/// The bytes of each of `named`, read once through one `get_each`, by the
+/// path a rule gives, or Board's code for why it cannot be read.
+pub(super) fn files<'a>(
+    host: &dyn Host,
+    named: impl Iterator<Item = &'a str>,
+) -> Result<BTreeMap<&'a str, Result<Vec<u8>, String>>, PluginError> {
+    let mut paths: BTreeMap<&str, LogicalPath> = BTreeMap::new();
+    for file in named {
+        if !paths.contains_key(file) {
+            paths.insert(file, logical(file)?);
         }
     }
-    let asked: BTreeSet<&LogicalPath> = named.values().map(|(_, path)| path).collect();
-    let mut answers = read(host, asked)?;
-    (named.into_iter())
-        .map(|(file, (control, path))| match answers.remove(&path) {
-            Some(Ok(bytes)) => Ok((file, bytes)),
-            Some(Err(code)) => Err(pattern::unreadable(control, file, &code)),
-            None => unreachable!("read answers each path it is asked"),
+    let mut answers = read(host, paths.values().collect())?;
+    Ok((paths.into_iter())
+        .map(|(file, path)| {
+            let answer = answers.remove(&path);
+            (file, answer.expect("read answers each path it is asked"))
         })
-        .collect()
+        .collect())
 }
 
 /// A rule's matches in the files it was read for. A file with a NUL byte

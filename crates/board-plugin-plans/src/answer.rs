@@ -1,7 +1,8 @@
 //! `plans.answer`: records the owner's answer to an open question, in Board's
 //! own process. Every client answers through it, the Claude Code mod's pane
 //! included. The answer is what makes the question answered; the question's
-//! status stays `open`.
+//! status stays `open`. A later, different answer replaces the current one
+//! in place and keeps it in the record's `earlier` list.
 
 use board_ops::{Host, PluginError};
 use board_plugin::Target;
@@ -13,7 +14,7 @@ use serde_json::{Map, Value, json};
 #[cfg(test)]
 pub(crate) use crate::question::question_sql;
 use crate::question::{self, answer_path_of, refused};
-use crate::records::{AnswerRecord, CHANGE_TYPES};
+use crate::records::{AnswerV2Record, CHANGE_TYPES};
 
 /// The owner's answer to the question at `path`.
 #[derive(Deserialize, JsonSchema)]
@@ -115,14 +116,20 @@ pub(crate) fn answer(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     let options = options(&asked.fields);
     let chosen = options.iter().find(|(id, _)| *id == option);
     // A repeat of the stored answer, as after a retry, succeeds and writes
-    // nothing; any other answer to an answered question is refused.
+    // nothing; any other answer to the current answer replaces it, keeping
+    // it as history.
     let given = (words.clone()).or_else(|| chosen.map(|(_, text)| (*text).to_owned()));
     if let Some((answer, stored)) =
         (given.as_deref()).and_then(|given| asked.same_answer(&option, given))
     {
         return Ok(already_answered(path, answer, stored));
     }
-    asked.still_open("answer", &path)?;
+    let current = asked.current(&answer_path);
+    if current.is_some() {
+        asked.status_open("answer", &path)?;
+    } else {
+        asked.still_open("answer", &path)?;
+    }
     if option == "none" && chosen.is_none() && words.is_none() {
         return Err(refused(
             "answer",
@@ -154,7 +161,7 @@ pub(crate) fn answer(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         .unwrap_or_default();
     let answered = board_model::utc_seconds(host.settings().now);
     let mut record = Map::new();
-    record.insert("$type".to_owned(), json!(AnswerRecord::TYPE));
+    record.insert("$type".to_owned(), json!(AnswerV2Record::TYPE));
     // A reference is read from the root of the board it is in, and the
     // answer lands in the question's board.
     record.insert("question".to_owned(), json!(asked.own));
@@ -170,10 +177,14 @@ pub(crate) fn answer(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     if let Some(written_by) = written_by {
         record.insert("written_by".to_owned(), json!(written_by));
     }
+    let expect = current.map_or_else(|| "none".to_owned(), |(blob, _)| blob.to_owned());
+    if let Some((_, replaced)) = current {
+        record.insert("earlier".to_owned(), json!(history(replaced)));
+    }
     // The question is put back unchanged, so that a question withdrawn or
     // edited after the read refuses the whole batch.
     let lines = [
-        json!({"path": answer_path, "expect": "none", "record": record}),
+        json!({"path": answer_path, "expect": expect, "record": record}),
         json!({"path": path, "expect": asked.blob, "record": asked.fields}),
     ];
     (host.put(&lines))
@@ -193,6 +204,51 @@ pub(crate) fn answer(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
         line: None,
     };
     Ok(serde_json::to_value(output).expect("Output holds only strings"))
+}
+
+/// What the answer `replaced` held, after the answers it had already
+/// replaced: the history of the answer that replaces it, oldest first.
+fn history(replaced: &Map<String, Value>) -> Vec<Value> {
+    let mut earlier = (replaced.get("earlier").and_then(Value::as_array))
+        .cloned()
+        .unwrap_or_default();
+    let kept = [
+        "choice",
+        "words",
+        "answered",
+        "by",
+        "evidence",
+        "written_by",
+    ];
+    let mut was: Map<String, Value> = (replaced.iter())
+        .filter(|(key, _)| kept.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    if let Some(Value::String(answered)) = was.get_mut("answered") {
+        *answered = in_utc(answered);
+    }
+    earlier.push(Value::Object(was));
+    earlier
+}
+
+/// `answered` in UTC with the offset `Z`, which an earlier answer's
+/// Timestamp needs: a time that ends in `Z` as it was written, and one at
+/// another offset, such as `+00:00` written by hand, as the same moment, to
+/// the second or, when it has a fraction, the microsecond. Text that is no
+/// time is kept, and the schema refuses the put.
+fn in_utc(answered: &str) -> String {
+    if answered.ends_with('Z') {
+        return answered.to_owned();
+    }
+    let Some(moment) = board_model::moment(answered) else {
+        return answered.to_owned();
+    };
+    let fraction = (moment.duration_since(std::time::UNIX_EPOCH)).map_or(0, |at| at.subsec_nanos());
+    if fraction == 0 {
+        board_model::utc_seconds(moment)
+    } else {
+        board_model::utc(moment)
+    }
 }
 
 /// The stored answer at `answer` to the question at `path`, which a repeat

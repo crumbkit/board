@@ -16,33 +16,20 @@ reads. You never write the version records yourself.
 
     board --personal artifacts list --subject /changes/<name>
 
-It lists each artifact's link, subject, `shows`, `state` and every version
-with its title, newest first. `--state shown` keeps one state, `--area
-dashboard/flows` one area, `--account <email>` one account, and `--unfiled
-true` the artifacts with no subject or no `shows`. `--limit <n>` returns up
-to 200 (50 by default). A version's `path` names its record; the page is
-beside it as `<path>.html` or `<path>.md`, which `board --personal get`
-reads.
+It lists each artifact's link, subject, `shows`, `state` and every version,
+newest first; `artifacts list --help` gives the other filters. A version's
+`path` names its record, and the page is beside it as `<path>.html` or
+`<path>.md`, which `board --personal get` reads.
 
 ## File an artifact
 
-The mod fills `subject` from the change your first message's brief names,
-as the write guard reads it: the `board-brief: /changes/<name>` line that
-starts the message, or the `brief_line` of the `changes.brief` output it
-starts with. Otherwise it uses the task you claimed with
-`tasks.claim`. When it says the artifact has no subject or no `shows`, set
-them in the same turn:
+The mod fills `subject` from the change your brief names, or else the task
+you claimed, and reminds you in the same turn of each field still missing,
+with the `artifacts.set` command that fills it. Run that command in the same
+turn. After the owner has seen the page, set `--state shown`.
 
-    board --personal artifacts set --path /artifacts/<id> --subject /changes/<name> --shows 'One sentence saying what the page is for.'
-
-`--area <tag>` adds an area tag such as `dashboard/flows`. Run `set` again
-to add a second subject or area. After the owner has seen the page, set
-`--state shown`.
-
-When the mod says the new artifact's subject already has a shown or agreed
-artifact, ask yourself whether the new one replaces it. If it does, run
-`artifacts.set --path <new> --supersedes <old>`, which marks the old one
-`superseded`.
+When the mod says the subject already has a shown or agreed artifact,
+judge whether the new one replaces it before you mark it superseded.
 
 ## Record the owner's agreement
 
@@ -54,12 +41,9 @@ accepts an artifact, record a `plans/decision/v1` that says so, then run:
 
     board --personal artifacts agree --path /artifacts/<id> --decision <decision>
 
-The first run refuses with `artifacts::agree::asked` and writes nothing. Its
-`effect` field names the approval Board is waiting for. Ask the owner to run
-`board answer <effect> approve`, which asks for Touch ID, then run the same
-agree again. `artifacts::agree::refused` means the owner refused it.
-`artifacts::agree::no_decision` means the decision path holds no
-`plans/decision/v1`.
+The first run refuses with `artifacts::agree::asked`, writes nothing, and
+names the approval Board waits for. Ask the owner to give it with Touch ID,
+then run the same agree again.
 
 ## artifacts sync
 

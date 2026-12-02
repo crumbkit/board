@@ -264,13 +264,13 @@ fn answered_sql() -> String {
     format!(
         "WITH named AS MATERIALIZED (SELECT a.source AS source, \
          CAST(json_extract(a.body, '$.question') AS TEXT) AS target, a.logical AS answer \
-         FROM records a WHERE a.type = 'plans/answer/v1') \
+         FROM records a WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2')) \
          SELECT logical, words, answer FROM (SELECT q.logical AS logical, \
          json_extract(q.body, '$.question') AS words, COALESCE( \
          (SELECT n.answer FROM named n WHERE n.source = 'worktree' AND n.target = q.logical), \
          (SELECT n.answer FROM named n WHERE n.source = q.source AND n.target = q.logical), \
          (SELECT n.answer FROM named n WHERE n.source = q.source AND n.target = {OWN_PATH})) AS answer \
-         FROM records q WHERE q.type = 'plans/question/v1') \
+         FROM records q WHERE q.type IN ('plans/question/v1', 'plans/question/v2')) \
          WHERE answer IS NOT NULL ORDER BY logical"
     )
 }

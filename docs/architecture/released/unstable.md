@@ -32,6 +32,32 @@ single entry, so an approval written before it lapses and is asked again.
 A board whose `.board/types/` holds the 0.1.5 copy refuses a decision that
 carries `decides` until `board plugin enable` replaces it.
 
+After 0.1.9, `covers` in `priorities/list/v1` gained `foreign/ref/v1` in
+place, beside the task and change types, because the release had few
+users and an entry needs to cover work kept in another board. A board
+whose `.board/types/` holds the 0.1.9 copy reports a covered foreign
+reference as `board::ref::wrong_type` until `board plugin enable
+priorities` replaces it.
+
+After 0.1.9, `tasks/task/v3` gained an optional `stands_for` in place, a
+local reference to a `foreign/ref/v1` that names a task in another board,
+because the release had few users and a board needs to track that task
+without moving it (the owner's decision to change the type in place).
+released.json's entry for the type and its pinned pre-id blob in
+crates/board-cli/src/tests/released/schema-blobs.txt are rewritten. Every
+stored task stays valid. A board whose `.board/types/` holds the 0.1.9
+copy refuses a task that carries `stands_for` until it holds the new one.
+
+After 0.1.9, the projects plugin ships `projects/project/v1` unfrozen:
+crates/board-cli/src/tests/released.rs names
+`crates/board-plugin-projects/types/` in `UNFROZEN`, so the type changes
+in place until Flightdeck's project view reads a real build (the owner's
+decision to leave it unfrozen until then). `projects/proposal/v1`, which
+`projects migrate` writes, sits in the same folder and is unfrozen by the
+same entry. released.json lists the plugin's capabilities and codes, which
+are frozen. The change that freezes the types removes the entry and lists
+their schemas in released.json.
+
 After 0.1.8, `runs/suite/v1` gained an optional `runner` and `standard`,
 and each result of `runs/run/v1` an optional `task`, in place, because the
 release had few users. The suite-loop skill's weekly run reads them. A
@@ -108,6 +134,28 @@ can now name a path under a mount, such as
 `/repos/board/rules/one-resolver`, which a reader that looked rules up only
 under `/rules/` does not find there.
 
+After 0.1.9, the rules plugin gained `rules/rule/v2`, which is
+`rules/rule/v1` with the tree and exists checkers, as a new version,
+because released.json freezes v1's shape. Board still ships v1's schema
+unchanged and reads both. The `rules.report` capability prints
+`rules/report/v3` in place of `rules/report/v2`, so its released entry's
+`$type` is rewritten, as it was when v2 replaced v1; Board still ships the
+v2 schema unchanged. The rule references of `boundary/boundary/v1` and
+`boundary/crossing/v1` gained `rules/rule/v2` in place, which
+docs/architecture/released.md allows, and their entries are rewritten
+because the released test freezes that list in each schema's shape. A
+board whose `.board/types/` holds the older copies refuses rules calls
+with `board::plugin::schema_differs` until its copies are replaced. A
+Board older than this change does not read a v2 rule, so its `board check`
+marks the rule degraded.
+
+Before any release shipped them, `rules/rule/v2` gained the contains
+checker, a pattern checker's `except`, a budget's `lines` unit and its
+`per` of `directory`, and `rules/report/v3` gained the `lacking` result,
+each row's `lacking` list and the matching counts, in place. Their
+released.json entries are rewritten, since no release listed the earlier
+shapes.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The
@@ -115,3 +163,13 @@ released test leaves it out through the same `UNFROZEN` list, whose entries
 match a report's `schema` as well as a schema file's path, and released.json
 does not list its fields. The change that ends the silent week removes that
 entry and lists the report.
+
+The schedules plugin's `schedules/schedule/v1` and `schedules/run/v1`, and
+its `schedules.add`, `schedules.ran` and `schedules.due` capabilities,
+change in place until a harness has fired schedules through them. The
+released test leaves them out through `UNFROZEN`, whose
+`crates/board-plugin-schedules/types/` entry matches the schema files and
+whose `schedules.` entry matches the capabilities' names, and released.json
+does not list them. The `schedules::` codes are not exempt, so the next
+release lists them. The change that freezes the plugin removes both
+entries and lists the types and capabilities.

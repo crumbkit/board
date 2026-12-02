@@ -22,7 +22,9 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use crate::records::{AnswerRecord, DecisionRecord, QuestionRecord};
+use crate::records::{
+    AnswerRecord, AnswerV2Record, DecisionRecord, QuestionRecord, QuestionV2Record,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Plans;
@@ -167,10 +169,12 @@ fn manifest() -> Value {
                     "answer",
                     "Record the owner's answer to an open question. The answer is what marks the \
                      question answered; the question's content is left unchanged. The same option \
-                     and words again succeed with outcome already_answered and write nothing.",
-                    Effect::AddsOnce,
+                     and words again succeed with outcome already_answered and write nothing. A \
+                     different answer replaces the current answer and keeps it in the record's \
+                     earlier list.",
+                    Effect::OverwritesOnce,
                 ),
-                &[AnswerRecord::TYPE],
+                &[AnswerV2Record::TYPE],
             ),
             capability::<withdraw::Input, withdraw::Output>(
                 "withdraw",
@@ -210,7 +214,7 @@ fn manifest() -> Value {
                      answer and decisions are returned instead.",
                     Effect::AddsOnce,
                 ),
-                &[QuestionRecord::TYPE],
+                &[QuestionV2Record::TYPE],
             ),
             capability::<stale::Input, stale::Output>(
                 "stale",
@@ -238,7 +242,7 @@ fn manifest() -> Value {
 }
 
 /// Each record type the plugin ships, with the schema its struct generates.
-fn record_schemas() -> [(&'static str, Value); 3] {
+fn record_schemas() -> [(&'static str, Value); 5] {
     let settings = SchemaSettings::draft2020_12;
     [
         (
@@ -249,6 +253,14 @@ fn record_schemas() -> [(&'static str, Value); 3] {
         (
             DecisionRecord::TYPE,
             schema_of::<DecisionRecord>(settings()),
+        ),
+        (
+            QuestionV2Record::TYPE,
+            schema_of::<QuestionV2Record>(settings()),
+        ),
+        (
+            AnswerV2Record::TYPE,
+            schema_of::<AnswerV2Record>(settings()),
         ),
     ]
 }

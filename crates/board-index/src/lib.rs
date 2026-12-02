@@ -23,7 +23,7 @@ pub use crate::decisions::KeptRow;
 pub use crate::mark::{Unmarked, take_unmarked};
 pub use crate::open::{Fallback, Index, IndexError, Storage, location};
 pub use crate::query::{Budget, Rows};
-pub use crate::resolutions::{KeptReferences, Reached};
+pub use crate::resolutions::{KeptReferences, Reached, kept_reached};
 pub use crate::schema::INDEX_VERSION;
 pub use crate::server::{
     empty_directory, read_server, remove_opener, remove_server, server_file, write_opener,
@@ -31,8 +31,8 @@ pub use crate::server::{
 };
 pub use crate::slots::{Input, Slot};
 pub use crate::state::{
-    append_state, lock_state, remove_scratch, remove_state, replace_file, scratch_directory,
-    write_state,
+    append_state, lock_state, remove_scratch, remove_scratch_older, remove_state, replace_file,
+    scratch_directory, write_state,
 };
 pub use crate::store::{
     BlobFact, Decided, RefFact, Resolved, ValidationFact, View, Writer, source_name,

@@ -51,9 +51,10 @@ in. `<project>` names what the record concerns, such as the repository
    a typo, record it again under the right name and remove the first with
    `board rm`.
 
-   A change's owner checks count a decision only when its `by.person` is
-   set and its `written_by` is empty. They count an answer when its
-   `by.person` or its `written_by` is set. A decision approves a change's
+   A change's owner checks count an answer or a decision only when the
+   owner signed it in a round, which
+   `board --personal changes round --records <path>...` asks for with one
+   Touch ID. `by.person` and `written_by` are labels no gate reads. A decision approves a change's
    plan only when its `--decides` is the plan revision it approves and its
    `--refs` name the change.
    When the owner approves in chat, record his approval with his name as
@@ -61,7 +62,8 @@ in. `<project>` names what the record concerns, such as the repository
 
        board -C <board> plans decide --project <project> --decision '<the owner> approves the plan <plan record>.' --why 'Asked whether he approves the plan, <the owner> answered "<his words>".' --decides '<plan record>' --refs '/changes/<name>' --person '<the owner>' --session <your local_ id>
 
-   Set `--person` only for a decision the owner made. A decision you make
+   Then ask him to sign the decision in a round. Set `--person` only for a
+   decision the owner made. A decision you make
    yourself names your `--session` or `--program`.
 3. When the decision belongs to a change, attach it:
 
@@ -98,7 +100,7 @@ in. `<project>` names what the record concerns, such as the repository
 
        board -C <board> plans answer --path /projects/<project>/questions/<id> --option <id> --words "<the owner's words>"
 
-   It writes the `plans/answer/v1` at `/projects/<project>/answers/<id>`,
+   It writes the `plans/answer/v2` at `/projects/<project>/answers/<id>`,
    with the question's id. `--option none` with `--words` records an answer
    that chooses no option. The question's stored `status` stays `open`.
    `board -C <board> get` of the question prints a line on stderr that
@@ -123,36 +125,32 @@ A change's plan is a `changes/plan/v1` that `changes.plan` writes. A
 project with no mounted repository has no change, so it has no such record.
 
 - A project with no mounted repository keeps its plan in the Markdown body
-  of its project task, a `tasks/task/v2` with `kind: project`.
+  of its project record, `/projects/<project>.md`.
 - The body holds a `## Steps` list only. It lists no decision or question:
-  each decision names the project task in `refs` and each question names
-  it in `blocks`, so `board refs <project task>` lists them.
+  the decisions and questions under `/projects/<project>/` belong to it,
+  and `board projects show --path /projects/<project>.md` lists them.
 - Start the project with its first plan as the body:
 
-      board -C <board> tasks add --title '<project title>' --kind project --text "$(cat plan.md)"
+      board -C <board> projects new --name <project> --title '<project title>' --brief "$(cat plan.md)"
 
-  It prints the project task's path.
-- A decision names the project task in `refs`.
-- A question names the project task in `blocks`.
-- `board -C <board> refs <project task>` lists the decisions and questions
-  that name it.
-- To revise the plan, read the task into a file, edit the file and write it
-  back:
+- On a board that enables projects, `plans.ask` and `plans.decide` warn
+  `plans::project::no_record` when the project they name has no record,
+  and still write. Run the `projects
+  new` the warning names.
+- To revise the plan, read the record into a file, edit the body and
+  write it back:
 
-      board -C <board> get <project task> > plan.md
-      board -C <board> put <project task> --expect <blob> < plan.md
+      board -C <board> get /projects/<project>.md > plan.md
+      board -C <board> put /projects/<project>.md --expect <blob> < plan.md
 
-- plan.md holds the task's frontmatter and its body.
-- Edit only the body, and leave the frontmatter as it is.
+- Leave the frontmatter as it is; change its fields with `board projects
+  edit`.
 - This command prints the `blob`:
 
-      board -C <board> --json get <project task> | jq -r '.data[0].blob'
+      board -C <board> --json get /projects/<project>.md | jq -r '.data[0].blob'
 
-- On `board::put::stale`, read the task again and redo the edit.
+- On `board::put::stale`, read the record again and redo the edit.
 - Git keeps every earlier plan.
-- A project task in a mounted notes repository refuses this `put` with
-  `board::put::through_mount`. Edit it as the tasks skill's Edit section
-  says.
 
 ## A question for another board
 

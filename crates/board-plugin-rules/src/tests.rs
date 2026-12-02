@@ -12,10 +12,12 @@ use crate::check::tests::recording;
 use crate::records::CONTROL_TYPE;
 
 /// The types the plugin ships: its own, then those before the rename.
-const TYPES: [&str; 7] = [
+const TYPES: [&str; 9] = [
+    "rules/rule/v2",
     "rules/rule/v1",
     "rules/source/v1",
     "rules/group/v1",
+    "rules/report/v3",
     "rules/report/v2",
     "rules/report/v1",
     "controls/control/v1",
@@ -56,6 +58,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "evaluate",
             "from-standards",
             "migrate",
+            "owed",
             "report",
             "for-stage"
         ]
@@ -129,6 +132,8 @@ fn the_check_output_schema_admits_a_null_or_string_largest_and_refuses_a_number(
                 "kind": "standing",
                 "show": "edit",
             }],
+            "trees": [],
+            "contains": [],
             "stated": [],
             "read": [],
             "warnings": [],
@@ -262,7 +267,7 @@ fn the_control_schema_refuses_a_bad_kind_show_or_sources_and_admits_their_twins(
 fn the_rule_schema_admits_both_forms_of_show_and_refuses_an_unknown_stage_agent_or_provide() {
     let rule = |fields: Value| {
         let base = json!({
-            "$type": "rules/rule/v1",
+            "$type": "rules/rule/v2",
             "requirement": "A reviewer follows the review skill.",
             "purpose": "Every review checks the same things.",
             "show": {"stage": "review", "agent": "reviewer"},
@@ -505,7 +510,12 @@ fn a_rule_may_name_the_suite_that_judges_it_by_reference_and_nothing_else() {
 
 #[test]
 fn the_sql_list_of_rule_types_names_the_type_constants() {
-    let listed = format!("('{}', '{}')", RuleRecord::TYPE, CONTROL_TYPE);
+    let listed = format!(
+        "('{}', '{}', '{}')",
+        RuleRecord::TYPE,
+        records::RULE_V1,
+        CONTROL_TYPE
+    );
     assert_eq!(records::RULE_TYPES, listed);
 }
 
@@ -540,13 +550,13 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_check_is_answered() {
     assert_eq!(refused.code, "rules::call::unknown_capability");
     assert_eq!(
         refused.message,
-        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
+        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate, owed and report"
     );
     let check: CapabilityName = "check".parse().unwrap();
     let answered = Rules.call(&host, &check, json!({})).unwrap();
     assert_eq!(
         answered,
-        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "patterns": [], "stated": [], "read": [], "warnings": []})
+        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "patterns": [], "trees": [], "contains": [], "stated": [], "read": [], "warnings": []})
     );
 }
 
@@ -656,7 +666,7 @@ fn a_rule_whose_check_is_not_a_string_is_an_invalid_type_and_one_left_out_is_mis
 /// A `rules/rule/v1` record on `src/*` whose checker is `checker`.
 fn ruled(checker: Value) -> Value {
     let mut rule = json!({
-        "$type": "rules/rule/v1",
+        "$type": "rules/rule/v2",
         "requirement": "R.",
         "purpose": "P.",
         "paths": ["src/*"],
@@ -722,4 +732,167 @@ fn the_schema_refuses_within_days_of_0_and_admits_1() {
             ),
         ],
     );
+}
+
+/// A `rules/rule/v2` record on `docs/*` whose checker is `checker`.
+fn ruled_v2(checker: Value) -> Value {
+    let mut rule = json!({
+        "$type": "rules/rule/v2",
+        "requirement": "R.",
+        "purpose": "P.",
+        "paths": ["docs/*"],
+    });
+    rule["checker"] = checker;
+    rule
+}
+
+/// A tree checker counting words by level, with `fields` added.
+fn tree(fields: &Value) -> Value {
+    with(
+        json!({"check": "tree", "unit": "words", "levels": [400, 800, 1600, 3200]}),
+        fields,
+    )
+}
+
+#[test]
+fn the_v2_schema_admits_a_tree_and_an_exists_rule_and_the_frozen_v1_schema_refuses_both() {
+    let v2 = shipped("rules/rule/v2");
+    let full = tree(&json!({"exclude": ["docs/decisions/*"], "links": true}));
+    for checker in [tree(&json!({})), full, json!({"check": "exists"})] {
+        v2.validate(&ruled_v2(checker.clone())).unwrap();
+        let mut v1 = ruled_v2(checker.clone());
+        v1["$type"] = json!("rules/rule/v1");
+        let refused = shipped("rules/rule/v1").validate(&v1).unwrap_err();
+        assert_eq!(refused.code(), Code::RecordInvalid, "{checker}");
+    }
+    let budget = json!({"check": "budget", "unit": "words", "max": 5});
+    let mut v1 = ruled_v2(budget.clone());
+    v1["$type"] = json!("rules/rule/v1");
+    shipped("rules/rule/v1").validate(&v1).unwrap();
+    v2.validate(&ruled_v2(budget)).unwrap();
+}
+
+#[test]
+fn the_v2_schema_refuses_a_tree_rule_with_bad_levels_or_another_kinds_field_and_admits_twins() {
+    let levels = |levels: Value| ruled_v2(tree(&json!({"levels": levels})));
+    pairs(
+        &shipped("rules/rule/v2"),
+        &[
+            (levels(json!([])), levels(json!([400]))),
+            (
+                levels(json!([1, 2, 3, 4, 5, 6, 7, 8, 9])),
+                levels(json!([1, 2, 3, 4, 5, 6, 7, 8])),
+            ),
+            (levels(json!([-1])), levels(json!([0]))),
+            (
+                ruled_v2(without(tree(&json!({})), "levels")),
+                ruled_v2(tree(&json!({}))),
+            ),
+            (
+                ruled_v2(without(tree(&json!({})), "unit")),
+                ruled_v2(tree(&json!({}))),
+            ),
+            (
+                ruled_v2(tree(&json!({"max": 5}))),
+                ruled_v2(tree(&json!({}))),
+            ),
+            (
+                ruled_v2(tree(&json!({"links": "yes"}))),
+                ruled_v2(tree(&json!({"links": false}))),
+            ),
+            (
+                ruled_v2(tree(&json!({"exclude": [""]}))),
+                ruled_v2(tree(&json!({"exclude": ["x"]}))),
+            ),
+            (
+                ruled_v2(json!({"check": "budget", "unit": "words", "max": 5, "levels": [1]})),
+                ruled_v2(json!({"check": "budget", "unit": "words", "max": 5})),
+            ),
+            (
+                ruled_v2(json!({"check": "exists", "unit": "words"})),
+                ruled_v2(json!({"check": "exists"})),
+            ),
+            (
+                ruled_v2(
+                    json!({"check": "pattern", "file": "/p.txt", "quote": "pattern", "unit": "words"}),
+                ),
+                ruled_v2(json!({"check": "pattern", "file": "/p.txt", "quote": "pattern"})),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_tree_and_an_exists_checker_read_as_their_kinds_and_this_board_applies_them() {
+    use records::Checker;
+    let read = |value: Value| serde_json::from_value::<Checker>(value).unwrap();
+    let tree = read(tree(&json!({"links": true})));
+    assert!(
+        matches!(&tree, Checker::Tree(rule) if rule.links == Some(true)),
+        "{tree:?}"
+    );
+    assert!(tree.applies());
+    let exists = read(json!({"check": "exists"}));
+    assert!(matches!(exists, Checker::Exists(_)), "{exists:?}");
+    assert!(exists.applies());
+    let later = read(json!({"check": "tree", "unit": "pages", "levels": [1]}));
+    assert!(!later.applies(), "{later:?}");
+}
+
+#[test]
+fn the_v2_schema_admits_a_contains_rule_except_lines_and_per_directory_and_refuses_bad_twins() {
+    let contains = |fields: &Value| with(json!({"check": "contains", "file": "/p.txt"}), fields);
+    let pattern = |fields: &Value| {
+        with(
+            json!({"check": "pattern", "file": "/p.txt", "quote": "pattern"}),
+            fields,
+        )
+    };
+    let budget = |fields: &Value| {
+        with(
+            json!({"check": "budget", "unit": "words", "max": 5}),
+            fields,
+        )
+    };
+    pairs(
+        &shipped("rules/rule/v2"),
+        &[
+            (
+                ruled_v2(contains(&json!({"each": "yes"}))),
+                ruled_v2(contains(&json!({"each": true}))),
+            ),
+            (
+                ruled_v2(without(contains(&json!({})), "file")),
+                ruled_v2(contains(&json!({}))),
+            ),
+            (
+                ruled_v2(contains(&json!({"quote": "pattern"}))),
+                ruled_v2(contains(&json!({"each": false}))),
+            ),
+            (
+                ruled_v2(pattern(&json!({"except": [""]}))),
+                ruled_v2(pattern(&json!({"except": ["src/owner/*"]}))),
+            ),
+            (
+                ruled_v2(contains(&json!({"except": ["src/owner/*"]}))),
+                ruled_v2(pattern(&json!({"except": ["src/owner/*"]}))),
+            ),
+            (
+                ruled_v2(budget(&json!({"unit": "pages"}))),
+                ruled_v2(budget(&json!({"unit": "lines"}))),
+            ),
+            (
+                ruled_v2(budget(&json!({"per": "folder"}))),
+                ruled_v2(budget(&json!({"per": "directory"}))),
+            ),
+            (
+                ruled_v2(tree(&json!({"unit": "pages"}))),
+                ruled_v2(tree(&json!({"unit": "lines"}))),
+            ),
+        ],
+    );
+    let mut v1 = ruled_v2(contains(&json!({})));
+    v1["$type"] = json!("rules/rule/v1");
+    let refused = shipped("rules/rule/v1").validate(&v1).unwrap_err();
+    assert_eq!(refused.code(), Code::RecordInvalid);
 }

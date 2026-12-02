@@ -83,3 +83,31 @@ fn a_record_read_without_its_id_parses_as_a_type_that_denies_unknown_fields_and_
     assert_eq!(record_without_id(malformed.as_bytes()).unwrap(), read);
     assert!(record_without_id(b"not json").is_err());
 }
+
+#[test]
+fn a_board_id_reads_and_spells_as_a_record_id_does() {
+    let id: BoardId = "01h8xgjwbwbkphmq0aqfj1kzy6".parse().unwrap();
+    assert_eq!(id.as_str(), "01h8xgjwbwbkphmq0aqfj1kzy6");
+    assert_eq!(id.to_string(), "01h8xgjwbwbkphmq0aqfj1kzy6");
+    let drawn = BoardId::from_bytes([0xab; 16]);
+    assert_eq!(drawn.as_str().len(), ID_CHARS);
+    assert_eq!(drawn.as_str().parse::<BoardId>(), Ok(drawn.clone()));
+    assert_eq!(
+        serde_json::to_string(&id).unwrap(),
+        r#""01h8xgjwbwbkphmq0aqfj1kzy6""#
+    );
+}
+
+#[test]
+fn text_that_is_not_a_canonical_id_is_no_board_id_and_says_so_by_its_key() {
+    for refused in [
+        "",
+        "team",
+        "01H8XGJWBWBKPHMQ0AQFJ1KZY6",
+        "81h8xgjwbwbkphmq0aqfj1kzy6",
+    ] {
+        let error = refused.parse::<BoardId>().unwrap_err();
+        assert!(error.to_string().starts_with("`board_id`"), "{error}");
+        assert!(serde_json::from_value::<BoardId>(serde_json::json!(refused)).is_err());
+    }
+}

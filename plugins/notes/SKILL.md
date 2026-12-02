@@ -46,27 +46,8 @@ their daily note back.
      failed; Reflect's desktop app or the next call pushes it. Do not call
      again to retry, because the text is already written. Tell the person
      the code.
-5. Fix what it refuses:
-   - `notes::repo::not_found`: no notes repo is at `--repo`, or there is
-     none. The `repos` field lists those there are.
-   - `notes::repo::no_personal`: no notes repo covers your remote, and not
-     exactly one is marked personal to take the note in its inbox. Nothing
-     was written. Ask the person which repo to use, and pass `--repo`.
-   - `notes::repo::ambiguous`: `daily` found no single repo covering your
-     remote. Ask the person which repo's note to read, and pass `--repo`.
-   - `notes::repo::invalid_record`: a notes repo's `notes-repo.json` is not
-     a valid record. Tell the person; the message says how to fix it.
-   - `board::config::invalid`: the person's Board config file is not valid,
-     such as a `day_start` that is not `HH:MM`. Tell the person.
-   - `notes::note::busy`: nothing was written. When `path` is under
-     `inbox/`, the inbox names were taken, so call again. Otherwise the note and its `.agent.md` file both hold edits
-     Reflect has not committed; ask the person to let Reflect save, then
-     call again.
-   - `notes::note::not_text`: the note is not UTF-8 text. Nothing was
-     written. Tell the person.
-   - `notes::board::refused` carrying a `board::sync::` code, such as
-     `board::sync::failed`: the first sync could not reach the remote, so
-     nothing was written. Tell the person. With `board::sync::merging`, a git
-     merge, rebase, cherry-pick or revert is in progress in the notes clone;
-     the person finishes or aborts it, and then you call again. `daily` does
-     not fail then: it returns the note with `unsynced` set to that code.
+5. Fix what it refuses; each refusal's message says what happened and what
+   to do. Tell the person about any refusal you cannot fix. When no single
+   notes repo covers your remote (`notes::repo::no_personal` or
+   `notes::repo::ambiguous`), ask the person which repo to use and pass
+   `--repo`; never guess one.

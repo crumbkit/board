@@ -26,10 +26,8 @@ may be on a phone, so keep each message short.
    before you add a task that search did not find.
 2. When one does, claim it with
    `tasks.claim --path <path> --session <your session's local_ id>` and
-   finish it with `tasks.done --path <path>`. On `tasks::task::held`,
-   another session holds the task: stop and tell the person. On
-   `tasks::repo::schema_stale`, the notes repo needs migrating: tell the
-   person the hint's commands, and work without the claim.
+   finish it with `tasks.done --path <path>`. When another session holds
+   the task, stop and tell the person.
 3. When none covers the work, add one. If the work goes through the changes
    plugin, run `changes.start` without `--task`, which adds the task.
    Otherwise run `tasks.add`.
@@ -68,20 +66,13 @@ may be on a phone, so keep each message short.
    stops. Then say how many were done, deferred and dropped.
 
 To add a task, run `board -C <board> tasks add --title '<title>'` with
-the fields the person gives, and `origin_unread` needs `--repo`. Give each
-task it waits on as its own `--after`, and each context as its own
-`--contexts`, so a task that follows two others is
-`board -C <board> tasks add --title 'Ship it' --after /tasks/agree-scope.md --after /tasks/build-it.md`.
-`--after none` says the task waits on nothing. A task the person should see
-off this Mac goes to the personal notes repo, such as
+the fields the person gives; `tasks add --help` describes each flag. A task
+the person should see off this Mac goes to the personal notes repo, such as
 `--repo /repos/personal`. The board's own tree, `--repo /`, stays on this
-Mac; use it only for tasks that belong with the board, such as queue items,
-with `--reason '<why>'`. Read `about` in the output, which says where the
-task went and whether it left this Mac, and tell the person when it did not.
-To point someone else at a task in a shared board, give its URI:
-`board -C <board> uri <path>` prints one, such as
-`board://acme/team-board/tasks/fix-login`, which `board get` reads from any
-clone the reader's known boards list.
+Mac; use it only for tasks that belong with the board, such as queue items.
+Read `about` in the output, which says where the task went, and tell the
+person when it did not leave this Mac. To point someone else at a task in a
+shared board, give the URI `board -C <board> uri <path>` prints.
 
 ## Sweep as a lead
 
@@ -105,16 +96,15 @@ such as your session's `local_` id as `--session`, in every call.
 
 ## Keep a project tree
 
-A project is a task with `kind: project`. Each task or project has at most one
-`parent`, so the work forms a tree, and a parent waits on the open tasks under
-it.
+Each task has at most one `parent`, so the work forms a tree, and a parent
+waits on the open tasks under it. A project is a record at
+`/projects/<name>.md` that lists its root tasks; start one with `board
+projects new` (the projects skill), never with `tasks add`, which refuses
+`--kind project` with `tasks::add::project_kind`.
 
 1. When agreed work belongs to a larger goal, add it under that goal:
    `tasks.add --title '<title>' --parent <path>`, with the path as
-   `tasks.tree` lists it. Start a project with `--kind project`, and
-   `--brief <path>` when it has a brief. A project with no mounted
-   repository keeps its plan in its body; `--text` writes the first plan,
-   and the plans skill's "A project's plan" says how to revise it.
+   `tasks.tree` lists it, and `--brief <path>` when it has a brief.
 2. A task that needs a project another task holds lists the project in
    `after`. Never give a task a second parent.
 3. Reshape the tree with `tasks.move --path <task> --parent <task>`, or
@@ -128,10 +118,11 @@ it.
    paths in its body: `tasks.ref --path <task> --add <path>`, and
    `--remove <path>` to drop one. A ref names a file in the task's own
    repository only. For something in another board, send an exchange
-   message (docs/guide/exchange.md) and name your copy of it. On
-   `tasks::ref::not_v3`, the task is v2. Existing tasks gain refs once
-   projects move to their own records; until then, name the path in a new
-   task from `tasks.add`.
+   message (docs/guide/exchange.md) and name your copy of it.
+6. To track a task in another board here, add a stand-in:
+   `tasks.add --title <your words> --stands-for <its path through a mount>`.
+   Its `through` shows the far task's title and status, and its status
+   follows the far task's until you mark it done or dropped.
 
 ## Edit
 
@@ -141,24 +132,17 @@ it.
    Change `refs` with `tasks.ref` instead, and never add a path in another
    board.
 3. Write it with `board -C <board> put --batch`, one JSON line on stdin:
-   `{"path": "<path>", "expect": "<blob>", "text": "<new text>"}`. On
-   `board::put::stale`, or `board::mount::stale` in `fields.refusals`, run
-   `board -C <board> mount update <mount>` for the mount case, then go back
-   to step 1 once.
+   `{"path": "<path>", "expect": "<blob>", "text": "<new text>"}`. When
+   the write is refused as stale, do what the message says, then go back to
+   step 1 once.
 4. Run `tasks.reviewed --path <path>`, which pushes the edit and sets
    `reviewed`.
 
-## Results
+## Refusals and results
 
-  `tasks::repo::not_pushed` means `--push false` kept the write on this
-  machine. Any other code but `tasks::repo::not_synced` means the write is
-  committed on this machine only, and a later call pushes it. Tell the
-  person the code once, and go on.
-- `tasks::task::finished`: the task was finished elsewhere. Go on.
-- `tasks::task::held`: another owner holds the task. Go on.
-- `tasks::repo::schema_stale`: the notes repo stores a task schema from
-  before the shapes migration, so no claim there can be stored. Tell the
-  person the commands the refusal's hint names, and go on without the claim.
-- `tasks::task::busy`: call again once; then tell the person, and go on.
+A refusal's or warning's message names its next step. In a sweep, tell the
+person a code once and go on to the next task. These need judgement:
+
+- `tasks::task::busy`: call again once, then tell the person.
 - `tasks::task::not_plain` or `tasks::task::not_task`: offer Edit.
-- Any other code: tell the person the message, and go on.
+- `tasks::repo::schema_stale`: work on without the claim.

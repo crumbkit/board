@@ -157,6 +157,15 @@
       "budget": null
     },
     {
+      "rule": "listings/show-ids",
+      "applies_to": "board id show",
+      "reason": "a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for",
+      "costs": [
+        "An agent runs the command once for each id."
+      ],
+      "budget": null
+    },
+    {
       "rule": "suite/skip",
       "applies_to": "Check::Help",
       "reason": "board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted",
@@ -485,6 +494,11 @@
       "declaration": "document-name",
       "applies_to": "board id find",
       "declares": "The command prints board/id-find-report/v2, where its path gives the name id-find."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board id show",
+      "declares": "The command prints board/id-show-report/v1, where its path gives the name id-show."
     },
     {
       "declaration": "document-name",

@@ -147,10 +147,15 @@ fn rendered(printer: Printer, report: &InitReport, personal: Option<&Personal>) 
         Some(note) => answer.note(note),
         None => answer,
     };
+    let answer = if report.no_board_id {
+        answer.note(crate::run::NO_BOARD_ID)
+    } else {
+        answer
+    };
     printer.print(render::INIT, Ok(answer))
 }
 
 /// The note after `init` made a board.
 const INIT_NEXT: &str = "next: run `board check`; it checks every file and says how to fix any it cannot read. Then commit .board/board.json";
 /// The note after `init --personal` changed something.
-const PERSONAL_NEXT: &str = "next: run `board --personal tasks add --kind project --title '<title>'`, or ask Claude Code to add a project with the tasks skill";
+const PERSONAL_NEXT: &str = "next: run `board --personal plugin enable projects`, then `board --personal projects new --name <name> --title '<title>'`, or ask Claude Code to add a project with the projects skill";

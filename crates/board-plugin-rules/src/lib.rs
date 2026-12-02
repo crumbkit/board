@@ -9,8 +9,10 @@ mod for_stage;
 mod glob;
 mod index;
 mod judged;
+mod marker;
 mod migrate;
 mod overlap;
+mod owed;
 mod pattern;
 pub mod records;
 mod rename;
@@ -27,8 +29,10 @@ use board_plugin::shape::{Record, schema_of};
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use records::{FORMER_SCHEMAS, GroupRecord, RENAMED, RuleRecord, SourceRecord};
-use report::{REPORT_V1, REPORT_V1_SCHEMA, ReportRecord};
+use records::{
+    FORMER_SCHEMAS, GroupRecord, RENAMED, RULE_V1, RULE_V1_SCHEMA, RuleRecord, SourceRecord,
+};
+use report::{REPORT_V1, REPORT_V1_SCHEMA, REPORT_V2, REPORT_V2_SCHEMA, ReportRecord};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Rules;
@@ -47,8 +51,13 @@ impl Plugin for Rules {
             (name, schema)
         };
         let settings = SchemaSettings::draft2020_12;
+        let committed = |text: &str| -> Value {
+            serde_json::from_str(text).expect("a committed schema; a test reads it")
+        };
         let shipped = [
             schema(RuleRecord::TYPE, schema_of::<RuleRecord>(settings())),
+            // The rule type Board 0.1.9 released, frozen.
+            schema(RULE_V1, committed(RULE_V1_SCHEMA)),
             schema(SourceRecord::TYPE, schema_of::<SourceRecord>(settings())),
             schema(GroupRecord::TYPE, schema_of::<GroupRecord>(settings())),
             // Every key of a report is present, and null means none.
@@ -56,12 +65,9 @@ impl Plugin for Rules {
                 ReportRecord::TYPE,
                 schema_of::<ReportRecord>(settings().for_serialize()),
             ),
-            // The report Board 0.1.3 printed, kept for readers of old reports.
-            schema(
-                REPORT_V1,
-                serde_json::from_str(REPORT_V1_SCHEMA)
-                    .expect("a committed schema; a test reads it"),
-            ),
+            // The reports Board 0.1.9 and 0.1.3 printed, kept for readers of old reports.
+            schema(REPORT_V2, committed(REPORT_V2_SCHEMA)),
+            schema(REPORT_V1, committed(REPORT_V1_SCHEMA)),
         ];
         let former = (RENAMED.iter().zip(FORMER_SCHEMAS)).map(|((old, _), text)| {
             schema(
@@ -94,11 +100,12 @@ impl Plugin for Rules {
             "evaluate" => evaluate::evaluate(host, &input),
             "from-standards" => standards::from_standards(host, &input),
             "migrate" => migrate::migrate(host, &input),
+            "owed" => owed::owed(host, &input),
             "report" => report::report(host, &input),
             other => Err(PluginError {
                 code: "rules::call::unknown_capability".to_owned(),
                 message: format!(
-                    "rules offers no capability {other}; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
+                    "rules offers no capability {other}; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate, owed and report"
                 ),
                 fields: Map::new(),
                 hint: None,
@@ -119,16 +126,32 @@ fn logical(path: &str) -> Result<LogicalPath, PluginError> {
 /// What the `check` capability does, as its manifest describes it.
 const CHECK: &str = "Check the rules under a path, `/` when left out, measuring only the files \
     under it. A rule with no checker is described. `passed` is false when a budget is over, a pin \
-    is behind, a file is unreadable or a zero rule's measures are not all 0 in its suite's latest \
-    run; fails when a rule is degraded or a version checker's capture is invalid.";
+    is behind, a pattern matches, a doc is over its tree level's budget, too deep or unreached, a \
+    link is broken, a repository lacks a file an exists rule requires, a file is unreadable, a \
+    zero rule's measures are not all 0 in its suite's latest run, an owed marker names no \
+    obligation that lists its file, or a file an obligation lists holds no owed marker; fails \
+    when a rule is degraded or a version checker's capture or pattern is invalid.";
+
+/// What the `owed` capability does, as its manifest describes it, with
+/// the commands help shows at its top.
+const OWED: &str = "Each obligation that reaches a file of a mounted repository under a path, \
+    `/` when left out: its summary, owed_by and close line, the file, line and next step of each \
+    marker that names it, and each file it lists that holds no marker, those with an unmarked file \
+    first; then each marker that names no obligation listing its file. A marker is a comment \
+    holding `owed`, a colon, the rule's path, ` - ` and the next step. It exits 0 whatever it \
+    finds; `rules check` fails on a finding. Examples:\n\
+    board rules owed --path /repos/app\n\
+    board rules owed";
 
 /// The record types the plugin ships: its own, then those before the
 /// rename.
-const TYPES: [&str; 7] = [
+const TYPES: [&str; 9] = [
     RuleRecord::TYPE,
+    RULE_V1,
     SourceRecord::TYPE,
     GroupRecord::TYPE,
     ReportRecord::TYPE,
+    REPORT_V2,
     REPORT_V1,
     RENAMED[0].0,
     RENAMED[1].0,
@@ -136,7 +159,7 @@ const TYPES: [&str; 7] = [
 
 /// What the `report` capability does, as its manifest describes it, with
 /// the commands help shows at its top.
-const REPORT: &str = "Print one rules/report/v2 document of every rule, group and compliance \
+const REPORT: &str = "Print one rules/report/v3 document of every rule, group and compliance \
     suite that reaches a repository: each rule's result, each group's rolled-up state, each \
     suite's newest clean full run and the commits since it, where the repository's own rules \
     differ from the imposed set, every refusal, and the GitHub Actions run that made it, null \
@@ -146,7 +169,7 @@ const REPORT: &str = "Print one rules/report/v2 document of every rule, group an
     board rules report --path /repos/app --repository owner/app   # clone without origin\n\
     board rules report --path /repos/app --imposed /rules/imposed # set not at /rules\n\
     board rules report --path /                                   # repository is its own board\n\
-    board schemas show rules/report/v2";
+    board schemas show rules/report/v3";
 
 fn manifest() -> Value {
     let settings = || SchemaSettings::draft2020_12().for_serialize();
@@ -240,7 +263,7 @@ fn manifest() -> Value {
                 "openWorldHint": false,
             },
             "_meta": {},
-        }, report_capability(), for_stage_capability()],
+        }, owed_capability(), report_capability(), for_stage_capability()],
     })
 }
 
@@ -265,6 +288,23 @@ fn for_stage_capability() -> Value {
         "description": FOR_STAGE,
         "inputSchema": schema_of::<for_stage::Input>(SchemaSettings::draft2020_12()),
         "outputSchema": schema_of::<for_stage::Output>(SchemaSettings::draft2020_12().for_serialize()),
+        "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+        },
+        "_meta": {},
+    })
+}
+
+/// The `owed` capability, as the manifest lists it.
+fn owed_capability() -> Value {
+    json!({
+        "name": "owed",
+        "description": OWED,
+        "inputSchema": schema_of::<owed::Input>(SchemaSettings::draft2020_12()),
+        "outputSchema": schema_of::<owed::Output>(SchemaSettings::draft2020_12().for_serialize()),
         "annotations": {
             "readOnlyHint": true,
             "destructiveHint": false,

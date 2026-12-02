@@ -980,6 +980,16 @@ board check /projects/p
   run board get /projects/p --json
     exits 0
 
+board put /.board/board
+  fails with board::config::board_id_changed
+  run board id show
+    exits 0
+
+board uri --by-id /projects/p
+  fails with board::uri::no_board_id
+  run board id show --apply
+    exits 0
+
 codes that no start provokes:
   board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
@@ -992,6 +1002,8 @@ codes that no start provokes:
   board::upgrade::release_unreachable: upgrade check must fail to reach github.com with no cache under 7 days old; board-ops/src/upgrade/tests.rs asks offline
   board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
+  board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
+  board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names
   board::refs::target_changed: a target must change between the check and the read of its fields; board-cli/src/tests/refs.rs changes one between two answers
   board::sync::timeout: the CLI's 60-second git limit is too slow for a test; board-tree/src/tests/syncing.rs uses a 5-second limit

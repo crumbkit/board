@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 34] = [
+pub const NOT_REPRODUCED: [(Code, &str); 36] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -78,6 +78,16 @@ pub const NOT_REPRODUCED: [(Code, &str); 34] = [
         Code::PutHeadMoved,
         "HEAD must move in the middle of a put; \
          board-tree/src/tests/commits.rs moves it between staging and commit",
+    ),
+    (
+        Code::PutCredential,
+        "the checks run board with no cache directory, so no write is scanned for credentials; \
+         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks",
+    ),
+    (
+        Code::PutUnscanned,
+        "the checks run board with no cache directory, so no write is scanned for credentials; \
+         board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing",
     ),
     (
         Code::PutNameTaken,
@@ -172,8 +182,9 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 105] = [
+pub const NOT_CHECKED: [(Code, &str); 109] = [
     (Code::IdChanged, PUT),
+    (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
     (Code::IdExhausted, PUT),
     (
@@ -274,6 +285,8 @@ pub const NOT_CHECKED: [(Code, &str); 105] = [
         "type add refuses a schema with it; check compiles each schema alone",
     ),
     (Code::PutStale, PUT),
+    (Code::PutCredential, PUT),
+    (Code::PutUnscanned, PUT),
     (Code::PutLocked, PUT),
     (Code::PutThroughMount, PUT),
     (Code::MountNotAncestor, PUT),
@@ -349,6 +362,10 @@ pub const NOT_CHECKED: [(Code, &str); 105] = [
     (Code::SkillsNotBoard, SKILLS),
     (Code::SkillsWriteFailed, SKILLS),
     (Code::UriNoRemote, URI),
+    (
+        Code::UriNoBoardId,
+        "only uri --by-id gives it, in a board that holds no id; check names no board by its id",
+    ),
     (Code::UriNotFound, URI),
     (Code::UriAmbiguous, URI),
     (Code::UriInvalid, URI),

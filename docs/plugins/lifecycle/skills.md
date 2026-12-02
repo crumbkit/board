@@ -6,8 +6,13 @@ writes them.
 
 A plugin's skill is `plugins/<plugin>/SKILL.md`, named after the plugin,
 with its `README.md`, or a folder `plugins/<plugin>/skills/<skill>/` holding
-a `SKILL.md`. The build script embeds every file of each skill whose
-plugin's cargo feature the build enables, so a new skill needs no code.
+a `SKILL.md`. A plugin's own skill also ships the guide leaves in
+`plugins/<plugin>/guide/`, which it links and installs as `guide/<path>`:
+each regular `.md` file at any depth that is not hidden and sits in no
+hidden folder. A symlink there is never followed or shipped. The leaves are
+not skills, and `cargo xtask lint` holds each one to the skills budget. The
+build script embeds every file of each skill whose plugin's cargo feature
+the build enables, so a new skill needs no code.
 
 `board skills install` writes each skill into `<dir>/<name>/`, with a
 `.board-skill` marker holding one line, `board <version> <skill>`, which

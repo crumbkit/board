@@ -289,6 +289,7 @@ fn every_listing_command_takes_limit_and_all() {
         "mount update",
         "repo add",
         "id find",
+        "id show",
         "plugin enable",
         "upgrade check",
         "upgrade apply",

@@ -74,10 +74,17 @@ The plan covers ...
   (docs/guide/exchange.md). Its schema marks each entry `x-board-local`, so
   `board check` reports one that resolves through a mount as
   `board::ref::through_mount`, and the task is still listed. `ref` edits it.
+- `stands_for` names a `foreign/ref/v1` record in the task's own
+  repository, the foreign reference of a task in another board that this
+  task stands for (plugins/foreign/README.md). Its schema marks it
+  `x-board-local`, so `board check` reports one that resolves through a
+  mount as `board::ref::through_mount`, and one that names another type as
+  `board::ref::wrong_type`. `add --stands-for` sets it; Stand-in tasks says
+  how readers show it.
 - `brief` names a project's brief, such as `/projects/flows/README.md`, a
   reference to any file in the repo. A v3 task's `parent` and `after` may
   name a v2 or a v3 task.
-- `tasks/task/v2` is v3 without `refs` and with `kind`: `task`, as when it
+- `tasks/task/v2` is v3 without `refs` and `stands_for`, and with `kind`: `task`, as when it
   is left out, or `project`. A project task stays v2 until projects move to
   their own records. A v2 task's `parent` and `after` accept a v2 task
   only, so `board check` reports a v2 task whose `parent` or `after` names
@@ -206,7 +213,9 @@ given; `--after none` alone writes an empty list. They may also come as JSON
 on stdin, when no flag is given. `--repo` names the
 repo. Otherwise it is the one repo whose record covers the remote, from
 `--remote` or the caller's `origin`, else the personal repo, else `/`.
-`--parent <path>`, `--kind project` and `--brief <path>` write those fields.
+`--parent <path>` and `--brief <path>` write those fields. `--kind project`
+is refused with `tasks::add::project_kind`, whose hint names `board projects
+new`, because a project is a `projects/project/v1` record.
 `--parent`, `--brief` and each `--after` take paths in the board, as `tree`
 lists them, and are written as paths in the task's own repo. A path in another repo is refused
 with `tasks::add::cross_repo`, and a parent that holds no task with
@@ -344,6 +353,42 @@ stays unpushed too. `unpushed` is then `tasks::repo::not_pushed`, and the
 next write call that pushes, such as `reviewed` or a `done` without the flag,
 pushes the commits. `tasks.available` syncs without pushing, so it does not
 push them.
+
+## Stand-in tasks
+
+A task in the board's own tree can stand for a task in another board, so
+that board's work is tracked here without moving it.
+`add --title <title> --stands-for <path>`, with the far task's path through
+a mount such as `/repos/notes-personal/tasks/x.md`, calls `foreign.add`
+with the title and that target, which writes `/foreign/<slug>` or finds
+the foreign reference that already stands for the far task, and then
+writes the task with `stands_for` naming it. The title stays the local
+task's own words. The task goes to the board's own tree, beside
+`/foreign/`, without `--reason`; `--repo` naming a notes repo is refused
+with `tasks::stands_for::not_local`, writing nothing. A refusal of
+`foreign.add`, such as a far task with no id, is
+`tasks::stands_for::refused`, with the foreign plugin's code in
+`fields.code`, and no task is written. When the task write fails after
+`foreign.add` wrote, the reference stays, and the next call finds it
+unchanged.
+
+`available` and `tree` give each task a `through`, null for a task that
+stands for nothing. For a stand-in, they call `foreign.resolve` once for
+every 200 stand-ins they read, and `through` holds the row's `state`,
+`read`, `title` and `status`, read live and never stored. The foreign
+references are read first, so a stand-in whose reference names nothing or
+holds another type is `{"unavailable": "foreign::ref::not_found"}` or
+`{"unavailable": "foreign::ref::wrong_type"}` alone, and the other
+stand-ins still resolve. When `foreign.resolve` refuses a reference by its
+path, the stand-ins for it are unavailable with that code and the call
+runs again without it; when it fails otherwise, every stand-in of the call
+is `{"unavailable": <code>}`. A stand-in's `status` is its own when that is
+`done` or `dropped`, else the far task's when `state` is `resolved` and
+that status is `open`, `done` or `dropped`, else its own. A far status
+outside those three, such as another type's, sets `through.status_ignored`
+to true. `available` lists a stand-in only while its status is `open`.
+`title` stays the local title. `done`, `drop` and the other write calls
+change only the local task.
 
 ## Refs
 

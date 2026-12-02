@@ -52,6 +52,16 @@ impl Repository {
         }
     }
 
+    /// The bytes the `/`-separated `file` holds in HEAD's tree; `None`
+    /// where HEAD lacks it, there is no HEAD, or it is over the record
+    /// size limit.
+    pub fn head_bytes(&self, file: &str) -> Result<Option<Vec<u8>>, GitError> {
+        match self.blob_at(self.head()?, file)? {
+            Some(blob) => self.read_blob(blob),
+            None => Ok(None),
+        }
+    }
+
     /// The blob the `/`-separated `file` holds at `commit`; `None` where it
     /// is absent or `commit` is `None`.
     fn blob_at(&self, commit: Option<ObjectId>, file: &str) -> Result<Option<ObjectId>, GitError> {

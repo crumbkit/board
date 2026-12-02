@@ -2,7 +2,8 @@
 
 This file holds detail for docs/architecture.md. It says how a logical path
 names an entry, how resolution follows links and mounts, and which paths a
-write refuses.
+write refuses. architecture/paths/service-map/README.md says where the
+service-map plugin's records live.
 
 ## Logical paths
 

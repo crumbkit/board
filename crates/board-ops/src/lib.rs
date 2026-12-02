@@ -13,6 +13,7 @@ mod checkout;
 mod effects;
 mod enable;
 mod get_note;
+pub mod gitleaks;
 mod history;
 mod host;
 mod id;
@@ -39,8 +40,8 @@ mod verdict;
 mod version;
 
 pub use board_index::{
-    Budget, Fallback, Timings, Unmarked, append_timing, read_timings, scratch_directory,
-    source_name, stamp_timing, take_unmarked, timing_stamped,
+    Budget, Fallback, Timings, Unmarked, append_timing, kept_reached, read_timings,
+    scratch_directory, source_name, stamp_timing, take_unmarked, timing_stamped,
 };
 
 pub use crate::about::{ABOUT_ROWS, AboutReport, NEAREST, Resolved, Row, Section, SectionRows};
@@ -59,7 +60,7 @@ pub use crate::host::{
     BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
     Variables, literal,
 };
-pub use crate::id::{IDS_SINCE, IdRefused, Located};
+pub use crate::id::{BoardIdReport, IDS_SINCE, IdRefused, Located, board_id_at};
 pub use crate::index::{RefreshError, Refreshed};
 pub use crate::init::{InitError, InitReport, PERSONAL_PLUGINS, init};
 pub use crate::known::{
@@ -76,9 +77,9 @@ pub use crate::plugins::{
     SchemaProblem,
 };
 pub use crate::put::{
-    Bulk, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED, Mended, Mending, Mends,
-    Named, PutError, PutReport, Referrer, Referrers, Refused, Removed, Removing, Unmatched, Vars,
-    With, Written, folder_text,
+    Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
+    Mended, Mending, Mends, Named, PutError, PutReport, Redacted, Referrer, Referrers, Refused,
+    Removed, Removing, Unmatched, Vars, With, Written, folder_text, shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};

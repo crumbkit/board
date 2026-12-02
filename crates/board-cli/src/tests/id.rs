@@ -130,3 +130,115 @@ fn a_command_line_put_keeps_a_given_id_that_its_schema_does_not_name() {
     ));
     assert_eq!(answer["id"], ONE);
 }
+
+/// The test board, set not to commit, whose `min_board` is `min_board`.
+fn configured(min_board: &str) -> Scenario {
+    let scenario = board();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {min_board}}}"#
+    );
+    scenario.write(".board/board.json", Item::File(&config));
+    scenario
+}
+
+#[test]
+fn id_show_says_a_board_has_no_id_and_with_apply_writes_one_that_a_rerun_keeps() {
+    let scenario = configured(r#""0.0.0""#);
+    let run = |arguments: &[&str]| board_cached(scenario.workdir(), None, arguments);
+    let none = run(&["id", "show"]);
+    assert_eq!(none.code, 0, "{}", text(&none.stderr));
+    assert!(
+        text(&none.stdout).contains("no board id"),
+        "{}",
+        text(&none.stdout)
+    );
+    assert!(text(&none.stdout).contains("board id show --apply"));
+    let unwritten = json(&run(&["id", "show", "--json"]));
+    assert_eq!(unwritten["schema"], "board/id-show-report/v1");
+    assert_eq!(
+        unwritten["data"],
+        serde_json::json!({"board_id": null, "written": false})
+    );
+    let applied = json(&run(&["id", "show", "--apply", "--json"]));
+    assert_eq!(applied["data"]["written"], true, "{applied}");
+    let id = applied["data"]["board_id"].as_str().unwrap().to_owned();
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{id}");
+    let again = run(&["id", "show", "--apply"]);
+    assert_eq!(text(&again.stdout), format!("{id}\n"));
+    let printed = run(&["id", "show"]);
+    assert_eq!(text(&printed.stdout), format!("{id}\n"));
+}
+
+#[test]
+fn uri_by_id_prints_the_records_uri_by_its_boards_id_and_a_board_with_none_is_refused() {
+    let scenario = configured(&format!(r#"{{"board_id": "{ONE}"}}"#));
+    let printed = board_cached(scenario.workdir(), None, &["uri", "--by-id", "/tasks/a"]);
+    assert_eq!(printed.code, 0, "{}", text(&printed.stderr));
+    assert_eq!(text(&printed.stdout), format!("board://~{ONE}/tasks/a\n"));
+    let plain = configured(r#""0.0.0""#);
+    let refused = board_cached(plain.workdir(), None, &["uri", "--by-id", "/tasks/a"]);
+    assert_eq!(refused.code, 1, "{}", text(&refused.stderr));
+    assert!(
+        text(&refused.stderr).contains("board::uri::no_board_id"),
+        "{}",
+        text(&refused.stderr)
+    );
+    assert!(text(&refused.stderr).contains("board id show --apply"));
+}
+
+/// A hand edit that leaves `board_id` malformed keeps the board readable:
+/// get, log and check run, a write is refused as a `min_board` this Board
+/// cannot read, and restoring the file from the commit `log` names gives
+/// writes back.
+#[test]
+fn a_malformed_board_id_keeps_reads_and_restoring_the_file_from_its_log_lets_writes_run() {
+    let scenario = board();
+    scenario.identified();
+    let held = format!(r#"{{"$type": "board/config/v1", "min_board": {{"board_id": "{ONE}"}}}}"#);
+    let task = r#"{"$type": "lr/task/v1", "title": "a"}"#;
+    let files = [(".board/board.json", held.as_str()), ("tasks/a.json", task)];
+    let commit = scenario.commit(&files);
+    for (path, text) in files {
+        scenario.write(path, Item::File(text));
+    }
+    let edited = held.replace(ONE, &ONE.to_uppercase());
+    scenario.write(".board/board.json", Item::File(&edited));
+    let run = |arguments: &[&str]| board_cached(scenario.workdir(), None, arguments);
+    for arguments in [
+        &["get", "/tasks/a"][..],
+        &["log", "/.board/board"],
+        &["check"],
+    ] {
+        let read = run(arguments);
+        assert_eq!(read.code, 0, "{arguments:?}: {}", text(&read.stderr));
+    }
+    let logged = text(&run(&["log", "/.board/board"]).stdout);
+    assert!(logged.contains(&commit.to_string()), "{logged}");
+    let record = br#"{"$type": "lr/task/v1", "title": "b"}"#;
+    let refused = board_with(scenario.workdir(), None, &["put", "/tasks/b"], record);
+    assert_eq!(refused.code, 1);
+    assert!(
+        text(&refused.stderr).contains("board::config::min_board_unreadable"),
+        "{}",
+        text(&refused.stderr)
+    );
+    // The refusal names the recovery: `board log /.board/board` names the
+    // commit, and `git checkout <commit> -- .board/board.json` writes the
+    // file as that commit holds it.
+    for named in [
+        "board log /.board/board",
+        "git checkout <commit> -- .board/board.json",
+    ] {
+        assert!(
+            text(&refused.stderr).contains(named),
+            "{}",
+            text(&refused.stderr)
+        );
+    }
+    let committed = scenario.head().unwrap().files[".board/board.json"].clone();
+    assert_eq!(scenario.head().unwrap().id, commit);
+    let committed = String::from_utf8(committed).unwrap();
+    scenario.write(".board/board.json", Item::File(&committed));
+    let written = board_with(scenario.workdir(), None, &["put", "/tasks/b"], record);
+    assert_eq!(written.code, 0, "{}", text(&written.stderr));
+}
