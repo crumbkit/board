@@ -21,7 +21,7 @@ use crate::records::{Checker, Kind, ShowAt, Tree};
 mod links;
 mod repositories;
 
-pub(crate) use repositories::{add_holding, mounts, named, repository_of};
+pub(crate) use repositories::{add_holding, holds, mounts, named, repository_of};
 use repositories::{level, within};
 
 /// The control's tree checker, when `check` applies it: one this Board

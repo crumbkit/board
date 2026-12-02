@@ -366,15 +366,17 @@
       }
     },
     "crates/board-plugin-rules/types/rules/report/v3.schema.json": {
-      "shape": "8133a3baf39eeffc02158e3dd9731885cde1e21b",
+      "shape": "490969df4d0f1c22ff57a68af872ec9daf59f51c",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ],
         "/$defs/BudgetChecker/properties/unit/enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ],
         "/$defs/Differs/properties/fields/items/enum": [
           "requirement",
@@ -407,7 +409,8 @@
           "version",
           "zero",
           "tree",
-          "exists"
+          "exists",
+          "contains"
         ],
         "/$defs/Row/properties/kind/enum": [
           "standing",
@@ -425,6 +428,7 @@
           "matched",
           "unlinked",
           "missing",
+          "lacking",
           "written",
           "unmeasured",
           "unreadable"
@@ -448,7 +452,8 @@
         ],
         "/$defs/TreeChecker/properties/unit/enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       }
     },
@@ -505,15 +510,17 @@
       }
     },
     "crates/board-plugin-rules/types/rules/rule/v2.schema.json": {
-      "shape": "6a9ee7a6aa6e96b7ecf4e654f4fb3c2d46487b3f",
+      "shape": "df091c3ca20b5d1c90aeb74307aaf0543a7a4aa9",
       "enums": {
         "/$defs/BudgetChecker/properties/per/enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ],
         "/$defs/BudgetChecker/properties/unit/enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ],
         "/$defs/Checker/properties/check/enum": [
           "budget",
@@ -522,7 +529,8 @@
           "version",
           "zero",
           "tree",
-          "exists"
+          "exists",
+          "contains"
         ],
         "/$defs/PatternChecker/properties/quote/enum": [
           "match-only",
@@ -549,7 +557,8 @@
         ],
         "/$defs/TreeChecker/properties/unit/enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ],
         "/properties/kind/enum": [
           "standing",
@@ -16398,8 +16407,10 @@
         ],
         "requires": [
           [
+            "contains",
             "measured",
             "passed",
+            "patterns",
             "read",
             "stated",
             "trees",
@@ -16453,6 +16464,182 @@
           "boolean"
         ]
       },
+      "output.contains": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "binary",
+            "each",
+            "files",
+            "kind",
+            "lacking",
+            "missing",
+            "omitted",
+            "requirement",
+            "rule",
+            "show",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.contains[].binary": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.contains[].files": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "standing",
+          "obligation"
+        ]
+      },
+      "output.contains[].lacking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "line",
+            "omitted",
+            "repositories"
+          ]
+        ]
+      },
+      "output.contains[].lacking[].files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[].files[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].lacking[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].lacking[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.contains[].lacking[].repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[].repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].missing": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].missing[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.contains[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].requirement": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].show": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      },
+      "output.contains[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.contains[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.contains[].unreadable[].file": {
+        "type": [
+          "string"
+        ]
+      },
       "output.measured": {
         "type": [
           "array"
@@ -16482,7 +16669,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.measured[].close": {
@@ -16556,7 +16744,8 @@
           "string"
         ],
         "enum": [
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.measured[].requirement": {
@@ -16616,9 +16805,347 @@
           "integer"
         ]
       },
+      "output.owed": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "orphans",
+            "rules"
+          ]
+        ]
+      },
+      "output.owed.orphans": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.orphans[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file",
+            "line",
+            "rule",
+            "why"
+          ]
+        ]
+      },
+      "output.owed.orphans[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.owed.orphans[].next": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].why": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "markers",
+            "rule",
+            "unmarked",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.owed.rules[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].markers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].markers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "next"
+          ]
+        ]
+      },
+      "output.owed.rules[].markers[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].markers[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.owed.rules[].markers[].next": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].note": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].summary": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].unmarked[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code"
+          ]
+        ]
+      },
+      "output.owed.rules[].unmarked[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].pattern": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].why": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.owed.rules[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.owed.rules[].unreadable[].file": {
+        "type": [
+          "string"
+        ]
+      },
       "output.passed": {
         "type": [
           "boolean"
+        ]
+      },
+      "output.patterns": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "findings",
+            "kind",
+            "omitted",
+            "requirement",
+            "rule",
+            "show",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.patterns[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].files": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.patterns[].findings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[].findings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "text"
+          ]
+        ]
+      },
+      "output.patterns[].findings[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].findings[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.patterns[].findings[].pattern": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].findings[].text": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "standing",
+          "obligation"
+        ]
+      },
+      "output.patterns[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.patterns[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].requirement": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].show": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      },
+      "output.patterns[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.patterns[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.patterns[].unreadable[].file": {
+        "type": [
+          "string"
         ]
       },
       "output.read": {
@@ -17389,6 +17916,7 @@
           "zero",
           "tree",
           "exists",
+          "contains",
           null
         ]
       },
@@ -17551,7 +18079,23 @@
           "version",
           "zero",
           "tree",
-          "exists"
+          "exists",
+          "contains"
+        ]
+      },
+      "output.rules[].checker.each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.rules[].checker.except": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.except[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].checker.exclude": {
@@ -17605,7 +18149,8 @@
         ],
         "enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.rules[].checker.quote": {
@@ -17633,7 +18178,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.rules[].checker.within_days": {
@@ -18509,6 +19055,7 @@
         "requires": [
           [
             "behind",
+            "lacking",
             "matched",
             "missing",
             "missing_measure",
@@ -18526,6 +19073,11 @@
         ]
       },
       "output.groups[].counts.behind": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].counts.lacking": {
         "type": [
           "integer"
         ]
@@ -18763,6 +19315,7 @@
             "id",
             "judged_by",
             "kind",
+            "lacking",
             "max",
             "missing",
             "omitted",
@@ -18879,7 +19432,23 @@
           "version",
           "zero",
           "tree",
-          "exists"
+          "exists",
+          "contains"
+        ]
+      },
+      "output.rules[].checker.each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.rules[].checker.except": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.except[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].checker.exclude": {
@@ -18933,7 +19502,8 @@
         ],
         "enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.rules[].checker.quote": {
@@ -18961,7 +19531,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.rules[].checker.within_days": {
@@ -19047,6 +19618,43 @@
           "obligation"
         ]
       },
+      "output.rules[].lacking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].lacking[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "line",
+            "omitted"
+          ]
+        ]
+      },
+      "output.rules[].lacking[].files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].lacking[].files[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].lacking[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].lacking[].omitted": {
+        "type": [
+          "integer"
+        ]
+      },
       "output.rules[].max": {
         "type": [
           "integer",
@@ -19073,6 +19681,7 @@
             "broken_links",
             "files",
             "findings",
+            "lacking",
             "over",
             "over_level",
             "pins",
@@ -19097,6 +19706,11 @@
         ]
       },
       "output.rules[].omitted.findings": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.lacking": {
         "type": [
           "integer"
         ]
@@ -19287,6 +19901,7 @@
           "matched",
           "unlinked",
           "missing",
+          "lacking",
           "written",
           "unmeasured",
           "unreadable"

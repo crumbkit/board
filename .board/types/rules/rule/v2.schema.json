@@ -1,7 +1,7 @@
 {
   "$defs": {
     "BudgetChecker": {
-      "description": "A budget rule: a limit on the words or bytes of the files the control\napplies to, or of the text `evaluate` is given.",
+      "description": "A budget rule: a limit on the words, bytes or lines of the files the\ncontrol applies to, or of the text `evaluate` is given.",
       "else": {
         "not": {
           "anyOf": [
@@ -30,24 +30,26 @@
       },
       "properties": {
         "max": {
-          "description": "The most words or bytes allowed.",
+          "description": "The most words, bytes or lines allowed.",
           "minimum": 0,
           "type": "integer"
         },
         "per": {
           "default": "total",
-          "description": "`total`, the default, to sum the files' usage, or `file` to hold\neach file on its own within `max`.",
+          "description": "`total`, the default, to sum the files' usage, `file` to hold each\nfile on its own within `max`, or `directory` to hold each directory\nthat holds a file the rule reaches within `max`, counting only the\nfiles directly inside it.",
           "enum": [
             "total",
-            "file"
+            "file",
+            "directory"
           ],
           "type": "string"
         },
         "unit": {
-          "description": "What the budget counts: `words`, separated by any whitespace, or\n`bytes`.",
+          "description": "What the budget counts: `words`, separated by any whitespace,\n`bytes`, or `lines`, each ended by a newline, and a last line with\nnone.",
           "enum": [
             "words",
-            "bytes"
+            "bytes",
+            "lines"
           ],
           "type": "string"
         }
@@ -80,6 +82,26 @@
           "$ref": "#/$defs/TreeChecker"
         },
         {
+          "$ref": "#/$defs/ContainsChecker"
+        },
+        {
+          "not": {
+            "not": {
+              "properties": {
+                "check": {
+                  "enum": [
+                    "pattern",
+                    "contains"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "file"
+            ]
+          }
+        },
+        {
           "not": {
             "not": {
               "properties": {
@@ -97,7 +119,7 @@
           }
         }
       ],
-      "description": "What a program checks: a budget, a pattern file, a judged rubric, a version floor, measures a suite's latest run must report as 0, a budget for each level of a docs tree, or a file that must exist, named by `check`.",
+      "description": "What a program checks: a budget, a pattern file, a judged rubric, a version floor, measures a suite's latest run must report as 0, a budget for each level of a docs tree, a file that must exist, or expressions the files must contain, named by `check`.",
       "properties": {
         "check": {
           "description": "The kind of rule, which decides its other fields.",
@@ -108,7 +130,8 @@
             "version",
             "zero",
             "tree",
-            "exists"
+            "exists",
+            "contains"
           ],
           "type": "string"
         }
@@ -118,6 +141,46 @@
       ],
       "type": "object",
       "unevaluatedProperties": false
+    },
+    "ContainsChecker": {
+      "description": "A contains rule: each line of `file` is a regular expression the files\nthe rule reaches must match. With `each` true every file must match\nevery expression; with `each` false, the default, some file must match\neach one. A rule whose paths reach no file is missing, as an exists\nrule is.",
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "each"
+              ]
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "check": {
+            "const": "contains"
+          }
+        },
+        "required": [
+          "check"
+        ]
+      },
+      "properties": {
+        "each": {
+          "description": "Whether every file must match every expression; false, when left\nout, asks only that some file match each.",
+          "type": "boolean"
+        },
+        "file": {
+          "description": "The file of regular expressions, one per line.",
+          "format": "board-ref",
+          "type": "string"
+        }
+      },
+      "then": {
+        "required": [
+          "file"
+        ]
+      }
     },
     "JudgedChecker": {
       "description": "A judged rule: a rubric that a clean-context model reads text against.",
@@ -162,7 +225,7 @@
           "anyOf": [
             {
               "required": [
-                "file"
+                "except"
               ]
             },
             {
@@ -184,6 +247,15 @@
         ]
       },
       "properties": {
+        "except": {
+          "description": "The files the pattern does not apply to, such as the one module\nallowed to make a call, as `SQLite` GLOB patterns from the board's\nroot, like `paths`.",
+          "items": {
+            "minLength": 1,
+            "type": "string",
+            "x-board-glob": true
+          },
+          "type": "array"
+        },
         "file": {
           "description": "The file of regular expressions.",
           "format": "board-ref",
@@ -321,10 +393,11 @@
           "type": "boolean"
         },
         "unit": {
-          "description": "What each budget counts: `words`, separated by any whitespace, or\n`bytes`.",
+          "description": "What each budget counts: `words`, separated by any whitespace,\n`bytes`, or `lines`, each ended by a newline, and a last line with\nnone.",
           "enum": [
             "words",
-            "bytes"
+            "bytes",
+            "lines"
           ],
           "type": "string"
         }
@@ -450,7 +523,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`rules/rule/v2`: a requirement on files, why it exists, and optionally\na checker a program runs. It is `rules/rule/v1` with two more checkers,\n`tree` and `exists`; Board still reads and ships v1, whose schema is\nfrozen.\n\nIt applies to the entries `applies_to` references and to every entry of\nthe board whose path matches one of `paths`. A rule whose `show` is an\nobject, so not a string, must set `provides`.",
+  "description": "`rules/rule/v2`: a requirement on files, why it exists, and optionally\na checker a program runs. It is `rules/rule/v1` with three more\ncheckers, `tree`, `exists` and `contains`, a pattern rule's `except`, a\n`lines` unit for a budget and a tree rule, and a budget's `per` of\n`directory`; Board still reads\nand ships v1, whose schema is frozen.\n\nIt applies to the entries `applies_to` references and to every entry of\nthe board whose path matches one of `paths`. A rule whose `show` is an\nobject, so not a string, must set `provides`.",
   "if": {
     "properties": {
       "show": {

@@ -431,14 +431,10 @@ fn words_are_split_at_whitespace_as_python_splits_them_and_bytes_are_counted_who
         ("one\u{200b}two", 1),
         ("", 0),
     ] {
-        assert_eq!(
-            measure(text.as_bytes(), Measure::Words),
-            expected,
-            "{text:?}"
-        );
+        assert_eq!(measure(text.as_bytes(), Unit::Words), expected, "{text:?}");
     }
-    assert_eq!(measure(b"one \xff two", Measure::Words), 3);
-    assert_eq!(measure("é".as_bytes(), Measure::Bytes), 2);
+    assert_eq!(measure(b"one \xff two", Unit::Words), 3);
+    assert_eq!(measure("é".as_bytes(), Unit::Bytes), 2);
 }
 
 #[test]
@@ -1576,4 +1572,93 @@ fn check_refuses_with_board_s_code_when_board_refuses_the_query_of_the_rules_ref
     assert_eq!(refs_calls(&host), [], "it does not fall back to refs");
     host.refusing.set(false);
     check(&host, &json!({})).unwrap();
+}
+
+/// A `rules/rule/v2` budget on `docs/*` of `checker`.
+fn budget_v2(checker: &Value) -> String {
+    json!({
+        "$type": "rules/rule/v2",
+        "requirement": "R.",
+        "purpose": "P.",
+        "paths": ["docs/*"],
+        "checker": checker,
+    })
+    .to_string()
+}
+
+#[test]
+fn a_lines_budget_counts_terminated_lines_and_a_final_unterminated_one_beside_its_words_twin() {
+    for (text, lines) in [
+        ("", 0),
+        ("one", 1),
+        ("one\n", 1),
+        ("one\ntwo", 2),
+        ("one\n\ntwo three\n", 3),
+    ] {
+        for (unit, expected) in [("lines", lines), ("words", text.split_whitespace().count())] {
+            let checker = json!({"check": "budget", "unit": unit, "max": 99});
+            let (_scenario, host) = recording(&[
+                ("docs/a.md", text),
+                ("rules/budget.json", &budget_v2(&checker)),
+            ]);
+            let output = check(&host, &json!({})).unwrap();
+            assert_eq!(output["measured"][0]["budget"], unit, "{output}");
+            assert_eq!(
+                output["measured"][0]["used"], expected,
+                "{unit} of {text:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_lines_budget_over_its_max_fails_and_its_twin_at_the_max_passes() {
+    for (max, passed) in [(2, false), (3, true)] {
+        let checker = json!({"check": "budget", "unit": "lines", "max": max});
+        let (_scenario, host) = recording(&[
+            ("docs/a.md", "a\nb\nc\n"),
+            ("rules/budget.json", &budget_v2(&checker)),
+        ]);
+        let output = check(&host, &json!({})).unwrap();
+        assert_eq!(output["passed"], passed, "{output}");
+    }
+}
+
+/// The files of the per-directory tests: two words in `docs/a`, one each
+/// in `docs/b`, and two directly in `docs`.
+const FOLDERS: [(&str, &str); 4] = [
+    ("docs/a/x.md", "one two"),
+    ("docs/a/y.md", "three four"),
+    ("docs/b/z.md", "five"),
+    ("docs/top.md", "six seven"),
+];
+
+#[test]
+fn a_per_directory_budget_holds_each_directory_by_the_files_directly_inside_it() {
+    let checker = json!({"check": "budget", "unit": "words", "max": 3, "per": "directory"});
+    let rule = budget_v2(&checker);
+    let mut files = FOLDERS.to_vec();
+    files.push(("rules/budget.json", &rule));
+    let (_scenario, host) = recording(&files);
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    let row = &output["measured"][0];
+    assert_eq!(row["per"], "directory");
+    assert_eq!(row["used"], 4);
+    assert_eq!(row["largest"], "/docs/a");
+    assert_eq!(row["over"], json!([{"file": "/docs/a", "used": 4}]));
+}
+
+#[test]
+fn a_per_directory_budget_within_its_max_passes_and_its_total_twin_sums_every_file() {
+    for (per, used, passed) in [("directory", 4, true), ("total", 7, false)] {
+        let checker = json!({"check": "budget", "unit": "words", "max": 4, "per": per});
+        let rule = budget_v2(&checker);
+        let mut files = FOLDERS.to_vec();
+        files.push(("rules/budget.json", &rule));
+        let (_scenario, host) = recording(&files);
+        let output = check(&host, &json!({})).unwrap();
+        assert_eq!(output["passed"], passed, "{per}: {output}");
+        assert_eq!(output["measured"][0]["used"], used, "{per}");
+    }
 }

@@ -149,6 +149,13 @@ with `board::plugin::schema_differs` until its copies are replaced. A
 Board older than this change does not read a v2 rule, so its `board check`
 marks the rule degraded.
 
+Before any release shipped them, `rules/rule/v2` gained the contains
+checker, a pattern checker's `except`, a budget's `lines` unit and its
+`per` of `directory`, and `rules/report/v3` gained the `lacking` result,
+each row's `lacking` list and the matching counts, in place. Their
+released.json entries are rewritten, since no release listed the earlier
+shapes.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The

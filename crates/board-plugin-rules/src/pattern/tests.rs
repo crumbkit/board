@@ -13,6 +13,7 @@ fn a_parser_message_never_reaches_a_match_only_error_and_a_shown_one_quotes_the_
     let rule = |quote: Quote| Pattern {
         file: "/private/names.txt".to_owned(),
         quote: Open::Known(quote),
+        except: None,
     };
     for line in [
         "(?P=acmename)",
