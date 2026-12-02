@@ -1354,7 +1354,14 @@ report has no critical, high or medium finding, every finding number it
 gives is one of the report's, and it gives no `deviation`. Otherwise the
 check says why, and the head needs a new review. A review with only low
 findings therefore takes one fix round without a second review, and a fix of
-a medium finding needs a review of the fix range.
+a medium finding needs a review of the fix range. The land gate's
+`review-covered` check also bounds the round: it counts a fix commit only on
+the first-parent chain after the head of the report the fix record answers,
+and only before the first commit that a report with a critical, high or
+medium finding, or a finding with no severity, reviews. Such a report at the
+same head as the answered report ends the round at once. A fix record that
+names a commit before its report's head does not count. The review gate's
+`review` check does not apply this bound.
 
 The development flow's gates:
 

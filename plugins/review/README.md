@@ -213,8 +213,13 @@ subagent, and commit it.
     report has only low findings, a clean merge of the branch the mount
     follows, or a commit that edits only the paths
     `/rules/{repo}/record-paths` lists or the lifecycle record's Markdown
-    doc. The output lists each such commit in `allowed`, with `by` saying
-    which rule admitted it.
+    doc. A fix commit counts only on the first-parent chain after the head
+    of the report its fix record answers, and only before the first commit
+    that a report with a critical, high or medium finding (or a finding with
+    no severity) reviews. A report of that kind at the same head as the
+    answered report ends the fix round at once, so every commit after it
+    needs a report of its own. The output lists each such commit in
+    `allowed`, with `by` saying which rule admitted it.
   - With `--change` the call trusts the board's working tree, as the gate
     does, so CI keeps calling it without `--change`.
   - The commits are read from the clone that the change's `mount`, such as

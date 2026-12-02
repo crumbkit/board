@@ -18,8 +18,9 @@
   from the start.
 - A fix commit that a `changes/fix/v1` names counts in the land check only
   on the first-parent chain after the head of the report the record
-  answers, and only up to a later report with a critical, high or medium
-  finding, as in the review gate.
+  answers, and only before the first commit that a report with a critical,
+  high or medium finding reviews. A report of that kind at the same head
+  as the answered report ends the fix round before it starts.
 - A chain of review reports linked by `follows` covers every range in the
   chain when its last report approves the head with no critical or high
   finding.
