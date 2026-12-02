@@ -22,7 +22,7 @@ fn refusal(refused: &BoardRefusal) -> Refusal {
         code: refused.code.as_str().to_owned(),
         message: refused.message.clone(),
         hint: refused.hint.clone(),
-        line: None,
+        ..Refusal::default()
     }
 }
 
@@ -32,7 +32,7 @@ fn malformed(path: &str) -> Refusal {
         code: Code::PathMalformed.as_str().to_owned(),
         message: format!("{path:?} is not a logical path, such as /schedules/a"),
         hint: Some("name a path that starts with / and has no empty segment".to_owned()),
-        line: None,
+        ..Refusal::default()
     }
 }
 
@@ -193,7 +193,7 @@ impl Serve for Served<'_> {
                     code: Code::CliUsage.as_str().to_owned(),
                     message: format!("{error}"),
                     hint: Some("name the capability as <plugin>.<capability>".to_owned()),
-                    line: None,
+                    ..Refusal::default()
                 })?;
                 (self.host.call(&target, &input))
                     .map(|report| report.output)

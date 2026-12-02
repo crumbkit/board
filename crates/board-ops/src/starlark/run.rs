@@ -83,7 +83,13 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
     };
     let mut refusal = match (Code::parse(text), own) {
         (Some(board), _) => Refusal::new(board, message, &typed),
-        (None, Some(own)) => Refusal::plugin(own, message, Map::new()),
+        // The plugin's own refusal keeps its message and the fields it named.
+        (None, Some(own)) => match ended {
+            Ended::Refused(refused) => {
+                Refusal::plugin(own, refused.message.clone(), refused.fields.clone())
+            }
+            Ended::Run(_) => Refusal::plugin(own, message, Map::new()),
+        },
         (None, None) => {
             fields.insert("code".to_owned(), json!(text));
             let message = format!(

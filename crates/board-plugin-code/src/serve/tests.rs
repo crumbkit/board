@@ -32,7 +32,7 @@ impl Serve for Memory {
                 code: "board::call::unknown".to_owned(),
                 message: "no such capability".to_owned(),
                 hint: Some("run board plugin list".to_owned()),
-                line: None,
+                ..Refusal::default()
             }),
             Ask::Call { input, .. } => Ok(json!({"echo": input})),
             Ask::Context => Ok(json!({"machine": "mac", "session": null, "remote": null})),
@@ -200,8 +200,23 @@ def f(input):
             message: "a exists".to_owned(),
             hint: Some("pick another name".to_owned()),
             line: Some(3),
+            fields: serde_json::Map::new(),
         }
     );
+}
+
+#[test]
+fn refuse_names_the_fields_it_is_given_and_refuses_fields_that_are_no_dict() {
+    let named = "def f(input):\n    refuse('a::b::c', 'no', 'hint', fields = {'field': 'grace'})\n";
+    let Err(Ended::Refused(refusal)) = serve(named, Tier::Owner, &Limits::default()).0 else {
+        panic!("refused")
+    };
+    assert_eq!(
+        serde_json::Value::Object(refusal.fields),
+        json!({"field": "grace"})
+    );
+    let listed = "def f(input):\n    refuse('a::b::c', 'no', 'hint', fields = ['grace'])\n";
+    assert_eq!(code(listed, Tier::Owner), "board::plugin::run_failed");
 }
 
 #[test]

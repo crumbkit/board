@@ -422,6 +422,39 @@ def tally(input):
 }
 
 #[test]
+fn a_plugins_own_refusal_keeps_its_message_and_names_its_fields_and_line_and_one_without_fields_names_its_line()
+ {
+    let code = Code::new();
+    let source = "\
+def tally(input):
+    if input.get('n') == 1:
+        refuse('tally::run::one', 'one is refused', 'give two', fields = {'field': 'n'})
+    refuse('tally::run::other', 'all are refused', 'give one')
+";
+    code.tally("tally", &[], source);
+    let named = code.tally_run(&json!({"n": 1})).expect_err("refused");
+    assert_eq!(
+        (
+            &named["message"],
+            &named["fields"]["field"],
+            &named["fields"]["line"]
+        ),
+        (&json!("one is refused"), &json!("n"), &json!(3)),
+        "{named}"
+    );
+    let bare = code.tally_run(&json!({})).expect_err("refused");
+    assert_eq!(
+        (
+            &bare["message"],
+            &bare["fields"]["field"],
+            &bare["fields"]["line"]
+        ),
+        (&json!("all are refused"), &Value::Null, &json!(4)),
+        "{bare}"
+    );
+}
+
+#[test]
 fn run_refuses_input_its_schema_refuses_and_admits_input_it_admits() {
     let code = Code::new();
     code.tally("tally", &[], "def tally(input):\n    return {'count': 1}\n");

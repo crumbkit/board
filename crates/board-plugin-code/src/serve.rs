@@ -52,7 +52,7 @@ pub enum Ask {
 }
 
 /// A refusal with Board's or the plugin code's own code.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct Refusal {
     pub code: String,
@@ -61,6 +61,9 @@ pub struct Refusal {
     /// The 1-based line of the plugin code that refused, when it was the
     /// plugin code's own `refuse`.
     pub line: Option<usize>,
+    /// The fields the plugin code's own `refuse` named, such as the input
+    /// field at fault.
+    pub fields: serde_json::Map<String, Value>,
 }
 
 /// The host's side of a run: it answers each ask on the calling thread.
@@ -182,8 +185,7 @@ impl Bridge {
             self.end(Ended::Refused(Refusal {
                 code: "board::plugin::run_failed".to_owned(),
                 message: "the host stopped answering the plugin code".to_owned(),
-                hint: None,
-                line: None,
+                ..Refusal::default()
             }))
         };
         self.asks.send(ask).map_err(|_| gone())?;
