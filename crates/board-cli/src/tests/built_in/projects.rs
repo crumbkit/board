@@ -386,13 +386,15 @@ fn list_counts_each_projects_children_root_tasks_waiting_questions_decisions_and
     let board = boards.listed("/projects/board.md");
     assert_eq!(
         board["counts"],
-        json!({"children": 1, "tasks": 2, "questions": 1, "decisions": 1, "records": 3})
+        json!({"children": 1, "tasks": 2, "tasks_open": 3, "tasks_done": 1, "questions": 1,
+            "decisions": 1, "answers": 1, "records": 2})
     );
     assert_eq!(board["last_activity"], "2026-10-04T09:00:00Z");
     let home = boards.listed("/projects/home.md");
     assert_eq!(
         home["counts"],
-        json!({"children": 1, "tasks": 0, "questions": 0, "decisions": 0, "records": 0})
+        json!({"children": 1, "tasks": 0, "tasks_open": 0, "tasks_done": 0, "questions": 0,
+            "decisions": 0, "answers": 0, "records": 0})
     );
     assert_eq!(home["last_activity"], Value::Null);
 }
@@ -459,7 +461,9 @@ fn show_of_a_mounted_boards_project_reads_its_tasks_and_repositories_in_that_boa
     assert_eq!(
         team["repositories"],
         json!([{"path": "/repos/notes/repositories/octo/notes", "remote": "octo/notes",
-            "code": null}])
+            "code": null, "mounts": [{"path": "/repos/notes",
+                "checkout": std::fs::canonicalize(boards.far.workdir()).unwrap(),
+                "follow": "main"}]}])
     );
     let row = &team["tasks"][0];
     assert_eq!(
@@ -486,12 +490,12 @@ fn list_and_show_both_count_a_waiting_question_in_a_nested_questions_folder() {
     let shown = boards.board();
     assert_eq!(
         (&listed["counts"]["questions"], &listed["counts"]["records"]),
-        (&json!(2), &json!(3)),
+        (&json!(2), &json!(2)),
         "{listed}"
     );
     assert_eq!(
         (&shown["counts"]["questions"], &shown["counts"]["records"]),
-        (&json!(2), &json!(3))
+        (&json!(2), &json!(2))
     );
     let home = boards.listed("/projects/home.md");
     assert_eq!(home["counts"]["questions"], 0);
@@ -650,12 +654,12 @@ fn show_gives_the_project_with_its_ancestors_brief_children_and_repositories() {
     assert_eq!(
         output["children"],
         json!([{"path": "/projects/board-app.md", "name": "board-app", "title": "Board app",
-            "status": "paused"}])
+            "status": "paused", "tasks_open": 0, "questions": 0}])
     );
     assert_eq!(
         output["repositories"],
         json!([{"path": "/repositories/crumbkit/board", "remote": "crumbkit/board",
-            "code": null}])
+            "code": null, "mounts": []}])
     );
     let app = boards.call("show", &json!({"path": "/projects/board-app.md"}));
     let ancestors: Vec<&str> = (app["project"]["ancestors"].as_array().unwrap().iter())
@@ -703,12 +707,11 @@ fn show_gives_waiting_questions_without_answered_ones_decisions_other_records_an
     assert_eq!(
         output["decisions"],
         json!([{"path": "/projects/board/decisions/plugin", "decision": "Build a plugin",
-            "decided": "2026-10-04T09:00:00Z"}])
+            "decided": "2026-10-04T09:00:00Z", "by": {"session": "local_0a1b"}}])
     );
     assert_eq!(
         output["records"],
         json!([
-            {"path": "/projects/board/answers/answered", "type": "plans/answer/v1"},
             {"path": "/projects/board/questions/answered", "type": "plans/question/v1"},
             {"path": "/projects/board/research/notes.md", "type": null},
         ])
@@ -947,5 +950,6 @@ fn both_calls_answer_the_same_from_a_warm_index_as_from_a_cold_one_and_one_built
     assert_eq!(answer(None), cold);
     assert_eq!(cold.1["tasks"].as_array().unwrap().len(), 4, "{}", cold.1);
 }
+mod fields;
 mod migrate;
 mod write;

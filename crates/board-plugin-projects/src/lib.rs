@@ -12,6 +12,7 @@ mod check;
 mod edit;
 mod frontmatter;
 mod list;
+mod members;
 mod migrate;
 mod new;
 mod read;
@@ -119,17 +120,17 @@ fn manifest() -> Value {
         "capabilities": [
             capability(
                 "list",
-                "Each project in this board and the boards it mounts, with its board, status, \
-                 parent, realm, counts and last activity.",
+                "Each project in this board and the boards it mounts, with its board, status and \
+                 reason, parent, realm, repositories, counts and last activity.",
                 schema_of::<list::Input>(settings()),
                 schema_of::<list::Output>(settings().for_serialize()),
                 &read_only,
             ),
             capability(
                 "show",
-                "One project with its ancestors, children, repositories, task trees, waiting \
-                 questions, decisions and other records; a section Board cannot fill is \
-                 {unavailable: <code>}.",
+                "One project with its ancestors, children, repositories and their mounts, task \
+                 trees, waiting questions, decisions, answers, workspaces and other records; a \
+                 section Board cannot fill is {unavailable: <code>}.",
                 schema_of::<show::Input>(settings()),
                 schema_of::<show::Output>(settings().for_serialize()),
                 &read_only,
