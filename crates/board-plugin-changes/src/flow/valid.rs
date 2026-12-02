@@ -268,7 +268,7 @@ pub(crate) fn refuse_without_repository(flow: &Flow, mount: &str) -> Result<(), 
         .filter(|each| {
             matches!(
                 each.kind.known(),
-                Some(Kind::Paths | Kind::Run | Kind::RulePaths)
+                Some(Kind::Paths | Kind::Run | Kind::RulePaths | Kind::Covered)
             )
         })
         .map(|each| each.id.as_str())

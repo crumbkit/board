@@ -13,6 +13,8 @@ const CHANGE_V1_SCHEMA: &str =
     include_str!("../../../../../board-plugin-changes/types/changes/change/v1.schema.json");
 const PLAN_SCHEMA: &str =
     include_str!("../../../../../board-plugin-changes/types/changes/plan/v1.schema.json");
+const FIX_SCHEMA: &str =
+    include_str!("../../../../../board-plugin-changes/types/changes/fix/v1.schema.json");
 
 /// Two commits on a branch, reviewed: the base, the head and the report,
 /// which `board put` commits.
@@ -507,6 +509,7 @@ impl Mounted {
             CHANGE_V1_SCHEMA,
         );
         repo.write(".board/types/changes/plan/v1.schema.json", PLAN_SCHEMA);
+        repo.write(".board/types/changes/fix/v1.schema.json", FIX_SCHEMA);
         let (project, mount) = library(&[("README.md", "A project.\n")]);
         repo.commit("project.json", &mount.to_string());
         let mut mounted = Self {
@@ -951,4 +954,108 @@ fn covered_reads_a_committed_report_alike_when_it_holds_an_id() {
         },
         || covered(&repo, &["--head", &head]),
     );
+}
+
+#[test]
+fn covered_with_a_change_and_no_base_reads_the_branch_its_mount_follows_as_the_base_given_does() {
+    let repo = Repo::new();
+    let mounted = Mounted::new(&repo);
+    git(mounted.project.workdir(), &["checkout", "-q", "-b", "work"]);
+    let head = mounted.commit("work.txt", "work.txt\n");
+    let path = attached(&repo, "one", &mounted.head, &head, &json!({}));
+    change(&repo, Some(&head), &[&path], "/project");
+    let (code, given) = of_change(&repo, "main", &[]);
+    assert_eq!(code, 0, "{given}");
+    let (code, followed) = repo.call("covered", &["--change", "/changes/work"]);
+    assert_eq!(code, 0, "{followed}");
+    assert_eq!(followed, given);
+    assert_eq!(
+        (&followed["merge_base"], &followed["commits"]),
+        (&json!(mounted.head), &json!(1))
+    );
+    let later = mounted.commit("later.txt", "later.txt\n");
+    change(&repo, Some(&later), &[&path], "/project");
+    let (code, document) = repo.call("covered", &["--change", "/changes/work"]);
+    assert_eq!(
+        (code, &document["code"], &document["fields"]["uncovered"]),
+        (1, &json!("review::head::uncovered"), &json!([later])),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_fix_commit_an_attached_fix_record_names_is_listed_as_allowed_and_one_no_record_names_is_uncovered()
+ {
+    let repo = Repo::new();
+    let mounted = Mounted::new(&repo);
+    let path = attached(&repo, "one", &mounted.base, &mounted.head, &finding("low"));
+    let fix = mounted.commit("src.txt", "fixed\n");
+    change(&repo, Some(&fix), &[&path], "/project");
+    let (code, document) = of_change(&repo, &mounted.base, &[]);
+    assert_eq!(
+        (code, &document["code"], &document["fields"]["uncovered"]),
+        (1, &json!("review::head::uncovered"), &json!([fix])),
+        "{document}"
+    );
+    let record = json!({
+        "$type": "changes/fix/v1", "report": path,
+        "commits": [{"commit": fix, "findings": [1]}],
+    });
+    repo.write("changes/work/fixes/1.json", &record.to_string());
+    change(
+        &repo,
+        Some(&fix),
+        &[&path, "/changes/work/fixes/1"],
+        "/project",
+    );
+    let (code, output) = of_change(&repo, &mounted.base, &[]);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(
+        output["allowed"],
+        json!([{"commit": fix, "by": "/changes/work/fixes/1"}])
+    );
+}
+
+#[test]
+fn a_fix_record_answering_a_report_with_a_medium_finding_is_not_allowed_and_a_recheck_covers_the_fix()
+ {
+    let repo = Repo::new();
+    let mounted = Mounted::new(&repo);
+    let path = attached(
+        &repo,
+        "one",
+        &mounted.base,
+        &mounted.head,
+        &finding("medium"),
+    );
+    let fix = mounted.commit("src.txt", "fixed\n");
+    let record = json!({
+        "$type": "changes/fix/v1", "report": path,
+        "commits": [{"commit": fix, "findings": [1]}],
+    });
+    repo.write("changes/work/fixes/1.json", &record.to_string());
+    change(
+        &repo,
+        Some(&fix),
+        &[&path, "/changes/work/fixes/1"],
+        "/project",
+    );
+    let (code, document) = of_change(&repo, &mounted.base, &[]);
+    assert_eq!(
+        (code, &document["code"], &document["fields"]["uncovered"]),
+        (1, &json!("review::head::uncovered"), &json!([fix])),
+        "{document}"
+    );
+    let message = document["message"].as_str().unwrap();
+    assert!(message.contains("medium"), "{message}");
+    let recheck = attached(&repo, "two", &mounted.head, &fix, &json!({}));
+    change(
+        &repo,
+        Some(&fix),
+        &[&path, "/changes/work/fixes/1", &recheck],
+        "/project",
+    );
+    let (code, output) = of_change(&repo, &mounted.base, &[]);
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(output["reports"], json!([path, recheck]));
 }
