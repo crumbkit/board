@@ -35,7 +35,9 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// ported, and its types stay unfrozen until that shape has been used, both
 /// in its old directory and in its crate. The map plugin's `map/layout/v1`
 /// gains optional fields in map increments 3 and 4, so it stays unfrozen
-/// until increment 4 lands. `timing check`'s report stays unfrozen while the
+/// until increment 4 lands. The projects plugin's `projects/project/v1`
+/// changes in place until Flightdeck's project view reads a real build.
+/// `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
@@ -48,6 +50,8 @@ const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
+    // owed: /rules/board/projects-types-unfrozen - freeze the projects types once Flightdeck's project view reads a real Board build
+    "crates/board-plugin-projects/types/",
     "crates/board-plugin-schedules/types/",
     "schedules.",
     // owed: /rules/board/timing-check-report-unfrozen - remove this entry and list its fields in released.json once the budgets leave their silent week
@@ -1499,6 +1503,13 @@ fn every_released_type_report_and_code_is_as_it_was_released() {
         check.contains_key("input.path") && check.contains_key("output.measured"),
         "{check:?}"
     );
+    // The projects plugin's type changes in place until a reader uses a
+    // real build, so a release lists no schema of it.
+    assert!(
+        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-projects/")),
+        "{:?}",
+        present.types.keys()
+    );
     // The schedules plugin's types and capabilities change in place until
     // a later release, so a release lists neither, while rules' are listed.
     assert!(
@@ -1748,6 +1759,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
         "crates/board-plugin-changes/types/changes/change/v1.schema.json"
     ));
     assert!(!is_schema(".board/types/controls/control/v1.schema.json"));
+    // projects/project/v1 changes in place until a reader uses a real build.
+    assert!(!is_schema(
+        "crates/board-plugin-projects/types/projects/project/v1.schema.json"
+    ));
     assert!(is_plugin_source(
         "crates/board-plugin-runs/src/qualifying.rs"
     ));

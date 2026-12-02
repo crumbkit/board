@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- A new built-in plugin, `projects`, reads projects. A project is a
+  Markdown record at `/projects/<name>.md` whose frontmatter is a
+  `projects/project/v1` record and whose body is its brief: `title`,
+  `status` (`active`, `paused`, `done` or `dropped`), a `reason` that
+  `paused` and `dropped` require, and local references to its `parent`
+  project, its `repositories` and the root `tasks` of its task trees. Its
+  members are the records under `/projects/<name>/`. `board projects list`
+  lists the projects of this board and of the boards it mounts, each with
+  its board, parent, realm, counts and last activity, and names each
+  project record that cannot be read with Board's code. `board projects
+  show --path <project>` gives one project with its ancestors, children,
+  repositories, task trees with each task's depth, waiting questions,
+  decisions and other records in its folder. A root task that stands for a
+  task in another board shows that task's title and status in `through`.
+  A section whose plugin is refused, such as `tasks` when that plugin is
+  not enabled, is `{unavailable: <code>}`, and `changes` and `evals` are
+  unavailable until changes and evals name their project. The type changes
+  in place until a project view reads a real build; the capabilities and
+  codes are frozen, except `projects::changes::unlinked` and
+  `projects::evals::unlinked`, which are temporary and go once changes
+  and evals name their project.
 - Code marks each owed shortcut with a comment that names the obligation
   and the next step, written in docs as `owed: <rule path> - <next step>`.
   `board rules check` gains an `owed` section and fails with

@@ -17,6 +17,7 @@ written  params               skills/params
 written  places               skills/places
 written  plans                skills/plans
 written  priorities           skills/priorities
+written  projects             skills/projects
 written  prompts              skills/prompts
 written  review               skills/review
 written  rules                skills/rules

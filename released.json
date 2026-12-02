@@ -13943,6 +13943,641 @@
         ]
       }
     },
+    "projects.list": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "projects",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "counts",
+            "last_activity",
+            "name",
+            "parent",
+            "path",
+            "realm",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.projects[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].counts": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "children",
+            "decisions",
+            "questions",
+            "records",
+            "tasks"
+          ]
+        ]
+      },
+      "output.projects[].counts.children": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.decisions": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.questions": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.projects[].counts.records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.tasks": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].last_activity": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].realm": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.projects[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path"
+          ]
+        ]
+      },
+      "output.unreadable[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unreadable[].path": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.show": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path"
+          ]
+        ]
+      },
+      "input.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changes",
+            "children",
+            "counts",
+            "decisions",
+            "evals",
+            "last_activity",
+            "project",
+            "questions",
+            "records",
+            "repositories",
+            "tasks"
+          ]
+        ]
+      },
+      "output.changes": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.changes.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.changes[]": {},
+      "output.children": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.children[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.children[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.children[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.children[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.children[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.counts": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "children",
+            "decisions",
+            "questions",
+            "records",
+            "tasks",
+            "tasks_done",
+            "tasks_open"
+          ]
+        ]
+      },
+      "output.counts.children": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.decisions": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.questions": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.counts.records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.tasks": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.tasks_done": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.counts.tasks_open": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.decisions": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.decisions[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "decided",
+            "decision",
+            "path"
+          ]
+        ]
+      },
+      "output.decisions[].decided": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.decisions[].decision": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.decisions[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.evals": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.evals.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.evals[]": {},
+      "output.last_activity": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "ancestors",
+            "board",
+            "body",
+            "name",
+            "parent",
+            "path",
+            "realm",
+            "reason",
+            "repositories",
+            "status",
+            "tasks",
+            "title"
+          ]
+        ]
+      },
+      "output.project.ancestors": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.ancestors[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "title"
+          ]
+        ]
+      },
+      "output.project.ancestors[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.ancestors[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.ancestors[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.body": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.realm": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.reason": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.project.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.questions": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.questions.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.questions[]": {},
+      "output.records": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.records[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "type"
+          ]
+        ]
+      },
+      "output.records[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.records[].type": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repositories[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path",
+            "remote"
+          ]
+        ]
+      },
+      "output.repositories[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repositories[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repositories[].remote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.tasks.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tasks[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "depth",
+            "parent",
+            "path",
+            "status",
+            "through",
+            "title"
+          ]
+        ]
+      },
+      "output.tasks[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].depth": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.tasks[].parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tasks[].status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].through": {},
+      "output.tasks[].title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "prompts.get": {
       "input": {
         "type": [
@@ -21744,6 +22379,13 @@
     "priorities::record::unreadable",
     "priorities::repo::invalid_record",
     "priorities::repo::not_found",
+    "projects::board::refused",
+    "projects::call::bad_input",
+    "projects::call::unknown_capability",
+    "projects::project::invalid",
+    "projects::project::misplaced",
+    "projects::project::not_found",
+    "projects::project::unreadable",
     "prompts::board::refused",
     "prompts::call::bad_input",
     "prompts::call::unknown_capability",
