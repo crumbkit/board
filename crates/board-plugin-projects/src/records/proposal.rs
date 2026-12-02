@@ -1,7 +1,7 @@
 //! `projects/proposal/v1`: what `migrate` proposes, which the owner edits
 //! before `migrate --plan <path> --yes` applies it.
 
-use board_plugin::shape::{BoardPath, ObjectId, Prose, Record, Slug, Tag, Timestamp};
+use board_plugin::shape::{ObjectId, PathKey, Prose, Record, Slug, Tag, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +11,9 @@ use super::Status;
 /// proposes a project record for each `tasks/task/v2` project task this
 /// board and the notes repositories it mounts directly hold, and what
 /// becomes of each `/projects/<name>` pointer. Its paths are logical paths
-/// in this board, typed as paths because they cross mounts.
+/// in this board, typed as path keys because they cross mounts and
+/// applying the proposal deletes some of them, so `board check` must not
+/// follow them.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
@@ -58,7 +60,7 @@ pub struct Entry {
     #[schemars(with = "Option<Slug>")]
     pub parent: Option<String>,
     /// The `tasks/task/v2` project task.
-    #[schemars(with = "BoardPath")]
+    #[schemars(with = "PathKey")]
     pub task: String,
     /// The task's blob when it was read; a task that no longer holds it
     /// refuses the entry.
@@ -71,19 +73,19 @@ pub struct Entry {
     /// The /projects/ folder the task pairs with, whose records become the
     /// project's members.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<BoardPath>")]
+    #[schemars(with = "Option<PathKey>")]
     pub folder: Option<String>,
     /// The folders the task has evidence for that it does not pair with,
     /// because another task claims them too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(with = "Vec<BoardPath>")]
+    #[schemars(with = "Vec<PathKey>")]
     pub candidates: Vec<String>,
     /// Each record whose typed reference pairs the task with a folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Evidence>,
     /// The records whose references force `keep_task`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(with = "Vec<BoardPath>")]
+    #[schemars(with = "Vec<PathKey>")]
     pub blocking: Vec<String>,
     /// The project and its stand-in task are already written, after a run
     /// that stopped before the notes repository's commit, so applying the
@@ -99,7 +101,7 @@ pub struct Evidence {
     /// Which typed reference pairs them.
     pub kind: EvidenceKind,
     /// The record that makes the reference.
-    #[schemars(with = "BoardPath")]
+    #[schemars(with = "PathKey")]
     pub record: String,
 }
 
@@ -124,14 +126,14 @@ pub enum EvidenceKind {
 #[serde(deny_unknown_fields)]
 pub struct Pointer {
     /// The pointer's path.
-    #[schemars(with = "BoardPath")]
+    #[schemars(with = "PathKey")]
     pub path: String,
     /// Where the pointer leads.
-    #[schemars(with = "BoardPath")]
+    #[schemars(with = "PathKey")]
     pub target: String,
     /// The records whose typed references pass through the pointer.
     #[serde(default)]
-    #[schemars(with = "Vec<BoardPath>")]
+    #[schemars(with = "Vec<PathKey>")]
     pub refs: Vec<String>,
     /// Rewrite those references to the target and name the `board rm`
     /// that removes the pointer.

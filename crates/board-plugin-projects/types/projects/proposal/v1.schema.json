@@ -12,8 +12,7 @@
         "blocking": {
           "description": "The records whose references force `keep_task`.",
           "items": {
-            "format": "board-path",
-            "pattern": "^/",
+            "pattern": "^/[^\\s{}]*$",
             "type": "string"
           },
           "type": "array"
@@ -21,8 +20,7 @@
         "candidates": {
           "description": "The folders the task has evidence for that it does not pair with,\nbecause another task claims them too.",
           "items": {
-            "format": "board-path",
-            "pattern": "^/",
+            "pattern": "^/[^\\s{}]*$",
             "type": "string"
           },
           "type": "array"
@@ -36,8 +34,7 @@
         },
         "folder": {
           "description": "The /projects/ folder the task pairs with, whose records become the\nproject's members.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         },
         "keep_task": {
@@ -79,8 +76,7 @@
         },
         "task": {
           "description": "The `tasks/task/v2` project task.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         },
         "title": {
@@ -113,8 +109,7 @@
         },
         "record": {
           "description": "The record that makes the reference.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         }
       },
@@ -134,24 +129,21 @@
         },
         "path": {
           "description": "The pointer's path.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         },
         "refs": {
           "default": [],
           "description": "The records whose typed references pass through the pointer.",
           "items": {
-            "format": "board-path",
-            "pattern": "^/",
+            "pattern": "^/[^\\s{}]*$",
             "type": "string"
           },
           "type": "array"
         },
         "target": {
           "description": "Where the pointer leads.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         }
       },
@@ -164,7 +156,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`projects/proposal/v1`: the frontmatter of a Markdown record that\nproposes a project record for each `tasks/task/v2` project task this\nboard and the notes repositories it mounts directly hold, and what\nbecomes of each `/projects/<name>` pointer. Its paths are logical paths\nin this board, typed as paths because they cross mounts.",
+  "description": "`projects/proposal/v1`: the frontmatter of a Markdown record that\nproposes a project record for each `tasks/task/v2` project task this\nboard and the notes repositories it mounts directly hold, and what\nbecomes of each `/projects/<name>` pointer. Its paths are logical paths\nin this board, typed as path keys because they cross mounts and\napplying the proposal deletes some of them, so `board check` must not\nfollow them.",
   "properties": {
     "$type": {
       "const": "projects/proposal/v1",
