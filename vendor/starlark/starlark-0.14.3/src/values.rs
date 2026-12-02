@@ -117,6 +117,7 @@ pub use crate::values::value_of_unchecked::ValueOfUnchecked;
 pub use crate::values::value_of_unchecked::ValueOfUncheckedGeneric;
 
 mod alloc_value;
+pub mod repeat_limit;
 mod comparison;
 pub(crate) mod demand;
 pub(crate) mod error;

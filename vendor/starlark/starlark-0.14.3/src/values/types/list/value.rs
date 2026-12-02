@@ -535,6 +535,9 @@ where
             Ok(None) => return None,
             Err(e) => return Some(Err(e)),
         };
+        if let Err(e) = crate::values::repeat_limit::check(self.0.content().len() * 8, l) {
+            return Some(Err(e));
+        }
         let mut result = Vec::with_capacity(self.0.content().len() * cmp::max(0, l) as usize);
         for _ in 0..l {
             result.extend(self.0.content().iter());

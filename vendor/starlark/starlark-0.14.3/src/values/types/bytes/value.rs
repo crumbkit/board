@@ -315,6 +315,9 @@ impl<'v> StarlarkValue<'v> for StarlarkBytes {
             Ok(None) => return None,
             Err(e) => return Some(Err(e)),
         };
+        if let Err(e) = crate::values::repeat_limit::check(self.content.len(), l) {
+            return Some(Err(e));
+        }
         let count = std::cmp::max(0, l) as usize;
         let result = self.content.repeat(count);
         Some(Ok(heap.alloc(StarlarkBytes::from_vec(result))))

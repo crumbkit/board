@@ -361,6 +361,9 @@ impl<'v> StarlarkValue<'v> for StarlarkStr {
             Ok(None) => return None,
             Err(e) => return Some(Err(e)),
         };
+        if let Err(e) = crate::values::repeat_limit::check(self.len(), l) {
+            return Some(Err(e));
+        }
         let mut result = String::with_capacity(self.len() * cmp::max(0, l) as usize);
         for _i in 0..l {
             result.push_str(self)

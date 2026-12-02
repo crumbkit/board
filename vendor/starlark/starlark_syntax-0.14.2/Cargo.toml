@@ -68,9 +68,6 @@ version = "0.9.1"
 [dependencies.logos]
 version = "0.15"
 
-[dependencies.lsp-types]
-version = "0.97.0"
-
 [dependencies.memchr]
 version = "2.8.0"
 

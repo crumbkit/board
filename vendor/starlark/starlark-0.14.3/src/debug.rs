@@ -16,9 +16,7 @@
  */
 
 //! Provides debug-related functionality and utilities.
-mod adapter;
 
 mod evaluate;
 mod inspect;
 
-pub use adapter::*;

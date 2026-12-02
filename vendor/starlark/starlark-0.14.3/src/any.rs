@@ -339,3 +339,14 @@ mod tests {
         struct FooBar<'x, P: My<'x>>(&'x P);
     }
 }
+
+/// Host state for `Evaluator::extra` that a crate under
+/// `unsafe_code = "forbid"` can use: any `'static` value, wrapped. Added in
+/// the trimmed copy for Board's edges.
+#[derive(Debug)]
+pub struct HostState<T: 'static>(pub T);
+
+// SAFETY: `T` is `'static`, so `HostState<T>` is its own static type.
+unsafe impl<'a, T: 'static> ProvidesStaticType<'a> for HostState<T> {
+    type StaticType = HostState<T>;
+}
