@@ -102,9 +102,11 @@ pub struct Identity {
     pub file_system: String,
 }
 
-/// The identity of the folder at `folder`, following links to it.
+/// The identity of the folder at `folder`, opened without following a link
+/// at its last step: a link there is refused, so a link put in a folder's
+/// place is never taken for the folder it names.
 pub fn identity(folder: &Path) -> io::Result<Identity> {
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW;
     let directory = rustix::fs::open(folder, flags, Mode::empty())?;
     let stat = rustix::fs::fstat(&directory)?;
     let system = rustix::fs::fstatfs(&directory)?;

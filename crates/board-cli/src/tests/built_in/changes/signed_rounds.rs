@@ -229,7 +229,11 @@ fn a_run_through_the_data_firmlink_reads_on_by_identity_and_an_unlisted_board_re
 /// records name each other under /p, as B reads them through the mount.
 /// A's records are committed so the mount reads them at its pin.
 fn mounting() -> (Changes, Changes) {
-    let held = data_signed_change();
+    mount(data_signed_change())
+}
+
+/// A board that mounts `held` at /p, as [`mounting`] says.
+fn mount(held: Changes) -> (Changes, Changes) {
     let root = held.root().to_path_buf();
     for file in [
         "changes/t.json",
@@ -240,7 +244,8 @@ fn mounting() -> (Changes, Changes) {
         let text = held.text(file);
         let moved = text
             .replace("\"/changes/t", "\"/p/changes/t")
-            .replace("\"/decisions/", "\"/p/decisions/");
+            .replace("\"/decisions/", "\"/p/decisions/")
+            .replace("\"/flows/", "\"/p/flows/");
         held.write(file, &moved);
     }
     git(&root, &["add", "-A"]);
@@ -384,15 +389,17 @@ fn on_an_unlisted_board_a_labelled_answer_to_a_v2_question_waives_a_check_and_on
     assert_eq!(check_status(&older, "suite-run"), "missing");
 }
 
-/// What one run of `changes next` through the link gave: the
+/// What one run of `changes next` started in `link` gave: the
 /// owner-approval status, or the refusal's code.
-fn through_link(personal: &Personal, link: &Path) -> String {
+fn outcome_in(personal: &Personal, link: &Path) -> String {
     let ran = personal.run_in(
         link,
         &["--json", "call", "changes.next", "--path", "/changes/t"],
         "",
     );
-    let document = json(&ran);
+    let Ok(document) = serde_json::from_slice::<Value>(&ran.stdout) else {
+        return format!("unparsed exit {}", ran.code);
+    };
     if ran.code != 0 {
         return document["error"]["code"]
             .as_str()
@@ -418,49 +425,123 @@ fn through_link(personal: &Personal, link: &Path) -> String {
     }
 }
 
-/// A symbolic link flipped between the owner's listed board, which holds
-/// the labelled answer, and an unlisted scratch board, which holds the
-/// change but no answer. A run through the link may read either board, but
-/// none may judge the listed board's records as off: in every one of 80
-/// runs the owner-approval check is missing or the run refuses.
+/// Reviewer B's probe: the listed board's own folder, which holds the
+/// labelled answer, is renamed aside and a link to an unlisted board that
+/// holds the change takes its path for a moment, then the folder is put
+/// back, over and over, while runs start in the listed board's path. A run
+/// may read the setting through the link and the records from the listed
+/// board, or the other way round, but none may judge the listed board's
+/// records as off: the owner-approval check is missing or the run refuses.
+/// The twin: with nothing flipping, the listed board reads `missing on`.
 #[test]
-fn eighty_runs_through_a_link_flipped_between_a_listed_and_an_unlisted_board_never_pass_owner_approval()
- {
+fn runs_in_a_listed_board_whose_folder_is_swapped_for_a_link_and_back_never_pass_owner_approval() {
     let personal = asked_off(APPROVE);
     answered(&personal, &["--written_by", "plans/pane-answer"]);
     personal.rounds_on();
     let scratch = asked_off(APPROVE);
-    let links = tempfile::tempdir().unwrap();
-    let link = links.path().join("board");
-    let listed = personal.board.workdir().to_path_buf();
-    let unlisted = scratch.board.workdir().to_path_buf();
-    std::os::unix::fs::symlink(&listed, &link).unwrap();
+    let listed = personal.board.workdir().canonicalize().unwrap();
+    assert_eq!(outcome_in(&personal, &listed), "missing on");
+    let aside = listed.with_file_name("listed-aside");
+    let unlisted = scratch.board.workdir().canonicalize().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let flipper = {
-        let (stop, link, staged) = (stop.clone(), link.clone(), links.path().join("staged"));
+        let (stop, listed, aside) = (stop.clone(), listed.clone(), aside.clone());
         std::thread::spawn(move || {
-            let mut to_listed = false;
+            let mut turn: u64 = 0;
             while !stop.load(Ordering::Relaxed) {
-                let target = if to_listed { &listed } else { &unlisted };
-                let _ = std::fs::remove_file(&staged);
-                std::os::unix::fs::symlink(target, &staged).unwrap();
-                std::fs::rename(&staged, &link).unwrap();
-                to_listed = !to_listed;
-                std::thread::sleep(std::time::Duration::from_micros(300));
+                turn = turn.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                std::fs::rename(&listed, &aside).unwrap();
+                std::os::unix::fs::symlink(&unlisted, &listed).unwrap();
+                std::thread::sleep(std::time::Duration::from_micros(50 + (turn >> 33) % 300));
+                std::fs::remove_file(&listed).unwrap();
+                std::fs::rename(&aside, &listed).unwrap();
+                std::thread::sleep(std::time::Duration::from_micros(
+                    3_000 + (turn >> 40) % 30_000,
+                ));
             }
         })
     };
-    let outcomes: Vec<String> = (0..80).map(|_| through_link(&personal, &link)).collect();
+    let outcomes: Vec<String> = (0..RUNS).map(|_| outcome_in(&personal, &listed)).collect();
     stop.store(true, Ordering::Relaxed);
     flipper.join().unwrap();
+    let passed = outcomes.iter().filter(|outcome| *outcome == "pass").count();
+    assert_eq!(passed, 0, "{outcomes:?}");
+}
+
+/// How many runs the swap test makes: reviewer B saw a listed board pass
+/// in 4 to 8 of 400 before the root was checked through its own path.
+const RUNS: usize = 400;
+
+/// The board `held` with /changes/t done, on a flow whose last phase owes
+/// the data sign-off without blocking, so `changes owed` lists it while the
+/// labelled decision does not count.
+fn done_data_signed() -> Changes {
+    let held = data_signed_change();
+    let flow = json!({
+        "$type": "changes/flow/v1", "name": "own", "summary": "A flow for a test.",
+        "stop": {"through": "land"},
+        "phases": [{"name": "land", "agent": "lead", "instruction": "Land it.", "checks": [
+            {"id": "data-signed", "kind": "understood", "actor": "owner", "subject": "data",
+             "blocks": false},
+        ]}],
+    });
+    held.write("flows/own.json", &flow.to_string());
+    let mut change = held.read("changes/t.json");
+    change["$type"] = json!("changes/change/v2");
+    change["phase"] = json!("done");
+    change["flow"] = json!("/flows/own");
+    change["touched"] = json!(today());
+    held.write("changes/t.json", &change.to_string());
+    held
+}
+
+/// The paths `changes owed` lists in `board`.
+fn owed_paths(board: &Changes) -> Vec<String> {
+    let owed = board.call("owed", &json!({}));
+    (owed["changes"].as_array().unwrap().iter())
+        .map(|each| each["path"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// `changes owed`, run in an unlisted board that mounts a listed one,
+/// judges the mounted done change with the setting of the board that holds
+/// it, as the gates do, so the labelled decision does not settle its owner
+/// check. The twin: with no file, every board is off and it owes nothing.
+#[test]
+fn owed_in_an_unlisted_board_lists_a_mounted_listed_boards_change_and_with_no_file_lists_nothing() {
+    let (held, mounting) = mount(done_data_signed());
+    mounting.own();
+    assert_eq!(owed_paths(&mounting), Vec::<String>::new());
+    {
+        let owner = mounting.owner.borrow();
+        list_boards(&owner.as_ref().unwrap().signer, &[held.root()]);
+    }
+    assert_eq!(owed_paths(&mounting), vec!["/p/changes/t".to_owned()]);
+}
+
+/// `changes round --unsigned true`, run in an unlisted board that mounts
+/// a listed one, lists the mounted change's labelled decision, since the
+/// board that holds it needs a signed round. The twin: with no file it
+/// lists nothing.
+#[test]
+fn unsigned_in_an_unlisted_board_lists_a_mounted_listed_boards_records_and_with_no_file_lists_nothing()
+ {
+    let (held, mounting) = mounting();
+    mounting.own();
+    let unsigned = |board: &Changes| {
+        let output = board.call("round", &json!({"unsigned": true}));
+        output["unsigned"].clone()
+    };
+    assert_eq!(unsigned(&mounting), json!([]));
+    {
+        let owner = mounting.owner.borrow();
+        list_boards(&owner.as_ref().unwrap().signer, &[held.root()]);
+    }
+    let listed = unsigned(&mounting);
+    let changes = &listed[0]["changes"];
+    assert_eq!(changes[0]["change"], "/p/changes/t", "{listed}");
     assert!(
-        outcomes.iter().all(|outcome| outcome != "pass"),
-        "{outcomes:?}"
+        (changes[0]["records"].as_array().unwrap().iter()).any(|each| each == "/p/decisions/data"),
+        "{listed}"
     );
-    // The twin: with the link held on the unlisted board and the answer
-    // copied there, the run passes on the label, as an unlisted board does.
-    let held = links.path().join("held");
-    std::os::unix::fs::symlink(scratch.board.workdir(), &held).unwrap();
-    answered(&scratch, &["--written_by", "plans/pane-answer"]);
-    assert_eq!(through_link(&personal, &held), "pass");
 }

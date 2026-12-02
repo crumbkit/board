@@ -1,7 +1,7 @@
 //! `changes round --unsigned true`: the attached answers and decisions of
 //! this board's open changes that no signature covers, which the asker
-//! builds the next round from. It writes nothing, and lists no board whose
-//! signed rounds are off, since those need no round.
+//! builds the next round from. It writes nothing, and lists no change
+//! whose holding board's signed rounds are off, since those need no round.
 
 use std::collections::BTreeSet;
 
@@ -32,22 +32,18 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
         )
     };
     let rounds = Rounds::read(host).map_err(unread)?;
-    if !crate::signed_rounds::own(host).on {
-        return Ok(Output {
-            at: None,
-            effect: None,
-            state: None,
-            items: Vec::new(),
-            unsigned: Some(Vec::new()),
-            not_required: Vec::new(),
-        });
-    }
+    // Each change is judged with the setting of the board that holds it, as
+    // the gates judge it: a mounted change of a listed board needs a round.
+    let own = crate::signed_rounds::own(host);
     let mut changes = Vec::new();
     for row in rows(host, &sql)? {
         let change = (readable(row.get(1))).then(|| parsed(row.get(2))).flatten();
         let (Some(path), Some(change)) = (text(row.first()), change) else {
             continue;
         };
+        if !crate::signed_rounds::held(host, &own, path)?.on {
+            continue;
+        }
         let records = attached_records(host, path)?;
         let observed = Observed::new(path, change, Kind::Build, records);
         let found = candidates(&observed.records, &observed.accepted);
@@ -69,10 +65,16 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
         effect: None,
         state: None,
         items: Vec::new(),
-        unsigned: Some(vec![Unsigned {
-            board: root,
-            changes,
-        }]),
+        // A board that is off and holds no change that needs a round lists
+        // no board at all.
+        unsigned: Some(if changes.is_empty() && !own.on {
+            Vec::new()
+        } else {
+            vec![Unsigned {
+                board: root,
+                changes,
+            }]
+        }),
         not_required: Vec::new(),
     })
 }

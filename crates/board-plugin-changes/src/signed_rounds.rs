@@ -8,9 +8,10 @@
 //! listed boards that are stale, and the line that lists this board, which
 //! the owner adds to the file in an editor to turn the board on.
 //!
-//! Observe reads the setting of the board that holds the change before it
-//! reads the gates' records ([`reading`]), and checks the board's root
-//! again after them ([`confirm`]). On a board that is off, [`apply`] adds
+//! Observe reads the setting of the board that holds the change
+//! ([`reading`]), judging the root's identity that Board took when it made
+//! the plugin call's host, before any record was read, and checks the root
+//! and the holding board again after the gates' last read ([`confirm`]). On a board that is off, [`apply`] adds
 //! the labelled answers and decisions ([`labelled`]) to what owner checks
 //! count, so no check's code changes; on a board that is on, nothing
 //! differs from signed rounds alone.
@@ -121,21 +122,63 @@ pub(crate) fn signed_rounds(host: &dyn Host, input: &Value) -> Result<Value, Plu
 /// board, or, for a change reached through a mount, a reading that is on
 /// while the owner's file lists any board.
 pub(crate) fn reading(host: &dyn Host, path: &str) -> Result<SignedRounds, PluginError> {
-    let root = round::host_root(host)?;
-    let place = (located(host, &root, &[path.to_owned()])?.pop()).flatten();
-    Ok(match place {
-        Some(place) if place.root != root => through(host, &place.root),
-        _ => own(host),
+    held(host, &own(host), path)
+}
+
+/// [`reading`], given the run's own board's reading `own`, which a caller
+/// that judges many changes reads once.
+pub(crate) fn held(
+    host: &dyn Host,
+    own: &SignedRounds,
+    path: &str,
+) -> Result<SignedRounds, PluginError> {
+    Ok(match holder(host, path)? {
+        Some(holder) => through(host, &holder),
+        None => own.clone(),
     })
 }
 
+/// The root of the board that holds the change at `path` when a mount
+/// reaches it, or none when the run's own board holds it.
+fn holder(host: &dyn Host, path: &str) -> Result<Option<String>, PluginError> {
+    let root = round::host_root(host)?;
+    let place = (located(host, &root, &[path.to_owned()])?.pop()).flatten();
+    Ok(place.filter(|place| !place.own).map(|place| place.root))
+}
+
 /// Refuses with [`MOVED`] when the board's root changed since `reading`
-/// opened it, so the gates' records may come from another folder.
-pub(crate) fn confirm(reading: &SignedRounds) -> Result<(), PluginError> {
-    match reading.moved() {
-        Some(why) => Err(refusal(MOVED, why, [])),
-        None => Ok(()),
+/// opened it, or when the change at `path` is now held by another board
+/// than when Board read the setting, as a mount written or removed in
+/// between does: the gates' records may come from another folder.
+pub(crate) fn confirm(
+    host: &dyn Host,
+    path: &str,
+    reading: &SignedRounds,
+) -> Result<(), PluginError> {
+    if let Some(why) = reading.moved() {
+        return Err(refusal(MOVED, why, []));
     }
+    if !reading.listed {
+        return Ok(());
+    }
+    let now = holder(host, path)?;
+    if now == reading.holder {
+        return Ok(());
+    }
+    let named = |holder: &Option<String>| {
+        holder.as_ref().map_or_else(
+            || "this board".to_owned(),
+            |root| format!("the board at {root}, through a mount"),
+        )
+    };
+    let why = format!(
+        "{path} was held by {} when Board read the signed-rounds setting and by {} after it \
+         read the gates' records, so the records may come from another board; run the command \
+         again",
+        named(&reading.holder),
+        named(&now)
+    );
+    Err(refusal(MOVED, why, []))
 }
 
 /// Whether the board that holds the record at `place_root`, as `located`
@@ -148,10 +191,14 @@ pub(crate) fn on_at(host: &dyn Host, own: &str, place_root: &str) -> bool {
     }
 }
 
-/// The setting of the board `host` runs in, read from its canonical root.
+/// The setting of the board `host` runs in, read from the root the host
+/// reads it through; on when the host names no root.
 pub(crate) fn own(host: &dyn Host) -> SignedRounds {
-    let root = host.board_root().unwrap_or(std::path::Path::new("/"));
-    SignedRounds::read(&host.signed_rounds_file(), root)
+    let file = host.signed_rounds_file();
+    match host.board_root() {
+        Some(root) => SignedRounds::read(&file, root),
+        None => SignedRounds::rootless(&file),
+    }
 }
 
 /// The setting of a change reached through a mount and held by the board

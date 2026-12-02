@@ -39,7 +39,7 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
         cache: context.cache.as_deref(),
         known: None,
         signing: effects::signing(context),
-        signed_rounds: SignedRoundsFile(context.signed_rounds.clone()),
+        signed_rounds: SignedRoundsFile::at(context.signed_rounds.clone()),
         leads: false,
     }
 }

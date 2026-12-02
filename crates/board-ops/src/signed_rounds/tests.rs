@@ -44,7 +44,7 @@ impl Fixture {
     }
 
     fn file(&self) -> SignedRoundsFile {
-        SignedRoundsFile(Some(self.folder().join("signed-rounds.json")))
+        SignedRoundsFile::at(Some(self.folder().join("signed-rounds.json")))
     }
 
     /// Writes the owner's file with `boards`.
@@ -98,7 +98,7 @@ fn a_missing_file_or_folder_reads_every_board_off_and_a_listing_file_reads_its_b
     assert!(!missing.listed);
     std::fs::create_dir_all(fixture.folder()).unwrap();
     assert!(!fixture.read(&fixture.listed).on);
-    assert!(!SignedRounds::read(&SignedRoundsFile(None), &fixture.listed).on);
+    assert!(!SignedRounds::read(&SignedRoundsFile::at(None), &fixture.listed).on);
     fixture.list(&[entry_of(&fixture.listed)]);
     let listed = fixture.read(&fixture.listed);
     assert!(listed.on && listed.listed, "{listed:?}");
@@ -334,4 +334,109 @@ fn a_change_through_a_mount_reads_on_naming_the_holding_board_while_any_board_is
     assert!(mounted.on, "{mounted:?}");
     let why = mounted.doubt.unwrap();
     assert!(why.contains(&format!("board -C {holder}")), "{why}");
+}
+
+/// A host that names no owner's file, such as a later host that forgets
+/// to, reads every board on. The twins: a host that found no owner's home,
+/// or names a file that is missing, reads every board off.
+#[test]
+fn a_host_that_names_no_file_reads_every_board_on_and_one_that_names_a_missing_file_reads_off() {
+    let fixture = Fixture::new();
+    let unnamed = SignedRounds::read(&SignedRoundsFile::default(), &fixture.listed);
+    assert!(unnamed.on, "{unnamed:?}");
+    assert!(unnamed.doubt.is_some(), "{unnamed:?}");
+    assert!(!fixture.read(&fixture.listed).on);
+    assert!(!SignedRounds::read(&SignedRoundsFile::at(None), &fixture.listed).on);
+}
+
+/// A run's root that is a symbolic link, or whose path does not
+/// canonicalise to itself, is not the folder Board opened, so it reads on
+/// while the file lists any board. The twin: the plain folder it names
+/// reads off.
+#[test]
+fn a_root_reached_through_a_link_reads_on_and_the_plain_folder_it_names_reads_off() {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let link = fixture.listed.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&fixture.other, &link).unwrap();
+    let linked = fixture.read(&link);
+    assert!(linked.on, "{linked:?}");
+    assert!(
+        linked.doubt.as_deref().unwrap().contains("link"),
+        "{linked:?}"
+    );
+    let below = link.join("..").join("other");
+    assert!(fixture.read(&below).on);
+    let plain = fixture.read(&fixture.other);
+    assert!(!plain.on, "{plain:?}");
+}
+
+/// Reviewer A's probe: the run's root is a link to an unlisted folder at
+/// the reading, and is pointed at the listed board before the check after
+/// the reads. The listed board's records are never judged off: the reading
+/// is on, or the check refuses. The twin: a plain unlisted root left alone
+/// reads off and is not moved.
+#[test]
+fn a_root_link_repointed_at_the_listed_board_after_the_reading_never_judges_it_off_and_a_plain_root_left_alone_reads_off()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let target = boards.join("run.real");
+    std::fs::create_dir(&target).unwrap();
+    let root = boards.join("run");
+    std::os::unix::fs::symlink(&target, &root).unwrap();
+    let read = fixture.read(&root);
+    std::fs::remove_file(&root).unwrap();
+    std::os::unix::fs::symlink(&fixture.listed, &root).unwrap();
+    assert!(read.on || read.moved().is_some(), "{read:?}");
+    let plain = fixture.read(&target);
+    assert!(!plain.on, "{plain:?}");
+    assert_eq!(plain.moved(), None);
+}
+
+/// Reviewer B's probe: the listed board's folder is swapped for a link to
+/// an unlisted folder while the setting is read, and put back before the
+/// check after the reads. The reading is on, so the listed board's records
+/// are never judged off. The twin: the listed board left in place reads
+/// on with no doubt.
+#[test]
+fn a_listed_board_swapped_for_a_link_during_the_reading_reads_on_and_one_left_in_place_reads_on_plainly()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let kept = fixture.read(&fixture.listed);
+    assert!(kept.on && kept.doubt.is_none(), "{kept:?}");
+    let aside = fixture.listed.parent().unwrap().join("aside");
+    std::fs::rename(&fixture.listed, &aside).unwrap();
+    std::os::unix::fs::symlink(&fixture.other, &fixture.listed).unwrap();
+    let swapped = fixture.read(&fixture.listed);
+    std::fs::remove_file(&fixture.listed).unwrap();
+    std::fs::rename(&aside, &fixture.listed).unwrap();
+    assert!(swapped.on, "{swapped:?}");
+    assert!(swapped.doubt.is_some(), "{swapped:?}");
+}
+
+/// The root's identity is taken when the host is made for the plugin call,
+/// before the call reads any record, and the reading judges and checks
+/// that identity. A listed board renamed into the root's place after the
+/// host was made does not read on by its path; the check after the reads
+/// refuses. The twin: a root left alone since the host was made is not
+/// moved.
+#[test]
+fn the_root_identity_taken_when_the_host_is_made_is_the_one_judged_and_checked() {
+    let fixture = Fixture::new();
+    let root = fixture.listed.parent().unwrap().join("run");
+    std::fs::create_dir(&root).unwrap();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let opened = fixture.file().opened_at(&root);
+    let left = SignedRounds::read(&opened, &root);
+    assert!(!left.on, "{left:?}");
+    assert_eq!(left.moved(), None);
+    let opened = fixture.file().opened_at(&root);
+    std::fs::rename(&root, fixture.listed.parent().unwrap().join("run.aside")).unwrap();
+    std::fs::rename(&fixture.listed, &root).unwrap();
+    let swapped = SignedRounds::read(&opened, &root);
+    assert!(!swapped.on, "{swapped:?}");
+    assert!(swapped.moved().is_some(), "{swapped:?}");
 }

@@ -62,9 +62,8 @@ pub(crate) struct Known {
     pub(crate) cited: Vec<String>,
     /// What Board reads of each of `cited`.
     pub(crate) records: Referenced,
-    /// Whether the board's signed rounds are on, read once for every
-    /// change the caller observes before it read their records; none to
-    /// read it here.
+    /// Whether the signed rounds of the board that holds the change are
+    /// on, as the caller read it; none to read it here.
     pub(crate) signed_rounds: Option<SignedRounds>,
 }
 
@@ -103,8 +102,9 @@ pub(crate) fn observe_known(
     if known.is_none() {
         wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
     }
-    // The setting is read before the gates' records, so that the check of
-    // the root after them sees a folder swapped in between.
+    // The setting judges the root's identity taken when the host was made,
+    // before any record was read, so the check after the gates' reads sees
+    // a folder that took the root path's place in between.
     let reading = match known.as_ref().and_then(|known| known.signed_rounds.clone()) {
         Some(reading) => Some(reading),
         None if wanted.contains(&Read::Covered) => Some(signed_rounds::reading(host, path)?),
@@ -214,7 +214,7 @@ fn covered(
         }
         Err(why) => found.covered_unread = Some(why),
     }
-    signed_rounds::confirm(&reading)?;
+    signed_rounds::confirm(host, &found.path, &reading)?;
     signed_rounds::apply(found, reading);
     Ok(())
 }

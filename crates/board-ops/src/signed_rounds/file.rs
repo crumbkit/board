@@ -5,7 +5,7 @@
 use board_plugin::descriptor::{self, Unread};
 use serde::Deserialize;
 
-use super::{Entry, FILE_TYPE, Listed, MOST_BOARDS, MOST_BYTES, SignedRoundsFile};
+use super::{Entry, FILE_TYPE, Listed, MOST_BOARDS, MOST_BYTES, Named, SignedRoundsFile};
 
 /// The file's one object. Unknown fields are refused, so a field the owner
 /// misspells reads every board on.
@@ -19,12 +19,20 @@ struct Listing {
 
 /// What `file` says.
 pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
-    let Some(path) = &file.0 else {
-        return Listed::Missing(
-            "Board found no owner's home in the passwd entry, so no board has a signer or a \
-             signed-rounds file"
-                .to_owned(),
-        );
+    let path = match &file.named {
+        Named::At(path) => path,
+        Named::Unnamed => {
+            return Listed::Doubtful(
+                "is not named by the host this plugin call runs in".to_owned(),
+            );
+        }
+        Named::NoOwnerHome => {
+            return Listed::Missing(
+                "Board found no owner's home in the passwd entry, so no board has a signer or a \
+                 signed-rounds file"
+                    .to_owned(),
+            );
+        }
     };
     let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
     else {

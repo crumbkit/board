@@ -118,3 +118,14 @@ fn a_folder_keeps_its_identity_when_moved_and_another_folder_at_its_path_has_ano
     assert_ne!(other.inode, before.inode);
     assert!(!before.file_system.is_empty(), "{before:?}");
 }
+
+#[test]
+fn a_link_in_place_of_a_folder_has_no_identity_and_the_folder_it_names_has_one() {
+    let home = tempfile::tempdir().unwrap();
+    let board = home.path().join("board");
+    std::fs::create_dir(&board).unwrap();
+    let link = home.path().join("link");
+    symlink(&board, &link).unwrap();
+    assert!(identity(&link).is_err());
+    assert!(identity(&board).is_ok());
+}

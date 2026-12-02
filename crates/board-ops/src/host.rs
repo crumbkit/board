@@ -337,7 +337,7 @@ pub trait Host {
         Err(VerifyOrderError::NotOffered)
     }
     /// The owner's signed-rounds file (docs/architecture/writes/signed-rounds/README.md);
-    /// a test's host has none, so every board reads off.
+    /// a host that names none reads every board on.
     fn signed_rounds_file(&self) -> SignedRoundsFile {
         SignedRoundsFile::default()
     }
@@ -627,11 +627,12 @@ impl Host for Hosted<'_> {
         board.running_as(self.board.running.clone());
         board.scan_like(&self.board);
         let memo = Memo::opened(&self.memo, &self.board, &board);
+        let plugins = self.plugins.on_board(board.repository().path());
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),
             settings: self.settings.clone(),
             plugin: self.plugin.clone(),
-            plugins: self.plugins.clone(),
+            plugins,
             root: self.root,
             warnings: self.warnings,
             memo,

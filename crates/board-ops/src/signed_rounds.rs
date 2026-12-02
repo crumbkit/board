@@ -22,10 +22,28 @@ pub const MOST_BOARDS: usize = 1_000;
 /// whose device and inode stay put.
 pub const LOCAL: [&str; 7] = ["apfs", "hfs", "ext4", "xfs", "btrfs", "zfs", "tmpfs"];
 
-/// Where the owner's file is: none when Board found no owner's home, and
-/// then no board needs signed rounds, as no board has a signer.
+/// Where the host says the owner's file is.
 #[derive(Clone, Debug, Default)]
-pub struct SignedRoundsFile(pub Option<PathBuf>);
+pub enum Named {
+    /// The host names no file, as a host that is not Board's own may not:
+    /// every board reads on, so a host that forgets the file fails closed.
+    #[default]
+    Unnamed,
+    /// Board found no owner's home in the passwd entry: no board needs
+    /// signed rounds, as no board has a signer.
+    NoOwnerHome,
+    /// The file's path.
+    At(PathBuf),
+}
+
+/// The owner's file as a host names it, and the board's root as the host
+/// found it when it was made for the plugin call, before the call read any
+/// record.
+#[derive(Clone, Debug, Default)]
+pub struct SignedRoundsFile {
+    pub named: Named,
+    pub opened: Option<Root>,
+}
 
 /// One board the file lists: its canonical root when listed, and the
 /// device and inode of that root.
@@ -48,8 +66,9 @@ pub enum Listed {
     Boards(Vec<Entry>),
 }
 
-/// The board's root as the reading sees it: its canonical path and what one
-/// descriptor of it gave, or why it could not be opened.
+/// The board's root as the reading sees it: the path the host reads the
+/// board through, and what one descriptor of it gave, or why Board cannot
+/// take its identity.
 #[derive(Clone, Debug)]
 pub struct Root {
     pub path: PathBuf,
@@ -78,17 +97,36 @@ pub struct SignedRounds {
     pub listed: bool,
     /// Every board the file lists.
     pub boards: Vec<Entry>,
+    /// The root of the board that holds the change, for a change reached
+    /// through a mount ([`SignedRounds::through_mount`]).
+    pub holder: Option<String>,
     /// The root the reading opened, and its device and inode then.
     before: Option<(PathBuf, u64, u64)>,
 }
 
 impl SignedRounds {
-    /// The reading of the board whose root is at `root`: the file read once
-    /// through a descriptor of its folder, and the root canonicalised and
-    /// opened once.
+    /// The reading of the board whose root is at `root`, the path the host
+    /// reads the board through: the file read once through a descriptor of
+    /// its folder, and the root's identity as the host took it when it was
+    /// made for the plugin call ([`SignedRoundsFile::opened_at`]), or taken
+    /// now when the host took none.
     #[must_use]
     pub fn read(file: &SignedRoundsFile, root: &Path) -> Self {
-        Self::judge(file, file::listed(file), &Root::open(root))
+        let opened = (file.opened.as_ref()).filter(|opened| opened.path == root);
+        let root = opened.cloned().unwrap_or_else(|| Root::open(root));
+        Self::judge(file, file::listed(file), &root)
+    }
+
+    /// The reading of a host that names no board root: on, since Board
+    /// cannot tell which board the run is in.
+    #[must_use]
+    pub fn rootless(file: &SignedRoundsFile) -> Self {
+        let doubt = format!(
+            "the host names no board root, so Board cannot check this board against the \
+             owner's file {}",
+            file.shown()
+        );
+        Self::doubtful(doubt, None, true, Vec::new(), None)
     }
 
     /// The reading of a board whose file says `listed` and whose root is
@@ -115,8 +153,8 @@ impl SignedRounds {
             Ok(found) => found,
             Err(why) => {
                 let doubt = format!(
-                    "the board's root {canonical} cannot be opened ({why}), and \
-                     the owner's file {shown} lists boards"
+                    "Board cannot take the identity of the board's root {canonical} ({why}), \
+                     and the owner's file {shown} lists boards"
                 );
                 return Self::doubtful(doubt, entry, true, boards, None);
             }
@@ -137,6 +175,7 @@ impl SignedRounds {
                 entry,
                 listed: true,
                 boards,
+                holder: None,
                 before,
             };
         }
@@ -159,6 +198,7 @@ impl SignedRounds {
             entry,
             listed: true,
             boards,
+            holder: None,
             before,
         }
     }
@@ -169,7 +209,7 @@ impl SignedRounds {
     #[must_use]
     pub fn through_mount(file: &SignedRoundsFile, holder: &str) -> Self {
         let shown = file.shown();
-        match file::listed(file) {
+        let reading = match file::listed(file) {
             Listed::Missing(why) => Self::off(why, None),
             Listed::Boards(boards) if boards.is_empty() => {
                 Self::off(format!("the owner's file {shown} lists no board"), None)
@@ -186,18 +226,23 @@ impl SignedRounds {
                 );
                 Self::doubtful(doubt, None, false, boards, None)
             }
+        };
+        Self {
+            holder: Some(holder.to_owned()),
+            ..reading
         }
     }
 
     /// Why the root changed since the reading, when the file lists a board
-    /// and the root's device or inode is not what the reading saw, or the
-    /// root no longer opens. The gates' records may then come from another
-    /// folder. A swap and a swap back, both between the two checks, is not
-    /// seen: Board's repository layer opens the board by its path.
+    /// and the path the host reads the board through no longer opens, as a
+    /// plain folder, to the device and inode the reading took. The gates'
+    /// records may then come from another folder. A path that resolves to
+    /// another folder only between the two checks is not seen: Board's
+    /// repository layer opens the board by its path.
     #[must_use]
     pub fn moved(&self) -> Option<String> {
         let (path, device, inode) = self.before.as_ref()?;
-        let now = board_plugin::descriptor::identity(path);
+        let now = Root::open(path).found;
         let same = now
             .as_ref()
             .is_ok_and(|now| (now.device, now.inode) == (*device, *inode));
@@ -206,7 +251,7 @@ impl SignedRounds {
         }
         let after = match now {
             Ok(now) => format!("device {} and inode {}", now.device, now.inode),
-            Err(error) => format!("unopenable ({error})"),
+            Err(error) => format!("not a folder Board can check ({error})"),
         };
         Some(format!(
             "the board's root {} was device {device} and inode {inode} before Board read the \
@@ -258,36 +303,65 @@ impl SignedRounds {
             entry,
             listed: true,
             boards,
+            holder: None,
             before,
         }
     }
 }
 
 impl SignedRoundsFile {
+    /// The file at `path`, or none when Board found no owner's home.
+    #[must_use]
+    pub fn at(path: Option<PathBuf>) -> Self {
+        Self {
+            named: path.map_or(Named::NoOwnerHome, Named::At),
+            opened: None,
+        }
+    }
+
+    /// This file with the identity of the board's root at `root` taken
+    /// now, which a host does when it is made for a plugin call, before the
+    /// call reads any record.
+    #[must_use]
+    pub fn opened_at(&self, root: &Path) -> Self {
+        Self {
+            named: self.named.clone(),
+            opened: Some(Root::open(root)),
+        }
+    }
+
     /// The file's path as a reading names it.
     fn shown(&self) -> String {
-        self.0.as_ref().map_or_else(
-            || "(no owner's home)".to_owned(),
-            |path| path.display().to_string(),
-        )
+        match &self.named {
+            Named::Unnamed => "(unnamed)".to_owned(),
+            Named::NoOwnerHome => "(no owner's home)".to_owned(),
+            Named::At(path) => path.display().to_string(),
+        }
     }
 }
 
 impl Root {
-    /// The root at `path`, canonicalised and opened once; its identity comes
-    /// from that one descriptor.
+    /// The root at `path`, the path the host reads the board through, which
+    /// Board canonicalised when it opened the board. Its identity comes from
+    /// one descriptor opened without following a link at its last step. A
+    /// path that no longer canonicalises to itself, because a link now
+    /// stands at it or above it, gives no identity: Board's reads may go
+    /// through that link to another folder.
     #[must_use]
     pub fn open(path: &Path) -> Self {
-        match path.canonicalize() {
-            Ok(canonical) => Self {
-                found: board_plugin::descriptor::identity(&canonical)
-                    .map_err(|error| error.to_string()),
-                path: canonical,
-            },
-            Err(error) => Self {
-                path: path.to_path_buf(),
-                found: Err(error.to_string()),
-            },
+        let found = match path.canonicalize() {
+            Ok(canonical) if canonical == path => {
+                board_plugin::descriptor::identity(path).map_err(|error| error.to_string())
+            }
+            Ok(canonical) => Err(format!(
+                "it resolves through a symbolic link to {}",
+                canonical.display()
+            )),
+            Err(error) => Err(error.to_string()),
+        };
+        Self {
+            path: path.to_path_buf(),
+            found,
         }
     }
 
