@@ -8,8 +8,8 @@ a large board can take several seconds. So the mod keeps the last good answer
 for each repository root in its `$.store`, which Claude Code keeps on this
 machine across sessions. An entry holds the time of the check, each rule's
 path, kind, requirement, usage, path patterns and close line, and the Board
-badge's name. An entry an older mod wrote has no path patterns, and its
-rules print without them until the fresh check replaces it.
+badge's name. An entry an older mod wrote has no path patterns, so its rules
+without usage print in full until the fresh check replaces it.
 The mod keeps the 16 roots checked most recently. It stores no failed answer,
 and it removes a root that no board holds.
 
@@ -33,3 +33,13 @@ gives, one line each with its code, such as `board::ref::unreadable` for a
 rule that names a file Board could not read through a mount. An entry does
 not keep the warnings, since they come from a failed read, so a start with a
 remembered entry gives them only when the fresh check answers.
+
+## Which rules the block gives in full
+
+A measured, version, zero, pattern, tree or contains rule prints only its
+usage, since `rules.check` gives it no path patterns. Its requirement reaches
+a session through an edit of a file it covers, or `board get`. A rule with
+neither patterns nor usage, such as one on commit messages, prints its
+requirement and close line in full. The main conversation counts it as told,
+so an edit does not repeat it, and a compaction or `/clear` resets the list
+to these rules.

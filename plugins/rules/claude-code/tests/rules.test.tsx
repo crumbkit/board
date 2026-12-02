@@ -190,7 +190,7 @@ const edit = ($: Engine, file: string) =>
 
 const INTRO =
   `The board's rules state requirements on files in ${ROOT}. Each line names a rule, and the files it covers when the rule ` +
-  'gives path patterns. Before you edit a file, run `board call rules.for-path --path <file>` in its directory to read the ' +
+  'gives path patterns; a rule with neither path patterns nor usage gives its requirement in full. Before you edit a file, run `board call rules.for-path --path <file>` in its directory to read the ' +
   'requirements on it, or `board get <rule>` to read one rule. An edit of a file a rule covers also adds that rule\'s ' +
   'requirement to this conversation.'
 
@@ -204,13 +204,27 @@ test('the context block names each rule on one line, with its path patterns, a b
   )
 })
 
-test('the context block leaves out each rule\'s requirement, which rules.for-path gives', () => {
-  const checked = parseCheck(ROOT, 0, report({ measured: [DOCS], versions: [RUST], stated: [README, DESCRIBED] }), '')
+test('the context block leaves out the requirement of each rule with path patterns or usage, which rules.for-path gives', () => {
+  const tone = { ...DESCRIBED, paths: ['*.md'] }
+  const checked = parseCheck(ROOT, 0, report({ measured: [DOCS], versions: [RUST], stated: [README, tone] }), '')
   const text = checked === null ? '' : (contextText(checked) ?? '')
-  for (const rule of [DOCS, RUST, README, DESCRIBED]) expect(text).not.toContain(rule.requirement)
+  for (const rule of [DOCS, RUST, README, tone]) expect(text).not.toContain(rule.requirement)
   expect(text).toContain('`board call rules.for-path --path <file>`')
   expect(text).toContain('`board get <rule>`')
-  expect(text).toMatch(/- \/rules\/example\/tone$/)
+  expect(text).toMatch(/- \/rules\/example\/tone on \*\.md$/)
+})
+
+test('a rule that gives no path patterns keeps its requirement and close line in the block, and its twin with patterns prints one line', () => {
+  const pathless = parseCheck(ROOT, 0, report({ measured: [], stated: [OWED, DESCRIBED] }), '')
+  expect(pathless === null ? null : contextText(pathless)).toContain(
+    `- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n  ${OWED.close}\n` + '- /rules/example/tone: Write plainly. (described)',
+  )
+  const patterned = parseCheck(ROOT, 0, report({ measured: [], stated: [{ ...OWED, paths: ['docs/**'] }, { ...DESCRIBED, paths: ['*.md'] }] }), '')
+  const text = patterned === null ? null : contextText(patterned)
+  expect(text).toContain('- /rules/crumbkit/docs-owed-9 on docs/** (obligation)\n' + '- /rules/example/tone on *.md')
+  expect(text).not.toContain(OWED.close)
+  expect(text).not.toContain('Write plainly.')
+  expect(freshText(pathless, ROOT)).toContain(`- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n  ${OWED.close}`)
 })
 
 test('a rule with more than five path patterns shows five and counts the rest', () => {
@@ -303,7 +317,7 @@ test('parseCheck shows a zero rule with its measures and run age', () => {
   )
 })
 
-test('the edit row shows a rule with no checker as described, and a rule with one as plain', () => {
+test('rules.check marks a rule with no checker as described, and rules.for-path, which gives no state, marks none', () => {
   const rules = parseForPath(0, report({ rules: [DESCRIBED, README] })) ?? []
   expect(rules.map(r => r.described ?? false)).toEqual([false, false])
   const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [DESCRIBED, README] }), '')
@@ -504,6 +518,39 @@ test('an edit of a file whose rule the block named appends the rule\'s requireme
     'edit',
   ])
   expect(appended[0]).toContain('- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words.')
+})
+
+test('an edit of a file whose rule the block gave in full appends nothing, and its twin whose rule the block named by patterns appends it', async ($, on) => {
+  const { clock, appended } = engine(on, {
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [SWEEP, README] }) },
+    forPath: { 'docs/a.md': [SWEEP], 'README.md': [README] },
+  })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks[0]?.text).toContain('- /rules/crumbkit/docs-sweep: Sweep the docs for #12.')
+  await edit($, 'docs/a.md')
+  expect(appended).toHaveLength(0)
+  await edit($, 'README.md')
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('- /rules/example/readme: Keep the usage section of the README current.')
+})
+
+test('a fresh check after the first message counts a rule it gives in full as told, and a rule it names by patterns as not', async ($, on) => {
+  const { clock, appended } = engine(on, {
+    now: AT,
+    stored: { [REMEMBERED]: { [ROOT]: KEPT } },
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [SWEEP, README] }) },
+    forPath: { 'docs/a.md': [SWEEP], 'README.md': [README] },
+  })
+  await begin($)
+  await $.prompt.context({ blocks: [] })
+  await clock.advance(0)
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('- /rules/crumbkit/docs-sweep: Sweep the docs for #12.')
+  await edit($, 'docs/a.md')
+  expect(appended).toHaveLength(1)
+  await edit($, 'README.md')
+  expect(appended).toHaveLength(2)
 })
 
 test('a fresh check after the first message does not count its rules as told, so an edit still gives their requirement', async ($, on) => {

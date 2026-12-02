@@ -21,8 +21,9 @@ and the mod then adds nothing. Any other failure is said in the block, with
 the command to run by hand. A budget over its max, a pin behind, a nonzero measure or an
 unreadable file is data in a passing answer, which the block gives as usage,
 such as "now 300 of 200 words, over budget".
-Each rule gets one line: its path, up to five path patterns, and any usage.
-Requirements are left to `rules.for-path`, to keep the block small.
+A rule with path patterns or usage gets one line, its path, up to five
+patterns and the usage, and leaves its requirement to `rules.for-path`.
+Others print in full ([claude-code/rules.md](claude-code/rules.md)).
 
 A later start uses the last good answer ([claude-code/rules.md](claude-code/rules.md)).
 
@@ -36,7 +37,7 @@ with the file's path relative to it, before the edit runs. A file outside the
 repository, or one in a repository no board holds, runs nothing. For each rule whose requirement the
 conversation lacks, the hook appends a hidden row giving it, so the model
 reads it before its next step. Each agent has its own list. A compaction or
-`/clear` drops the rows, and the list empties.
+`/clear` drops the rows and resets the list.
 
 The answer is cached per file for the session. A cache per directory was
 rejected because a pattern such as `*.rs` can match one file in a directory

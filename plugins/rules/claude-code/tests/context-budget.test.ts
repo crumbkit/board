@@ -6,7 +6,9 @@ import { ITEMS, MAX_WORDS, PER_ITEM_WORDS, measure, overBudget, words } from './
 // These hold the rules block to lint.toml's [mod_context] budget, measured
 // on five rules of each kind the block lists, as long as a repository's own
 // rules, with a budget that could not read a file, a version rule with a pin
-// behind and a warning. They also prove how tests/context-budget.ts measures a block, which
+// behind, a rule with more path patterns than its line shows, an obligation
+// and a described rule that give no patterns and so keep their requirement,
+// and a warning. They also prove how tests/context-budget.ts measures a block, which
 // every mod that adds one keeps an identical copy of.
 
 const ROOT = '/work/crumbkit'
@@ -30,7 +32,8 @@ const SMALL = {
     'A change adds the least code that does the job. Before adding a module, a dependency or a flag, look for one ' +
     'that already does the job, and delete code that a change leaves unused.',
   files: 12,
-  paths: [],
+  // More patterns than the block shows, so its line carries five and counts the rest.
+  paths: ['crates/*/src/**/*.rs', 'crates/*/Cargo.toml', 'plugins/*/claude-code/hooks/**', 'scripts/**', 'xtask/src/**', 'Cargo.toml', 'docs/**/*.md'],
   purpose: 'p',
 }
 const OWED = {
@@ -71,6 +74,14 @@ function block(items: number[]): string | null {
 test('the block for five rules keeps its fixed text and each rule within the mod_context budget', () => {
   expect(RULES.length).toBe(ITEMS)
   expect(overBudget(measure(block))).toBeNull()
+})
+
+test('the budget fixture measures a line with path patterns and lines that keep their requirement', () => {
+  const text = block([2, 3, 4]) ?? ''
+  expect(text).toContain(`- ${SMALL.rule} on ${SMALL.paths.slice(0, 5).join(', ')} and 2 more`)
+  expect(text).not.toContain(SMALL.requirement)
+  expect(text).toContain(`- ${OWED.rule}: ${OWED.requirement}\n  ${OWED.close}`)
+  expect(text).toContain(`- ${TONE.rule}: ${TONE.requirement} (described)`)
 })
 
 test('the blocks for a check still running and a check that failed keep within the fixed budget', () => {

@@ -84,7 +84,7 @@ test('a tree rule that could not read a doc counts it', () => {
 
 test('an answer with no trees list, from an older Board, lists the other rules as before', () => {
   const tone = { rule: '/rules/example/tone', requirement: 'Write plainly.', purpose: 'p', kind: 'standing', files: 0, paths: [], state: 'described' }
-  expect(lines({ stated: [tone] })).toEqual(['- /rules/example/tone'])
+  expect(lines({ stated: [tone] })).toEqual(['- /rules/example/tone: Write plainly. (described)'])
 })
 
 test('a tree or exists rule line stays within the per-item budget whatever it found', () => {

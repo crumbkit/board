@@ -4,6 +4,7 @@ import type { EngineInterface, Register, RenderElement } from 'claude-code'
 import type { Applied, Checked, Note, Rule, StateBadge, Upgrade } from '../types'
 import type { Configured, Remembered } from './rules'
 import { SLOT, drawsInto, joinBand, keepOneBand } from './band'
+import { toldInFull } from './lines'
 import { UPGRADE_BLOCK, parseApplied, parseUpgrade, shouldApply, unshown, upgradeBlock } from './upgrade'
 import {
   BLOCK,
@@ -153,6 +154,9 @@ async function speed($: EngineInterface, root: string) {
   }
 }
 
+/** The rules the block or a later check's row gives in full. */
+const toldBy = (answer: Checked | null) => (answer?.kind === 'read' ? toldInFull(answer.rules) : [])
+
 /** Runs rules.check at the repository root. */
 async function check($: EngineInterface, root: string): Promise<Checked | null> {
   try {
@@ -258,8 +262,8 @@ async function remember($: EngineInterface, root: string, entry: Remembered | nu
  * Keeps a check's answer for the session. A failure leaves remembered rules
  * in place and marks them as possibly out of date. Once the first message has
  * carried the block, an answer that tells other rules than it did, or that
- * failure, is appended as one hidden row. The row names rules without their
- * requirements, so it marks none as told.
+ * failure, is appended as one hidden row. The row names most rules without
+ * their requirements, so it marks as told only those it gives in full.
  */
 async function settle($: EngineInterface, root: string, answer: Checked | null) {
   const before = await read($, checked)
@@ -275,6 +279,7 @@ async function settle($: EngineInterface, root: string, answer: Checked | null) 
   await update($, checked, () => answer)
   if (!(await read($, sent)) || sameRules(before, answer)) return
   await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: freshText(answer, root) }] } })
+  await update($, told, all => ({ ...all, '': [...(all[''] ?? []), ...toldBy(answer)] }))
 }
 
 /** Checks the root, its upgrade and the badges, keeps them for the session, and remembers a good check. */
@@ -354,15 +359,15 @@ export const register: Register = on => {
 
   // One block, which the engine sends in the first request and again after a
   // compaction or /clear. The rows that gave requirements are gone then, and
-  // the block names rules without theirs, so the main conversation counts as
-  // told no rule's requirement until an edit gives it. `sent` is
+  // the block names most rules without theirs, so the main conversation
+  // counts as told only the rules the block gives in full. `sent` is
   // set before `checked` is read, so a check that settles in between appends
   // its row rather than being lost.
   on('prompt.context', async ($, e, next) => {
     const context = await next(e)
     await update($, sent, () => true)
     const answer = await read($, checked)
-    await update($, told, all => ({ ...all, '': [] }))
+    await update($, told, all => ({ ...all, '': toldBy(answer) }))
     const text = answer === null ? null : contextText(answer)
     const upgraded = await read($, upgrade)
     const notes = await read($, upgradeNotes)
