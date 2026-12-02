@@ -5,7 +5,9 @@ and `board plugin find` print.
 
 `board plugin list` prints every installed plugin, its capabilities, and
 whether the board enables it. Its columns are `status`, `name`, `version`,
-`enabled` and `offers`, the capability names. In text, `status` reads `ok` or
+`enabled` and `offers`, the capability names; a plugin with starlark code
+adds `tier` and `blob` (docs/plugins/starlark.md), and text prints
+`<tier> tier` after `enabled`. In text, `status` reads `ok` or
 `degraded` and the problem's code; JSON holds that code in `code`. `--long` adds
 `description`, the plugin's description from its manifest, and the problem
 text: `message` for a refused manifest and `schemas` for schema problems. The table leaves out a column that is empty in every shown row. Text prints a line per plugin unless `--long`
