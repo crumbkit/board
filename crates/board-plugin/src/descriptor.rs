@@ -1,7 +1,8 @@
 //! Reads that go through one open descriptor, so that a rename or a link
 //! made after the open changes nothing read: a small file in a folder,
 //! opened without following a link at the folder or at the file, and a
-//! folder's device, inode and file system. board-ops's signed rounds
+//! folder's device, inode and file system, opened without following a
+//! link at any component of its path. board-ops's signed rounds
 //! module reads the owner's file and the board's root through these.
 
 use std::fs::File;
@@ -102,12 +103,12 @@ pub struct Identity {
     pub file_system: String,
 }
 
-/// The identity of the folder at `folder`, opened without following a link
-/// at its last step: a link there is refused, so a link put in a folder's
-/// place is never taken for the folder it names.
+/// The identity of the folder at `folder`, an absolute path, opened
+/// without following a symbolic link at any of its components: a link
+/// there or above it is refused, so a link put in a folder's place, or in
+/// the place of a folder above it, is never taken for the folder it names.
 pub fn identity(folder: &Path) -> io::Result<Identity> {
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW;
-    let directory = rustix::fs::open(folder, flags, Mode::empty())?;
+    let directory = unlinked(folder)?;
     let stat = rustix::fs::fstat(&directory)?;
     let system = rustix::fs::fstatfs(&directory)?;
     Ok(Identity {
@@ -115,6 +116,57 @@ pub fn identity(folder: &Path) -> io::Result<Identity> {
         inode: stat.st_ino,
         file_system: file_system(&system),
     })
+}
+
+/// The flags that open a folder to read its identity.
+const FOLDER: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::DIRECTORY);
+
+/// The folder at `folder`, opened with `O_NOFOLLOW_ANY`, which refuses a
+/// link at any component of the path.
+#[cfg(target_vendor = "apple")]
+fn unlinked(folder: &Path) -> io::Result<OwnedFd> {
+    Ok(rustix::fs::open(
+        folder,
+        FOLDER | OFlags::NOFOLLOW_ANY,
+        Mode::empty(),
+    )?)
+}
+
+/// The folder at `folder`, opened by [`walked`]: other platforms have no
+/// `O_NOFOLLOW_ANY`, and Linux's `openat2` is not offered by every rustix
+/// backend.
+#[cfg(not(target_vendor = "apple"))]
+fn unlinked(folder: &Path) -> io::Result<OwnedFd> {
+    walked(folder)
+}
+
+/// The folder at the absolute path `folder`, opened one component at a
+/// time from `/`, each with `O_NOFOLLOW` through the descriptor of the
+/// folder above it, so a link at any component is refused. A path that is
+/// relative or names `.` or `..` is refused too.
+#[cfg(any(not(target_vendor = "apple"), test))]
+fn walked(folder: &Path) -> io::Result<OwnedFd> {
+    use std::path::Component;
+    let mut components = folder.components();
+    if components.next() != Some(Component::RootDir) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the path is not absolute",
+        ));
+    }
+    let mut at = rustix::fs::open("/", FOLDER, Mode::empty())?;
+    for component in components {
+        let Component::Normal(name) = component else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the path names `.` or `..`",
+            ));
+        };
+        at = rustix::fs::openat(&at, name, FOLDER | OFlags::NOFOLLOW, Mode::empty())?;
+    }
+    Ok(at)
 }
 
 /// What a failed open's `errno` means; `folder` when it opened the folder.

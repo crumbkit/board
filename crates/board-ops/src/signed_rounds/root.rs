@@ -32,10 +32,11 @@ impl Root {
     /// The root at `path`, the path the host reads the board through, which
     /// Board canonicalised when it opened the board, with the common git
     /// directory found from it as git finds it. Its identity comes from one
-    /// descriptor opened without following a link at its last step. A path
-    /// that no longer canonicalises to itself, because a link now stands at
-    /// it or above it, gives no identity: Board's reads may go through that
-    /// link to another folder.
+    /// descriptor opened without following a link at any component of the
+    /// path (`board_plugin::descriptor::identity`). A path that no longer
+    /// canonicalises to itself, or holds a link at any component when it is
+    /// opened, gives no identity: Board's reads may go through that link to
+    /// another folder.
     #[must_use]
     pub fn open(path: &Path) -> Self {
         Self {
@@ -68,7 +69,9 @@ impl Root {
 }
 
 /// The identity of the folder at `path`, when `path` still canonicalises to
-/// itself.
+/// itself and holds no link at any component when it is opened. The
+/// canonical check names the link in the reason; the open refuses one put
+/// there after it.
 fn identity(path: &Path) -> Result<Identity, String> {
     match path.canonicalize() {
         Ok(canonical) if canonical == path => {

@@ -5,7 +5,7 @@
 
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
-use super::{Opened, Unread, identity, read_in};
+use super::{Opened, Unread, identity, read_in, walked};
 
 fn write(path: &std::path::Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
@@ -106,10 +106,11 @@ fn a_file_renamed_and_replaced_after_its_open_is_read_as_it_was_opened() {
 #[test]
 fn a_folder_keeps_its_identity_when_moved_and_another_folder_at_its_path_has_another() {
     let home = tempfile::tempdir().unwrap();
-    let board = home.path().join("board");
+    let home = home.path().canonicalize().unwrap();
+    let board = home.join("board");
     std::fs::create_dir(&board).unwrap();
     let before = identity(&board).unwrap();
-    let moved = home.path().join("moved");
+    let moved = home.join("moved");
     std::fs::rename(&board, &moved).unwrap();
     std::fs::create_dir(&board).unwrap();
     let after = identity(&moved).unwrap();
@@ -122,10 +123,45 @@ fn a_folder_keeps_its_identity_when_moved_and_another_folder_at_its_path_has_ano
 #[test]
 fn a_link_in_place_of_a_folder_has_no_identity_and_the_folder_it_names_has_one() {
     let home = tempfile::tempdir().unwrap();
-    let board = home.path().join("board");
+    let home = home.path().canonicalize().unwrap();
+    let board = home.join("board");
     std::fs::create_dir(&board).unwrap();
-    let link = home.path().join("link");
+    let link = home.join("link");
     symlink(&board, &link).unwrap();
     assert!(identity(&link).is_err());
     assert!(identity(&board).is_ok());
+}
+
+/// Reviewer A4's probe: a link put above a folder, between Board's
+/// canonicalisation of the path and its open, would lead the open to
+/// another folder. A path with a link at any component has no identity,
+/// both through the platform's open and through the walk from `/` that
+/// other platforms use. The twin: the plain path to the same folder has
+/// one.
+#[test]
+fn a_link_above_a_folder_gives_no_identity_and_the_plain_path_to_it_gives_one() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let board = home.join("real/board");
+    std::fs::create_dir_all(&board).unwrap();
+    symlink(home.join("real"), home.join("linked")).unwrap();
+    let through = home.join("linked/board");
+    assert!(through.is_dir());
+    assert!(identity(&through).is_err());
+    assert!(walked(&through).is_err());
+    let found = identity(&board).unwrap();
+    let stat = rustix::fs::fstat(walked(&board).unwrap()).unwrap();
+    assert_eq!(stat.st_ino, found.inode);
+}
+
+/// The walk from `/` opens only an absolute path of plain names. The twin:
+/// the same folder named absolutely opens.
+#[test]
+fn the_walk_refuses_a_relative_path_or_one_naming_a_parent_and_opens_the_absolute_one() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    std::fs::create_dir(home.join("board")).unwrap();
+    assert!(walked(std::path::Path::new("board")).is_err());
+    assert!(walked(&home.join("board/..").join("board")).is_err());
+    assert!(walked(&home.join("board")).is_ok());
 }
