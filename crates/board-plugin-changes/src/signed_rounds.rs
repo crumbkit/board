@@ -182,10 +182,12 @@ pub(crate) fn confirm(
 }
 
 /// Whether the board that holds the record at `place_root`, as `located`
-/// found it from the run's board `own`, needs signed rounds.
-pub(crate) fn on_at(host: &dyn Host, own: &str, place_root: &str) -> bool {
-    if place_root == own {
-        self::own(host).on
+/// found it from the run's board at `own_root`, needs signed rounds: `own`,
+/// the run's own board's state, which a caller that asks for many records
+/// reads once, or for a board reached through a mount, the file's.
+pub(crate) fn on_at(host: &dyn Host, own: bool, own_root: &str, place_root: &str) -> bool {
+    if place_root == own_root {
+        own
     } else {
         through(host, place_root).on
     }

@@ -153,10 +153,10 @@ pub(crate) fn round(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         return Ok(to_value(crate::round::unsigned::list(host)?));
     }
     let paths = checked(records)?;
-    let mut items = Vec::with_capacity(paths.len());
-    let mut not_required = Vec::new();
+    let (mut items, mut not_required) = (Vec::with_capacity(paths.len()), Vec::new());
+    let own = crate::signed_rounds::own(host).on;
     for path in &paths {
-        match item(host, path)? {
+        match item(host, own, path)? {
             Some(each) => items.push(each),
             None => not_required.push(path.clone()),
         }
@@ -243,10 +243,10 @@ pub(crate) fn readable(items: &[Item]) -> Result<(), PluginError> {
     ))
 }
 
-/// The item for the record at `path`: the board that holds it, its path
-/// there and its content, read in that board as its own changes read it;
-/// none when that board's signed rounds are off, so nothing is asked.
-fn item(host: &dyn Host, path: &str) -> Result<Option<Item>, PluginError> {
+/// The item for the record at `path` as its board's own changes read it:
+/// the board, its path there and its content; none when that board's signed
+/// rounds are off (`own` says it for the run's own board), so nothing is asked.
+fn item(host: &dyn Host, own: bool, path: &str) -> Result<Option<Item>, PluginError> {
     let unread = |why: String| {
         refusal(
             "changes::round::unread",
@@ -268,7 +268,7 @@ fn item(host: &dyn Host, path: &str) -> Result<Option<Item>, PluginError> {
             })?)
         };
     let holder: &dyn Host = other.as_deref().unwrap_or(host);
-    if !crate::signed_rounds::on_at(host, &own_root, &place.root) {
+    if !crate::signed_rounds::on_at(host, own, &own_root, &place.root) {
         return Ok(None);
     }
     built(holder, &place.root, &place.inner)

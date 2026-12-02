@@ -17,7 +17,7 @@ use board_ops::{
 use board_plugin::{CallReport, Target};
 use serde_json::{Value, json};
 
-use super::{MOVED, confirm, own, reading};
+use super::{MOVED, confirm, on_at, own, reading};
 
 const CHANGE: &str = "/changes/t";
 
@@ -42,6 +42,8 @@ struct Holding {
     held: PathBuf,
     file: SignedRoundsFile,
     mounted: Cell<bool>,
+    /// How many times a reading asked for the owner's file.
+    reads: Cell<usize>,
     settings: Settings,
 }
 
@@ -52,6 +54,7 @@ impl Holding {
             held,
             file,
             mounted: Cell::new(false),
+            reads: Cell::new(0),
             settings: Settings {
                 now: SystemTime::UNIX_EPOCH,
                 day_start: None,
@@ -85,6 +88,7 @@ impl Host for Holding {
     }
 
     fn signed_rounds_file(&self) -> SignedRoundsFile {
+        self.reads.set(self.reads.get() + 1);
         self.file.clone()
     }
 
@@ -260,4 +264,30 @@ fn a_host_with_no_board_root_reads_on_and_one_with_an_unlisted_root_reads_off() 
         boards.file(),
     );
     assert!(!own(&rooted).on);
+}
+
+/// Reviewer B4's finding: `changes round` read the run's own board's state,
+/// and so scanned every listed board, once per item. It now reads it once
+/// per call and passes it on, so an item in the run's own board reads
+/// neither the owner's file nor the listed boards. The twin: an item held
+/// by a board reached through a mount reads the file for that board.
+#[test]
+fn an_item_in_the_runs_own_board_reads_no_file_and_one_through_a_mount_reads_it() {
+    let boards = Boards::new();
+    let host = Holding::new(
+        Some(boards.unlisted.clone()),
+        boards.listed.clone(),
+        boards.file(),
+    );
+    let own_root = boards.unlisted.to_string_lossy();
+    assert!(!on_at(&host, false, &own_root, &own_root));
+    assert!(on_at(&host, true, &own_root, &own_root));
+    assert_eq!(host.reads.get(), 0);
+    assert!(on_at(
+        &host,
+        false,
+        &own_root,
+        &boards.listed.to_string_lossy()
+    ));
+    assert_eq!(host.reads.get(), 1);
 }
