@@ -48,6 +48,7 @@ pub(crate) fn register_set(globals: &mut GlobalsBuilder) {
                     let mut data = SetData::default();
                     for el in it {
                         let el = el.get_hashed()?;
+                        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                         data.content.insert_hashed(el);
                     }
                     data

@@ -52,6 +52,7 @@ impl<'v> SetFromValue<'v> {
             _ => {
                 let mut set = SmallSet::default();
                 for elem in value.get().iterate(heap)? {
+                    crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                     set.insert_hashed(elem.get_hashed()?);
                 }
                 Ok(SetFromValue::Set(set))
@@ -113,6 +114,7 @@ pub(crate) fn set_methods(builder: &mut MethodsBuilder) {
         let mut data = this.aref.content.clone();
         for elem in other.get().iterate(heap)? {
             let hashed = elem.get_hashed()?;
+            crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
             data.insert_hashed(hashed);
         }
         Ok(SetData { content: data })
@@ -140,6 +142,7 @@ pub(crate) fn set_methods(builder: &mut MethodsBuilder) {
 
         for hashed in this.aref.content.iter_hashed() {
             if other_set.contains_hashed(hashed.copied()) {
+                crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                 data.content.insert_hashed_unique_unchecked(hashed.copied());
             }
         }

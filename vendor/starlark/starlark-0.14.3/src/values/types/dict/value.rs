@@ -289,6 +289,7 @@ impl<'v> Dict<'v> {
 
     /// Insert a key/value pair into the dictionary.
     pub fn insert_hashed(&mut self, key: Hashed<Value<'v>>, value: Value<'v>) -> Option<Value<'v>> {
+        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
         self.content.insert_hashed(key, value)
     }
 
@@ -372,6 +373,7 @@ impl<'v> DictLike<'v> for RefCell<Dict<'v>> {
     fn set_at(&self, index: Hashed<Value<'v>>, alloc_value: Value<'v>) -> crate::Result<()> {
         match self.try_borrow_mut() {
             Ok(mut xs) => {
+                crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                 xs.content.insert_hashed(index, alloc_value);
                 Ok(())
             }
@@ -512,6 +514,7 @@ where
         // If this becomes a bottleneck, benchmark.
         let mut items = self.0.content().clone();
         for (k, v) in rhs.iter_hashed() {
+            crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
             items.insert_hashed(k, v);
         }
         Ok(heap.alloc(Dict::new(items)))

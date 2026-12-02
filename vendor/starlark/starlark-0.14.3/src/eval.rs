@@ -70,6 +70,10 @@ impl<'v, 'a, 'e> Evaluator<'v, 'a, 'e> {
     /// Evaluate an [`AstModule`] with this [`Evaluator`], modifying the in-scope
     /// [`Module`](crate::environment::Module) as appropriate.
     pub fn eval_module(&mut self, ast: AstModule, globals: &Globals) -> crate::Result<Value<'v>> {
+        crate::values::memory_limit::catch(|| self.eval_module_unlimited(ast, globals))
+    }
+
+    fn eval_module_unlimited(&mut self, ast: AstModule, globals: &Globals) -> crate::Result<Value<'v>> {
         #[cfg(not(target_arch = "wasm32"))]
         let start = Instant::now();
 
@@ -164,6 +168,15 @@ impl<'v, 'a, 'e> Evaluator<'v, 'a, 'e> {
 
     /// Evaluate a function stored in a [`Value`], passing in `positional` and `named` arguments.
     pub fn eval_function(
+        &mut self,
+        function: Value<'v>,
+        positional: &[Value<'v>],
+        named: &[(&str, Value<'v>)],
+    ) -> crate::Result<Value<'v>> {
+        crate::values::memory_limit::catch(|| self.eval_function_unlimited(function, positional, named))
+    }
+
+    fn eval_function_unlimited(
         &mut self,
         function: Value<'v>,
         positional: &[Value<'v>],

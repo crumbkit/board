@@ -299,6 +299,7 @@ impl<A: ArenaAllocator> Arena<A> {
         );
 
         let size = T::alloc_size_for_extra_len(extra_len);
+        crate::values::memory_limit::charge(size.bytes() as usize);
         let p = bump.alloc(size).as_ptr();
         unsafe {
             let repr = p as *mut MaybeUninit<AValueRepr<_>>;
@@ -457,6 +458,7 @@ impl<A: ArenaAllocator> Arena<A> {
             return None;
         }
         let size = ValueAllocSize::new(AlignedSize::new_bytes(total_bytes as usize));
+        crate::values::memory_limit::charge(total_bytes as usize);
         let block = bump.alloc(size);
         let cursor = match A::CHUNK_ALLOCATION_DIRECTION {
             ChunkAllocationDirection::Up => block.as_ptr(),

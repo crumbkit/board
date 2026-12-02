@@ -656,11 +656,13 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                         let n = it.size_hint().0 + 2;
                         let guess =
                             (cmp::max(s1.len(), s2.len()) * n) + (this.len() * (n - 1)) + 20;
+                        crate::values::memory_limit::check(guess);
                         let mut r = String::with_capacity(guess);
                         r.push_str(s1);
                         r.push_str(this);
                         r.push_str(s2);
                         for x in it {
+                            crate::values::memory_limit::check(r.len());
                             r.push_str(this);
                             r.push_str(as_str(x)?.as_str());
                         }
@@ -774,6 +776,7 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
     ) -> anyhow::Result<StringValue<'v>> {
         match count {
             Some(count) if count >= 0 => {
+                crate::values::memory_limit::check(this.len().saturating_add((count as usize).saturating_mul(new.len())));
                 Ok(heap.alloc_str(&this.replacen(old, new, count as usize)))
             }
             Some(count) => Err(anyhow::anyhow!(
@@ -787,6 +790,7 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                 let mut result = String::new();
                 let mut last_end = 0;
                 for (start, part) in x.match_indices(old) {
+                    crate::values::memory_limit::check(result.len());
                     result.push_str(unsafe { x.get_unchecked(last_end..start) });
                     result.push_str(new);
                     last_end = start + part.len();

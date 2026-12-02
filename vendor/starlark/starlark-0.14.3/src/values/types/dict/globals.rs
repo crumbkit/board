@@ -106,12 +106,14 @@ pub(crate) fn register_dict(globals: &mut GlobalsBuilder) {
                         for el in it {
                             let (k, v) = unpack_pair(el, heap)?;
                             let k = k.get_hashed()?;
+                            crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                             result.insert_hashed(k, v);
                         }
                         Dict::new(result)
                     }
                 };
                 for (k, v) in kwargs.iter_hashed() {
+                    crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                     result.insert_hashed(k, v);
                 }
                 Ok(result)

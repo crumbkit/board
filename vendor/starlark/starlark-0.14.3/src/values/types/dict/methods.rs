@@ -270,6 +270,7 @@ pub(crate) fn dict_methods(registry: &mut MethodsBuilder) {
             starlark_map::small_map::Entry::Occupied(e) => Ok(*e.get()),
             starlark_map::small_map::Entry::Vacant(e) => {
                 let default = default.unwrap_or_else(Value::new_none);
+                crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                 e.insert(default);
                 Ok(default)
             }
@@ -327,6 +328,7 @@ pub(crate) fn dict_methods(registry: &mut MethodsBuilder) {
             match DictRef::from_value(pairs) {
                 Some(dict) => {
                     for (k, v) in dict.iter_hashed() {
+                        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                         this.aref.insert_hashed(k, v);
                     }
                 }
@@ -339,6 +341,7 @@ pub(crate) fn dict_methods(registry: &mut MethodsBuilder) {
                             "dict.update expect a list of pairs or a dictionary as first argument, got a list of non-pairs.",
                         ).into());
                         };
+                        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                         this.aref.insert_hashed(k.get_hashed()?, v);
                     }
                 }
@@ -346,6 +349,7 @@ pub(crate) fn dict_methods(registry: &mut MethodsBuilder) {
         }
 
         for (k, v) in kwargs.iter_hashed() {
+            crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
             this.aref.insert_hashed(k, v);
         }
         Ok(NoneType)

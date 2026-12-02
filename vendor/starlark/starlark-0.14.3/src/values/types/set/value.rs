@@ -99,10 +99,12 @@ impl<'v> SetData<'v> {
     }
 
     pub(crate) fn add_hashed(&mut self, value: Hashed<Value<'v>>) -> bool {
+        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
         self.content.insert_hashed(value)
     }
 
     pub(crate) fn add_hashed_unique_unchecked(&mut self, value: Hashed<Value<'v>>) {
+        crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
         self.content.insert_hashed_unique_unchecked(value)
     }
 
@@ -301,6 +303,7 @@ where
         }
         let mut items = self.0.content().clone();
         for h in rhs.aref.iter_hashed() {
+            crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
             items.insert_hashed(h);
         }
         Ok(heap.alloc(SetData { content: items }))
@@ -318,6 +321,7 @@ where
 
         for h in rhs.aref.iter_hashed() {
             if self.0.content().contains_hashed(h.as_ref()) {
+                crate::values::memory_limit::charge(crate::values::memory_limit::ENTRY_BYTES);
                 items.insert_hashed_unique_unchecked(h);
             }
         }

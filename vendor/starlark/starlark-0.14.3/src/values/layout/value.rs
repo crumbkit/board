@@ -1397,6 +1397,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
     }
 
     fn collect_repr(self, collector: &mut String) {
+        crate::values::memory_limit::check(collector.len());
         match repr_stack_push(self) {
             Ok(_guard) => {
                 self.get_ref().collect_repr(collector);
@@ -1408,6 +1409,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
     }
 
     fn collect_str(self, collector: &mut String) {
+        crate::values::memory_limit::check(collector.len());
         // Fast path: strings don't need cycle detection or vtable dispatch.
         if let Some(s) = self.unpack_starlark_str() {
             collector.push_str(s.as_str());

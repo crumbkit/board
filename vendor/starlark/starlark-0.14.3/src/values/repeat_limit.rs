@@ -15,6 +15,7 @@ pub fn set_max_repeat_bytes(bytes: usize) {
 
 pub(crate) fn check(unit: usize, count: i32) -> crate::Result<()> {
     let count = count.max(0) as usize;
+    crate::values::memory_limit::check(unit.saturating_mul(count));
     let max = MAX_REPEAT_BYTES.load(Ordering::Relaxed);
     if unit.saturating_mul(count) > max {
         return Err(crate::Error::new_other(anyhow::anyhow!(
