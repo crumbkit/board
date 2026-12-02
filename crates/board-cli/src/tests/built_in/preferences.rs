@@ -406,6 +406,18 @@ fn write_adds_a_preference_board_check_passes_and_a_correction_replaces_it() {
     assert!(!home.join("preferences/no-drafts-ever.md").exists());
     let found = personal.answered(home, "find", &json!({"words": "draft pull request"}));
     assert_eq!(found["found"][0]["name"], "no-drafts");
+    let named = json!({"name": "ready-reviews", "description": "Ask for review only on a ready pull request.", "text": "Ready first.", "replaces": "no-drafts", "everywhere": true});
+    let replaced = personal.answered(home, "write", &named);
+    assert_eq!(
+        replaced,
+        json!({"path": "/preferences/no-drafts.md", "name": "no-drafts", "replaced": "no-drafts"})
+    );
+    let file = std::fs::read_to_string(home.join("preferences/no-drafts.md")).unwrap();
+    assert!(
+        file.contains("description: \"Ask for review only on a ready pull request.\"\n"),
+        "{file}"
+    );
+    assert!(!home.join("preferences/ready-reviews.md").exists());
 }
 
 #[test]
@@ -454,6 +466,10 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
         &json!({"name": "x", "description": "A rule.", "text": "Why.", "replaces": "missing", "everywhere": true}),
         "preferences::replaces::not_found",
     );
+    let mut multiline = json!({"name": "british-spelling", "description": "Spell each word the British way.\nAlways.", "text": "Why.", "everywhere": true});
+    refused(&multiline, "preferences::write::multiline");
+    let mut both_ways = json!({"name": "issue-labels", "description": "Label an issue by its area.", "text": "Why.", "replaces": "pull-request-size", "new": true, "everywhere": true});
+    refused(&both_ways, "preferences::write::replaces_and_new");
     let listed: Vec<_> = std::fs::read_dir(home.join("preferences"))
         .unwrap()
         .collect();
@@ -462,6 +478,11 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
     let mut new = titles;
     new["new"] = json!(true);
     personal.answered(home, "write", &new);
+    multiline["description"] = json!("Spell each word the British way.");
+    personal.answered(home, "write", &multiline);
+    both_ways.as_object_mut().unwrap().remove("replaces");
+    let added = personal.answered(home, "write", &both_ways);
+    assert_eq!(added["replaced"], Value::Null);
     leaky["text"] = json!("Never print a token.");
     personal.answered(home, "write", &leaky);
     wider.as_object_mut().unwrap().remove("everywhere");
