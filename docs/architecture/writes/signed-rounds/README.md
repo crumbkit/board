@@ -33,15 +33,23 @@ on by adding that line to `boards` in an editor, and off by deleting the
 line or the file. Neither direction needs a signature: the file's place
 protects it, as it protects the allowed signers file, and an agent that can
 rewrite it can already replace the owner's key. An agent asked to switch
-signing prints the line and asks the owner.
+signing runs `board -C <the board's canonical root> changes signed-rounds`
+and gives the owner both that command and the line it prints, because the
+line names the folder the agent ran in. After the edit the owner runs that
+command directly and checks that `state` is on and that `why` says the file
+lists this board by its device and inode.
 
 ## Reading the setting
 
 board-ops's `signed_rounds` module reads the setting on each run and
 caches nothing. `Host::signed_rounds_file` gives the file's path and the
 root's identity, and the changes plugin reads the board the run is in. A
-host that names no file, and a host that names no board root, read every
-board on.
+host that names no file, a host that found no owner's home in the passwd
+entry, and a host that names no board root read every board on. A process
+can make its own passwd lookup fail, for example by denying itself the
+lookup service under `sandbox-exec`, so a failed lookup reads on, naming
+`changes::signed_rounds::unreadable`. Such a run has no signer either, so
+its owner checks stay unmet.
 
 1. Board opens `.config/board` with `O_NOFOLLOW`, then the file in it with
    `O_NOFOLLOW` through that folder's descriptor, and reads the file's size
@@ -57,11 +65,14 @@ board on.
    1,000 boards or a path that is not absolute and normalised.
 4. When Board makes the host for a plugin call, before the plugin reads
    any record, it takes the identity of the root path the host reads the
-   board through, which `Board::open` canonicalised: it opens that path
-   once with `O_NOFOLLOW` and takes `st_dev`, `st_ino` and the file
-   system's name from that descriptor. A path that no longer canonicalises
-   to itself, because a link now stands at it or above it, or a root that
-   cannot be opened, reads on while the file lists any board.
+   board through, which `Board::open` canonicalised: it canonicalises that
+   path again, then opens it once with `O_NOFOLLOW` and takes `st_dev`,
+   `st_ino` and the file system's name from that descriptor. `O_NOFOLLOW`
+   covers only the path's last component, so a link put above the root
+   between the canonicalisation and the open is followed. A path that no
+   longer canonicalises to itself, because a link now stands at it or
+   above it, or a root that cannot be opened, reads on while the file lists
+   any board.
 5. The board reads on when an entry's `device` and `inode` equal its root's,
    or an entry's `path` equals its canonical root.
 6. A board the file does not list reads on when its root is on a file
@@ -85,8 +96,11 @@ design is ignored.
 ## The root checked twice
 
 When the file lists any board, the first check is the identity taken when
-Board makes the plugin call's host, before the change record, its flow and
-`changes owed`'s queries are read. After the gates' last read,
+Board makes the plugin call's host. For a top-level call that is before the
+change record, its flow and `changes owed`'s queries are read. A nested
+read-only call, such as the `changes.next` that `github.merge` runs, shares
+its caller's snapshot of the board, which the caller may have taken before
+the nested call's first check. After the gates' last read,
 `signed_rounds::confirm` opens the same root path again the same way. When
 the path no longer canonicalises to itself, no longer opens as a folder,
 or opens to another device or inode, the run refuses with
@@ -98,15 +112,21 @@ board that holds it and checks after each change.
 
 Stated limit: Board's repository layer opens the board by its path, and
 gix opens objects, refs and the index by path on every access, so Board
-cannot read through the descriptor it checked. When the root path leads to
-one folder at both checks and to another folder between them, Board does
-not see it. Any process that can rename the folder at the root path, or a
-folder above it, or put a link there, can do this, including in a folder
-the agent owns: it puts another board at the path after the first check
-and the first folder back before the second. A mount written and removed
-again between the reading and `confirm` is not seen either. The swapped-in
-board's records are then judged with the setting of the folder at the
-path at the two checks, for that run. The owner accepted this limit
+cannot read through the descriptor it checked. From `Board::open` to the
+call's last write, the root path, and any mount at the change's path, may
+lead to another folder at any moment other than the two checks, and Board
+does not see it. Any process that can rename the folder at the root path,
+or a folder above it, or put a link there, can do this, including in a
+folder the agent owns. Two forms follow. A board put at the path after the
+first check, with the first folder put back before the second, has its
+records judged with the setting of the folder seen at the checks. A board
+put at the path after `confirm` receives the call's writes, such as
+`changes.advance`'s phase write, because Board writes through the root path
+and does not check the root's identity when it writes. In a nested
+read-only call, records the caller read before the nested call's first
+check are judged with the setting of the folder seen at the nested call's
+checks. A mount written and removed again between the reading and
+`confirm` is not seen either. The owner accepted this limit
 (/projects/board/answers/20261201T1258Z-b7a5).
 
 ## What each input can do
@@ -115,12 +135,12 @@ path at the two checks, for that run. The owner accepted this limit
 | --- | --- | --- | --- | --- |
 | signed-rounds.json | the owner (signing-files) | all off | all on, `changes::signed_rounds::unreadable` | the owner's file |
 | `.config/board` folder | the owner | all off | all on | the owner's file |
-| passwd entry | root | all off; no signer either | all off | not by agents |
+| passwd entry | root; any process can make its own lookup fail | all on; no signer either | all on | not by agents |
 | `HOME`, XDG variables, index cache, records in boards | the caller | not read | not read | no effect |
 | run's root path, firmlinks, `/private/tmp` | the caller | refused | on | identity still matches |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
-| path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path only between the checks is not caught |
+| path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
 | another passwd home | a container | its own file | its own file | stated limit |
 
 ## On a board that is off
@@ -147,6 +167,12 @@ check's detail and remedy name the board's state.
   the listed board's git directory shares its branch, so its commits land
   there with no merge. A board moved within its volume keeps its identity
   and stays on, and a folder placed at the old path reads on by its path.
+- A copy's gates, and the gates of any board the file does not list, pass
+  on labelled answers for every effect they gate, including `board github
+  push`, `pr-create` and `merge` of the same pull requests. `board github
+  merge` run from a copy of a listed board merges the pull request on
+  GitHub, and the merged code reaches every checkout of the repository.
+  The setting protects only the listed board's own records.
 - A run under another passwd home, such as in a container, reads that
   home's file.
 - A dotfile manager that links the file or its folder reads every board

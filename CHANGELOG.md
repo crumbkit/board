@@ -147,18 +147,27 @@
   `not_required`, and the questions pane drops it without a message. A
   file that is a link, is over 64 KiB, lists more than 1,000 boards or does
   not parse reads every board on with `changes::signed_rounds::unreadable`,
-  and so does a change reached through a mount while the file lists any
-  board. `board changes signed-rounds` writes nothing: it prints the
-  board's state, why, stale entries and the line the owner adds to turn
-  the board on. When the file lists any board, a root path reached through
-  a link reads on, and the gates take the root's identity when the plugin
-  call starts and again after their last read, and refuse with
-  `changes::signed_rounds::moved` when it changed or when the board that
-  holds the change changed. Board opens the board by its path, so a path
-  that leads to one folder at both checks and to another between them is
-  not caught, whoever renames the folder there; this is a stated limit. A
-  copy, clone or worktree reads off, and its commits can be merged into
-  the listed board. The entries below describe a board that is on.
+  and so does a run that finds no owner's home in the passwd entry, which a
+  process can bring about for itself, and a change reached through a mount
+  while the file lists any board. `board changes signed-rounds` writes
+  nothing: it prints the board's state, why, stale entries and the line the
+  owner adds to turn the board on. After the edit the owner runs `board -C
+  <the board's canonical root> changes signed-rounds` and checks that the
+  board reads on by its device and inode. When the file lists any board, a
+  root path reached through a link reads on, and the gates take the root's
+  identity when the plugin call starts and again after their last read,
+  and refuse with `changes::signed_rounds::moved` when it changed or when
+  the board that holds the change changed. Board opens the board by its
+  path, so another folder at the path at any other moment is not caught,
+  whoever renames the folder there: between the two checks, when the call
+  writes, and, for a nested read-only call such as the `changes.next` that
+  `github merge` runs, while its caller reads first. This is a stated
+  limit. A copy, clone or worktree reads off, and its commits can be merged
+  into the listed board. Its gates pass on labelled answers for every
+  effect they gate, so `board github merge` run from a copy of a listed
+  board merges the pull request on GitHub; the setting protects only the
+  listed board's own records. The entries below describe a board that is
+  on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

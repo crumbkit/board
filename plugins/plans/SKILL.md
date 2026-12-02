@@ -57,8 +57,10 @@ in. `<project>` names what the record concerns, such as the repository
    Touch ID; there `by.person` and `written_by` are labels no gate reads.
    On a board that is off, they count. Only the owner's own file
    `~/.config/board/signed-rounds.json` turns a board on; when asked to
-   switch signing, run `board changes signed-rounds`, give the owner the
-   line it prints, and never edit the file. A decision approves a change's
+   switch signing, run `board -C <the board's canonical root> changes
+   signed-rounds`, give the owner that command and the line it prints, ask
+   the owner to run the command after the edit and check that it reads on
+   by device and inode, and never edit the file. A decision approves a change's
    plan only when its `--decides` is the plan revision it approves and its
    `--refs` name the change.
    When the owner approves in chat, record his approval with his name as

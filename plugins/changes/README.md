@@ -1180,12 +1180,18 @@ and that no hook wrote, also count, for every record their typed fields
 name; signed rounds still count. A missing owner check's detail and remedy
 say which state the board is in. `signed-rounds` says the state and why,
 the stale entries, and the line the owner adds to the file to turn the
-board on; it writes nothing. A file Board cannot read, and a change reached
-through a mount while the file lists any board, read on. When the folder
-at the board's root path, or the board that holds the change, is not the
-same at the call's start and after the gates' last read, they refuse with
-`changes::signed_rounds::moved`; another folder there only between the two
-checks is not caught.
+board on; it writes nothing. The owner runs `board -C <the board's
+canonical root> changes signed-rounds` after the edit and checks that it
+reads on by device and inode. A file Board cannot read, a run that finds
+no owner's home in the passwd entry, and a change reached through a mount
+while the file lists any board, read on. When the folder at the board's
+root path, or the board that holds the change, is not the same at the
+call's start and after the gates' last read, they refuse with
+`changes::signed_rounds::moved`. Another folder at the path at any other
+moment, including when the call writes, is not caught. A copy of a listed
+board reads off, so its gates pass on labelled answers for every effect
+they gate: `board github merge` run from a copy merges the pull request on
+GitHub.
 docs/architecture/writes/signed-rounds/README.md has the detail.
 A check reads only attached records, the paths in the `records` field of the
 change's plans; a decision the plan lists only in `uses` signs nothing.
