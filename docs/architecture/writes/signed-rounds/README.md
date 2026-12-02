@@ -12,6 +12,18 @@ beside the allowed signers file. board-cli's config module derives its path
 as it derives the allowed signers file's, so `HOME` and the XDG variables
 never move it. No Board command writes the file.
 
+A variable that makes the dynamic loader load other code into Board could
+move the file all the same: an interposed library can answer the passwd
+lookup with another home. So when Board's own environment sets any `DYLD_`
+variable, `LD_PRELOAD`, `LD_AUDIT` or `LD_LIBRARY_PATH`, every board reads
+on, naming the variable and `changes::signed_rounds::unreadable`
+(`SignedRoundsFile::loaded_by`). This covers only a library named in a
+variable that is still set when Board reads its environment: code that
+unsets its own variable first, and a Board binary the agent built or
+changed itself, are beyond what any check inside Board can see. The same
+lookup names the allowed signers file and the signer; the signature checks
+do not look at these variables.
+
 ```json
 {"$type": "changes/signed-rounds/v1", "boards": [
   {"path": "/Users/owner/Code/board", "device": 16777234, "inode": 4519021}
@@ -27,7 +39,8 @@ never move it. No Board command writes the file.
 | `boards[].inode` | `st_ino` of the root | integer, 0 to 2^64-1 |
 
 Unknown fields are refused. `board changes signed-rounds` prints the run's
-board's state, why, the listed boards whose folder moved away (`stale`),
+board's state, why, the listed boards whose folder moved away or did not
+answer within 2 seconds (`stale`),
 and this board's entry as one JSON line (`line`). The owner turns a board
 on by adding that line to `boards` in an editor, and off by deleting the
 line or the file. Neither direction needs a signature: the file's place
@@ -65,20 +78,40 @@ its owner checks stay unmet.
    1,000 boards or a path that is not absolute and normalised.
 4. When Board makes the host for a plugin call, before the plugin reads
    any record, it takes the identity of the root path the host reads the
-   board through, which `Board::open` canonicalised: it canonicalises that
+   board through, which `Board::open` canonicalised, and the identity of
+   the common git directory of the repository Board opened there, the
+   folder that holds its objects and branches: it canonicalises the root
    path again, then opens it once with `O_NOFOLLOW` and takes `st_dev`,
    `st_ino` and the file system's name from that descriptor. `O_NOFOLLOW`
    covers only the path's last component, so a link put above the root
    between the canonicalisation and the open is followed. A path that no
    longer canonicalises to itself, because a link now stands at it or
    above it, or a root that cannot be opened, reads on while the file lists
-   any board.
+   any board. It canonicalises the git directory's path and opens it the
+   same way.
 5. The board reads on when an entry's `device` and `inode` equal its root's,
    or an entry's `path` equals its canonical root.
-6. A board the file does not list reads on when its root is on a file
+6. Otherwise the board reads on when its repository's common git directory
+   is a listed board's: a linked worktree of a listed board, and a folder
+   whose `.git` file names a listed board's git directory, read and write
+   that board's repository and branches (`signed_rounds::git`). Board finds
+   each listed board's common git directory from the entry's path as git
+   does: `.git` when it is a folder, or else the folder a `.git` file names
+   after `gitdir: `, and then the folder a `commondir` file there names. It
+   compares device and inode, so a listed board whose `.git` folder was
+   moved and replaced by a `.git` file still matches. A run whose own git
+   directory Board cannot find reads on while the file lists any board,
+   naming
+   `changes::signed_rounds::unreadable`. A listed board still at its path
+   whose git directory Board cannot find reads every other board on. Board
+   checks the entries on another thread and waits at most 2 seconds
+   (`signed_rounds::MOST_WAIT`); an entry not checked by then, such as one
+   on a network volume that does not answer, reads every other board on.
+   The listed board itself matches at step 5 and waits for none of this.
+7. A board the file does not list reads on when its root is on a file
    system other than apfs, hfs, ext4, xfs, btrfs, zfs or tmpfs, whose
    device and inode Board cannot trust, while the file lists any board.
-7. Otherwise the board reads off.
+8. Otherwise the board reads off.
 
 The changes plugin reads the setting of the board that holds the change. A
 change reached through a mount reads on while the file lists any board
@@ -89,8 +122,9 @@ Invariant: once the owner lists a board in the file, only an edit of that
 file or its folder can make that board read off, apart from the stated
 limit below. Every write inside any
 board, every Board command, every environment variable, the index cache, a
-mount and a path alias leave it on, and every unreadable or ambiguous input
-reads on. A leftover `/settings/signed-rounds` record from an earlier
+mount and a path alias, including a linked worktree and a folder whose
+`.git` file names the board's git directory, leave it on, and every
+unreadable or ambiguous input reads on. A leftover `/settings/signed-rounds` record from an earlier
 design is ignored.
 
 ## The root checked twice
@@ -101,10 +135,12 @@ change record, its flow and `changes owed`'s queries are read. A nested
 read-only call, such as the `changes.next` that `github.merge` runs, shares
 its caller's snapshot of the board, which the caller may have taken before
 the nested call's first check. After the gates' last read,
-`signed_rounds::confirm` opens the same root path again the same way. When
-the path no longer canonicalises to itself, no longer opens as a folder,
-or opens to another device or inode, the run refuses with
-`changes::signed_rounds::moved` and judges nothing. `confirm` also finds
+`signed_rounds::confirm` opens the same root path again the same way, and
+canonicalises and opens the common git directory's path again. When the
+root path no longer canonicalises to itself, no longer opens as a folder,
+or opens to another device or inode, or the git directory's path leads to
+another folder, the run refuses with `changes::signed_rounds::moved` and
+judges nothing. `confirm` also finds
 again which board holds the change, and refuses with the same code when a
 mount now reaches it that did not when Board read the setting, or the
 other way round. `changes owed` judges each change with the setting of the
@@ -136,8 +172,11 @@ checks. A mount written and removed again between the reading and
 | signed-rounds.json | the owner (signing-files) | all off | all on, `changes::signed_rounds::unreadable` | the owner's file |
 | `.config/board` folder | the owner | all off | all on | the owner's file |
 | passwd entry | root; any process can make its own lookup fail | all on; no signer either | all on | not by agents |
+| `DYLD_` variables, `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH` | the caller | file read | all on, `changes::signed_rounds::unreadable` | all on |
 | `HOME`, XDG variables, index cache, records in boards | the caller | not read | not read | no effect |
 | run's root path, firmlinks, `/private/tmp` | the caller | refused | on | identity still matches |
+| run's `.git` file or folder, linked worktree | the caller | on while any board is listed | on while any board is listed | on when the git directory is a listed board's |
+| a listed board's `.git` and `commondir` | board writers | every other board on | every other board on | git directory still matched by device and inode |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
@@ -159,14 +198,17 @@ check's detail and remedy name the board's state.
 
 ## Limits
 
-- A copy, clone or worktree of a board at another path, or a board moved to
-  another volume, has another identity and path, so it reads off; the
-  output marks the old entry stale. Its gates therefore pass on labelled
-  answers, and its commits can then be merged, pushed or synced into the
-  listed board with git or `board sync`; a folder whose `.git` file names
-  the listed board's git directory shares its branch, so its commits land
-  there with no merge. A board moved within its volume keeps its identity
-  and stays on, and a folder placed at the old path reads on by its path.
+- A copy or clone of a board at another path, which has its own git
+  directory, or a board moved to another volume, has another identity,
+  path and git directory, so it reads off; the output marks the old entry
+  stale. Its gates therefore pass on labelled answers, and its commits can
+  then be merged, pushed or synced into the listed board with git or
+  `board sync`. A linked worktree and a folder whose `.git` file names the
+  listed board's git directory read on. A board moved within its volume
+  keeps its identity and stays on, and a folder placed at the old path
+  reads on by its path. A board moved within its volume no longer matches
+  its entry's path, so Board cannot find its git directory, and a linked
+  worktree of it reads off until the owner lists it again.
 - A copy's gates, and the gates of any board the file does not list, pass
   on labelled answers for every effect they gate, including `board github
   push`, `pr-create` and `merge` of the same pull requests. `board github
@@ -177,4 +219,8 @@ check's detail and remedy name the board's state.
   home's file.
 - A dotfile manager that links the file or its folder reads every board
   on; the output names the link.
+- The loader-variable check sees only a variable still set when Board
+  reads its environment. Code that unsets its own variable first, and a
+  Board binary that the agent built or changed itself, are beyond what any
+  check inside Board can enforce.
 - The tests do not prove that agents leave the file alone.

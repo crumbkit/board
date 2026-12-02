@@ -162,7 +162,15 @@
   whoever renames the folder there: between the two checks, when the call
   writes, and, for a nested read-only call such as the `changes.next` that
   `github merge` runs, while its caller reads first. This is a stated
-  limit. A copy, clone or worktree reads off, and its commits can be merged
+  limit. A linked worktree of a listed board, and a folder whose `.git`
+  file names a listed board's git directory, read on, because Board also
+  matches the common git directory of the repository it opened against
+  each listed board's, waiting at most 2 seconds for the listed paths. A
+  run whose environment sets a `DYLD_` variable, `LD_PRELOAD`, `LD_AUDIT`
+  or `LD_LIBRARY_PATH` reads every board on with
+  `changes::signed_rounds::unreadable`, because a loaded library could
+  answer the passwd lookup with another home. A copy or clone with its own
+  git directory reads off, and its commits can be merged
   into the listed board. Its gates pass on labelled answers for every
   effect they gate, so `board github merge` run from a copy of a listed
   board merges the pull request on GitHub; the setting protects only the
