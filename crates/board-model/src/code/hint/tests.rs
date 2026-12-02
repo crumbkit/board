@@ -111,3 +111,38 @@ fn the_unreadable_reference_hint_says_to_check_again_then_repair_the_mount_and_n
          check the record again; do not delete the record"
     );
 }
+
+/// The codes Board gives a plugin's starlark code, its commands and their
+/// warnings (docs/plugins/starlark.md).
+const STARLARK: [&str; 15] = [
+    "board::plugin::code_invalid",
+    "board::plugin::code_missing",
+    "board::plugin::code_exists",
+    "board::plugin::run_memory",
+    "board::plugin::run_deadline",
+    "board::plugin::run_failed",
+    "board::plugin::run_output",
+    "board::plugin::run_host_data",
+    "board::plugin::run_writes",
+    "board::plugin::run_customised",
+    "board::plugin::protected",
+    "board::plugin::undeclared_write",
+    "board::plugin::write_call",
+    "board::plugin::printed",
+    "board::plugin::customised",
+];
+
+#[test]
+fn each_starlark_code_reads_back_from_its_spelling_and_its_hint_names_the_plugin_step_or_cause() {
+    for spelling in STARLARK {
+        let code = Code::parse(spelling).unwrap_or_else(|| panic!("{spelling} is no code"));
+        let text = hint(code);
+        assert!(
+            ["board plugin", "starlark", "/plugins/<name>/"]
+                .iter()
+                .any(|named| text.contains(named)),
+            "{spelling}: {text}"
+        );
+    }
+    assert_eq!(Code::parse("board::plugin::code"), None);
+}

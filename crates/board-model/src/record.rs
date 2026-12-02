@@ -25,6 +25,11 @@ pub const CONFIG_TYPE: &str = "board/config/v1";
 /// The `$type` of a plugin's `plugin.json`.
 pub const MANIFEST_TYPE: &str = "board/plugin-manifest/v1";
 
+/// The `$type` of a plugin's record in a board, at `/plugins/<name>/plugin`
+/// beside its starlark code (docs/plugins/starlark.md). Board reads it by
+/// its Rust type in board-ops.
+pub const PLUGIN_TYPE: &str = "board/plugin/v1";
+
 /// The directory that holds schemas.
 pub const TYPES_DIRECTORY: &str = ".board/types/";
 
@@ -61,6 +66,7 @@ impl RecordType {
             self.0.as_str(),
             CONFIG_TYPE
                 | MANIFEST_TYPE
+                | PLUGIN_TYPE
                 | ATTACHMENT_TYPE
                 | CONFLICT_TYPE
                 | VIEW_TYPE

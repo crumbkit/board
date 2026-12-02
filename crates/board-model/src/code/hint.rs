@@ -5,6 +5,7 @@ use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
 mod plugin;
 mod removing;
+mod starlark;
 mod upgrade;
 use plugin::plugin;
 use removing::removing;
@@ -679,6 +680,21 @@ fn generic(code: Code) -> &'static str {
         Code::PluginTimeout => {
             "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
         }
+        Code::PluginCodeInvalid
+        | Code::PluginCodeMissing
+        | Code::PluginCodeExists
+        | Code::PluginRunMemory
+        | Code::PluginRunDeadline
+        | Code::PluginRunFailed
+        | Code::PluginRunOutput
+        | Code::PluginRunHostData
+        | Code::PluginRunWrites
+        | Code::PluginRunCustomised
+        | Code::PluginProtected
+        | Code::PluginUndeclaredWrite
+        | Code::PluginWriteCall
+        | Code::PluginPrinted
+        | Code::PluginCustomised => starlark::starlark(code),
         Code::PluginTooLarge => {
             "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
         }
