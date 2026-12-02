@@ -183,7 +183,7 @@ pub(crate) fn install(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let target = format!("{domain}/{LABEL}");
     // A loaded agent is booted out first, so the new plist is the one read.
     launchctl(host, &["bootout", &target]).map_err(failed)?;
-    board_index::replace_file(&file, written.as_bytes(), 0o644)
+    board_index::replace_file(&file, written.as_bytes(), board_index::Mode::Umask)
         .map_err(|error| failed(format!("{} cannot be written: {error}", file.display())))?;
     let file_text = file.display().to_string();
     match launchctl(host, &["bootstrap", &domain, &file_text]).map_err(failed)? {

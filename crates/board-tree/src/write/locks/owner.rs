@@ -6,8 +6,8 @@
 //! is never removed (docs/architecture/writes/commit.md).
 
 use std::fs;
-use std::io;
-use std::os::unix::fs::MetadataExt;
+use std::io::{self, Write as _};
+use std::os::unix::fs::{MetadataExt, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -188,10 +188,13 @@ fn parse_birth(text: &str) -> Option<Birth> {
     Some((seconds.parse().ok()?, nanoseconds.parse().ok()?))
 }
 
-/// Replaces `record` with `entries` by temporary file and rename, or
-/// removes it when there are none. The record is not fsynced: a killed
-/// process leaves the page cache, which the next run reads, and the fsync
-/// would lengthen the window between taking a lock and recording it.
+/// Replaces `record` with `entries` through a new temporary file with a
+/// name of its own beside it, `board-locks.<random>.tmp`, and a rename, or
+/// removes it when there are none. Two writers never write one temporary
+/// file, so neither renames the other's half-written bytes into place. The
+/// record is not synced: a killed process leaves the page cache, which the
+/// next run reads, and a sync would lengthen the window between taking a
+/// lock and recording it (docs/architecture/writes/sync/checkout.md).
 fn write(record: &Path, entries: &[Entry]) -> io::Result<()> {
     if entries.is_empty() {
         return match fs::remove_file(record) {
@@ -212,8 +215,19 @@ fn write(record: &Path, entries: &[Entry]) -> io::Result<()> {
             Some(format!("{device} {inode} {birth} {path}\n"))
         })
         .collect();
-    let temporary = record.with_extension("tmp");
-    fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, record))
+    let directory = record.parent().unwrap_or(Path::new("."));
+    let mut temporary = tempfile::Builder::new()
+        .prefix("board-locks.")
+        .suffix(".tmp")
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(directory)?;
+    temporary.write_all(text.as_bytes())?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the lock owner record is replaced without a sync, so a put records its lock sooner (docs/architecture/writes/sync/checkout.md)"
+    )]
+    let persisted = temporary.persist(record);
+    persisted.map(drop).map_err(|error| error.error)
 }
 
 #[cfg(test)]

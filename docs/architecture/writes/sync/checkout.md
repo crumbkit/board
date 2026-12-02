@@ -71,6 +71,21 @@ read of the record, and the create, write and rename of its temporary file,
 with no fsync, since a killed process leaves the page cache. The window for
 `board.lock` blocks every put and sync until a person removes the file.
 
+The record is written by `write` in
+`crates/board-tree/src/write/locks/owner.rs` through a temporary file with a
+random name of its own, `board-locks.<random>.tmp` in the git directory, then
+renamed over the record. Two writers therefore never write one temporary file,
+so neither can rename the other's half-written bytes into place, and a
+temporary file a kill left is never read. Unlike Board's other state files,
+which `crumbkit_durable::write_atomically` syncs, the record is not synced:
+measured with `cargo xtask bench --hot`, syncing it raised the median of a
+`board put` from 20 ms to 61 ms, because a put rewrites the record several
+times and each sync is an `F_FULLFSYNC` on macOS, and it would lengthen the
+window above. After a power loss, an unsynced record can lose entries or be
+empty. That leaves lock files for a person to remove, and never a wrong file
+removed, because a line that does not parse is skipped and an entry whose
+identity does not match is never acted on.
+
 Board removes an entry as soon as its lock file is renamed into place or
 committed, before the next write point, so a kill after the index rename or
 the branch move leaves no entry naming a live file. Between the rename and the

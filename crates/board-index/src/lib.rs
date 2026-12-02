@@ -42,6 +42,7 @@ pub use crate::timing::{
 };
 pub use crate::values::{cache, cached};
 pub use crate::worktree::{StoredFacts, Worktree};
+pub use crumbkit_durable::Mode;
 
 #[cfg(test)]
 mod tests;

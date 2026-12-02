@@ -5,7 +5,9 @@ use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
+
+use crumbkit_durable::{LockError, Mode, PathLock};
 
 /// The size past which the log is renamed to `timings.jsonl.1`.
 const TIMING_LOG_BYTES: u64 = 1024 * 1024;
@@ -59,13 +61,12 @@ fn length(file: &Path) -> u64 {
     reason = "board-index owns the cache's files"
 )]
 fn rotate(directory: &Path, log: &Path, adding: u64, digest: &Summarise) -> io::Result<()> {
-    let lock = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(directory.join("timings.lock"))?;
-    if lock.try_lock().is_err() || length(log).saturating_add(adding) <= TIMING_LOG_BYTES {
+    let lock = match PathLock::acquire(&directory.join("timings.lock"), Instant::now()) {
+        Ok(lock) => lock,
+        Err(LockError::Io { source, .. }) => return Err(source),
+        Err(_) => return Ok(()),
+    };
+    if length(log).saturating_add(adding) <= TIMING_LOG_BYTES {
         return Ok(());
     }
     let summarised = directory.join("timing-digest.jsonl");
@@ -73,9 +74,11 @@ fn rotate(directory: &Path, log: &Path, adding: u64, digest: &Summarise) -> io::
     if let Ok(bytes) = std::fs::read(log) {
         // A digest that cannot be written is a gap the check reports; the
         // log still rotates, so it never grows without bound.
-        let _ = crate::state::replace_file(&summarised, &digest(&bytes, &old), 0o600);
+        let _ = crate::state::replace_file(&summarised, &digest(&bytes, &old), Mode::Private);
     }
-    std::fs::rename(log, log.with_extension("jsonl.1"))
+    let rotated = std::fs::rename(log, log.with_extension("jsonl.1"));
+    drop(lock);
+    rotated
 }
 
 /// The digest and both logs under `cache`.
@@ -97,13 +100,13 @@ pub fn timing_stamped(cache: &Path) -> Option<SystemTime> {
 
 /// Notes that the speed check recorded a run now.
 pub fn stamp_timing(cache: &Path) -> io::Result<()> {
-    crate::state::replace_file(&cache.join("board/timing-check.stamp"), b"", 0o600)
+    crate::state::replace_file(&cache.join("board/timing-check.stamp"), b"", Mode::Private)
 }
 
 #[cfg(test)]
 #[expect(
     clippy::disallowed_methods,
-    reason = "the tests hold the rotation lock and put a directory where the digest belongs"
+    reason = "the tests put a directory where the digest belongs"
 )]
 mod tests {
     use std::os::unix::fs::PermissionsExt as _;
@@ -158,20 +161,15 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let full = vec![b'x'; 1024 * 1024];
         append_timing(cache.path(), &full, &counted).unwrap();
-        let held = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(cache.path().join("board/timings.lock"))
-            .unwrap();
-        held.lock().unwrap();
+        let lock = cache.path().join("board/timings.lock");
+        let held = crumbkit_durable::PathLock::acquire(&lock, std::time::Instant::now()).unwrap();
         append_timing(cache.path(), b"\n", &counted).unwrap();
         let timings = read_timings(cache.path());
         assert_eq!(
             (timings.previous.len(), timings.current.len()),
             (0, 1024 * 1024 + 1)
         );
-        held.unlock().unwrap();
+        drop(held);
         append_timing(cache.path(), b"\n", &counted).unwrap();
         let timings = read_timings(cache.path());
         assert_eq!(

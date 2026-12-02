@@ -6,6 +6,90 @@
 use std::path::Path;
 
 use super::*;
+
+/// The permission bits of the file at `path`.
+fn mode(path: &Path) -> u32 {
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// The mode `File::create` gives a new file under this process's umask:
+/// 0666 less the umask.
+fn umask_mode() -> u32 {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("created");
+    std::fs::File::create(&file).unwrap();
+    mode(&file)
+}
+
+/// Makes `directory` refuse a new file when `refused`, and accept one
+/// otherwise.
+fn refuse_new_files(directory: &Path, refused: bool) {
+    let bits = if refused { 0o500 } else { 0o700 };
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(bits)).unwrap();
+}
+
+#[test]
+fn a_replaced_file_given_private_has_mode_0600_and_given_umask_the_umask_mode() {
+    let directory = tempfile::tempdir().unwrap();
+    let private = directory.path().join("digest.jsonl");
+    replace_file(&private, b"one", Mode::Private).unwrap();
+    assert_eq!(mode(&private), 0o600);
+    let shared = directory.path().join("agent.plist");
+    replace_file(&shared, b"one", Mode::Umask).unwrap();
+    assert_eq!(mode(&shared), umask_mode());
+}
+
+#[test]
+fn a_replaced_file_whose_directory_refuses_a_new_file_keeps_its_old_bytes_and_one_that_accepts_it_is_written()
+ {
+    let directory = tempfile::tempdir().unwrap();
+    let shared = directory.path().join("shared");
+    let file = shared.join("agent.plist");
+    replace_file(&file, b"old", Mode::Umask).unwrap();
+    refuse_new_files(&shared, true);
+    assert!(replace_file(&file, b"new", Mode::Umask).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"old");
+    refuse_new_files(&shared, false);
+    replace_file(&file, b"new", Mode::Umask).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"new");
+}
+
+#[test]
+fn a_state_file_has_mode_0600_in_a_directory_of_mode_0700() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("state").join("status.json");
+    write_state(&file, b"{}").unwrap();
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(mode(file.parent().unwrap()), 0o700);
+}
+
+/// Puts a directory at each of the 16 temporary names that a write of
+/// `file` from this process tries, `.<name>.<pid>.<n>.tmp`, so the write
+/// cannot create its temporary file.
+fn take_temporary_names(file: &Path) {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    for n in 0..16 {
+        let taken = format!(".{name}.{}.{n}.tmp", std::process::id());
+        std::fs::create_dir(file.with_file_name(taken)).unwrap();
+    }
+}
+
+#[test]
+fn a_state_file_whose_temporary_file_cannot_be_made_keeps_its_old_bytes_and_one_that_can_is_written()
+ {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("state").join("status.json");
+    write_state(&file, b"old").unwrap();
+    take_temporary_names(&file);
+    assert!(write_state(&file, b"new").is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"old");
+
+    let other = directory.path().join("state").join("other.json");
+    write_state(&other, b"old").unwrap();
+    write_state(&other, b"new").unwrap();
+    assert_eq!(std::fs::read(&other).unwrap(), b"new");
+}
+
 #[test]
 fn a_held_lock_refuses_a_second_holder_and_is_free_once_dropped() {
     let directory = tempfile::tempdir().unwrap();
@@ -39,11 +123,10 @@ fn a_replaced_file_has_its_mode_and_leaves_its_directory_mode() {
     std::fs::create_dir(&shared).unwrap();
     std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
     let file = shared.join("agent.plist");
-    replace_file(&file, b"one", 0o644).unwrap();
-    replace_file(&file, b"two", 0o644).unwrap();
+    replace_file(&file, b"one", Mode::Umask).unwrap();
+    replace_file(&file, b"two", Mode::Umask).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), b"two");
-    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(&file), 0o644);
+    assert_eq!(mode(&file), umask_mode());
     assert_eq!(mode(&shared), 0o755);
 }
 

@@ -7,6 +7,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::Instant;
 
+use crumbkit_durable::Mode;
+
 use crate::server::{private_directory, write_private};
 
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
@@ -16,23 +18,19 @@ pub fn write_state(file: &Path, bytes: &[u8]) -> io::Result<()> {
     write_private(file, bytes)
 }
 
-/// Writes `bytes` at `file` with `mode`, through a temporary file in the
-/// same directory renamed into place, and leaves the directory's own mode
-/// as it is, as a file in a shared directory such as `~/Library/LaunchAgents`
-/// needs. A crash before the rename leaves the old file whole.
+/// Writes `bytes` at `file` with `mode` through
+/// `crumbkit_durable::write_atomically`, which syncs the new file, renames
+/// it into place and syncs the directory, so a crash or a power loss leaves
+/// the old bytes or the new ones. It makes the directory when it is missing
+/// and leaves its mode as it is, as a file in a shared directory such as
+/// `~/Library/LaunchAgents` needs.
 #[expect(
     clippy::disallowed_methods,
     reason = "board-index owns the files a plugin keeps outside every board"
 )]
-pub fn replace_file(file: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    let directory = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary
-        .as_file()
-        .set_permissions(std::fs::Permissions::from_mode(mode))?;
-    temporary.write_all(bytes)?;
-    temporary.persist(file).map_err(|error| error.error)?;
+pub fn replace_file(file: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
+    std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+    crumbkit_durable::write_atomically(file, bytes, mode)?;
     Ok(())
 }
 

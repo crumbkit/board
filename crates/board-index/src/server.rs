@@ -109,16 +109,12 @@ pub(crate) fn private_directory(directory: &Path) -> io::Result<&Path> {
 }
 
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
-/// its owner can enter, renamed into place so a reader never sees it half
-/// written.
+/// its owner can enter, through `crumbkit_durable::write_atomically`, so a
+/// reader, and after a crash or a power loss the file, holds the old bytes
+/// or the new ones.
 pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let directory = private_directory(file.parent().unwrap_or(Path::new(".")))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary
-        .as_file()
-        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    temporary.write_all(bytes)?;
-    temporary.persist(file).map_err(|error| error.error)?;
+    private_directory(file.parent().unwrap_or(Path::new(".")))?;
+    crumbkit_durable::write_atomically(file, bytes, crumbkit_durable::Mode::Private)?;
     Ok(())
 }
 
