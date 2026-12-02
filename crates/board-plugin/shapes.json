@@ -90,6 +90,10 @@
     "type": "string",
     "x-board-glob": true
   },
+  "HostPath": {
+    "pattern": "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$",
+    "type": "string"
+  },
   "LogicalGlob": {
     "minLength": 1,
     "pattern": "^/",

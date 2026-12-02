@@ -143,6 +143,11 @@ pub(crate) fn owing(host: &dyn Host) -> Result<(Vec<Owed>, usize), PluginError> 
         .flat_map(|last| &last.checks)
         .any(names_board);
     let board = if names_board { board_root(host)? } else { None };
+    // Every change here is in this board, so its signed-rounds setting is
+    // read once for all of them, before their records.
+    let signed_rounds = (left.iter())
+        .any(|each| reads(each.checks()).contains(&Read::Covered))
+        .then(|| crate::signed_rounds::own(host));
     let citing: Vec<&str> = (left.iter())
         .filter(|each| reads(each.checks()).contains(&Read::References))
         .map(|each| each.path.as_str())
@@ -165,6 +170,7 @@ pub(crate) fn owing(host: &dyn Host) -> Result<(Vec<Owed>, usize), PluginError> 
             board: board.clone(),
             cited,
             records,
+            signed_rounds: signed_rounds.clone(),
         };
         let observed = observe_known(host, &path, &change, Some(flow), Some(known))?;
         found.extend(owed_of(&observed));

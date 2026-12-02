@@ -637,6 +637,18 @@ test('an answer that leaves questions open asks no round, and pressing Sign answ
   expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
 })
 
+test('an answer whose board needs no signed round is dropped silently, and the toast says nothing of a round', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const notRequired = (records: string[]) => ({ exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { not_required: records.map(r => r.replace('--records=', '')) } } }) })
+  const { ran, toasts } = engine(on, { open: () => ({ exitCode: 0, stdout: opened([MERGE]) }), round: notRequired })
+  await start($)
+  const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
+  await ui.press({ key: `${MERGE.path}#a` })
+  await ui.unmount()
+  expect(rounds(ran)).toEqual([['--personal', 'call', 'changes.round', `--records=${ANSWER}`]])
+  expect(toasts.pop()).toBe('Answered, and sent to local_ab12')
+})
+
 test('a changes.round that fails keeps the answers for the next round, and the toast says no round was asked and how to ask', async ($, on) => {
   mock.clock(on, { now: NOW })
   // A refusal asking again can fix, such as a board another writer holds; an
@@ -762,6 +774,9 @@ test('the toast words the round by the state changes.round returns', () => {
   expect(roundText(two, { state: 'approved' })).toBe('. The owner has already signed the round of 2 answers')
   expect(roundText(two, { state: 'refused', effect: 'e1' })).toBe('. The owner refused the round of 2 answers earlier; delete /effects/seen/e1 in the personal board to ask again')
   expect(roundText(two, {})).toBe('. changes.round gave no state for the round of 2 answers; run board changes round --records /a/1 --records /a/2')
+  // An answer whose board's signed rounds are off needs no round, so the toast leaves it out.
+  expect(roundText(two, { not_required: ['/a/1', '/a/2'] })).toBe('')
+  expect(roundText(two, { state: 'asked', not_required: ['/a/2'] })).toBe('. The round of 1 answer waits for one Touch ID in the effects band')
 })
 
 // When the count and the list are read again. A draw here mounts the band and

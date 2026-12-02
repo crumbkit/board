@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use board_ops::signed_rounds::SignedRounds;
 use board_ops::{Host, PluginError};
 use board_plugin::shape::Record;
 use serde_json::Value;
@@ -28,6 +29,7 @@ use crate::rules::{
     Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
     on_plan,
 };
+use crate::signed_rounds;
 
 use super::plan_file;
 
@@ -60,6 +62,10 @@ pub(crate) struct Known {
     pub(crate) cited: Vec<String>,
     /// What Board reads of each of `cited`.
     pub(crate) records: Referenced,
+    /// Whether the board's signed rounds are on, read once for every
+    /// change the caller observes before it read their records; none to
+    /// read it here.
+    pub(crate) signed_rounds: Option<SignedRounds>,
 }
 
 /// The board's root, or none when Board names none. It costs a `refs`
@@ -97,6 +103,13 @@ pub(crate) fn observe_known(
     if known.is_none() {
         wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
     }
+    // The setting is read before the gates' records, so that the check of
+    // the root after them sees a folder swapped in between.
+    let reading = match known.as_ref().and_then(|known| known.signed_rounds.clone()) {
+        Some(reading) => Some(reading),
+        None if wanted.contains(&Read::Covered) => Some(signed_rounds::reading(host, path)?),
+        None => None,
+    };
     let mut found = match known {
         Some(known) => given(host, path, change, flow, &wanted, known)?,
         None => unknown(host, path, change, flow, &wanted)?,
@@ -166,19 +179,26 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Accepted) {
         found.accepted = accepted_answers(host, &found.records)?;
     }
-    if wanted.contains(&Read::Covered) {
-        covered(host, &mut found)?;
+    if let Some(reading) = reading.filter(|_| wanted.contains(&Read::Covered)) {
+        covered(host, &mut found, reading)?;
     }
     Ok(found)
 }
 
 /// Adds to `found` the answers and decisions the owner signed: those an
 /// approved round in the personal board names with their current content,
-/// or why Board could not read the rounds. A signed `changes.approve`
+/// or why Board could not read the rounds. On a board whose signed rounds
+/// `reading` says are off, the labelled answers and decisions count too
+/// (`signed_rounds::apply`). It refuses when the board's root changed since
+/// `reading` opened it (`signed_rounds::confirm`). A signed `changes.approve`
 /// covers no answer here: its statement shows none of the typed fields of
 /// the answer it followed, so it counts only as the owner's approval of the
 /// revision it names (`gates::revision::approvals`).
-fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
+fn covered(
+    host: &dyn Host,
+    found: &mut Observed,
+    reading: SignedRounds,
+) -> Result<(), PluginError> {
     let root = match (host.board_root(), &found.board) {
         (None, Some(root)) => round::root_of(std::path::Path::new(root)),
         _ => round::host_root(host)?,
@@ -194,6 +214,8 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
         }
         Err(why) => found.covered_unread = Some(why),
     }
+    signed_rounds::confirm(&reading)?;
+    signed_rounds::apply(found, reading);
     Ok(())
 }
 

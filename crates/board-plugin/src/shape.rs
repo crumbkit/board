@@ -422,6 +422,8 @@ macro_rules! patterned {
 
 mod cadence;
 pub use cadence::{CallName, Cron, Duration, TimeZone};
+mod host;
+pub use host::{HostPath, host_path};
 
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
@@ -666,6 +668,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<DottedVersion>(&mut generator),
         entry::<Duration>(&mut generator),
         entry::<Glob>(&mut generator),
+        entry::<HostPath>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<BoardId>(&mut generator),
         entry::<ObjectId>(&mut generator),

@@ -1,6 +1,7 @@
 //! `changes round --unsigned true`: the attached answers and decisions of
 //! this board's open changes that no signature covers, which the asker
-//! builds the next round from. It writes nothing.
+//! builds the next round from. It writes nothing, and lists no board whose
+//! signed rounds are off, since those need no round.
 
 use std::collections::BTreeSet;
 
@@ -31,6 +32,16 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
         )
     };
     let rounds = Rounds::read(host).map_err(unread)?;
+    if !crate::signed_rounds::own(host).on {
+        return Ok(Output {
+            at: None,
+            effect: None,
+            state: None,
+            items: Vec::new(),
+            unsigned: Some(Vec::new()),
+            not_required: Vec::new(),
+        });
+    }
     let mut changes = Vec::new();
     for row in rows(host, &sql)? {
         let change = (readable(row.get(1))).then(|| parsed(row.get(2))).flatten();
@@ -62,5 +73,6 @@ pub(super) fn list(host: &dyn Host) -> Result<Output, PluginError> {
             board: root,
             changes,
         }]),
+        not_required: Vec::new(),
     })
 }

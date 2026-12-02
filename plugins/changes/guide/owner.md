@@ -19,7 +19,11 @@ as the plans skill says, then put the decision in a round.
 to 20 answers and decisions with one Touch ID, and `changes round
 --unsigned true` lists those no signature covers yet. A record edited after
 its round stops counting, and so does one whose plan revision or other
-bound record is edited.
+bound record is edited. Rounds are needed only on a board whose signed
+rounds are on, one the owner lists in the signed-rounds file beside the
+allowed signers file; `board changes signed-rounds` says which, and prints
+the line to add. On a board that is off, a labelled answer or decision
+counts and the round asks nothing.
 
 ## When an approval lapses
 

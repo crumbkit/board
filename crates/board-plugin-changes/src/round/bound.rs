@@ -119,6 +119,25 @@ pub(crate) fn bound_of(
     Ok(Binding { bound, unheld })
 }
 
+/// Every path the typed fields of the record `body` of type `kind` name,
+/// each once: what a round would bind through it, read without a digest.
+/// On a board whose signed rounds are off, a labelled record counts for
+/// each path this gives, as before rounds.
+pub(crate) fn named_paths(
+    kind: &str,
+    body: &Map<String, Value>,
+    question: Option<&Map<String, Value>>,
+) -> Vec<String> {
+    let Named { strict, loose, .. } = named(kind, body, question);
+    let mut paths = strict;
+    for path in loose {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
 /// The paths a record's typed fields name, each once in the order first
 /// named.
 #[derive(Debug, Default)]

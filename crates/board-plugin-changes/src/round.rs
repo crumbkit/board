@@ -124,6 +124,10 @@ pub(crate) struct Output {
     /// that no signature covers, by board.
     #[serde(skip_serializing_if = "Option::is_none")]
     unsigned: Option<Vec<Unsigned>>,
+    /// Each record given whose board's signed rounds are off, so its owner
+    /// checks count it without a round and the round asks nothing for it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    not_required: Vec<String>,
 }
 
 /// The records of one board's open changes that no signature covers.
@@ -150,8 +154,22 @@ pub(crate) fn round(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     }
     let paths = checked(records)?;
     let mut items = Vec::with_capacity(paths.len());
+    let mut not_required = Vec::new();
     for path in &paths {
-        items.push(item(host, path)?);
+        match item(host, path)? {
+            Some(each) => items.push(each),
+            None => not_required.push(path.clone()),
+        }
+    }
+    if items.is_empty() {
+        return Ok(to_value(Output {
+            at: None,
+            effect: None,
+            state: None,
+            items,
+            unsigned: None,
+            not_required,
+        }));
     }
     readable(&items)?;
     let (at, shown) = asked(&items);
@@ -166,6 +184,7 @@ pub(crate) fn round(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         state: Some(state),
         items,
         unsigned: None,
+        not_required,
     }))
 }
 
@@ -225,8 +244,9 @@ pub(crate) fn readable(items: &[Item]) -> Result<(), PluginError> {
 }
 
 /// The item for the record at `path`: the board that holds it, its path
-/// there and its content, read in that board as its own changes read it.
-fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
+/// there and its content, read in that board as its own changes read it;
+/// none when that board's signed rounds are off, so nothing is asked.
+fn item(host: &dyn Host, path: &str) -> Result<Option<Item>, PluginError> {
     let unread = |why: String| {
         refusal(
             "changes::round::unread",
@@ -248,55 +268,60 @@ fn item(host: &dyn Host, path: &str) -> Result<Item, PluginError> {
             })?)
         };
     let holder: &dyn Host = other.as_deref().unwrap_or(host);
-    built(holder, &place.root, &place.inner).map_err(|unbuilt| match unbuilt {
-        Unbuilt::Unread(code) => unread(code),
-        Unbuilt::NotOwner(kind) => refusal(
-            "changes::round::not_owner_record",
-            format!(
-                "{path} is a {kind}; a round names only a {ANSWER_TYPE} or {ANSWER_V2}, or a \
+    if !crate::signed_rounds::on_at(host, &own_root, &place.root) {
+        return Ok(None);
+    }
+    built(holder, &place.root, &place.inner)
+        .map(Some)
+        .map_err(|unbuilt| match unbuilt {
+            Unbuilt::Unread(code) => unread(code),
+            Unbuilt::NotOwner(kind) => refusal(
+                "changes::round::not_owner_record",
+                format!(
+                    "{path} is a {kind}; a round names only a {ANSWER_TYPE} or {ANSWER_V2}, or a \
                  {DECISION_TYPE}"
+                ),
+                [("path", json!(path))],
             ),
-            [("path", json!(path))],
-        ),
-        Unbuilt::RepeatedOption(id) => refusal(
-            "changes::round::repeated_option",
-            format!(
-                "the question {path} answers gives two options the id {id}, so the line cannot \
+            Unbuilt::RepeatedOption(id) => refusal(
+                "changes::round::repeated_option",
+                format!(
+                    "the question {path} answers gives two options the id {id}, so the line cannot \
                  show the one it chose; ask the question again with one id per option"
+                ),
+                [("path", json!(path)), ("id", json!(id))],
             ),
-            [("path", json!(path)), ("id", json!(id))],
-        ),
-        Unbuilt::Hidden { part, character } => refusal(
-            "changes::round::hidden_character",
-            format!(
-                "the {part} of {path} holds {character}, a character that shows nothing or \
+            Unbuilt::Hidden { part, character } => refusal(
+                "changes::round::hidden_character",
+                format!(
+                    "the {part} of {path} holds {character}, a character that shows nothing or \
                  reorders the text around it, so the owner could read other text than the \
                  gates read; write the record without it and ask again"
+                ),
+                [("path", json!(path)), ("character", json!(character))],
             ),
-            [("path", json!(path)), ("character", json!(character))],
-        ),
-        Unbuilt::Unbound(named) => refusal(
-            "changes::round::unbound",
-            format!(
-                "a typed field of {path} names {named}, which the board that holds {path} does \
+            Unbuilt::Unbound(named) => refusal(
+                "changes::round::unbound",
+                format!(
+                    "a typed field of {path} names {named}, which the board that holds {path} does \
                  not hold, so the round cannot bind it and the gates could read a record the \
                  owner did not sign; name a record in that board and ask again"
+                ),
+                [("path", json!(path)), ("named", json!(named))],
             ),
-            [("path", json!(path)), ("named", json!(named))],
-        ),
-        Unbuilt::TooLong { part, chars, most } => refusal(
-            "changes::round::too_long",
-            format!(
-                "the {part} of {path} holds {chars} characters, more than the {most} a round \
+            Unbuilt::TooLong { part, chars, most } => refusal(
+                "changes::round::too_long",
+                format!(
+                    "the {part} of {path} holds {chars} characters, more than the {most} a round \
                  shows whole; write a shorter record and ask again"
+                ),
+                [
+                    ("path", json!(path)),
+                    ("chars", json!(chars)),
+                    ("most", json!(most)),
+                ],
             ),
-            [
-                ("path", json!(path)),
-                ("chars", json!(chars)),
-                ("most", json!(most)),
-            ],
-        ),
-    })
+        })
 }
 
 /// The root of the board at `repository` as a round names it: the
@@ -335,7 +360,7 @@ pub(crate) fn asked(items: &[Item]) -> (String, Shown) {
 
 /// What the decide answered: approved, or asked or refused with the
 /// effect's id. Any other refusal of Board's is passed on.
-fn outcome(
+pub(crate) fn outcome(
     decided: Result<DecideReport, Box<Refusal>>,
 ) -> Result<(State, Option<String>), PluginError> {
     match decided {
@@ -362,14 +387,14 @@ mod cover;
 mod item;
 mod unsigned;
 
-pub(crate) use bound::{binds_type, bound_of};
+pub(crate) use bound::{binds_type, bound_of, named_paths};
 #[cfg(test)]
 use cover::matching;
 pub(crate) use cover::{Rounds, candidates, signed};
 #[cfg(test)]
 use item::Place;
-pub(crate) use item::{Unbuilt, line_of};
-use item::{built, located};
+use item::built;
+pub(crate) use item::{Unbuilt, line_of, located};
 
 #[cfg(test)]
 mod tests;

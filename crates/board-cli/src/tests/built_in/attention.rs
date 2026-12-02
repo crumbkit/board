@@ -325,6 +325,7 @@ fn run_with(
         signer: Some(personal.signer.program().into_os_string()),
         allowed_signers: Some(board),
         attention_allowed_signers: Some(attention),
+        signed_rounds: None,
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
             ..board_plugin::Environment::default()

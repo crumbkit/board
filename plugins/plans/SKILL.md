@@ -51,10 +51,14 @@ in. `<project>` names what the record concerns, such as the repository
    a typo, record it again under the right name and remove the first with
    `board rm`.
 
-   A change's owner checks count an answer or a decision only when the
-   owner signed it in a round, which
+   On a board whose signed rounds are on, a change's owner checks count an
+   answer or a decision only when the owner signed it in a round, which
    `board --personal changes round --records <path>...` asks for with one
-   Touch ID. `by.person` and `written_by` are labels no gate reads. A decision approves a change's
+   Touch ID; there `by.person` and `written_by` are labels no gate reads.
+   On a board that is off, they count. Only the owner's own file
+   `~/.config/board/signed-rounds.json` turns a board on; when asked to
+   switch signing, run `board changes signed-rounds`, give the owner the
+   line it prints, and never edit the file. A decision approves a change's
    plan only when its `--decides` is the plan revision it approves and its
    `--refs` name the change.
    When the owner approves in chat, record his approval with his name as

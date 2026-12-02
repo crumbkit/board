@@ -252,6 +252,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "DottedVersion",
             "Duration",
             "Glob",
+            "HostPath",
             "LogicalGlob",
             "ObjectId",
             "PathKey",
@@ -999,5 +1000,27 @@ fn a_cron_duration_zone_or_call_name_out_of_its_grammar_is_refused_and_its_twin_
             assert_eq!((shape, *refused, code(refused)), (shape, *refused, invalid));
             assert_eq!((shape, *admitted, code(admitted)), (shape, *admitted, None));
         }
+    }
+}
+
+/// A host path is absolute and normalised: it starts with `/`, has no empty,
+/// `.` or `..` segment and no trailing `/`, and Board's check of a string
+/// agrees with its schema.
+#[test]
+fn a_host_path_that_is_relative_or_not_normalised_is_refused_and_its_twin_is_admitted() {
+    let code = refusal_of::<HostPath>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    for (refused, admitted) in [
+        ("Users/o/Code/board", "/Users/o/Code/board"),
+        ("/Users/o/Code/board/", "/"),
+        ("/Users//o", "/Users/o"),
+        ("/Users/./o", "/Users/.o"),
+        ("/Users/../o", "/Users/..o/board"),
+        ("", "/private/tmp/b"),
+    ] {
+        assert_eq!((refused, code(json!(refused))), (refused, invalid));
+        assert_eq!((admitted, code(json!(admitted))), (admitted, None));
+        assert!(!host_path(refused), "{refused}");
+        assert!(host_path(admitted), "{admitted}");
     }
 }

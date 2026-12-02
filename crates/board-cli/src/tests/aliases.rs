@@ -257,6 +257,7 @@ fn run_known(start: &Path, data: &Scenario, xdg: &Scenario, arguments: &[&str]) 
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
             ..board_plugin::Environment::default()

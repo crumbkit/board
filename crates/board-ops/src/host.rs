@@ -27,6 +27,7 @@ use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
+use crate::signed_rounds::SignedRoundsFile;
 use crate::sync::{Guard, SyncError, Synced};
 use crate::{Board, Located, OpenError};
 
@@ -334,6 +335,11 @@ pub trait Host {
     /// for orders, read and never written; only Board's own host reads them.
     fn order_signers(&self) -> Result<Signers, VerifyOrderError> {
         Err(VerifyOrderError::NotOffered)
+    }
+    /// The owner's signed-rounds file (docs/architecture/writes/signed-rounds/README.md);
+    /// a test's host has none, so every board reads off.
+    fn signed_rounds_file(&self) -> SignedRoundsFile {
+        SignedRoundsFile::default()
     }
     /// Each board the known boards file lists. A host with no known boards
     /// file, such as a test's, lists none.
@@ -757,6 +763,10 @@ impl Host for Hosted<'_> {
 
     fn known_boards(&self) -> Vec<PathBuf> {
         self.plugins.known.map_or_default(KnownBoards::boards)
+    }
+
+    fn signed_rounds_file(&self) -> SignedRoundsFile {
+        self.plugins.signed_rounds.clone()
     }
 
     #[expect(

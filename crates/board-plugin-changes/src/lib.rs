@@ -29,6 +29,7 @@ mod repo;
 mod round;
 mod rules;
 mod run;
+mod signed_rounds;
 mod start;
 mod stop;
 mod surfaced;
@@ -116,7 +117,7 @@ fn output<T: JsonSchema>() -> Value {
 /// Every capability, in the order the manifest lists them. A capability
 /// that rewrites a field of a change, or ends it, is destructive; one that
 /// adds a task or reads GitHub reaches the open world.
-const CAPABILITIES: [Capability; 26] = [
+const CAPABILITIES: [Capability; 27] = [
     Capability {
         name: "start",
         description: "Create a change in the first phase of its flow, its plan to fill in and, \
@@ -476,16 +477,33 @@ const CAPABILITIES: [Capability; 26] = [
             and decisions, given as records, each a path in this board or through its mounts. \
             Each item names the board that holds the record, its path there, its type, the \
             SHA-256 of its canonical JSON and one line the owner reads; the same list asks with \
-            the same effect id. Owner checks count an answer or a decision only when an \
-            approved round names it with its current content, or a signed approve followed it. \
-            Writes only the pending effect in the personal board, and refuses a record it \
-            cannot read, one that is not an answer or a decision, an empty list and more than \
-            20. unsigned lists the attached answers and decisions of this board's open changes \
-            that no signature covers, and writes nothing.",
+            the same effect id. On a board whose signed rounds are on, owner checks count an \
+            answer or a decision only when an approved round names it with its current content, \
+            or a signed approve followed it. A record whose board is off is listed in \
+            not_required and asks nothing. Writes only the pending effect in the personal \
+            board, and refuses a record it cannot read, one that is not an answer or a \
+            decision, an empty list and more than 20. unsigned lists the attached answers and \
+            decisions of this board's open changes that no signature covers, none when the \
+            board is off, and writes nothing.",
         run: round::round,
         input: input::<round::Input>,
         output: output::<round::Output>,
         hints: [false, false, true, false],
+        env: &[],
+        timeout: None,
+    },
+    Capability {
+        name: "signed-rounds",
+        description: "Say whether this board's owner checks need signed approval rounds, and \
+            why. They are on only for a board the owner lists in .config/board/signed-rounds.json \
+            beside the allowed signers file in the passwd home, and anything Board cannot read \
+            there reads on. Prints this board's entry as one JSON line, which the owner adds to \
+            the file's boards to turn it on, and the listed boards whose folder moved away. \
+            Writes nothing.",
+        run: signed_rounds::signed_rounds,
+        input: input::<signed_rounds::Input>,
+        output: output::<signed_rounds::Output>,
+        hints: [true, false, true, false],
         env: &[],
         timeout: None,
     },

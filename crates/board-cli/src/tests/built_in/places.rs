@@ -95,6 +95,7 @@ impl Places {
             signer: None,
             allowed_signers: None,
             attention_allowed_signers: None,
+            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(self.board.path.clone().into()),
                 caller: caller.map(|caller| caller.as_os_str().to_owned()),

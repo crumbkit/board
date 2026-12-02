@@ -36,8 +36,11 @@ export function parseAnswered(stdout: string): Answered {
   return typeof output === 'object' && output !== null ? output : {}
 }
 
-/** What `board --json call changes.round` returned: the owner's answer so far, and the effect that asks. */
-export type Round = { state?: 'asked' | 'approved' | 'refused'; effect?: string }
+/**
+ * What `board --json call changes.round` returned: the owner's answer so far, the effect that asks, and the
+ * records whose board's signed rounds are off, which need no round because owner checks count them by their labels.
+ */
+export type Round = { state?: 'asked' | 'approved' | 'refused'; effect?: string; not_required?: string[] }
 
 /** Reads `board --json call changes.round`'s output; empty when it printed no call report. */
 export function parseRound(stdout: string): Round {
@@ -51,8 +54,12 @@ const answers = (n: number) => (n === 1 ? '1 answer' : `${n} answers`)
 /** The command that asks the owner to sign a round of `records`. */
 export const roundCommand = (records: string[]) => ['board changes round', ...records.map(r => `--records ${r}`)].join(' ')
 
-/** The toast's sentence about the round of `records`, by the state changes.round returned. */
+/** The toast's sentence about the round of `records`, by the state changes.round returned; the records it lists as not required are left out. */
 export function roundText(records: string[], round: Round): string {
+  const asked = records.filter(r => !(round.not_required ?? []).includes(r))
+  // Every answer's board is off, so no round was needed and the toast says nothing of one.
+  if (asked.length === 0) return ''
+  records = asked
   const named = answers(records.length)
   switch (round.state) {
     case 'asked':

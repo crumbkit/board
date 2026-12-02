@@ -26,6 +26,7 @@ mod prototype;
 mod ready;
 mod rechecks;
 mod run;
+mod signed_rounds;
 mod start;
 mod sync;
 mod wip;
@@ -481,11 +482,18 @@ impl Changes {
         APPROVED
     }
 
-    /// Asks the owner to sign a round of `records` with `changes.round`,
-    /// and approves it as the owner with `board answer`, which the test
-    /// signer signs in place of Touch ID. The first round names this board
-    /// as the personal one.
-    fn sign(&self, records: &[&str]) {
+    /// Lists this board in the owner's signed-rounds file, so its owner
+    /// checks need signed rounds.
+    fn rounds_on(&self) {
+        self.own();
+        let owner = self.owner.borrow();
+        list_boards(&owner.as_ref().unwrap().signer, &[self.root()]);
+    }
+
+    /// Names this board as the owner's personal one in the known boards
+    /// file Board reads, with the test signer, so the board reads the
+    /// owner's signed-rounds file and is off until it lists the board.
+    fn own(&self) {
         if self.owner.borrow().is_none() {
             let xdg = Scenario::new();
             let known = json!({"personal": self.board.path()}).to_string();
@@ -495,6 +503,14 @@ impl Changes {
                 xdg,
             });
         }
+    }
+
+    /// Asks the owner to sign a round of `records` with `changes.round`,
+    /// and approves it as the owner with `board answer`, which the test
+    /// signer signs in place of Touch ID. The first round names this board
+    /// as the personal one.
+    fn sign(&self, records: &[&str]) {
+        self.own();
         let mut arguments = vec!["--json", "call", "changes.round"];
         for each in records {
             arguments.extend(["--records", each]);
@@ -503,8 +519,11 @@ impl Changes {
         let document = json(&asked);
         assert_eq!(asked.code, 0, "{document}");
         let output = &document["data"]["output"];
-        // The same records with the same content were signed already.
-        if output["state"] == "approved" {
+        // The same records with the same content were signed already, or
+        // the board's signed rounds are off, so owner checks count the
+        // records by their labels and the round asks nothing.
+        if output["state"] == "approved" || output["state"].is_null() {
+            assert!(output["state"] == "approved" || output["not_required"].is_array());
             return;
         }
         assert_eq!(output["state"], "asked", "{output}");
@@ -583,6 +602,7 @@ impl Changes {
             signer: (owner.as_ref()).map(|owner| owner.signer.program().into_os_string()),
             allowed_signers: (owner.as_ref()).map(|owner| owner.signer.allowed()),
             attention_allowed_signers: None,
+            signed_rounds: (owner.as_ref()).map(|owner| signed_rounds_file(&owner.signer)),
             environment: board_plugin::Environment {
                 path: Some(format!("{}:{PATH}", self.bin.workdir().display()).into()),
                 home: (inherited.iter())
@@ -939,6 +959,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
             "stop",
             "approve",
             "round",
+            "signed-rounds",
             "plan-amend"
         ])
     );

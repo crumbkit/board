@@ -135,6 +135,27 @@
 - `cargo xtask lint` holds each Markdown file under a plugin's `guide/`
   folder to the skills budget, as it holds a skill's body.
 
+- Signed approval rounds are on only for a board the owner lists in
+  `.config/board/signed-rounds.json`, beside the allowed signers file in
+  the home the passwd entry names. Board never writes that file, and
+  neither `HOME` nor an XDG variable moves it. An entry lists a board by
+  its canonical root and its device and inode, and a board reads on when
+  either matches. With no file every board is off: the changes gates count
+  an answer whose `written_by` or `by.person` is set and a decision whose
+  `by.person` is set, as in 0.1.9, and signed rounds count too;
+  `changes round` asks nothing for such a record and lists it under
+  `not_required`, and the questions pane drops it without a message. A
+  file that is a link, is over 64 KiB, lists more than 1,000 boards or does
+  not parse reads every board on with `changes::signed_rounds::unreadable`,
+  and so does a change reached through a mount while the file lists any
+  board. `board changes signed-rounds` writes nothing: it prints the
+  board's state, why, stale entries and the line the owner adds to turn
+  the board on. When the file lists any board, the gates check the board's
+  root before and after they read their records and refuse with
+  `changes::signed_rounds::moved` when its device or inode changed. Board
+  opens the board by its path, so a swap of the board folder and a swap
+  back, both between the two checks, is not caught; this is a stated
+  limit. The entries below describe a board that is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

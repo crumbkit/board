@@ -37,6 +37,10 @@ pub(crate) struct Context {
     /// Board's own file does not admit its key, for one more release:
     /// `.config/attention/allowed_signers` in the same home.
     pub(crate) attention_allowed_signers: Option<PathBuf>,
+    /// The owner's list of boards whose owner checks need signed rounds:
+    /// `.config/board/signed-rounds.json` in the same home, beside the
+    /// allowed signers file. Board never writes it.
+    pub(crate) signed_rounds: Option<PathBuf>,
     /// What a called plugin inherits.
     pub(crate) environment: Environment,
     /// `BOARD_COMPLETE`, which names a shell to ask for completion.
@@ -75,14 +79,15 @@ impl Context {
         let plugins = base("XDG_DATA_HOME", ".local/share").map(|data| data.join("board/plugins"));
         let config = base("XDG_CONFIG_HOME", ".config").map(|config| config.join("board"));
         let boards = config.map(|config| config.join("config.json"));
-        let (signer, allowed_signers, attention_allowed_signers) =
+        let (signer, allowed_signers, attention_allowed_signers, signed_rounds) =
             match owner_home().as_deref().map(trust) {
                 Some(trusted) => (
                     Some(trusted.signer),
                     Some(trusted.allowed),
                     Some(trusted.attention_allowed),
+                    Some(trusted.signed_rounds),
                 ),
-                None => (None, None, None),
+                None => (None, None, None, None),
             };
         let path = std::env::var_os("PATH");
         let current = std::env::current_dir().ok();
@@ -96,6 +101,7 @@ impl Context {
             signer: signer.filter(|_| cfg!(not(debug_assertions))),
             allowed_signers,
             attention_allowed_signers,
+            signed_rounds,
             environment: Environment {
                 path,
                 home: std::env::var_os("HOME"),
@@ -192,12 +198,18 @@ pub(crate) const ALLOWED_SIGNERS: &str = ".config/board/allowed_signers";
 /// relative to the owner's home.
 const ATTENTION_ALLOWED_SIGNERS: &str = ".config/attention/allowed_signers";
 
-/// The signer and the two allowed signers files in the owner's home.
+/// The owner's list of boards whose owner checks need signed rounds,
+/// relative to the owner's home, beside [`ALLOWED_SIGNERS`].
+const SIGNED_ROUNDS: &str = ".config/board/signed-rounds.json";
+
+/// The signer, the two allowed signers files and the signed-rounds file in
+/// the owner's home.
 #[derive(Debug, PartialEq, Eq)]
 struct Trusted {
     signer: OsString,
     allowed: PathBuf,
     attention_allowed: PathBuf,
+    signed_rounds: PathBuf,
 }
 
 /// The signer, relative to the owner's home.
@@ -220,6 +232,7 @@ fn trust(home: &Path) -> Trusted {
         signer: signer.into_os_string(),
         allowed: home.join(ALLOWED_SIGNERS),
         attention_allowed: home.join(ATTENTION_ALLOWED_SIGNERS),
+        signed_rounds: home.join(SIGNED_ROUNDS),
     }
 }
 
