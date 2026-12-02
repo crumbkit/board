@@ -367,3 +367,83 @@ fn an_owner_write_a_plugin_asks_to_sign_holding_a_token_is_refused_before_any_st
         assert_eq!(error.contains("no signer"), !refused, "{error}");
     }
 }
+
+/// `fixture` putting `lines` as the starlark code of the plugin `sweep` with `source`.
+fn tracing(lines: Vec<Value>, source: &'static str) -> Fixture {
+    answering(
+        "fixture",
+        Box::new(move |host| {
+            let name = "sweep".parse().unwrap();
+            match host.put_traced(&lines, &name, source.as_bytes()) {
+                Ok(report) => Ok(json!({"count": report.writes.len()})),
+                Err(error) => Err(PluginError::board_refused(
+                    "fixture",
+                    "put --batch",
+                    &error.refusal(),
+                )),
+            }
+        }),
+    )
+}
+
+#[test]
+fn a_built_ins_traced_put_commits_with_the_plugin_codes_name_and_source_blob_and_a_plain_put_without()
+ {
+    let scenario = notes();
+    let mut board = open(&scenario);
+    let source = "def due(input):\n    return {}\n";
+    board.build_in(built(vec![tracing(
+        vec![note("/notes/a", Some("t"))],
+        source,
+    )]));
+    call_base(&board, &Plugins::default()).unwrap();
+    let head = scenario.head().unwrap();
+    assert!(
+        head.message.ends_with(&format!(
+            "\n\nBoard-Plugin: sweep@{}",
+            scenario.blob(source)
+        )),
+        "{}",
+        head.message
+    );
+    hosted(&scenario, &[note("/notes/b", Some("t"))], None).unwrap();
+    assert!(
+        !scenario.head().unwrap().message.contains("Board-Plugin"),
+        "a plain put carries no trailer"
+    );
+}
+
+/// `fixture` answering whether `target` is read-only: 1 when it is, 0 when
+/// it may write, and -1 when no plugin offers it.
+fn asking_read_only(target: &'static str) -> Fixture {
+    answering(
+        "fixture",
+        Box::new(move |host| {
+            let count = match host.read_only(&target.parse().unwrap()) {
+                Some(true) => 1,
+                Some(false) => 0,
+                None => -1,
+            };
+            Ok(json!({"count": count}))
+        }),
+    )
+}
+
+#[test]
+fn a_built_in_learns_whether_a_capability_is_read_only_and_none_for_one_no_plugin_offers() {
+    for (fixture, target, count) in [
+        (
+            asking_read_only("fixture.due").read_only(),
+            "fixture.due",
+            1,
+        ),
+        (asking_read_only("fixture.due"), "fixture.due", 0),
+        (asking_read_only("fixture.gone"), "fixture.gone", -1),
+    ] {
+        let scenario = notes();
+        let mut board = open(&scenario);
+        board.build_in(built(vec![fixture]));
+        let report = call_base(&board, &Plugins::default()).unwrap();
+        assert_eq!(report.output["count"], count, "{target}");
+    }
+}

@@ -31,6 +31,7 @@ mod refs;
 pub mod repo;
 mod search;
 mod snapshot;
+pub mod starlark;
 mod sync;
 mod trace;
 mod types;
@@ -57,8 +58,8 @@ pub use crate::enable::{EnableError, EnableReport, Kept};
 pub use crate::get_note::{Asked, Beside, GetNote};
 pub use crate::history::{At, LogReport};
 pub use crate::host::{
-    BuiltIn, Elsewhere, Host, Limit, Origin, Plugin, PluginError, Reshaped, Run, Settings,
-    Variables, literal,
+    BuiltIn, Elsewhere, Host, Limit, Origin, PLUGIN_REVIEW, Plugin, PluginError, Reshaped, Run,
+    Settings, Variables, literal,
 };
 pub use crate::id::{BoardIdReport, IDS_SINCE, IdRefused, Located, board_id_at};
 pub use crate::index::{RefreshError, Refreshed};
@@ -74,12 +75,13 @@ pub use crate::mount::{MountError, MountUpdateReport, quoted};
 pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
     CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
-    SchemaProblem,
+    SchemaProblem, Starlark,
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
-    Mended, Mending, Mends, Named, PutError, PutReport, Redacted, Referrer, Referrers, Refused,
-    Removed, Removing, Unmatched, Vars, With, Written, folder_text, shown_output,
+    Mended, Mending, Mends, Named, PluginTrailer, PutError, PutReport, Redacted, Referrer,
+    Referrers, Refused, Removed, Removing, Unmatched, Vars, With, Written, folder_text,
+    shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};
@@ -87,6 +89,7 @@ pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, R
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
+pub use crate::starlark::{Shipped, run_shipped};
 pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;

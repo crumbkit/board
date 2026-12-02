@@ -271,6 +271,7 @@ dependencies = [
  "board-index",
  "board-model",
  "board-plugin",
+ "board-plugin-code",
  "board-scenario",
  "board-search",
  "board-tree",

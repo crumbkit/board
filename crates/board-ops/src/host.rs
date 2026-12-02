@@ -1,11 +1,7 @@
 //! Plugins built into Board, and what Board offers them
 //! (docs/plugins/built-in.md).
 
-use std::cell::RefCell;
-use std::ffi::OsString;
-use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::Duration;
 
 use board_model::{
@@ -17,26 +13,28 @@ use board_plugin::{CallReport, Manifest, Signers, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
-use crate::effects::{
-    Asker, DecideReport, OwnerWriteError, Shown, SignOrderError, VerifyOrderError,
-};
+use crate::Located;
+use crate::effects::{DecideReport, OwnerWriteError, Shown, SignOrderError, VerifyOrderError};
 use crate::known::{self, KnownBoards};
 use crate::mount::{MountError, MountUpdateReport};
-use crate::plugins::Plugins;
 use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
 use crate::sync::{Guard, SyncError, Synced};
-use crate::{Board, Located, OpenError};
 
 mod built_in;
 mod error;
+mod hosted;
 mod limit;
 mod memo;
 mod settings;
 pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
+pub use hosted::PLUGIN_REVIEW;
+pub(crate) use hosted::reviewer;
+pub(crate) use hosted::{HostBoard, Hosted};
+use hosted::{opened, prefixes};
 pub use limit::{Limit, literal};
 pub(crate) use memo::Memo;
 use settings::cache_place;
@@ -66,6 +64,11 @@ pub trait Plugin: Sync {
     /// commands.md, Renamed plugins). Each pair must pass `Moved::new`.
     fn moved(&self) -> &'static [(&'static str, &'static str)] {
         &[]
+    }
+    /// The starlark code it ships, which its `call` runs through
+    /// [`crate::run_shipped`] and `board plugin copy` copies into a board.
+    fn starlark(&self) -> Option<&'static crate::Shipped> {
+        None
     }
     /// Each type it shipped under a former name, and the type that replaces
     /// it. A board may hold the schema of either one of a pair alone: one
@@ -120,6 +123,46 @@ pub trait Host {
     /// makes no commit, as a test's does, writes as [`Host::put`] does.
     fn put_bulk(&self, lines: &[Value], _bulk: &crate::Bulk) -> Result<PutReport, PutError> {
         self.put(lines)
+    }
+    /// Writes `lines` as [`Host::put`] does, as the starlark code of the
+    /// plugin `name` whose source is `source`: the commit carries the trailer
+    /// `Board-Plugin: <name>@<blob>`, the blob of `source`. A host that
+    /// makes no commit, as a test's does, writes as [`Host::put`] does.
+    fn put_traced(
+        &self,
+        lines: &[Value],
+        _name: &PluginName,
+        _source: &[u8],
+    ) -> Result<PutReport, PutError> {
+        self.put(lines)
+    }
+    /// Whether the capability `target` names is marked read-only
+    /// (`readOnlyHint`), or none when no plugin offers it. A host with no
+    /// plugins, as a test's, knows none.
+    fn read_only(&self, _target: &Target) -> Option<bool> {
+        None
+    }
+    /// Asks the owner, as [`Host::decide`] does but always as `board plugin
+    /// review`, to approve the plugin whose record is at `path`, showing
+    /// `shown`, its record and source, so the approval binds their digest
+    /// whichever plugin runs the code. The default has no owner to ask.
+    fn review_plugin(
+        &self,
+        path: &LogicalPath,
+        _shown: &Shown,
+    ) -> Result<DecideReport, Box<Refusal>> {
+        let message = format!("no owner can review the plugin at {path} from this host");
+        Err(Box::new(Refusal::new(
+            Code::CliUsage,
+            message,
+            &Fields::default(),
+        )))
+    }
+    /// Whether the owner approved the plugin at `path` showing exactly
+    /// `shown`, as [`Host::review_plugin`] asked, without asking. The default
+    /// finds no approval.
+    fn plugin_reviewed(&self, _path: &LogicalPath, _shown: &Shown) -> Result<bool, Box<Refusal>> {
+        Ok(false)
     }
     /// Checks `lines` as [`Host::put`] would, against the schema of each
     /// record's type and the rest of its checks, and writes nothing. A host
@@ -372,153 +415,6 @@ pub enum Elsewhere {
     Directory(PathBuf),
 }
 
-/// The host a built-in plugin sees during one call.
-pub(crate) struct Hosted<'a> {
-    pub(crate) board: HostBoard<'a>,
-    pub(crate) settings: Settings,
-    /// The plugin a put is checked as, or the `BOARD_PLUGIN` that names
-    /// none.
-    pub(crate) plugin: Result<PluginName, OsString>,
-    /// What the plugin's own `board` reads: the caller's plugins directory,
-    /// cache, known boards and signing, and the environment
-    /// `Environment::nested` gives it.
-    pub(crate) plugins: Plugins<'a>,
-    /// Where a process plugin's `board` runs: the called board's root.
-    pub(crate) root: &'a Path,
-    /// What [`Host::warn`] was told, one line each, without repeats. A host
-    /// [`Host::board`] opens adds to the same list.
-    pub(crate) warnings: &'a RefCell<Vec<String>>,
-    /// The snapshots this call's reads share: with its caller when its capability
-    /// is read-only, and with the host that opened it on the same board.
-    pub(crate) memo: Rc<Memo>,
-}
-
-/// The board a host acts on: the called one, or one it opened.
-pub(crate) enum HostBoard<'a> {
-    Called(&'a Board),
-    Opened(Box<Board>),
-}
-
-impl Deref for HostBoard<'_> {
-    type Target = Board;
-
-    fn deref(&self) -> &Board {
-        match self {
-            Self::Called(board) => board,
-            Self::Opened(board) => board,
-        }
-    }
-}
-
-impl Hosted<'_> {
-    fn add_warning(&self, line: String) {
-        let mut warnings = self.warnings.borrow_mut();
-        if !warnings.contains(&line) {
-            warnings.push(line);
-        }
-    }
-
-    /// The board opened again, with the same built-in plugins and build,
-    /// and the same mount read at a checkout, as the plugin's own `board`
-    /// opens it. Its timings stay in the board it opens, outside the call's
-    /// trace.
-    fn again(&self) -> Result<Board, OpenError> {
-        let mut board = self.board.open_beside(self.board.repository().path())?;
-        board.build_in(self.board.built_in.0);
-        board.built_by(self.board.build);
-        if let Some(checkout) = self.board.repositories().checkout() {
-            board.read_checkout(checkout.clone());
-        }
-        Ok(board)
-    }
-
-    /// Opens the board again as the plugin, as a put through a mount opens
-    /// the mounted board, so every check reads the plugin where it already
-    /// does, and writes `lines` there, marking the commit with `bulk`.
-    fn put_marked(
-        &self,
-        lines: &[Value],
-        bulk: Option<&crate::Bulk>,
-    ) -> Result<PutReport, PutError> {
-        let (board, text) = self.batch_of(lines, bulk)?;
-        board.put_batch(&mut text.as_bytes())
-    }
-
-    /// The board opened as the plugin, and `lines` as the text of a batch.
-    fn batch_of(
-        &self,
-        lines: &[Value],
-        bulk: Option<&crate::Bulk>,
-    ) -> Result<(Board, String), PutError> {
-        let plugin = self.plugin()?;
-        let mut board = self
-            .again()
-            .map_err(|error| PutError::Open(Box::new(error)))?;
-        board.ask_as(Asker {
-            plugin: Some(plugin),
-            ..Asker::default()
-        });
-        if let Some(bulk) = bulk {
-            board.mark_bulk(bulk.clone());
-        }
-        let text = lines
-            .iter()
-            .map(Value::to_string)
-            .collect::<Vec<_>>()
-            .join("\n");
-        Ok((board, text))
-    }
-
-    fn plugin(&self) -> Result<PluginName, PutError> {
-        (self.plugin.clone()).map_err(|text| PutError::BadPlugin { text })
-    }
-}
-
-/// The logical path of each of `places`, or the refusal of the first whose
-/// path is too long to be one, so a caller never mistakes a dropped place
-/// for no place.
-fn prefixes(places: &[board_tree::Place]) -> Result<Vec<LogicalPath>, Box<Refusal>> {
-    (places.iter())
-        .map(|place| {
-            (place.prefix())
-                .map_err(|error| Box::new(Refusal::new(error.code(), &error, &Fields::default())))
-        })
-        .collect()
-}
-
-fn opened(error: &OpenError) -> Refusal {
-    Refusal::new(error.code(), error, &error.fields())
-}
-
-impl Hosted<'_> {
-    /// Opens the board again asking as the plugin, with the personal
-    /// board and signing `board decide` reads.
-    fn asking(&self, capability: &str) -> Result<Board, Box<Refusal>> {
-        if !matches!(capability.parse(), Ok(Target::Named { .. })) {
-            let message = format!(
-                "the capability {capability:?} to decide must be `<plugin>.<capability>`, such as review.comment"
-            );
-            let refusal = Refusal::new(Code::CliUsage, message, &Fields::default());
-            return Err(Box::new(refusal.with_hint(
-                "name the capability as the plugin's name, a dot and the capability, as `board decide --capability` takes it",
-            )));
-        }
-        let plugin = self.plugin().map_err(|error| Box::new(error.refusal()))?;
-        let default = KnownBoards::default();
-        let known = self.plugins.known.unwrap_or(&default);
-        let home = self.board.repositories().home().map(Path::to_path_buf);
-        let asker = known::asker(
-            Some(plugin),
-            Some(known),
-            home,
-            self.plugins.signing.clone(),
-        )?;
-        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        board.ask_as(asker);
-        Ok(board)
-    }
-}
-
 impl Host for Hosted<'_> {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         (self.memo).query(&self.board, self.plugins.cache, sql, limit.0)
@@ -557,6 +453,55 @@ impl Host for Hosted<'_> {
     fn put_bulk(&self, lines: &[Value], bulk: &crate::Bulk) -> Result<PutReport, PutError> {
         self.memo.forget();
         self.put_marked(lines, Some(bulk))
+    }
+
+    fn put_traced(
+        &self,
+        lines: &[Value],
+        name: &PluginName,
+        source: &[u8],
+    ) -> Result<PutReport, PutError> {
+        self.memo.forget();
+        let (mut board, text) = self.batch_of(lines, None)?;
+        let blob = board.repository().blob_id(source);
+        board.mark_traced(crate::PluginTrailer {
+            name: name.clone(),
+            blob,
+        });
+        board.put_batch(&mut text.as_bytes())
+    }
+
+    fn read_only(&self, target: &Target) -> Option<bool> {
+        let offered = self.board.offered(self.plugins.directory).ok()?;
+        let chosen = board_plugin::choose(offered, &self.board.config().plugins, target).ok()?;
+        let annotations = chosen.capability().annotations.as_ref();
+        Some(annotations.and_then(|annotations| annotations.read_only_hint) == Some(true))
+    }
+
+    fn review_plugin(
+        &self,
+        path: &LogicalPath,
+        shown: &Shown,
+    ) -> Result<DecideReport, Box<Refusal>> {
+        self.memo.forget();
+        (self
+            .asking_as(reviewer())?
+            .decide_capability(PLUGIN_REVIEW, path, Some(shown)))
+        .map_err(|error| Box::new(error.refusal()))
+    }
+
+    fn plugin_reviewed(&self, path: &LogicalPath, shown: &Shown) -> Result<bool, Box<Refusal>> {
+        let board = self.asking_as(reviewer())?;
+        match board.decided_capability(PLUGIN_REVIEW, path, Some(shown)) {
+            Ok(decided) => Ok(decided.is_some()),
+            // The owner refused it, or no personal board holds an answer:
+            // it stays in the lower tier.
+            Err(
+                crate::effects::EffectError::Refused { .. }
+                | crate::effects::EffectError::NoPersonal { .. },
+            ) => Ok(false),
+            Err(error) => Err(Box::new(error.refusal())),
+        }
     }
 
     fn check(&self, lines: &[Value]) -> Result<(), PutError> {

@@ -171,6 +171,8 @@ const SERVED: &str = "the server gives it to an HTTP request, never to a command
 
 const PUT: &str = "put refuses a write with it; check writes nothing";
 const PLUGIN: &str = "a plugin command gives it; check runs no plugin";
+const STARLARK: &str =
+    "a `board plugin` command or a plugin's starlark code gives it; check runs no starlark code";
 const UPGRADE: &str = "upgrade check or apply gives it; check reads no release and writes no note";
 const QUERY: &str = "query gives it; check runs no query";
 const SKILLS: &str = "skills install and list give it; check reads no skills directory";
@@ -182,7 +184,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 109] = [
+pub const NOT_CHECKED: [(Code, &str); 124] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -345,6 +347,21 @@ pub const NOT_CHECKED: [(Code, &str); 109] = [
     (Code::PluginTimeout, PLUGIN),
     (Code::PluginTooLarge, PLUGIN),
     (Code::PluginTooDeep, PLUGIN),
+    (Code::PluginCodeInvalid, STARLARK),
+    (Code::PluginCodeMissing, STARLARK),
+    (Code::PluginCodeExists, STARLARK),
+    (Code::PluginRunMemory, STARLARK),
+    (Code::PluginRunDeadline, STARLARK),
+    (Code::PluginRunFailed, STARLARK),
+    (Code::PluginRunOutput, STARLARK),
+    (Code::PluginRunHostData, STARLARK),
+    (Code::PluginRunWrites, STARLARK),
+    (Code::PluginRunCustomised, STARLARK),
+    (Code::PluginProtected, STARLARK),
+    (Code::PluginUndeclaredWrite, STARLARK),
+    (Code::PluginWriteCall, STARLARK),
+    (Code::PluginPrinted, STARLARK),
+    (Code::PluginCustomised, STARLARK),
     (
         Code::CliUsage,
         "the command line is refused before any board is read",

@@ -97,6 +97,39 @@ impl PluginListReport {
         Ok(Self { plugins: listed })
     }
 
+    /// Adds what `codes` says of each plugin's starlark code: its tier and
+    /// blob on the plugin it belongs to, and an entry for each plugin the
+    /// board holds that Board does not ship, in name order.
+    pub fn coded(&mut self, codes: Vec<crate::starlark::Coded>) {
+        for coded in codes {
+            let problem = (coded.problem.as_ref()).and_then(|refusal| match refusal.code {
+                board_model::RefusalCode::Board(code) => Some(code),
+                board_model::RefusalCode::Plugin(_) => None,
+            });
+            let starlark = Starlark {
+                tier: coded.tier,
+                blob: coded.blob,
+                problem,
+            };
+            match self
+                .plugins
+                .iter_mut()
+                .find(|plugin| plugin.name == coded.name)
+            {
+                Some(plugin) => plugin.starlark = Some(starlark),
+                None => self.plugins.push(PluginEntry {
+                    name: coded.name,
+                    shadows: None,
+                    enabled: false,
+                    state: PluginState::Starlark,
+                    schemas: Vec::new(),
+                    starlark: Some(starlark),
+                }),
+            }
+        }
+        self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+
     /// Whether any plugin is broken or missing.
     pub fn degraded(&self) -> bool {
         self.plugins.iter().any(|plugin| plugin.code().is_some())
@@ -115,6 +148,19 @@ pub struct PluginEntry {
     /// Each schema an enabled plugin ships that the board lacks, holds
     /// differently or cannot read, in the manifest's order.
     pub schemas: Vec<SchemaProblem>,
+    /// Its starlark code, when it has any.
+    pub starlark: Option<Starlark>,
+}
+
+/// A plugin's starlark code as `plugin list` shows it.
+#[derive(Debug)]
+pub struct Starlark {
+    /// The tier it runs in; none when it cannot be read.
+    pub tier: Option<board_plugin_code::Tier>,
+    /// The blob of its source: the board's copy, else the shipped source.
+    pub blob: Option<String>,
+    /// Why it cannot be read.
+    pub problem: Option<Code>,
 }
 
 /// A schema the board should hold for an enabled plugin.
@@ -153,15 +199,21 @@ pub enum PluginState {
     Installed(Manifest),
     BadManifest(ManifestError),
     NotInstalled,
+    /// A board's own plugin, which has starlark code and no manifest.
+    Starlark,
 }
 
 impl PluginEntry {
     pub fn code(&self) -> Option<Code> {
+        if let Some(problem) = self.starlark.as_ref().and_then(|code| code.problem) {
+            return Some(problem);
+        }
         match &self.state {
             PluginState::Installed(_) if self.shadows.is_some() => Some(Code::PluginDuplicate),
             PluginState::Installed(_) => self.schemas.first().map(|problem| problem.code),
             PluginState::BadManifest(error) => Some(error.code()),
             PluginState::NotInstalled => Some(Code::PluginNotInstalled),
+            PluginState::Starlark => None,
         }
     }
 }
@@ -233,6 +285,7 @@ fn entry(installed: Installed, enabled: bool, schemas: Vec<SchemaProblem>) -> Pl
             Err(error) => PluginState::BadManifest(error),
         },
         schemas,
+        starlark: None,
     }
 }
 
@@ -254,7 +307,7 @@ fn found(
                     enabled: plugin.enabled,
                 })
             }
-            PluginState::BadManifest(_) | PluginState::NotInstalled => None,
+            PluginState::BadManifest(_) | PluginState::NotInstalled | PluginState::Starlark => None,
         })
         .collect();
     PluginFindReport { plugins: found }
@@ -306,6 +359,7 @@ impl Board {
             enabled: true,
             state: PluginState::NotInstalled,
             schemas: Vec::new(),
+            starlark: None,
         }));
         listed.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(PluginListReport { plugins: listed })

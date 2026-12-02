@@ -1,0 +1,228 @@
+//! Running a plugin's starlark code: the clock and context it sees, the run
+//! that commits what it queued in one put whose commit names the plugin,
+//! and the refusal it ends with.
+
+use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
+use board_plugin_code::{Ended, Limits, Program, Reach, Runtime, Setup, Tier};
+use serde_json::{Map, Value, json};
+
+use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code, source_path};
+use super::served::Served;
+use crate::{Host, PluginError};
+
+/// What a run returned, and the tier it ran in.
+#[derive(Debug)]
+pub struct Ran {
+    pub output: Value,
+    pub tier: Tier,
+}
+
+/// The local date at `seconds` after the epoch, `offset` seconds east of
+/// UTC, for a day that starts `start` seconds after midnight.
+fn today(seconds: i64, offset: i32, start: i64) -> Option<String> {
+    let local = seconds
+        .saturating_add(i64::from(offset))
+        .saturating_sub(start);
+    let at = jiff::Timestamp::from_second(local).ok()?;
+    Some(at.to_zoned(jiff::tz::TimeZone::UTC).date().to_string())
+}
+
+/// `HH:MM`, when the day starts, as seconds after midnight; midnight when
+/// unset or unreadable.
+fn day_start(setting: Option<&str>) -> i64 {
+    let parsed = setting.and_then(|text| {
+        let (hours, minutes) = text.split_once(':')?;
+        Some(hours.parse::<i64>().ok()? * 3600 + minutes.parse::<i64>().ok()? * 60)
+    });
+    parsed.unwrap_or(0)
+}
+
+/// The pinned clock: now, the local offset, when the day starts, and the
+/// local date at which the person's day falls now.
+fn clock(host: &dyn Host) -> Value {
+    let settings = host.settings();
+    let seconds = match settings
+        .now
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+    {
+        Ok(after) => i64::try_from(after.as_secs()).unwrap_or(i64::MAX),
+        Err(before) => -i64::try_from(before.duration().as_secs()).unwrap_or(i64::MAX),
+    };
+    let start = day_start(settings.day_start.as_deref());
+    json!({
+        "now": board_model::utc_seconds(settings.now),
+        "utc_offset": settings.utc_offset,
+        "day_start": settings.day_start,
+        "today": today(seconds, settings.utc_offset, start),
+    })
+}
+
+/// Who runs the code: the machine, the session and the caller's remote.
+fn context(host: &dyn Host) -> Value {
+    let variable = |name: &str| {
+        (host.settings().environment.get(name)).map(|value| value.to_string_lossy().into_owned())
+    };
+    let remote = match host.caller_remote() {
+        crate::Origin::Url(url) => Some(url),
+        _ => None,
+    };
+    json!({
+        "machine": variable(crate::MACHINE_VARIABLE),
+        "session": variable("BOARD_SESSION").or_else(|| variable("CLAUDE_CODE_HOST_SESSION_ID")),
+        "remote": remote,
+    })
+}
+
+/// `ended` as Board's refusal, or as the plugin's own when the code
+/// refused with a code under its name. A code under another name is
+/// `board::plugin::bad_output`, keeping the code in `fields.code`, since a
+/// plugin refuses only with its own codes.
+fn ended(code: &Loaded, ended: &Ended) -> Refusal {
+    let mut fields = Map::new();
+    fields.insert("name".to_owned(), json!(code.name));
+    if let Some(line) = ended.line() {
+        fields.insert("line".to_owned(), json!(line));
+    }
+    if let Some(blob) = &code.blob {
+        fields.insert("blob".to_owned(), json!(blob));
+    }
+    let at = (ended.line()).map_or_else(String::new, |line| format!(" (line {line})"));
+    let message = format!("{ended}{at}");
+    let text = ended.code();
+    let own = (code.name.parse::<PluginName>().ok())
+        .and_then(|name| PluginCode::parse(&name, text.to_owned()).ok());
+    let mut refusal = match (Code::parse(text), own) {
+        (Some(board), _) => Refusal::new(board, message, &Fields::default()),
+        (None, Some(own)) => Refusal::plugin(own, message, Map::new()),
+        (None, None) => {
+            fields.insert("code".to_owned(), json!(text));
+            let message = format!(
+                "{} refused with {text}, which is not under its own name {}::: {message}",
+                code.name, code.name
+            );
+            Refusal::new(Code::PluginBadOutput, message, &Fields::default()).with_hint(format!(
+                "refuse with a code under {}::, such as {}::run::invalid",
+                code.name, code.name
+            ))
+        }
+    };
+    refusal.fields.extend(fields);
+    if let Some(hint) = ended.hint() {
+        refusal = refusal.with_hint(hint);
+    }
+    refusal
+}
+
+/// Warns with `code`, naming what the plugin's code did.
+fn warn(host: &dyn Host, code: Code, message: String) {
+    host.warn(&Refusal::new(code, message, &Fields::default()));
+}
+
+/// Runs `code`'s `function` with `input` in `tier`, and commits what it
+/// queued in one put whose commit names the plugin and the blob of its
+/// source. It writes only the types [`super::writes`] gives, and its own
+/// `/plugins/<name>/data/`. Each line it printed is a warning.
+pub fn run(
+    host: &dyn Host,
+    (code, shipped): (&Loaded, &[&Shipped]),
+    tier: Tier,
+    function: &str,
+    input: &Value,
+) -> Result<Ran, Box<Refusal>> {
+    let limits = Limits::default();
+    let program = Program::parse(&source_path(&code.name), &code.source, &limits)
+        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?;
+    let setup = Setup {
+        reach: Reach {
+            name: code.name.clone(),
+            tier,
+            writes: super::writes(code, shipped),
+        },
+        clock: clock(host),
+        context: context(host),
+    };
+    let mut served = Served { host };
+    let function = function.replace('-', "_");
+    let finished =
+        (Runtime::board().serve(&program, &function, input, setup, &limits, &mut served))
+            .map_err(|error| Box::new(ended(code, &error)))?;
+    for line in &finished.printed {
+        let message = format!("the plugin {} printed: {line}", code.name);
+        warn(host, Code::PluginPrinted, message);
+    }
+    if !finished.writes.is_empty() {
+        let name: PluginName = (code.name.parse()).map_err(|_| {
+            Box::new(refused(
+                Code::PluginCodeInvalid,
+                format!(
+                    "{} is not a plugin name, so its writes cannot be traced",
+                    code.name
+                ),
+                &[("name", json!(code.name))],
+                Some("name a plugin by a slug, such as schedules"),
+            ))
+        })?;
+        (host.put_traced(&finished.writes, &name, code.source.as_bytes()))
+            .map_err(|error| Box::new(error.refusal()))?;
+    }
+    Ok(Ran {
+        output: finished.output,
+        tier,
+    })
+}
+
+/// `refusal` as the built-in plugin `plugin` gives it: its own code as it
+/// is, and Board's as `<plugin>::board::refused` with the code in
+/// `fields.code`, as [`PluginError::board_refused`] gives a refusal of a
+/// `board` command.
+fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
+    let mut fields = refusal.fields;
+    let code = match refusal.code {
+        RefusalCode::Plugin(own) if own.as_str().starts_with(&format!("{plugin}::")) => {
+            own.as_str().to_owned()
+        }
+        other => {
+            fields.insert("code".to_owned(), json!(other.as_str()));
+            format!("{plugin}::board::refused")
+        }
+    };
+    PluginError {
+        code,
+        message: refusal.message,
+        fields,
+        hint: refusal.hint,
+    }
+}
+
+/// Runs `shipped`'s capability `capability` with `input`: from the board's
+/// copy when the board holds one, warning that it does and naming its blob
+/// and tier, else from the shipped source in the owner tier. A built-in
+/// plugin whose [`crate::Plugin::starlark`] gives `shipped` calls this from
+/// its `call`.
+pub fn run_shipped(
+    host: &dyn Host,
+    shipped: &Shipped,
+    capability: &str,
+    input: &Value,
+) -> Result<Value, PluginError> {
+    let plugin = shipped.plugin;
+    let ran = (|| {
+        let (code, tier) = match in_board(host, plugin)? {
+            Some(copy) => {
+                let tier = super::tier(host, &copy, &[shipped])?;
+                let message = format!(
+                    "{plugin} runs the board's copy at {} (blob {}) in the {} tier",
+                    record_path(plugin),
+                    copy.blob.as_deref().unwrap_or("unknown"),
+                    tier.as_str()
+                );
+                warn(host, Code::PluginCustomised, message);
+                (copy, tier)
+            }
+            None => (shipped_code(shipped), Tier::Owner),
+        };
+        run(host, (&code, &[shipped]), tier, capability, input)
+    })();
+    ran.map(|ran| ran.output)
+        .map_err(|refusal| as_plugins(plugin, *refusal))
+}

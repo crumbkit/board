@@ -237,3 +237,104 @@ fn a_decide_through_the_personal_board_asks_as_the_plugin_for_that_board_and_one
     assert_eq!(there["board"], root(&owner.personal));
     assert_eq!(here["board"], root(&scenario));
 }
+
+/// `name` asking the owner to review the plugin at
+/// `/plugins/sweep/plugin` showing `source` when `ask`, else finding whether
+/// they approved it: answering with the count 1 for approved, or with the
+/// refusal.
+fn reviewing(name: &'static str, source: &'static str, ask: bool) -> Fixture {
+    answering(
+        name,
+        Box::new(move |host| {
+            let path = "/plugins/sweep/plugin".parse().unwrap();
+            let shown = Shown::Text(source.as_bytes().to_vec());
+            let refused = |refusal| PluginError::board_refused(name, "decide", &refusal);
+            if ask {
+                let report = host.review_plugin(&path, &shown).map_err(|r| refused(*r))?;
+                return Ok(json!({"count": 1, "effect": report.effect}));
+            }
+            let approved = host
+                .plugin_reviewed(&path, &shown)
+                .map_err(|r| refused(*r))?;
+            Ok(json!({"count": i32::from(approved)}))
+        }),
+    )
+}
+
+/// Calls `<name>.due` in `scenario`, which offers `outer` asking for a
+/// review of `asked` and `other` finding a review of `found`.
+fn reviewed(
+    owner: &Owner,
+    scenario: &Scenario,
+    name: &str,
+    (asked, found): (&'static str, &'static str),
+) -> Result<Value, Refusal> {
+    let mut board = open(scenario);
+    board.build_in(built(vec![
+        reviewing("outer", asked, true),
+        reviewing("other", found, false),
+    ]));
+    let known = owner.known();
+    let plugins = Plugins {
+        known: Some(&known),
+        signing: owner.signing(true),
+        ..Plugins::default()
+    };
+    (board.call(&target(&format!("{name}.due")), br#"{"n": 1}"#, &plugins))
+        .map(|report| report.output)
+        .map_err(|error| error.refusal())
+}
+
+fn reviewing_board() -> Scenario {
+    board(
+        &[("outer", true), ("other", true)],
+        &["outer", "other"],
+        Holds::Same,
+    )
+}
+
+#[test]
+fn a_review_of_a_plugin_asked_by_one_plugin_is_found_by_another_for_the_same_source_only() {
+    let (owner, scenario) = (Owner::new(), reviewing_board());
+    let source = "def due(input): pass";
+    let refusal = reviewed(&owner, &scenario, "outer", (source, source)).unwrap_err();
+    assert_eq!(refusal.fields["code"], "board::settings::asked");
+    let id = refusal.fields["effect"].as_str().unwrap().to_owned();
+    let found = |found| reviewed(&owner, &scenario, "other", (source, found));
+    assert_eq!(found(source).unwrap()["count"], 0);
+    owner.answer(&id, Answer::Approve);
+    assert_eq!(found(source).unwrap()["count"], 1);
+    assert_eq!(found("def due(input): return 1").unwrap()["count"], 0);
+}
+
+#[test]
+fn a_review_of_a_plugin_the_owner_refused_is_not_found_and_the_plugin_stays_unreviewed() {
+    let (owner, scenario) = (Owner::new(), reviewing_board());
+    let refusal = reviewed(&owner, &scenario, "outer", ("x = 1", "x = 1")).unwrap_err();
+    let id = refusal.fields["effect"].as_str().unwrap().to_owned();
+    owner.answer(&id, Answer::Refuse);
+    let found = reviewed(&owner, &scenario, "other", ("x = 1", "x = 1")).unwrap();
+    assert_eq!(found["count"], 0);
+}
+
+#[test]
+fn without_a_personal_board_no_plugin_is_reviewed_and_asking_for_a_review_is_refused() {
+    let scenario = reviewing_board();
+    let call = |name: &str| {
+        let mut board = open(&scenario);
+        board.build_in(built(vec![
+            reviewing("outer", "x = 1", true),
+            reviewing("other", "x = 1", false),
+        ]));
+        (board.call(
+            &target(&format!("{name}.due")),
+            br#"{"n": 1}"#,
+            &Plugins::default(),
+        ))
+        .map(|report| report.output)
+        .map_err(|error| error.refusal())
+    };
+    assert_eq!(call("other").unwrap()["count"], 0);
+    let asked = call("outer").unwrap_err();
+    assert_eq!(asked.fields["code"], "board::settings::no_personal");
+}
