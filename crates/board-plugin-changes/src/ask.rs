@@ -197,13 +197,13 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     let (approve, revise) = options(&path, current, loosening.is_some(), &records, &named, &refs);
     // `plans.ask` matches an earlier question by its words, so naming the
     // plan asks again once the plan is revised.
-    let mut text = format!(
-        "Do you approve the plan {current} of {path} ({})?",
+    let loosens = loosening.map_or(String::new(), |section| {
+        format!(" It loosens a gate: {section}")
+    });
+    let text = format!(
+        "Do you approve the plan {current} of {path} ({})?{loosens}",
         change.title
     );
-    if let Some(section) = loosening {
-        text.push_str(&format!(" It loosens a gate: {section}"));
-    }
     let question = json!({
         "question": text,
         "options": [approve, revise],
