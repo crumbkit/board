@@ -2,8 +2,12 @@
 //! in. A linked worktree of a board, and any folder whose `.git` file
 //! names the board's git directory, read and write the same repository as
 //! the board, so Board identifies a listed board by that directory as well
-//! as by its root (docs/architecture/writes/signed-rounds/README.md).
+//! as by its root. A git directory whose branches or objects are the
+//! listed board's, through links or hard links one level down, writes the
+//! same branches, so Board compares those folders and files too
+//! (docs/architecture/writes/signed-rounds/README.md).
 
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -21,13 +25,23 @@ pub const MOST_WAIT: Duration = Duration::from_secs(2);
 /// follow it; git writes one line.
 const MOST_BYTES: u64 = 4096;
 
-/// A repository's common git directory: its canonical path, and the device
-/// and inode of the folder there.
+/// The folders and file in a common git directory that hold its branches
+/// and objects: a git directory whose own are another's writes that
+/// other's branches.
+pub const PARTS: [&str; 4] = ["refs", "refs/heads", "packed-refs", "objects"];
+
+/// A repository's common git directory: its canonical path, the device and
+/// inode of the folder there, and those of each of its [`PARTS`] there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shared {
     pub path: PathBuf,
     pub device: u64,
     pub inode: u64,
+    /// The device and inode each of [`PARTS`] that exists leads to.
+    pub parts: Vec<(u64, u64)>,
+    /// The first of [`PARTS`] that is a symbolic link, which may lead into
+    /// any repository.
+    pub linked: Option<&'static str>,
 }
 
 impl Shared {
@@ -38,10 +52,28 @@ impl Shared {
             (common.canonicalize()).map_err(|error| format!("{}: {error}", common.display()))?;
         let found =
             descriptor::identity(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut parts = Vec::new();
+        let mut linked = None;
+        for part in PARTS {
+            let at = path.join(part);
+            match at.symlink_metadata() {
+                Ok(own) if own.file_type().is_symlink() => {
+                    linked.get_or_insert(part);
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(format!("{}: {error}", at.display())),
+            }
+            if let Ok(led) = at.metadata() {
+                parts.push((led.dev(), led.ino()));
+            }
+        }
         Ok(Self {
             path,
             device: found.device,
             inode: found.inode,
+            parts,
+            linked,
         })
     }
 
@@ -55,6 +87,14 @@ impl Shared {
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
         (self.device, self.inode) == (other.device, other.inode)
+    }
+
+    /// Whether this git directory writes `other`'s branches or objects: it
+    /// is the same folder, or one of its [`PARTS`] leads to one of
+    /// `other`'s.
+    #[must_use]
+    pub fn shares(&self, other: &Self) -> bool {
+        self.same(other) || (self.parts.iter()).any(|part| other.parts.contains(part))
     }
 }
 
@@ -157,6 +197,7 @@ pub fn checked(
 
 /// What the listed boards' git directories say of a run whose repository
 /// keeps its objects and branches in `git`.
+#[derive(Debug)]
 pub(super) enum Sharing {
     /// A listed board shares it: which, in words.
     Listed(String),
@@ -166,11 +207,34 @@ pub(super) enum Sharing {
     None,
 }
 
-/// Whether a board in `boards` keeps its repository in `git`. A listed
-/// board still at its path whose git directory Board cannot find, or a
-/// listed path not checked within [`MOST_WAIT`], leaves Board in doubt.
+/// Whether a board in `boards` keeps its repository in `git`, checked
+/// within [`MOST_WAIT`].
 pub(super) fn sharing(boards: &[Entry], git: &Shared) -> Sharing {
-    let found = checked(boards, MOST_WAIT, Checked::at);
+    sharing_within(boards, git, MOST_WAIT, Checked::at)
+}
+
+/// Whether a board in `boards` keeps its repository in `git`: `git`
+/// [`Shared::shares`] a listed board's git directory, or lies directly in a
+/// listed board's folder, as a listed board's git directory renamed there
+/// does. A listed board still at its path whose git directory Board cannot
+/// find, a listed path not checked within `wait`, or a `git` one of whose
+/// [`PARTS`] is a link, leaves Board in doubt.
+pub(super) fn sharing_within(
+    boards: &[Entry],
+    git: &Shared,
+    wait: Duration,
+    check: fn(&Entry) -> Checked,
+) -> Sharing {
+    if let Some(each) =
+        (boards.iter()).find(|each| git.path.parent() == Some(Path::new(&each.path)))
+    {
+        return Sharing::Listed(format!(
+            "the board at {}, whose folder holds this board's git directory {}",
+            each.path,
+            git.path.display()
+        ));
+    }
+    let found = checked(boards, wait, check);
     let mut doubt = None;
     for (each, found) in boards.iter().zip(found) {
         let Some(found) = found else {
@@ -179,13 +243,13 @@ pub(super) fn sharing(boards: &[Entry], git: &Shared) -> Sharing {
                     "Board could not check the listed board at {} within {} seconds, so it \
                      cannot tell whether this board shares that board's git directory",
                     each.path,
-                    MOST_WAIT.as_secs()
+                    wait.as_secs_f32()
                 )
             });
             continue;
         };
         match &found.git {
-            Ok(theirs) if theirs.same(git) => {
+            Ok(theirs) if git.shares(theirs) => {
                 return Sharing::Listed(format!(
                     "the board at {}, whose git directory {} this board shares",
                     each.path,
@@ -203,6 +267,15 @@ pub(super) fn sharing(boards: &[Entry], git: &Shared) -> Sharing {
             }
             _ => {}
         }
+    }
+    if let Some(part) = git.linked {
+        doubt.get_or_insert_with(|| {
+            format!(
+                "this board's git directory {} holds {part} as a symbolic link, which may lead \
+                 into a listed board's repository",
+                git.path.display()
+            )
+        });
     }
     doubt.map_or(Sharing::None, Sharing::Doubt)
 }

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub use git::{Checked, MOST_WAIT, Shared, checked};
+pub use git::{Checked, MOST_WAIT, PARTS, Shared, checked};
 use git::{Sharing, sharing};
 use root::Before;
 pub use root::Root;

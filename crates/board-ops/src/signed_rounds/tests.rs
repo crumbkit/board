@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::git::{Sharing, sharing_within};
 use super::{
     Checked, Entry, Listed, MOST_BOARDS, MOST_BYTES, Root, Shared, SignedRounds, SignedRoundsFile,
     checked,
@@ -274,6 +275,8 @@ fn a_board_on_a_file_system_that_is_not_local_reads_on_while_any_board_is_listed
             path: fixture.other.join(".git"),
             device: 9,
             inode: 10,
+            parts: Vec::new(),
+            linked: None,
         }),
     };
     let network = SignedRounds::judge(&fixture.file(), listing.clone(), &root("smbfs"));
@@ -645,4 +648,118 @@ fn a_loader_variable_in_boards_environment_reads_every_board_on_and_an_environme
     let file = fixture.file().loaded_by(["PATH", "HOME", "LD", "XDYLD_X"]);
     let read = SignedRounds::read(&file, &fixture.other);
     assert!(!read.on, "{read:?}");
+}
+
+/// A git directory at `at` with its own `HEAD`, and `refs/heads` and
+/// `objects` folders, as `git init` lays one out.
+fn git_dir(at: &Path) {
+    write(&at.join("HEAD"), b"ref: refs/heads/main\n");
+    std::fs::create_dir_all(at.join("refs/heads")).unwrap();
+    std::fs::create_dir_all(at.join("objects")).unwrap();
+}
+
+/// Reviewer A4's probe: a folder with its own `.git` folder whose `refs`
+/// and `objects` are links to the listed board's writes the listed board's
+/// branches, so it reads on. A hard-linked `packed-refs` reads on too, and
+/// a link to an unlisted board's `refs` reads on in doubt. The twin: a
+/// folder whose `.git` holds its own `refs`, `objects` and `packed-refs`
+/// reads off.
+#[test]
+fn a_git_directory_whose_refs_or_objects_lead_to_a_listed_boards_reads_on_and_one_with_its_own_reads_off()
+ {
+    let fixture = Fixture::new();
+    let listed = fixture.listed.join(".git");
+    git_dir(&listed);
+    write(&listed.join("packed-refs"), b"# pack-refs\n");
+    git_dir(&fixture.other.join(".git"));
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let linked = boards.join("linked");
+    write(&linked.join(".git/HEAD"), b"ref: refs/heads/main\n");
+    for part in ["refs", "objects"] {
+        std::os::unix::fs::symlink(listed.join(part), linked.join(".git").join(part)).unwrap();
+    }
+    let read = fixture.read(&linked);
+    assert!(read.on, "{read:?}");
+    assert!(read.doubt.is_none(), "{read:?}");
+    let packed = boards.join("packed");
+    git_dir(&packed.join(".git"));
+    std::fs::hard_link(listed.join("packed-refs"), packed.join(".git/packed-refs")).unwrap();
+    assert!(fixture.read(&packed).on);
+    let elsewhere = boards.join("elsewhere");
+    write(&elsewhere.join(".git/HEAD"), b"ref: refs/heads/main\n");
+    let other_refs = fixture.other.join(".git/refs");
+    std::os::unix::fs::symlink(&other_refs, elsewhere.join(".git/refs")).unwrap();
+    let read = fixture.read(&elsewhere);
+    assert!(read.on, "{read:?}");
+    assert!(
+        read.doubt.as_deref().unwrap().contains("symbolic link"),
+        "{read:?}"
+    );
+    let own = boards.join("own");
+    git_dir(&own.join(".git"));
+    write(&own.join(".git/packed-refs"), b"# pack-refs\n");
+    let read = fixture.read(&own);
+    assert!(!read.on, "{read:?}");
+}
+
+/// Reviewer B4's probe: the listed board's `.git` folder is renamed inside
+/// its folder, a linked worktree is pointed at the renamed folder, and the
+/// listed board gets a `.git` file naming an empty git directory. The
+/// worktree writes the listed board's repository, so it reads on. The
+/// twin: a repository nested deeper in the listed board's folder is
+/// another repository and reads off.
+#[test]
+fn a_worktree_of_a_listed_boards_git_directory_renamed_in_its_folder_reads_on_and_a_nested_repository_reads_off()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let linked = boards.join("linked");
+    worktree(&fixture.listed, &linked);
+    let renamed = fixture.listed.join(".git-real");
+    std::fs::rename(fixture.listed.join(".git"), &renamed).unwrap();
+    let private = renamed.join("worktrees/linked");
+    write(
+        &linked.join(".git"),
+        format!("gitdir: {}\n", private.display()).as_bytes(),
+    );
+    let decoy = boards.join("decoy.git");
+    std::fs::create_dir_all(&decoy).unwrap();
+    alias(&fixture.listed, &decoy);
+    let read = fixture.read(&linked);
+    assert!(read.on, "{read:?}");
+    assert!(read.why.contains("whose folder holds"), "{read:?}");
+    let nested = fixture.listed.join("repos/nested");
+    git_dir(&nested.join(".git"));
+    let read = fixture.read(&nested);
+    assert!(!read.on, "{read:?}");
+}
+
+/// Reviewer B4's gap: a listed entry not checked within the deadline
+/// leaves Board in doubt whether the run shares its git directory, so the
+/// run reads on. The twin: the same entry checked in time, with another
+/// git directory, shares nothing.
+#[test]
+fn a_listed_entry_not_checked_before_the_deadline_leaves_sharing_in_doubt_and_one_checked_in_time_shares_nothing()
+ {
+    let fixture = Fixture::new();
+    let git = Shared::of(&fixture.other).unwrap();
+    let entries = [Entry {
+        path: fixture.listed.to_string_lossy().into_owned(),
+        device: 1,
+        inode: 1,
+    }];
+    let wait = std::time::Duration::from_millis(200);
+    let slow = |entry: &Entry| {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        Checked::at(entry)
+    };
+    let found = sharing_within(&entries, &git, wait, slow);
+    assert!(
+        matches!(&found, Sharing::Doubt(why) if why.contains("could not check")),
+        "{found:?}"
+    );
+    let found = sharing_within(&entries, &git, wait, Checked::at);
+    assert!(matches!(found, Sharing::None), "{found:?}");
 }
