@@ -7,15 +7,24 @@
 //! [`Limits`]: the heap cap, the deadline, the call stack and the output size.
 //! A run that hits a limit leaves no state behind, so the next run in the same
 //! process starts clean.
+//!
+//! [`Runtime::board`] adds the `board` builtins and `refuse`, and
+//! [`Runtime::serve`] runs plugin code with a host answering them, inside
+//! the [`Tier`] the host chose.
 
+mod board;
 mod limits;
 mod program;
 mod run;
+mod serve;
+mod tier;
 
 pub use limits::{Limits, MAX_DEADLINE};
 pub use program::{CodeError, Program};
 pub use run::{Returned, RunError, Runtime, host};
+pub use serve::{Ask, Ended, Finished, Refusal, Serve, Setup};
 /// The host state a run hands its builtins, as `Evaluator::extra`. The trim
 /// patch adds it so this crate can stay under `unsafe_code = "forbid"`; the
 /// state must be `'static`, so it owns its data or shares it through `Rc`.
 pub use starlark::any::HostState;
+pub use tier::{Reach, Tier, TierError, protected};

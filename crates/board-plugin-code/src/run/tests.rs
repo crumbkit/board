@@ -46,7 +46,7 @@ fn a_builtin_given_host_state_of_another_type_fails_the_run() {
             &limits,
         )
         .expect_err("the builtin finds no notes");
-    assert_eq!(error.code(), "plugin-code::run::failed");
+    assert_eq!(error.code(), "board::plugin::run_failed");
     assert!(error.to_string().contains("host state"), "{error}");
 }
 
@@ -61,7 +61,7 @@ fn a_run_after_a_memory_refusal_on_the_same_thread_has_the_whole_heap_again() {
     let runtime = Runtime::new();
     let state = HostState(());
     let over = runtime.run(&program, "f", &json!({"n": 10_000_000}), &state, &limits);
-    assert_eq!(over.map_err(|e| e.code()), Err("plugin-code::run::memory"));
+    assert_eq!(over.map_err(|e| e.code()), Err("board::plugin::run_memory"));
     let within = runtime.run(&program, "f", &json!({"n": 100_000}), &state, &limits);
     assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100_000})));
 }
@@ -81,7 +81,7 @@ fn bolero_any_source_is_refused_with_a_code_or_runs_and_never_panics() {
             return;
         };
         if let Err(error) = runtime.run(&program, "f", &json!({}), &HostState(()), &limits) {
-            assert!(error.code().starts_with("plugin-code::"), "{error}");
+            assert!(error.code().starts_with("board::plugin::"), "{error}");
         }
     });
 }

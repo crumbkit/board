@@ -8,7 +8,7 @@ pub struct Program {
     ast: AstModule,
 }
 
-/// `plugin-code::code::invalid`: the source cannot run as plugin code.
+/// `board::plugin::code_invalid`: the source cannot run as plugin code.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CodeError {
     #[error("{name} is {bytes} bytes, over the limit of {limit} bytes for plugin code")]
@@ -29,7 +29,7 @@ pub enum CodeError {
 
 impl CodeError {
     pub fn code(&self) -> &'static str {
-        "plugin-code::code::invalid"
+        "board::plugin::code_invalid"
     }
 
     /// The 1-based line the error is on, when it has one.

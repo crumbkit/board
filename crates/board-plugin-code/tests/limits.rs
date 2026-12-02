@@ -42,7 +42,7 @@ fn assert_next_run_passes() {
 
 fn assert_memory_refused_then_next_passes(name: &str) {
     let error = run(&probe(name), &Limits::default()).expect_err("the probe is refused");
-    assert_eq!(error.code(), "plugin-code::run::memory", "{name}: {error}");
+    assert_eq!(error.code(), "board::plugin::run_memory", "{name}: {error}");
     assert_next_run_passes();
 }
 
@@ -122,7 +122,7 @@ def f(input):
 ";
     let started = Instant::now();
     let error = run(source, &Limits::default()).expect_err("the loop is stopped");
-    assert_eq!(error.code(), "plugin-code::run::deadline", "{error}");
+    assert_eq!(error.code(), "board::plugin::run_deadline", "{error}");
     let took = started.elapsed();
     assert!(took >= Duration::from_secs(2), "stopped after {took:?}");
     assert!(took < Duration::from_secs(10), "stopped after {took:?}");
@@ -170,7 +170,7 @@ def f(input):
     let runtime = Runtime::new();
     let deep = runtime.run(&program, "f", &json!({"depth": 500}), &host, &limits);
     let error = deep.expect_err("500 frames is too deep");
-    assert_eq!(error.code(), "plugin-code::run::failed", "{error}");
+    assert_eq!(error.code(), "board::plugin::run_failed", "{error}");
     assert!(error.to_string().contains("stack"), "{error}");
     let shallow = runtime.run(&program, "f", &json!({"depth": 150}), &host, &limits);
     assert_eq!(shallow.map(|r| r.output), Ok(json!({"depth": 150})));
@@ -185,7 +185,7 @@ fn source_over_256_kib_is_invalid_and_source_at_256_kib_parses() {
     assert!(Program::parse("at.star", &at, &limits).is_ok());
     let over = format!("{at}#");
     let error = Program::parse("over.star", &over, &limits).expect_err("too large");
-    assert_eq!(error.code(), "plugin-code::code::invalid");
+    assert_eq!(error.code(), "board::plugin::code_invalid");
     assert!(error.to_string().contains("262145"), "{error}");
 }
 
@@ -194,7 +194,7 @@ fn a_syntax_error_is_invalid_and_names_its_line_and_valid_source_parses() {
     let limits = Limits::default();
     let error = Program::parse("bad.star", "def f(input):\n    return {\n\n", &limits)
         .expect_err("does not parse");
-    assert_eq!(error.code(), "plugin-code::code::invalid");
+    assert_eq!(error.code(), "board::plugin::code_invalid");
     assert!(error.line().is_some(), "{error}");
     assert!(Program::parse("good.star", "def f(input):\n    return {}\n", &limits).is_ok());
 }
@@ -208,7 +208,7 @@ fn load_is_refused_as_invalid_and_the_same_code_without_it_parses() {
         &limits,
     )
     .expect_err("load is refused");
-    assert_eq!(error.code(), "plugin-code::code::invalid");
+    assert_eq!(error.code(), "board::plugin::code_invalid");
     assert!(Program::parse("noload.star", "def f(input):\n    return {}\n", &limits).is_ok());
 }
 
@@ -226,7 +226,7 @@ fn a_function_the_code_does_not_define_is_invalid_and_one_it_defines_runs() {
     let missing = runtime.run(&program, "g", &json!({}), &host, &limits);
     assert_eq!(
         missing.map_err(|e| e.code()),
-        Err("plugin-code::code::invalid")
+        Err("board::plugin::code_invalid")
     );
     let defined = runtime.run(&program, "f", &json!({}), &host, &limits);
     assert_eq!(defined.map(|r| r.output), Ok(json!({"ok": true})));
@@ -236,7 +236,7 @@ fn a_function_the_code_does_not_define_is_invalid_and_one_it_defines_runs() {
 fn a_starlark_error_is_failed_and_names_its_line() {
     let source = "def f(input):\n    x = {}\n    return x['missing']\n";
     let error = run(source, &Limits::default()).expect_err("fails");
-    assert_eq!(error.code(), "plugin-code::run::failed");
+    assert_eq!(error.code(), "board::plugin::run_failed");
     assert_eq!(error.line(), Some(3), "{error}");
 }
 
@@ -251,7 +251,7 @@ fn output_over_the_output_limit_is_refused_and_output_at_it_returns() {
     assert_eq!(run(at, &limits), Ok(json!({"s": "x".repeat(12)})));
     let over = "def f(input):\n    return {'s': 'x' * 13}\n";
     let error = run(over, &limits).expect_err("too large");
-    assert_eq!(error.code(), "plugin-code::run::output");
+    assert_eq!(error.code(), "board::plugin::run_output");
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn print_goes_to_the_returned_lines_and_not_to_stderr() {
 fn a_value_json_cannot_hold_is_failed_and_a_dict_of_json_values_returns() {
     let error = run("def f(input):\n    return {'f': f}\n", &Limits::default())
         .expect_err("a function is not JSON");
-    assert_eq!(error.code(), "plugin-code::run::failed");
+    assert_eq!(error.code(), "board::plugin::run_failed");
     let ok = run(
         "def f(input):\n    return {'n': 1.5, 'l': [None, True]}\n",
         &Limits::default(),

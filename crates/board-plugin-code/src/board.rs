@@ -1,0 +1,231 @@
+//! The builtins plugin code sees beside the Starlark standard: the `board`
+//! namespace and `refuse` (docs/plugins/starlark.md, Builtins). Each one
+//! reaches the run's [`Bridge`]; a builtin that the tier refuses ends the
+//! run before it asks the host or queues anything.
+
+use serde_json::{Value as Json, json};
+use starlark::environment::GlobalsBuilder;
+use starlark::eval::Evaluator;
+use starlark::starlark_module;
+use starlark::values::Value;
+use starlark::values::none::{NoneOr, NoneType};
+
+use crate::run::host;
+use crate::serve::{Ask, Bridge, Ended, Refusal};
+
+/// Adds `board` and `refuse` to `builder`.
+pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
+    builder.namespace("board", board);
+    refusing(builder);
+}
+
+/// `value` frozen on the run's frozen heap, so the plugin code cannot change
+/// what Board handed it.
+fn frozen<'v>(eval: &Evaluator<'v, '_, '_>, value: &Json) -> Value<'v> {
+    eval.frozen_heap().alloc(value).to_value()
+}
+
+/// A builtin given what it cannot take.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Misused(String);
+
+fn misused(text: String) -> starlark::Error {
+    starlark::Error::new_other(Misused(text))
+}
+
+/// A Starlark value as JSON, or the run's failure saying what `what` held.
+fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
+    (value.to_json_value()).map_err(|error| misused(format!("{what} cannot be JSON: {error}")))
+}
+
+/// The answer, or the run ended with Board's refusal.
+fn answered(bridge: &Bridge, answer: Result<Json, Refusal>) -> starlark::Result<Json> {
+    answer.map_err(|refusal| bridge.end(Ended::Refused(refusal)))
+}
+
+/// Each record whose path no tier reaches is dropped.
+fn reachable(bridge: &Bridge, records: Json) -> Json {
+    match records {
+        Json::Array(rows) => Json::Array(
+            rows.into_iter()
+                .filter(|row| {
+                    (row["path"].as_str()).is_some_and(|path| bridge.setup.reach.read(path).is_ok())
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+#[starlark_module]
+fn board(builder: &mut GlobalsBuilder) {
+    /// The records of `type`, under the folder `under`, whose path matches
+    /// `glob`, in path order. Each has `path`, `type`, `repo`, `degraded`
+    /// and a frozen `body`.
+    fn records<'v>(
+        #[starlark(require = named, default = NoneOr::None)] r#type: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] under: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] glob: NoneOr<&str>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        let (r#type, under, glob) = (
+            r#type.into_option(),
+            under.into_option(),
+            glob.into_option(),
+        );
+        if let Some(under) = under {
+            (bridge.setup.reach.read(under)).map_err(|error| bridge.tier(&error))?;
+        }
+        let ask = Ask::Records {
+            record_type: r#type.map(str::to_owned),
+            under: under.map(str::to_owned),
+            glob: glob.map(str::to_owned),
+        };
+        let records = answered(bridge, bridge.ask(ask)?)?;
+        Ok(frozen(eval, &reachable(bridge, records)))
+    }
+
+    /// The record at `path`, or None when nothing is there.
+    fn get<'v>(
+        #[starlark(require = pos)] path: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        (bridge.setup.reach.read(path)).map_err(|error| bridge.tier(&error))?;
+        let record = answered(
+            bridge,
+            bridge.ask(Ask::Get {
+                path: path.to_owned(),
+            })?,
+        )?;
+        Ok(frozen(eval, &record))
+    }
+
+    /// The references of the record at `path`, or of `path`'s record when
+    /// given one, resolved with Board's mount rules.
+    fn refs<'v>(
+        #[starlark(require = pos)] record: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        let path = if let Some(path) = record.unpack_str() {
+            path.to_owned()
+        } else {
+            let record = json_of(record, "the record to resolve")?;
+            (record["path"].as_str())
+                .map(str::to_owned)
+                .ok_or_else(|| {
+                    misused(
+                        "board.refs takes a path or a record from board.get or board.records"
+                            .to_owned(),
+                    )
+                })?
+        };
+        (bridge.setup.reach.read(&path)).map_err(|error| bridge.tier(&error))?;
+        let refs = answered(bridge, bridge.ask(Ask::Refs { path })?)?;
+        Ok(frozen(eval, &refs))
+    }
+
+    /// Queues a write of `record` at `path`, committed with every other once
+    /// the function returns. `expect` is a blob, `none` or `any`, as `board
+    /// put --expect` takes it.
+    fn put<'v>(
+        #[starlark(require = pos)] path: &str,
+        #[starlark(require = pos)] record: Value<'v>,
+        #[starlark(require = named, default = NoneOr::None)] expect: NoneOr<&str>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        let bridge = host::<Bridge>(eval)?;
+        let record = json_of(record, "the record to put")?;
+        let Some(record_type) = record.get("$type").and_then(Json::as_str) else {
+            return Err(misused(
+                "board.put takes a record dict with a \"$type\" string".to_owned(),
+            ));
+        };
+        (bridge.setup.reach.write(path, record_type)).map_err(|error| bridge.tier(&error))?;
+        let mut line = json!({"path": path, "record": record});
+        if let Some(expect) = expect.into_option() {
+            line["expect"] = json!(expect);
+        }
+        bridge.queue(line)?;
+        Ok(NoneType)
+    }
+
+    /// Calls the capability `target`, `<plugin>.<capability>`, with `input`,
+    /// and returns `(output, None)`, or `(None, error)` with the refusal's
+    /// `code`, `message` and `hint`.
+    fn call<'v>(
+        #[starlark(require = pos)] target: &str,
+        #[starlark(require = pos)] input: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        let input = json_of(input, "the call's input")?;
+        let read_only = answered(
+            bridge,
+            bridge.ask(Ask::ReadOnly {
+                target: target.to_owned(),
+            })?,
+        )?;
+        (bridge
+            .setup
+            .reach
+            .call(target, read_only == Json::Bool(true)))
+        .map_err(|error| bridge.tier(&error))?;
+        let answer = bridge.ask(Ask::Call {
+            target: target.to_owned(),
+            input,
+        })?;
+        let pair = match answer {
+            Ok(output) => json!([output, null]),
+            Err(refusal) => json!([
+                null,
+                {"code": refusal.code, "message": refusal.message, "hint": refusal.hint}
+            ]),
+        };
+        let (output, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
+        Ok(eval.heap().alloc((output, error)))
+    }
+
+    /// The clock pinned when the call started: `now`, `utc_offset`,
+    /// `day_start` and `today`.
+    fn clock<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
+        let clock = host::<Bridge>(eval)?.setup.clock.clone();
+        Ok(frozen(eval, &clock))
+    }
+
+    /// Who runs the plugin code: `machine`, `session`, `remote`, `tier` and
+    /// `name`.
+    fn context<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
+        let setup = &host::<Bridge>(eval)?.setup;
+        let mut context = setup.context.clone();
+        if !context.is_object() {
+            context = json!({});
+        }
+        context["tier"] = json!(setup.reach.tier.as_str());
+        context["name"] = json!(setup.reach.name);
+        Ok(frozen(eval, &context))
+    }
+}
+
+#[starlark_module]
+fn refusing(builder: &mut GlobalsBuilder) {
+    /// Ends the call with the refusal `code`, `message` and `hint`; nothing
+    /// it queued is written.
+    fn refuse(
+        #[starlark(require = pos)] code: &str,
+        #[starlark(require = pos)] message: &str,
+        #[starlark(require = pos, default = NoneOr::None)] hint: NoneOr<&str>,
+        eval: &mut Evaluator,
+    ) -> starlark::Result<NoneType> {
+        let bridge = host::<Bridge>(eval)?;
+        Err(bridge.end(Ended::Refused(Refusal {
+            code: code.to_owned(),
+            message: message.to_owned(),
+            hint: hint.into_option().map(str::to_owned),
+            line: None,
+        })))
+    }
+}
