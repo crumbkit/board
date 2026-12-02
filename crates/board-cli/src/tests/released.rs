@@ -679,9 +679,12 @@ fn is_vector(relative: &str) -> bool {
 }
 
 /// Whether the file at `relative` is a built-in plugin's source outside
-/// its tests.
+/// its tests: its Rust, or the starlark code it ships at its crate's root.
 fn is_plugin_source(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
+    if let [_, krate, "main.star"] = parts[..] {
+        return krate.starts_with("board-plugin-");
+    }
     parts.len() > 3
         && parts[1].starts_with("board-plugin-")
         && parts[2] == "src"
@@ -1817,6 +1820,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
     ));
     assert!(!is_plugin_source("crates/board-plugin-runs/src/tests.rs"));
     assert!(!is_plugin_source("crates/board-ops/src/check.rs"));
+    assert!(is_plugin_source("crates/board-plugin-schedules/main.star"));
+    assert!(!is_plugin_source(
+        "crates/board-plugin-schedules/types/main.star"
+    ));
 }
 
 #[test]

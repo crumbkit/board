@@ -89,12 +89,26 @@ pub struct PluginListReport {
 impl PluginListReport {
     /// The plugins built into Board and those in `plugins`, a plugins
     /// directory, as `plugin list` lists them where no board opens: each
-    /// with `enabled` false, in name order.
+    /// with `enabled` false, in name order, and each shipped plugin's
+    /// starlark code in the owner tier, as a fresh board lists it.
     pub fn unopened(built_in: BuiltIn, plugins: Option<&Path>) -> Result<Self, DiscoveryError> {
         let listed = (offered(built_in, plugins)?.into_iter())
             .map(|installed| entry(installed, false, Vec::new()))
             .collect();
-        Ok(Self { plugins: listed })
+        let mut report = Self { plugins: listed };
+        let shipped = (built_in.0.iter())
+            .filter_map(|plugin| plugin.starlark())
+            .map(|shipped| crate::starlark::Coded {
+                name: shipped.plugin.to_owned(),
+                origin: crate::starlark::CodeOrigin::Shipped,
+                tier: Some(board_plugin_code::Tier::Owner),
+                blob: Some(board_tree::default_blob_id(shipped.source.as_bytes()).to_string()),
+                customises: Some(shipped.plugin.to_owned()),
+                problem: None,
+            })
+            .collect();
+        report.coded(shipped);
+        Ok(report)
     }
 
     /// Adds what `codes` says of each plugin's starlark code: its tier and
