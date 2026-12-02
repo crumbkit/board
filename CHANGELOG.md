@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- The development and small flows' land gate has a `review-covered` check,
+  so `board github merge --change` refuses a head that has a commit no
+  attached review report covers. The check counts commits as `board review
+  covered --change` does, and both now use one implementation. Its detail
+  names the range still to review and up to 20 uncovered commits. A commit
+  the review gate's rules admit, such as a counted fix commit, a clean merge
+  of the followed branch or a record-paths edit, still passes, and `review
+  covered` lists each one in a new `allowed` output.
+- A chain of review reports linked by `follows` covers every range in the
+  chain when its last report approves the head with no critical or high
+  finding.
+- A `changes/fix/v1` now counts only when its report has no critical, high
+  or medium finding, so a fix of a medium finding needs a review of the fix
+  range.
+- `board review covered --change` no longer needs `--base`; it defaults to
+  the branch the change's mount follows.
 - `board projects new --name <slug> --title <title>` writes a project at
   `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
   `decisions`, `questions`, `evals` and `skills` folders, in one commit,

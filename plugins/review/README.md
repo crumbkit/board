@@ -166,11 +166,12 @@ subagent, and commit it.
 - If gh posted but the report could not be written, posting again posts a
   second comment.
 
-`board review covered --base <commit> [--head <commit>] [--change <path>]`:
+`board review covered [--base <commit>] [--head <commit>] [--change <path>]`:
 
 - Checks each commit from the merge base of `--base` and the head to the head.
-  `--base` is required, so CI cannot check the tip alone. The head is HEAD by
-  default.
+  `--base` is required without `--change`, so CI cannot check the tip alone.
+  With `--change` it defaults to the branch the change's mount follows. The
+  head is HEAD by default.
 - A commit that only adds briefs and reports, or only sets, changes or
   removes a report's `source`, needs no report, so committing one leaves the
   head covered. Each added file must be a `review/brief/v1` at
@@ -194,13 +195,24 @@ subagent, and commit it.
   checks a mounted repository.
   - Only the reports the change's plans attach in `records` count, read as Board
     reads them, committed or not. A report attached twice counts once. A
-    report need not be at `/reviews/<id>/report`. The call shares two parts of the changes
-    plugin's review gate: a report asking for changes never covers, and
-    neither does one with a critical or high finding. The gate also needs a
-    report whose range ends at the change's head; this call instead needs
-    every commit from the merge base to the head covered. When a commit is
-    uncovered, the refusal counts the reports that ask for changes, and
-    then the others that hold a critical or high finding.
+    report need not be at `/reviews/<id>/report`. The call counts reports
+    as the changes plugin's `review-covered` land check does, through the
+    same code: a report asking for changes never covers, and neither does
+    one with a critical or high finding or a severity Board does not know.
+    A chain of reports linked by `follows` whose last report approves
+    the head with no such finding covers every range in the chain. The
+    review gate also needs a report whose range ends at the change's head;
+    this call instead needs every commit from the merge base to the head
+    covered. When a commit is uncovered, the refusal names the range still
+    to review, counts the reports that ask for changes, and then the others
+    that hold a blocking finding.
+  - A commit no report covers still passes when the review gate's rules
+    admit it: a fix commit that an attached `changes/fix/v1` names whose
+    report has only low findings, a clean merge of the branch the mount
+    follows, or a commit that edits only the paths
+    `/rules/{repo}/record-paths` lists or the lifecycle record's Markdown
+    doc. The output lists each such commit in `allowed`, with `by` saying
+    which rule admitted it.
   - With `--change` the call trusts the board's working tree, as the gate
     does, so CI keeps calling it without `--change`.
   - The commits are read from the clone that the change's `mount`, such as

@@ -1,8 +1,10 @@
 //! The commits under review, read with git from the repository that holds
-//! the board or a mount's clone. The plugin reads commits and never writes
-//! to the repository: review records reach the board only through
-//! `Host::put`. Git runs without the user's or the system's config, and
-//! diffs take fixed options, so a patch id is the same on every machine.
+//! the board or a mount's clone. The review plugin and the land gate read
+//! commits here and never write to the repository: review records reach the
+//! board only through `Host::put`. Git runs without the user's or the
+//! system's config, and diffs take fixed options, so a patch id is the same
+//! on every machine. The caller names the codes its refusals take, so the
+//! review plugin's capabilities keep the codes they released.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,11 +12,12 @@ use std::time::Duration;
 
 use board_ops::{Host, PluginError, Run, Settings};
 use board_plugin::child::{Exited, ProcessError};
-use board_plugin::shape::Record;
 use serde_json::{Map, Value, json};
 
-use crate::records::{BriefRecord, ReportRecord};
-use crate::refusal;
+/// The review plugin's record types, which a commit that only adds review
+/// records holds.
+const BRIEF_TYPE: &str = "review/brief/v1";
+const REPORT_TYPE: &str = "review/report/v1";
 
 /// How long one git command may run.
 const TIMEOUT: Duration = Duration::from_mins(1);
@@ -64,10 +67,30 @@ const REVIEW_PATH: &str = "reviews/";
 /// How much of git's stderr a failure carries.
 const TAIL: usize = 4096;
 
+/// The codes a repository's refusals take: git failed, a revision names no
+/// commit, two commits share none, and a mount names no repository.
+#[derive(Debug)]
+pub struct Codes {
+    pub failed: &'static str,
+    pub unknown: &'static str,
+    pub unrelated: &'static str,
+    pub mount: &'static str,
+}
+
 /// The git repository whose working tree is at `root`.
-pub(crate) struct Repository<'a> {
+pub struct Repository<'a> {
     runner: Runner<'a>,
-    pub(crate) root: PathBuf,
+    codes: &'static Codes,
+    pub root: PathBuf,
+}
+
+impl std::fmt::Debug for Repository<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Repository")
+            .field("root", &self.root)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What runs git: a capability's host, or the settings of a command-line
@@ -79,7 +102,7 @@ enum Runner<'a> {
 }
 
 impl Repository<'_> {
-    /// What `git <arguments>` printed, or `review::git::failed`.
+    /// What `git <arguments>` printed, or the `failed` refusal.
     fn bytes(&self, arguments: &[&str], stdin: &[u8]) -> Result<Vec<u8>, PluginError> {
         let command = arguments.first().copied().unwrap_or("git");
         let arguments: Vec<String> = (CONFIG.iter().chain(arguments))
@@ -92,7 +115,7 @@ impl Repository<'_> {
         Err(self.failure(command, &exited))
     }
 
-    /// How `program <arguments>` exited, or `review::git::failed` naming
+    /// How `program <arguments>` exited, or the `failed` refusal naming
     /// `git <command>` when it did not start, ran too long or printed too
     /// much.
     fn exited(
@@ -117,18 +140,18 @@ impl Repository<'_> {
         };
         match exited {
             Ok(exited) => Ok(exited),
-            Err(ProcessError::NotStarted { .. }) if !self.root.is_dir() => Err(failed(
+            Err(ProcessError::NotStarted { .. }) if !self.root.is_dir() => Err(self.failed(
                 format!(
                     "the repository's directory {root} does not exist, so git cannot run \
                      there; check the path, or the clone a mount reads"
                 ),
                 Map::new(),
             )),
-            Err(ProcessError::NotStarted { source }) => Err(failed(
+            Err(ProcessError::NotStarted { source }) => Err(self.failed(
                 format!("{program} cannot be run: {source}; put {program} on PATH"),
                 Map::new(),
             )),
-            Err(ProcessError::Timeout { .. }) => Err(failed(
+            Err(ProcessError::Timeout { .. }) => Err(self.failed(
                 format!(
                     "`git {command}` timed out after {} s in {root}; run the review again \
                      once git is not held up",
@@ -136,7 +159,7 @@ impl Repository<'_> {
                 ),
                 Map::new(),
             )),
-            Err(ProcessError::TooLarge { limit, .. }) => Err(failed(
+            Err(ProcessError::TooLarge { limit, .. }) => Err(self.failed(
                 format!(
                     "`git {command}` printed more than {limit} bytes in {root}; review a \
                      shorter range"
@@ -146,14 +169,14 @@ impl Repository<'_> {
         }
     }
 
-    /// `review::git::failed` for `git <command>`, which exited as `exited`
+    /// The `failed` refusal for `git <command>`, which exited as `exited`
     /// says, with the end of its stderr.
     fn failure(&self, command: &str, exited: &Exited) -> PluginError {
         let stderr = String::from_utf8_lossy(&exited.stderr);
         let stderr = board_ops::agent::tail(stderr.trim(), TAIL).to_owned();
         let mut fields = Map::new();
         fields.insert("stderr".to_owned(), json!(stderr));
-        failed(
+        self.failed(
             format!(
                 "`git {command}` failed in {}: {stderr}; check that the board's root is in a \
                  git repository that holds the commits, and fetch them if it does not",
@@ -163,19 +186,29 @@ impl Repository<'_> {
         )
     }
 
+    /// The refusal for git failing, saying `why`.
+    fn failed(&self, why: String, fields: Map<String, Value>) -> PluginError {
+        PluginError {
+            code: self.codes.failed.to_owned(),
+            message: why,
+            fields,
+            hint: None,
+        }
+    }
+
     fn git(&self, arguments: &[&str]) -> Result<String, PluginError> {
         let bytes = self.bytes(arguments, b"")?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// The full id of the commit `revision` names, or
-    /// `review::range::unknown`.
-    pub(crate) fn commit(&self, revision: &str) -> Result<String, PluginError> {
+    /// the `unknown` refusal.
+    pub fn commit(&self, revision: &str) -> Result<String, PluginError> {
         let named = format!("{revision}^{{commit}}");
         let found = self.git(&["rev-parse", "--verify", "--end-of-options", &named]);
         found.map(|id| id.trim().to_owned()).map_err(|_| {
             refusal(
-                "review::range::unknown",
+                self.codes.unknown,
                 format!(
                     "'{revision}' names no commit in {}; fetch it, or name a commit `git log` \
                      shows",
@@ -187,7 +220,7 @@ impl Repository<'_> {
     }
 
     /// Every commit from `base` to `head`, merges among them, oldest first.
-    pub(crate) fn commits(&self, base: &str, head: &str) -> Result<Vec<String>, PluginError> {
+    pub fn commits(&self, base: &str, head: &str) -> Result<Vec<String>, PluginError> {
         let range = format!("{base}..{head}");
         let listed = self.git(&["rev-list", "--reverse", "--end-of-options", &range])?;
         Ok(listed.split_whitespace().map(str::to_owned).collect())
@@ -195,7 +228,7 @@ impl Repository<'_> {
 
     /// Every commit in the range `commits`, or none when git cannot resolve
     /// it, as for a commit not fetched.
-    pub(crate) fn within(&self, commits: &str) -> HashSet<String> {
+    pub fn within(&self, commits: &str) -> HashSet<String> {
         let listed = self.git(&["rev-list", "--end-of-options", commits]);
         (listed.unwrap_or_default().split_whitespace())
             .map(str::to_owned)
@@ -208,10 +241,7 @@ impl Repository<'_> {
     /// `--verbatim` keeps whitespace, so a change of indentation alone
     /// changes the id. For a binary file git hashes the full blob ids, so
     /// two binary changes to one path differ.
-    pub(crate) fn patch_ids(
-        &self,
-        commits: &[String],
-    ) -> Result<HashMap<String, String>, PluginError> {
+    pub fn patch_ids(&self, commits: &[String]) -> Result<HashMap<String, String>, PluginError> {
         if commits.is_empty() {
             return Ok(HashMap::new());
         }
@@ -250,7 +280,7 @@ impl Repository<'_> {
 
     /// The patch id of each commit from `base` to `head` that has one,
     /// oldest first: what a report of the range `base..head` covers.
-    pub(crate) fn covered(&self, base: &str, head: &str) -> Result<Vec<String>, PluginError> {
+    pub fn covered(&self, base: &str, head: &str) -> Result<Vec<String>, PluginError> {
         let commits = self.commits(base, head)?;
         let ids = self.patch_ids(&commits)?;
         Ok((commits.iter())
@@ -260,7 +290,7 @@ impl Repository<'_> {
 
     /// The blob id at HEAD of each file under /reviews/, by its path from
     /// the board's root.
-    pub(crate) fn committed(&self) -> Result<HashMap<String, String>, PluginError> {
+    pub fn committed(&self) -> Result<HashMap<String, String>, PluginError> {
         let listed = self.git(&["ls-tree", "-r", "-z", "HEAD", "--", REVIEW_PATH])?;
         Ok((listed.split('\0'))
             .filter_map(|entry| {
@@ -272,12 +302,12 @@ impl Repository<'_> {
     }
 
     /// The best common ancestor of `base` and `head`, or
-    /// `review::range::unrelated` when they have none.
-    pub(crate) fn merge_base(&self, base: &str, head: &str) -> Result<String, PluginError> {
+    /// the `unrelated` refusal when they have none.
+    pub fn merge_base(&self, base: &str, head: &str) -> Result<String, PluginError> {
         let found = self.git(&["merge-base", "--end-of-options", base, head]);
         found.map(|id| id.trim().to_owned()).map_err(|_| {
             refusal(
-                "review::range::unrelated",
+                self.codes.unrelated,
                 format!(
                     "{base} and {head} share no commit; name the pull request's base commit as \
                      --base, and in a shallow clone fetch the full history first, as with `git \
@@ -289,7 +319,7 @@ impl Repository<'_> {
     }
 
     /// The diff from `base` to `head`.
-    pub(crate) fn diff(&self, base: &str, head: &str) -> Result<String, PluginError> {
+    pub fn diff(&self, base: &str, head: &str) -> Result<String, PluginError> {
         let arguments: Vec<&str> = (["diff"].into_iter().chain(DIFF))
             .chain(["--end-of-options", base, head])
             .collect();
@@ -299,7 +329,7 @@ impl Repository<'_> {
     /// Whether `commit` only adds briefs and reports at their paths under
     /// /reviews/, or sets a report's `source`, which `review.post` sets to
     /// the comment's URL and which changes nothing the report covers.
-    pub(crate) fn review_only(&self, commit: &str) -> Result<bool, PluginError> {
+    pub fn review_only(&self, commit: &str) -> Result<bool, PluginError> {
         let listed = |filter: &[&str]| -> Result<Vec<String>, PluginError> {
             let mut arguments = vec![
                 "diff-tree",
@@ -359,8 +389,8 @@ impl Repository<'_> {
         let parts: Vec<&str> =
             (path.strip_prefix(REVIEW_PATH)).map_or_default(|rest| rest.split('/').collect());
         let record_type = match parts[..] {
-            [id, "brief.json"] if !id.is_empty() => BriefRecord::TYPE,
-            [id, "report.json"] if !id.is_empty() => ReportRecord::TYPE,
+            [id, "brief.json"] if !id.is_empty() => BRIEF_TYPE,
+            [id, "report.json"] if !id.is_empty() => REPORT_TYPE,
             _ => return false,
         };
         (self.object(commit, path))
@@ -368,43 +398,37 @@ impl Repository<'_> {
     }
 }
 
-/// `review::git::failed`, saying `why`.
-fn failed(why: String, fields: Map<String, Value>) -> PluginError {
+/// The repository whose working tree is at `root`, read through `host`,
+/// refusing with `codes`.
+pub fn at<'a>(host: &'a dyn Host, root: &Path, codes: &'static Codes) -> Repository<'a> {
+    Repository {
+        runner: Runner::Host(host),
+        codes,
+        root: root.to_path_buf(),
+    }
+}
+
+/// The repository whose working tree is at `root`, run with `settings`,
+/// refusing with `codes`.
+pub fn with<'a>(settings: &'a Settings, root: &Path, codes: &'static Codes) -> Repository<'a> {
+    Repository {
+        runner: Runner::Settings(settings),
+        codes,
+        root: root.to_path_buf(),
+    }
+}
+
+/// A refusal with `code`, `message` and `fields`.
+fn refusal<const N: usize>(code: &str, message: String, fields: [(&str, Value); N]) -> PluginError {
     PluginError {
-        code: "review::git::failed".to_owned(),
-        message: why,
-        fields,
+        code: code.to_owned(),
+        message,
+        fields: (fields.into_iter())
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
         hint: None,
     }
 }
 
-/// The repository whose working tree is at `root`, read through `host`.
-pub(crate) fn at<'a>(host: &'a dyn Host, root: &Path) -> Repository<'a> {
-    Repository {
-        runner: Runner::Host(host),
-        root: root.to_path_buf(),
-    }
-}
-
-/// The repository whose working tree is at `root`, run with `settings`.
-pub(crate) fn with<'a>(settings: &'a Settings, root: &Path) -> Repository<'a> {
-    Repository {
-        runner: Runner::Settings(settings),
-        root: root.to_path_buf(),
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::{CONFIG, PATCH};
-
-    #[test]
-    fn the_options_pasted_into_the_patch_id_script_are_shell_safe() {
-        for option in CONFIG.iter().chain(&PATCH) {
-            assert!(
-                (option.chars()).all(|c| c.is_ascii_alphanumeric() || "-=./_".contains(c)),
-                "{option}"
-            );
-        }
-    }
-}
+mod tests;

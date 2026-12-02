@@ -264,6 +264,7 @@ pub(crate) enum Kind {
     PlannedRulePaths,
     FlowValid,
     Exists,
+    Covered,
 }
 
 /// The name a flow stored before the rename gives a kind, which Board reads
@@ -290,6 +291,7 @@ impl Kind {
             Self::PlannedRulePaths => "planned-rule-paths",
             Self::FlowValid => "flow-valid",
             Self::Exists => "exists",
+            Self::Covered => "covered",
         }
     }
 }

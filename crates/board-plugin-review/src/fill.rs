@@ -8,8 +8,9 @@ use board_ops::{Fill, Settings, With};
 use board_plugin::shape::Record;
 use serde_json::{Map, Value, json};
 
-use crate::git;
+use crate::GIT_CODES;
 use crate::records::ReportRecord;
+use board_plugin_changes::covered::git;
 
 pub(crate) static FILLS: [Fill; 1] = [Fill {
     record_type: ReportRecord::TYPE,
@@ -40,7 +41,7 @@ fn covered(
     base: &str,
     head: &str,
 ) -> Result<Vec<String>, String> {
-    let repository = git::with(settings, checkout);
+    let repository = git::with(settings, checkout, &GIT_CODES);
     for commit in [base, head] {
         if repository.commit(commit).is_err() {
             return Err(format!(
