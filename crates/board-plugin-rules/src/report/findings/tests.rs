@@ -183,3 +183,92 @@ fn a_pattern_rule_whose_expression_is_invalid_is_one_unreadable_row_and_the_repo
     );
     assert_eq!(row(&report, "/rules/fine")["result"], "within");
 }
+
+fn contains(each: bool) -> Value {
+    json!({"check": "contains", "file": "/patterns/gate.txt", "each": each})
+}
+
+/// A board with a contains rule that lacks an expression in one file, its
+/// twin that finds it in every file, one whose paths reach no file, a
+/// pattern rule that leaves its owner file out, and a lines budget per
+/// directory.
+fn checks() -> (Scenario, Recording) {
+    let lacking = rule(&["conf/*"], &contains(true));
+    let within = rule(&["conf/a.toml"], &contains(true));
+    let missing = rule(&["clippy.toml"], &contains(false));
+    let excepted = rule(
+        &["src/*"],
+        &json!({"check": "pattern", "file": "/patterns/lines.txt", "quote": "pattern", "except": ["src/owner.rs"]}),
+    );
+    let folders = rule(
+        &["src/*"],
+        &json!({"check": "budget", "unit": "lines", "max": 2, "per": "directory"}),
+    );
+    board(&[
+        ("patterns/gate.txt", "^\\[lints\\]$\n"),
+        ("patterns/lines.txt", CITATION),
+        ("conf/a.toml", "[lints]\n"),
+        ("conf/b.toml", "nothing\n"),
+        ("src/owner.rs", "main.rs:1\n"),
+        ("src/deep/one.rs", "a\nb\n"),
+        ("src/deep/two.rs", "c\n"),
+        ("rules/contains/lacking.json", &lacking),
+        ("rules/contains/within.json", &within),
+        ("rules/contains/missing.json", &missing),
+        ("rules/excepted.json", &excepted),
+        ("rules/folders.json", &folders),
+    ])
+}
+
+#[test]
+fn a_report_with_the_four_new_checks_is_admitted_by_the_shipped_v3_schema() {
+    let (_scenario, host) = checks();
+    let report = report_of(&host);
+    shipped("rules/report/v3").validate(&report).unwrap();
+    assert_eq!(report["groups"], json!([]));
+}
+
+#[test]
+fn a_contains_rule_that_a_file_lacks_is_lacking_with_the_file_and_its_twin_is_within() {
+    let (_scenario, host) = checks();
+    let report = report_of(&host);
+    let lacking = row(&report, "/rules/contains/lacking");
+    assert_eq!(lacking["result"], "lacking", "{lacking}");
+    assert_eq!(
+        lacking["lacking"],
+        json!([{"line": 1, "files": ["/conf/b.toml"], "omitted": 0}])
+    );
+    let within = row(&report, "/rules/contains/within");
+    assert_eq!(
+        (&within["result"], &within["lacking"]),
+        (&json!("within"), &json!([]))
+    );
+}
+
+#[test]
+fn a_contains_rule_whose_paths_reach_no_file_is_missing_in_the_report() {
+    let (_scenario, host) = checks();
+    let report = report_of(&host);
+    let missing = row(&report, "/rules/contains/missing");
+    assert_eq!(missing["result"], "missing", "{missing}");
+    assert_eq!(missing["missing"], json!(["owner/app"]));
+}
+
+#[test]
+fn a_pattern_rule_with_except_is_within_when_only_its_owner_file_matches() {
+    let (_scenario, host) = checks();
+    let report = report_of(&host);
+    let excepted = row(&report, "/rules/excepted");
+    assert_eq!(excepted["result"], "within", "{excepted}");
+    assert_eq!(excepted["checker"]["except"], json!(["src/owner.rs"]));
+}
+
+#[test]
+fn a_per_directory_lines_budget_is_over_with_each_directory_over_it() {
+    let (_scenario, host) = checks();
+    let report = report_of(&host);
+    let folders = row(&report, "/rules/folders");
+    assert_eq!(folders["result"], "over", "{folders}");
+    assert_eq!((&folders["used"], &folders["max"]), (&json!(3), &json!(2)));
+    assert_eq!(folders["over"], json!([{"file": "/src/deep", "used": 3}]));
+}

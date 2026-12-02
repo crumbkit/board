@@ -1,5 +1,6 @@
 //! The findings `rules/report/v3` added to a row: a pattern rule's
-//! matches and a tree rule's docs and links.
+//! matches, a tree rule's docs and links, and a contains rule's lacking
+//! expressions.
 
 use board_plugin::shape::{PathKey, Prose};
 use schemars::JsonSchema;
@@ -57,4 +58,19 @@ pub(crate) struct BrokenLink {
     /// The link's target as the doc writes it.
     #[schemars(with = "Prose")]
     pub(crate) target: String,
+}
+
+/// An expression of a contains rule that its files lack.
+#[derive(Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Lack {
+    /// The expression's line in the pattern file, from 1.
+    pub(crate) line: u64,
+    /// The files that lack it, from the repository's root, at most 20,
+    /// for a rule whose `each` is true; empty when `each` is false, since
+    /// then no file matched it.
+    #[schemars(with = "Vec<PathKey>")]
+    pub(crate) files: Vec<String>,
+    /// Files left out of `files`.
+    pub(crate) omitted: u64,
 }
