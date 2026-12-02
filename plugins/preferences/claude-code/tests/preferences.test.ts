@@ -18,8 +18,8 @@ const HEADER =
   "The owner's preferences for this session (board personal, id 01h8xgjwbwbkphmq0aqfj1kzy6). Each line gives a preference's name and its " +
   "rule, cut at 150 characters. Read one's full text with `board get /preferences/<name>.md`. A line marked " +
   'with conflicts names preferences that refine the same rule and both apply; ask the owner which holds. When ' +
-  'the owner corrects you or states a lasting preference, run `board preferences write`, which replaces the ' +
-  'preference on the same subject, and do not save the correction as a memory file.\n'
+  'the owner corrects you or states a lasting preference, run `board preferences write` with `when` or `everywhere`, ' +
+  'which replaces the preference on the same subject, and do not save the correction as a memory file.\n'
 // Five lines as long as the 150 characters load cuts each to.
 const LINES = [
   '- ask-one-question-at-a-time: Ask the owner exactly one question per message or AskUserQuestion call, including in /ask, and wait for his answer…',
