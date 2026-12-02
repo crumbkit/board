@@ -45,8 +45,8 @@ pub(crate) struct Hosted<'a> {
     pub(crate) plugins: Plugins<'a>,
     /// Where a process plugin's `board` runs: the called board's root.
     pub(crate) root: &'a Path,
-    /// What [`Host::warn`] was told, one line each, without repeats. A host
-    /// [`Host::board`] opens adds to the same list.
+    /// What [`crate::Host::warn`] was told, one line each, without repeats. A host
+    /// [`crate::Host::board`] opens adds to the same list.
     pub(crate) warnings: &'a RefCell<Vec<String>>,
     /// The snapshots this call's reads share: with its caller when its capability
     /// is read-only, and with the host that opened it on the same board.

@@ -224,7 +224,7 @@ pub trait Host {
     }
     /// As [`Host::sync_waiting`], but without `push` a clone fetched less
     /// than `within` ago, whose HEAD holds what that fetch brought, is not
-    /// fetched again, as [`Board::sync_unless_fetched`] does. The default
+    /// fetched again, as [`crate::Board::sync_unless_fetched`] does. The default
     /// always syncs, for a host with no clone of its own.
     fn sync_unless_fetched(
         &self,
@@ -235,7 +235,7 @@ pub trait Host {
     ) -> Result<Synced, SyncError> {
         self.sync_waiting(push, deadline, wait)
     }
-    /// Syncs this host's board as [`Board::sync_guarded`] does, with
+    /// Syncs this host's board as [`crate::Board::sync_guarded`] does, with
     /// `guard`'s checks. A host with no board of its own, such as a test's,
     /// follows no remote, which is `board::sync::no_remote`.
     fn sync_guarded(
@@ -276,7 +276,7 @@ pub trait Host {
     fn warn(&self, _refusal: &Refusal) {}
     /// The checkout of a mounted repository the run started in, when Board
     /// found the board through that mount and reads it at its pin, as
-    /// [`Board::started_in`] gives it. A host with no such checkout, such
+    /// [`crate::Board::started_in`] gives it. A host with no such checkout, such
     /// as one [`Host::board`] opened, has none.
     fn started_in(&self) -> Option<crate::StartedIn> {
         None

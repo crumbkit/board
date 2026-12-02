@@ -68,7 +68,7 @@ Examples:
   board plugin check --name tally
   board plugin check --name tally --json")]
     Check {
-        /// The plugin: the board's copy at /plugins/<name>/, else the code Board ships.
+        /// The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships.
         #[arg(long)]
         name: PluginName,
     },
@@ -78,7 +78,7 @@ Examples:
   board plugin review --name tally
   board plugin review --name tally --json")]
     Review {
-        /// The board's plugin at /plugins/<name>/.
+        /// The board's plugin at `/plugins/<name>/`.
         #[arg(long)]
         name: PluginName,
     },
@@ -88,7 +88,7 @@ Examples:
   board plugin run --name tally --capability tally
   board plugin run --name tally --capability tally --input '{\"n\": 2}' --json")]
     Run {
-        /// The board's plugin at /plugins/<name>/.
+        /// The board's plugin at `/plugins/<name>/`.
         #[arg(long)]
         name: PluginName,
         /// The capability its record offers.

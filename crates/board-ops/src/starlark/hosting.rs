@@ -31,7 +31,7 @@ pub struct Hosting<R> {
 impl Board {
     /// Runs `run` with the host the plugin `name` sees, as a built-in
     /// plugin's call does: its puts are checked as the plugin's, its calls
-    /// are one call deeper, and it reads the variables [`PASSED`] names.
+    /// are one call deeper, and it reads the session's and the machine's variables.
     pub fn hosting<R>(
         &self,
         plugins: &Plugins<'_>,
