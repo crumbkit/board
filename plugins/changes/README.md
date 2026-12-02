@@ -1778,8 +1778,12 @@ on stdin, files one `plans/question/v2` through `plans.ask` and attaches it
 to the change. Its approving option's `approves` names the current plan
 revision, and its `refs` name each attached data understanding check and
 the version record of each mockup the plan lists that Board holds, so one
-answer passes `owner-approval`, `data-signed` and `mockups`. Its other
-option has none of these fields. Run again, it finds the same open question and attaches it once.
+answer passes `owner-approval`, `data-signed` and `mockups`. When the plan
+answers `gates` loosens, the question quotes the plan's Gate changes
+section and the approving option names that section, because the same
+answer also passes `loosening-decision`. Its other option has none of
+these fields. Run again, it finds the same open question and attaches it
+once.
 
 `changes.round --records <path>...`, run in the personal board, asks the
 owner to sign with one Touch ID up to 20 answers and decisions, each named by
