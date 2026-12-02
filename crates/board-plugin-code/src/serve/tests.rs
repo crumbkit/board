@@ -35,6 +35,7 @@ impl Serve for Memory {
                 line: None,
             }),
             Ask::Call { input, .. } => Ok(json!({"echo": input})),
+            Ask::Context => Ok(json!({"machine": "mac", "session": null, "remote": null})),
         }
     }
 }
@@ -47,7 +48,6 @@ fn setup(tier: Tier) -> Setup {
             writes: vec!["schedules/schedule/v1".to_owned()],
         },
         clock: json!({"now": "2026-12-02T10:00:00Z", "utc_offset": 0, "day_start": null, "today": "2026-12-02"}),
-        context: json!({"machine": "mac", "session": null, "remote": null}),
     }
 }
 
@@ -279,4 +279,16 @@ fn missing_names_each_function_the_code_does_not_define() {
     .unwrap();
     let missing = Runtime::board().missing(&program, &["add", "ran", "due"], &limits);
     assert_eq!(missing, Ok(vec!["ran".to_owned(), "due".to_owned()]));
+}
+
+#[test]
+fn the_context_is_asked_only_when_the_code_calls_board_context() {
+    let quiet = "def f(input):\n    return {'clock': board.clock()['now']}\n";
+    let (finished, asked) = serve(quiet, Tier::Owner, &Limits::default());
+    assert!(finished.is_ok(), "{finished:?}");
+    assert!(asked.is_empty(), "the host was asked {asked:?}");
+    let asking = "def f(input):\n    return {'machine': board.context()['machine']}\n";
+    let (finished, asked) = serve(asking, Tier::Owner, &Limits::default());
+    assert_eq!(finished.unwrap().output, json!({"machine": "mac"}));
+    assert_eq!(asked, vec![Ask::Context]);
 }

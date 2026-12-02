@@ -27,8 +27,8 @@ const WORKER_STACK: usize = 8 << 20;
 pub enum Ask {
     /// `board.records`: the records of `record_type`, under the folder
     /// `under`, whose logical path matches the SQLite GLOB `glob`, each one
-    /// given. Answered with an array of `{path, type, repo, degraded, body}`
-    /// in path order.
+    /// given. Answered with an array of `{path, type, repo, degraded, body,
+    /// blob}` in path order; `blob` is what `board.put`'s `expect` takes.
     Records {
         record_type: Option<String>,
         under: Option<String>,
@@ -45,6 +45,10 @@ pub enum Ask {
     Call { target: String, input: Value },
     /// Whether `target` is marked read-only, answered with a boolean.
     ReadOnly { target: String },
+    /// `board.context()` without `tier` and `name`, which the run adds:
+    /// `machine`, `session` and `remote`. It is asked only when the code
+    /// calls `board.context()`, since finding the machine may run a program.
+    Context,
 }
 
 /// A refusal with Board's or the plugin code's own code.
@@ -66,16 +70,12 @@ pub trait Serve {
 }
 
 /// What the plugin code sees of the board without asking: who it is, its
-/// tier and declared types, the clock pinned when the call started, and the
-/// call's context.
+/// tier and declared types, and the clock pinned when the call started.
 #[derive(Clone, Debug)]
 pub struct Setup {
     pub reach: Reach,
     /// `board.clock()`: `now`, `utc_offset`, `day_start` and `today`.
     pub clock: Value,
-    /// `board.context()` without `tier` and `name`, which the run adds:
-    /// `machine`, `session` and `remote`.
-    pub context: Value,
 }
 
 /// A run that returned: its output, what it printed, and the batch lines of

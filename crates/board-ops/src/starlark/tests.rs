@@ -79,12 +79,12 @@ fn shipped_code_writes_its_plugins_own_types_and_a_board_plugin_only_the_types_i
 fn records_select_by_type_folder_and_glob_with_each_value_quoted() {
     assert_eq!(
         served::records_sql(Some("a/b/v1"), Some("/x/"), Some("/x/*'y")),
-        "SELECT logical, type, source, code, body FROM records WHERE logical IS NOT NULL \
+        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL \
          AND type = 'a/b/v1' AND logical GLOB '/x/*' AND logical GLOB '/x/*''y' ORDER BY logical"
     );
     assert_eq!(
         served::records_sql(None, None, None),
-        "SELECT logical, type, source, code, body FROM records WHERE logical IS NOT NULL \
+        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL \
          ORDER BY logical"
     );
 }

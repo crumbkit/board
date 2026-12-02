@@ -57,22 +57,6 @@ fn clock(host: &dyn Host) -> Value {
     })
 }
 
-/// Who runs the code: the machine, the session and the caller's remote.
-fn context(host: &dyn Host) -> Value {
-    let variable = |name: &str| {
-        (host.settings().environment.get(name)).map(|value| value.to_string_lossy().into_owned())
-    };
-    let remote = match host.caller_remote() {
-        crate::Origin::Url(url) => Some(url),
-        _ => None,
-    };
-    json!({
-        "machine": variable(crate::MACHINE_VARIABLE),
-        "session": variable("BOARD_SESSION").or_else(|| variable("CLAUDE_CODE_HOST_SESSION_ID")),
-        "remote": remote,
-    })
-}
-
 /// `ended` as Board's refusal, or as the plugin's own when the code
 /// refused with a code under its name. A code under another name is
 /// `board::plugin::bad_output`, keeping the code in `fields.code`, since a
@@ -152,7 +136,6 @@ pub fn run(
             writes: super::writes(code, shipped),
         },
         clock: clock(host),
-        context: context(host),
     };
     let mut served = Served { host };
     let function = function.replace('-', "_");

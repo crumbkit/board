@@ -62,8 +62,8 @@ fn reachable(bridge: &Bridge, records: Json) -> Json {
 #[starlark_module]
 fn board(builder: &mut GlobalsBuilder) {
     /// The records of `type`, under the folder `under`, whose path matches
-    /// `glob`, in path order. Each has `path`, `type`, `repo`, `degraded`
-    /// and a frozen `body`.
+    /// `glob`, in path order. Each has `path`, `type`, `repo`, `degraded`,
+    /// a frozen `body` and the `blob` that `board.put`'s `expect` takes.
     fn records<'v>(
         #[starlark(require = named, default = NoneOr::None)] r#type: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] under: NoneOr<&str>,
@@ -200,13 +200,13 @@ fn board(builder: &mut GlobalsBuilder) {
     /// Who runs the plugin code: `machine`, `session`, `remote`, `tier` and
     /// `name`.
     fn context<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
-        let setup = &host::<Bridge>(eval)?.setup;
-        let mut context = setup.context.clone();
+        let bridge = host::<Bridge>(eval)?;
+        let mut context = answered(bridge, bridge.ask(Ask::Context)?)?;
         if !context.is_object() {
             context = json!({});
         }
-        context["tier"] = json!(setup.reach.tier.as_str());
-        context["name"] = json!(setup.reach.name);
+        context["tier"] = json!(bridge.setup.reach.tier.as_str());
+        context["name"] = json!(bridge.setup.reach.name);
         Ok(frozen(eval, &context))
     }
 }

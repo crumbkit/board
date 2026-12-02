@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, LogicalPath, Refusal as BoardRefusal, parse_json};
+use board_model::{Code, LogicalPath, Object, Refusal as BoardRefusal, parse_json};
 use board_plugin::Target;
 use board_plugin_code::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
@@ -46,8 +46,9 @@ pub(crate) fn records_sql(
     under: Option<&str>,
     glob: Option<&str>,
 ) -> String {
-    let mut sql = "SELECT logical, type, source, code, body FROM records WHERE logical IS NOT NULL"
-        .to_owned();
+    let mut sql =
+        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL"
+            .to_owned();
     if let Some(record_type) = record_type {
         let _ = write!(sql, " AND type = {}", literal(record_type));
     }
@@ -73,6 +74,7 @@ fn row(row: &[Value]) -> Value {
         "repo": row.get(2).cloned().unwrap_or(Value::Null),
         "degraded": row.get(3).cloned().unwrap_or(Value::Null),
         "body": body,
+        "blob": row.get(5).cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -87,12 +89,17 @@ impl Served<'_> {
                     Ok(body) => (body, Value::Null),
                     Err(refused) => (Value::Null, json!(refused.code.as_str())),
                 };
+                let blob = match &report.location.object {
+                    Object::Blob(blob) => Some(blob.to_string()),
+                    Object::Directory => None,
+                };
                 Ok(json!({
                     "path": report.display.to_string(),
                     "type": body.get("$type").cloned().unwrap_or(Value::Null),
                     "repo": null,
                     "degraded": degraded,
                     "body": body,
+                    "blob": blob,
                 }))
             }
             Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
@@ -132,6 +139,34 @@ impl Served<'_> {
     }
 }
 
+/// Who runs the code: the machine, as `ran` records it (its variable, else
+/// the machine's own name), the session the environment names by a valid
+/// `local_` id, and the caller's remote.
+fn context(host: &dyn Host) -> Value {
+    let settings = host.settings();
+    let variable = |name: &str| {
+        (settings.environment.get(name)).map(|value| value.to_string_lossy().into_owned())
+    };
+    let printed = |program: &str, arguments: &[&str], succeeded: bool| {
+        crate::printed_by(&|run| host.run(run).ok(), program, arguments, succeeded)
+    };
+    let session = (SESSION_VARIABLES.iter())
+        .filter_map(|name| variable(name))
+        .find(|id| board_plugin::shape::session_id(id));
+    let remote = match host.caller_remote() {
+        crate::Origin::Url(url) => Some(url),
+        _ => None,
+    };
+    json!({
+        "machine": crate::machine(&variable, &printed),
+        "session": session,
+        "remote": remote,
+    })
+}
+
+/// The variables that may name the calling session, in the order read.
+const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
+
 impl Serve for Served<'_> {
     fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
         match ask {
@@ -146,6 +181,7 @@ impl Serve for Served<'_> {
                 Ok(Value::Array(report.rows.iter().map(|r| row(r)).collect()))
             }
             Ask::Get { path } => self.get(&path),
+            Ask::Context => Ok(context(self.host)),
             Ask::Refs { path } => self.refs(&path),
             Ask::ReadOnly { target } => {
                 let read_only =
