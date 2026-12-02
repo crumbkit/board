@@ -162,20 +162,26 @@
   whoever renames the folder there: between the two checks, when the call
   writes, and, for a nested read-only call such as the `changes.next` that
   `github merge` runs, while its caller reads first. This is a stated
-  limit. A linked worktree of a listed board, and a folder whose `.git`
-  file names a listed board's git directory, read on, because Board also
-  matches the common git directory of the repository it opened against
-  each listed board's, waiting at most 2 seconds for the listed paths. A
-  run whose environment sets a `DYLD_` variable, `LD_PRELOAD`, `LD_AUDIT`
-  or `LD_LIBRARY_PATH` reads every board on with
-  `changes::signed_rounds::unreadable`, because a loaded library could
-  answer the passwd lookup with another home. A copy or clone with its own
-  git directory reads off, and its commits can be merged
-  into the listed board. Its gates pass on labelled answers for every
-  effect they gate, so `board github merge` run from a copy of a listed
-  board merges the pull request on GitHub; the setting protects only the
-  listed board's own records. The entries below describe a board that is
-  on.
+  limit. Board takes a root's identity without following a link at any
+  component of its path. A linked worktree of a listed board, and a folder
+  whose `.git` file names a listed board's git directory, read on, because
+  Board also matches the common git directory of the repository it opened
+  against each listed board's, waiting at most 2 seconds for the listed
+  paths. A git directory whose `refs`, `refs/heads`, `packed-refs` or
+  `objects` lead to a listed board's, or one that lies directly in a
+  listed board's folder, reads on too, and so does one that holds any of
+  those four as a symbolic link. A run whose environment sets a `DYLD_`
+  variable, `LD_PRELOAD`, `LD_AUDIT` or `LD_LIBRARY_PATH` reads every board
+  on with `changes::signed_rounds::unreadable`, because a loaded library
+  could answer the passwd lookup with another home. While the file lists
+  any board, `board github push`, `github pr-create` and `github merge`
+  read every board on, and so does every call they make, so a copy or
+  clone of a listed board, or a scratch board, cannot merge its pull
+  requests on a labelled approval that its current phase checks. A copy's
+  other commands read off, and a change it advanced to land on labelled
+  answers still merges, because land's carried owner-approval check passes
+  on any attached approving record unless an added path lapsed it. The
+  entries below describe a board that is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

@@ -81,17 +81,26 @@ its owner checks stay unmet.
    board through, which `Board::open` canonicalised, and the identity of
    the common git directory of the repository Board opened there, the
    folder that holds its objects and branches: it canonicalises the root
-   path again, then opens it once with `O_NOFOLLOW` and takes `st_dev`,
-   `st_ino` and the file system's name from that descriptor. `O_NOFOLLOW`
-   covers only the path's last component, so a link put above the root
-   between the canonicalisation and the open is followed. A path that no
-   longer canonicalises to itself, because a link now stands at it or
-   above it, or a root that cannot be opened, reads on while the file lists
-   any board. It canonicalises the git directory's path and opens it the
-   same way.
+   path again, then opens it once without following a link at any
+   component of the path and takes `st_dev`, `st_ino` and the file system's
+   name from that descriptor (`board_plugin::descriptor::identity`). On
+   macOS the open passes `O_NOFOLLOW_ANY`; elsewhere Board opens `/` and
+   then each component with `O_NOFOLLOW` through the descriptor of the
+   folder above it. A path that no longer canonicalises to itself, a link
+   at any component when it is opened, or a root that cannot be opened,
+   reads on while the file lists any board. It canonicalises the git
+   directory's path and opens it the same way.
 5. The board reads on when an entry's `device` and `inode` equal its root's,
    or an entry's `path` equals its canonical root.
-6. Otherwise the board reads on when its repository's common git directory
+6. Otherwise, while the file lists any board, every board reads on in a
+   call of `board github push`, `github pr-create` or `github merge`, and
+   in every call such a call makes, such as the `changes.next` that merge
+   runs (`signed_rounds::SENDS`, `SignedRoundsFile::called`). These effects
+   send work to GitHub, which every checkout of the repository trusts, so
+   a copy or clone of a listed board, or a scratch board, cannot push, open
+   or merge its pull requests on labelled answers. With no board listed
+   they read as every other call does.
+7. Otherwise the board reads on when its repository's common git directory
    is a listed board's: a linked worktree of a listed board, and a folder
    whose `.git` file names a listed board's git directory, read and write
    that board's repository and branches (`signed_rounds::git`). Board finds
@@ -99,7 +108,15 @@ its owner checks stay unmet.
    does: `.git` when it is a folder, or else the folder a `.git` file names
    after `gitdir: `, and then the folder a `commondir` file there names. It
    compares device and inode, so a listed board whose `.git` folder was
-   moved and replaced by a `.git` file still matches. A run whose own git
+   moved and replaced by a `.git` file still matches. It also compares the
+   device and inode that `refs`, `refs/heads`, `packed-refs` and `objects`
+   in the run's git directory lead to with those in each listed board's
+   (`signed_rounds::PARTS`), so a git directory of its own whose branches
+   or objects are links or hard links to a listed board's reads on. A run
+   whose git directory holds any of those four as a symbolic link reads on
+   in doubt, wherever the link leads. A run whose common git directory
+   lies directly in a listed board's folder, as the listed board's own git
+   directory renamed there does, reads on as well. A run whose own git
    directory Board cannot find reads on while the file lists any board,
    naming
    `changes::signed_rounds::unreadable`. A listed board still at its path
@@ -108,10 +125,10 @@ its owner checks stay unmet.
    (`signed_rounds::MOST_WAIT`); an entry not checked by then, such as one
    on a network volume that does not answer, reads every other board on.
    The listed board itself matches at step 5 and waits for none of this.
-7. A board the file does not list reads on when its root is on a file
+8. A board the file does not list reads on when its root is on a file
    system other than apfs, hfs, ext4, xfs, btrfs, zfs or tmpfs, whose
    device and inode Board cannot trust, while the file lists any board.
-8. Otherwise the board reads off.
+9. Otherwise the board reads off.
 
 The changes plugin reads the setting of the board that holds the change. A
 change reached through a mount reads on while the file lists any board
@@ -119,13 +136,17 @@ change reached through a mount reads on while the file lists any board
 `board -C <holding root>`, which reads that board's own setting.
 
 Invariant: once the owner lists a board in the file, only an edit of that
-file or its folder can make that board read off, apart from the stated
-limit below. Every write inside any
-board, every Board command, every environment variable, the index cache, a
-mount and a path alias, including a linked worktree and a folder whose
-`.git` file names the board's git directory, leave it on, and every
-unreadable or ambiguous input reads on. A leftover `/settings/signed-rounds` record from an earlier
-design is ignored.
+file or its folder can make that board's own root read off, apart from the
+stated limits below. Every write inside any board, every Board command,
+every environment variable, the index cache, a mount and a path alias leave
+it on, and every unreadable or ambiguous input reads on. A linked worktree
+of the board, and a folder whose `.git` file names the board's git
+directory, read on while Board finds that git directory from the entry's
+path as git does, or it lies directly in the board's folder, or its
+`refs`, `refs/heads`, `packed-refs` or `objects` are the run's. While the
+file lists any board, every board reads on in `board github push`,
+`pr-create` and `merge`. A leftover `/settings/signed-rounds` record from
+an earlier design is ignored.
 
 ## The root checked twice
 
@@ -175,8 +196,10 @@ checks. A mount written and removed again between the reading and
 | `DYLD_` variables, `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH` | the caller | file read | all on, `changes::signed_rounds::unreadable` | all on |
 | `HOME`, XDG variables, index cache, records in boards | the caller | not read | not read | no effect |
 | run's root path, firmlinks, `/private/tmp` | the caller | refused | on | identity still matches |
-| run's `.git` file or folder, linked worktree | the caller | on while any board is listed | on while any board is listed | on when the git directory is a listed board's |
-| a listed board's `.git` and `commondir` | board writers | every other board on | every other board on | git directory still matched by device and inode |
+| run's `.git` file or folder, linked worktree | the caller | on while any board is listed | on while any board is listed | on when the git directory is a listed board's or lies directly in a listed board's folder |
+| run's `refs`, `refs/heads`, `packed-refs`, `objects` | the caller | not compared | on while any board is listed | on when one leads to a listed board's, or is a symbolic link |
+| a listed board's `.git` and `commondir` | board writers | every other board on | every other board on | git directory still matched by device and inode; one moved out of the board's folder is another repository |
+| the effect run: `github push`, `pr-create`, `merge` | the caller | n/a | n/a | every board on while any board is listed |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
@@ -200,21 +223,26 @@ check's detail and remedy name the board's state.
 
 - A copy or clone of a board at another path, which has its own git
   directory, or a board moved to another volume, has another identity,
-  path and git directory, so it reads off; the output marks the old entry
-  stale. Its gates therefore pass on labelled answers, and its commits can
-  then be merged, pushed or synced into the listed board with git or
-  `board sync`. A linked worktree and a folder whose `.git` file names the
-  listed board's git directory read on. A board moved within its volume
+  path and git directory, so its other commands read off; the output marks
+  the old entry stale. Its gates pass on labelled answers for `changes
+  advance` and the effects other than `github push`, `pr-create` and
+  `merge`, and its commits can be merged, pushed or synced into the listed
+  board with plain git or `board sync`. A board moved within its volume
   keeps its identity and stays on, and a folder placed at the old path
   reads on by its path. A board moved within its volume no longer matches
   its entry's path, so Board cannot find its git directory, and a linked
   worktree of it reads off until the owner lists it again.
-- A copy's gates, and the gates of any board the file does not list, pass
-  on labelled answers for every effect they gate, including `board github
-  push`, `pr-create` and `merge` of the same pull requests. `board github
-  merge` run from a copy of a listed board merges the pull request on
-  GitHub, and the merged code reaches every checkout of the repository.
-  The setting protects only the listed board's own records.
+- `github merge` reads on in a copy, but a change the copy advanced to its
+  land phase on labelled answers can still merge. In land the development
+  flow carries the plan's owner-approval check, and a carried check passes
+  on any attached approving record, signed or not, unless a path the plan
+  added since lapsed it (`gates::revision::carried`). Reading on during
+  merge stops a change whose current phase's own owner checks are unmet.
+- An agent that moves a listed board's git directory out of the board's
+  folder and points the board's `.git` file at another git directory makes
+  the moved directory another repository as far as Board can tell: a
+  worktree of it reads off, as a copy does, while the listed board itself
+  stays on by its identity.
 - A run under another passwd home, such as in a container, reads that
   home's file.
 - A dotfile manager that links the file or its folder reads every board
@@ -222,5 +250,8 @@ check's detail and remedy name the board's state.
 - The loader-variable check sees only a variable still set when Board
   reads its environment. Code that unsets its own variable first, and a
   Board binary that the agent built or changed itself, are beyond what any
-  check inside Board can enforce.
+  check inside Board can enforce. So are the older release binaries a Mac
+  keeps in `~/.local/share/board/releases` and as `board.prev`: they
+  predate signed rounds and count labelled answers for every gate,
+  `github merge` included, unless the board's `min_board` refuses them.
 - The tests do not prove that agents leave the file alone.
