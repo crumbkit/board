@@ -544,3 +544,329 @@ fn a_changed_tasks_entry_is_refused_while_others_apply_and_a_run_after_a_crash_r
     let far = migrating.pushed("tasks/release.md");
     assert!(far.contains("$type: \"tasks/task/v3\""), "{far}");
 }
+
+impl Migrating {
+    /// The refusal `projects.migrate` gives `input`, which must exit non-zero.
+    fn refused(&self, input: &Value) -> Value {
+        let (ran, document) = self.run("projects.migrate", input);
+        assert_ne!(ran.code, 0, "{document}");
+        document
+    }
+
+    /// Stores `proposal` as the JSON record at `path`, as the owner's edit
+    /// of a proposal leaves it.
+    fn put_proposal(&self, path: &str, proposal: &Value) {
+        let ran = self.personal.run_in(
+            &self.own_root(),
+            &["--json", "put", path],
+            &proposal.to_string(),
+        );
+        assert_eq!(ran.code, 0, "{}", text(&ran.stdout));
+    }
+
+    /// The proposal `migrate` makes now, with each entry changed by `edit`.
+    fn edited(&self, edit: impl Fn(&mut Value)) -> Value {
+        let mut proposal = self.migrate(&json!({}))["proposal"].clone();
+        for entry in proposal["projects"].as_array_mut().unwrap() {
+            edit(entry);
+        }
+        proposal
+    }
+
+    /// How many files the personal board's tasks folder holds.
+    fn own_tasks(&self) -> usize {
+        std::fs::read_dir(self.own_root().join("tasks"))
+            .unwrap()
+            .count()
+    }
+}
+
+/// The far project task, with its stable id.
+fn far_release() -> (&'static str, String) {
+    (
+        "tasks/release.md",
+        format!(
+            "---\n$id: \"{FAR_ID}\"\n$type: tasks/task/v2\ntitle: Release\nstatus: open\n\
+             kind: project\n---\n# Release\n"
+        ),
+    )
+}
+
+#[test]
+fn a_stand_in_written_before_migrate_is_not_taken_as_recorded_and_the_project_lists_it() {
+    let migrating = Migrating::new(&[], &[far_release()]);
+    let (ran, added) = migrating.run(
+        "tasks.add",
+        &json!({"title": "Watch the release", "stands_for": "/repos/notes/tasks/release.md"}),
+    );
+    assert_eq!(ran.code, 0, "{added}");
+    let stand_in = added["data"]["output"]["path"].as_str().unwrap().to_owned();
+    let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+    let release = Migrating::entry(&proposed, "/repos/notes/tasks/release.md");
+    assert_eq!(release.get("recorded"), None, "{proposed}");
+    let before = migrating.own_tasks();
+    let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+    assert_eq!(
+        Migrating::state(&applied, "/repos/notes/tasks/release.md"),
+        ("done".to_owned(), Value::Null),
+        "{applied}"
+    );
+    let project = migrating.record("projects/release.md");
+    assert_eq!(project["tasks"], json!([stand_in]), "{applied}");
+    assert_eq!(migrating.own_tasks(), before, "no second stand-in");
+    assert!(
+        migrating
+            .pushed("tasks/release.md")
+            .contains("tasks/task/v3")
+    );
+}
+
+#[test]
+fn an_entry_whose_recorded_flag_disagrees_with_the_board_is_refused_and_its_twin_applies() {
+    let migrating = Migrating::new(
+        &[
+            ("tasks/maps.md", project_task("Maps", &json!({}), "")),
+            ("tasks/web.md", project_task("Web", &json!({}), "")),
+        ],
+        &[],
+    );
+    let proposal = migrating.edited(|entry| {
+        if entry["task"] == "/tasks/maps.md" {
+            entry["recorded"] = json!(true);
+        }
+    });
+    migrating.put_proposal("/proposals/edited", &proposal);
+    let applied = migrating.migrate(&json!({"plan": "/proposals/edited", "yes": true}));
+    assert_eq!(
+        Migrating::state(&applied, "/tasks/maps.md"),
+        ("refused".to_owned(), json!("projects::task::changed")),
+        "{applied}"
+    );
+    assert_eq!(Migrating::state(&applied, "/tasks/web.md").0, "done");
+    assert!(migrating.own("projects/maps.md").is_none());
+    assert!(migrating.own("tasks/maps.md").is_some());
+    assert!(migrating.own("projects/web.md").is_some());
+}
+
+#[test]
+fn migrate_refuses_a_taken_name_a_missing_reason_and_an_unknown_parent_each_alone_beside_applied_twins()
+ {
+    let migrating = Migrating::new(
+        &[
+            (
+                "projects/existing.md",
+                "---\n$type: projects/project/v1\ntitle: Existing\nstatus: active\n---\n"
+                    .to_owned(),
+            ),
+            ("tasks/a.md", project_task("A", &json!({}), "")),
+            ("tasks/b.md", project_task("B", &json!({}), "")),
+            ("tasks/c.md", project_task("C", &json!({}), "")),
+            ("tasks/d.md", project_task("D", &json!({}), "")),
+            ("tasks/e.md", project_task("E", &json!({}), "")),
+            ("tasks/f.md", project_task("F", &json!({}), "")),
+        ],
+        &[],
+    );
+    let proposal = migrating.edited(|entry| match entry["task"].as_str().unwrap() {
+        "/tasks/a.md" => entry["name"] = json!("existing"),
+        "/tasks/b.md" => entry["status"] = json!("paused"),
+        "/tasks/c.md" => entry["parent"] = json!("nowhere"),
+        "/tasks/e.md" => {
+            entry["status"] = json!("paused");
+            entry["reason"] = json!("Waits on the release");
+        }
+        "/tasks/f.md" => entry["parent"] = json!("d"),
+        _ => {}
+    });
+    migrating.put_proposal("/proposals/edited", &proposal);
+    let applied = migrating.migrate(&json!({"plan": "/proposals/edited", "yes": true}));
+    for (task, code) in [
+        ("/tasks/a.md", "projects::name::taken"),
+        ("/tasks/b.md", "projects::status::reason"),
+        ("/tasks/c.md", "projects::parent::not_found"),
+    ] {
+        assert_eq!(
+            Migrating::state(&applied, task),
+            ("refused".to_owned(), json!(code)),
+            "{task}: {applied}"
+        );
+    }
+    for task in ["/tasks/d.md", "/tasks/e.md", "/tasks/f.md"] {
+        assert_eq!(
+            Migrating::state(&applied, task).0,
+            "done",
+            "{task}: {applied}"
+        );
+    }
+    assert_eq!(
+        migrating.record("projects/e.md")["reason"],
+        "Waits on the release"
+    );
+    assert_eq!(
+        migrating.record("projects/f.md")["parent"],
+        "/projects/d.md"
+    );
+    for task in ["tasks/a.md", "tasks/b.md", "tasks/c.md"] {
+        assert!(migrating.own(task).is_some(), "{task}");
+    }
+}
+
+#[test]
+fn migrate_refuses_misused_flags_and_a_plan_that_is_no_proposal_and_admits_their_twins() {
+    let migrating = Migrating::new(
+        &[("tasks/maps.md", project_task("Maps", &json!({}), ""))],
+        &[],
+    );
+    for (input, code) in [
+        (json!({"yes": true}), "projects::migrate::input"),
+        (
+            json!({"out": "/proposals/a.md", "plan": "/proposals/a.md"}),
+            "projects::migrate::input",
+        ),
+        (
+            json!({"plan": "/tasks/maps.md"}),
+            "projects::proposal::invalid",
+        ),
+    ] {
+        let document = migrating.refused(&input);
+        assert_eq!(document["code"], code, "{input}: {document}");
+    }
+    assert!(migrating.own("proposals/a.md").is_none());
+    let stored = migrating.migrate(&json!({"out": "/proposals/a.md"}));
+    assert_eq!(stored["out"], "/proposals/a.md");
+    let checked = migrating.migrate(&json!({"plan": "/proposals/a.md"}));
+    assert_eq!(Migrating::state(&checked, "/tasks/maps.md").0, "proposed");
+    assert_eq!(checked["wrote"], false);
+}
+
+#[test]
+fn a_stand_in_foreign_add_refuses_refuses_its_entry_and_the_child_naming_it_and_their_twins_apply()
+{
+    let migrating = Migrating::new(
+        &[("tasks/child.md", project_task("Child", &json!({}), ""))],
+        &[far_release()],
+    );
+    let parented = |entry: &mut Value| {
+        if entry["task"] == "/tasks/child.md" {
+            entry["parent"] = json!("release");
+        }
+    };
+    let root = migrating.clone.workdir().to_path_buf();
+    run_git(
+        &root,
+        &["remote", "set-url", "origin", "/nowhere/notes.git"],
+    );
+    migrating.put_proposal("/proposals/one", &migrating.edited(parented));
+    let applied = migrating.migrate(&json!({"plan": "/proposals/one", "yes": true}));
+    assert_eq!(
+        Migrating::state(&applied, "/repos/notes/tasks/release.md"),
+        ("refused".to_owned(), json!("projects::stand_in::refused")),
+        "{applied}"
+    );
+    assert_eq!(
+        Migrating::state(&applied, "/tasks/child.md"),
+        ("refused".to_owned(), json!("projects::parent::not_found")),
+        "{applied}"
+    );
+    assert!(migrating.own("projects/child.md").is_none());
+    assert!(migrating.own("projects/release.md").is_none());
+
+    run_git(
+        &root,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "git@github.com:octo/notes.git",
+        ],
+    );
+    migrating.put_proposal("/proposals/two", &migrating.edited(parented));
+    let again = migrating.migrate(&json!({"plan": "/proposals/two", "yes": true}));
+    for task in ["/repos/notes/tasks/release.md", "/tasks/child.md"] {
+        assert_eq!(Migrating::state(&again, task).0, "done", "{task}: {again}");
+    }
+    assert_eq!(
+        migrating.record("projects/child.md")["parent"],
+        "/projects/release.md"
+    );
+}
+
+#[test]
+fn a_skipped_child_project_keeps_its_parent_task_and_stays_a_project_task_until_its_own_run() {
+    let migrating = Migrating::new(
+        &[
+            ("tasks/top.md", project_task("Top", &json!({}), "")),
+            (
+                "tasks/sub.md",
+                project_task("Sub", &json!({"parent": "/tasks/top.md"}), ""),
+            ),
+        ],
+        &[],
+    );
+    let proposal = migrating.edited(|entry| {
+        if entry["task"] == "/tasks/sub.md" {
+            entry["skip"] = json!(true);
+        }
+    });
+    migrating.put_proposal("/proposals/one", &proposal);
+    let applied = migrating.migrate(&json!({"plan": "/proposals/one", "yes": true}));
+    assert_eq!(
+        Migrating::state(&applied, "/tasks/top.md").0,
+        "done",
+        "{applied}"
+    );
+    assert_eq!(Migrating::state(&applied, "/tasks/sub.md").0, "skipped");
+    assert_eq!(
+        migrating.record("projects/top.md")["tasks"],
+        json!(["/tasks/top.md"])
+    );
+    let sub = migrating.record("tasks/sub.md");
+    assert_eq!(
+        (&sub["$type"], &sub["kind"], &sub["parent"]),
+        (
+            &json!("tasks/task/v2"),
+            &json!("project"),
+            &json!("/tasks/top.md")
+        )
+    );
+
+    let again = migrating.migrate(&json!({"out": "/proposals/two.md"}));
+    let applied = migrating.migrate(&json!({"plan": "/proposals/two.md", "yes": true}));
+    assert_eq!(
+        Migrating::state(&applied, "/tasks/sub.md").0,
+        "done",
+        "{again}"
+    );
+    assert!(migrating.own("projects/sub.md").is_some());
+}
+
+#[test]
+fn a_paired_folder_keeps_its_name_against_an_unpaired_task_that_sorts_first_or_matches_a_folder() {
+    let migrating = Migrating::new(
+        &[
+            ("tasks/maps.md", project_task("Maps", &json!({}), "")),
+            ("tasks/web.md", project_task("Web", &json!({}), "")),
+            (
+                "projects/cartography/decisions/d.json",
+                decision(&["/tasks/maps.md"]),
+            ),
+            ("projects/web/decisions/w.json", decision(&[])),
+        ],
+        &[(
+            "tasks/cartography.md",
+            project_task("Cartography", &json!({}), ""),
+        )],
+    );
+    let output = migrating.migrate(&json!({}));
+    for (task, name) in [
+        ("/tasks/maps.md", "cartography"),
+        ("/repos/notes/tasks/cartography.md", "cartography-2"),
+        ("/tasks/web.md", "web-2"),
+    ] {
+        assert_eq!(
+            Migrating::entry(&output, task)["name"],
+            name,
+            "{task}: {output}"
+        );
+    }
+}

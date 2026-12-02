@@ -153,7 +153,9 @@ parent or belongs to another project.
    names the task, a question whose `blocks` names it, or the keeper map
    at `/projects/keeper/map/latest`, whose project `id` names the folder.
    A title never pairs a task with a folder. When two tasks claim one
-   folder, neither pairs and both list it under `candidates`.
+   folder, neither pairs and both list it under `candidates`. A task that
+   pairs with no folder never takes a folder's or a project's name; it
+   gets `<name>-2` and on instead.
 3. Edit an entry's `name`, `title`, `status`, `reason`, `parent` or
    `keep_task`, or set `skip: true`. `blocking` lists the records whose
    references cannot move to the project, such as a question's `blocks`,
@@ -165,13 +167,18 @@ parent or belongs to another project.
 
 Applying an entry writes the project with the task's body as its brief.
 A task in this board's own tree becomes the project's root task when
-`keep_task` is set, with its `kind` removed; otherwise it is deleted, the
+`keep_task` is set, or when a child that is itself a project task is
+skipped or refused, with its `kind` removed; otherwise it is deleted, the
 decisions that name it in `refs` name the project, and its children lose
 their parent. A task in a notes repository gets a local stand-in through
-`foreign.add`, which commits first, and the far task loses its `kind` in
+`foreign.add`, which commits first, or reuses a stand-in that already
+stands for it, and the far task loses its `kind` in
 that repository's own commit, which is pushed. A run that stops between
-the two marks the entry `recorded`, and the next run rewrites only the far
-task. For each pointer whose `delete` is true, the references through it
+the two leaves a project that lists the stand-in; the next proposal marks
+the entry `recorded`, and applying it rewrites only the far task. Apply
+reads `recorded` from the board and refuses an entry whose flag disagrees
+with `projects::task::changed`. An entry whose parent is refused, by a
+check or by `foreign.add`, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
 the `board rm` the owner runs, because Board refuses a plugin that removes
 a pointer. Each row's `state` is `proposed`, `recorded`, `done`,

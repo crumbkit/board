@@ -22,14 +22,20 @@ pub(super) fn check(
         return None;
     }
     let held = tasks.get(entry.task.as_str());
-    if held.is_none_or(|task| task.blob != entry.blob) {
-        return Some(refusal(
-            "projects::task::changed",
-            format!(
-                "{} changed since the proposal read it, or is no longer a v2 project task",
-                entry.task
-            ),
-            &[("task", &entry.task)],
+    let Some(task) = held.filter(|task| task.blob == entry.blob) else {
+        return Some(changed(
+            entry,
+            "changed since the proposal read it, or is no longer a v2 project task",
+        ));
+    };
+    // `recorded` is read from the board, never trusted from the proposal:
+    // only a project of this name that lists the task's stand-in counts.
+    let recorded = survey.recorded(task);
+    if entry.recorded != recorded.is_some_and(|name| name == entry.name) {
+        return Some(changed(
+            entry,
+            "has a recorded flag that the board does not bear out: no project of that name \
+             lists its stand-in, or one does and the flag is not set",
         ));
     }
     let pointed =
@@ -53,6 +59,19 @@ pub(super) fn check(
         ));
     }
     None
+}
+
+/// `projects::task::changed` for `entry`, saying `why`.
+fn changed(entry: &Entry, why: &str) -> PluginError {
+    let mut refused = refusal(
+        "projects::task::changed",
+        format!("the entry for {} {why}", entry.task),
+        &[("task", &entry.task)],
+    );
+    refused.hint = Some(
+        "run `board projects migrate --out <path>` again and edit the new proposal".to_owned(),
+    );
+    refused
 }
 
 /// Refuses each entry whose parent names neither a project of this board

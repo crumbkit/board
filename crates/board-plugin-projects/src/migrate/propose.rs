@@ -30,23 +30,40 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
                 .insert(folder.as_str());
         }
     }
-    let mut taken = BTreeSet::new();
+    let paired_with = |task: &ProjectTask| {
+        let folders = by_task.get(task.path.as_str()).cloned().unwrap_or_default();
+        match folders.iter().collect::<Vec<_>>().as_slice() {
+            [folder] if claims[**folder].len() == 1 => Some((**folder).to_owned()),
+            _ => None,
+        }
+    };
+    // Every paired folder's name, every recorded project's name, every
+    // folder and every project is reserved before an unpaired task takes a
+    // name, so a task never takes a folder it has no evidence for.
+    let mut taken: BTreeSet<String> = (survey.tasks.iter())
+        .filter_map(|task| {
+            survey
+                .recorded(task)
+                .map(str::to_owned)
+                .or_else(|| paired_with(task))
+        })
+        .chain(survey.folders.iter().cloned())
+        .chain(survey.projects.iter().cloned())
+        .collect();
     let mut projects: Vec<Entry> = (survey.tasks.iter())
         .map(|task| {
             let folders = by_task.get(task.path.as_str()).cloned().unwrap_or_default();
-            let paired = match folders.iter().collect::<Vec<_>>().as_slice() {
-                [folder] if claims[**folder].len() == 1 => Some((**folder).to_owned()),
-                _ => None,
-            };
+            let recorded = survey.recorded(task).map(str::to_owned);
+            let paired = paired_with(task);
             let mut evidence: Vec<Evidence> = (folders.iter())
                 .flat_map(|folder| claims[*folder][&task.path].iter().cloned())
                 .collect();
             evidence.sort();
             evidence.dedup();
-            let name = unique(
-                &paired.clone().unwrap_or_else(|| slug(stem(&task.path))),
-                &mut taken,
-            );
+            let name = match (&recorded, &paired) {
+                (Some(name), _) | (None, Some(name)) => name.clone(),
+                (None, None) => unique(&slug(stem(&task.path)), &mut taken),
+            };
             let blocking = if task.repo == "/" {
                 blocking(survey, task)
             } else {
@@ -72,8 +89,7 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
                 },
                 evidence,
                 blocking,
-                recorded: (task.repo != "/")
-                    && (task.id.as_ref()).is_some_and(|id| survey.stand_ins.contains_key(id)),
+                recorded: recorded.is_some(),
             }
         })
         .collect();
@@ -83,13 +99,25 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
     for (entry, task) in projects.iter_mut().zip(&survey.tasks) {
         entry.parent = task.parent().and_then(|parent| names.get(&parent).cloned());
     }
+    let pointers = pointers(survey);
+    Proposal {
+        tag: Tag::default(),
+        made,
+        projects,
+        pointers,
+    }
+}
+
+/// One entry for each pointer at `/projects/<name>`, with the records in
+/// this board's own tree whose typed references pass through it.
+fn pointers(survey: &Survey) -> Vec<Pointer> {
     let own = |record: &str| {
         survey
             .repos
             .iter()
             .all(|repo| repo.root == "/" || !record.starts_with(&format!("{}/", repo.root)))
     };
-    let pointers = (survey.pointers.iter())
+    (survey.pointers.iter())
         .map(|pointed| {
             let under = format!("{}/", pointed.path);
             let refs: BTreeSet<String> = (survey.references.iter())
@@ -104,13 +132,7 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
                 delete: true,
             }
         })
-        .collect();
-    Proposal {
-        tag: Tag::default(),
-        made,
-        projects,
-        pointers,
-    }
+        .collect()
 }
 
 /// Each folder's claimants: the tasks it holds evidence for, each with

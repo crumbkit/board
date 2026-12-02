@@ -19,7 +19,7 @@ use crate::PLUGIN;
 use crate::records::proposal::{Entry, Proposal};
 use crate::write::{project_path, text_line};
 use checks::{check, refuse_orphans};
-use stand_in::{free_task, stand_in};
+use stand_in::stand_ins;
 
 mod checks;
 mod stand_in;
@@ -78,7 +78,10 @@ pub(crate) fn apply(
             wrote: false,
         });
     }
-    let stand_ins = stand_ins(host, proposal, &tasks, &mut rows)?;
+    let stand_ins = stand_ins(host, &survey, proposal, &tasks, &mut rows)?;
+    // foreign.add can refuse an entry, so no child keeps a parent that
+    // will never be written.
+    refuse_orphans(&survey, &proposal.projects, &mut rows);
     let mut lines = Vec::new();
     let mut edits = Edits::default();
     let applying: BTreeSet<&str> = (proposal.projects.iter().zip(&rows))
@@ -95,17 +98,19 @@ pub(crate) fn apply(
             own_task(&survey, &applying, entry, task, &mut edits)
         } else {
             let (path, foreign) = &stand_ins[&entry.task];
-            let fields = [
-                ("$type", json!(crate::records::TASK_TYPE)),
-                ("title", json!(entry.title)),
-                ("status", json!("open")),
-                ("stands_for", json!(foreign)),
-            ];
-            lines.push(text_line(
-                path,
-                None,
-                &crate::frontmatter::record(&fields, ""),
-            ));
+            if let Some(foreign) = foreign {
+                let fields = [
+                    ("$type", json!(crate::records::TASK_TYPE)),
+                    ("title", json!(entry.title)),
+                    ("status", json!("open")),
+                    ("stands_for", json!(foreign)),
+                ];
+                lines.push(text_line(
+                    path,
+                    None,
+                    &crate::frontmatter::record(&fields, ""),
+                ));
+            }
             vec![path.clone()]
         };
         lines.push(project_line(entry, &listed, bodies.get(&entry.task)));
@@ -131,35 +136,6 @@ pub(crate) fn apply(
         repos,
         wrote,
     })
-}
-
-/// The stand-in path and foreign reference for each far task of an entry
-/// that is applied, by task; an entry whose `foreign.add` is refused is
-/// refused alone.
-fn stand_ins(
-    host: &dyn Host,
-    proposal: &Proposal,
-    tasks: &BTreeMap<&str, &ProjectTask>,
-    rows: &mut [EntryRow],
-) -> Result<BTreeMap<String, (String, String)>, PluginError> {
-    let mut found = BTreeMap::new();
-    let mut taken = BTreeSet::new();
-    for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
-        let far = tasks
-            .get(entry.task.as_str())
-            .filter(|task| task.repo != "/");
-        if row.state != State::Proposed || entry.recorded || far.is_none() {
-            continue;
-        }
-        match stand_in(host, entry) {
-            Ok(foreign) => {
-                let path = free_task(host, &entry.name, &mut taken)?;
-                found.insert(entry.task.clone(), (path, foreign));
-            }
-            Err(error) => row.refuse(&error),
-        }
-    }
-    Ok(found)
 }
 
 /// The line that writes `entry`'s project listing `listed`, with the
@@ -272,7 +248,14 @@ fn own_task(
         .parent()
         .is_some_and(|parent| applying.contains(parent.as_str()));
     let blocked = !super::propose::blocking(survey, task).is_empty();
-    if entry.keep_task || blocked {
+    // A child that is itself a project task and is not applied, because
+    // its entry is skipped or refused, keeps this task as its parent.
+    let holds_child = survey.naming(&task.path).any(|each| {
+        each.pointer == "/parent"
+            && !applying.contains(each.record.as_str())
+            && (survey.tasks.iter()).any(|other| other.path == each.record)
+    });
+    if entry.keep_task || blocked || holds_child {
         edits.as_v3(&task.path);
         if parent_is_project {
             edits.remove(&task.path, "/parent");

@@ -78,6 +78,8 @@ pub(crate) struct Survey {
     pub(crate) keeper: Vec<(String, Vec<String>)>,
     /// The stand-in task in this board's own tree for each far id.
     pub(crate) stand_ins: BTreeMap<String, String>,
+    /// The root tasks each of this board's own projects lists, by name.
+    pub(crate) listed: BTreeMap<String, Vec<String>>,
 }
 
 impl Survey {
@@ -101,9 +103,30 @@ impl Survey {
             references: references(host, &roots)?,
             keeper: keeper(host)?,
             stand_ins: stand_ins(host)?,
+            listed: listed(host)?,
             projects,
             repos,
         })
+    }
+
+    /// The stand-in in this board's own tree for the far project task
+    /// `task`, when one stands for its id.
+    pub(crate) fn stand_in(&self, task: &ProjectTask) -> Option<&str> {
+        if task.repo == "/" {
+            return None;
+        }
+        let id = task.id.as_ref()?;
+        self.stand_ins.get(id).map(String::as_str)
+    }
+
+    /// The name of the project in this board's own tree that lists the
+    /// far task `task`'s stand-in: a run wrote both and stopped before the
+    /// notes repository's commit. None for any other task.
+    pub(crate) fn recorded(&self, task: &ProjectTask) -> Option<&str> {
+        let stand_in = self.stand_in(task)?;
+        (self.listed.iter())
+            .find(|(_, tasks)| tasks.iter().any(|each| each == stand_in))
+            .map(|(name, _)| name.as_str())
     }
 
     /// The references whose target is `path`, written with or without
@@ -294,6 +317,28 @@ fn stand_ins(host: &dyn Host) -> Result<BTreeMap<String, String>, PluginError> {
         if let [Value::String(task), Value::String(id)] = row.as_slice() {
             found.entry(id.clone()).or_insert_with(|| task.clone());
         }
+    }
+    Ok(found)
+}
+
+/// The root tasks each project in this board's own tree lists, by name.
+fn listed(host: &dyn Host) -> Result<BTreeMap<String, Vec<String>>, PluginError> {
+    let sql = "SELECT logical, json_extract(body, '$.tasks') FROM records \
+               WHERE source = 'worktree' AND type = 'projects/project/v1' \
+               AND logical GLOB '/projects/*.md'";
+    let mut found = BTreeMap::new();
+    for row in query(host, sql)? {
+        let [Value::String(logical), tasks] = row.as_slice() else {
+            continue;
+        };
+        let Some(name) = (logical.strip_prefix(FOLDER)).and_then(|rest| rest.strip_suffix(".md"))
+        else {
+            continue;
+        };
+        let tasks: Vec<String> = (tasks.as_str())
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        found.insert(name.to_owned(), tasks);
     }
     Ok(found)
 }
