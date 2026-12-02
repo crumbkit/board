@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use board_ops::{Host, PluginError};
 use serde_json::{Value, json};
 
+use super::checks::refuse_orphans;
 use crate::migrate::output::{EntryRow, State};
 use crate::migrate::survey::{ProjectTask, Survey};
 use crate::records::proposal::{Entry, Proposal};
@@ -69,7 +70,9 @@ fn task_path(name: &str, number: usize) -> String {
 /// task, with the foreign reference of a stand-in still to write. A far
 /// task that a stand-in already stands for reuses it; otherwise
 /// `foreign.add` writes the reference, and an entry it refuses is refused
-/// alone.
+/// alone. Parents go first: an entry waits until no far entry above it is
+/// still pending, and each refusal refuses its descendants at once, so
+/// `foreign.add` never runs for an entry whose parent will not be written.
 pub(super) fn stand_ins(
     host: &dyn Host,
     survey: &Survey,
@@ -77,26 +80,67 @@ pub(super) fn stand_ins(
     tasks: &BTreeMap<&str, &ProjectTask>,
     rows: &mut [EntryRow],
 ) -> Result<BTreeMap<String, (String, Option<String>)>, PluginError> {
+    let entries = &proposal.projects;
+    let far = |at: usize| (tasks.get(entries[at].task.as_str())).filter(|task| task.repo != "/");
+    let mut pending: BTreeSet<usize> = (0..entries.len())
+        .filter(|&at| {
+            far(at).is_some() && rows[at].state == State::Proposed && !entries[at].recorded
+        })
+        .collect();
     let mut found = BTreeMap::new();
     let mut taken = BTreeSet::new();
-    for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
-        let Some(far) = (tasks.get(entry.task.as_str())).filter(|task| task.repo != "/") else {
-            continue;
-        };
-        if row.state != State::Proposed || entry.recorded {
-            continue;
-        }
-        if let Some(existing) = survey.stand_in(far) {
-            found.insert(entry.task.clone(), (existing.to_owned(), None));
-            continue;
-        }
-        match stand_in(host, entry) {
-            Ok(foreign) => {
-                let path = free_task(host, &entry.name, &mut taken)?;
-                found.insert(entry.task.clone(), (path, Some(foreign)));
+    let mut forced = false;
+    while !pending.is_empty() {
+        let ready: Vec<usize> = (pending.iter().copied())
+            .filter(|&at| forced || !waits(entries, &pending, at))
+            .collect();
+        // Parents that name each other in a loop have no first one; take
+        // them in proposal order.
+        forced = ready.is_empty();
+        for at in ready {
+            pending.remove(&at);
+            let (entry, task) = (&entries[at], far(at).copied());
+            let Some(task) = task.filter(|_| rows[at].state == State::Proposed) else {
+                continue;
+            };
+            if let Some(existing) = survey.stand_in(task) {
+                found.insert(entry.task.clone(), (existing.to_owned(), None));
+                continue;
             }
-            Err(error) => row.refuse(&error),
+            match stand_in(host, entry) {
+                Ok(foreign) => {
+                    let path = free_task(host, &entry.name, &mut taken)?;
+                    found.insert(entry.task.clone(), (path, Some(foreign)));
+                }
+                Err(error) => {
+                    rows[at].refuse(&error);
+                    refuse_orphans(survey, entries, rows);
+                }
+            }
         }
     }
     Ok(found)
+}
+
+/// Whether the entry at `at` has an ancestor among the entries that is
+/// still `pending`.
+fn waits(entries: &[Entry], pending: &BTreeSet<usize>, at: usize) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut parent = entries[at].parent.as_deref();
+    while let Some(name) = parent {
+        let Some(above) = entries
+            .iter()
+            .position(|each| each.name == name && !each.skip)
+        else {
+            return false;
+        };
+        if pending.contains(&above) {
+            return true;
+        }
+        if !seen.insert(above) {
+            return false;
+        }
+        parent = entries[above].parent.as_deref();
+    }
+    false
 }

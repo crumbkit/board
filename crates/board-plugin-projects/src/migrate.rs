@@ -80,6 +80,7 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         (None, out) => {
             let survey = survey::Survey::read(host)?;
             let proposal = propose::propose(&survey, utc_seconds(host.settings().now));
+            unheld(&proposal)?;
             if let Some(out) = &out {
                 put(host, &[text_line(out, None, &text(&proposal, out))])?;
             }
@@ -191,4 +192,51 @@ fn text(proposal: &Proposal, path: &str) -> String {
         proposal.made
     );
     format!("{}\n{body}", lines.join("\n"))
+}
+
+/// Refuses a proposal that holds a path its `PathKey` fields cannot: one
+/// with whitespace or a brace, which a board path may hold. Renaming the
+/// file is simpler than widening the shared shape.
+fn unheld(proposal: &Proposal) -> Result<(), PluginError> {
+    let mut paths = Vec::new();
+    for entry in &proposal.projects {
+        paths.push(&entry.task);
+        paths.extend(&entry.folder);
+        paths.extend(&entry.candidates);
+        paths.extend(&entry.blocking);
+        paths.extend(entry.evidence.iter().map(|each| &each.record));
+    }
+    for pointer in &proposal.pointers {
+        paths.extend([&pointer.path, &pointer.target]);
+        paths.extend(&pointer.refs);
+    }
+    let held = |path: &str| {
+        path.starts_with('/') && !path.contains(char::is_whitespace) && !path.contains(['{', '}'])
+    };
+    let mut unheld: Vec<&str> = (paths.into_iter())
+        .map(String::as_str)
+        .filter(|path| !held(path))
+        .collect();
+    unheld.sort_unstable();
+    unheld.dedup();
+    if unheld.is_empty() {
+        return Ok(());
+    }
+    let mut refused = refusal(
+        "projects::proposal::path",
+        format!(
+            "a proposal cannot hold a path with whitespace or a brace, and the board holds {}",
+            unheld.join(", ")
+        ),
+        &[],
+    );
+    refused
+        .fields
+        .insert("paths".to_owned(), serde_json::json!(unheld));
+    refused.hint = Some(
+        "rename each file to a path without whitespace or braces, then run `board projects \
+         migrate` again"
+            .to_owned(),
+    );
+    Err(refused)
 }

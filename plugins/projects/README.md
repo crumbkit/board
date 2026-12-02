@@ -176,9 +176,14 @@ stands for it, and the far task loses its `kind` in
 that repository's own commit, which is pushed. A run that stops between
 the two leaves a project that lists the stand-in; the next proposal marks
 the entry `recorded`, and applying it rewrites only the far task. Apply
-reads `recorded` from the board and refuses an entry whose flag disagrees
-with `projects::task::changed`. An entry whose parent is refused, by a
-check or by `foreign.add`, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
+reads `recorded` from the board: a project counts only when its name or
+title is the task's (a project holds no far id), and its name must be the
+entry's. An entry whose flag or name disagrees is refused with
+`projects::task::changed`. Two entries with one name refuse the second
+with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
+check or by `foreign.add`, is refused with `projects::parent::not_found`. When a refused entry
+leaves a foreign reference behind, its message names the `board rm` that
+removes it. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
 the `board rm` the owner runs, because Board refuses a plugin that removes
 a pointer. Each row's `state` is `proposed`, `recorded`, `done`,
@@ -219,12 +224,19 @@ project task.
   `--plan`.
 - `projects::proposal::invalid`: `--plan` names no `projects/proposal/v1`
   that Board reads; run `board check <path>`.
+- `projects::proposal::path`: a path the proposal would hold has
+  whitespace or a brace, which its path fields cannot hold; rename the
+  file and run `migrate --out` again. `fields.paths` lists them.
 - `projects::migrate::path`: a path `migrate` would rewrite is not a board
   path; the message names it.
 - `projects::task::changed`: an entry's task no longer holds the proposal's
   `blob`; run `migrate --out` again.
 - `projects::stand_in::refused`: `foreign.add` refused the stand-in for a
-  notes task; `fields.cause` holds its code.
+  notes task; `fields.cause` holds its code. A far child of that task is
+  refused too, before `foreign.add` runs for it.
+- `projects::stand_in::listed`: the stand-in for a notes task is a root
+  task of a project `migrate` did not write, one whose name and title are
+  not the task's; skip the entry, or drop the stand-in from that project.
 - `projects::board::refused`: Board refused a read or a write; the message
   names Board's code.
 

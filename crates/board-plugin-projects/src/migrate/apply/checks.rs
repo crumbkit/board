@@ -30,13 +30,33 @@ pub(super) fn check(
     };
     // `recorded` is read from the board, never trusted from the proposal:
     // only a project of this name that lists the task's stand-in counts.
-    let recorded = survey.recorded(task);
-    if entry.recorded != recorded.is_some_and(|name| name == entry.name) {
+    if entry.recorded.then_some(entry.name.as_str()) != survey.recorded(task) {
         return Some(changed(
             entry,
-            "has a recorded flag that the board does not bear out: no project of that name \
-             lists its stand-in, or one does and the flag is not set",
+            "does not match the board: a run of migrate already wrote this task's project \
+             under another name or with the flag unset, or no project of this name lists its \
+             stand-in",
         ));
+    }
+    if let Some(project) = survey.listed_elsewhere(task) {
+        let mut refused = refusal(
+            "projects::stand_in::listed",
+            format!(
+                "the stand-in for {} is a root task of {FOLDER}{project}.md, a project migrate \
+                 did not write",
+                entry.task
+            ),
+            &[
+                ("task", &entry.task),
+                ("project", &format!("{FOLDER}{project}.md")),
+            ],
+        );
+        refused.hint = Some(format!(
+            "set `skip: true` to keep {} under {project}, or remove the stand-in from \
+             {FOLDER}{project}.md's tasks with `board projects edit` and run migrate again",
+            entry.task
+        ));
+        return Some(refused);
     }
     let pointed =
         (survey.pointers.iter()).any(|each| each.path == format!("{FOLDER}{}", entry.name));
@@ -59,6 +79,25 @@ pub(super) fn check(
         ));
     }
     None
+}
+
+/// Refuses, as `projects::name::taken`, each entry that would apply after
+/// an earlier one with the same name, so two entries never write one
+/// project.
+pub(super) fn refuse_repeated(entries: &[Entry], rows: &mut [EntryRow]) {
+    let mut seen = BTreeSet::new();
+    for (entry, row) in entries.iter().zip(rows.iter_mut()) {
+        if row.state == State::Proposed && !seen.insert(entry.name.as_str()) {
+            row.refuse(&refusal(
+                "projects::name::taken",
+                format!(
+                    "another entry in the proposal is already named {}",
+                    entry.name
+                ),
+                &[("name", &entry.name)],
+            ));
+        }
+    }
 }
 
 /// `projects::task::changed` for `entry`, saying `why`.

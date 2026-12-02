@@ -49,6 +49,10 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
         })
         .chain(survey.folders.iter().cloned())
         .chain(survey.projects.iter().cloned())
+        .chain(
+            (survey.pointers.iter())
+                .filter_map(|each| Some(each.path.strip_prefix(FOLDER)?.to_owned())),
+        )
         .collect();
     let mut projects: Vec<Entry> = (survey.tasks.iter())
         .map(|task| {
@@ -97,7 +101,12 @@ pub(crate) fn propose(survey: &Survey, made: String) -> Proposal {
         .map(|entry| (entry.task.clone(), entry.name.clone()))
         .collect();
     for (entry, task) in projects.iter_mut().zip(&survey.tasks) {
-        entry.parent = task.parent().and_then(|parent| names.get(&parent).cloned());
+        // A parent that is no longer a project task, because a run kept it
+        // as a project's root task, is reached through that project.
+        entry.parent = task.parent().and_then(|parent| {
+            (names.get(&parent).cloned())
+                .or_else(|| survey.project_listing(&parent).map(str::to_owned))
+        });
     }
     let pointers = pointers(survey);
     Proposal {
@@ -215,7 +224,7 @@ fn status(task: Option<&str>) -> Status {
 }
 
 /// The file name of `path` without its folder and `.md`.
-fn stem(path: &str) -> &str {
+pub(crate) fn stem(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.strip_suffix(".md").unwrap_or(file)
 }

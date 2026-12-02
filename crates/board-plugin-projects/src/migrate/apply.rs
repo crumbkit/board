@@ -18,7 +18,7 @@ use super::{edits::Edits, roots};
 use crate::PLUGIN;
 use crate::records::proposal::{Entry, Proposal};
 use crate::write::{project_path, text_line};
-use checks::{check, refuse_orphans};
+use checks::{check, refuse_orphans, refuse_repeated};
 use stand_in::stand_ins;
 
 mod checks;
@@ -66,6 +66,7 @@ pub(crate) fn apply(
     let mut rows: Vec<EntryRow> = (proposal.projects.iter())
         .map(|entry| EntryRow::checked(entry, check(&survey, &tasks, entry)))
         .collect();
+    refuse_repeated(&proposal.projects, &mut rows);
     refuse_orphans(&survey, &proposal.projects, &mut rows);
     let mut pointers: Vec<PointerRow> = (proposal.pointers.iter())
         .map(|pointer| PointerRow::new(&pointer.path, pointer.delete, &survey))
@@ -119,6 +120,7 @@ pub(crate) fn apply(
     lines.extend(edits.lines(host)?);
     let (root, mut wrote) = root_commit(host, writer, &lines, proposal, &mut rows, &mut pointers);
     repos.insert(0, root);
+    name_left_references(proposal, &stand_ins, &mut rows);
     for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
         let own_task = tasks
             .get(entry.task.as_str())
@@ -136,6 +138,27 @@ pub(crate) fn apply(
         repos,
         wrote,
     })
+}
+
+/// Adds to each refused entry's message the `board rm` that removes the
+/// foreign reference `foreign.add` wrote for it before it was refused.
+fn name_left_references(
+    proposal: &Proposal,
+    stand_ins: &BTreeMap<String, (String, Option<String>)>,
+    rows: &mut [EntryRow],
+) {
+    for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
+        let Some((_, Some(foreign))) = stand_ins.get(&entry.task) else {
+            continue;
+        };
+        if row.state == State::Refused {
+            let message = row.message.take().unwrap_or_default();
+            row.message = Some(format!(
+                "{message}; the foreign reference {foreign} it wrote stays, so remove it with \
+                 `board rm {foreign}` unless the next run reuses it"
+            ));
+        }
+    }
 }
 
 /// The line that writes `entry`'s project listing `listed`, with the

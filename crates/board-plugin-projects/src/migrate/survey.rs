@@ -80,12 +80,15 @@ pub(crate) struct Survey {
     pub(crate) stand_ins: BTreeMap<String, String>,
     /// The root tasks each of this board's own projects lists, by name.
     pub(crate) listed: BTreeMap<String, Vec<String>>,
+    /// Each of this board's own projects' titles, by name.
+    pub(crate) titles: BTreeMap<String, String>,
 }
 
 impl Survey {
     pub(crate) fn read(host: &dyn Host) -> Result<Self, PluginError> {
         let repos = super::roots(host)?;
         let roots: BTreeSet<String> = repos.iter().map(|repo| repo.root.clone()).collect();
+        let listed = listed(host)?;
         let projects = names(
             host,
             "SELECT path FROM entries WHERE source = 'worktree' AND path GLOB 'projects/*.md'",
@@ -103,7 +106,8 @@ impl Survey {
             references: references(host, &roots)?,
             keeper: keeper(host)?,
             stand_ins: stand_ins(host)?,
-            listed: listed(host)?,
+            listed: listed.0,
+            titles: listed.1,
             projects,
             repos,
         })
@@ -119,13 +123,45 @@ impl Survey {
         self.stand_ins.get(id).map(String::as_str)
     }
 
-    /// The name of the project in this board's own tree that lists the
-    /// far task `task`'s stand-in: a run wrote both and stopped before the
-    /// notes repository's commit. None for any other task.
-    pub(crate) fn recorded(&self, task: &ProjectTask) -> Option<&str> {
+    /// The project in this board's own tree that lists the far task
+    /// `task`'s stand-in, by name, with whether it is the task's own: its
+    /// name is the task's file name as a slug, alone or with a `-<n>`
+    /// suffix, or its title is the task's. Migrate writes such a project
+    /// in a run that stopped before the notes repository's commit; any
+    /// other project that lists the stand-in is the owner's.
+    fn listing(&self, task: &ProjectTask) -> Option<(&str, bool)> {
         let stand_in = self.stand_in(task)?;
+        let (name, _) =
+            (self.listed.iter()).find(|(_, tasks)| tasks.iter().any(|each| each == stand_in))?;
+        let stem = super::propose::slug(super::propose::stem(&task.path));
+        let suffixed = (name.strip_prefix(&stem))
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+        let titled =
+            (self.titles.get(name)).is_some_and(|title| Some(title.as_str()) == task.text("title"));
+        Some((name.as_str(), *name == stem || suffixed || titled))
+    }
+
+    /// The name of the project that a run of migrate wrote for the far
+    /// task `task` before it stopped short of the notes repository's
+    /// commit. None for any other task.
+    pub(crate) fn recorded(&self, task: &ProjectTask) -> Option<&str> {
+        self.listing(task)
+            .and_then(|(name, own)| own.then_some(name))
+    }
+
+    /// The name of a project of the owner's that lists the far task
+    /// `task`'s stand-in among its own root tasks.
+    pub(crate) fn listed_elsewhere(&self, task: &ProjectTask) -> Option<&str> {
+        self.listing(task)
+            .and_then(|(name, own)| (!own).then_some(name))
+    }
+
+    /// The name of the project in this board's own tree that lists `path`
+    /// as a root task.
+    pub(crate) fn project_listing(&self, path: &str) -> Option<&str> {
         (self.listed.iter())
-            .find(|(_, tasks)| tasks.iter().any(|each| each == stand_in))
+            .find(|(_, tasks)| tasks.iter().any(|each| each == path))
             .map(|(name, _)| name.as_str())
     }
 
@@ -321,14 +357,15 @@ fn stand_ins(host: &dyn Host) -> Result<BTreeMap<String, String>, PluginError> {
     Ok(found)
 }
 
-/// The root tasks each project in this board's own tree lists, by name.
-fn listed(host: &dyn Host) -> Result<BTreeMap<String, Vec<String>>, PluginError> {
-    let sql = "SELECT logical, json_extract(body, '$.tasks') FROM records \
-               WHERE source = 'worktree' AND type = 'projects/project/v1' \
+/// The root tasks and the title of each project in this board's own
+/// tree, by name.
+fn listed(host: &dyn Host) -> Result<Named, PluginError> {
+    let sql = "SELECT logical, json_extract(body, '$.tasks'), json_extract(body, '$.title') \
+               FROM records WHERE source = 'worktree' AND type = 'projects/project/v1' \
                AND logical GLOB '/projects/*.md'";
-    let mut found = BTreeMap::new();
+    let (mut tasks_by, mut titles) = (BTreeMap::new(), BTreeMap::new());
     for row in query(host, sql)? {
-        let [Value::String(logical), tasks] = row.as_slice() else {
+        let [Value::String(logical), tasks, title] = row.as_slice() else {
             continue;
         };
         let Some(name) = (logical.strip_prefix(FOLDER)).and_then(|rest| rest.strip_suffix(".md"))
@@ -338,7 +375,13 @@ fn listed(host: &dyn Host) -> Result<BTreeMap<String, Vec<String>>, PluginError>
         let tasks: Vec<String> = (tasks.as_str())
             .and_then(|text| serde_json::from_str(text).ok())
             .unwrap_or_default();
-        found.insert(name.to_owned(), tasks);
+        tasks_by.insert(name.to_owned(), tasks);
+        if let Some(title) = title.as_str() {
+            titles.insert(name.to_owned(), title.to_owned());
+        }
     }
-    Ok(found)
+    Ok((tasks_by, titles))
 }
+
+/// Each project's root tasks and each project's title, by name.
+type Named = (BTreeMap<String, Vec<String>>, BTreeMap<String, String>);
