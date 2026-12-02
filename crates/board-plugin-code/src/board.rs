@@ -13,9 +13,10 @@ use starlark::values::none::{NoneOr, NoneType};
 use crate::run::host;
 use crate::serve::{Ask, Bridge, Ended, Refusal};
 
-/// Adds `board` and `refuse` to `builder`.
+/// Adds `board`, `time` and `refuse` to `builder`.
 pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
     builder.namespace("board", board);
+    crate::time::builtins(builder);
     refusing(builder);
 }
 

@@ -8,7 +8,7 @@
 //! A run that hits a limit leaves no state behind, so the next run in the same
 //! process starts clean.
 //!
-//! [`Runtime::board`] adds the `board` builtins and `refuse`, and
+//! [`Runtime::board`] adds the `board` and `time` builtins and `refuse`, and
 //! [`Runtime::serve`] runs plugin code with a host answering them, inside
 //! the [`Tier`] the host chose.
 
@@ -18,6 +18,7 @@ mod program;
 mod run;
 mod serve;
 mod tier;
+mod time;
 
 pub use limits::{Limits, MAX_DEADLINE};
 pub use program::{CodeError, Program};
