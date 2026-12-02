@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- `board projects new --name <slug> --title <title>` writes a project at
+  `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
+  `decisions`, `questions`, `evals` and `skills` folders, in one commit,
+  with optional `--parent`, `--repositories`, `--tasks` and `--brief`.
+  `board projects edit --path <project>` changes a project's fields and
+  keeps its brief. Both refuse, writing nothing, a taken name, a parent
+  outside this board or one that makes a cycle, a repository that is not a
+  `board/repo/v2` record, a root task that is not a local v3 task with no
+  parent and no other project, and `paused` or `dropped` without a reason.
+  `board projects check` lists folders with no project record, v2 project
+  tasks, root tasks with a parent, tasks two projects list and parent
+  cycles, and exits 1 when it lists any.
+- `board projects migrate` proposes a project record for each v2 project
+  task in this board and the notes repositories it mounts directly, as a
+  `projects/proposal/v1` that `--out` stores for editing, and `--plan
+  <path> --yes` applies the edited proposal. A folder pairs with a task
+  only through a typed reference, such as a decision's `refs`, and never
+  by title; when two tasks claim one folder, neither pairs and both list
+  it as a candidate. A task in a notes repository gets a local stand-in. An
+  entry whose task changed since the proposal is refused alone, and a run
+  that stopped before a notes repository's commit finishes on the next
+  run. References through a `/projects/<name>` pointer are rewritten to
+  its target, and the output names the `board rm` that removes the
+  pointer.
+- `board tasks add --kind project` is refused with
+  `tasks::add::project_kind`, whose hint names `board projects new`, and
+  `board tasks migrate`'s refusal of project tasks names `board projects
+  migrate`. On a board that enables projects, `plans.ask` and
+  `plans.decide` warn `plans::project::no_record` when the project they
+  name has no record, and still write.
+- `board projects list` gives a null question count, and `show` an
+  unavailable `questions` section, when `plans.open` stops at its limit
+  and leaves questions out.
+- `board init --personal` suggests `board projects new` for a first
+  project.
 - A rule can require that files contain a pattern, can leave named files
   out of a pattern rule, and can budget lines or each directory. These
   are additions to `rules/rule/v2`. A `contains` checker names a file of

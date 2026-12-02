@@ -52,9 +52,11 @@ After 0.1.9, the projects plugin ships `projects/project/v1` unfrozen:
 crates/board-cli/src/tests/released.rs names
 `crates/board-plugin-projects/types/` in `UNFROZEN`, so the type changes
 in place until Flightdeck's project view reads a real build (the owner's
-decision to leave it unfrozen until then). released.json lists the
-plugin's capabilities and codes, which are frozen. The change that freezes
-the type removes the entry and lists its schema in released.json.
+decision to leave it unfrozen until then). `projects/proposal/v1`, which
+`projects migrate` writes, sits in the same folder and is unfrozen by the
+same entry. released.json lists the plugin's capabilities and codes, which
+are frozen. The change that freezes the types removes the entry and lists
+their schemas in released.json.
 
 After 0.1.8, `runs/suite/v1` gained an optional `runner` and `standard`,
 and each result of `runs/run/v1` an optional `task`, in place, because the

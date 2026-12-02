@@ -130,7 +130,7 @@ fn init_personal_says_what_it_enabled_and_named_and_what_to_run_next() {
     assert_eq!(text(&output.stdout), expected);
     assert_eq!(
         text(&output.stderr),
-        "next: run `board --personal tasks add --kind project --title '<title>'`, or ask Claude Code to add a project with the tasks skill\n"
+        "next: run `board --personal plugin enable projects`, then `board --personal projects new --name <name> --title '<title>'`, or ask Claude Code to add a project with the projects skill\n"
     );
     let again = personal(board.workdir(), xdg.path(), &["init", "--personal"]);
     let expected = format!(
@@ -166,7 +166,9 @@ fn init_personal_on_a_board_with_two_of_the_six_enabled_enables_only_the_other_f
         file = file.display()
     );
     assert_eq!(text(&output.stdout), expected);
-    assert!(text(&output.stderr).starts_with("next: run `board --personal tasks add"));
+    assert!(
+        text(&output.stderr).starts_with("next: run `board --personal plugin enable projects`")
+    );
     let mut listed = enabled(&board, xdg);
     listed.sort();
     assert_eq!(

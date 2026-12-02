@@ -338,27 +338,8 @@ fn resolved(
     let read = (host.get_each(std::slice::from_ref(&path)))
         .map_err(|error| refused("get", &error.refusal("get")))?;
     let body = match read.into_iter().next() {
-        Some(Ok(report)) => brief(&String::from_utf8_lossy(&report.bytes)),
+        Some(Ok(report)) => crate::frontmatter::body(&String::from_utf8_lossy(&report.bytes)),
         _ => String::new(),
     };
     Ok((targets, body, remotes))
-}
-
-/// The Markdown after a record's frontmatter, or the whole text when it
-/// has none. It reads the block as Board's frontmatter reader does: a
-/// first line `---` and the next line `---` or `...`.
-fn brief(text: &str) -> String {
-    let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Some(rest) = (unmarked.strip_prefix("---\n")).or_else(|| unmarked.strip_prefix("---\r\n"))
-    else {
-        return text.to_owned();
-    };
-    let mut at = 0;
-    for line in rest.split_inclusive('\n') {
-        at += line.len();
-        if matches!(line.trim_end_matches(['\r', '\n']), "---" | "...") {
-            return rest[at..].to_owned();
-        }
-    }
-    String::new()
 }

@@ -309,3 +309,18 @@ fn passed_on(refusal: &Refusal) -> PluginError {
 
 #[cfg(test)]
 mod tests;
+
+/// The refusal of `add --kind project`: a project is a
+/// `projects/project/v1` record, which `board projects new` writes.
+pub(crate) fn project_kind(title: &str) -> PluginError {
+    hinted(
+        "tasks::add::project_kind",
+        format!(
+            "a project is a projects/project/v1 record, not a task, so tasks add does not write \
+             {title:?} as one; nothing was written"
+        ),
+        [("title", json!(title))],
+        "write the project with `board projects new --name <slug> --title '<title>'`, or leave \
+         out --kind for a task",
+    )
+}

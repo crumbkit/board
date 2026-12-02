@@ -23,7 +23,7 @@ use crate::dates::horizon;
 use crate::lines::with_fields;
 use crate::listing::{grown, held_by, listing, read, resolve};
 use crate::records::{TaskRecord, V2_TYPE};
-use crate::refs::{local_refs, no_v3_schema, not_v3, v3_held};
+use crate::refs::{local_refs, no_v3_schema, v3_held};
 use crate::task::model;
 use crate::tree::{Forest, descendants};
 use crate::{PLUGIN, caller_origin, hinted, refusal, writer};
@@ -114,6 +114,9 @@ fn dumped(value: &Value) -> String {
 /// remote routes to.
 pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let given: AddInput = PluginError::read_input(PLUGIN, "add", input)?;
+    if given.kind.as_deref() == Some("project") {
+        return Err(added::project_kind(&given.title));
+    }
     let found = listed(host, PLUGIN)?;
     let standing = given.stands_for.is_some();
     let (remote, repo) = chosen(host, &found, &given)?;
@@ -124,19 +127,15 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         return Err(added::reason_needed(host, &found, &given.title));
     }
     let day = day(host);
-    // A project task stays v2 until `board projects migrate` moves it, and
-    // a repo that holds only the v2 schema takes v2 until it gains v3's.
-    let project = given.kind.as_deref() == Some("project");
-    let v3 = !project && v3_held(host, &repo)?;
+    // A repo that holds only the v2 schema takes v2 until it gains v3's.
+    let v3 = v3_held(host, &repo)?;
     let tag = if v3 { TaskRecord::TYPE } else { V2_TYPE };
     let refs = match &given.refs {
-        Some(_) if project => return Err(not_v3("a project task", "add")),
         Some(_) if !v3 => return Err(no_v3_schema(&repo)),
         Some(refs) => Some(local_refs(host, &repo, refs)?),
         None => None,
     };
     match &given.stands_for {
-        Some(_) if project => return Err(not_v3("a project task", "add")),
         Some(_) if !v3 => return Err(no_v3_schema(&repo)),
         _ => {}
     }
@@ -146,7 +145,6 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         ("status", json!("open")),
     ];
     let added = [
-        ("kind", project.then(|| json!("project"))),
         ("brief", given.brief.as_ref().map(|brief| json!(brief))),
         ("parent", given.parent.as_ref().map(|parent| json!(parent))),
         ("due", given.due.as_ref().map(|due| json!(due))),

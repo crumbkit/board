@@ -104,7 +104,7 @@ fn board(home: &Path, arguments: &[&str]) -> Value {
 }
 
 #[test]
-fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_and_an_eval() {
+fn the_pages_blocks_make_a_board_with_seven_plugins_a_project_a_task_a_question_and_an_eval() {
     let page = page();
     let home = home();
     let sections = [
@@ -130,20 +130,27 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
     enabled.sort_unstable();
     assert_eq!(
         enabled,
-        ["evals", "plans", "rules", "runs", "share", "tasks"]
+        [
+            "evals", "plans", "projects", "rules", "runs", "share", "tasks"
+        ]
     );
     board(home.path(), &["check"]);
 
-    let tree = board(
+    let shown = board(
         home.path(),
-        &["tasks", "tree", "--path", "/tasks/my-first-project.md"],
+        &[
+            "projects",
+            "show",
+            "--path",
+            "/projects/my-first-project.md",
+        ],
     );
-    let project = &tree["data"]["output"]["tree"];
-    assert_eq!(project["kind"], "project", "{tree}");
-    assert_eq!(project["title"], "My first project");
-    let children = project["children"].as_array().unwrap();
-    assert_eq!(children.len(), 1, "{tree}");
-    assert_eq!(children[0]["title"], "My first task");
+    let output = &shown["data"]["output"];
+    assert_eq!(output["project"]["title"], "My first project", "{shown}");
+    let tasks = output["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1, "{shown}");
+    assert_eq!(tasks[0]["title"], "My first task");
+    assert_eq!(output["decisions"].as_array().unwrap().len(), 1, "{shown}");
 
     let open = board(
         home.path(),

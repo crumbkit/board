@@ -80,10 +80,10 @@ fn a_stand_in_is_written_as_v3_to_a_board_whose_own_tree_holds_the_v3_schema() {
 }
 
 #[test]
-fn a_stand_in_is_refused_for_a_project_task_as_not_v3_before_foreign_add_runs() {
+fn a_stand_in_is_refused_for_a_project_task_as_a_project_before_foreign_add_runs() {
     let host = own_tree(true);
     let refused = add_standing(&host, &json!({"kind": "project"})).unwrap_err();
-    assert_eq!(refused.code, "tasks::ref::not_v3");
+    assert_eq!(refused.code, "tasks::add::project_kind");
     assert_eq!(host.calls.borrow().len(), 0);
     assert!(host.puts.borrow().is_empty());
 }

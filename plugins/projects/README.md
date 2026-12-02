@@ -1,6 +1,6 @@
 # projects
 
-A Board plugin that reads projects. A project is a Markdown record at
+A Board plugin that reads and writes projects. A project is a Markdown record at
 `/projects/<name>.md`: its frontmatter is a `projects/project/v1` record
 and its body is the project's brief. `<name>` is a slug and is the
 project's identity. The project's members are the records and Markdown
@@ -8,9 +8,10 @@ files under `/projects/<name>/`, the folder the plans records already
 use for a project's questions, answers and decisions.
 
 `list` lists the projects of this board and of the boards it mounts.
-`show` gives one project with everything that belongs to it. The plugin
-writes nothing; until a later release adds `projects new`, write a project
-with `board put`.
+`show` gives one project with everything that belongs to it. `new` and
+`edit` write a project, `check` reports what keeps a board from using
+project records alone, and `migrate` turns project folders, v2 project
+tasks and project pointers into project records.
 
 ## Enabling
 
@@ -60,7 +61,7 @@ board. The schema refuses any other field.
 
 ## Capabilities
 
-Both capabilities read the board and every board it mounts, and write
+`list` and `show` read the board and every board it mounts, and write
 nothing. A path in a mounted board's project,
 such as its `parent`, is given as a logical path in this board, such as
 `/repos/notes/projects/home.md`.
@@ -108,10 +109,87 @@ such as its `parent`, is given as a logical path in this board, such as
 
 `counts` holds `children`, `tasks` (the root tasks the project lists),
 `questions` (those waiting in its folder, null when `plans.open` cannot
-answer), `decisions`, and `records` (every other record or Markdown file
+answer or stops at its limit and leaves questions out), `decisions`, and `records` (every other record or Markdown file
 in its folder). `last_activity` is the latest `asked`, `answered` or
 `decided` time of a plans record in the folder, in UTC, or null. It reads
 the records, not git history.
+
+- `new --name <slug> --title <title>` writes `/projects/<name>.md` and a
+  one-line `README.md` in each of its folder's `tasks`, `decisions`,
+  `questions`, `evals` and `skills` folders that does not exist yet, in
+  one commit. `--parent`, each `--repositories` and each `--tasks` set
+  those fields, and `--brief` the body, which is `# <title>` without it.
+  It gives `path` and `written`, every file it wrote.
+- `edit --path <project>` sets each of `--title`, `--status`, `--reason`,
+  `--parent`, `--repositories` and `--tasks` it is given and keeps every
+  other line and the body as they are. `--status active` or `done`
+  removes a stored `reason`. It gives `path` and `changed`.
+- `check` gives `clean`, `folders` (each `/projects/<name>` folder that
+  holds a record and has no project record or pointer), `project_tasks`
+  (each `tasks/task/v2` with `kind: project`), `parented` (each root task
+  of a project that has a parent), `shared` (each task two projects list)
+  and `cycles` (each project whose parents lead back to it). With any
+  finding it is refused with `projects::check::found`, the lists in
+  `fields`, and exits 1.
+- `migrate` reads this board's own tree and each notes repository it
+  mounts directly, and gives a `projects/proposal/v1` with one entry for
+  each v2 project task and one for each pointer at `/projects/<name>`;
+  `--out <path>` stores it as a Markdown record to edit. `--plan <path>`
+  checks a stored proposal against the board, and with `--yes` applies
+  it. Migrating below says how.
+
+`new` and `edit` refuse, writing nothing, a name that is not a slug or
+that a project or pointer holds, a parent that is not a project in this
+board or that makes a cycle, a repository that is not a `board/repo/v2`
+record, and a root task that is not a `tasks/task/v3` in this board, has a
+parent or belongs to another project.
+
+## Migrating
+
+1. Run `board projects check` to see what the board holds.
+2. Run `board projects migrate --out /proposals/projects.md` and read the
+   proposal. Each entry names its task, the `blob` read, the `folder` it
+   pairs with and the `evidence` for the pairing: a decision whose `refs`
+   names the task, a question whose `blocks` names it, or the keeper map
+   at `/projects/keeper/map/latest`, whose project `id` names the folder.
+   A title never pairs a task with a folder. When two tasks claim one
+   folder, neither pairs and both list it under `candidates`. A task that
+   pairs with no folder never takes a folder's or a project's name; it
+   gets `<name>-2` and on instead.
+3. Edit an entry's `name`, `title`, `status`, `reason`, `parent` or
+   `keep_task`, or set `skip: true`. `blocking` lists the records whose
+   references cannot move to the project, such as a question's `blocks`,
+   and they set `keep_task`.
+4. Run `board projects migrate --plan /proposals/projects.md` to check it,
+   then add `--yes` to apply it. An entry whose task changed since the
+   proposal is refused alone with `projects::task::changed`; the others
+   apply.
+
+Applying an entry writes the project with the task's body as its brief.
+A task in this board's own tree becomes the project's root task when
+`keep_task` is set, or when a child that is itself a project task is
+skipped or refused, with its `kind` removed; otherwise it is deleted, the
+decisions that name it in `refs` name the project, and its children lose
+their parent. A task in a notes repository gets a local stand-in through
+`foreign.add`, which commits first, or reuses a stand-in that already
+stands for it, and the far task loses its `kind` in
+that repository's own commit, which is pushed. A run that stops between
+the two leaves a project that lists the stand-in; the next proposal marks
+the entry `recorded`, and applying it rewrites only the far task. Apply
+reads `recorded` from the board: a project counts only when its name or
+title is the task's (a project holds no far id), and its name must be the
+entry's. An entry whose flag or name disagrees is refused with
+`projects::task::changed`. Two entries with one name refuse the second
+with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
+check or by `foreign.add`, is refused with `projects::parent::not_found`. When a refused entry
+leaves a foreign reference behind, its message names the `board rm` that
+removes it. For each pointer whose `delete` is true, the references through it
+are rewritten to its target, the row is `rewritten`, and `remove` names
+the `board rm` the owner runs, because Board refuses a plugin that removes
+a pointer. Each row's `state` is `proposed`, `recorded`, `done`,
+`refused`, `skipped` or `rewritten`, with the refusal's `code` and
+`message`. Once the proposal is applied, `board tasks migrate` finds no
+project task.
 
 ## Codes
 
@@ -128,13 +206,47 @@ the records, not git history.
   of the `changes` and `evals` sections until changes and evals name
   their project. Both are temporary, so released.json does not freeze
   them; do not rely on them.
-- `projects::board::refused`: Board refused a read; the message names
-  Board's code.
+- `projects::name::taken`: a project or pointer already holds the name.
+- `projects::parent::not_found` and `projects::parent::cycle`: the parent
+  is not a project in this board, or its parents lead back to this one.
+- `projects::repository::wrong_type`: a repository is not a
+  `board/repo/v2` record.
+- `projects::task::unfit`: a root task is not a v3 task in this board, has
+  a parent or belongs to another project; `fields.why` says which.
+- `projects::status::reason`: `paused` or `dropped` without a `reason`, or
+  a `reason` with another status.
+- `projects::project::not_local`: `edit` was given a project in a mounted
+  board; edit it in that board.
+- `projects::check::found`: `check` found something; `fields` lists it.
+- `projects::questions::truncated`: `plans.open` left questions out, so
+  `show`'s `questions` section is unavailable.
+- `projects::migrate::input`: `--out` with `--plan`, or `--yes` without
+  `--plan`.
+- `projects::proposal::invalid`: `--plan` names no `projects/proposal/v1`
+  that Board reads; run `board check <path>`.
+- `projects::proposal::path`: a path the proposal would hold has
+  whitespace or a brace, which its path fields cannot hold; rename the
+  file and run `migrate --out` again. `fields.paths` lists them.
+- `projects::migrate::path`: a path `migrate` would rewrite is not a board
+  path; the message names it.
+- `projects::task::changed`: an entry's task no longer holds the proposal's
+  `blob`; run `migrate --out` again.
+- `projects::stand_in::refused`: `foreign.add` refused the stand-in for a
+  notes task; `fields.cause` holds its code. A far child of that task is
+  refused too, before `foreign.add` runs for it.
+- `projects::stand_in::listed`: the stand-in for a notes task is a root
+  task of a project `migrate` did not write, one whose name and title are
+  not the task's; skip the entry, or drop the stand-in from that project.
+- `projects::board::refused`: Board refused a read or a write; the message
+  names Board's code.
 
 ## Limits
 
-- `projects/project/v1` changes in place until Flightdeck's project view
-  reads a real build, so released.json does not freeze it yet.
+- `projects/project/v1` and `projects/proposal/v1` change in place until
+  Flightdeck's project view reads a real build, so released.json does not
+  freeze them yet.
+- `migrate` does not delete a pointer; it names the `board rm` that does.
+- `migrate` pairs only folders whose names are slugs.
 - A repository row does not say which mount reads the repository.
 - `list` reads no task tree, so its `tasks` count holds the root tasks a
   project lists and not the tasks under them.

@@ -751,30 +751,26 @@ fn a_task_with_an_edit_not_committed_in_its_clone_is_busy_and_admitted_once_the_
 }
 
 #[test]
-fn add_writes_a_project_with_its_brief_under_a_parent() {
+fn add_refuses_a_project_naming_projects_new_and_writes_its_task_twin() {
     let tasks = Tasks::new();
-    tasks.write("tasks/flows.md", &open("Flows", json!({})));
-    let flags = [
-        "--title",
-        "Flow document store",
-        "--kind",
-        "project",
-        "--brief",
-        "/projects/flows/README.md",
-        "--parent",
-        "/tasks/flows.md",
-    ];
-    let output = tasks.call("add", &flags).unwrap();
-    assert_eq!(output["path"], "/tasks/flow-document-store.md");
-    assert_eq!(
-        tasks.read("tasks/flow-document-store.md"),
-        format!(
-            "---\n$type: \"tasks/task/v2\"\ntitle: \"Flow document store\"\nstatus: \"open\"\n\
-             kind: \"project\"\nbrief: \"/projects/flows/README.md\"\nparent: \"/tasks/flows.md\"\n\
-             reviewed: \"{}\"\n---\n",
-            day(0)
-        )
+    let refused = tasks.refused(
+        "add",
+        &["--title", "Flow document store", "--kind", "project"],
     );
+    assert_eq!(refused["code"], "tasks::add::project_kind", "{refused}");
+    let hint = refused["recovery"]["text"].as_str().unwrap();
+    assert!(hint.contains("board projects new"), "{hint}");
+    assert!(
+        !tasks
+            .board
+            .workdir()
+            .join("tasks/flow-document-store.md")
+            .exists()
+    );
+    let output = tasks
+        .call("add", &["--title", "Flow document store", "--kind", "task"])
+        .unwrap();
+    assert_eq!(output["path"], "/tasks/flow-document-store.md");
     let refused = tasks.refused("add", &["--title", "Epic", "--kind", "epic"]);
     assert_eq!(refused["code"], "board::plugin::bad_input");
 }
