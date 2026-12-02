@@ -1181,9 +1181,11 @@ name; signed rounds still count. A missing owner check's detail and remedy
 say which state the board is in. `signed-rounds` says the state and why,
 the stale entries, and the line the owner adds to the file to turn the
 board on; it writes nothing. A file Board cannot read, and a change reached
-through a mount while the file lists any board, read on. When the board's
-root changes while the gates read their records, they refuse with
-`changes::signed_rounds::moved`.
+through a mount while the file lists any board, read on. When the folder
+at the board's root path, or the board that holds the change, is not the
+same at the call's start and after the gates' last read, they refuse with
+`changes::signed_rounds::moved`; another folder there only between the two
+checks is not caught.
 docs/architecture/writes/signed-rounds/README.md has the detail.
 A check reads only attached records, the paths in the `records` field of the
 change's plans; a decision the plan lists only in `uses` signs nothing.

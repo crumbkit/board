@@ -150,12 +150,15 @@
   and so does a change reached through a mount while the file lists any
   board. `board changes signed-rounds` writes nothing: it prints the
   board's state, why, stale entries and the line the owner adds to turn
-  the board on. When the file lists any board, the gates check the board's
-  root before and after they read their records and refuse with
-  `changes::signed_rounds::moved` when its device or inode changed. Board
-  opens the board by its path, so a swap of the board folder and a swap
-  back, both between the two checks, is not caught; this is a stated
-  limit. The entries below describe a board that is on.
+  the board on. When the file lists any board, a root path reached through
+  a link reads on, and the gates take the root's identity when the plugin
+  call starts and again after their last read, and refuse with
+  `changes::signed_rounds::moved` when it changed or when the board that
+  holds the change changed. Board opens the board by its path, so a path
+  that leads to one folder at both checks and to another between them is
+  not caught, whoever renames the folder there; this is a stated limit. A
+  copy, clone or worktree reads off, and its commits can be merged into
+  the listed board. The entries below describe a board that is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

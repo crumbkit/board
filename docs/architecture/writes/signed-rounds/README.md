@@ -38,8 +38,10 @@ signing prints the line and asks the owner.
 ## Reading the setting
 
 board-ops's `signed_rounds` module reads the setting on each run and
-caches nothing. `Host::signed_rounds_file` gives the file's path, and the
-changes plugin reads the board the run is in.
+caches nothing. `Host::signed_rounds_file` gives the file's path and the
+root's identity, and the changes plugin reads the board the run is in. A
+host that names no file, and a host that names no board root, read every
+board on.
 
 1. Board opens `.config/board` with `O_NOFOLLOW`, then the file in it with
    `O_NOFOLLOW` through that folder's descriptor, and reads the file's size
@@ -53,9 +55,13 @@ changes plugin reads the board the run is in.
    a file that is not a regular file, is over 64 KiB, cannot be read, does
    not parse, has another `$type` or an unknown field, lists more than
    1,000 boards or a path that is not absolute and normalised.
-4. Board canonicalises the run's root, opens it once and takes `st_dev`,
-   `st_ino` and the file system's name from that descriptor. A root that
-   cannot be opened reads on while the file lists any board.
+4. When Board makes the host for a plugin call, before the plugin reads
+   any record, it takes the identity of the root path the host reads the
+   board through, which `Board::open` canonicalised: it opens that path
+   once with `O_NOFOLLOW` and takes `st_dev`, `st_ino` and the file
+   system's name from that descriptor. A path that no longer canonicalises
+   to itself, because a link now stands at it or above it, or a root that
+   cannot be opened, reads on while the file lists any board.
 5. The board reads on when an entry's `device` and `inode` equal its root's,
    or an entry's `path` equals its canonical root.
 6. A board the file does not list reads on when its root is on a file
@@ -69,7 +75,8 @@ change reached through a mount reads on while the file lists any board
 `board -C <holding root>`, which reads that board's own setting.
 
 Invariant: once the owner lists a board in the file, only an edit of that
-file or its folder can make that board read off. Every write inside any
+file or its folder can make that board read off, apart from the stated
+limit below. Every write inside any
 board, every Board command, every environment variable, the index cache, a
 mount and a path alias leave it on, and every unreadable or ambiguous input
 reads on. A leftover `/settings/signed-rounds` record from an earlier
@@ -77,21 +84,30 @@ design is ignored.
 
 ## The root checked twice
 
-When the file lists any board, observe reads the setting before it reads
-the gates' records, and `signed_rounds::confirm` opens the root again after
-them. When the root's device or inode changed, or the root no longer opens,
-the run refuses with `changes::signed_rounds::moved` and judges nothing.
-`changes owed` reads the setting once, before every change's records, and
-checks the root after each change.
+When the file lists any board, the first check is the identity taken when
+Board makes the plugin call's host, before the change record, its flow and
+`changes owed`'s queries are read. After the gates' last read,
+`signed_rounds::confirm` opens the same root path again the same way. When
+the path no longer canonicalises to itself, no longer opens as a folder,
+or opens to another device or inode, the run refuses with
+`changes::signed_rounds::moved` and judges nothing. `confirm` also finds
+again which board holds the change, and refuses with the same code when a
+mount now reaches it that did not when Board read the setting, or the
+other way round. `changes owed` judges each change with the setting of the
+board that holds it and checks after each change.
 
 Stated limit: Board's repository layer opens the board by its path, and
 gix opens objects, refs and the index by path on every access, so Board
-cannot read through the descriptor it checked. A swap of the board folder
-and a swap back, both between the two checks, is not caught. The owner
-accepted this limit (/projects/board/answers/20261201T1258Z-b7a5). To use
-it, a process must rename the owner's board folder twice within one Board
-run, and the swapped-in board can only make a listed board read off for
-that run.
+cannot read through the descriptor it checked. When the root path leads to
+one folder at both checks and to another folder between them, Board does
+not see it. Any process that can rename the folder at the root path, or a
+folder above it, or put a link there, can do this, including in a folder
+the agent owns: it puts another board at the path after the first check
+and the first folder back before the second. A mount written and removed
+again between the reading and `confirm` is not seen either. The swapped-in
+board's records are then judged with the setting of the folder at the
+path at the two checks, for that run. The owner accepted this limit
+(/projects/board/answers/20261201T1258Z-b7a5).
 
 ## What each input can do
 
@@ -104,7 +120,7 @@ that run.
 | run's root path, firmlinks, `/private/tmp` | the caller | refused | on | identity still matches |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
-| path flipped mid-run | the caller | n/a | checked before and after the reads; a change refuses with `moved` | a swap and swap back between the checks is not caught |
+| path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path only between the checks is not caught |
 | another passwd home | a container | its own file | its own file | stated limit |
 
 ## On a board that is off
@@ -125,9 +141,12 @@ check's detail and remedy name the board's state.
 
 - A copy, clone or worktree of a board at another path, or a board moved to
   another volume, has another identity and path, so it reads off; the
-  output marks the old entry stale. A board moved within its volume keeps
-  its identity and stays on, and a folder placed at the old path reads on
-  by its path.
+  output marks the old entry stale. Its gates therefore pass on labelled
+  answers, and its commits can then be merged, pushed or synced into the
+  listed board with git or `board sync`; a folder whose `.git` file names
+  the listed board's git directory shares its branch, so its commits land
+  there with no merge. A board moved within its volume keeps its identity
+  and stays on, and a folder placed at the old path reads on by its path.
 - A run under another passwd home, such as in a container, reads that
   home's file.
 - A dotfile manager that links the file or its folder reads every board
