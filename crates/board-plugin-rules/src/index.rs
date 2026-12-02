@@ -156,6 +156,15 @@ impl Control {
         self.kind() == Kind::Standing && self.owed_by.is_some()
     }
 
+    /// The files a pattern rule's `except` leaves out, as GLOB patterns
+    /// from the board's root; none for any other rule.
+    pub(crate) fn except(&self) -> &[String] {
+        match &self.checker {
+            Some(Checker::Pattern(rule)) => rule.except.as_deref().unwrap_or_default(),
+            _ => &[],
+        }
+    }
+
     /// Whether `check` measures the control: it has a budget, version or
     /// zero rule this Board can apply.
     pub(crate) fn measured(&self) -> bool {
@@ -345,13 +354,15 @@ pub(crate) fn matched(
     let mut found = Vec::new();
     for (logical, control) in controls {
         let mut reached = BTreeSet::new();
+        let except = control.except();
         for pattern in control.paths.iter().flatten() {
             let prefix = glob::prefix(pattern);
             let first = files.partition_point(|file| file.full.as_str() < prefix);
             let candidates = (files[first..].iter().enumerate())
                 .take_while(|(_, file)| file.full.starts_with(prefix));
             for (at, file) in candidates {
-                if glob::glob(pattern, &file.full) {
+                let left_out = || except.iter().any(|left| glob::glob(left, &file.full));
+                if glob::glob(pattern, &file.full) && !left_out() {
                     reached.insert(first + at);
                 }
             }
@@ -634,13 +645,19 @@ pub(crate) fn board_copy(logical: &str, mount: &LogicalPath) -> Option<String> {
 }
 
 /// `control`, a rule the repository mounted at `mount` holds, with each of
-/// its `paths` and `applies_to` and a zero rule's `suite`, which run from
+/// its `paths`, a pattern rule's `except`, its `applies_to` and a zero
+/// rule's `suite`, which run from
 /// the repository's root, run from the board's, so a zero rule reads the
 /// repository's own suite as its `judged_by` does.
 pub(crate) fn from_mount(mut control: Control, mount: &LogicalPath) -> Control {
     let mount = mount.as_str();
     for pattern in control.paths.iter_mut().flatten() {
         *pattern = mounted::pattern(mount, pattern);
+    }
+    if let Some(Checker::Pattern(rule)) = &mut control.checker {
+        for pattern in rule.except.iter_mut().flatten() {
+            *pattern = mounted::pattern(mount, pattern);
+        }
     }
     for target in control.applies_to.iter_mut().flatten() {
         *target = mounted::path(mount, target);

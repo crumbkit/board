@@ -8,7 +8,7 @@ use board_model::LogicalPath;
 use board_ops::{Host, PluginError};
 
 use super::trees::{self, Scope, Treed};
-use super::{Checked, Pinned, Unreadable, checked, patterns, pinned, read};
+use super::{Checked, Pinned, Unreadable, checked, contains, patterns, pinned, read};
 use crate::index::Control;
 use crate::records::Checker;
 
@@ -80,15 +80,16 @@ impl<'a> Readings<'a> {
     }
 }
 
-/// Each budget, version, pattern, tree and exists rule among `applying`,
-/// applied to its files under the path, which are each read once through
-/// one `get_each` however many rules reach them. A pattern rule that
-/// could not be applied carries why.
+/// Each budget, version, pattern, tree, exists and contains rule among
+/// `applying`, applied to its files under the path, which are each read
+/// once through one `get_each` however many rules reach them. A pattern or
+/// contains rule that could not be applied carries why.
 pub(crate) struct FileRows {
     pub(crate) budgets: Vec<Checked>,
     pub(crate) versions: Vec<Pinned>,
     pub(crate) patterns: Vec<patterns::Applied>,
     pub(crate) trees: Vec<Treed>,
+    pub(crate) contains: Vec<contains::Applied>,
 }
 
 /// What [`file_rows`] reads under: the path, the mounts, the files each
@@ -110,7 +111,10 @@ pub(crate) fn file_rows(
     reach: &Reach,
 ) -> Result<FileRows, PluginError> {
     let reads = |control: &Control| {
-        control.reads_files() || patterns::reads(control) || trees::tree_of(control).is_some()
+        control.reads_files()
+            || patterns::reads(control)
+            || contains::reads(control)
+            || trees::tree_of(control).is_some()
     };
     let read_by: Vec<&String> = (applying.iter().copied())
         .filter(|logical| reads(&controls[*logical]))
@@ -121,6 +125,7 @@ pub(crate) fn file_rows(
         .collect();
     let (budgets, versions) = measured(&readings, &budgeted, controls)?;
     let patterns = patterns::patterned(host, &readings, &read_by, controls)?;
+    let contains = contains::contained(host, &readings, &read_by, controls)?;
     let tree_rules: Vec<&String> = (applying.iter().copied())
         .filter(|logical| trees::reads(&controls[*logical]))
         .collect();
@@ -135,6 +140,7 @@ pub(crate) fn file_rows(
         versions,
         patterns,
         trees,
+        contains,
     })
 }
 

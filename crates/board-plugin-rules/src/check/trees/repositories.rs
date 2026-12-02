@@ -13,12 +13,15 @@ use crate::glob;
 use crate::index::{self, Control};
 
 /// Each mount's display path, or none when no control among `controls`
-/// is a tree or exists rule, so no query is made for them.
+/// is a tree, exists or contains rule, so no query is made for them.
 pub(crate) fn mounts(
     host: &dyn Host,
     controls: &BTreeMap<String, Control>,
 ) -> Result<Vec<LogicalPath>, PluginError> {
-    if !controls.values().any(reads) {
+    if !controls
+        .values()
+        .any(|control| reads(control) || holds(control))
+    {
         return Ok(Vec::new());
     }
     let pairs: Vec<(String, String)> = index::string_pairs(host, index::MOUNTS)?;
@@ -53,9 +56,16 @@ pub(crate) fn named(control: &Control, mounts: &[LogicalPath]) -> BTreeSet<Logic
         .collect()
 }
 
-/// Adds to `applying` each exists rule among `controls` that names a
-/// repository under `scope`, which applies there even when it reaches no
-/// file, keeping `applying` sorted.
+/// Whether the control applies to each repository its paths name even when
+/// it reaches no file there: an exists rule, or a contains rule, which then
+/// reads missing.
+pub(crate) fn holds(control: &Control) -> bool {
+    is_exists(control) || crate::check::contains::reads(control)
+}
+
+/// Adds to `applying` each exists or contains rule among `controls` that
+/// names a repository under `scope`, which applies there even when it
+/// reaches no file, keeping `applying` sorted.
 pub(crate) fn add_holding(
     applying: &mut Vec<String>,
     controls: &BTreeMap<String, Control>,
@@ -63,7 +73,7 @@ pub(crate) fn add_holding(
     scope: &LogicalPath,
 ) {
     let holding = (controls.iter()).filter(|(logical, control)| {
-        is_exists(control)
+        holds(control)
             && !applying.contains(logical)
             && (named(control, mounts).iter()).any(|repository| under(repository, scope))
     });

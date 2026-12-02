@@ -1,5 +1,5 @@
 //! The report rows of the rules `check` applies to files: budgets and
-//! version rules, and the pattern, tree and exists rules
+//! version rules, and the pattern, tree, exists and contains rules
 //! `rules/report/v3` added.
 
 use std::collections::BTreeMap;
@@ -9,9 +9,10 @@ use board_ops::PluginError;
 
 use super::place::Place;
 use super::{
-    BrokenLink, Found, LevelOver, Outcome, Refused, Row, Severity, Source, TooDeep, budget_row,
-    cut, unreadable_row, version_row,
+    BrokenLink, Found, Lack, LevelOver, Outcome, Refused, Row, Severity, Source, TooDeep,
+    budget_row, cut, unreadable_row, version_row,
 };
+use crate::check::contains::Contained;
 use crate::check::patterns::Patterned;
 use crate::check::trees::{self, Treed};
 use crate::check::{self, FileRows};
@@ -32,16 +33,17 @@ impl<'a> Home<'a> {
         Self { path, name }
     }
 
-    /// The exists rules among `controls` that name this repository, which
-    /// reach it whether or not it holds one of their files.
-    pub(crate) fn exists_rules(
+    /// The exists and contains rules among `controls` that name this
+    /// repository, which reach it whether or not it holds one of their
+    /// files.
+    pub(crate) fn holding_rules(
         &self,
         controls: &BTreeMap<String, Control>,
         mounts: &[LogicalPath],
     ) -> Vec<String> {
         (controls.iter())
             .filter(|(_, control)| {
-                trees::is_exists(control) && trees::named(control, mounts).contains(&self.path)
+                trees::holds(control) && trees::named(control, mounts).contains(&self.path)
             })
             .map(|(logical, _)| logical.clone())
             .collect()
@@ -78,7 +80,47 @@ pub(super) fn file_rows(
         let row = tree_row(place, home, &controls[&treed.rule], &treed, source, refused);
         out.push((treed.rule.clone(), row));
     }
+    for (logical, applied) in rows.contains {
+        let control = &controls[&logical];
+        let row = match applied {
+            Ok(contained) => contains_row(place, home, control, &contained, source, refused),
+            Err(error) => unapplied_row(place, &logical, control, error, source, refused),
+        };
+        out.push((logical, row));
+    }
     out
+}
+
+/// A contains rule's row: `missing` when it reaches no file in the
+/// repository, `lacking` with each expression its files lack, or `within`,
+/// or `unreadable` when a file it reaches cannot be read.
+fn contains_row(
+    place: &Place,
+    home: &Home,
+    control: &Control,
+    contained: &Contained,
+    source: Source,
+    refused: &mut Vec<Refused>,
+) -> Row {
+    let mut row = Row::of(&place.id(&contained.rule, source), source, Some(control));
+    row.lacking = (contained.lacking.iter())
+        .map(|lack| Lack {
+            line: count(lack.line),
+            files: place.all_relative(&lack.files),
+            omitted: count(lack.omitted.unwrap_or(0)),
+        })
+        .collect();
+    row.omitted.lacking = count(contained.omitted.unwrap_or(0));
+    row.result = if contained.missing {
+        row.missing = vec![home.name.to_owned()];
+        Outcome::Missing
+    } else if row.lacking.is_empty() {
+        Outcome::Within
+    } else {
+        Outcome::Lacking
+    };
+    unreadable_row(&mut row, &contained.unreadable, refused);
+    row
 }
 
 /// A pattern rule's row: `matched` with its findings, or `within`, or
@@ -108,8 +150,8 @@ fn pattern_row(
     row
 }
 
-/// The row of a pattern rule whose file Board cannot read or whose
-/// expression is invalid: `unreadable` with the code, and one refusal.
+/// The row of a pattern or contains rule whose file Board cannot read or
+/// whose expression is invalid: `unreadable` with the code, and one refusal.
 fn unapplied_row(
     place: &Place,
     logical: &str,

@@ -6,7 +6,7 @@ use board_plugin::shape::{Glob, Open};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::Measure;
+use super::Unit;
 
 /// A tree rule: each file the rule reaches is a doc at a level of its
 /// repository's docs tree and holds at most that level's budget. DOCS.md at
@@ -17,9 +17,10 @@ use super::Measure;
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "TreeChecker")]
 pub struct Tree {
-    /// What each budget counts: `words`, separated by any whitespace, or
-    /// `bytes`.
-    pub unit: Open<Measure>,
+    /// What each budget counts: `words`, separated by any whitespace,
+    /// `bytes`, or `lines`, each ended by a newline, and a last line with
+    /// none.
+    pub unit: Open<Unit>,
     /// The budget of each level, the first for level 1.
     #[schemars(length(min = 1, max = 8))]
     pub levels: Vec<u64>,

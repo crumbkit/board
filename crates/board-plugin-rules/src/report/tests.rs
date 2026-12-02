@@ -452,6 +452,7 @@ fn lists_are_cut_at_20_and_say_how_many_they_left_out() {
             "too_deep": 0,
             "unreached": 0,
             "broken_links": 0,
+            "lacking": 0,
         })
     );
     assert_eq!(each["result"], "over");

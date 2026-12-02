@@ -394,3 +394,21 @@ fn an_image_or_svg_under_docs_is_not_measured_or_unreached_and_its_markdown_twin
     assert_eq!(row["broken_links"], json!([]), "{row}");
     assert_eq!(row["files"], 4, "{row}");
 }
+
+#[test]
+fn a_tree_rule_counting_lines_fails_a_doc_over_its_level_and_its_twin_at_the_budget_passes() {
+    for (text, passed) in [
+        ("one\ntwo\nthree\n", false),
+        ("one two\nthree four\n", true),
+    ] {
+        let (_scenario, host) = recording(&[
+            ("DOCS.md", text),
+            (
+                "rules/tree.json",
+                &tree(&["DOCS.md"], &[2], &json!({"unit": "lines"})),
+            ),
+        ]);
+        let output = check(&host, &json!({})).unwrap();
+        assert_eq!(output["passed"], passed, "{output}");
+    }
+}

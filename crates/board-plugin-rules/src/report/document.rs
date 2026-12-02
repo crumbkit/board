@@ -22,8 +22,8 @@ use crate::records::{Checker, Kind, ShowAt, rule_output_schema};
 /// reads `result`, a group's `state` and a field list through `Open`, so a
 /// value a later Board adds reads as unknown. Board 0.1.9 printed
 /// `rules/report/v2`, which gives a pattern rule `written` and has no
-/// `findings`, `over_level`, `too_deep`, `unreached`, `broken_links` or
-/// `missing`, and Board 0.1.3 printed `rules/report/v1`, which also has no
+/// `findings`, `over_level`, `too_deep`, `unreached`, `broken_links`,
+/// `missing` or `lacking`, and Board 0.1.3 printed `rules/report/v1`, which also has no
 /// `pins`, `targets`, `judged_by`, `owed_by` or `severity`; Board still
 /// ships both schemas.
 #[derive(Serialize, JsonSchema)]
@@ -164,6 +164,7 @@ pub(crate) enum Outcome {
     Matched,
     Unlinked,
     Missing,
+    Lacking,
     Written,
     // Board 0.1.6 and earlier gave the repository's own rule this result.
     #[expect(
@@ -188,6 +189,7 @@ impl Outcome {
                 | Self::Matched
                 | Self::Unlinked
                 | Self::Missing
+                | Self::Lacking
         )
     }
 
@@ -246,8 +248,9 @@ pub(crate) struct Row {
     /// zero rule's state, `matched` for a pattern rule that matched a file,
     /// `over` for a tree rule with a doc over its level's budget or too
     /// deep, `unlinked` for one whose only findings are unreached docs or
-    /// broken links, `missing` for an exists rule with no file in the
-    /// repository, `within` for any of these that found nothing, `written`
+    /// broken links, `missing` for an exists or contains rule with no file
+    /// in the repository, `lacking` for a contains rule whose files lack an
+    /// expression, `within` for any of these that found nothing, `written`
     /// for a rule this command does not measure, or `unreadable` with
     /// `code`. The repository's own rule is
     /// measured as an imposed one is. `unmeasured`, which Board 0.1.6 and
@@ -256,8 +259,9 @@ pub(crate) struct Row {
     /// Why the result is `unreadable`; null otherwise.
     #[schemars(schema_with = "or_null::<CodeName>")]
     pub(crate) code: Option<String>,
-    /// What a budget's files use, its largest file's for a per-file budget;
-    /// null for any other rule.
+    /// What a budget's files use, its largest file's for a per-file budget
+    /// or its largest directory's for a per-directory one; null for any
+    /// other rule.
     pub(crate) used: Option<u64>,
     /// A budget's max; null for any other rule.
     pub(crate) max: Option<u64>,
@@ -265,7 +269,8 @@ pub(crate) struct Row {
     /// at most 20.
     #[schemars(with = "Vec<PathKey>")]
     pub(crate) files: Vec<String>,
-    /// Each file over a per-file budget, at most 20.
+    /// Each file over a per-file budget, or each directory over a
+    /// per-directory one, at most 20.
     pub(crate) over: Vec<FileOver>,
     /// Each pin older than a version rule's `at_least`, at most 20.
     pub(crate) behind: Vec<Pin>,
@@ -286,10 +291,13 @@ pub(crate) struct Row {
     /// Each relative link of a tree rule with `links` whose target is
     /// missing, at most 20.
     pub(crate) broken_links: Vec<BrokenLink>,
-    /// The repository, by its name, when an exists rule finds no file of
-    /// its paths there; empty otherwise.
+    /// The repository, by its name, when an exists or contains rule finds
+    /// no file of its paths there; empty otherwise.
     #[schemars(with = "Vec<Remote>")]
     pub(crate) missing: Vec<String>,
+    /// Each expression of a contains rule that its files lack, at most 20;
+    /// empty for any other rule. It never quotes the expression.
+    pub(crate) lacking: Vec<Lack>,
     /// How many items each list above left out.
     pub(crate) omitted: Omitted,
     /// What a zero rule's suite's latest run reported; null for any other
@@ -297,11 +305,12 @@ pub(crate) struct Row {
     pub(crate) zero: Option<ZeroRead>,
 }
 
-/// A file over a per-file budget and what it uses.
+/// A file over a per-file budget, or a directory over a per-directory
+/// one, and what it uses.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FileOver {
-    /// The file, from the repository's root.
+    /// The file or directory, from the repository's root.
     #[schemars(with = "PathKey")]
     pub(crate) file: String,
     /// What it uses.
@@ -373,6 +382,8 @@ pub(crate) struct Omitted {
     pub(crate) unreached: u64,
     /// Links left out of `broken_links`.
     pub(crate) broken_links: u64,
+    /// Expressions left out of `lacking`.
+    pub(crate) lacking: u64,
 }
 
 /// What a zero rule's suite's latest qualifying run reported.
@@ -486,8 +497,10 @@ pub(crate) struct Counts {
     pub(crate) matched: u64,
     /// Tree rules whose only findings are unreached docs or broken links.
     pub(crate) unlinked: u64,
-    /// Exists rules with no file in the repository.
+    /// Exists and contains rules with no file in the repository.
     pub(crate) missing: u64,
+    /// Contains rules whose files lack an expression.
+    pub(crate) lacking: u64,
     /// Rules this command does not measure.
     pub(crate) written: u64,
     /// Rules found `unmeasured`, which this Board never writes, so 0.
@@ -510,6 +523,7 @@ impl Counts {
             Outcome::Matched => &mut self.matched,
             Outcome::Unlinked => &mut self.unlinked,
             Outcome::Missing => &mut self.missing,
+            Outcome::Lacking => &mut self.lacking,
             Outcome::Written => &mut self.written,
             Outcome::Unmeasured => &mut self.unmeasured,
             Outcome::Unreadable => &mut self.unreadable,
@@ -678,4 +692,4 @@ fn measures_or_null(_: &mut SchemaGenerator) -> Schema {
 }
 
 mod found;
-pub(crate) use found::{BrokenLink, Found, LevelOver, TooDeep};
+pub(crate) use found::{BrokenLink, Found, Lack, LevelOver, TooDeep};

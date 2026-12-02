@@ -824,3 +824,60 @@ fn board_rules_check_lists_a_failing_zero_rule_and_exits_with_passed_false() {
     );
     assert!(zero["age_s"].as_u64().unwrap() > 0, "{zero}");
 }
+
+/// A `rules/rule/v2` record on `paths` whose checker is `checker`.
+fn rule_v2(paths: &[&str], checker: &Value) -> String {
+    json!({
+        "$type": "rules/rule/v2",
+        "requirement": "R.",
+        "purpose": "A test.",
+        "paths": paths,
+        "checker": checker,
+    })
+    .to_string()
+}
+
+#[test]
+fn board_rules_check_fails_a_contains_rule_a_file_lacks_and_passes_its_twin_and_an_excepted_owner()
+{
+    let board = Fixture::enabling(&["rules"]);
+    board
+        .write("patterns/gate.txt", "^\\[lints\\]$\n")
+        .write("patterns/calls.txt", "spawn\\(\n")
+        .write("conf/a.toml", "[lints]\n")
+        .write("conf/b.toml", "nothing\n")
+        .write("src/owner.rs", "spawn()\n")
+        .write(
+            "rules/gate.json",
+            &rule_v2(&["conf/*"], &json!({"check": "contains", "file": "/patterns/gate.txt", "each": true})),
+        )
+        .write(
+            "rules/gate-a.json",
+            &rule_v2(&["conf/a.toml"], &json!({"check": "contains", "file": "/patterns/gate.txt", "each": true})),
+        )
+        .write(
+            "rules/owner.json",
+            &rule_v2(
+                &["src/*"],
+                &json!({"check": "pattern", "file": "/patterns/calls.txt", "quote": "match-only", "except": ["src/owner.rs"]}),
+            ),
+        );
+    let output = failing(&board, &[]);
+    let lacking: Vec<(&Value, &Value)> = (output["contains"].as_array().unwrap().iter())
+        .map(|row| (&row["rule"], &row["lacking"]))
+        .collect();
+    assert_eq!(
+        lacking,
+        [
+            (
+                &json!("/rules/gate"),
+                &json!([{"line": 1, "files": ["/conf/b.toml"], "omitted": null}])
+            ),
+            (&json!("/rules/gate-a"), &json!([])),
+        ],
+        "{output}"
+    );
+    assert_eq!(output["patterns"][0]["rule"], "/rules/owner");
+    assert_eq!(output["patterns"][0]["files"], 0);
+    assert_eq!(output["patterns"][0]["findings"], json!([]));
+}

@@ -248,8 +248,8 @@ fn imposed_rows(
     }
     let reached = check::reach(host, scope, &measured)?;
     let mounts = check::trees::mounts(host, &measured)?;
-    // An exists rule that names the repository reaches it, whether or not it holds a file.
-    let exists = home.exists_rules(&measured, &mounts);
+    // An exists or contains rule that names the repository reaches it, whether or not it holds a file.
+    let exists = home.holding_rules(&measured, &mounts);
     let touches_a_file = |logical: &str| {
         !reached.files[logical].is_empty()
             || reached.unnamed.contains_key(logical)
@@ -563,6 +563,7 @@ impl Row {
             unreached: Vec::new(),
             broken_links: Vec::new(),
             missing: Vec::new(),
+            lacking: Vec::new(),
             omitted: Omitted::default(),
             zero: None,
         }

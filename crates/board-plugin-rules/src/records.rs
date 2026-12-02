@@ -14,9 +14,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
 /// `rules/rule/v2`: a requirement on files, why it exists, and optionally
-/// a checker a program runs. It is `rules/rule/v1` with two more checkers,
-/// `tree` and `exists`; Board still reads and ships v1, whose schema is
-/// frozen.
+/// a checker a program runs. It is `rules/rule/v1` with three more
+/// checkers, `tree`, `exists` and `contains`, a pattern rule's `except`, a
+/// `lines` unit for a budget and a tree rule, and a budget's `per` of
+/// `directory`; Board still reads
+/// and ships v1, whose schema is frozen.
 ///
 /// It applies to the entries `applies_to` references and to every entry of
 /// the board whose path matches one of `paths`. A rule whose `show` is an
@@ -312,10 +314,11 @@ pub enum Check {
     Zero,
     Tree,
     Exists,
+    Contains,
 }
 
 impl Check {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Budget,
         Self::Pattern,
         Self::Judged,
@@ -323,6 +326,7 @@ impl Check {
         Self::Zero,
         Self::Tree,
         Self::Exists,
+        Self::Contains,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -334,6 +338,7 @@ impl Check {
             Self::Zero => "zero",
             Self::Tree => "tree",
             Self::Exists => "exists",
+            Self::Contains => "contains",
         }
     }
 }
@@ -351,6 +356,7 @@ pub enum Checker {
     Zero(Zero),
     Tree(Tree),
     Exists(Exists),
+    Contains(Contains),
     Other(Map<String, Value>),
 }
 
@@ -363,7 +369,11 @@ impl Checker {
             Self::Budget(budget) => budget.known().is_some(),
             Self::Pattern(pattern) => pattern.quote.known().is_some(),
             Self::Tree(tree) => tree.unit.known().is_some(),
-            Self::Judged(_) | Self::Version(_) | Self::Zero(_) | Self::Exists(_) => true,
+            Self::Judged(_)
+            | Self::Version(_)
+            | Self::Zero(_)
+            | Self::Exists(_)
+            | Self::Contains(_) => true,
             Self::Other(_) => false,
         }
     }
@@ -373,7 +383,7 @@ impl Checker {
 /// beside `check`.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "check", rename_all = "lowercase")]
-enum Tagged<B, P, J, V, Z, T, E> {
+enum Tagged<B, P, J, V, Z, T, E, C> {
     Budget(B),
     Pattern(P),
     Judged(J),
@@ -381,6 +391,7 @@ enum Tagged<B, P, J, V, Z, T, E> {
     Zero(Z),
     Tree(T),
     Exists(E),
+    Contains(C),
 }
 
 impl<'de> Deserialize<'de> for Checker {
@@ -399,10 +410,11 @@ impl<'de> Deserialize<'de> for Checker {
         {
             return Ok(Self::Other(fields));
         }
-        let tagged = Tagged::<Budget, Pattern, Judged, Version, Zero, Tree, Exists>::deserialize(
-            Value::Object(fields),
-        )
-        .map_err(D::Error::custom)?;
+        let tagged =
+            Tagged::<Budget, Pattern, Judged, Version, Zero, Tree, Exists, Contains>::deserialize(
+                Value::Object(fields),
+            )
+            .map_err(D::Error::custom)?;
         Ok(match tagged {
             Tagged::Budget(rule) => Self::Budget(rule),
             Tagged::Pattern(rule) => Self::Pattern(rule),
@@ -411,40 +423,45 @@ impl<'de> Deserialize<'de> for Checker {
             Tagged::Zero(rule) => Self::Zero(rule),
             Tagged::Tree(rule) => Self::Tree(rule),
             Tagged::Exists(rule) => Self::Exists(rule),
+            Tagged::Contains(rule) => Self::Contains(rule),
         })
     }
 }
 
 impl Serialize for Checker {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let tagged: Tagged<&Budget, &Pattern, &Judged, &Version, &Zero, &Tree, &Exists> = match self
-        {
-            Self::Budget(rule) => Tagged::Budget(rule),
-            Self::Pattern(rule) => Tagged::Pattern(rule),
-            Self::Judged(rule) => Tagged::Judged(rule),
-            Self::Version(rule) => Tagged::Version(rule),
-            Self::Zero(rule) => Tagged::Zero(rule),
-            Self::Tree(rule) => Tagged::Tree(rule),
-            Self::Exists(rule) => Tagged::Exists(rule),
-            Self::Other(fields) => return fields.serialize(serializer),
-        };
+        let tagged: Tagged<&Budget, &Pattern, &Judged, &Version, &Zero, &Tree, &Exists, &Contains> =
+            match self {
+                Self::Budget(rule) => Tagged::Budget(rule),
+                Self::Pattern(rule) => Tagged::Pattern(rule),
+                Self::Judged(rule) => Tagged::Judged(rule),
+                Self::Version(rule) => Tagged::Version(rule),
+                Self::Zero(rule) => Tagged::Zero(rule),
+                Self::Tree(rule) => Tagged::Tree(rule),
+                Self::Exists(rule) => Tagged::Exists(rule),
+                Self::Contains(rule) => Tagged::Contains(rule),
+                Self::Other(fields) => return fields.serialize(serializer),
+            };
         tagged.serialize(serializer)
     }
 }
 
-/// A budget rule: a limit on the words or bytes of the files the control
-/// applies to, or of the text `evaluate` is given.
+/// A budget rule: a limit on the words, bytes or lines of the files the
+/// control applies to, or of the text `evaluate` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "BudgetChecker")]
 pub struct Budget {
-    /// What the budget counts: `words`, separated by any whitespace, or
-    /// `bytes`.
-    pub unit: Open<Measure>,
-    /// The most words or bytes allowed.
+    /// What the budget counts: `words`, separated by any whitespace,
+    /// `bytes`, or `lines`, each ended by a newline, and a last line with
+    /// none.
+    pub unit: Open<Unit>,
+    /// The most words, bytes or lines allowed.
     pub max: u64,
-    /// `total`, the default, to sum the files' usage, or `file` to hold
-    /// each file on its own within `max`.
+    /// `total`, the default, to sum the files' usage, `file` to hold each
+    /// file on its own within `max`, or `directory` to hold each directory
+    /// that holds a file the rule reaches within `max`, counting only the
+    /// files directly inside it.
     // Left out when the record leaves it out, so an output repeats the rule
     // as the record holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -455,7 +472,7 @@ pub struct Budget {
 impl Budget {
     /// What the budget counts and over what, `per` defaulting to `total`,
     /// when this Board knows both.
-    pub fn known(&self) -> Option<(Measure, Per)> {
+    pub fn known(&self) -> Option<(Unit, Per)> {
         let per = match &self.per {
             Some(per) => *per.known()?,
             None => Per::Total,
@@ -476,6 +493,14 @@ pub struct Pattern {
     /// What a finding quotes: `match-only` quotes what matched and never
     /// the expression, and `pattern` names the expression too.
     pub quote: Open<Quote>,
+    /// The files the pattern does not apply to, such as the one module
+    /// allowed to make a call, as `SQLite` GLOB patterns from the board's
+    /// root, like `paths`.
+    // Left out when the record leaves it out, so an output repeats the rule
+    // as the record holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Vec<Glob>>", extend("type" = "array"))]
+    pub except: Option<Vec<String>>,
 }
 
 /// A judged rule: a rubric that a clean-context model reads text against.
@@ -530,19 +555,33 @@ pub struct Zero {
     pub within_days: Option<u16>,
 }
 
+mod contains;
 mod schema;
 mod tree;
+pub use contains::Contains;
 pub(crate) use schema::rule_output_schema;
 pub use tree::{Exists, Tree};
 
-// What a budget counts. No doc comment, which would describe the inlined
-// enum in the committed schema.
+// What a budget or a tree rule counts. No doc comment, which would
+// describe the inlined enum in the committed schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
-pub enum Measure {
+pub enum Unit {
     Words,
     Bytes,
+    Lines,
+}
+
+impl Unit {
+    /// The unit's name, as a record writes it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Words => "words",
+            Self::Bytes => "bytes",
+            Self::Lines => "lines",
+        }
+    }
 }
 
 // What a pattern finding quotes: the match only, or the expression too.
@@ -554,11 +593,13 @@ pub enum Quote {
     Pattern,
 }
 
-// Whether a budget sums its files or limits each one.
+// Whether a budget sums its files, limits each one, or limits each
+// directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
 pub enum Per {
     Total,
     File,
+    Directory,
 }
