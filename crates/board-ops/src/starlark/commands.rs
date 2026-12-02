@@ -318,9 +318,9 @@ impl Board {
                     format!(
                         "{name} customises the built-in plugin {customised}, whose own capabilities run it"
                     ),
-                    &[("name", json!(name))],
+                    &[("name", json!(name)), ("capability", json!(capability))],
                     Some(&format!(
-                        "run `board call {customised}.<capability>`, which runs the board's copy"
+                        "run `board call {customised}.{capability}`, which runs the board's copy"
                     )),
                 )));
             }

@@ -84,9 +84,6 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// this machine and today; tests/upgrade.rs here runs them with a fixed
 /// machine and a release cache.
 const UPGRADES: &str = "the command names this machine and today, and check asks github.com for the newest release; tests/upgrade.rs runs both with a fixed machine and a release cache";
-/// No built-in plugin ships starlark code until the schedules plugin does;
-/// `plugin_starlark.rs` in these tests copies a test plugin's code.
-const NO_SHIPPED: &str = "no built-in plugin of this build ships starlark code yet; plugin_starlark.rs copies a test plugin's shipped code";
 /// A review waits for the owner's approval, which no example run gives.
 const NO_REVIEW: &str = "a review waits for the owner's approval, which the example runs cannot give; plugin_starlark.rs runs it with a test signer";
 const ALLOW: &[Allow] = &[
@@ -150,12 +147,6 @@ const ALLOW: &[Allow] = &[
         "timing check",
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
-    ),
-    Allow::example("plugin copy", &["--name", "schedules"], NO_SHIPPED),
-    Allow::example(
-        "plugin copy",
-        &["--name", "schedules", "--json"],
-        NO_SHIPPED,
     ),
     Allow::example("plugin review", &["--name", "tally"], NO_REVIEW),
     Allow::example("plugin review", &["--name", "tally", "--json"], NO_REVIEW),

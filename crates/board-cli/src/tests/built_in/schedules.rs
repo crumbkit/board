@@ -868,3 +868,85 @@ fn ran_refuses_a_schedule_that_cannot_be_read_and_records_a_run_once_it_is_fixed
         "{output}"
     );
 }
+
+#[test]
+fn each_write_the_shipped_code_makes_is_committed_with_a_trailer_naming_schedules() {
+    let board = board();
+    board.committing();
+    board.call(
+        "schedules.add",
+        &[
+            "--name",
+            "sweep",
+            "--summary",
+            "Sweep.",
+            "--at",
+            "2026-12-01T09:00:00Z",
+            "--grace",
+            "1h",
+            "--prompt",
+            "Sweep.",
+        ],
+    );
+    let message = board.message();
+    assert!(
+        message.contains("\n\nBoard-Plugin: schedules@"),
+        "{message}"
+    );
+    board.call(
+        "schedules.ran",
+        &[
+            "--schedule",
+            "/schedules/sweep",
+            "--outcome",
+            "ok",
+            "--due",
+            "2026-12-01T09:00:00Z",
+        ],
+    );
+    let message = board.message();
+    assert!(
+        message.contains("\n\nBoard-Plugin: schedules@"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_remixed_copy_in_the_lower_tier_cannot_file_a_task_from_due_apply_and_the_shipped_copy_can() {
+    let board = four();
+    let copied = board.run(&["--json", "plugin", "copy", "--name", "schedules"]);
+    assert_eq!(copied.code, 0, "{}", text(&copied.stdout));
+    let source = board.read("plugins/schedules/main.star");
+    board.write(
+        "plugins/schedules/main.star",
+        &format!("{source}\n# Remixed.\n"),
+    );
+    let at = "2026-11-30T11:30:00Z";
+    let refused = board.refusal("schedules.due", &["--at", at, "--apply", "true"]);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["code"]),
+        (
+            &json!("schedules::board::refused"),
+            &json!("board::plugin::write_call")
+        ),
+        "{refused}"
+    );
+    let read = board.run(&["--json", "call", "schedules.due", "--at", at]);
+    assert_eq!(read.code, 0, "{}", text(&read.stdout));
+    let warned = text(&read.stderr);
+    assert!(warned.contains("board::plugin::customised"), "{warned}");
+    assert!(warned.contains("in the lower tier"), "{warned}");
+    board.write("plugins/schedules/main.star", &source);
+    let filed = board.call("schedules.due", &["--at", at, "--apply", "true"]);
+    assert_eq!(
+        filed["applied"]["opened"].as_array().unwrap().len(),
+        1,
+        "{filed}"
+    );
+    let warned = text(
+        &board
+            .run(&["--json", "call", "schedules.due", "--at", at])
+            .stderr,
+    );
+    assert!(warned.contains("in the owner tier"), "{warned}");
+}
