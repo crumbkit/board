@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- A plugin's capabilities can be starlark code that Board runs in its own
+  process, with no files, processes, network or credentials, within a 64
+  MiB heap, a 2 s deadline (up to 30 s by the capability's `timeout`) and
+  limits on source, host data, writes and output
+  (docs/plugins/starlark.md). The schedules plugin's `add`, `ran` and
+  `due` now run from shipped starlark code and answer as before.
+  `board plugin copy --name schedules` copies that code into the board to
+  customise; calls then run the copy and warn
+  `board::plugin::customised` with its blob and tier, and removing
+  `/plugins/schedules/` restores the shipped code. `board plugin check`
+  parses a plugin's code and checks each capability is defined, `board
+  plugin review` asks the owner to approve a board's plugin, and `board
+  plugin run` runs a board's own plugin. `board plugin list` shows each
+  such plugin's tier and blob.
+- A plugin's starlark code runs in the owner tier when it ships in the
+  binary, equals the shipped code, or the owner approved its exact record
+  and source; otherwise in the lower tier, which calls only read-only
+  capabilities, so a remixed schedules copy cannot file a task from `due
+  --apply true`. No tier reads or writes `.board/`, `/effects/` or
+  `/orders/`, or writes a type the plugin does not declare. Each commit a
+  plugin's code makes ends with a `Board-Plugin: <name>@<blob>` trailer.
+  The new refusal and warning codes are `board::plugin::code_invalid`,
+  `code_missing`, `code_exists`, `run_memory`, `run_deadline`,
+  `run_failed`, `run_output`, `run_host_data`, `run_writes`,
+  `run_customised`, `protected`, `undeclared_write`, `write_call`,
+  `printed` and `customised`.
+- The first command after the upgrade builds a new index, since
+  `board/plugin/v1` is a known record type; nothing needs running by hand.
+
 - `board projects new --name <slug> --title <title>` writes a project at
   `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
   `decisions`, `questions`, `evals` and `skills` folders, in one commit,
