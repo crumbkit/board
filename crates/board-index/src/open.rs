@@ -211,7 +211,7 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
 fn tidy(cache: &Path, root: &Path) -> io::Result<()> {
     let directory = board(cache, root);
     // Written atomically, so another build never reads it half written.
-    crumbkit_durable::write_atomically(
+    crate::state::write_durably(
         &directory.join("root"),
         root.as_os_str().as_bytes(),
         crumbkit_durable::Mode::Private,

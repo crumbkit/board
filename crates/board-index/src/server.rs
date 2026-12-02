@@ -114,8 +114,7 @@ pub(crate) fn private_directory(directory: &Path) -> io::Result<&Path> {
 /// or the new ones.
 pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
     private_directory(file.parent().unwrap_or(Path::new(".")))?;
-    crumbkit_durable::write_atomically(file, bytes, crumbkit_durable::Mode::Private)?;
-    Ok(())
+    crate::state::write_durably(file, bytes, crumbkit_durable::Mode::Private)
 }
 
 /// The server file's bytes, or `None` when there is none. The file must be

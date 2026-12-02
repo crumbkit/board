@@ -29,8 +29,7 @@ fn file(directory: &Path, digest: &[u8]) -> PathBuf {
 pub fn cache(directory: &Path, digest: &[u8], answer: &[u8]) -> io::Result<()> {
     std::fs::create_dir_all(directory)?;
     let mode = crumbkit_durable::Mode::Private;
-    crumbkit_durable::write_atomically(&file(directory, digest), answer, mode)?;
-    Ok(())
+    crate::state::write_durably(&file(directory, digest), answer, mode)
 }
 
 #[cfg(test)]

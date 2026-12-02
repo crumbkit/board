@@ -47,7 +47,11 @@ fn a_replaced_file_whose_directory_refuses_a_new_file_keeps_its_old_bytes_and_on
     let file = shared.join("agent.plist");
     replace_file(&file, b"old", Mode::Umask).unwrap();
     refuse_new_files(&shared, true);
-    assert!(replace_file(&file, b"new", Mode::Umask).is_err());
+    let refused = replace_file(&file, b"new", Mode::Umask).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    let message = refused.to_string();
+    assert!(message.contains("agent.plist"), "{message}");
+    assert!(message.contains("Permission denied"), "{message}");
     assert_eq!(std::fs::read(&file).unwrap(), b"old");
     refuse_new_files(&shared, false);
     replace_file(&file, b"new", Mode::Umask).unwrap();
