@@ -10,7 +10,9 @@
 //! review gate's `unchanged_by` rule accepts it: it edits only paths a
 //! record-paths rule lists or the change's Markdown lifecycle doc, it
 //! cleanly merges the branch the mount follows, or a counted
-//! `changes/fix/v1` names it.
+//! `changes/fix/v1` names it on the first-parent chain after the head of
+//! the report it answers, before any later report with a critical, high
+//! or medium finding.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -54,8 +56,8 @@ pub struct Report {
     pub changes: bool,
     /// Its verdict approves.
     pub approves: bool,
-    /// It has a critical or high finding, or one of a severity this Board
-    /// does not know.
+    /// It has a critical or high finding, or one with no severity or a
+    /// severity this Board does not know.
     pub blocking: bool,
     pub range: String,
     pub patch_ids: Vec<String>,
@@ -332,10 +334,24 @@ fn accept(
         })
         .filter_map(|(_, body)| Some(reviewed_head(body)?.as_str()?.to_owned()))
         .collect();
+    let rechecked: Vec<String> = (found.records.of_type(REPORT_TYPE))
+        .filter(|(_, body)| needs_recheck(body))
+        .filter_map(|(_, body)| Some(reviewed_head(body)?.as_str()?.to_owned()))
+        .collect();
     let mut fixed: Vec<(String, String)> = Vec::new();
     for head in &heads {
-        let (counted, refused) = fixes(found, &[REPORT_TYPE], head);
-        fixed.extend(counted);
+        let (counted, mut refused) = fixes(found, &[REPORT_TYPE], head);
+        let reach = reach(host, at, head, &coverage.head, &rechecked);
+        for (path, named) in counted {
+            if reach.iter().any(|each| is(&named, each)) {
+                fixed.push((path, named));
+            } else if uncovered.iter().any(|each| is(&named, each)) {
+                refused.push(format!(
+                    "{path} names {named}, which is not after {head} on the first-parent chain \
+                     before a later report with a critical, high or medium finding"
+                ));
+            }
+        }
         for why in refused {
             if !coverage.open.contains(&why) {
                 coverage.open.push(why);
@@ -355,7 +371,7 @@ fn accept(
             continue;
         }
         let fix = (fixed.iter())
-            .find(|(_, named)| same_commit(Some(&Value::from(named.as_str())), &commit))
+            .find(|(_, named)| is(named, &commit))
             .map(|(path, _)| path.clone());
         let by = fix.unwrap_or_else(|| match steps.first() {
             Some(Step::Merge { .. }) => format!("a clean merge of {}", at.follow),
@@ -364,6 +380,40 @@ fn accept(
         coverage.allowed.push(Allowed { commit, by });
     }
     Ok(())
+}
+
+/// The commits a fix round of the report at `from` can reach, as the
+/// review gate's walk reads them: the first-parent chain after `from` to
+/// `head`, oldest first, up to the first commit that a report in
+/// `rechecked` reviews. That report found something a fix needs reviewed
+/// again, so the round ends there. A `from` that is not on the chain, as
+/// after a rebase, reaches nothing.
+fn reach(
+    host: &dyn Host,
+    at: &Mounted,
+    from: &str,
+    head: &str,
+    rechecked: &[String],
+) -> Vec<String> {
+    let steps = after(host, at, from, head).unwrap_or_default();
+    let chain = steps.into_iter().map(|step| match step {
+        Step::Edit { commit, .. } | Step::Merge { commit, .. } => commit,
+    });
+    chain
+        .take_while(|commit| !rechecked.iter().any(|each| is(each, commit)))
+        .collect()
+}
+
+/// Whether a report needs its fix range reviewed again: it has a finding
+/// that is not low, as decision 4230 asks of a medium one.
+fn needs_recheck(body: &Map<String, Value>) -> bool {
+    objects(body, "findings")
+        .any(|finding| finding.get("severity").and_then(Value::as_str) != Some("low"))
+}
+
+/// Whether the commit names `one` and `other`, either abbreviated, are one.
+fn is(one: &str, other: &str) -> bool {
+    same_commit(Some(&Value::from(one)), other)
 }
 
 /// Why a change's commits cannot be read, as a refusal with `code`.

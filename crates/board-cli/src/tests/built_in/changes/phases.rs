@@ -3129,6 +3129,65 @@ fn land_misses_a_fix_of_a_report_with_a_high_finding_and_passes_with_a_fresh_rep
     covered_status(&board, "pass");
 }
 
+/// The fixture of review /reviews/board-490/report: R1 at h1 has only a
+/// low finding, R2 at h2 reviews h1..h2, and a fix record answering R1
+/// names c3, pushed after h2. When R2 has a medium finding, R1's fix round
+/// ended at R2, so c3 needs a recheck; when R2 has only a low finding, the
+/// fix of R1 still counts.
+#[test]
+fn land_misses_a_fix_of_an_older_report_pushed_after_a_later_report_with_a_medium_finding_and_passes_after_one_with_a_low()
+ {
+    for (severity, status) in [("medium", "missing"), ("low", "pass")] {
+        let board = Changes::new();
+        let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+        board.write(
+            "r/1.json",
+            &finding_report(&first, "approve", &base, &["low"]),
+        );
+        let second = board.commit(&[("src/b.rs", "b\n")], None);
+        board.write(
+            "r/2.json",
+            &finding_report(&second, "approve", &first, &[severity]),
+        );
+        let third = board.commit(&[("src/a.rs", "fixed\n")], None);
+        let record = fixing(&board, "/r/1", &third);
+        landing_at(&board, &third, &["/r/1", "/r/2", record]);
+        let said = covered_status(&board, status);
+        if status == "missing" {
+            assert!(said.contains(&third), "{said}");
+            assert!(said.contains(&format!("{second}..{third}")), "{said}");
+        }
+    }
+}
+
+/// A fix record answers findings in what its report read, so it cannot
+/// stand in for a review of a commit before the report's head that the
+/// report's range left out. Its twin names a commit after the head.
+#[test]
+fn land_misses_a_fix_record_naming_a_commit_before_its_reports_head_and_passes_one_after_it() {
+    let board = Changes::new();
+    let (_, skipped) = board.edited(&[("src/a.rs", "a\n")]);
+    let reviewed = board.commit(&[("src/b.rs", "b\n")], None);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &skipped, &["low"]),
+    );
+    let record = fixing(&board, "/r/1", &skipped);
+    landing_at(&board, &reviewed, &["/r/1", record]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&skipped), "{said}");
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &base, &["low"]),
+    );
+    let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+    let record = fixing(&board, "/r/1", &fix);
+    landing_at(&board, &fix, &["/r/1", record]);
+    covered_status(&board, "pass");
+}
+
 #[test]
 fn land_passes_a_later_commit_to_a_record_path_and_misses_one_to_the_changelog() {
     let board = Changes::new();
