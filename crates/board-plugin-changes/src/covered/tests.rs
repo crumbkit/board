@@ -100,3 +100,25 @@ fn the_range_to_review_starts_at_the_commit_before_the_first_uncovered_one_and_n
     assert_eq!(coverage(&["a"]).range().as_deref(), Some("base..c"));
     assert_eq!(coverage(&[]).range(), None);
 }
+
+/// A finding that is not low ends an earlier report's fix round: critical,
+/// high, medium, one with no severity and one of a severity this Board does
+/// not know. A low finding, and no finding, do not.
+#[test]
+fn a_report_needs_a_recheck_for_any_finding_but_a_low_one_and_not_for_low_or_no_findings() {
+    let with = |findings: Value| {
+        let Value::Object(body) = json!({"findings": findings}) else {
+            unreachable!()
+        };
+        needs_recheck(&body)
+    };
+    for severity in ["critical", "high", "medium", "severe"] {
+        assert!(
+            with(json!([{"severity": severity, "text": "A."}])),
+            "{severity}"
+        );
+    }
+    assert!(with(json!([{"text": "A finding with no severity."}])));
+    assert!(!with(json!([{"severity": "low", "text": "A."}])));
+    assert!(!with(json!([])));
+}

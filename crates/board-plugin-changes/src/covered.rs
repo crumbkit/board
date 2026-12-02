@@ -11,8 +11,8 @@
 //! record-paths rule lists or the change's Markdown lifecycle doc, it
 //! cleanly merges the branch the mount follows, or a counted
 //! `changes/fix/v1` names it on the first-parent chain after the head of
-//! the report it answers, before any later report with a critical, high
-//! or medium finding.
+//! the report it answers, before any report at or after that head with a
+//! critical, high or medium finding.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -348,7 +348,7 @@ fn accept(
             } else if uncovered.iter().any(|each| is(&named, each)) {
                 refused.push(format!(
                     "{path} names {named}, which is not after {head} on the first-parent chain \
-                     before a later report with a critical, high or medium finding"
+                     before a report at or after {head} with a critical, high or medium finding"
                 ));
             }
         }
@@ -382,11 +382,12 @@ fn accept(
     Ok(())
 }
 
-/// The commits a fix round of the report at `from` can reach, as the
-/// review gate's walk reads them: the first-parent chain after `from` to
-/// `head`, oldest first, up to the first commit that a report in
-/// `rechecked` reviews. That report found something a fix needs reviewed
-/// again, so the round ends there. A `from` that is not on the chain, as
+/// The commits a fix round of the report at `from` can reach: the
+/// first-parent chain after `from` to `head`, oldest first, up to the first
+/// commit that a report in `rechecked` reviews. That report found something
+/// a fix needs reviewed again, so the round ends there; a report in
+/// `rechecked` at `from` itself, such as a second reviewer's of the same
+/// head, ends it before it starts. A `from` that is not on the chain, as
 /// after a rebase, reaches nothing.
 fn reach(
     host: &dyn Host,
@@ -395,6 +396,9 @@ fn reach(
     head: &str,
     rechecked: &[String],
 ) -> Vec<String> {
+    if rechecked.iter().any(|each| is(each, from)) {
+        return Vec::new();
+    }
     let steps = after(host, at, from, head).unwrap_or_default();
     let chain = steps.into_iter().map(|step| match step {
         Step::Edit { commit, .. } | Step::Merge { commit, .. } => commit,

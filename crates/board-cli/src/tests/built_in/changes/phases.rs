@@ -3129,15 +3129,28 @@ fn land_misses_a_fix_of_a_report_with_a_high_finding_and_passes_with_a_fresh_rep
     covered_status(&board, "pass");
 }
 
+/// Each finding a later or same-head report can hold that ends an earlier
+/// report's fix round, as decision 4230 asks of a medium one, and the
+/// status the land check gives: a critical, high or medium finding ends
+/// the round, and a low one does not. A report whose finding has no
+/// severity fails its schema, so Board never reads it as attached; the
+/// unit test of `needs_recheck` covers that case.
+const ROUND_ENDERS: [(&str, &str); 4] = [
+    ("critical", "missing"),
+    ("high", "missing"),
+    ("medium", "missing"),
+    ("low", "pass"),
+];
+
 /// The fixture of review /reviews/board-490/report: R1 at h1 has only a
 /// low finding, R2 at h2 reviews h1..h2, and a fix record answering R1
-/// names c3, pushed after h2. When R2 has a medium finding, R1's fix round
-/// ended at R2, so c3 needs a recheck; when R2 has only a low finding, the
-/// fix of R1 still counts.
+/// names c3, pushed after h2. When R2 has a critical, high or medium
+/// finding, R1's fix round ended at R2, so c3 needs a recheck;
+/// when R2 has only a low finding, the fix of R1 still counts.
 #[test]
 fn land_misses_a_fix_of_an_older_report_pushed_after_a_later_report_with_a_medium_finding_and_passes_after_one_with_a_low()
  {
-    for (severity, status) in [("medium", "missing"), ("low", "pass")] {
+    for (severity, status) in ROUND_ENDERS {
         let board = Changes::new();
         let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
         board.write(
@@ -3149,13 +3162,49 @@ fn land_misses_a_fix_of_an_older_report_pushed_after_a_later_report_with_a_mediu
             "r/2.json",
             &finding_report(&second, "approve", &first, &[severity]),
         );
+        // A clean report of h1..h2, so h2 is covered whatever R2 holds and
+        // only the end of R1's fix round decides c3.
+        board.write("r/3.json", &approving(&second, &first));
         let third = board.commit(&[("src/a.rs", "fixed\n")], None);
         let record = fixing(&board, "/r/1", &third);
-        landing_at(&board, &third, &["/r/1", "/r/2", record]);
-        let said = covered_status(&board, status);
+        landing_at(&board, &third, &["/r/1", "/r/2", "/r/3", record]);
+        let check = covered_check(&board);
+        assert_eq!(check["status"], status, "{severity:?}: {check}");
+        let said = check["detail"].to_string() + &check["remedy"].to_string();
         if status == "missing" {
-            assert!(said.contains(&third), "{said}");
+            assert!(said.contains(&third), "{severity:?}: {said}");
             assert!(said.contains(&format!("{second}..{third}")), "{said}");
+        }
+    }
+}
+
+/// The probe of review /reviews/board-490-r2/report: R1 and R2 both review
+/// h1, R1 with only a low finding, and a fix record answering R1 names c2.
+/// When R2 has a critical, high or medium finding, the fix round ends at
+/// h1 and c2 needs a recheck; when R2 has only a low finding,
+/// the fix of R1 counts.
+#[test]
+fn land_misses_a_fix_of_a_report_when_another_report_of_the_same_head_has_a_medium_finding_and_passes_when_it_has_a_low()
+ {
+    for (severity, status) in ROUND_ENDERS {
+        let board = Changes::new();
+        let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+        board.write(
+            "r/1.json",
+            &finding_report(&first, "approve", &base, &["low"]),
+        );
+        board.write(
+            "r/2.json",
+            &finding_report(&first, "approve", &base, &[severity]),
+        );
+        let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+        let record = fixing(&board, "/r/1", &fix);
+        landing_at(&board, &fix, &["/r/1", "/r/2", record]);
+        let check = covered_check(&board);
+        assert_eq!(check["status"], status, "{severity:?}: {check}");
+        let said = check["detail"].to_string() + &check["remedy"].to_string();
+        if status == "missing" {
+            assert!(said.contains(&fix), "{severity:?}: {said}");
         }
     }
 }
