@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use crate::frontmatter::with_keys;
 use crate::{refusal, refused};
 
+#[cfg(test)]
+mod tests;
+
 /// What becomes of one record.
 #[derive(Clone, Debug, Default)]
 struct Edit {
@@ -78,17 +81,8 @@ impl Edits {
                 Delete::Keep | Delete::Read => read.push((path, edit)),
             }
         }
-        let paths: Vec<LogicalPath> = (read.iter())
-            .map(|(path, _)| {
-                path.parse().map_err(|_| {
-                    refusal(
-                        "projects::migrate::path",
-                        (*path).clone(),
-                        &[("path", path)],
-                    )
-                })
-            })
-            .collect::<Result<_, _>>()?;
+        let named: Vec<&String> = read.iter().map(|(path, _)| *path).collect();
+        let paths = parsed(&named)?;
         let answers =
             (host.get_each(&paths)).map_err(|error| refused("get", &error.refusal("get")))?;
         for ((path, edit), answer) in read.into_iter().zip(answers) {
@@ -107,8 +101,8 @@ impl Edits {
             }
             // Board's paths are case-sensitive, and a JSON record's logical
             // path drops `.json`, so only a lowercase `.md` names Markdown.
-            let markdown = matches!(path.rsplit_once('.'), Some((_, "md")));
-            if markdown {
+            let is_markdown = matches!(path.rsplit_once('.'), Some((_, "md")));
+            if is_markdown {
                 let text = String::from_utf8_lossy(&report.bytes);
                 let mut keys: Vec<String> = (edit.changes.iter())
                     .map(|(pointer, _)| top(pointer))
@@ -117,13 +111,7 @@ impl Edits {
                 let values: Vec<(&str, Option<Value>)> = (keys.iter())
                     .map(|key| (key.as_str(), record.get(key).cloned()))
                     .collect();
-                let edited = with_keys(&text, &values).ok_or_else(|| {
-                    refusal(
-                        "projects::migrate::path",
-                        format!("{path} has no frontmatter block migrate can edit"),
-                        &[("path", path)],
-                    )
-                })?;
+                let edited = markdown(path, &text, &values)?;
                 lines.push(json!({"path": path, "expect": blob, "text": edited}));
             } else {
                 if let (Some(id), Some(fields)) = (&report.id, record.as_object_mut()) {
@@ -134,6 +122,38 @@ impl Edits {
         }
         Ok(lines)
     }
+}
+
+/// Each of `paths` as a logical path, or `projects::migrate::path` for
+/// the first that is none.
+fn parsed(paths: &[&String]) -> Result<Vec<LogicalPath>, PluginError> {
+    (paths.iter())
+        .map(|path| {
+            path.parse().map_err(|_| {
+                refusal(
+                    "projects::migrate::path",
+                    format!("{path} is not a path in the board"),
+                    &[("path", path)],
+                )
+            })
+        })
+        .collect()
+}
+
+/// The Markdown `text` at `path` with `values` set in its frontmatter, or
+/// `projects::migrate::path` when it has no frontmatter block.
+fn markdown(
+    path: &str,
+    text: &str,
+    values: &[(&str, Option<Value>)],
+) -> Result<String, PluginError> {
+    with_keys(text, values).ok_or_else(|| {
+        refusal(
+            "projects::migrate::path",
+            format!("{path} has no frontmatter block migrate can edit"),
+            &[("path", path)],
+        )
+    })
 }
 
 /// The top-level key a JSON pointer starts at.

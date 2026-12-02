@@ -304,3 +304,22 @@ fn check_lists_each_kind_of_problem_and_exits_1_and_a_clean_board_exits_0() {
         "{document}"
     );
 }
+
+#[test]
+fn edit_refuses_a_project_in_a_mounted_board_and_edits_its_own_twin() {
+    let boards = committing();
+    let refused = boards.refused(
+        "edit",
+        &json!({"path": "/repos/notes/projects/team.md", "title": "Crew"}),
+    );
+    assert_eq!(refused["code"], "projects::project::not_local", "{refused}");
+    assert_eq!(
+        boards.listed("/repos/notes/projects/team.md")["title"],
+        "Team"
+    );
+    boards.call(
+        "edit",
+        &json!({"path": "/projects/board.md", "title": "Crew"}),
+    );
+    assert_eq!(boards.listed("/projects/board.md")["title"], "Crew");
+}
