@@ -69,6 +69,18 @@ test('a session in a board starts with the block load wrote, read once in its di
   })
 })
 
+test('a block that says the personal board could not be read reaches the session as load wrote it', async ($, on) => {
+  const missing =
+    "The personal board's preferences are missing from this block, because it could not be read " +
+    '(board::config::not_found); `board --personal preferences load` shows why: no personal board is at /gone\n'
+  const text = HEADER + missing + `${LINES[2]}\n`
+  engine(on, { exitCode: 0, stdout: report(text) })
+  await start($)
+  const context = await first($)
+  expect(context.blocks[1]?.text).toBe(text.trimEnd())
+  expect(context.blocks[1]?.text).toContain("The personal board's preferences are missing")
+})
+
 test('a directory no board holds loads the personal board, and no personal board adds no block', async ($, on) => {
   const { ran } = engine(on, { exitCode: 1, stdout: NOT_FOUND }, { exitCode: 0, stdout: report(block([2])) })
   await start($)

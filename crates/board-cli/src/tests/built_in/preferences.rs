@@ -238,6 +238,41 @@ fn a_session_loads_the_preferences_of_the_board_that_holds_its_directory_and_the
         "{text}"
     );
     assert_eq!(in_team["unread"], json!([]));
+    assert!(!text.contains("preferences are missing"), "{text}");
+}
+
+/// The known boards file names a personal board that cannot be opened, so
+/// a session in the second board gets its own board's preferences and a
+/// line saying the personal board's are missing, with Board's code.
+#[test]
+fn a_session_whose_personal_board_cannot_be_opened_is_told_that_board_s_preferences_are_missing() {
+    let (personal, parent, team) = boards();
+    personal.write("preferences/a-all.md", &preference("a-all", ""));
+    put(
+        &team,
+        "preferences/c-team.md",
+        &preference("c-team", &on_board(TEAM_ID)),
+    );
+    let gone = parent.path().join("gone");
+    let known = json!({
+        "boards": [team.display().to_string()],
+        "personal": gone.display().to_string(),
+    });
+    personal
+        .xdg
+        .write("board/config.json", Item::File(&known.to_string()));
+    let output = personal.answered(&team, "load", &json!({}));
+    assert_eq!(shown(&output), rows(&[("c-team", TEAM)]));
+    assert_eq!(output["unread"][0]["board"], "personal", "{output}");
+    let code = output["unread"][0]["code"].as_str().unwrap();
+    let text = output["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!(
+            "The personal board's preferences are missing from this block, because it could not \
+             be read ({code}); `board --personal preferences load` shows why: "
+        )),
+        "{text}"
+    );
 }
 
 #[test]

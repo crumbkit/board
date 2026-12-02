@@ -66,9 +66,17 @@ pub(crate) struct Applied {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Unread {
-    board: String,
-    code: String,
-    message: String,
+    pub(crate) board: String,
+    pub(crate) code: String,
+    pub(crate) message: String,
+}
+
+/// What the block cannot list: how many files in /preferences are not
+/// typed preferences, and the boards that could not be read.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Gaps<'a> {
+    pub(crate) skipped: usize,
+    pub(crate) unread: &'a [Unread],
 }
 
 /// The session's facets, the block, the preferences it lists and those it
@@ -145,7 +153,10 @@ pub(crate) fn load(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         asked.role.as_deref(),
         &applied,
         mark,
-        skipped.len(),
+        Gaps {
+            skipped: skipped.len(),
+            unread: &unread,
+        },
         max_count,
         max_bytes,
     );
@@ -286,17 +297,29 @@ fn header(facets: &Facets, role: Option<&str>, mark: bool) -> String {
 }
 
 /// The block's text, and how many of `applied` it lists, within
-/// `max_count` lines and `max_bytes` bytes. `skipped` files are counted.
+/// `max_count` lines and `max_bytes` bytes. Each board of `gaps` that
+/// could not be read is named, and its skipped files are counted.
 pub(crate) fn block(
     facets: &Facets,
     role: Option<&str>,
     applied: &[Applied],
     mark: bool,
-    skipped: usize,
+    gaps: Gaps<'_>,
     max_count: usize,
     max_bytes: usize,
 ) -> (String, usize) {
     let mut out = header(facets, role, mark);
+    for unread in gaps.unread {
+        let _ = writeln!(
+            out,
+            "The {} board's preferences are missing from this block, because it could not be read \
+             ({}); `board --personal preferences load` shows why: {}",
+            unread.board,
+            unread.code,
+            cut(unread.message.trim())
+        );
+    }
+    let skipped = gaps.skipped;
     let mut shown = 0;
     for row in applied {
         let line = line(row, mark);

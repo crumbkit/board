@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::find::{rank, tokens};
-use crate::load::{Applied, Found, block, cut, resolve};
+use crate::load::{Applied, Found, Gaps, Unread, block, cut, resolve};
 use crate::migrate::migrated;
 use crate::records::{Values, When};
 use crate::session::{Facets, board_name};
@@ -287,6 +287,14 @@ fn roles_and_priority_order_the_preferences_and_a_role_s_own_come_first() {
     assert_eq!(order(Some("orchestrator")), ["mmm-high", "aaa-plain"]);
 }
 
+/// `count` skipped files and no board left unread.
+fn skipped(count: usize) -> Gaps<'static> {
+    Gaps {
+        skipped: count,
+        unread: &[],
+    }
+}
+
 fn applied(count: usize, description: &str) -> Vec<Applied> {
     (0..count)
         .map(|at| Applied {
@@ -302,7 +310,15 @@ fn applied(count: usize, description: &str) -> Vec<Applied> {
 #[test]
 fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
     let session = facets(HOME, None, &[]);
-    let (text, shown) = block(&session, None, &applied(5, "Rule."), false, 0, 3, 9_000);
+    let (text, shown) = block(
+        &session,
+        None,
+        &applied(5, "Rule."),
+        false,
+        skipped(0),
+        3,
+        9_000,
+    );
     assert_eq!((shown, text.matches("\n- ").count()), (3, 3));
     assert!(text.contains("2 more preferences are not shown"), "{text}");
     assert!(
@@ -315,7 +331,7 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
             None,
             &applied(80, &"y".repeat(120)),
             false,
-            3,
+            skipped(3),
             45,
             limit,
         );
@@ -323,7 +339,7 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
         assert!(text.contains("more preferences are not shown"), "{limit}");
         assert_eq!(shown == 45, limit == 9_000, "{limit}: {shown}");
     }
-    let (text, shown) = block(&session, Some("lead"), &[], false, 2, 45, 9_000);
+    let (text, shown) = block(&session, Some("lead"), &[], false, skipped(2), 45, 9_000);
     assert_eq!(shown, 0);
     assert!(
         text.starts_with(&format!(
@@ -337,7 +353,7 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
         board: None,
         ..session.clone()
     };
-    let (text, _) = block(&no_id, None, &[], false, 0, 45, 9_000);
+    let (text, _) = block(&no_id, None, &[], false, skipped(0), 45, 9_000);
     assert!(
         text.starts_with(
             "The owner's preferences for this session (board home, which holds no board id, so a \
@@ -349,7 +365,7 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
         name: None,
         ..no_id
     };
-    let (text, _) = block(&outside, None, &[], false, 0, 45, 9_000);
+    let (text, _) = block(&outside, None, &[], false, skipped(0), 45, 9_000);
     assert!(
         text.starts_with(
             "The owner's preferences for this session (no board holds this directory, so a \
@@ -357,6 +373,41 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
         ),
         "{text}"
     );
+}
+
+#[test]
+fn the_block_names_a_board_it_could_not_read_and_says_nothing_of_one_it_read() {
+    let session = facets(STUDIO, None, &[]);
+    let unread = [Unread {
+        board: "personal".to_owned(),
+        code: "board::config::not_found".to_owned(),
+        message: "no personal board is at /gone".to_owned(),
+    }];
+    let gaps = Gaps {
+        skipped: 0,
+        unread: &unread,
+    };
+    let (text, shown) = block(&session, None, &applied(2, "Rule."), true, gaps, 45, 9_000);
+    assert_eq!(shown, 2);
+    assert!(
+        text.contains(
+            "\nThe personal board's preferences are missing from this block, because it could not \
+             be read (board::config::not_found); `board --personal preferences load` shows why: no \
+             personal board is at /gone\n"
+        ),
+        "{text}"
+    );
+    let (read, _) = block(
+        &session,
+        None,
+        &applied(2, "Rule."),
+        true,
+        skipped(0),
+        45,
+        9_000,
+    );
+    assert!(!read.contains("missing"), "{read}");
+    assert_eq!(text.lines().count(), read.lines().count() + 1, "{text}");
 }
 
 #[test]
@@ -508,11 +559,36 @@ fn a_board_other_than_the_personal_board_is_labelled_by_its_directory() {
 fn the_block_s_fixed_text_and_each_line_keep_the_mod_context_budget() {
     let session = facets(HOME, None, &[]);
     let words = |text: &str| text.split_whitespace().count();
-    for (role, mark, skipped) in [(None, false, 0), (Some("orchestrator"), true, 2)] {
-        let (fixed, _) = block(&session, role, &[], mark, skipped, 45, 9_000);
+    let unread = [Unread {
+        board: "personal".to_owned(),
+        code: "board::config::not_found".to_owned(),
+        message: "word ".repeat(100),
+    }];
+    let gaps = [
+        (None, false, skipped(0)),
+        (Some("orchestrator"), true, skipped(2)),
+        (
+            Some("orchestrator"),
+            true,
+            Gaps {
+                skipped: 2,
+                unread: &unread,
+            },
+        ),
+    ];
+    for (role, mark, gaps) in gaps {
+        let (fixed, _) = block(&session, role, &[], mark, gaps, 45, 9_000);
         assert!(words(&fixed) <= 400, "{fixed}");
     }
-    let (with_rest, _) = block(&session, None, &applied(3, "Rule."), false, 0, 1, 9_000);
+    let (with_rest, _) = block(
+        &session,
+        None,
+        &applied(3, "Rule."),
+        false,
+        skipped(0),
+        1,
+        9_000,
+    );
     assert!(words(&with_rest) <= 400, "{with_rest}");
     let longest = crate::load::line(&applied(1, &"a ".repeat(200))[0], true);
     assert!(words(&longest) <= 60, "{longest}");

@@ -58,8 +58,8 @@ The full text: the rule, why the owner wants it, and how to apply it.
   its `board`, `path`, `name`, `description` and `conflicts`. `skipped`
   lists the files in `/preferences` that are not typed preferences, with
   Board's code or `preferences::record::untyped`, and `unread` each board
-  that could not be read, such as a personal board Board cannot find. It
-  reads the board the call opened and the personal board. When no board
+  that could not be read, such as a personal board Board cannot find; the
+  block names each such board and Board's code. It reads the board the call opened and the personal board. When no board
   holds or mounts the caller's directory, as when a session outside every
   board runs `board --personal preferences load`, or the board holds no
   id, the `board` facet is null and no preference that sets `when.board`
