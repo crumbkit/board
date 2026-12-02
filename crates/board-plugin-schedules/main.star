@@ -90,7 +90,7 @@ def readable(body):
     if type(body.get("summary")) != "string" or type(body.get("grace")) != "string" or type(cadence) != "dict":
         return unreadable
     for key, value in cadence.items():
-        if key not in CADENCE_FIELDS or type(value) != "string":
+        if key not in CADENCE_FIELDS or (value != None and type(value) != "string"):
             return unreadable
     for key in ["harness", "machine"]:
         if body.get(key) != None and type(body[key]) != "string":

@@ -655,6 +655,7 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
+ "board-plugin-code",
  "board-validate",
  "schemars",
  "serde",

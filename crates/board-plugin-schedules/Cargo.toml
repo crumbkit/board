@@ -16,6 +16,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+board-plugin-code.workspace = true
 board-validate.workspace = true
 
 [lints]
