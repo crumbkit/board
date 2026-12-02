@@ -871,7 +871,7 @@ fn board_rules_check_fails_a_contains_rule_a_file_lacks_and_passes_its_twin_and_
         [
             (
                 &json!("/rules/gate"),
-                &json!([{"line": 1, "files": ["/conf/b.toml"], "omitted": null}])
+                &json!([{"line": 1, "files": ["/conf/b.toml"], "repositories": [], "omitted": null}])
             ),
             (&json!("/rules/gate-a"), &json!([])),
         ],

@@ -15785,6 +15785,7 @@
         ],
         "requires": [
           [
+            "binary",
             "each",
             "files",
             "kind",
@@ -15796,6 +15797,11 @@
             "show",
             "unreadable"
           ]
+        ]
+      },
+      "output.contains[].binary": {
+        "type": [
+          "integer"
         ]
       },
       "output.contains[].close": {
@@ -15835,7 +15841,8 @@
           [
             "files",
             "line",
-            "omitted"
+            "omitted",
+            "repositories"
           ]
         ]
       },
@@ -15860,9 +15867,24 @@
           "null"
         ]
       },
+      "output.contains[].lacking[].repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[].repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.contains[].missing": {
         "type": [
-          "boolean"
+          "array"
+        ]
+      },
+      "output.contains[].missing[]": {
+        "type": [
+          "string"
         ]
       },
       "output.contains[].omitted": {

@@ -125,15 +125,15 @@ pub(crate) fn file_rows(
         .collect();
     let (budgets, versions) = measured(&readings, &budgeted, controls)?;
     let patterns = patterns::patterned(host, &readings, &read_by, controls)?;
-    let contains = contains::contained(host, &readings, &read_by, controls)?;
-    let tree_rules: Vec<&String> = (applying.iter().copied())
-        .filter(|logical| trees::reads(&controls[*logical]))
-        .collect();
     let scope = Scope {
         path: reach.path,
         mounts: reach.mounts,
         files: reach.files,
     };
+    let contains = contains::contained(host, &readings, &read_by, controls, &scope)?;
+    let tree_rules: Vec<&String> = (applying.iter().copied())
+        .filter(|logical| trees::reads(&controls[*logical]))
+        .collect();
     let trees = trees::treed(host, &readings, &tree_rules, controls, &scope)?;
     Ok(FileRows {
         budgets,

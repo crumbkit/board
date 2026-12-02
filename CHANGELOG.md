@@ -6,13 +6,17 @@
   out of a pattern rule, and can budget lines or each directory. These
   are additions to `rules/rule/v2`. A `contains` checker names a file of
   regular expressions, one per line, that the files the rule reaches must
-  match: with `each` true every file must match every expression, and
-  with `each` false, the default, some file must match each one. A
-  contains rule whose paths reach no file is missing, as an exists rule
-  is. `board rules check` lists contains rules in a new `contains` list,
-  with each lacking expression's line in the pattern file and, for `each`,
-  the files that lack it, at most 20 of each with a count of the rest,
-  and never quotes the expression. A pattern checker's optional `except`
+  match, judged in each repository on its own as an exists rule is: with
+  `each` true every file must match every expression, and with `each`
+  false, the default, some file in each repository must match each one.
+  A contains rule is missing in each repository it names where its paths
+  reach no file, and leaves out and counts binary files. `board rules
+  check` lists contains rules in a new `contains` list, with each lacking
+  expression's line in the pattern file and the files (for `each`) or the
+  repositories that lack it, at most 20 of each with a count of the rest,
+  and never quotes the expression. A check of a folder inside a
+  repository judges a contains rule by every file it reaches in that
+  repository. A pattern checker's optional `except`
   holds GLOB patterns, from the board's root like `paths`, for files the
   pattern does not apply to. A budget's `unit` can be `lines`, counting
   each newline and a last line with none, which a tree rule's `unit` also
@@ -22,8 +26,9 @@
   contains rule to each part and a lines budget to its text. In
   `rules/report/v3` a contains rule's result is `within`, `missing` or
   the new `lacking`, with each row's new `lacking` list and a `lacking`
-  count in each group. The rules Claude Code mod does not show contains
-  rules yet.
+  count in each group. The rules Claude Code mod lists contains rules in
+  session context, with every expression found, the number lacking, or
+  the repositories missing.
 - A workspace joins a project through places. `board places attach-project
   --project <name>` writes a `places/workspace-project/v1` record at
   `/places/<machine>/<workspace>/projects/<name>`, finding the workspace as
@@ -39,7 +44,6 @@
   keeps one project's joins. `list` now leaves out joins whose workspace is
   archived, change joins included, and counts only the rows it shows;
   `--archived` lists them as before.
-||||||| parent of a2f7d43a1 (A rule can require that files contain a pattern, leave owner files out of a pattern, and budget lines or each directory)
 - A new built-in plugin, `projects`, reads projects. A project is a
   Markdown record at `/projects/<name>.md` whose frontmatter is a
   `projects/project/v1` record and whose body is its brief: `title`,

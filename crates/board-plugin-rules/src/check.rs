@@ -338,13 +338,15 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         return Err(degraded(&own_broken));
     }
     mounted.merge_into(&mut controls);
+    let mounts = trees::mounts(host, &controls)?;
+    let mut reached = reach(host, &scope, &controls)?;
+    contains::widen(host, &scope, &mounts, &controls, &mut reached)?;
     let Reached {
         files,
         unnamed,
         unreadable,
         mut applying,
-    } = reach(host, &scope, &controls)?;
-    let mounts = trees::mounts(host, &controls)?;
+    } = reached;
     trees::add_holding(&mut applying, &controls, &mounts, &scope);
     let applying: Vec<&String> = applying.iter().collect();
     let within = readings::Reach {

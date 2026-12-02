@@ -103,7 +103,10 @@ fn contains_row(
     refused: &mut Vec<Refused>,
 ) -> Row {
     let mut row = Row::of(&place.id(&contained.rule, source), source, Some(control));
+    let home_path = home.path.to_string();
+    // A lack in another repository than `home` is that repository's row's.
     row.lacking = (contained.lacking.iter())
+        .filter(|lack| contained.each || lack.repositories.contains(&home_path))
         .map(|lack| Lack {
             line: count(lack.line),
             files: place.all_relative(&lack.files),
@@ -111,7 +114,7 @@ fn contains_row(
         })
         .collect();
     row.omitted.lacking = count(contained.omitted.unwrap_or(0));
-    row.result = if contained.missing {
+    row.result = if contained.missing.contains(&home_path) {
         row.missing = vec![home.name.to_owned()];
         Outcome::Missing
     } else if row.lacking.is_empty() {

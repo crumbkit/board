@@ -132,13 +132,15 @@ such as a pull request body, instead of files.
   - A contains checker, `rules/rule/v2` only, such as
     `{"check": "contains", "file": "/patterns/gates.txt", "each": true}`,
     names a file of regular expressions, one per line, in the pattern
-    checker's syntax, that the files the rule reaches must match. With
+    checker's syntax, that the files the rule reaches must match. Each
+    repository is judged on its own, as an exists rule judges it. With
     `each` true, every file must match every expression; with `each`
-    false, the default, some file must match each one. A rule whose
-    `paths` reach no file is missing, as an exists rule is, and applies
-    under any path that holds a repository it names. A finding names the
-    expression by its line in the file and never quotes it or the files'
-    text.
+    false, the default, some file in each repository must match each one.
+    A rule is missing in each repository it names where its `paths` reach
+    no file, as an exists rule is, and applies under any path that holds
+    a repository it names. A binary file, one with a NUL byte in its first
+    8 KB, is left out and counted. A finding names the expression by its
+    line in the file and never quotes it or the files' text.
 
   A checker holds `check` and the fields of its kind alone, and is never null.
   A pattern or contains checker's `file` and a judged checker's `rubric` are references, so
@@ -450,12 +452,17 @@ field.
   path checked. An exists rule applies under any path that holds a
   repository it names, so its row is present even when no file matches.
   `contains` holds each contains rule that names `paths`, with `each`,
-  `files`, the number of its files under the path that were read,
-  `missing`, true when its paths reach no file there, and `lacking`, each
-  expression the files lack, at most 20 with `omitted` counting the rest:
-  its `line` in the pattern file and, for an `each` rule, the first 20
-  `files` that lack it with `omitted` counting the rest. A file with a
-  NUL byte in its first 8 KB counts as read and matches nothing.
+  `files`, the number of its text files that were read, `binary`, the
+  number left out because a NUL byte lies in their first 8 KB, `missing`,
+  each repository under the path that the rule names and reaches no file
+  in, and `lacking`, each expression the files lack, at most 20 with
+  `omitted` counting the rest: its `line` in the pattern file and, for an
+  `each` rule, the first 20 `files` that lack it, or otherwise the first
+  20 `repositories` in which no file matches it, with `omitted` counting
+  the rest. A check of a path inside a repository, below its root, judges
+  a contains rule that reaches a file there by every file the rule
+  reaches in that repository, so a matching file in another folder of
+  the repository counts.
   `stated` holds the rest,
   with their `paths` patterns and `files`, the number of their files under
   the path, so the output stays short; `board get <rule>` shows its
@@ -656,7 +663,8 @@ field.
     broken links, and `within` otherwise, an exists rule `missing` when the
     repository holds none of its files and `within` otherwise, a contains
     rule `missing` when the repository holds none of its files, `lacking`
-    when its files lack an expression and `within` otherwise, a zero rule
+    when the repository's files lack an expression and `within` otherwise,
+    a zero rule
     takes its state, a rule this command does not measure is `written`, and
     a degraded rule, an invalid capture or pattern, an unreadable pattern
     file or an unreadable file is `unreadable` with its `code`. An exists
