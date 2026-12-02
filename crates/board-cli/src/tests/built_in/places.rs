@@ -275,7 +275,7 @@ fn list_derives_replaced_archived_gone_and_unknown_from_what_mxv_lists() {
     let root = board.root();
     let status = |live: &str, archived: &str| {
         board.mxv(live, archived);
-        board.call("list", &[])["joins"][0]["status"].clone()
+        board.call("list", &["--archived"])["joins"][0]["status"].clone()
     };
     let workspace = |id: Option<&str>| listing(&[("fix-login", &root, id)]);
     assert_eq!(status(&workspace(Some(ID_B)), &listing(&[])), "replaced");
@@ -403,11 +403,18 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
         (
             &json!("ok"),
             &json!(true),
-            &json!(["attach", "detach", "list"])
+            &json!([
+                "attach",
+                "attach-project",
+                "detach",
+                "detach-project",
+                "here",
+                "list"
+            ])
         )
     );
     let shipped = shipped("places");
-    assert_eq!(shipped.len(), 1, "the join schema");
+    assert_eq!(shipped.len(), 2, "the change join and project join schemas");
     for (path, text) in shipped {
         assert_eq!(unstamped(&board.board.read(&path)), text, "{path}");
     }
@@ -478,4 +485,114 @@ fn list_reads_a_join_and_its_change_alike_when_they_hold_ids() {
         },
         answer,
     );
+}
+
+const PROJECT_JOIN: &str = "/places/quokka/fix-login/projects/board";
+
+/// The board of `board()` that also enables projects and holds the project
+/// `/projects/board.md`.
+fn with_project() -> Places {
+    let mut places = board();
+    let mut board = Fixture::enabling(&["changes", "places", "projects"]);
+    board.path.clone_from(&places.board.path);
+    board.write(
+        "projects/board.md",
+        "---\n$type: \"projects/project/v1\"\ntitle: \"Board\"\nstatus: \"active\"\n---\n# Board\n",
+    );
+    places.board = board;
+    places
+}
+
+#[test]
+fn attach_project_writes_a_join_board_checks_whole_and_list_and_here_show_it() {
+    let board = with_project();
+    board.listing(Some(ID_A));
+    let output = board.call(
+        "attach-project",
+        &["--project", "board", "--workspace", "fix-login"],
+    );
+    assert_eq!(
+        output,
+        json!({
+            "path": PROJECT_JOIN,
+            "machine": "quokka",
+            "workspace": "fix-login",
+            "project": "/projects/board.md",
+            "workspace_id": ID_A,
+            "written": true,
+            "replaced": false,
+        })
+    );
+    assert_eq!(
+        board.board.checked("/places/"),
+        codes(&[(PROJECT_JOIN, None)])
+    );
+    let listed = board.call("list", &["--project", "board"]);
+    assert_eq!(listed["projects_total"], 1);
+    assert_eq!(
+        listed["projects"][0]["project"],
+        json!({"name": "board", "path": "/projects/board.md", "title": "Board", "status": "active"})
+    );
+    assert_eq!(listed["projects"][0]["status"], "live");
+    let inside = board.workspaces.workdir().join("fix-login/board");
+    let here = board.call_from(Some(&inside), "here", &[]);
+    assert_eq!(
+        (&here["workspace"], &here["projects"][0]["project"]),
+        (&json!("fix-login"), &json!("/projects/board.md"))
+    );
+    let (code, detached) = board.run(
+        &[
+            "places",
+            "detach-project",
+            "--project",
+            "board",
+            "--workspace",
+            "fix-login",
+        ],
+        None,
+        false,
+    );
+    assert_eq!(code, 0, "{detached}");
+    assert!(
+        detached.to_string().contains("\"removed\":true"),
+        "{detached}"
+    );
+}
+
+#[test]
+fn attach_project_to_a_missing_project_is_refused_and_its_twin_is_admitted() {
+    let board = with_project();
+    board.listing(Some(ID_A));
+    let (code, refused) = board.refused(
+        "attach-project",
+        &["--project", "nowhere", "--workspace", "fix-login"],
+    );
+    assert_eq!(
+        (code, &refused["code"]),
+        (1, &json!("places::project::not_found")),
+        "{refused}"
+    );
+    let output = board.call(
+        "attach-project",
+        &["--project", "board", "--workspace", "fix-login"],
+    );
+    assert_eq!(output["written"], true);
+}
+
+#[test]
+fn here_from_outside_every_workspace_gives_a_null_workspace_and_list_hides_archived_joins() {
+    let board = board();
+    board.listing(Some(ID_A));
+    let outside = board.workspaces.workdir().to_path_buf();
+    let here = board.call_from(Some(&outside), "here", &[]);
+    assert_eq!(
+        (&here["machine"], &here["workspace"], &here["changes"]),
+        (&json!("quokka"), &json!(null), &json!([]))
+    );
+    board.call("attach", &ATTACH);
+    let root = board.root();
+    board.mxv(&listing(&[]), &listing(&[("fix-login", &root, Some(ID_A))]));
+    assert_eq!(board.call("list", &[])["joins"], json!([]));
+    let shown = board.call("list", &["--archived"]);
+    assert_eq!(shown["joins"][0]["status"], "archived");
 }

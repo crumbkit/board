@@ -1,9 +1,10 @@
 # places
 
 A Board plugin that joins an mxv workspace on one machine to the Board change
-it works on. `attach` writes a join, `detach` removes one, and `list` prints
-every machine's joins with each change's title and phase and the workspace's
-status.
+and the projects it works on. `attach` writes a change join, `detach` removes
+one, `attach-project` and `detach-project` do the same for a project join,
+`list` prints every machine's joins with the workspace's status, and `here`
+names the workspace the caller is in and its joins.
 
 ## Enabling
 
@@ -11,7 +12,7 @@ Board has the plugin built in, so nothing is installed:
 
     board plugin enable places
 
-- Enabling writes the schema it ships to `.board/types/places/`.
+- Enabling writes the schemas it ships to `.board/types/places/`.
 - Each command reads and writes the board it runs in. Joins belong in the
   personal board, so callers run `board --personal places ...`.
 
@@ -41,8 +42,21 @@ Board has the plugin built in, so nothing is installed:
   lowercase hex digits.
 - `since` is when the join was written, in UTC to the second.
 - `by` is who attached it, when the call says.
-- The record holds no absolute path, branch, port, project or state. mxv owns
-  those values.
+- The record holds no absolute path, branch, port or state. mxv owns those
+  values.
+
+`places/workspace-project/v1` is one project join at
+`/places/<machine>/<workspace>/projects/<name>`, such as
+`/places/quokka/fix-login/projects/board`. It holds `workspace`,
+`workspace_id`, `since` and `by` as a change join does, and `project` in
+place of `change`:
+
+- `project` is always `/projects/<name>.md`, a reference to a
+  `projects/project/v1` record. For a project that is still only a folder
+  at `/projects/<name>/`, the reference dangles until the folder gets its
+  record, and `board check` reports it.
+- One workspace may join several projects, and a change and a project of
+  the same name.
 
 ## The machine label
 
@@ -85,25 +99,69 @@ Board has the plugin built in, so nothing is installed:
   names that change.
 - The output holds `path` and `removed`.
 
-`list [--machine <label>] [--limit <n>] [--all true]`:
+`attach-project --project <name> [--workspace <name>]`:
 
-- It reads every machine's joins with one query, and their changes with one
-  read.
+- `--project` takes the project's name, such as `board`, or its path,
+  `/projects/board.md`. Anything else is `places::call::bad_input`.
+- It finds the workspace as `attach` does.
+- It refuses unless `/projects/<name>.md` is a `projects/project/v1` record
+  or `/projects/<name>/` is a folder.
+- A second run with the same id writes nothing and reports `written` false.
+  A new workspace of the same name rewrites the id and reports `replaced`
+  true.
+- `session`, `program`, `person` and `agent` fill `by`.
+- The output holds `path`, `machine`, `workspace`, `project`,
+  `workspace_id`, `written` and `replaced`.
+
+`detach-project --project <name> [--workspace <name>]`:
+
+- With `--workspace` it runs no mxv. Without it, it finds the workspace as
+  `attach` does.
+- It removes the join and reports `removed` false when none was there.
+- The output holds `path` and `removed`.
+
+`here`:
+
+- It runs `mxv list` and finds the live workspace whose directory holds the
+  caller's directory.
+- The output holds `machine`, `workspace`, `workspace_id`, `changes` and
+  `projects`. Outside every workspace, `workspace` and `workspace_id` are
+  null and both lists are empty; that is not a refusal.
+- `changes` holds each change join's `path` and `change`; `projects` holds
+  each project join's `path`, `name` and `project`.
+- Only joins holding the workspace's current id are listed, so a workspace
+  mxv prints with no id lists none.
+- When mxv fails, it refuses with mxv's code.
+
+`list [--machine <label>] [--project <name>] [--archived] [--limit <n>] [--all true]`:
+
+- It reads every machine's change joins and project joins with one query
+  each, their changes with one read and their projects with one read.
 - `--machine` keeps one machine's joins. A label with no joins lists none.
 - A join of this machine gets its status from mxv. A join of another
   machine is `unknown`, and mxv is not asked about it.
-- When it shows a join of this machine, it runs `mxv list` and
+- When it reads a join of this machine, it runs `mxv list` and
   `mxv list --archived`, each with `--all --json --fields name,id,path,problem`.
-- `limit` is 1 to 10,000 and 100 by default. `all` returns every join.
+- A join whose workspace is `archived` is left out unless `--archived` is
+  given. A `gone` or `unknown` workspace's join is listed.
+- `--project` keeps that project's joins and leaves out every change join.
+  It takes a name or a path, as `attach-project` does.
+- `limit` is 1 to 10,000 and 100 by default, for each kind of join. `all`
+  returns every join.
 - Each row holds `path`, `machine`, `workspace`, `workspace_id`, `since`,
   `change` and `status`.
 - `change` holds `path`, `title` and `phase`. Title and phase are null when
   the change cannot be read, and a warning says why. When the path holds a
   directory or a record of another type, the warning is
   `places::change::wrong_type`.
+- Each project row holds `path`, `machine`, `workspace`, `workspace_id`,
+  `since`, `project` and `status`. `project` holds `name`, `path`, `title`
+  and `status`; title and status are null for a folder project.
 - A join the plugin cannot read is left out with a warning.
-- The output holds `machine`, this machine's label, and `joins`, `total` and
-  `truncated`.
+- The output holds `machine`, this machine's label, `joins`, `total` and
+  `truncated` for change joins, and `projects`, `projects_total` and
+  `projects_truncated` for project joins. The totals count the rows shown
+  before the limit, so archived joins left out are not counted.
 
 Workspace statuses:
 
@@ -136,6 +194,12 @@ Every capability is given `BOARD_MACHINE`, `MXV_ROOT` and `XDG_STATE_HOME`.
 - `places::change::not_found`: nothing is at the change's path.
 - `places::change::wrong_type`: the change's path holds a directory or a
   record of another type. `list` gives it as a warning and keeps the row.
+- `places::project::not_found`: neither `/projects/<name>.md` nor the folder
+  `/projects/<name>/` is there.
+- `places::project::wrong_type`: `/projects/<name>.md` holds another record
+  type. `list` gives it as a warning and keeps the row.
+- `places::call::bad_input`: `--project` is neither a name nor
+  `/projects/<name>.md`.
 - `places::detach::other_change`: a warning. The join at the path belongs to
   another change with the same last segment, so `detach` leaves it.
   `fields.change` names that change.
@@ -145,14 +209,15 @@ Every capability is given `BOARD_MACHINE`, `MXV_ROOT` and `XDG_STATE_HOME`.
   this plugin reads. `fields.path` names it.
 - `places::board::refused`: Board refused a read or a write. `fields.code`
   holds Board's code.
-- `places::call::unknown_capability`: the plugin offers `attach`, `detach` and
-  `list`.
+- `places::call::unknown_capability`: the plugin offers `attach`,
+  `attach-project`, `detach`, `detach-project`, `here` and `list`.
 
 ## Developing
 
 - The plugin is the crate `crates/board-plugin-places`.
-- Its `types/` directory holds the join's schema as a committed golden, which
-  a test compares with what `WorkspaceChange` generates.
+- Its `types/` directory holds the joins' schemas as committed goldens, which
+  a test compares with what `WorkspaceChange` and `WorkspaceProject`
+  generate.
   `SNAPSHOTS=overwrite` rewrites it.
 - The crate's tests run each capability over a real board with a host that
   answers for mxv, `scutil` and `hostname`.

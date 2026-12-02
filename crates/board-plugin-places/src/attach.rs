@@ -157,7 +157,7 @@ pub(crate) fn found<'a>(
 }
 
 /// `places::workspace::no_id` for a workspace mxv prints with no id.
-fn no_id(workspace: &Workspace) -> PluginError {
+pub(crate) fn no_id(workspace: &Workspace) -> PluginError {
     let why = match &workspace.problem {
         Some(problem) => format!(
             "mxv cannot read the workspace's record ({problem}); fix that record first, then \
