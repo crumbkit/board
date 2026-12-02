@@ -16201,6 +16201,9 @@
         "requires": [
           [
             "base"
+          ],
+          [
+            "change"
           ]
         ]
       },
@@ -16231,6 +16234,32 @@
             "reports",
             "skipped"
           ]
+        ]
+      },
+      "output.allowed": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.allowed[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "by",
+            "commit"
+          ]
+        ]
+      },
+      "output.allowed[].by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.allowed[].commit": {
+        "type": [
+          "string"
         ]
       },
       "output.commits": {

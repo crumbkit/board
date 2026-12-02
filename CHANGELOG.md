@@ -31,6 +31,35 @@
 - The first command after the upgrade builds a new index, since
   `board/plugin/v1` is a known record type; nothing needs running by hand.
 
+- The development and small flows' land gate has a `review-covered` check,
+  so `board github merge --change` refuses a head that has a commit no
+  attached review report covers. The check counts commits as `board review
+  covered --change` does, and both now use one implementation. Its detail
+  names the range still to review and up to 20 uncovered commits. A commit
+  the review gate's rules admit, such as a counted fix commit, a clean merge
+  of the followed branch or a record-paths edit, still passes, and `review
+  covered` lists each one in a new `allowed` output. A change keeps the
+  flow version it stored when it started, so a change started before this
+  release has no `review-covered` check and lands and merges without it.
+  Such a change takes the check once it moves to the current flow, with
+  `board changes reflow --path <change> --flow development`, or `--flow
+  small` for a small change; a change started after this release has it
+  from the start.
+- A fix commit that a `changes/fix/v1` names counts in the land check only
+  on the first-parent chain after the head of the report the record
+  answers, and only before the first commit that a report with a critical,
+  high or medium finding reviews. A report of that kind at the same head
+  as the answered report ends the fix round before it starts.
+- A chain of review reports linked by `follows` covers every range in the
+  chain when its last report approves the head with no critical or high
+  finding.
+- A review finding with no severity now blocks coverage in `board review
+  covered`, as a critical or high finding does.
+- A `changes/fix/v1` now counts only when its report has no critical, high
+  or medium finding, so a fix of a medium finding needs a review of the fix
+  range.
+- `board review covered --change` no longer needs `--base`; it defaults to
+  the branch the change's mount follows.
 - `board projects new --name <slug> --title <title>` writes a project at
   `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
   `decisions`, `questions`, `evals` and `skills` folders, in one commit,
@@ -61,6 +90,14 @@
   migrate`. On a board that enables projects, `plans.ask` and
   `plans.decide` warn `plans::project::no_record` when the project they
   name has no record, and still write.
+- `board projects list` gives each project's `reason`, its
+  `repositories`, and in `counts` its open and done tasks, read through
+  `tasks.tree` as `show` reads them, and its answers. `board projects
+  show` gives an `answers` section, newest first with each question's
+  text, which `records` no longer holds; each child's open tasks and
+  waiting questions; who made each decision; each task's holder, due day
+  and first body line; the mounts of this board that read each
+  repository; and a `workspaces` section from `places.list --project`.
 - `board projects list` gives a null question count, and `show` an
   unavailable `questions` section, when `plans.open` stops at its limit
   and leaves questions out.

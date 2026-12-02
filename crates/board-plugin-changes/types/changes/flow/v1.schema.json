@@ -134,6 +134,7 @@
             "planned-rule-paths",
             "flow-valid",
             "exists",
+            "covered",
             "controlled-paths",
             "planned-controlled"
           ],

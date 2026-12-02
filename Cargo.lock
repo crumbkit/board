@@ -759,6 +759,7 @@ dependencies = [
  "board-ops",
  "board-plugin",
  "board-scenario",
+ "regex",
  "serde_json",
  "unicode-general-category",
  "unicode-normalization",

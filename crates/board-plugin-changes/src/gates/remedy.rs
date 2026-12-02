@@ -225,6 +225,7 @@ fn default(each: &flow::Check) -> String {
             "{ask}write the record at {} with `board put`.",
             each.path.as_deref().unwrap_or("the path the check names")
         ),
+        Kind::Covered => format!("{ask}write a report of the range the detail names and {ATTACH}."),
     };
     capitalised(&said)
 }

@@ -12,9 +12,14 @@ fn with_plans() -> Changes {
 }
 
 /// Writes the change `/changes/<name>` in land, touched `days` ago, whose
-/// land gate passes when `pull` is true, with `fields`.
+/// land gate passes when `pull` is true, with `fields`. It follows the
+/// development flow without its review-covered check, since what makes a
+/// change ready does not depend on it.
 fn landing(board: &Changes, name: &str, days: i64, pull: bool, fields: &Value) {
-    let mut given = json!({"touched": days_ago(days), "route": "owner", "records": []});
+    let mut given = json!({
+        "$type": "changes/change/v2", "flow": board.uncovered_flow(),
+        "touched": days_ago(days), "route": "owner", "records": [],
+    });
     if pull {
         given["pull_request"] = json!(format!("https://github.com/o/r/pull/{}", name.len()));
     }

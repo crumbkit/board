@@ -18,14 +18,15 @@
 //! records and the output carries as a warning.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use board_ops::{Host, Origin, PluginError, literal};
+use board_ops::{Host, PluginError, literal};
 use board_plugin::shape::Record;
 use board_repos::Date;
-use regex::Regex;
+#[cfg(test)]
+use board_repos::stored;
+use board_repos::{Repository, followed};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -56,25 +57,10 @@ const WIP_LIMIT: usize = default_wip_limit!();
 /// run, unless the variable below says otherwise.
 const ACTIVE_DAYS: u32 = 3;
 pub(crate) const ACTIVE_DAYS_VARIABLE: &str = "BOARD_CHANGES_ACTIVE_DAYS";
-/// How many local clones an origin is followed through to the origin they
-/// follow.
-const HOPS: usize = 3;
 /// How long each git read the limit makes may take, and how long they may
 /// take in all, well inside the 30 s Board gives the capability.
 const GIT_READ: Duration = Duration::from_secs(10);
 const GIT_READS: Duration = Duration::from_secs(20);
-
-fn pattern(text: &str) -> Regex {
-    Regex::new(text).expect("each pattern is a constant; the WIP tests compile it")
-}
-
-/// A GitHub origin in a form `shown_remote` does not reduce, with any
-/// scheme, case, www or port; its path.
-static GITHUB_URL: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"(?i)^[a-z][a-z0-9+.-]*://(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?/(.+)$")
-});
-static GITHUB_SCP: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)^[^@/:]+@(?:www\.)?github\.com:(.+)$"));
 
 /// An idle change in build and what to do with it: sync, drop or resume,
 /// and the command.
@@ -127,75 +113,6 @@ pub(crate) struct Limit {
     #[serde(rename = "override")]
     #[schemars(rename = "override")]
     over: String,
-}
-
-/// Where a change's mount reads: the repository's key, and why git gave no
-/// origin for its clone.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Repository {
-    pub(crate) key: String,
-    pub(crate) unread: Option<String>,
-}
-
-/// `origin` as a repository is keyed by, in lower case: `owner/name` for
-/// GitHub, else as written.
-pub(crate) fn stored(origin: &str) -> String {
-    let matched = (GITHUB_URL.captures(origin))
-        .or_else(|| GITHUB_SCP.captures(origin))
-        .and_then(|captures| captures.get(1));
-    let origin = matched.map_or_else(
-        || origin.to_owned(),
-        |path| format!("https://github.com/{}", path.as_str()),
-    );
-    board_model::shown_remote(&origin).to_lowercase()
-}
-
-/// The clone a local origin names, as an absolute path or a file:// URL;
-/// else none.
-fn local(origin: &str) -> Option<&str> {
-    let path = origin.strip_prefix("file://").unwrap_or(origin);
-    path.starts_with('/').then_some(path)
-}
-
-/// The repository `clone` follows: its origin's stored form, through up to
-/// `HOPS` local clones. Each origin is read at the clone itself, so a
-/// directory that is not a repository never gives the origin of one around
-/// it.
-pub(crate) fn followed(host: &dyn Host, clone: &Path) -> Repository {
-    let mut clone = clone.to_path_buf();
-    for hop in 0..=HOPS {
-        let shown = clone.display().to_string();
-        let unread = |why: String| Repository {
-            key: shown.clone(),
-            unread: Some(why),
-        };
-        let url = match host.clone_origin(&clone) {
-            Origin::Url(url) if !url.trim().is_empty() => url.trim().to_owned(),
-            Origin::Url(_) => return unread(format!("git gave {shown} an empty origin")),
-            Origin::Outside => {
-                return unread(format!(
-                    "git gave no origin for {shown}: it is not a git repository"
-                ));
-            }
-            Origin::Unread(why) => return unread(format!("git gave no origin for {shown}: {why}")),
-        };
-        let Some(nearer) = local(&url) else {
-            return Repository {
-                key: stored(&url),
-                unread: None,
-            };
-        };
-        if hop == HOPS {
-            return Repository {
-                key: nearer.to_owned(),
-                unread: Some(format!(
-                    "followed {HOPS} local clones to {nearer}, whose origin was not read"
-                )),
-            };
-        }
-        clone = PathBuf::from(nearer);
-    }
-    unreachable!("the loop returns on its last hop")
 }
 
 /// The clone each of `mounts` reads, by mount, or none for a mount Board
