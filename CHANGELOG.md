@@ -29,15 +29,14 @@
 - `board tasks add --kind project` is refused with
   `tasks::add::project_kind`, whose hint names `board projects new`, and
   `board tasks migrate`'s refusal of project tasks names `board projects
-  migrate`. `plans.ask` and `plans.decide` warn `plans::project::no_record`
-  when the project they name has no record, and still write.
+  migrate`. On a board that enables projects, `plans.ask` and
+  `plans.decide` warn `plans::project::no_record` when the project they
+  name has no record, and still write.
 - `board projects list` gives a null question count, and `show` an
   unavailable `questions` section, when `plans.open` stops at its limit
   and leaves questions out.
 - `board init --personal` suggests `board projects new` for a first
   project.
-
-||||||| 7c8a47459
 - A workspace joins a project through places. `board places attach-project
   --project <name>` writes a `places/workspace-project/v1` record at
   `/places/<machine>/<workspace>/projects/<name>`, finding the workspace as

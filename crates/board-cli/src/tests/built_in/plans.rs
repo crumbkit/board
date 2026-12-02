@@ -1331,3 +1331,26 @@ fn ask_and_decide_warn_when_the_project_has_no_record_and_not_once_it_has_one() 
         }
     }
 }
+
+/// A board that does not enable projects gets no `plans::project::no_record`
+/// warning, because its fix, `board projects new`, would be refused there;
+/// its twin that enables projects is warned.
+#[test]
+fn ask_warns_of_a_missing_project_record_only_on_a_board_that_enables_projects() {
+    let ask = json!({"project": "a", "question": {"question": "Which way?",
+        "by": {"session": "local_0a1b"}}});
+    for (plugins, warned) in [(["plans", "tasks"], false), (["plans", "projects"], true)] {
+        let board = Fixture::enabling(&plugins);
+        let asked = board.run_with(
+            &["--json", "call", "plans.ask", "--stdin"],
+            &ask.to_string(),
+        );
+        assert_eq!(asked.code, 0, "{}", text(&asked.stdout));
+        let stderr = text(&asked.stderr);
+        assert_eq!(
+            stderr.contains("plans::project::no_record"),
+            warned,
+            "{plugins:?}: {stderr}"
+        );
+    }
+}

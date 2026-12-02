@@ -190,14 +190,21 @@ impl Warning {
 /// is still written: decision /projects/board/decisions/20261129T0231Z-c975
 /// makes a check that prevents no harm a warning.
 pub(crate) fn unrecorded(host: &dyn Host, project: &str) -> Result<(), PluginError> {
+    // The board enables projects when `plugin enable` wrote its schema to
+    // `.board/types/`; without it `board projects new` would be refused,
+    // so there is nothing to warn about.
     let sql = format!(
-        "SELECT 1 FROM records WHERE source = 'worktree' AND logical = {} \
-         AND type = 'projects/project/v1'",
+        "SELECT (SELECT count(*) FROM entries WHERE source = 'worktree' AND logical = \
+         '/.board/types/projects/project/v1.schema'), (SELECT count(*) FROM records \
+         WHERE source = 'worktree' AND logical = {} AND type = 'projects/project/v1')",
         board_ops::literal(&format!("/projects/{project}.md"))
     );
     let report = (host.query(&sql, Limit::ALL))
         .map_err(|error| PluginError::board_refused("plans", "query", &error.refusal()))?;
-    if report.rows.is_empty() {
+    let counts: Vec<i64> = (report.rows.first().into_iter().flatten())
+        .map(|value| value.as_i64().unwrap_or_default())
+        .collect();
+    if counts == [1, 0] {
         let plans: PluginName = "plans".parse().expect("plans is a plugin name");
         let code = PluginCode::parse(&plans, NO_RECORD.to_owned()).expect("the code is plans'");
         let mut refusal = Refusal::plugin(

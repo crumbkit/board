@@ -128,8 +128,9 @@ records under `/projects/<project>/`, so `board projects show` lists them.
 stdin revises the plan, and git keeps the earlier ones. A change to a
 mounted repository keeps its plan as a `changes/plan/v1`.
 
-`ask` and `decide` warn `plans::project::no_record` when
-`/projects/<project>.md` holds no project record, with a hint that names
+On a board that enables projects, `ask` and `decide` warn
+`plans::project::no_record` when `/projects/<project>.md` holds no project
+record, with a hint that names
 `board projects new --name <project> --title '<title>'`, and still write.
 
 ## Capabilities

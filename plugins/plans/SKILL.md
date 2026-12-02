@@ -133,8 +133,9 @@ project with no mounted repository has no change, so it has no such record.
 
       board -C <board> projects new --name <project> --title '<project title>' --brief "$(cat plan.md)"
 
-- `plans.ask` and `plans.decide` warn `plans::project::no_record` when
-  the project they name has no record, and still write. Run the `projects
+- On a board that enables projects, `plans.ask` and `plans.decide` warn
+  `plans::project::no_record` when the project they name has no record,
+  and still write. Run the `projects
   new` the warning names.
 - To revise the plan, read the record into a file, edit the body and
   write it back:

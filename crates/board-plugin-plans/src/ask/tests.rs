@@ -441,9 +441,6 @@ fn a_flat_question_files_the_record_its_nested_twin_files_and_warns_of_each_move
              the question's fields",
             "plans.ask read recommended as recommendation",
             "plans.ask dropped priority, which plans/question/v2 does not hold",
-            "plans::project::no_record: /projects/a.md holds no project record, so the \
-             project is a folder alone; create it with `board projects new --name a --title \
-             '<title>'`",
         ]
     );
 }
@@ -490,9 +487,6 @@ fn a_flat_question_with_both_recommended_and_recommendation_keeps_recommendation
             "plans.ask read the top-level fields by, options, question and recommendation as \
              the question's fields",
             "plans.ask dropped recommended, because recommendation was also given",
-            "plans::project::no_record: /projects/a.md holds no project record, so the \
-             project is a folder alone; create it with `board projects new --name a --title \
-             '<title>'`",
         ]
     );
 }
