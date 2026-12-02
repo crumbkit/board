@@ -20,10 +20,12 @@ handoff` yourself.
 ## Read the current one
 
 - `board handoff show --subject /projects/lead --role lead` prints the
-  current lead handoff with its body. Leave out `--role` to take the newest
-  of any role. Add `--kind role-state`, `research` or `retro` for another
+  current lead handoff with its body. Leave out `--role` to read the record
+  with no role; when none is current, `show` refuses and its hint names the
+  roles that hold one. Add `--kind role-state`, `research` or `retro` for another
   kind; the default is `handoff`.
-- `board handoff list` lists every current record by subject, kind and role.
+- `board handoff list` lists every current record by subject, kind and role,
+  in the board and its mounts; a row's path shows which board holds it.
   Narrow it with `--subject`, `--kind` and `--role`. `--all` adds the
   superseded ones.
 - A file an old resume line names, such as `/projects/lead/handoff.md`, may
@@ -45,7 +47,8 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - `by` is the session `BOARD_SESSION` or Claude Code names. Pass `--session
   local_<id>`, `--program`, `--person` or `--agent` to name the writer.
 - A handoff or role state marks the current record with the same kind,
-  subject and role superseded, in the same commit. A research report or
+  subject and role superseded, in the same commit. It supersedes only
+  records in the board it is written in, never one a mounted board holds. A research report or
   retro supersedes nothing unless `--supersedes <path>` names the record it
   replaces.
 - A role-state record needs `--role`, one of `lead`, `orchestrator`,
@@ -56,9 +59,6 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 - A subject that is a file, such as a task's `/tasks/fix.md`, keeps its
   records in `/tasks/fix/`. The record names the subject as given, and
   `/tasks/fix.md` and `/tasks/fix` find the same records.
-- Give the body as `--body <text>` or `--body=<text>`. To send it as JSON
-  instead, pipe `{"body": "..."}` and add `--stdin`; the flags replace the
-  fields of the same name.
 
 ## Adopt plain files
 
@@ -90,31 +90,14 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 - A file that already has typed frontmatter is skipped, so running adopt
   again is safe.
 
-## Codes
+## Codes that need judgement
 
-- `handoff::write::incomplete`: give `--kind`, `--subject` and `--title`.
-- `handoff::write::no_role`: role state needs `--role`.
-- `handoff::write::over_budget` (a warning): a handoff over 8,000 bytes
-  breaks /rules/handoff/lead-handoff-budget. Rewrite it as current state.
-- `handoff::show::none`: no current record matches; run the `list --all`
-  command its hint names.
-- `handoff::supersedes::not_a_record` and `not_current`: name a current
-  `handoff/doc/v1` record, or adopt the file first.
-- `handoff::write::raced`: other writes kept changing the record this write
-  replaces, and nothing was written. Run the same write again.
-- `handoff::adopt::raced`: another write changed a file adopt meant to
-  write. Run the same adopt again; it skips the files already typed.
-- `handoff::settle::unsettled` (a warning): more than one record may still
-  be current; run the `list` its hint names.
+A refusal's or warning's message names its next step. These need more:
+
+- `handoff::write::over_budget` (a warning): rewrite the handoff as current
+  state within 8,000 bytes, and leave dated history to git.
 - `handoff::write::not_current` (a warning): another session wrote a newer
-  record for the same subject and role at the same moment. Read the one
-  current now with the `show` its hint names.
-- `handoff::frontmatter::carried` (a warning): fields moved into the body.
-- `handoff::adopt::skipped` (a warning): the file is not Markdown, already
-  typed, or its kind or subject is unknown; the `why` says which.
-- `handoff::adopt::undated` (a warning): the file names no date; pass
-  `--written`.
+  record for the same subject and role. Read it before you act on yours.
 - `handoff::show::several_current` (a warning): show printed the newest of
-  several current records.
-- `handoff::path::not_found`, `not_a_file` and `not_text`: the path names
-  no Markdown file.
+  several current records; read the others with `list` before you rely on
+  it.

@@ -1,0 +1,65 @@
+//! Which records count as given by the owner, and which checks ask.
+
+use serde_json::{Map, Value};
+
+use super::{Observed, objects};
+use crate::flow::{self, Kind as CheckKind};
+
+/// Whether `each` counts what the owner gave: a waivable check, an
+/// understanding sign-off, a mockups check, or a `records` check whose
+/// `where` names `owner_signed`.
+pub(super) fn owner_check(each: &flow::Check) -> bool {
+    let signed = (each.conditions.as_ref()).is_some_and(|rules| rules.owner_signed == Some(true));
+    each.waivable == Some(true)
+        || signed
+        || matches!(
+            each.kind.known(),
+            Some(CheckKind::Understood | CheckKind::Mockups)
+        )
+}
+
+/// Whether owner checks count the answer or decision at `path`: an approved
+/// round names it with the digest of its current content. A signed
+/// `changes.approve` covers no answer, since its statement shows none of the
+/// answer's typed fields; owner-approval, and any other check
+/// `kinds::owners_judged` judges such as flow-authoring's owner-confirms,
+/// counts it on its own as the owner's approval of the plan. `by.person`
+/// and `written_by` are claims any writer can make, so no owner check reads
+/// them.
+// owed: /rules/board/signing-optional-replan-after-signed-rounds - count an unsigned answer only while signing is off, in the rebased signing-optional change
+pub(crate) fn owner_gave(observed: &Observed, path: &str) -> bool {
+    observed.covered.contains(path)
+}
+
+/// What a missing owner check's detail adds when Board could not read the
+/// owner's rounds: why, so the reader fixes the board rather than ask again.
+pub(crate) fn rounds_unread(observed: &Observed) -> String {
+    (observed.covered_unread.as_ref()).map_or_else(String::new, |why| {
+        format!("; Board could not read the owner's rounds: {why}")
+    })
+}
+
+/// The option of `question` whose `id` is `choice`, when the question gives
+/// that id to one option only. A question that repeats an option id has no
+/// chosen option, so no gate reads one option while the owner's round shows
+/// another.
+pub(crate) fn option_of<'a>(
+    question: &'a Map<String, Value>,
+    choice: &str,
+) -> Option<&'a Map<String, Value>> {
+    if repeated_option(question).is_some() {
+        return None;
+    }
+    objects(question, "options")
+        .find(|option| option.get("id").and_then(Value::as_str) == Some(choice))
+}
+
+/// The first option id `question` gives to more than one option.
+pub(crate) fn repeated_option(question: &Map<String, Value>) -> Option<&str> {
+    let ids: Vec<&str> = (objects(question, "options"))
+        .filter_map(|option| option.get("id")?.as_str())
+        .collect();
+    (ids.iter().enumerate())
+        .find(|(at, id)| ids[..*at].contains(id))
+        .map(|(_, id)| *id)
+}

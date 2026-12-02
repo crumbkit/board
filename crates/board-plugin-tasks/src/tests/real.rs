@@ -44,7 +44,14 @@ pub(crate) struct Real {
     pub(crate) queries: Cell<usize>,
     pub(crate) refs: Cell<usize>,
     pub(crate) puts: RefCell<Vec<Value>>,
+    /// How another plugin answers a call, by its target and input.
+    answer: Option<Answer>,
+    /// Each call to another plugin, by its target and input.
+    pub(crate) calls: RefCell<Vec<(String, Value)>>,
 }
+
+/// Another plugin's answer to a call, or its refusal.
+type Answer = Box<dyn Fn(&str, &Value) -> Result<Value, Box<Refusal>>>;
 
 /// The notes repo's files at its first commit, with `tasks`.
 fn files(tasks: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -100,7 +107,18 @@ impl Real {
             queries: Cell::new(0),
             refs: Cell::new(0),
             puts: RefCell::default(),
+            answer: None,
+            calls: RefCell::default(),
         }
+    }
+
+    /// The board, whose calls to another plugin `answer` answers.
+    pub(crate) fn answering(
+        mut self,
+        answer: impl Fn(&str, &Value) -> Result<Value, Box<Refusal>> + 'static,
+    ) -> Self {
+        self.answer = Some(Box::new(answer));
+        self
     }
 
     fn open(&self) -> Board {
@@ -208,10 +226,21 @@ impl Host for Real {
     }
     fn call(
         &self,
-        _: &board_plugin::Target,
-        _: &Value,
+        target: &board_plugin::Target,
+        input: &Value,
     ) -> Result<board_plugin::CallReport, Box<Refusal>> {
-        panic!("tasks calls no plugin")
+        let board_plugin::Target::Named { plugin, capability } = target else {
+            panic!("tasks names the plugin it calls")
+        };
+        let named = format!("{plugin}.{capability}");
+        self.calls.borrow_mut().push((named.clone(), input.clone()));
+        let answer = self.answer.as_ref().expect("this board answers no call");
+        Ok(board_plugin::CallReport {
+            plugin: plugin.clone(),
+            capability: capability.clone(),
+            output: answer(&named, input)?,
+            warnings: Vec::new(),
+        })
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         Ok(Box::new(Cloned(self)))

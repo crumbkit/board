@@ -64,6 +64,8 @@ pub(crate) struct Ran {
     /// Whether stdout was UTF-8, so nothing was replaced.
     pub(crate) utf8: bool,
     pub(crate) stderr: String,
+    /// The most stdout Board reads, when git printed more and was stopped.
+    pub(crate) over: Option<usize>,
 }
 
 /// The finished `git -C <at> <arguments>`, reading `stdin`; one that did not
@@ -103,12 +105,17 @@ fn run_adding(
             stdout: String::from_utf8_lossy(&exited.stdout).into_owned(),
             utf8: std::str::from_utf8(&exited.stdout).is_ok(),
             stderr: String::from_utf8_lossy(&exited.stderr).into_owned(),
+            over: None,
         },
         Err(error) => Ran {
             code: 1,
             stdout: String::new(),
             utf8: true,
             stderr: format!("it {}", unfinished(&error, TIMEOUT)),
+            over: match error {
+                ProcessError::TooLarge { limit, .. } => Some(limit),
+                _ => None,
+            },
         },
     }
 }
@@ -164,7 +171,8 @@ pub(crate) fn git_adding(
 
 /// What `git <arguments>` prints in `at`, each byte that is not UTF-8
 /// replaced by U+FFFD, and whether none was; or `github::git::failed`
-/// naming the command and git's error.
+/// naming the command and git's error, with the stdout limit in `limit`
+/// when git printed more than Board reads.
 pub(crate) fn lossy(
     host: &dyn Host,
     at: &Path,
@@ -196,6 +204,9 @@ fn lossy_adding(
         ),
         json!({"command": command}),
     );
+    if let Some(limit) = ran.over {
+        failed.fields.insert("limit".to_owned(), json!(limit));
+    }
     failed.hint = sign_in(host, &ran.stderr);
     Err(failed)
 }

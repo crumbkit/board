@@ -93,7 +93,7 @@ fn board_environment(
 
 /// The context of a run in `directory` with no cache, plugins, home or
 /// built-in plugins.
-fn context_in(directory: &Path) -> Context {
+pub(crate) fn context_in(directory: &Path) -> Context {
     Context {
         start: directory.to_path_buf(),
         home: None,
@@ -2613,6 +2613,7 @@ mod cli;
 mod complete;
 mod consistency;
 mod conventions;
+mod credential;
 mod decide;
 mod describe;
 mod directory;
@@ -2637,3 +2638,4 @@ mod repo;
 mod search;
 mod sync;
 mod types;
+mod upgrade;

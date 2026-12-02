@@ -15,10 +15,15 @@ use serde_json::{Value, json};
 
 use crate::board::{get, get_text, logical, refused};
 use crate::change::{attached, kind_of, read, referenced};
-use crate::gates::kinds::{ANSWER_TYPE, chosen_text};
+use crate::gates::kinds::{ANSWER_TYPE, approving_text};
+use crate::gates::typed::is_question;
 use crate::gates::{Approval, Observed};
 use crate::phases::PathInput;
+use crate::round::{Bound, bound_of};
 use crate::{PLUGIN, refusal, to_value};
+
+mod legible;
+use legible::{legible, unshown};
 
 /// The capability the owner approves.
 const APPROVE: &str = "changes.approve";
@@ -56,13 +61,68 @@ struct Content {
 
 /// What the Touch ID statement shows: the change, its plan and the plan's
 /// content, and the answer the approval follows with the text of the
-/// option the owner chose. The effect's id covers all of it.
-fn shown(observed: &Observed, plan: &str, content: &Content, answer: &str, chosen: &str) -> Shown {
-    let record = json!({
+/// option the owner chose and, since rounds, what binds the answer as a
+/// round binds it ([`Binding`]), so an edit of the answer, its question or
+/// a record its option names voids the approval. The effect's id covers
+/// all of it. An approval signed before rounds binds none of it. Either
+/// approves only the revision `plan` names, counting for owner-approval and
+/// any check that counts the owner's approval of the plan, such as
+/// flow-authoring's owner-confirms (`gates::kinds::owners_judged`), and
+/// covers the answer for no other owner check, since the statement shows
+/// none of its typed fields.
+fn shown(
+    observed: &Observed,
+    plan: &str,
+    content: &Content,
+    (answer, chosen): (&str, &str),
+    binding: Option<&Binding>,
+) -> Shown {
+    let mut record = json!({
         "change": observed.path, "plan": plan, "plan_title": content.title,
         "plan_digest": content.digest, "answer": answer, "chosen": chosen,
     });
+    if let Some(binding) = binding {
+        record["answer_digest"] = json!(binding.digest);
+        record["question_digest"] = json!(binding.question);
+        record["bound"] = json!(binding.bound);
+    }
     Shown::Record(serde_json::to_vec(&record).expect("a record of strings serializes"))
+}
+
+/// What binds the answer an approval follows, as a round binds an item:
+/// the SHA-256 of the answer's content and of the attached question it
+/// answers, and each record its chosen option names that an owner check
+/// reads through it (`round::bound_of`).
+struct Binding {
+    digest: String,
+    question: Option<String>,
+    bound: Vec<Bound>,
+}
+
+/// What binds the attached answer at `answer`, read through `host`; none
+/// when it is not attached, or when a typed field of its option names a
+/// record `host` does not hold, so the statement binds no answer.
+fn binding(
+    host: &dyn Host,
+    observed: &Observed,
+    answer: &str,
+) -> Result<Option<Binding>, PluginError> {
+    let Some((_, body)) = observed.records.get(answer) else {
+        return Ok(None);
+    };
+    let asked = (body.get("question").and_then(Value::as_str))
+        .and_then(|question| observed.records.get(question))
+        .filter(|(kind, _)| is_question(kind))
+        .map(|(_, asked)| asked);
+    let found = bound_of(host, ANSWER_TYPE, body, asked)?;
+    if found.unheld.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(Binding {
+        digest: crate::round::digest(body),
+        question: asked.map(crate::round::digest),
+        bound: found.bound,
+    }))
 }
 
 /// The plan at `plan` as it is now.
@@ -92,11 +152,11 @@ fn content_of(observed: &Observed, mut record: Value, text: &str) -> Content {
     Content { title, digest }
 }
 
-/// Each attached answer whose chosen option names the change, with that
-/// option's text, in path order.
+/// Each attached answer whose chosen option's `approves` names a revision
+/// of the change's plan, with that option's text, in path order.
 fn chosen(observed: &Observed) -> Vec<(&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter_map(|(path, body)| Some((path, chosen_text(observed, body)?)))
+        .filter_map(|(path, body)| Some((path, approving_text(observed, body)?)))
         .collect()
 }
 
@@ -114,7 +174,15 @@ pub(crate) fn approve(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let (plan, answer, option) = followed(&observed)?;
     let content = content(host, &observed, &plan)?;
     let at = logical(&path, "decide")?;
-    let shown = shown(&observed, &plan, &content, answer, option);
+    let binding = binding(host, &observed, answer)?;
+    unshown(&observed, answer, binding.as_ref())?;
+    let shown = shown(
+        &observed,
+        &plan,
+        &content,
+        (answer, option),
+        binding.as_ref(),
+    );
     let decided = host.decide(APPROVE, &at, Some(&shown));
     Ok(to_value(outcome(
         path.clone(),
@@ -131,13 +199,17 @@ fn followed(observed: &Observed) -> Result<(String, &str, &str), PluginError> {
     let path = observed.path.as_str();
     let last = chosen(observed).pop();
     match (observed.change.plan.clone(), last) {
-        (Some(plan), Some((answer, option))) => Ok((plan, answer, option)),
+        (Some(plan), Some((answer, option))) => {
+            legible(observed, answer)?;
+            Ok((plan, answer, option))
+        }
         _ => Err(refusal(
             "changes::approve::not_chosen",
             format!(
-                "no attached {ANSWER_TYPE} chose an option, in its attached question, that names \
-                 {path}; ask the owner with {path} in the approving option, and attach the \
-                 question and the answer with `board changes attach --path {path} --ref <path>`"
+                "no attached answer chose an option, in its attached question, whose approves \
+                 names a revision of the plan of {path}; ask the owner with the \
+                 question `board changes ask` files, and attach the question and the answer with \
+                 `board changes attach --path {path} --ref <path>`"
             ),
             [("path", json!(path))],
         )),
@@ -187,7 +259,11 @@ pub(crate) fn approval(host: &dyn Host, observed: &Observed) -> Result<Approval,
     }
     let at = logical(&observed.path, "decided")?;
     let revisions = revisions(host, observed, plan)?;
-    Ok(signed(observed, &revisions, &answers, |shown| {
+    let mut bindings = Vec::with_capacity(answers.len());
+    for (answer, option) in answers {
+        bindings.push((answer, option, binding(host, observed, answer)?));
+    }
+    Ok(signed(observed, &revisions, &bindings, |shown| {
         host.decided(APPROVE, &at, Some(shown))
     }))
 }
@@ -220,18 +296,29 @@ fn revisions(
 fn signed(
     observed: &Observed,
     revisions: &[(String, Content)],
-    answers: &[(&str, &str)],
+    answers: &[(&str, &str, Option<Binding>)],
     decided: impl Fn(&Shown) -> Result<Option<DecideReport>, Box<Refusal>>,
 ) -> Approval {
     for (revision, content) in revisions {
-        for (answer, option) in answers {
-            match decided(&shown(observed, revision, content, answer, option)) {
-                Ok(Some(_)) => return Approval::Signed(revision.clone()),
-                Ok(None) => {}
-                Err(refusal) if refusal.code.as_str() == Code::SettingsNoPersonal.as_str() => {
-                    return Approval::None;
+        for (answer, option, binding) in answers {
+            // The statement either binds the answer as it is now or, signed
+            // before rounds, binds none; either approves only the revision.
+            for bound in [binding.as_ref(), None] {
+                match decided(&shown(observed, revision, content, (answer, option), bound)) {
+                    Ok(Some(_)) => {
+                        return Approval::Signed {
+                            revision: revision.clone(),
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(refusal) if refusal.code.as_str() == Code::SettingsNoPersonal.as_str() => {
+                        return Approval::None;
+                    }
+                    Err(refusal) => return Approval::Unread(refusal),
                 }
-                Err(refusal) => return Approval::Unread(refusal),
+                if binding.is_none() {
+                    break;
+                }
             }
         }
     }

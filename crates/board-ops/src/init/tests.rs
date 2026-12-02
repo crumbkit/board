@@ -6,10 +6,20 @@ use board_scenario::{Item, Scenario};
 use crate::board::Board;
 use crate::init::init;
 
-const CONFIG: &[u8] = b"{\n  \"$type\": \"board/config/v1\"\n}\n";
-
 fn config(scenario: &Scenario) -> Option<Vec<u8>> {
     std::fs::read(scenario.workdir().join(".board/board.json")).ok()
+}
+
+/// The configuration init wrote, with its board id, once it is a minimal
+/// one: `$type` and a `min_board` that holds only a board id.
+fn minimal(scenario: &Scenario) -> String {
+    let bytes = config(scenario).expect("init wrote .board/board.json");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let id = value["min_board"]["board_id"].as_str().expect("a board id");
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{id}");
+    let expected = serde_json::json!({"$type": "board/config/v1", "min_board": {"board_id": id}});
+    assert_eq!(value, expected);
+    id.to_owned()
 }
 
 #[test]
@@ -19,8 +29,17 @@ fn init_writes_a_minimal_board_json_that_opens_as_a_board() {
     let report = init(scenario.workdir()).unwrap();
     assert!(report.created);
     assert_eq!(report.root, scenario.workdir().canonicalize().unwrap());
-    assert_eq!(config(&scenario).as_deref(), Some(CONFIG));
-    assert!(Board::open(scenario.workdir(), None).is_ok());
+    let id = minimal(&scenario);
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    assert_eq!(board.board_id().map(ToString::to_string), Some(id));
+}
+
+#[test]
+fn two_boards_init_makes_hold_different_ids() {
+    let (one, two) = (Scenario::new(), Scenario::new());
+    init(one.workdir()).unwrap();
+    init(two.workdir()).unwrap();
+    assert_ne!(minimal(&one), minimal(&two));
 }
 
 #[test]
@@ -29,7 +48,7 @@ fn init_from_a_subdirectory_writes_at_the_repository_root() {
     scenario.write("docs/a.md", Item::File("# a"));
     let report = init(&scenario.workdir().join("docs")).unwrap();
     assert!(report.created);
-    assert_eq!(config(&scenario).as_deref(), Some(CONFIG));
+    minimal(&scenario);
 }
 
 #[test]
@@ -91,4 +110,21 @@ fn init_outside_a_git_repository_is_refused_as_no_board() {
     );
     let inside = Scenario::new();
     assert!(init(inside.workdir()).is_ok());
+}
+
+/// A machine whose random source cannot be read makes a board with no id,
+/// and the report says so; its twin, a readable source, reports the id.
+#[test]
+fn init_with_an_unreadable_random_source_reports_that_the_board_holds_no_id() {
+    let scenario = Scenario::new();
+    crate::id::RANDOM_UNREADABLE.set(true);
+    let report = init(scenario.workdir()).unwrap();
+    crate::id::RANDOM_UNREADABLE.set(false);
+    assert!(report.created);
+    assert!(report.no_board_id);
+    let board = Board::open(scenario.workdir(), None).unwrap();
+    assert_eq!(board.board_id(), None);
+    let readable = Scenario::new();
+    assert!(!init(readable.workdir()).unwrap().no_board_id);
+    minimal(&readable);
 }

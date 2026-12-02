@@ -334,6 +334,44 @@ pub(crate) fn skills(
     }
 }
 
+/// The skills directory `board skills install` writes when `--dir` is left
+/// out, in `home`.
+pub(crate) fn default_dir(home: &Path) -> PathBuf {
+    home.join(DEFAULT)
+}
+
+/// The skill folders in a skills directory that `upgrade check` names a
+/// step for.
+#[derive(Debug, Default)]
+pub(crate) struct Outdated {
+    /// Each Board folder that `board skills install` would replace or
+    /// remove: a stale one, whose files differ from this binary's, and a
+    /// retired one.
+    pub(crate) board: Vec<String>,
+    /// Each folder at a shipped skill's name that is not Board's, for which
+    /// install refuses with `board::skills::not_board` unless `--force`.
+    pub(crate) not_board: Vec<String>,
+}
+
+/// The folders in `dir` that [`Outdated`] lists. A missing skill and a
+/// directory that cannot be read give none, because `upgrade check` only
+/// names a step for skills this machine installed before.
+pub(crate) fn outdated(dir: &Path) -> Outdated {
+    let Ok(held) = read(dir) else {
+        return Outdated::default();
+    };
+    let held = keyed(held, SKILLS);
+    let mut outdated = Outdated::default();
+    for (name, state) in listed(SKILLS, &held, None) {
+        match state {
+            Listed::Stale | Listed::Retired => outdated.board.push(name),
+            Listed::NotBoard => outdated.not_board.push(name),
+            Listed::Current | Listed::Missing | Listed::Copy => {}
+        }
+    }
+    outdated
+}
+
 /// The plugins `names` lists, once each, when each is one of the plugins
 /// `known` and there is at least one; else a `board::cli::usage` refusal
 /// that names the others and lists the known plugins. A known plugin that

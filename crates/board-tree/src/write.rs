@@ -671,7 +671,7 @@ pub enum WriteError {
     },
     /// The board's `min_board` is a value this Board cannot read.
     #[error(
-        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work, and to write it install a newer Board"
+        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work; to write it, install a newer Board, or, for a value an edit broke, such as a malformed `board_id`, restore the earlier file: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it"
     )]
     MinBoardUnreadable { detail: String },
     #[error("{path:?} could not be written")]

@@ -34,9 +34,23 @@ fn signed_data(board: &Changes) -> [&'static str; 2] {
     );
     board.write(
         "decisions/data.json",
-        &decision(&json!({"refs": [understood]})),
+        &decision(&json!({"refs": [CHANGE], "decides": understood})),
     );
+    board.sign(&["/decisions/data"]);
     [understood, "/decisions/data"]
+}
+
+/// The version record of [`MOCKUP`] the plans name, `v1`.
+pub(super) const VERSION: &str = "/artifacts/m1/versions/v1";
+
+/// Writes the version record [`VERSION`] and returns the owner's decision
+/// that agrees it, by naming it in `decides`.
+pub(super) fn agreeing(board: &Changes) -> String {
+    board.write(
+        "artifacts/m1/versions/v1.json",
+        &typed("artifacts/version/v1", &json!({"version": "v1"})),
+    );
+    decision(&json!({"urls": [MOCKUP], "decides": VERSION}))
 }
 
 /// Makes the plan of /changes/t store data, so it needs the owner's
@@ -78,6 +92,16 @@ fn reviewing(board: &Changes, records: &[&str]) -> (String, String) {
     );
     board.call_stdin("plan", &planning(&["/repos/x/src/**"]));
     (base, head)
+}
+
+/// The owner's signed decision approving the plan revision at `stored`,
+/// attached, so the owner-approval check a later phase carries has an
+/// approval to carry.
+fn approves_current(board: &Changes, stored: &str) {
+    let approval = decision(&json!({"refs": [CHANGE], "decides": format!("/{stored}")}));
+    board.write("decisions/plan.json", &approval);
+    board.sign(&["/decisions/plan"]);
+    board.call("attach", &at(&json!({"ref": "/decisions/plan"})));
 }
 
 /// An approving report of `base..head`.
@@ -176,6 +200,9 @@ fn advance_refuses_an_unmet_gate_naming_what_is_missing_and_moves_on_once_it_is_
     storing(&board);
     assert_eq!(board.read("changes/t.json")["phase"], "plan");
     board.write("changes/t/plan.md", PLAN);
+    // A round binds the revision's text, so the owner signs the approval
+    // again once the plan is written.
+    board.sign(&[APPROVED]);
     assert_eq!(
         board.call("advance", &path()),
         json!({"path": CHANGE, "from": "plan", "to": "build"})
@@ -224,6 +251,9 @@ fn a_decision_the_plan_only_uses_approves_nothing_and_attaching_it_does() {
     let mut plan = board.read("changes/t/plans/1.json");
     plan["uses"] = json!(["/decisions/owner"]);
     board.write("changes/t/plans/1.json", &plan.to_string());
+    // A round binds the revision the decision decides, so the owner signs
+    // once the revision is written.
+    board.sign(&["/decisions/owner"]);
     assert_eq!(missing(&board), json!(["owner-approval"]));
     board.call("attach", &at(&json!({"ref": "/decisions/owner"})));
     assert_eq!(advanced(&board), "build");
@@ -788,6 +818,9 @@ pub(super) fn planned_change(board: &Changes, plan: &str, ux: &str, data: &str) 
     let mut record = board.read("changes/t/plans/1.json");
     record["answers"] = json!({"ux": ux, "data": data, "lifecycle": "none"});
     board.write("changes/t/plans/1.json", &record.to_string());
+    // A round binds the revision the approval decides, so the owner signs
+    // it once the plan is written.
+    board.sign(&[APPROVED]);
 }
 
 /// A decision of the owner's, whose `by` names a person, with these refs,
@@ -822,7 +855,8 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_a_decisio
         board.refusal("advance", &path())["code"],
         "changes::ux::not_agreed"
     );
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
+    board.sign(&["/decisions/ux"]);
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     assert_eq!(advanced(&board), "build");
 }
@@ -843,24 +877,26 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
     );
     for kind in ["question", "answer"] {
         board.write(
-            &format!(".board/types/plans/{kind}/v1.schema.json"),
+            &format!(".board/types/plans/{kind}/v2.schema.json"),
             r#"{"type": "object"}"#,
         );
     }
+    agreeing(&board);
     let options = json!([
-        {"id": "agree", "text": format!("Agree {MOCKUP} version v1 as the mockup")},
+        {"id": "agree", "text": format!("Agree {MOCKUP} version v1 as the mockup"), "refs": [VERSION]},
         {"id": "change", "text": "Change something"},
     ]);
     let question = json!({
-        "$type": "plans/question/v1", "question": "Agree the mockup?", "options": options,
+        "$type": "plans/question/v2", "question": "Agree the mockup?", "options": options,
         "by": {"session": "s"}, "asked": "2026-11-01T10:00:00Z", "status": "open",
     });
     board.write("questions/ux.json", &question.to_string());
     let answer = json!({
-        "$type": "plans/answer/v1", "question": "/questions/ux", "choice": "agree",
+        "$type": "plans/answer/v2", "question": "/questions/ux", "choice": "agree",
         "words": "Agree it.", "answered": "2026-11-01T10:01:00Z", "by": {"person": PERSON},
     });
     board.write("answers/ux.json", &answer.to_string());
+    board.sign(&["/answers/ux"]);
     board.call("attach", &at(&json!({"ref": "/answers/ux"})));
     assert_eq!(
         board.refusal("advance", &path())["code"],
@@ -873,7 +909,8 @@ fn advance_refuses_a_mockup_the_owner_has_not_agreed_and_moves_on_once_his_answe
 #[test]
 fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_written() {
     let board = Changes::new();
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
+    board.sign(&["/decisions/ux"]);
     planned_change(
         &board,
         &ux_plan(&format!("### Mockups\n\n- {MOCKUP}, version v1"), "None."),
@@ -894,13 +931,16 @@ fn advance_refuses_mockups_with_no_neighbours_list_and_moves_on_once_one_is_writ
             "None.",
         ),
     );
+    // The plan's text changed, so the owner signs its approval again.
+    board.sign(&[APPROVED]);
     assert_eq!(advanced(&board), "build");
 }
 
 #[test]
 fn advance_refuses_a_mockup_with_no_version_and_moves_on_once_the_plan_names_one() {
     let board = Changes::new();
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    board.write("decisions/ux.json", &agreeing(&board));
+    board.sign(&["/decisions/ux"]);
     let listed = |item: &str| {
         ux_plan(
             &format!("### Mockups\n\n- {item}\n\n### Neighbours\n\n- /changes/other\n"),
@@ -917,6 +957,8 @@ fn advance_refuses_a_mockup_with_no_version_and_moves_on_once_the_plan_names_one
         "changes/t/plan.md",
         &listed(&format!("{MOCKUP}, version v1")),
     );
+    // The plan's text changed, so the owner signs its approval again.
+    board.sign(&[APPROVED]);
     assert_eq!(advanced(&board), "build");
 }
 
@@ -940,7 +982,9 @@ fn advance_refuses_a_review_with_no_conformance_record_and_moves_on_once_one_mat
     );
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    approves_current(&board, &stored);
+    board.write("decisions/ux.json", &agreeing(&board));
+    board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     board.call("attach", &at(&json!({"ref": "/r/1"})));
@@ -978,7 +1022,9 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
     );
     record["answers"] = json!({"ux": "mockups", "data": "none", "lifecycle": "none"});
     board.write(&format!("{stored}.json"), &record.to_string());
-    board.write("decisions/ux.json", &decision(&json!({"urls": [MOCKUP]})));
+    approves_current(&board, &stored);
+    board.write("decisions/ux.json", &agreeing(&board));
+    board.sign(&["/decisions/ux"]);
     board.write("r/1.json", &approving(&head, &base));
     board.call("attach", &at(&json!({"ref": "/decisions/ux"})));
     board.call("attach", &at(&json!({"ref": "/r/1"})));
@@ -987,7 +1033,7 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "$type": "changes/conformance/v1", "change": CHANGE, "mockup": MOCKUP,
         "version": "v1", "head": board.read("changes/t.json")["head"], "page": "http://localhost:3000/",
         "at": "2026-11-19T10:00:00Z", "verdict": "differs",
-        "differences": [{"element": "title", "kind": "different", "expected": "Flows", "accepted": accepted}],
+        "differences": [{"id": "title", "element": "title", "kind": "different", "expected": "Flows", "accepted": accepted}],
     });
     board.write("changes/t/conformance/1.json", &conformance.to_string());
     board.call("attach", &at(&json!({"ref": "/changes/t/conformance/1"})));
@@ -1000,14 +1046,15 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "{refused}"
     );
     let answer = json!({
-        "$type": "plans/answer/v1", "question": "/projects/x/questions/a1", "choice": "accept",
+        "$type": "plans/answer/v2", "question": "/projects/x/questions/a1", "choice": "accept",
         "words": "Accept it.", "answered": "2026-11-19T11:00:00Z", "by": {"person": PERSON},
     });
     board.write(
-        ".board/types/plans/answer/v1.schema.json",
+        ".board/types/plans/answer/v2.schema.json",
         r#"{"type": "object"}"#,
     );
     board.write("projects/x/answers/a1.json", &answer.to_string());
+    board.sign(&["/projects/x/answers/a1"]);
     let unrelated = board.refusal("advance", &path());
     assert!(
         unrelated
@@ -1016,14 +1063,37 @@ fn advance_moves_on_from_a_differing_build_once_the_owners_answer_to_its_questio
         "{unrelated}"
     );
     board.write(
-        ".board/types/plans/question/v1.schema.json",
+        ".board/types/plans/question/v2.schema.json",
         r#"{"type": "object"}"#,
     );
-    let question = json!({
-        "$type": "plans/question/v1", "question": "Accept the title?", "blocks": CHANGE,
-        "options": [{"id": "accept", "text": "Accept it"}],
+    // An `accept` option that names the title only in its words clears
+    // nothing, signed or not.
+    let mut question = json!({
+        "$type": "plans/question/v2", "question": "Accept the title?", "blocks": CHANGE,
+        "options": [{"id": "accept", "text": "Accept the title as built"}],
     });
     board.write("projects/x/questions/a1.json", &question.to_string());
+    board.sign(&["/projects/x/answers/a1"]);
+    let unnamed = board.refusal("advance", &path());
+    assert!(
+        unnamed
+            .to_string()
+            .contains("changes::ux::acceptance_unnamed"),
+        "{unnamed}"
+    );
+    question["options"][0]["clears"] =
+        json!([{"conformance": "/changes/t/conformance/1", "difference": "title"}]);
+    board.write("projects/x/questions/a1.json", &question.to_string());
+    // The round binds the question the answer answers, so the owner signs
+    // the answer again once its question is rewritten.
+    let unsigned = board.refusal("advance", &path());
+    assert!(
+        unsigned
+            .to_string()
+            .contains("changes::ux::acceptance_not_owner"),
+        "{unsigned}"
+    );
+    board.sign(&["/projects/x/answers/a1"]);
     assert_eq!(advanced(&board), "land");
 }
 
@@ -1066,6 +1136,8 @@ fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_und
         "changes/t/understanding/data.json",
         &understanding_record().to_string(),
     );
+    // A signed decision whose refs name the check, but that decides
+    // nothing, signs off nothing.
     board.write(
         "decisions/data.json",
         &decision(&json!({"refs": ["/changes/t/understanding/data"]})),
@@ -1075,6 +1147,20 @@ fn advance_refuses_unsigned_data_and_moves_on_once_a_decision_references_the_und
         &at(&json!({"ref": "/changes/t/understanding/data"})),
     );
     board.call("attach", &at(&json!({"ref": "/decisions/data"})));
+    board.sign(&["/decisions/data"]);
+    assert_eq!(
+        board.refusal("advance", &path())["code"],
+        "changes::data::not_signed"
+    );
+    board.write(
+        "decisions/data.json",
+        &decision(&json!({"decides": "/changes/t/understanding/data"})),
+    );
+    assert_eq!(
+        board.refusal("advance", &path())["code"],
+        "changes::data::not_signed"
+    );
+    board.sign(&["/decisions/data"]);
     assert_eq!(advanced(&board), "build");
 }
 
@@ -2001,10 +2087,10 @@ fn a_review_survives_a_later_commit_that_edits_only_a_record_path_and_not_one_th
     );
 }
 
-/// The change's lifecycle doc is a record path, whatever file the
-/// lifecycle record names, so a later commit to it keeps the review.
-#[test]
-fn a_review_survives_a_later_commit_to_the_lifecycle_doc() {
+/// The review check after a later commit that edits only `file`, which the
+/// change's lifecycle record names as its doc; returns the check and the
+/// commit.
+fn review_after_lifecycle_doc_commit(file: &str) -> (Value, String) {
     let board = Changes::new();
     let (base, reviewed) = reviewing(&board, &["/r/1"]);
     board.write("r/1.json", &approving(&reviewed, &base));
@@ -2013,20 +2099,43 @@ fn a_review_survives_a_later_commit_to_the_lifecycle_doc() {
         "changes/t/lifecycle.json",
         &typed(
             "changes/lifecycle/v1",
-            &json!({"text": "/changes/t/lifecycle.md", "doc": "/repos/x/src/a.rs",
+            &json!({"text": "/changes/t/lifecycle.md", "doc": format!("/repos/x/{file}"),
                     "external": []}),
         ),
     );
     board.write("changes/t/lifecycle.md", "| State | Event | Next |\n");
-    let doc = board.commit(&[("src/a.rs", "edited\n")], None);
+    let doc = board.commit(&[(file, "edited\n")], None);
     board.call("attach", &at(&json!({"head": doc})));
     let next = board.call("next", &path());
     let review = (next["gate"].as_array().unwrap().iter())
         .find(|each| each["check"] == "review")
-        .unwrap();
+        .unwrap()
+        .clone();
+    (review, doc)
+}
+
+/// A Markdown lifecycle doc keeps a review through a later commit to it.
+#[test]
+fn a_review_survives_a_later_commit_to_a_markdown_lifecycle_doc() {
+    let (review, doc) = review_after_lifecycle_doc_commit("docs/lifecycle.md");
     assert_eq!(review["status"], "pass", "{review}");
     assert!(
         review["detail"].as_str().unwrap().contains(&doc),
+        "{review}"
+    );
+}
+
+/// A lifecycle doc that is a source file can hold code, so a later commit
+/// to it needs a review of the head, and the detail says why.
+#[test]
+fn a_review_does_not_survive_a_later_commit_to_a_source_file_lifecycle_doc() {
+    let (review, _) = review_after_lifecycle_doc_commit("src/a.rs");
+    assert_eq!(review["status"], "missing", "{review}");
+    assert!(
+        review["detail"].as_str().unwrap().contains(
+            "/repos/x/src/a.rs is the lifecycle doc, which keeps a review only when it is a \
+             Markdown file"
+        ),
         "{review}"
     );
 }

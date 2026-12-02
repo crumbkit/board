@@ -188,6 +188,7 @@ pub(crate) enum Output<'a> {
     Json(&'a serde_json::Value),
     Against(&'a [Compared]),
     Migrated(&'a Migrated),
+    // owed: /rules/board/migrate-shapes-xtask-deletion - delete this output with the migrate-shapes xtask
     MigratedShapes(&'a serde_json::Value),
     Failure {
         code: &'static str,
@@ -382,8 +383,9 @@ fn advice(check: &Check) -> String {
                 .to_owned()
         }
         (CheckKind::Skills, Limit::AtMost(max)) => format!(
-            "{over} over {max} words in its body; move detail into a leaf file beside the SKILL.md \
-             that the skill links, or raise skills.max_words in lint.toml in a change that says why",
+            "{over} over {max} words in a skill's body or a guide leaf; move a skill's detail into \
+             a leaf file in its plugin's guide/ directory that the skill links, cut a guide leaf, \
+             or raise skills.max_words in lint.toml in a change that says why",
             over = over(check, max),
         ),
         (CheckKind::SkillDescriptions, Limit::AtMost(max)) => format!(

@@ -448,6 +448,44 @@ fn skills_are_read_from_each_plugin_and_its_skills_directory_and_nowhere_deeper(
 }
 
 #[test]
+fn a_guide_leaf_over_the_skill_budget_fails_the_skills_check() {
+    let fixture = Fixture::new();
+    fixture
+        .write("plugins/a/SKILL.md", &skill(1, 2))
+        .write("plugins/a/guide/plan.md", &words(11));
+    let [bodies, _] = skills(&fixture.root(), &skills_budget(10, 3)).unwrap();
+    assert!(!bodies.passed());
+    let text = render(&Report {
+        checks: vec![bodies],
+        rules: Vec::new(),
+    });
+    assert!(text.contains("plugins/a/guide/plan.md 11"), "{text}");
+    assert!(text.contains("guide leaf"), "{text}");
+}
+
+#[test]
+fn a_guide_leaf_within_the_budget_passes() {
+    let fixture = Fixture::new();
+    fixture
+        .write("plugins/a/SKILL.md", &skill(1, 2))
+        .write("plugins/a/guide/plan.md", &words(10))
+        .write("plugins/a/guide/deeper/land.md", &words(4))
+        .write("plugins/a/guide/notes.txt", &words(50));
+    let [bodies, descriptions] = skills(&fixture.root(), &skills_budget(10, 3)).unwrap();
+    assert_eq!(
+        labels(&bodies),
+        [
+            "plugins/a/SKILL.md",
+            "plugins/a/guide/deeper/land.md",
+            "plugins/a/guide/plan.md"
+        ]
+    );
+    assert_eq!(bodies.used, 10);
+    assert!(bodies.passed());
+    assert_eq!(labels(&descriptions), ["plugins/a/SKILL.md"]);
+}
+
+#[test]
 fn a_skill_body_excludes_its_front_matter() {
     let fixture = Fixture::new();
     fixture.write("plugins/a/SKILL.md", &skill(30, 4));

@@ -25,6 +25,7 @@ mod repo;
 mod reread;
 mod search;
 mod syncing;
+pub(crate) mod upgrade;
 mod uri;
 mod watched;
 
@@ -50,10 +51,12 @@ use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
-use id::IdCommand;
+pub(crate) use id::{ID_SHOW, IdCommand};
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+pub(crate) use upgrade::NO_BOARD_ID;
+use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\
 Start here:
@@ -127,7 +130,7 @@ pub(crate) use about::ABOUT;
 pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
 pub(crate) use placing::WHERE;
-pub(crate) use putting::Putting;
+pub(crate) use putting::{Putting, credentials};
 pub(crate) use search::SEARCH;
 #[cfg(test)]
 pub(crate) use search::{TIMEOUT_HINT, unanswered};
@@ -156,7 +159,7 @@ Examples:
   board init --personal
   board init --personal --json")]
     Init(crate::init::Initing),
-    /// Check every entry, or those at or beneath a path; fail on degraded ones.
+    /// Check every entry, or those under a path; fail on degraded ones.
     #[command(after_help = "\
 By default it lists only the degraded entries, and its summary counts the
 entries checked. --healthy lists the healthy entries too, after the
@@ -211,11 +214,14 @@ Examples:
     /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print the board:// URI that names a record.
+    /// Print a record's board:// URI.
     #[command(after_help = render::URI_HELP)]
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
+        /// Name the board by its id, as `board://~<id>/<path>`, in place of its origin.
+        #[arg(long)]
+        by_id: bool,
     },
     /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
@@ -246,7 +252,7 @@ Examples:
   board rm -r /tasks
   board rm /tasks/zz --ignore-unmatch")]
     Rm(remove::Removal),
-    /// Merge the remote branch into this board and push.
+    /// Merge the remote branch and push.
     #[command(after_help = "\
 Board fetches the remote branch HEAD's branch follows, merges it into HEAD,
 pushes the result, and moves git's index and working tree to it. A file
@@ -266,7 +272,7 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
-    /// Find records by id.
+    /// Record and board ids.
     #[command(subcommand, after_help = id::HELP)]
     Id(IdCommand),
     /// Work with plugins.
@@ -366,6 +372,9 @@ Examples:
     /// List kinds, print a slot, or open a page.
     #[command(subcommand, after_help = crate::ui::UI_HELP)]
     Ui(crate::ui::UiCommand),
+    /// Check and apply releases.
+    #[command(subcommand, after_help = upgrade::HELP)]
+    Upgrade(UpgradeCommand),
     /// Install or list the skills Board ships.
     #[command(subcommand, after_help = crate::skills::HELP)]
     Skills(crate::skills::SkillsCommand),
@@ -399,6 +408,7 @@ impl Command {
                 | Command::Type(_)
                 | Command::Plugin(crate::plugin::PluginCommand::Enable { .. })
                 | Command::Skills(crate::skills::SkillsCommand::Install { .. })
+                | Command::Upgrade(UpgradeCommand::Apply)
         )
     }
 }
@@ -435,7 +445,24 @@ pub(super) fn run_typed(
         }
         None => run_command(arguments, context, stdin, ran),
     };
-    output.warned()
+    shown(context, output.warned())
+}
+
+/// `output`, when the run failed, with each span gitleaks finds a
+/// credential in shown as `*`, whichever command refused, so no refusal
+/// prints one, such as a value clap quotes from `--expect`
+/// (docs/architecture/writes/credentials/scan.md). A run with no cache
+/// directory cannot run gitleaks, so it shows as `*` each word the
+/// prefilter passes.
+fn shown(context: &Context, mut output: Output) -> Output {
+    if output.code == 0 {
+        return output;
+    }
+    if let Some(credentials) = credentials(context) {
+        let outputs = &mut [&mut output.stdout, &mut output.stderr];
+        board_ops::shown_output(&credentials.gitleaks, outputs);
+    }
+    output
 }
 
 fn run_command(
@@ -657,16 +684,14 @@ fn command(
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
         Command::Id(asked) => id::run(board, printer, cache, asked),
+        Command::Upgrade(asked) => upgrade::run(board, context, printer, &asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
         }
-        Command::Uri { path } => {
+        Command::Uri { path, by_id } => {
             let path = or_refuse!(read(prefix, &path, "uri"));
-            match board_ops::uri_of(board.repository(), &path) {
-                Ok(uri) => render::uri(printer, &uri, &path),
-                Err(refusal) => render::refused(printer, *refusal),
-            }
+            uri::print(board, printer, &path, by_id)
         }
         Command::Query { sql, page } => {
             let budget = Some(render::rows_budget(printer.view.budget()));

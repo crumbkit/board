@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::host::{ARCHIVED, Answer, LIVE, MACHINE, Real, id, row};
 use super::join;
+use super::projects::{folder, project, project_join};
 use crate::list::{Status, list, status};
 use crate::mxv::Workspace;
 
@@ -92,7 +93,7 @@ fn list_prints_every_machines_joins_with_their_changes_and_statuses() {
         ],
         &[row("archived", "/w/archived", Some(&a))],
     );
-    let output = list(&host, &json!({})).unwrap();
+    let output = list(&host, &json!({"archived": true})).unwrap();
     assert_eq!(
         (&output["machine"], &output["total"], &output["truncated"]),
         (&json!(MACHINE), &json!(6), &json!(false))
@@ -295,4 +296,214 @@ fn a_machine_with_no_joins_lists_none_and_a_machine_with_joins_lists_its_own() {
     );
     let wombat = list(&host, &json!({"machine": "wombat"})).unwrap();
     assert_eq!(wombat["joins"][0]["workspace"], "elsewhere");
+}
+
+/// A host holding project joins of `board` on quokka from the workspaces
+/// live, archived, gone and with another workspace's id, one of `flare`,
+/// and one of `board` on wombat; `board` is a record project and `flare` a
+/// folder project.
+fn projects() -> Real {
+    let host = Real::new();
+    project(&host, "board", "Board");
+    folder(&host, "flare");
+    for (workspace, digit) in [
+        ("archived", 'a'),
+        ("gone", 'a'),
+        ("live", 'a'),
+        ("replaced", 'a'),
+    ] {
+        host.write(
+            &format!("/places/{MACHINE}/{workspace}/projects/board"),
+            &project_join(&json!({
+                "workspace": format!("/places/{MACHINE}/{workspace}"),
+                "workspace_id": id(digit),
+            })),
+        );
+    }
+    host.write(
+        "/places/quokka/live/projects/flare",
+        &project_join(
+            &json!({"workspace": "/places/quokka/live", "project": "/projects/flare.md"}),
+        ),
+    );
+    host.write(
+        "/places/wombat/elsewhere/projects/board",
+        &project_join(&json!({"workspace": "/places/wombat/elsewhere"})),
+    );
+    host.mxv(
+        &[
+            row("live", "/w/live", Some(&id('a'))),
+            row("replaced", "/w/replaced", Some(&id('b'))),
+        ],
+        &[row("archived", "/w/archived", Some(&id('a')))],
+    );
+    host
+}
+
+/// Each project row as its machine, workspace, project name and status.
+fn project_rows(output: &Value) -> Vec<(String, String, String, String)> {
+    (output["projects"].as_array().unwrap().iter())
+        .map(|row| {
+            let text = |value: &Value| value.as_str().unwrap().to_owned();
+            (
+                text(&row["machine"]),
+                text(&row["workspace"]),
+                text(&row["project"]["name"]),
+                text(&row["status"]),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn list_prints_project_rows_with_each_status_and_the_projects_title_and_status() {
+    let host = projects();
+    let output = list(&host, &json!({"archived": true})).unwrap();
+    let owned = |rows: &[(&str, &str, &str, &str)]| -> Vec<(String, String, String, String)> {
+        (rows.iter())
+            .map(|(a, b, c, d)| {
+                (
+                    (*a).to_owned(),
+                    (*b).to_owned(),
+                    (*c).to_owned(),
+                    (*d).to_owned(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        project_rows(&output),
+        owned(&[
+            ("quokka", "archived", "board", "archived"),
+            ("quokka", "gone", "board", "gone"),
+            ("quokka", "live", "board", "live"),
+            ("quokka", "live", "flare", "live"),
+            ("quokka", "replaced", "board", "replaced"),
+            ("wombat", "elsewhere", "board", "unknown"),
+        ])
+    );
+    assert_eq!(
+        (&output["projects_total"], &output["projects_truncated"]),
+        (&json!(6), &json!(false))
+    );
+    assert_eq!(
+        output["projects"][2],
+        json!({
+            "path": "/places/quokka/live/projects/board",
+            "machine": "quokka",
+            "workspace": "live",
+            "workspace_id": id('a'),
+            "since": "2026-11-20T09:00:00Z",
+            "project": {"name": "board", "path": "/projects/board.md", "title": "Board", "status": "active"},
+            "status": "live",
+        })
+    );
+    assert_eq!(
+        output["projects"][3]["project"],
+        json!({"name": "flare", "path": "/projects/flare.md", "title": null, "status": null})
+    );
+    assert_eq!(output["joins"], json!([]));
+    assert_eq!(*host.runs.borrow(), [LIVE, ARCHIVED]);
+}
+
+#[test]
+fn list_with_a_project_leaves_out_other_projects_and_without_one_lists_every_project() {
+    let host = projects();
+    let flare = list(&host, &json!({"project": "flare", "archived": true})).unwrap();
+    let names: Vec<String> = project_rows(&flare).into_iter().map(|row| row.2).collect();
+    assert_eq!(names, ["flare"]);
+    assert_eq!(flare["projects_total"], 1);
+    let path = list(
+        &host,
+        &json!({"project": "/projects/flare.md", "archived": true}),
+    )
+    .unwrap();
+    assert_eq!(path["projects"], flare["projects"]);
+    let every = list(&host, &json!({"archived": true})).unwrap();
+    assert_eq!(every["projects_total"], 6);
+    let refused = list(&host, &json!({"project": "/changes/flare"})).unwrap_err();
+    assert_eq!(refused.code, "places::call::bad_input");
+}
+
+#[test]
+fn a_board_with_no_project_joins_prints_joins_as_before_with_no_project_rows() {
+    let host = joined(&["live"]);
+    host.change("/changes/live", "build");
+    host.mxv(&[row("live", "/w/live", Some(&id('a')))], &[]);
+    let output = list(&host, &json!({"machine": MACHINE})).unwrap();
+    assert_eq!(
+        (
+            &output["projects"],
+            &output["projects_total"],
+            &output["projects_truncated"]
+        ),
+        (&json!([]), &json!(0), &json!(false))
+    );
+    assert_eq!(output["joins"][0]["status"], "live");
+    assert_eq!(output["total"], 1);
+}
+
+#[test]
+fn list_leaves_out_project_and_change_joins_of_archived_workspaces_and_archived_shows_them() {
+    let host = projects();
+    host.write(
+        "/places/quokka/archived/changes/archived",
+        &join(&json!({
+            "workspace": "/places/quokka/archived",
+            "change": "/changes/archived",
+            "workspace_id": id('a'),
+        })),
+    );
+    host.write(
+        "/places/quokka/gone/changes/gone",
+        &join(&json!({"workspace": "/places/quokka/gone", "change": "/changes/gone"})),
+    );
+    let hidden = list(&host, &json!({})).unwrap();
+    let workspaces = |output: &Value, key: &str| -> Vec<String> {
+        (output[key].as_array().unwrap().iter())
+            .map(|row| row["workspace"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(workspaces(&hidden, "joins"), ["gone"]);
+    assert_eq!(hidden["total"], 1);
+    assert_eq!(
+        workspaces(&hidden, "projects"),
+        ["gone", "live", "live", "replaced", "elsewhere"]
+    );
+    assert_eq!(hidden["projects_total"], 5);
+    let shown = list(&host, &json!({"archived": true})).unwrap();
+    assert_eq!(workspaces(&shown, "joins"), ["archived", "gone"]);
+    assert_eq!(shown["total"], 2);
+    assert_eq!(shown["projects_total"], 6);
+}
+
+#[test]
+fn the_limit_leaves_project_rows_out_and_says_so_and_all_returns_every_one() {
+    let host = projects();
+    let limited = list(&host, &json!({"limit": 2})).unwrap();
+    assert_eq!(
+        (&limited["projects_total"], &limited["projects_truncated"]),
+        (&json!(5), &json!(true))
+    );
+    assert_eq!(limited["projects"].as_array().unwrap().len(), 2);
+    let every = list(&host, &json!({"limit": 2, "all": true})).unwrap();
+    assert_eq!(every["projects_truncated"], false);
+    assert_eq!(every["projects"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn a_project_join_this_plugin_cannot_read_is_left_out_with_a_warning_and_a_whole_one_is_listed() {
+    let host = projects();
+    host.write(
+        "/places/quokka/broken/projects/board",
+        &project_join(&json!({"workspace_id": "short"})),
+    );
+    let output = list(&host, &json!({"machine": MACHINE})).unwrap();
+    assert_eq!(output["projects_total"], 4);
+    let warnings = host.warnings.borrow();
+    assert!(
+        warnings.iter().any(|line| line
+            .starts_with("places::record::unreadable: /places/quokka/broken/projects/board")),
+        "{warnings:?}"
+    );
 }

@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use board_model::Object;
+use board_model::{LogicalPath, Object};
 use board_ops::{Host, Limit, Run, literal};
 use board_plugin::Target;
 use schemars::JsonSchema;
@@ -79,7 +79,7 @@ impl Outcome {
             Self::BoardConfig => "holds a gitleaks file, so it was not pushed",
             Self::Findings => "has commits the scan flagged, so they were not pushed",
             Self::ScanError => "could not be scanned, so it was not pushed",
-            Self::ScannerMissing => "was not pushed: gitleaks 8.19.0 or later is not installed",
+            Self::ScannerMissing => "was not pushed: gitleaks 8.27.0 or later is not installed",
             Self::FingerprintsTooLarge => "was not pushed: the fingerprints file is over 1 MiB",
             Self::PushFailed => "could not be pushed",
             Self::OutOfTime => "was not reached before the run's 30 minutes ran out",
@@ -91,6 +91,15 @@ impl Outcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct Entry {
     pub(crate) name: String,
+    /// The board's id, when its settings hold one
+    /// (docs/architecture/records/ids/board.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<board_plugin::shape::BoardId>")]
+    pub(crate) board_id: Option<String>,
+    /// The board's directory, canonical, or the record's path in the
+    /// personal board when the record names no directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<String>,
     /// When the round ended, in UTC.
     pub(crate) time: String,
     pub(crate) outcome: Outcome,
@@ -110,6 +119,37 @@ pub(crate) struct Entry {
     pub(crate) findings: Vec<Finding>,
 }
 
+impl Entry {
+    /// Whether `other` is a round of the same board: by board id when both
+    /// name one, and else by path, never by name, since two boards in
+    /// folders of one name share it. The one exception is this entry when
+    /// it names neither an id nor a path, as every entry written before
+    /// boards had ids does: it matches by name, so the first run after the
+    /// upgrade finds each board's last round.
+    pub(crate) fn same_board(&self, other: &Self) -> bool {
+        match (&self.board_id, &other.board_id) {
+            (Some(one), Some(two)) => one == two,
+            (None, _) if self.path.is_none() => self.name == other.name,
+            _ => self.path.is_some() && self.path == other.path,
+        }
+    }
+
+    /// The line that ends the board's task and names the board: its id, or
+    /// its path when it has none.
+    fn line(&self) -> Option<String> {
+        match (&self.board_id, &self.path) {
+            (Some(id), _) => Some(format!("{ID_LINE}{id}")),
+            (None, Some(path)) => Some(format!("{PATH_LINE}{path}")),
+            (None, None) => None,
+        }
+    }
+}
+
+/// What begins the last line of a task for a board with an id.
+const ID_LINE: &str = "Board id: ";
+/// What begins the last line of a task for a board without one.
+const PATH_LINE: &str = "Board path: ";
+
 /// Every board's last round, as the status file holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub(crate) struct Status {
@@ -126,8 +166,9 @@ impl Status {
             .unwrap_or_default()
     }
 
-    pub(crate) fn entry(&self, name: &str) -> Option<&Entry> {
-        self.boards.iter().find(|entry| entry.name == name)
+    /// The last round of the board `entry` is a round of.
+    pub(crate) fn entry(&self, entry: &Entry) -> Option<&Entry> {
+        self.boards.iter().find(|held| held.same_board(entry))
     }
 
     /// Writes the status file, and one log line per board.
@@ -190,7 +231,8 @@ pub(crate) fn title(name: &str) -> String {
 }
 
 /// The body of a failing board's task: what failed and how often, with no
-/// path, rule or commit.
+/// rule or commit, ending with the line that names the board by its id, or
+/// by its path when it has none.
 fn body(entry: &Entry) -> String {
     let mut body = format!(
         "autosync stopped syncing the {} board: it {}.",
@@ -204,16 +246,21 @@ fn body(entry: &Entry) -> String {
         "\n\nRun `board --personal autosync status` on this Mac for the details. This task \
          closes itself when the board next syncs cleanly.",
     );
+    if let Some(line) = entry.line() {
+        body.push_str("\n\n");
+        body.push_str(&line);
+    }
     body
 }
 
 /// Opens, rewrites or closes `entry`'s task in the personal board, which
-/// `host` is: one open task per failing board, found by its exact title,
-/// rewritten only when the outcome or the number of findings changes, and
-/// closed with `tasks.done` once the board syncs cleanly. A task write that
-/// fails is given back as a warning.
+/// `host` is: one open task per failing board, found by the line naming the
+/// board that ends it, rewritten when the outcome or the number of findings
+/// changes or the line is not yet its own, and closed with `tasks.done` once
+/// the board syncs cleanly. A task write that fails is given back as a
+/// warning.
 pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Option<String> {
-    let open = match open_task(host, &entry.name) {
+    let open = match open_task(host, entry) {
         Ok(open) => open,
         Err(why) => return Some(why),
     };
@@ -231,35 +278,92 @@ pub(crate) fn task(host: &dyn Host, entry: &Entry, before: Option<&Entry>) -> Op
                 "reason": "a failing sync of a board on this Mac belongs with that Mac's board",
             }),
         ),
-        (true, Some((path, blob))) => {
-            let changed = before.is_none_or(|before| {
-                before.outcome != entry.outcome || before.found != entry.found
-            });
+        (true, Some(open)) => {
+            let changed = !open.current
+                || before.is_none_or(|before| {
+                    before.outcome != entry.outcome || before.found != entry.found
+                });
             changed
-                .then(|| rewrite(host, &path, &blob, &body(entry)))
+                .then(|| rewrite(host, &open.path, &open.blob, &body(entry)))
                 .flatten()
         }
-        (false, Some((path, _))) => called("done", json!({"path": path, "push": false})),
+        (false, Some(open)) => called("done", json!({"path": open.path, "push": false})),
         (false, None) => None,
     }
 }
 
-/// The path and blob of the open task titled for `name`'s board, if there
-/// is one, as the query that found it open read them.
-fn open_task(host: &dyn Host, name: &str) -> Result<Option<(String, String)>, String> {
+/// An open task of a failing board, with its path and blob as the query
+/// that found it open read them, and whether it ends with the line `body`
+/// gives it now.
+struct Open {
+    path: String,
+    blob: String,
+    current: bool,
+}
+
+/// The open task of `entry`'s board, if there is one: the autosync task
+/// whose text holds the line naming the board by its id, or by its path. A
+/// task written before that line, which holds no such line, is found once
+/// by its title, and is then rewritten with the line.
+fn open_task(host: &dyn Host, entry: &Entry) -> Result<Option<Open>, String> {
     let sql = format!(
-        "SELECT logical, blob FROM records WHERE type IN ('tasks/task/v2', 'tasks/task/v3') \
-         AND logical LIKE '/tasks/%' \
-         AND json_extract(body, '$.title') = {} AND json_extract(body, '$.status') = 'open' \
-         ORDER BY logical LIMIT 1",
-        literal(&title(name))
+        "SELECT logical, blob, json_extract(body, '$.title') FROM records \
+         WHERE type IN ('tasks/task/v2', 'tasks/task/v3') AND logical LIKE '/tasks/%' \
+         AND json_extract(body, '$.title') LIKE {} AND json_extract(body, '$.status') = 'open' \
+         ORDER BY logical",
+        literal(&title("%"))
     );
     let report = host
         .query(&sql, Limit::ALL)
         .map_err(|error| error.refusal().message)?;
-    Ok(report.rows.first().and_then(|row| match row.as_slice() {
-        [Value::String(path), Value::String(blob), ..] => Some((path.clone(), blob.clone())),
-        _ => None,
+    let rows: Vec<(String, String, String)> = (report.rows.iter())
+        .filter_map(|row| match row.as_slice() {
+            [Value::String(path), Value::String(blob), title, ..] => Some((
+                path.clone(),
+                blob.clone(),
+                title.as_str().unwrap_or_default().to_owned(),
+            )),
+            _ => None,
+        })
+        .collect();
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let paths: Vec<LogicalPath> = rows.iter().filter_map(|row| row.0.parse().ok()).collect();
+    let read = host
+        .get_each(&paths)
+        .map_err(|error| error.refusal("get").message)?;
+    let texts: Vec<String> = (read.into_iter())
+        .map(|each| each.ok().and_then(|got| String::from_utf8(got.bytes).ok()))
+        .map(Option::unwrap_or_default)
+        .collect();
+    let holds = |text: &str, line: &str| text.lines().any(|held| held == line);
+    let id = entry.board_id.as_ref().map(|id| format!("{ID_LINE}{id}"));
+    let path = entry.path.as_ref().map(|path| format!("{PATH_LINE}{path}"));
+    let unnamed = |text: &str| {
+        !(text.lines()).any(|held| held.starts_with(ID_LINE) || held.starts_with(PATH_LINE))
+    };
+    let pairs = || rows.iter().zip(&texts);
+    let naming = |line: &Option<String>| {
+        let line = line.as_deref()?;
+        pairs()
+            .find(|(_, text)| holds(text, line))
+            .map(|(row, _)| row)
+    };
+    // The id line wins over the path line, which a task written before the
+    // board had an id holds; that task, or one older still found by its
+    // title, is rewritten with the line once.
+    let found = (naming(&id).map(|row| (row, true)))
+        .or_else(|| naming(&path).map(|row| (row, id.is_none())))
+        .or_else(|| {
+            pairs()
+                .find(|((_, _, held), text)| *held == title(&entry.name) && unnamed(text))
+                .map(|(row, _)| (row, false))
+        });
+    Ok(found.map(|((path, blob, _), current)| Open {
+        path: path.clone(),
+        blob: blob.clone(),
+        current,
     }))
 }
 
@@ -283,254 +387,4 @@ fn rewrite(host: &dyn Host, path: &str, expect: &str, body: &str) -> Option<Stri
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn entry(outcome: Outcome, found: usize) -> Entry {
-        Entry {
-            name: "team".to_owned(),
-            time: "2026-11-23T09:00:00Z".to_owned(),
-            outcome,
-            code: None,
-            message: String::new(),
-            merged: false,
-            pushed: false,
-            found,
-            findings: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn a_task_body_names_the_failure_and_count_but_no_path_rule_or_commit() {
-        let text = body(&entry(Outcome::Findings, 2));
-        assert!(text.contains("team board"), "{text}");
-        assert!(text.contains("2 findings"), "{text}");
-        assert!(text.lines().count() <= 20);
-    }
-
-    /// The blob the task holds in the call's snapshot, and live unless a
-    /// test changes it.
-    const READ: &str = "1111111111111111111111111111111111111111";
-
-    /// A personal board holding one task, as `READ`, whose puts apply each
-    /// line's expect as Board does under its put lock. Another writer may
-    /// change the task just before the next put.
-    struct Holding {
-        settings: board_ops::Settings,
-        blob: std::cell::RefCell<String>,
-        racing: std::cell::RefCell<bool>,
-        landed: std::cell::RefCell<Vec<Vec<Value>>>,
-        /// The task's text.
-        text: std::cell::RefCell<String>,
-    }
-
-    const TASK: &str = "---\n$type: tasks/task/v3\ntitle: t\nstatus: open\n---\n\nOld.\n";
-
-    impl Holding {
-        fn new(racing: bool) -> Self {
-            Self {
-                settings: board_ops::Settings {
-                    now: std::time::SystemTime::UNIX_EPOCH,
-                    day_start: None,
-                    utc_offset: 0,
-                    caller: None,
-                    environment: board_ops::Variables::default(),
-                    cache_home: None,
-                },
-                blob: std::cell::RefCell::new(READ.to_owned()),
-                racing: std::cell::RefCell::new(racing),
-                landed: std::cell::RefCell::default(),
-                text: std::cell::RefCell::new(TASK.to_owned()),
-            }
-        }
-    }
-
-    impl Host for Holding {
-        /// The open-task query, answered from the call's snapshot, which
-        /// holds the task as `READ`.
-        fn query(
-            &self,
-            sql: &str,
-            _: Limit,
-        ) -> Result<board_ops::QueryReport, board_ops::QueryError> {
-            assert!(
-                sql.starts_with("SELECT logical, blob FROM records"),
-                "{sql}"
-            );
-            Ok(board_ops::QueryReport {
-                columns: vec!["logical".into(), "blob".into()],
-                rows: vec![vec![json!("/tasks/t.md"), json!(READ)]],
-                truncated: false,
-                over_budget: false,
-                memory: None,
-            })
-        }
-
-        fn refs(
-            &self,
-            _: &[board_model::LogicalPath],
-            _: board_ops::Absent,
-            _: &[String],
-        ) -> Result<Vec<Result<board_ops::RefsReport, board_ops::RefsError>>, board_ops::RefsError>
-        {
-            unreachable!("rewrite resolves no paths")
-        }
-
-        fn get_each(
-            &self,
-            paths: &[board_model::LogicalPath],
-        ) -> Result<Vec<Result<board_ops::GetReport, board_ops::ReadError>>, board_ops::ReadError>
-        {
-            let object = board_model::ObjectId::from_hex(&self.blob.borrow())
-                .map_or(board_model::Object::Directory, board_model::Object::Blob);
-            Ok(vec![Ok(board_ops::GetReport {
-                location: board_model::Location {
-                    board: board_model::Board {
-                        repository: std::path::PathBuf::from("/personal"),
-                        source: board_model::Source::WorkingTree,
-                    },
-                    path: "tasks/t.md".to_owned(),
-                    object,
-                    pointers: Vec::new(),
-                    follow: None,
-                },
-                display: paths[0].clone(),
-                bytes: self.text.borrow().as_bytes().to_vec(),
-                record: Ok(json!({})),
-                id: None,
-            })])
-        }
-
-        fn put(&self, lines: &[Value]) -> Result<board_ops::PutReport, board_ops::PutError> {
-            if self.racing.replace(false) {
-                *self.blob.borrow_mut() = "3333333333333333333333333333333333333333".to_owned();
-            }
-            let held = self.blob.borrow().clone();
-            for line in lines {
-                if line["expect"].as_str().is_some_and(|expect| expect != held) {
-                    return Err(board_ops::PutError::Stale {
-                        path: line["path"].as_str().unwrap().parse().unwrap(),
-                        found: board_model::ObjectId::from_hex(&held),
-                    });
-                }
-            }
-            self.landed.borrow_mut().push(lines.to_vec());
-            Ok(board_ops::PutReport {
-                writes: Vec::new(),
-                removed: Vec::new(),
-                absent: Vec::new(),
-                commit: None,
-                mended: Vec::new(),
-                referenced_softly: Vec::new(),
-            })
-        }
-
-        fn call(
-            &self,
-            _: &Target,
-            _: &Value,
-        ) -> Result<board_plugin::CallReport, Box<board_model::Refusal>> {
-            unreachable!("rewrite calls no plugin")
-        }
-
-        fn board(
-            &self,
-            _: &board_ops::Elsewhere,
-        ) -> Result<Box<dyn Host + '_>, Box<board_model::Refusal>> {
-            unreachable!("rewrite opens no other board")
-        }
-
-        fn decide(
-            &self,
-            _: &str,
-            _: &board_model::LogicalPath,
-            _: Option<&board_ops::Shown>,
-        ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
-            unreachable!("rewrite asks the owner nothing")
-        }
-
-        fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
-            unreachable!("rewrite syncs nothing")
-        }
-
-        fn mount_update(
-            &self,
-            _: &board_model::LogicalPath,
-            _: Duration,
-        ) -> Result<board_ops::MountUpdateReport, board_ops::MountError> {
-            unreachable!("rewrite updates no mount")
-        }
-
-        fn settings(&self) -> &board_ops::Settings {
-            &self.settings
-        }
-    }
-
-    #[test]
-    fn a_rewrite_expects_the_blob_it_read_and_keeps_the_frontmatter() {
-        let host = Holding::new(false);
-        assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
-        let landed = host.landed.borrow();
-        assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
-        let text = landed[0][0]["text"].as_str().unwrap();
-        assert!(text.starts_with("---\n$type: tasks/task/v3\n"), "{text}");
-        assert!(text.ends_with("---\n\nNew.\n"), "{text}");
-    }
-
-    #[test]
-    fn a_rewrite_of_a_task_that_holds_an_id_keeps_the_id_in_its_frontmatter() {
-        let host = Holding::new(false);
-        let held = TASK.replacen("---\n", "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n", 1);
-        *host.text.borrow_mut() = held;
-        assert_eq!(rewrite(&host, "/tasks/t.md", READ, "New."), None);
-        let landed = host.landed.borrow();
-        let text = landed[0][0]["text"].as_str().unwrap();
-        let expected = "---\n$id: \"01h8xgjwbwbkphmq0aqfj1kzy6\"\n$type: tasks/task/v3\n";
-        assert!(text.starts_with(expected), "{text}");
-        assert!(text.ends_with("---\n\nNew.\n"), "{text}");
-    }
-
-    #[test]
-    fn a_task_another_writer_changes_first_makes_the_rewrite_stale_and_writes_nothing() {
-        let host = Holding::new(true);
-        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
-        assert!(refused.contains("is not what --expect says"), "{refused}");
-        assert!(host.landed.borrow().is_empty(), "nothing is written");
-    }
-
-    #[test]
-    fn a_task_path_that_is_no_file_is_refused_with_a_message_and_nothing_is_written() {
-        let host = Holding::new(false);
-        *host.blob.borrow_mut() = String::new();
-        let refused = rewrite(&host, "/tasks/t.md", READ, "New.").expect("the rewrite is refused");
-        assert!(refused.contains("/tasks/t.md"), "{refused}");
-        assert!(host.landed.borrow().is_empty(), "nothing is written");
-    }
-
-    #[test]
-    fn an_open_task_the_snapshot_shows_unchanged_is_rewritten_expecting_its_blob() {
-        let host = Holding::new(false);
-        assert_eq!(task(&host, &entry(Outcome::Findings, 2), None), None);
-        let landed = host.landed.borrow();
-        assert_eq!(landed[0][0]["expect"], READ, "{}", landed[0][0]);
-    }
-
-    #[test]
-    fn a_task_another_session_closed_after_the_snapshot_makes_the_rewrite_refuse() {
-        let host = Holding::new(false);
-        *host.blob.borrow_mut() = "4444444444444444444444444444444444444444".to_owned();
-        let refused =
-            task(&host, &entry(Outcome::Findings, 2), None).expect("the rewrite is refused");
-        assert!(refused.contains("is not what --expect says"), "{refused}");
-        assert!(host.landed.borrow().is_empty(), "nothing is written");
-    }
-
-    #[test]
-    fn every_failing_outcome_is_failed_and_the_clean_ones_are_not() {
-        assert!(!Outcome::Synced.failed());
-        assert!(!Outcome::Checked.failed());
-        assert!(!Outcome::NotSynced.failed());
-        assert!(Outcome::Findings.failed());
-        assert!(Outcome::ScannerMissing.failed());
-    }
-}
+mod tests;

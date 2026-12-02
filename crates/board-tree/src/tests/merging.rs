@@ -293,6 +293,109 @@ fn local_records_that_fail_a_schema_the_remote_changed_are_reported() {
     assert_eq!(synced.failing, ["r.json"]);
 }
 
+/// A schema for `t/x/v1` that denies unknown fields and caps `n` at `max`.
+fn closed_schema(max: u32) -> String {
+    format!(
+        r#"{{"type":"object","additionalProperties":false,"properties":{{"$type":{{"type":"string"}},"n":{{"type":"integer","maximum":{max}}}}}}}"#
+    )
+}
+
+/// A `t/x/v1` record holding `n`, and `$id` when `id` is set.
+fn closed_record(n: u32, id: bool) -> String {
+    if id {
+        format!(r#"{{"$id":"01h8xgjwbwbkphmq0aqfj1kzy6","$type":"t/x/v1","n":{n}}}"#)
+    } else {
+        format!(r#"{{"$type":"t/x/v1","n":{n}}}"#)
+    }
+}
+
+/// Two clones that each change the closed schema of `r.json`'s type, the
+/// first to cap `n` at 5 and push, the second to cap it at 200 and write
+/// `r.json` holding `n`. The second is left unsynced.
+fn clashing_schemas(n: u32, id: bool) -> (Scenario, Scenario, Scenario) {
+    let (remote, one, two) = pair(&[
+        (".board/types/t/x/v1.schema.json", &closed_schema(100)),
+        ("r.json", &closed_record(1, id)),
+    ]);
+    commit_here(
+        &one,
+        &[
+            (".board/types/t/x/v1.schema.json", &closed_schema(5)),
+            ("r.json", &closed_record(1, id)),
+        ],
+    );
+    sync(&one, true);
+    let local = commit_here(
+        &two,
+        &[
+            (".board/types/t/x/v1.schema.json", &closed_schema(200)),
+            ("r.json", &closed_record(n, id)),
+        ],
+    );
+    two.track(local);
+    (remote, one, two)
+}
+
+/// Syncs `clone` guarded on `main`, so that it refuses on any conflict.
+fn guarded(clone: &Scenario) -> Result<Synced, crate::SyncError> {
+    let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+    let mut guard = crate::Guard {
+        branch: "main".to_owned(),
+        before_push: &mut push,
+    };
+    clone.open().sync_guarded(
+        false,
+        &mut guard,
+        Deadline::after(GIT_DEADLINE),
+        Duration::ZERO,
+    )
+}
+
+#[test]
+fn a_local_record_holding_an_id_that_meets_a_closed_schema_both_sides_changed_is_not_failing() {
+    for id in [true, false] {
+        let (_remote, _one, two) = clashing_schemas(3, id);
+        // The schema clash is a conflict of its own, so a guarded sync
+        // refuses naming the schema and never the record.
+        let refused = guarded(&two).unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        let crate::SyncError::Conflicted { paths, .. } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(paths, &[".board/types/t/x/v1.schema.json"], "id {id}");
+        let synced = sync(&two, false);
+        assert!(synced.merged);
+        assert_eq!(synced.failing, Vec::<String>::new(), "id {id}");
+    }
+}
+
+#[test]
+fn a_local_record_holding_an_id_that_breaks_a_closed_schema_both_sides_changed_is_failing() {
+    for id in [true, false] {
+        let (_remote, _one, two) = clashing_schemas(50, id);
+        let refused = guarded(&two).unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        let crate::SyncError::Conflicted { paths, .. } = &refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(
+            paths,
+            &[".board/types/t/x/v1.schema.json", "r.json"],
+            "id {id}"
+        );
+        let synced = sync(&two, false);
+        assert_eq!(synced.failing, ["r.json"], "id {id}");
+    }
+}
+
 #[test]
 fn a_text_file_both_sides_changed_in_different_places_keeps_both_changes_without_a_record() {
     let (_remote, one, two) = pair(&[("daily.md", "a\nb\nc\nd\ne\nf\ng\n")]);
@@ -352,6 +455,192 @@ fn a_later_conflict_at_an_already_conflicted_path_keeps_the_earlier_record() {
         assert_eq!(&found[path], bytes);
     }
     assert!(found.contains_key(synced.conflicts[0].record.as_str()));
+}
+
+/// The id a fixed draw gives.
+const DRAWN: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// Syncs `clone` without pushing, giving each record it writes an id from
+/// `draw`.
+fn sync_drawing(clone: &Scenario, draw: Option<crate::IdDraw>) -> Synced {
+    let mut repository = clone.open();
+    repository.give_ids(draw);
+    repository
+        .sync(false, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap()
+}
+
+/// A draw that always gives `id`, or none when `id` is `None`.
+fn fixed(id: Option<&str>) -> crate::IdDraw {
+    let id: Option<board_model::RecordId> = id.map(|id| id.parse().unwrap());
+    crate::IdDraw::new(move || id.clone())
+}
+
+/// Two clones that edit `a.json`, the first pushed: the second is left
+/// unsynced, about to record one conflict.
+fn conflicting() -> (Scenario, Scenario, Scenario) {
+    let (remote, one, two) = pair(&[("a.json", "0")]);
+    commit_here(&one, &[("a.json", "1")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2")]);
+    (remote, one, two)
+}
+
+/// The one conflict record `clone`'s HEAD holds: its path and its bytes.
+fn only_record(clone: &Scenario) -> (String, String) {
+    let found = record_files(clone);
+    assert_eq!(found.len(), 1, "{:?}", found.keys());
+    found.into_iter().next().unwrap()
+}
+
+#[test]
+fn a_conflict_record_written_with_a_draw_holds_the_drawn_id_under_the_name_it_has_without_one() {
+    let (_remote, _one, plain) = conflicting();
+    sync_drawing(&plain, None);
+    let (plain_path, plain_bytes) = only_record(&plain);
+    assert!(!plain_bytes.contains("$id"), "{plain_bytes}");
+
+    let (_remote, _one, drawn) = conflicting();
+    let synced = sync_drawing(&drawn, Some(fixed(Some(DRAWN))));
+    let (path, bytes) = only_record(&drawn);
+    // The name hashes the path and blobs, never the record's bytes.
+    assert_eq!(path, plain_path);
+    assert_eq!(synced.conflicts[0].record, path);
+    let mut value = board_model::parse_json(bytes.as_bytes()).unwrap();
+    let held = value.as_object_mut().unwrap().remove(board_model::ID_KEY);
+    assert_eq!(held, Some(serde_json::json!(DRAWN)));
+    // Without its `$id` the record is the bytes sync writes without a
+    // draw, and with it, those bytes in canonical form.
+    let record = Conflict::from_value(&value).unwrap();
+    assert_eq!(
+        board_model::canonical_json(&value),
+        board_model::canonical_json(&record.to_value())
+    );
+    let id = DRAWN.parse().unwrap();
+    assert_eq!(
+        bytes,
+        board_model::canonical_json(&board_model::with_id(record.to_value(), Some(&id))).as_str()
+    );
+}
+
+/// A guard: it passes without the draw too, and fails if a sync writes
+/// an id its draw did not give.
+#[test]
+fn a_conflict_record_written_with_a_draw_that_gives_none_holds_no_id() {
+    let (_remote, _one, two) = conflicting();
+    sync_drawing(&two, Some(fixed(None)));
+    let (_, bytes) = only_record(&two);
+    let value = board_model::parse_json(bytes.as_bytes()).unwrap();
+    let record = Conflict::from_value(&value).unwrap();
+    assert_eq!(
+        bytes,
+        board_model::canonical_json(&record.to_value()).as_str()
+    );
+}
+
+/// A guard: it passes without the draw too, and fails if a sync replaces
+/// a conflict record already at its path.
+#[test]
+fn a_conflict_record_already_at_its_path_keeps_its_bytes_when_sync_draws_ids() {
+    let (_remote, _one, plain) = conflicting();
+    sync_drawing(&plain, None);
+    let (path, earlier) = only_record(&plain);
+
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    commit_here(&one, &[("a.json", "1")]);
+    sync(&one, true);
+    commit_here(&two, &[("a.json", "2"), (path.as_str(), earlier.as_str())]);
+    let synced = sync_drawing(&two, Some(fixed(Some(DRAWN))));
+    assert_eq!(synced.conflicts.len(), 1);
+    assert_eq!(synced.conflicts[0].record, path);
+    assert_eq!(record_files(&two), [(path, earlier)].into_iter().collect());
+}
+
+/// The record of a conflict at `a.json` between the blobs of `local` and
+/// `remote` that says the remote was kept, without an id.
+fn stale_record(local: &str, remote: &str) -> String {
+    let blob = |text: &str| {
+        let hash = gix::objs::compute_hash(
+            gix::hash::Kind::Sha1,
+            gix::object::Kind::Blob,
+            text.as_bytes(),
+        )
+        .unwrap();
+        crate::git::model_id(&hash)
+    };
+    let version = |text: &str| board_model::Version {
+        blob: Some(blob(text)),
+        commit: ObjectId::from_hex("1111111111111111111111111111111111111111").unwrap(),
+        author: "A <a@example.com>".to_owned(),
+    };
+    let record = Conflict {
+        path: "a.json".to_owned(),
+        kind: ConflictKind::BothChanged,
+        kept: Side::Remote,
+        base: None,
+        local: version(local),
+        remote: version(remote),
+    };
+    board_model::canonical_json(&record.to_value())
+        .as_str()
+        .to_owned()
+}
+
+#[test]
+fn a_guarded_sync_that_refuses_draws_no_id_for_a_stale_record_it_would_correct() {
+    // The remote brings a record without an id saying the remote's `b`
+    // was kept at `a.json`, which holds `a`, so a merge corrects it; and
+    // both sides changed `b.json`, so a guarded sync refuses.
+    let stale = stale_record("a", "b");
+    let (_remote, one, two) = pair(&[("a.json", "a"), ("b.json", "0")]);
+    commit_here(
+        &one,
+        &[
+            ("a.json", "a"),
+            ("b.json", "1"),
+            ("conflicts/x.json", &stale),
+        ],
+    );
+    sync(&one, true);
+    let local = commit_here(&two, &[("a.json", "a"), ("b.json", "2")]);
+    two.track(local);
+    let draws = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&draws);
+    let draw = crate::IdDraw::new(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(DRAWN.parse().unwrap())
+    });
+    let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+    let mut guard = crate::Guard {
+        branch: "main".to_owned(),
+        before_push: &mut push,
+    };
+    let mut repository = two.open();
+    repository.give_ids(Some(draw.clone()));
+    let refused = repository
+        .sync_guarded(
+            false,
+            &mut guard,
+            Deadline::after(GIT_DEADLINE),
+            Duration::ZERO,
+        )
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        board_model::Code::SyncConflicted,
+        "{refused}"
+    );
+    assert_eq!(draws.load(std::sync::atomic::Ordering::SeqCst), 0);
+    // A sync that records the conflict corrects the stale record and gives
+    // it the drawn id, and draws one for the new record too.
+    let synced = sync_drawing(&two, Some(draw));
+    assert_eq!(synced.conflicts.len(), 1);
+    assert_eq!(draws.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let corrected = &record_files(&two)["conflicts/x.json"];
+    let mut value = board_model::parse_json(corrected.as_bytes()).unwrap();
+    let held = value.as_object_mut().unwrap().remove(board_model::ID_KEY);
+    assert_eq!(held, Some(serde_json::json!(DRAWN)));
+    assert_eq!(Conflict::from_value(&value).unwrap().kept, Side::Local);
 }
 
 #[test]
@@ -435,4 +724,196 @@ fn the_same_conflict_with_the_sides_swapped_has_one_record_name() {
     let names = merged_with("1", "2");
     assert_eq!(names.len(), 1);
     assert_eq!(names, merged_with("2", "1"));
+}
+
+/// `.board/board.json` holding the board id `id` in `min_board`.
+fn holding_id(id: &str) -> String {
+    format!(
+        r#"{{"$type": "board/config/v1", "min_board": {{"version": "0.0.0", "board_id": "{id}"}}}}"#
+    )
+}
+
+const FIRST_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+const SECOND_ID: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// Both clones draw an id before either pulls the other's: the second
+/// sync would take the id pushed first in place of the one its clone
+/// holds, so it is refused before HEAD moves, naming both ids.
+#[test]
+fn a_sync_that_would_change_the_board_id_its_clone_holds_is_refused_naming_both_and_moves_nothing()
+{
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    let first = holding_id(FIRST_ID);
+    let second = holding_id(SECOND_ID);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &first)]);
+    let held = commit_here(&two, &[("a.json", "0"), (".board/board.json", &second)]);
+    two.track(held);
+    assert!(sync(&one, true).pushed);
+    let (index, tracking) = (two.index(), tracking_ref(&two));
+    let refused = (two.open())
+        .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::ConfigBoardIdChanged);
+    let message = refused.to_string();
+    assert!(
+        message.contains(FIRST_ID) && message.contains(SECOND_ID),
+        "{message}"
+    );
+    assert_eq!(two.head().unwrap().id, held);
+    assert_eq!(two.index(), index);
+    assert_eq!(tracking_ref(&two), tracking);
+    assert_eq!(records(&two), Vec::<Conflict>::new());
+    let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+    assert_eq!(on_disk, second);
+}
+
+/// The remote-tracking ref's file.
+fn tracking_ref(clone: &Scenario) -> String {
+    std::fs::read_to_string(clone.workdir().join(".git/refs/remotes/origin/main")).unwrap()
+}
+
+/// `.board/board.json` as a Board without board ids writes it: no id, and
+/// `min_board` as `floor` and `plugins` as `plugins`, both JSON.
+fn holding_no_id(floor: &str, plugins: &str) -> String {
+    format!(r#"{{"$type": "board/config/v1", "min_board": {floor}, "plugins": {plugins}}}"#)
+}
+
+/// The settings of `clone`'s HEAD, as JSON.
+fn settings(clone: &Scenario) -> serde_json::Value {
+    serde_json::from_str(&text(clone, ".board/board.json")).unwrap()
+}
+
+/// A clone that holds an id meets a remote whose settings a clone on an
+/// older Board changed before it pulled the id, such as by enabling a
+/// plugin: the merge takes the remote's settings and keeps the held id in
+/// them, as a clone with no id takes the remote's. `min_board` is the held
+/// one when the remote left it as it was, and the remote's with the id
+/// added when the remote changed it to an object.
+#[test]
+fn a_sync_that_brings_settings_with_no_board_id_keeps_the_id_its_clone_holds() {
+    for (remote_floor, kept_floor) in [
+        (
+            r#""0.0.0""#,
+            serde_json::json!({"version": "0.0.0", "board_id": SECOND_ID}),
+        ),
+        (
+            r#"{"version": "0.1.0"}"#,
+            serde_json::json!({"version": "0.1.0", "board_id": SECOND_ID}),
+        ),
+    ] {
+        let base = holding_no_id(r#""0.0.0""#, "[]");
+        let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+        let theirs = holding_no_id(remote_floor, r#"["tasks"]"#);
+        commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+        let held = holding_id(SECOND_ID);
+        commit_here(&two, &[("a.json", "1"), (".board/board.json", &held)]);
+        assert!(sync(&one, true).pushed);
+        let synced = sync(&two, true);
+        assert!(synced.merged && synced.pushed);
+        let kept = settings(&two);
+        assert_eq!(kept["min_board"], kept_floor);
+        assert_eq!(kept["plugins"], serde_json::json!(["tasks"]));
+        assert_eq!(text(&two, "a.json"), "1");
+        let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+        assert_eq!(on_disk, text(&two, ".board/board.json"));
+        // The older clone then takes the id with the rest of the merge.
+        sync(&one, false);
+        assert_eq!(settings(&one)["min_board"]["board_id"], SECOND_ID);
+    }
+}
+
+/// The twin: a remote whose settings change `min_board` to something other
+/// than an object, and hold no id, is refused, as two ids are, and moves
+/// nothing.
+#[test]
+fn a_sync_that_brings_settings_with_no_board_id_and_a_changed_text_floor_is_refused() {
+    let base = holding_no_id(r#""0.0.0""#, "[]");
+    let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+    let theirs = holding_no_id(r#""0.1.0""#, r#"["tasks"]"#);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+    let mine = holding_id(SECOND_ID);
+    let held = commit_here(&two, &[("a.json", "1"), (".board/board.json", &mine)]);
+    two.track(held);
+    assert!(sync(&one, true).pushed);
+    let (index, tracking) = (two.index(), tracking_ref(&two));
+    let refused = (two.open())
+        .sync(true, Deadline::after(GIT_DEADLINE), Duration::ZERO)
+        .unwrap_err();
+    assert_eq!(refused.code(), board_model::Code::ConfigBoardIdChanged);
+    assert!(refused.to_string().contains(SECOND_ID), "{refused}");
+    assert_eq!(two.head().unwrap().id, held);
+    assert_eq!(two.index(), index);
+    assert_eq!(tracking_ref(&two), tracking);
+    let on_disk = std::fs::read_to_string(two.workdir().join(".board/board.json")).unwrap();
+    assert_eq!(on_disk, mine);
+}
+
+/// A guarded sync, which autosync runs, refuses any file both sides changed
+/// before it looks at ids, so two clones that each changed the settings
+/// meet `board::sync::conflicted`, whatever ids they hold, and nothing
+/// moves.
+#[test]
+fn a_guarded_sync_where_both_clones_changed_the_settings_is_refused_as_a_conflict() {
+    for theirs in [
+        holding_id(FIRST_ID),
+        holding_no_id(r#""0.0.0""#, r#"["tasks"]"#),
+    ] {
+        let base = holding_no_id(r#""0.0.0""#, "[]");
+        let (_remote, one, two) = pair(&[("a.json", "0"), (".board/board.json", &base)]);
+        commit_here(&one, &[("a.json", "0"), (".board/board.json", &theirs)]);
+        let held = commit_here(
+            &two,
+            &[
+                ("a.json", "0"),
+                (".board/board.json", &holding_id(SECOND_ID)),
+            ],
+        );
+        two.track(held);
+        assert!(sync(&one, true).pushed);
+        let mut push = |_: &crate::Pushing| crate::BeforePush::Push;
+        let mut guard = crate::Guard {
+            branch: "main".to_owned(),
+            before_push: &mut push,
+        };
+        let refused = (two.open())
+            .sync_guarded(
+                true,
+                &mut guard,
+                Deadline::after(GIT_DEADLINE),
+                Duration::ZERO,
+            )
+            .unwrap_err();
+        assert_eq!(
+            refused.code(),
+            board_model::Code::SyncConflicted,
+            "{refused}"
+        );
+        assert_eq!(two.head().unwrap().id, held);
+    }
+}
+
+/// The twin: a clone that holds no id yet takes the first one the remote
+/// holds, and one that holds the same id merges as any other file does.
+#[test]
+fn a_sync_that_brings_a_clone_its_first_board_id_or_the_one_it_holds_merges() {
+    let (_remote, one, two) = pair(&[("a.json", "0")]);
+    let first = holding_id(FIRST_ID);
+    commit_here(&one, &[("a.json", "0"), (".board/board.json", &first)]);
+    commit_here(&two, &[("a.json", "1")]);
+    assert!(sync(&one, true).pushed);
+    let synced = sync(&two, true);
+    assert!(synced.merged);
+    assert_eq!(text(&two, ".board/board.json"), first);
+    commit_here(&two, &[("a.json", "2"), (".board/board.json", &first)]);
+    commit_here(
+        &one,
+        &[
+            ("a.json", "1"),
+            ("b.json", "3"),
+            (".board/board.json", &first),
+        ],
+    );
+    assert!(sync(&one, true).pushed);
+    assert!(sync(&two, true).merged);
+    assert_eq!(text(&two, ".board/board.json"), first);
 }

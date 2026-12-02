@@ -19,6 +19,9 @@ use crate::records::DecisionRecord;
 /// The code of the warning for a project that held nothing before.
 const NEW_PROJECT: &str = "plans::decide::new_project";
 
+/// The code of the warning for a project with no project record.
+const NO_RECORD: &str = "plans::project::no_record";
+
 /// How many of the nearest projects the warning names.
 const NEAREST: usize = 3;
 
@@ -147,6 +150,7 @@ pub(crate) fn decide(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     }
     let folder = format!("/projects/{project}");
     let projects = projects(host)?;
+    unrecorded(host, &project)?;
     let line = json!({"new": format!("{folder}/decisions/"), "record": record});
     let report = (host.put(&[line]))
         .map_err(|error| PluginError::board_refused("plans", "put --batch", &error.refusal()))?;
@@ -179,6 +183,43 @@ impl Warning {
         ));
         refusal
     }
+}
+
+/// Warns with `plans::project::no_record` when this board's own tree holds
+/// no project record at `/projects/<project>.md`. The question or decision
+/// is still written: decision /projects/board/decisions/20261129T0231Z-c975
+/// makes a check that prevents no harm a warning.
+pub(crate) fn unrecorded(host: &dyn Host, project: &str) -> Result<(), PluginError> {
+    // The board enables projects when `plugin enable` wrote its schema to
+    // `.board/types/`; without it `board projects new` would be refused,
+    // so there is nothing to warn about.
+    let sql = format!(
+        "SELECT (SELECT count(*) FROM entries WHERE source = 'worktree' AND logical = \
+         '/.board/types/projects/project/v1.schema'), (SELECT count(*) FROM records \
+         WHERE source = 'worktree' AND logical = {} AND type = 'projects/project/v1')",
+        board_ops::literal(&format!("/projects/{project}.md"))
+    );
+    let report = (host.query(&sql, Limit::ALL))
+        .map_err(|error| PluginError::board_refused("plans", "query", &error.refusal()))?;
+    let counts: Vec<i64> = (report.rows.first().into_iter().flatten())
+        .map(|value| value.as_i64().unwrap_or_default())
+        .collect();
+    if counts == [1, 0] {
+        let plans: PluginName = "plans".parse().expect("plans is a plugin name");
+        let code = PluginCode::parse(&plans, NO_RECORD.to_owned()).expect("the code is plans'");
+        let mut refusal = Refusal::plugin(
+            code,
+            format!(
+                "/projects/{project}.md holds no project record, so the project is a folder alone"
+            ),
+            Map::new(),
+        );
+        refusal.hint = Some(format!(
+            "create it with `board projects new --name {project} --title '<title>'`"
+        ));
+        host.warn(&refusal);
+    }
+    Ok(())
 }
 
 /// The names of the projects that hold an entry, each the folder below

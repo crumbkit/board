@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "EarlierAnswer": {
+      "additionalProperties": false,
+      "description": "An answer that a later answer to the same question replaced, with the\nfields it had when it was current.",
+      "properties": {
+        "answered": {
+          "description": "When the owner gave them, in UTC.",
+          "format": "date-time",
+          "pattern": "Z$",
+          "type": "string"
+        },
+        "by": {
+          "$ref": "#/$defs/Actor",
+          "description": "Who wrote that answer."
+        },
+        "choice": {
+          "description": "The `id` of the option the owner chose; absent when the owner's words\nchose no option.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/Evidence",
+          "description": "Where the owner gave that answer."
+        },
+        "words": {
+          "description": "The owner's words, verbatim.",
+          "minLength": 1,
+          "type": "string",
+          "x-board-prose": true
+        },
+        "written_by": {
+          "description": "The plugin and hook, or the client and surface, that wrote that\nanswer.",
+          "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "words",
+        "answered"
+      ],
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "Where the owner gave an answer. Nothing checks it yet; it is written so\nthat a later check can.",
+      "properties": {
+        "entry": {
+          "description": "The uuid of the turn the owner typed.",
+          "type": "string"
+        },
+        "quote": {
+          "description": "The owner's text exactly as it appears in the entry.",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session id of the transcript the owner typed in.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "entry",
+        "quote"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`plans/answer/v2`: the owner's answer to a `plans/question/v1` or\n`plans/question/v2`.\n\nIt lives at `/projects/<project>/answers/<id>`, with its question's id, so\na question has one current answer. When the owner answers again, the new\nanswer replaces the fields below and the earlier ones move into `earlier`.\nNever put a secret value in an answer.",
+  "properties": {
+    "$type": {
+      "const": "plans/answer/v2",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "answered": {
+      "description": "When the owner gave them.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who wrote the record, which may differ from who asked."
+    },
+    "choice": {
+      "description": "The `id` of the option the owner chose; absent when the owner's words\nchoose no option.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "earlier": {
+      "description": "The answers this one replaced, oldest first; absent when the owner\nanswered once.",
+      "items": {
+        "$ref": "#/$defs/EarlierAnswer"
+      },
+      "type": "array"
+    },
+    "evidence": {
+      "$ref": "#/$defs/Evidence",
+      "description": "Where the owner gave the answer."
+    },
+    "question": {
+      "description": "The question this answers.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": [
+        "plans/question/v1",
+        "plans/question/v2"
+      ]
+    },
+    "words": {
+      "description": "The owner's words, verbatim.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "written_by": {
+      "description": "The plugin and hook, or the client and surface, that wrote this\nrecord, such as `plans/pane-answer` or `board-app/phone`, when the\nowner answered through it rather than to an agent; absent when an\nagent or a person wrote it.",
+      "pattern": "^[a-z0-9-]+/[a-z0-9-]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "question",
+    "words",
+    "answered"
+  ],
+  "title": "AnswerV2Record",
+  "type": "object",
+  "x-board-folder": "/projects/{project}/answers/"
+}

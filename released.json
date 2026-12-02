@@ -23,10 +23,10 @@
       "shape": "d65a3f79b8360e0399f96d2da4da97f3f466ed4f"
     },
     "crates/board-plugin-boundary/types/boundary/boundary/v1.schema.json": {
-      "shape": "26f8686f79e237aa645d02cb6c0bcc0aaa685ed6"
+      "shape": "a163784d12f6c1af1a1a034be03120df01e4f0e5"
     },
     "crates/board-plugin-boundary/types/boundary/crossing/v1.schema.json": {
-      "shape": "315a1bff1ff4ee647a014f8aec176cae28bca09d",
+      "shape": "3847985f76e0e99491f570796d6ee416ca999cf4",
       "enums": {
         "/$defs/Verdict/properties/checker/enum": [
           "budget",
@@ -57,6 +57,9 @@
           "inconclusive"
         ]
       }
+    },
+    "crates/board-plugin-foreign/types/foreign/ref/v1.schema.json": {
+      "shape": "d05c9c866ad820f3bfd41c27dd56241f0f85a8e5"
     },
     "crates/board-plugin-github/types/github/issue/v1.schema.json": {
       "shape": "003c663a2c606f147d2ac6ebf3c0671f3b6de232"
@@ -124,6 +127,9 @@
     "crates/board-plugin-places/types/places/workspace-change/v1.schema.json": {
       "shape": "ea308437a88edac6e407d13de868fb6ac65b3355"
     },
+    "crates/board-plugin-places/types/places/workspace-project/v1.schema.json": {
+      "shape": "072063b9fa9738f4d6a01b44bb4a7b4c9ed29514"
+    },
     "crates/board-plugin-plans/types/plans/answer/v1.schema.json": {
       "shape": "1995b417c841e8596b4a07f4a98aa6a09de5ec03"
     },
@@ -145,7 +151,7 @@
       }
     },
     "crates/board-plugin-priorities/types/priorities/list/v1.schema.json": {
-      "shape": "399f9b4aec73bca8d4205e51225a9e2c713e643c"
+      "shape": "1ae102f490a44d51ad0629693648205e55c4bc05"
     },
     "crates/board-plugin-prompts/types/prompts/prompt/v1.schema.json": {
       "shape": "5b719a5dca5fc211ab1c3004424b70cd161a0ebe"
@@ -359,6 +365,98 @@
         ]
       }
     },
+    "crates/board-plugin-rules/types/rules/report/v3.schema.json": {
+      "shape": "490969df4d0f1c22ff57a68af872ec9daf59f51c",
+      "enums": {
+        "/$defs/BudgetChecker/properties/per/enum": [
+          "total",
+          "file",
+          "directory"
+        ],
+        "/$defs/BudgetChecker/properties/unit/enum": [
+          "words",
+          "bytes",
+          "lines"
+        ],
+        "/$defs/Differs/properties/fields/items/enum": [
+          "requirement",
+          "purpose",
+          "summary",
+          "checker",
+          "kind",
+          "show"
+        ],
+        "/$defs/GroupRow/properties/state/enum": [
+          "failing",
+          "stale",
+          "unreadable",
+          "passing",
+          "written",
+          "not_reached"
+        ],
+        "/$defs/PatternChecker/properties/quote/enum": [
+          "match-only",
+          "pattern"
+        ],
+        "/$defs/Refused/properties/severity/enum": [
+          "warning",
+          "refusal"
+        ],
+        "/$defs/Row/properties/checker/properties/check/enum": [
+          "budget",
+          "pattern",
+          "judged",
+          "version",
+          "zero",
+          "tree",
+          "exists",
+          "contains"
+        ],
+        "/$defs/Row/properties/kind/enum": [
+          "standing",
+          "obligation"
+        ],
+        "/$defs/Row/properties/result/enum": [
+          "within",
+          "over",
+          "behind",
+          "zero",
+          "not_zero",
+          "no_run",
+          "stale",
+          "missing_measure",
+          "matched",
+          "unlinked",
+          "missing",
+          "lacking",
+          "written",
+          "unmeasured",
+          "unreadable"
+        ],
+        "/$defs/Row/properties/show/enum": [
+          "start",
+          "edit",
+          "failing"
+        ],
+        "/$defs/Row/properties/source/enum": [
+          "imposed",
+          "repository"
+        ],
+        "/$defs/Row/properties/targets/items/enum": [
+          "file",
+          "body"
+        ],
+        "/$defs/SuiteRun/properties/outcome/enum": [
+          "pass",
+          "fail"
+        ],
+        "/$defs/TreeChecker/properties/unit/enum": [
+          "words",
+          "bytes",
+          "lines"
+        ]
+      }
+    },
     "crates/board-plugin-rules/types/rules/rule/v1.schema.json": {
       "shape": "3cc2002d2718382dfc7b4fcabc42ca03a920c4bb",
       "enums": {
@@ -399,6 +497,68 @@
           "review",
           "land",
           "handoff"
+        ],
+        "/properties/kind/enum": [
+          "standing",
+          "obligation"
+        ],
+        "/properties/show/anyOf/0/enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      }
+    },
+    "crates/board-plugin-rules/types/rules/rule/v2.schema.json": {
+      "shape": "df091c3ca20b5d1c90aeb74307aaf0543a7a4aa9",
+      "enums": {
+        "/$defs/BudgetChecker/properties/per/enum": [
+          "total",
+          "file",
+          "directory"
+        ],
+        "/$defs/BudgetChecker/properties/unit/enum": [
+          "words",
+          "bytes",
+          "lines"
+        ],
+        "/$defs/Checker/properties/check/enum": [
+          "budget",
+          "pattern",
+          "judged",
+          "version",
+          "zero",
+          "tree",
+          "exists",
+          "contains"
+        ],
+        "/$defs/PatternChecker/properties/quote/enum": [
+          "match-only",
+          "pattern"
+        ],
+        "/$defs/Provides/properties/provide/enum": [
+          "skill",
+          "context"
+        ],
+        "/$defs/Slot/properties/agent/enum": [
+          "lead",
+          "ux",
+          "builder",
+          "reviewer"
+        ],
+        "/$defs/Slot/properties/stage/enum": [
+          "orient",
+          "plan",
+          "mockup",
+          "build",
+          "review",
+          "land",
+          "handoff"
+        ],
+        "/$defs/TreeChecker/properties/unit/enum": [
+          "words",
+          "bytes",
+          "lines"
         ],
         "/properties/kind/enum": [
           "standing",
@@ -465,7 +625,7 @@
       }
     },
     "crates/board-plugin-tasks/types/tasks/task/v3.schema.json": {
-      "shape": "31d6d10f693eaf3823a58b71c490e9b2d4c5313c",
+      "shape": "25f104edeac90c2114a65d9a0a51f5f9f5303d92",
       "enums": {
         "/properties/defer/anyOf/2/enum": [
           "not-today",
@@ -9035,6 +9195,285 @@
         ]
       }
     },
+    "foreign.add": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "title"
+          ]
+        ]
+      },
+      "input.description": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.target": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.url": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "unchanged",
+            "written"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unchanged": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.written[]": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "foreign.list": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "references"
+          ]
+        ]
+      },
+      "output.references": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.references[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "id",
+            "path",
+            "referenced_by",
+            "resolved",
+            "title",
+            "url"
+          ]
+        ]
+      },
+      "output.references[].board": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].referenced_by": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.references[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.references[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.references[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].resolved.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.references[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.references[].url": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "foreign.resolve": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "paths"
+          ]
+        ]
+      },
+      "input.paths": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.paths[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "rows"
+          ]
+        ]
+      },
+      "output.rows": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rows[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.rows[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rows[].read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rows[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.rows[].status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.rows[].title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "github.ci": {
       "input": {
         "type": [
@@ -11794,6 +12233,99 @@
         ]
       }
     },
+    "places.attach-project": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project"
+          ]
+        ]
+      },
+      "input.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.person": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.program": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.session": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "machine",
+            "path",
+            "project",
+            "replaced",
+            "workspace",
+            "workspace_id",
+            "written"
+          ]
+        ]
+      },
+      "output.machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.replaced": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.workspace_id": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
     "places.detach": {
       "input": {
         "type": [
@@ -11837,6 +12369,145 @@
         ]
       }
     },
+    "places.detach-project": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project"
+          ]
+        ]
+      },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "removed"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.removed": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
+    "places.here": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changes",
+            "machine",
+            "projects",
+            "workspace",
+            "workspace_id"
+          ]
+        ]
+      },
+      "output.changes": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.changes[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "change",
+            "path"
+          ]
+        ]
+      },
+      "output.changes[].change": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.changes[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "project"
+          ]
+        ]
+      },
+      "output.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.workspace": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.workspace_id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "places.list": {
       "input": {
         "type": [
@@ -11844,6 +12515,11 @@
         ]
       },
       "input.all": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.archived": {
         "type": [
           "boolean"
         ]
@@ -11858,6 +12534,11 @@
           "string"
         ]
       },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
       "output": {
         "type": [
           "object"
@@ -11866,6 +12547,9 @@
           [
             "joins",
             "machine",
+            "projects",
+            "projects_total",
+            "projects_truncated",
             "total",
             "truncated"
           ]
@@ -11961,6 +12645,109 @@
       "output.machine": {
         "type": [
           "string"
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "machine",
+            "path",
+            "project",
+            "since",
+            "status",
+            "workspace",
+            "workspace_id"
+          ]
+        ]
+      },
+      "output.projects[].machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.projects[].project.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].project.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].since": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "live",
+          "replaced",
+          "archived",
+          "gone",
+          "unknown"
+        ]
+      },
+      "output.projects[].workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].workspace_id": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects_total": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects_truncated": {
+        "type": [
+          "boolean"
         ]
       },
       "output.total": {
@@ -13101,6 +13888,57 @@
           "string"
         ]
       },
+      "output.long[].covers[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.long[].covers[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.long[].covers[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.long[].covers[].resolved.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "output.long[].covers[].status": {
         "type": [
           "null",
@@ -13209,6 +14047,57 @@
       },
       "output.short[].covers[].path": {
         "type": [
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "read",
+            "state",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.short[].covers[].resolved.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "resolved",
+          "unmounted",
+          "missing",
+          "ambiguous",
+          "unreadable",
+          "url_only",
+          "no_target"
+        ]
+      },
+      "output.short[].covers[].resolved.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.short[].covers[].resolved.title": {
+        "type": [
+          "null",
           "string"
         ]
       },
@@ -13411,6 +14300,1331 @@
       "output.unconfirmed": {
         "type": [
           "boolean"
+        ]
+      }
+    },
+    "projects.check": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "clean",
+            "cycles",
+            "folders",
+            "parented",
+            "project_tasks",
+            "shared"
+          ]
+        ]
+      },
+      "output.clean": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.cycles": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.cycles[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.folders": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.folders[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.parented": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.parented[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project",
+            "task"
+          ]
+        ]
+      },
+      "output.parented[].project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.parented[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project_tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project_tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shared": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shared[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "projects",
+            "task"
+          ]
+        ]
+      },
+      "output.shared[].projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shared[].projects[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shared[].task": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.edit": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path"
+          ]
+        ]
+      },
+      "input.parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.reason": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "input.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changed",
+            "path"
+          ]
+        ]
+      },
+      "output.changed": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.list": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "projects",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "counts",
+            "last_activity",
+            "name",
+            "parent",
+            "path",
+            "realm",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.projects[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].counts": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "children",
+            "decisions",
+            "questions",
+            "records",
+            "tasks"
+          ]
+        ]
+      },
+      "output.projects[].counts.children": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.decisions": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.questions": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.projects[].counts.records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].counts.tasks": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects[].last_activity": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].realm": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.projects[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path"
+          ]
+        ]
+      },
+      "output.unreadable[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unreadable[].path": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.migrate": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.out": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.plan": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.yes": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "entries",
+            "out",
+            "pointers",
+            "proposal",
+            "repos",
+            "wrote"
+          ]
+        ]
+      },
+      "output.entries": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.entries[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message",
+            "name",
+            "state",
+            "task"
+          ]
+        ]
+      },
+      "output.entries[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].message": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.entries[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "proposed",
+          "recorded",
+          "done",
+          "refused",
+          "skipped",
+          "rewritten"
+        ]
+      },
+      "output.entries[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.out": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.pointers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.pointers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "refs",
+            "remove",
+            "state"
+          ]
+        ]
+      },
+      "output.pointers[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.pointers[].refs": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.pointers[].remove": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.pointers[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "proposed",
+          "recorded",
+          "done",
+          "refused",
+          "skipped",
+          "rewritten"
+        ]
+      },
+      "output.proposal": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "$type",
+            "made",
+            "pointers",
+            "projects"
+          ]
+        ]
+      },
+      "output.proposal.$type": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "projects/proposal/v1"
+        ]
+      },
+      "output.proposal.made": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.pointers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "delete",
+            "path",
+            "refs",
+            "target"
+          ]
+        ]
+      },
+      "output.proposal.pointers[].delete": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.pointers[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers[].refs": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.pointers[].refs[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers[].target": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "blob",
+            "name",
+            "status",
+            "task",
+            "title"
+          ]
+        ]
+      },
+      "output.proposal.projects[].blob": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].blocking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].blocking[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].candidates": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].candidates[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].evidence": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].evidence[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "kind",
+            "record"
+          ]
+        ]
+      },
+      "output.proposal.projects[].evidence[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "decision-refs",
+          "question-blocks",
+          "keeper-map"
+        ]
+      },
+      "output.proposal.projects[].evidence[].record": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].folder": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].keep_task": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].reason": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].recorded": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].skip": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.proposal.projects[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repos[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "commit",
+            "refused",
+            "repo",
+            "unpushed",
+            "unsynced"
+          ]
+        ]
+      },
+      "output.repos[].commit": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repos[].refused": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message"
+          ]
+        ]
+      },
+      "output.repos[].refused.code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].refused.message": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].repo": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].unpushed": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repos[].unsynced": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.wrote": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
+    "projects.new": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "title"
+          ]
+        ]
+      },
+      "input.brief": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "written"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.written[]": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.show": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path"
+          ]
+        ]
+      },
+      "input.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changes",
+            "children",
+            "counts",
+            "decisions",
+            "evals",
+            "last_activity",
+            "project",
+            "questions",
+            "records",
+            "repositories",
+            "tasks"
+          ]
+        ]
+      },
+      "output.changes": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.changes.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.changes[]": {},
+      "output.children": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.children[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.children[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.children[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.children[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.children[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.counts": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "children",
+            "decisions",
+            "questions",
+            "records",
+            "tasks",
+            "tasks_done",
+            "tasks_open"
+          ]
+        ]
+      },
+      "output.counts.children": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.decisions": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.questions": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.counts.records": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.tasks": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.counts.tasks_done": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.counts.tasks_open": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.decisions": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.decisions[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "decided",
+            "decision",
+            "path"
+          ]
+        ]
+      },
+      "output.decisions[].decided": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.decisions[].decision": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.decisions[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.evals": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.evals.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.evals[]": {},
+      "output.last_activity": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "ancestors",
+            "board",
+            "body",
+            "name",
+            "parent",
+            "path",
+            "realm",
+            "reason",
+            "repositories",
+            "status",
+            "tasks",
+            "title"
+          ]
+        ]
+      },
+      "output.project.ancestors": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.ancestors[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "title"
+          ]
+        ]
+      },
+      "output.project.ancestors[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.ancestors[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.ancestors[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.body": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.realm": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.reason": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.project.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.project.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.questions": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.questions.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.questions[]": {},
+      "output.records": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.records[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "type"
+          ]
+        ]
+      },
+      "output.records[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.records[].type": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repositories[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "path",
+            "remote"
+          ]
+        ]
+      },
+      "output.repositories[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repositories[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repositories[].remote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks": {
+        "type": [
+          "array",
+          "object"
+        ],
+        "requires": [
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.tasks.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tasks[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "depth",
+            "parent",
+            "path",
+            "status",
+            "through",
+            "title"
+          ]
+        ]
+      },
+      "output.tasks[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].depth": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.tasks[].parent": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tasks[].status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tasks[].through": {},
+      "output.tasks[].title": {
+        "type": [
+          "null",
+          "string"
         ]
       }
     },
@@ -14193,10 +16407,13 @@
         ],
         "requires": [
           [
+            "contains",
             "measured",
             "passed",
+            "patterns",
             "read",
             "stated",
+            "trees",
             "versions",
             "warnings",
             "zeros"
@@ -14247,6 +16464,182 @@
           "boolean"
         ]
       },
+      "output.contains": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "binary",
+            "each",
+            "files",
+            "kind",
+            "lacking",
+            "missing",
+            "omitted",
+            "requirement",
+            "rule",
+            "show",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.contains[].binary": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.contains[].files": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "standing",
+          "obligation"
+        ]
+      },
+      "output.contains[].lacking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "line",
+            "omitted",
+            "repositories"
+          ]
+        ]
+      },
+      "output.contains[].lacking[].files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[].files[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].lacking[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.contains[].lacking[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.contains[].lacking[].repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].lacking[].repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].missing": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].missing[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.contains[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].requirement": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.contains[].show": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      },
+      "output.contains[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.contains[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.contains[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.contains[].unreadable[].file": {
+        "type": [
+          "string"
+        ]
+      },
       "output.measured": {
         "type": [
           "array"
@@ -14276,7 +16669,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.measured[].close": {
@@ -14350,7 +16744,8 @@
           "string"
         ],
         "enum": [
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.measured[].requirement": {
@@ -14410,9 +16805,347 @@
           "integer"
         ]
       },
+      "output.owed": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "orphans",
+            "rules"
+          ]
+        ]
+      },
+      "output.owed.orphans": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.orphans[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file",
+            "line",
+            "rule",
+            "why"
+          ]
+        ]
+      },
+      "output.owed.orphans[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.owed.orphans[].next": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.orphans[].why": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "markers",
+            "rule",
+            "unmarked",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.owed.rules[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].markers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].markers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "next"
+          ]
+        ]
+      },
+      "output.owed.rules[].markers[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].markers[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.owed.rules[].markers[].next": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].note": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].summary": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].unmarked[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code"
+          ]
+        ]
+      },
+      "output.owed.rules[].unmarked[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].pattern": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unmarked[].why": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.owed.rules[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.owed.rules[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.owed.rules[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.owed.rules[].unreadable[].file": {
+        "type": [
+          "string"
+        ]
+      },
       "output.passed": {
         "type": [
           "boolean"
+        ]
+      },
+      "output.patterns": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "findings",
+            "kind",
+            "omitted",
+            "requirement",
+            "rule",
+            "show",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.patterns[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].files": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.patterns[].findings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[].findings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "text"
+          ]
+        ]
+      },
+      "output.patterns[].findings[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].findings[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.patterns[].findings[].pattern": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].findings[].text": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "standing",
+          "obligation"
+        ]
+      },
+      "output.patterns[].omitted": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.patterns[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].requirement": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.patterns[].show": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      },
+      "output.patterns[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.patterns[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.patterns[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.patterns[].unreadable[].file": {
+        "type": [
+          "string"
         ]
       },
       "output.read": {
@@ -14533,6 +17266,280 @@
         ],
         "enum": [
           "described"
+        ]
+      },
+      "output.trees": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "broken_links",
+            "check",
+            "files",
+            "kind",
+            "missing",
+            "omitted",
+            "over_level",
+            "repositories",
+            "requirement",
+            "rule",
+            "show",
+            "too_deep",
+            "unreached",
+            "unreadable"
+          ]
+        ]
+      },
+      "output.trees[].broken_links": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].broken_links[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "target"
+          ]
+        ]
+      },
+      "output.trees[].broken_links[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].broken_links[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].broken_links[].target": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].check": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "tree",
+          "exists"
+        ]
+      },
+      "output.trees[].close": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].files": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "standing",
+          "obligation"
+        ]
+      },
+      "output.trees[].missing": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].missing[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].omitted": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "broken_links",
+            "missing",
+            "over_level",
+            "too_deep",
+            "unreached"
+          ]
+        ]
+      },
+      "output.trees[].omitted.broken_links": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].omitted.missing": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].omitted.over_level": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].omitted.too_deep": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].omitted.unreached": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].over_level": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].over_level[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "level",
+            "max",
+            "used"
+          ]
+        ]
+      },
+      "output.trees[].over_level[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].over_level[].level": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].over_level[].max": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].over_level[].used": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].owed_by": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].repositories": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].requirement": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].rule": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].shadows": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].show": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "start",
+          "edit",
+          "failing"
+        ]
+      },
+      "output.trees[].too_deep": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].too_deep[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "level"
+          ]
+        ]
+      },
+      "output.trees[].too_deep[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].too_deep[].level": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.trees[].unreached": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].unreached[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.trees[].unreadable": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.trees[].unreadable[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "file"
+          ]
+        ]
+      },
+      "output.trees[].unreadable[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.trees[].unreadable[].file": {
+        "type": [
+          "string"
         ]
       },
       "output.versions": {
@@ -14907,6 +17914,9 @@
           "judged",
           "version",
           "zero",
+          "tree",
+          "exists",
+          "contains",
           null
         ]
       },
@@ -15067,12 +18077,55 @@
           "pattern",
           "judged",
           "version",
-          "zero"
+          "zero",
+          "tree",
+          "exists",
+          "contains"
+        ]
+      },
+      "output.rules[].checker.each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.rules[].checker.except": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.except[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].checker.exclude": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.exclude[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].checker.file": {
         "type": [
           "string"
+        ]
+      },
+      "output.rules[].checker.levels": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.levels[]": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].checker.links": {
+        "type": [
+          "boolean"
         ]
       },
       "output.rules[].checker.max": {
@@ -15096,7 +18149,8 @@
         ],
         "enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.rules[].checker.quote": {
@@ -15124,7 +18178,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.rules[].checker.within_days": {
@@ -15866,7 +18921,7 @@
           "string"
         ],
         "enum": [
-          "rules/report/v2"
+          "rules/report/v3"
         ]
       },
       "output.board": {
@@ -16000,11 +19055,15 @@
         "requires": [
           [
             "behind",
+            "lacking",
+            "matched",
+            "missing",
             "missing_measure",
             "no_run",
             "not_zero",
             "over",
             "stale",
+            "unlinked",
             "unmeasured",
             "unreadable",
             "within",
@@ -16014,6 +19073,21 @@
         ]
       },
       "output.groups[].counts.behind": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].counts.lacking": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].counts.matched": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].counts.missing": {
         "type": [
           "integer"
         ]
@@ -16039,6 +19113,11 @@
         ]
       },
       "output.groups[].counts.stale": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.groups[].counts.unlinked": {
         "type": [
           "integer"
         ]
@@ -16227,16 +19306,21 @@
         "requires": [
           [
             "behind",
+            "broken_links",
             "checker",
             "code",
             "files",
+            "findings",
             "groups",
             "id",
             "judged_by",
             "kind",
+            "lacking",
             "max",
+            "missing",
             "omitted",
             "over",
+            "over_level",
             "owed_by",
             "pins",
             "purpose",
@@ -16245,6 +19329,8 @@
             "show",
             "source",
             "targets",
+            "too_deep",
+            "unreached",
             "used",
             "zero"
           ]
@@ -16282,6 +19368,38 @@
           "integer"
         ]
       },
+      "output.rules[].broken_links": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].broken_links[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "target"
+          ]
+        ]
+      },
+      "output.rules[].broken_links[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].broken_links[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].broken_links[].target": {
+        "type": [
+          "string"
+        ]
+      },
       "output.rules[].checker": {
         "type": [
           "null",
@@ -16312,12 +19430,55 @@
           "pattern",
           "judged",
           "version",
-          "zero"
+          "zero",
+          "tree",
+          "exists",
+          "contains"
+        ]
+      },
+      "output.rules[].checker.each": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.rules[].checker.except": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.except[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].checker.exclude": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.exclude[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].checker.file": {
         "type": [
           "string"
+        ]
+      },
+      "output.rules[].checker.levels": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].checker.levels[]": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].checker.links": {
+        "type": [
+          "boolean"
         ]
       },
       "output.rules[].checker.max": {
@@ -16341,7 +19502,8 @@
         ],
         "enum": [
           "total",
-          "file"
+          "file",
+          "directory"
         ]
       },
       "output.rules[].checker.quote": {
@@ -16369,7 +19531,8 @@
         ],
         "enum": [
           "words",
-          "bytes"
+          "bytes",
+          "lines"
         ]
       },
       "output.rules[].checker.within_days": {
@@ -16389,6 +19552,38 @@
         ]
       },
       "output.rules[].files[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].findings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].findings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "line",
+            "text"
+          ]
+        ]
+      },
+      "output.rules[].findings[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].findings[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].findings[].text": {
         "type": [
           "string"
         ]
@@ -16423,10 +19618,57 @@
           "obligation"
         ]
       },
+      "output.rules[].lacking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].lacking[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "files",
+            "line",
+            "omitted"
+          ]
+        ]
+      },
+      "output.rules[].lacking[].files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].lacking[].files[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].lacking[].line": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].lacking[].omitted": {
+        "type": [
+          "integer"
+        ]
+      },
       "output.rules[].max": {
         "type": [
           "integer",
           "null"
+        ]
+      },
+      "output.rules[].missing": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].missing[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].omitted": {
@@ -16436,13 +19678,24 @@
         "requires": [
           [
             "behind",
+            "broken_links",
             "files",
+            "findings",
+            "lacking",
             "over",
-            "pins"
+            "over_level",
+            "pins",
+            "too_deep",
+            "unreached"
           ]
         ]
       },
       "output.rules[].omitted.behind": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.broken_links": {
         "type": [
           "integer"
         ]
@@ -16452,12 +19705,37 @@
           "integer"
         ]
       },
+      "output.rules[].omitted.findings": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.lacking": {
+        "type": [
+          "integer"
+        ]
+      },
       "output.rules[].omitted.over": {
         "type": [
           "integer"
         ]
       },
+      "output.rules[].omitted.over_level": {
+        "type": [
+          "integer"
+        ]
+      },
       "output.rules[].omitted.pins": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.too_deep": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].omitted.unreached": {
         "type": [
           "integer"
         ]
@@ -16484,6 +19762,44 @@
         ]
       },
       "output.rules[].over[].used": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].over_level": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].over_level[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "level",
+            "max",
+            "used"
+          ]
+        ]
+      },
+      "output.rules[].over_level[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].over_level[].level": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].over_level[].max": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].over_level[].used": {
         "type": [
           "integer"
         ]
@@ -16582,6 +19898,10 @@
           "no_run",
           "stale",
           "missing_measure",
+          "matched",
+          "unlinked",
+          "missing",
+          "lacking",
           "written",
           "unmeasured",
           "unreadable"
@@ -16618,6 +19938,42 @@
         "enum": [
           "file",
           "body"
+        ]
+      },
+      "output.rules[].too_deep": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].too_deep[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "file",
+            "level"
+          ]
+        ]
+      },
+      "output.rules[].too_deep[].file": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.rules[].too_deep[].level": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.rules[].unreached": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.rules[].unreached[]": {
+        "type": [
+          "string"
         ]
       },
       "output.rules[].used": {
@@ -17556,6 +20912,11 @@
           "string"
         ]
       },
+      "input.stands_for": {
+        "type": [
+          "string"
+        ]
+      },
       "input.text": {
         "type": [
           "string"
@@ -17783,6 +21144,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -17905,6 +21267,56 @@
           "integer"
         ]
       },
+      "output.available.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.available.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.available.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.available.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.available.tasks[].title": {
         "type": [
           "string"
@@ -17999,6 +21411,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -18121,6 +21534,56 @@
           "integer"
         ]
       },
+      "output.due_soon.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.due_soon.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.due_soon.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.due_soon.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.due_soon.tasks[].title": {
         "type": [
           "string"
@@ -18175,6 +21638,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -18297,6 +21761,56 @@
           "integer"
         ]
       },
+      "output.held.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.held.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.held.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.held.tasks[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.held.tasks[].title": {
         "type": [
           "string"
@@ -18367,6 +21881,7 @@
             "repo",
             "reviewed",
             "subtasks",
+            "through",
             "title",
             "tree_path",
             "waiting"
@@ -18487,6 +22002,56 @@
       "output.stale.tasks[].subtasks.total": {
         "type": [
           "integer"
+        ]
+      },
+      "output.stale.tasks[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.stale.tasks[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.stale.tasks[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.stale.tasks[].through.unavailable": {
+        "type": [
+          "string"
         ]
       },
       "output.stale.tasks[].title": {
@@ -19639,6 +23204,7 @@
             "refs_total",
             "status",
             "subtasks",
+            "through",
             "title",
             "tree_path"
           ]
@@ -19743,6 +23309,56 @@
           "integer"
         ]
       },
+      "output.roots[].through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.roots[].through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.roots[].through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.roots[].through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.roots[].through.unavailable": {
+        "type": [
+          "string"
+        ]
+      },
       "output.roots[].title": {
         "type": [
           "string"
@@ -19775,6 +23391,7 @@
             "refs_total",
             "status",
             "subtasks",
+            "through",
             "title",
             "tree_path"
           ]
@@ -19877,6 +23494,56 @@
       "output.tree.subtasks.total": {
         "type": [
           "integer"
+        ]
+      },
+      "output.tree.through": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "read",
+            "state",
+            "status",
+            "title"
+          ],
+          [
+            "unavailable"
+          ]
+        ]
+      },
+      "output.tree.through.read": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.state": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.tree.through.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.status_ignored": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.tree.through.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.tree.through.unavailable": {
+        "type": [
+          "string"
         ]
       },
       "output.tree.title": {
@@ -20186,6 +23853,20 @@
     "evals::call::unknown_capability",
     "evals::migrate::over_budget",
     "evals::migrate::unread",
+    "foreign::add::no_id",
+    "foreign::add::no_remote",
+    "foreign::add::not_found",
+    "foreign::add::own_board",
+    "foreign::add::taken",
+    "foreign::add::unnamed",
+    "foreign::board::refused",
+    "foreign::boundary::refused",
+    "foreign::call::bad_input",
+    "foreign::call::unknown_capability",
+    "foreign::ref::not_found",
+    "foreign::ref::wrong_type",
+    "foreign::repo::occupied",
+    "foreign::resolve::too_many",
     "github::board::refused",
     "github::boundary::refused",
     "github::boundary::unreadable",
@@ -20319,6 +24000,8 @@
     "places::mxv::cut",
     "places::mxv::failed",
     "places::mxv::no_id",
+    "places::project::not_found",
+    "places::project::wrong_type",
     "places::record::unreadable",
     "places::workspace::no_id",
     "places::workspace::not_found",
@@ -20336,6 +24019,7 @@
     "plans::decide::no_author",
     "plans::migrate::over_budget",
     "plans::migrate::unread",
+    "plans::project::no_record",
     "plans::stale::no_session",
     "plans::withdraw::already_answered",
     "plans::withdraw::no_question",
@@ -20354,6 +24038,32 @@
     "priorities::record::unreadable",
     "priorities::repo::invalid_record",
     "priorities::repo::not_found",
+    "projects::board::refused",
+    "projects::call::bad_input",
+    "projects::call::unknown_capability",
+    "projects::check::found",
+    "projects::migrate::input",
+    "projects::migrate::path",
+    "projects::name::taken",
+    "projects::parent::cycle",
+    "projects::parent::not_found",
+    "projects::project::invalid",
+    "projects::project::misplaced",
+    "projects::project::not_found",
+    "projects::project::not_local",
+    "projects::project::unreadable",
+    "projects::proposal::invalid",
+    "projects::proposal::path",
+    "projects::questions::truncated",
+    "projects::repo::invalid_record",
+    "projects::repo::not_found",
+    "projects::repo::not_synced",
+    "projects::repository::wrong_type",
+    "projects::stand_in::listed",
+    "projects::stand_in::refused",
+    "projects::status::reason",
+    "projects::task::changed",
+    "projects::task::unfit",
     "prompts::board::refused",
     "prompts::call::bad_input",
     "prompts::call::unknown_capability",
@@ -20458,10 +24168,12 @@
     "tasks::add::cross_repo",
     "tasks::add::no_v3_schema",
     "tasks::add::parent_not_found",
+    "tasks::add::project_kind",
     "tasks::board::refused",
     "tasks::call::bad_input",
     "tasks::call::unknown_capability",
     "tasks::claim::no_owner",
+    "tasks::foreign::bad_output",
     "tasks::migrate::project_task",
     "tasks::move::cross_repo",
     "tasks::move::cycle",
@@ -20480,6 +24192,8 @@
     "tasks::repo::reason_needed",
     "tasks::repo::schema_stale",
     "tasks::repo::sync_timeout",
+    "tasks::stands_for::not_local",
+    "tasks::stands_for::refused",
     "tasks::task::busy",
     "tasks::task::finished",
     "tasks::task::held",

@@ -114,6 +114,7 @@ impl Context {
                 binary: std::env::var_os("BOARD_BIN")
                     .or_else(|| std::env::current_exe().ok().map(PathBuf::into_os_string)),
                 inherited: std::env::vars_os().collect(),
+                gitleaks: Some(board_ops::gitleaks::TRUSTED.into()),
             },
             complete: std::env::var_os("BOARD_COMPLETE"),
             terminal: std::io::stdin().is_terminal(),

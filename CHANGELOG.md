@@ -2,6 +2,431 @@
 
 ## Unreleased
 
+- `board projects new --name <slug> --title <title>` writes a project at
+  `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
+  `decisions`, `questions`, `evals` and `skills` folders, in one commit,
+  with optional `--parent`, `--repositories`, `--tasks` and `--brief`.
+  `board projects edit --path <project>` changes a project's fields and
+  keeps its brief. Both refuse, writing nothing, a taken name, a parent
+  outside this board or one that makes a cycle, a repository that is not a
+  `board/repo/v2` record, a root task that is not a local v3 task with no
+  parent and no other project, and `paused` or `dropped` without a reason.
+  `board projects check` lists folders with no project record, v2 project
+  tasks, root tasks with a parent, tasks two projects list and parent
+  cycles, and exits 1 when it lists any.
+- `board projects migrate` proposes a project record for each v2 project
+  task in this board and the notes repositories it mounts directly, as a
+  `projects/proposal/v1` that `--out` stores for editing, and `--plan
+  <path> --yes` applies the edited proposal. A folder pairs with a task
+  only through a typed reference, such as a decision's `refs`, and never
+  by title; when two tasks claim one folder, neither pairs and both list
+  it as a candidate. A task in a notes repository gets a local stand-in. An
+  entry whose task changed since the proposal is refused alone, and a run
+  that stopped before a notes repository's commit finishes on the next
+  run. References through a `/projects/<name>` pointer are rewritten to
+  its target, and the output names the `board rm` that removes the
+  pointer.
+- `board tasks add --kind project` is refused with
+  `tasks::add::project_kind`, whose hint names `board projects new`, and
+  `board tasks migrate`'s refusal of project tasks names `board projects
+  migrate`. On a board that enables projects, `plans.ask` and
+  `plans.decide` warn `plans::project::no_record` when the project they
+  name has no record, and still write.
+- `board projects list` gives a null question count, and `show` an
+  unavailable `questions` section, when `plans.open` stops at its limit
+  and leaves questions out.
+- `board init --personal` suggests `board projects new` for a first
+  project.
+- A rule can require that files contain a pattern, can leave named files
+  out of a pattern rule, and can budget lines or each directory. These
+  are additions to `rules/rule/v2`. A `contains` checker names a file of
+  regular expressions, one per line, that the files the rule reaches must
+  match, judged in each repository on its own as an exists rule is: with
+  `each` true every file must match every expression, and with `each`
+  false, the default, some file in each repository must match each one.
+  A contains rule is missing in each repository it names where its paths
+  reach no file, and leaves out and counts binary files. `board rules
+  check` lists contains rules in a new `contains` list, with each lacking
+  expression's line in the pattern file and the files (for `each`) or the
+  repositories that lack it, at most 20 of each with a count of the rest,
+  and never quotes the expression. A check of a folder inside a
+  repository judges a contains rule by every file it reaches in that
+  repository. A pattern checker's optional `except`
+  holds GLOB patterns, from the board's root like `paths`, for files the
+  pattern does not apply to. A budget's `unit` can be `lines`, counting
+  each newline and a last line with none, which a tree rule's `unit` also
+  admits, and its `per` can be `directory`, which holds each directory
+  that holds a reached file to `max` by the files directly inside it and
+  lists each directory over in `over`. `board rules evaluate` applies a
+  contains rule to each part and a lines budget to its text. In
+  `rules/report/v3` a contains rule's result is `within`, `missing` or
+  the new `lacking`, with each row's new `lacking` list and a `lacking`
+  count in each group. The rules Claude Code mod lists contains rules in
+  session context, with every expression found, the number lacking, or
+  the repositories missing.
+- A workspace joins a project through places. `board places attach-project
+  --project <name>` writes a `places/workspace-project/v1` record at
+  `/places/<machine>/<workspace>/projects/<name>`, finding the workspace as
+  `attach` does. It takes the project's name or `/projects/<name>.md`, and
+  refuses with `places::project::not_found` unless the project is a
+  `projects/project/v1` record or a folder under `/projects/`, and with
+  `places::project::wrong_type` when the path holds another record type.
+  `board places detach-project` removes the join. `board places here` names
+  the workspace that holds the caller's directory, its id, and its change
+  and project joins, with a null workspace outside every one. `board places
+  list` gains `projects`, `projects_total` and `projects_truncated`, one row
+  per project join with the project's title and status, and `--project`
+  keeps one project's joins. `list` now leaves out joins whose workspace is
+  archived, change joins included, and counts only the rows it shows;
+  `--archived` lists them as before.
+- A new built-in plugin, `projects`, reads projects. A project is a
+  Markdown record at `/projects/<name>.md` whose frontmatter is a
+  `projects/project/v1` record and whose body is its brief: `title`,
+  `status` (`active`, `paused`, `done` or `dropped`), a `reason` that
+  `paused` and `dropped` require, and local references to its `parent`
+  project, its `repositories` and the root `tasks` of its task trees. Its
+  members are the records under `/projects/<name>/`. `board projects list`
+  lists the projects of this board and of the boards it mounts, each with
+  its board, parent, realm, counts and last activity, and names each
+  project record that cannot be read with Board's code. `board projects
+  show --path <project>` gives one project with its ancestors, children,
+  repositories, task trees with each task's depth, waiting questions,
+  decisions and other records in its folder. A root task that stands for a
+  task in another board shows that task's title and status in `through`.
+  A section whose plugin is refused, such as `tasks` when that plugin is
+  not enabled, is `{unavailable: <code>}`, and `changes` and `evals` are
+  unavailable until changes and evals name their project. The type changes
+  in place until a project view reads a real build; the capabilities and
+  codes are frozen, except `projects::changes::unlinked` and
+  `projects::evals::unlinked`, which are temporary and go once changes
+  and evals name their project.
+- Code marks each owed shortcut with a comment that names the obligation
+  and the next step, written in docs as `owed: <rule path> - <next step>`.
+  `board rules check` gains an `owed` section and fails with
+  `rules::owed::orphan` when a marker names no obligation that lists its
+  file or gives no next step, with `rules::owed::unmarked` when a file
+  an obligation lists holds no marker, and with `rules::owed::deleted` when
+  every file an obligation lists is deleted while the obligation remains.
+  A marker that no obligation answers is an orphan only for a board that
+  holds its rule path or another rule in the same folder, so another board
+  that mounts the repository does not fail. A repository that holds
+  markers carries the adoption line `owed: adopted` as a comment in any
+  file, and fails with `rules::owed::undeclared` until it does; the line
+  stays when the last marker goes, so a discharge that removes it while
+  the obligation remains still fails. A listed file with comment syntax
+  that is deleted beside a listed JSON file fails as deleted. A mounted
+  repository with neither a marker nor the adoption line only warns, with
+  `rules::owed::not_adopted` in the owed section and no session warning.
+  `board rules owed
+  --path <path>` lists each obligation with the file and line of each of
+  its markers. Board's own obligations carry their markers, so
+  `board rules check --path` on Board's repository passes the new section.
+- A new Claude Code mod, `board-schedules`, fires Board schedules through
+  Claude Desktop scheduled tasks. At session start and every hour after, it
+  makes one `board-<name>` task match each schedule meant for Claude Code
+  on this machine: it creates the missing ones, rewrites the changed ones,
+  and deletes those whose schedule is gone or done. A schedule fires in one
+  Desktop account, the one whose session created its task, and a schedule
+  that comes back after its task was deleted gets a fresh id such as
+  `board-<name>-2`. It never rewrites or deletes a `board-` task it did not
+  create. When a scheduled task's session ends its turn, the mod records
+  the run with `schedules.ran`, recognising the run by its scheduled-trigger
+  origin, the app's task tag and a token written into the task's prompt. A
+  run started with "Run now" counts as the schedule's run. A cadence
+  that a cron in the machine's zone cannot express is named in the status
+  line and left unmirrored. Install it with `claude plugin install
+  board-schedules@board`.
+- `plans.answer` accepts a later, different answer to an answered question.
+  The new answer becomes the answer record's current choice, words and time,
+  and the record's `earlier` list keeps each answer it replaced, oldest
+  first. The same option and words still return `already_answered` and write
+  nothing. A question with an answer at another path, or with several, is
+  still refused with `plans::answer::already_answered`. An earlier
+  answer's time is kept in UTC, ending in `Z`.
+- Each board has an id of its own: 26 lowercase Crockford base32
+  characters of random bits, held as `board_id` in the `min_board` object
+  of `.board/board.json`, beside `version`, `built` and `ids`. `board
+  upgrade apply` writes it in the same put that raises `min_board`, and
+  `board init` writes it into every new board, so no one writes it by
+  hand. A board that holds an id keeps it, and a put of `.board/board.json`
+  that drops or changes it is refused with
+  `board::config::board_id_changed`. A Board from before this release reads
+  a board whose `min_board` holds the id and refuses every write and sync
+  with `board::config::min_board_unreadable` until it is upgraded.
+  `board id show` prints the id, or says the board holds none; its
+  `--apply` writes one only for a board that holds none, such as one an
+  older Board made, and prints `board/id-show-report/v1` with `--json`.
+  A built-in plugin reads the id through `Host::board_id` and
+  `Host::board_id_at`. A sync whose merge would replace the id a clone
+  holds, such as when two clones each drew one before either pulled, is
+  refused before HEAD moves: a plain sync with
+  `board::config::board_id_changed`, and a guarded sync, which autosync
+  runs, with `board::sync::conflicted`, since both sides changed
+  `.board/board.json`. A merge that takes settings holding no id, such as
+  ones an older Board changed before it pulled the id, keeps the id the
+  clone holds. A
+  `board_id` that is not an id keeps reads working and refuses writes with
+  `board::config::min_board_unreadable`. `board upgrade check` prints the
+  id beside the floor.
+- Autosync names each board by its id, or by its canonical directory when
+  it has none, never by its folder's name, so two boards in folders of one
+  name keep their own status and task. Each status entry gains `board_id`
+  and `path`, and a failing board's task ends with `Board id: <id>`, or
+  `Board path: <path>`. A task written before this release is found once
+  by its title and rewritten with that line, and a status entry written
+  before this release is matched by the board's name once.
+- `share to` prints the destination's board id as `board`, and its `next`
+  command passes it as `--board <id>`. A write whose `--board` names an id
+  the destination does not hold is refused with `share::to::other_board`
+  before anything is written.
+- `board uri --by-id <path>` prints `board://~<id>/<path>`, which names the
+  board by its id in place of its origin. `check`, `get`, `ls`, `refs` and
+  `uri` resolve such a URI to the board that holds the id, and a board with
+  no id is refused with `board::uri::no_board_id`.
+- A plugin command's `--help` lists each input property that goes only on
+  stdin on its own line, with the description its input schema gives it,
+  so `board changes plan --help` explains `answers`, `considered` and
+  `owed`. A property with no description is listed by name.
+- The changes skill is a short entry file that names a guide leaf for each
+  part of the work: `guide/plan.md`, `guide/build.md`, `guide/owner.md` and
+  `guide/land.md`. `board skills install` writes every file under a
+  plugin's `guide/` folder beside that plugin's skill. The changes, github,
+  artifacts, tasks, share, notes and handoff-records skills no longer
+  repeat what a refusal's message, a gate's remedy, a phase's instruction
+  or a command's help already says.
+- `cargo xtask lint` holds each Markdown file under a plugin's `guide/`
+  folder to the skills budget, as it holds a skill's body.
+
+- The changes gates count an answer or a decision as the owner's only when
+  the owner signed it: an approved `changes round` names it with its current
+  content. A signed `changes.approve` counts only as the owner's approval
+  of the plan revision it names, for owner-approval and for flow-authoring's
+  owner-confirms. An answer's
+  `written_by` and a decision's `by.person` no longer pass an owner check.
+  `changes round --records <path>...` asks the owner to sign up to 20
+  answers and decisions with one Touch ID, and `changes round --unsigned
+  true` lists the attached ones no signature covers. The questions pane
+  asks one round of the answers it recorded when its list empties or the
+  owner presses "Sign answers". A round binds each answer's question too, so
+  rewriting the question voids it, and a round counts only when every item,
+  rebuilt from the current records, is the one the owner was shown.
+- Past plan, an approval no round covers yet still lapses when a revision
+  adds a path that is not a test, doc or CHANGELOG path, and a change with
+  no approving answer or decision attached at all waits on the owner.
+- Owner checks read what an answer means only from typed fields of the
+  option it chose. `plans.ask` writes a `plans/question/v2`, whose options
+  may carry `approves` (the plan revision choosing it approves), `clears`
+  (each UX difference it accepts, by conformance record and difference
+  `id`) and `refs` (the understanding checks, flow drafts, evals and mockup
+  versions it concerns), and refuses a field that names no record, a record
+  of another type or an unknown difference id with
+  `plans::ask::unread_reference`, `wrong_reference` or `unknown_difference`.
+  `plans.answer` and the questions pane write a `plans/answer/v2`. A
+  decision approves or signs off only what its `decides` names.
+  `changes ask` fills `approves` and `refs` itself. No gate searches an
+  option's, a question's or a decision's text for a path any more, except
+  a waiver's `<change>#<check>`, so an answer to a `plans/question/v1`
+  approves, clears and agrees nothing.
+- A round, and a signed `changes.approve`, binds the plan revision an
+  answer's `approves` or a decision's `decides` names, by its record and
+  the SHA-256 of its text, and the understanding check, flow draft, eval,
+  mockup version or conformance record its typed fields name, so editing
+  any of them after the owner signs voids the approval. An approval counts
+  only when its round binds the revision it approves. A typed field that
+  names a record the board holding the answer does not hold refuses the
+  round with `changes::round::unbound`.
+- A round's lines hold at most 1,200 characters together, which the owner
+  can read in the signer's 20 seconds, so a long list takes several rounds.
+  Each line shows who wrote its record and the chosen option's typed fields
+  in full, and `changes round` refuses a record whose shown text holds a
+  character Board's paths refuse as hidden, such as a control,
+  bidirectional or zero-width character, with
+  `changes::round::hidden_character`. `changes approve` refuses an answer
+  the owner could not read whole with `changes::approve::too_long` or
+  `changes::approve::hidden_character`, and refuses with
+  `changes::approve::unshown` an answer whose option sets `clears`, or
+  `refs` naming a record its statement does not list. A line shows each
+  typed path with a backslash doubled and any unusual whitespace, invisible
+  or format character, or space beside a comma or slash escaped, so two
+  different paths never read the same and one path never reads as two. The
+  questions pane halves a round of several answers refused for a reason
+  asking again cannot fix, including an answer that is gone or no longer an
+  answer, and drops an answer no round can name on its own from its queue,
+  so the answers after it are still asked.
+- A conformance difference clears only when the owner's signed answer chose
+  the `accept` option of a question that blocks the change and whose
+  `clears` names the conformance record and the difference's new optional
+  `id`. A question whose answer chose another id, such as `keep`, clears
+  nothing. The detail names why a difference still blocks
+  with a `changes::ux::question_*` or `changes::ux::acceptance_*` code. A
+  conformance record that gives two differences one `id` clears none of
+  them (`changes::ux::repeated_difference`), and `plans.ask` refuses a
+  `clears` entry naming such an id with `plans::ask::repeated_difference`.
+- A signed decision counts for a check whose `where` names `owner_signed`
+  only when its round binds each flow draft or eval its `refs` name, so a
+  decision kept in a mounted board adopts nothing in this board.
+- `board call rules.check --path /` is faster. It reads the files each
+  rule's `applies_to` reaches from the references the index already keeps
+  for the rule, through the same snapshot as its other queries, in place of
+  a second snapshot of the whole board. A rule the index keeps no
+  references for is still answered through `refs`. The output is unchanged.
+- A task can stand for a task in another board. `board tasks add --title
+  <t> --stands-for <path>`, with the far task's path through a mount,
+  writes a foreign reference to it with `foreign.add`, or reuses the one
+  there is, and writes the task in the board's own tree with a new
+  optional `stands_for` field naming it. `board tasks available` and
+  `board tasks tree` give each task a `through` row read live with
+  `foreign.resolve`: the far task's state, path, title and status, or
+  `{"unavailable": <code>}` for a stand-in whose reference does not
+  resolve, while the others still resolve. A stand-in's status follows the
+  far task's until it is marked done or dropped locally; a far status
+  other than open, done or dropped leaves the local one and sets
+  `through.status_ignored`.
+  `tasks/task/v3` gains `stands_for` in place, and a board that still
+  holds the earlier copy of that schema refuses a task that carries it
+  until it holds the new one.
+- A rule can hold a docs tree to a word or byte budget for each folder
+  level, and can require that each repository it names holds one of its
+  files. A tree rule counts only `.md` files as docs, so an image under
+  docs/ is not measured. These are the `tree` and `exists` checkers of a new rule type,
+  `rules/rule/v2`, which is `rules/rule/v1` with the two checkers; Board
+  reads both, and a v1 rule reads as before. From a repository's root,
+  DOCS.md is level 1, docs/<a>.md level 2, and so on, a folder's README.md
+  counts at the folder's level, a doc deeper than the rule's `levels` is
+  too deep, and `exclude` leaves files out, such as `docs/decisions/*`.
+  With `links` on, a tree rule also lists each doc that no chain of
+  relative Markdown links from DOCS.md reaches and each relative link
+  whose target is missing; a link inside a fenced code block is never
+  followed. `board rules check` lists both kinds in a new `trees` list,
+  at most 20 findings a row with a count of the rest, and any finding makes
+  `passed` false. An exists rule's row appears under any checked path that
+  holds a repository it names, even when no file matches. The rules Claude
+  Code mod shows a tree rule as
+  `(now 3 docs over budget, 2 too deep, 5 unreached in 14 repositories)`
+  and an exists rule as `(now every required doc exists)` or
+  `(now missing in 2 of 14 repositories)`.
+- `board rules report` prints `rules/report/v3`. Its rows give a pattern
+  rule's matches in `findings` and its result as `within` or `matched`,
+  where v2 gave `written`; a tree rule's `over_level`, `too_deep`,
+  `unreached` and `broken_links`, with the result `over`, `unlinked` or
+  `within`; and an exists rule's `missing`, the repository's name, with
+  the result `missing` or `within`. A pattern rule whose file cannot be
+  read or whose expression is invalid is one `unreadable` row, and the
+  report still answers. Board still ships the `rules/report/v2` schema for
+  readers of older reports. A reader of the report, such as a dashboard,
+  must accept `rules/report/v3` before a release with this change reaches
+  the CI runs that publish reports.
+- The new `foreign` plugin writes foreign references, `foreign/ref/v1`
+  records at `/foreign/<slug>` that stand for a record in another board, a
+  page, or a thing that is only named. `board foreign add --title <t>
+  --target <path>` names a record in a mounted board by its repository
+  record and its stable id, never its path, and writes the repository
+  record when the board lacks it. `--target` works only for a record that
+  has an id, and records get ids only from the record-ids backfill, which
+  a later release brings, so until then a reference names a page or a
+  named thing. The boundary checks the title, slug, description, url and
+  the far board's remote before anything is written. `board foreign resolve` reads each
+  reference's far record live, so a rename or a move there keeps it
+  resolved, and `board foreign list` lists them with how many local
+  records name each.
+- A priorities entry's `covers` may name a foreign reference, and
+  `board priorities list` shows its resolved row. The `priorities/list/v1`
+  schema gains the type in place. A board that still holds the earlier
+  copy of that schema refuses priorities calls with
+  `board::plugin::schema_differs` until it holds the new one.
+- Board has a built-in `service-map` plugin. `board service-map publish`
+  reads each checkout's needs and provides with `mxv needs` (mxv 0.10.0 or
+  later) and writes them as `service-map/need/v1` and
+  `service-map/provide/v1` records under `/service-map/repos/<remote>/`,
+  where `<remote>` is the repository's remote in Board's identity form,
+  such as `example-org/app` for a GitHub remote, replacing that
+  repository's records in one commit. `--repo <dir>` names a
+  checkout, and `--mounted` reads the checkout of every repository the
+  board mounts under `/repos`. `board service-map list` prints each need
+  with its status, `met`, `unknown_from`, `unpublished` or `contract`, and
+  each provide no need names. No record holds a variable's value or a
+  secret reference.
+- `board rules check` applies each pattern rule that names `paths` to the
+  files it covers under the checked path, and lists it in a new `patterns`
+  list with the number of files read and the first 20 matches, each with
+  its file, line and matched text, and how many more there were. A match
+  makes `passed` false. In a Markdown file, lines inside a fenced code
+  block are skipped, so sample output in a fence is not reported; line
+  numbers stay those of the file. Before, `check` listed a pattern rule as
+  stated and gave it no verdict. The rules Claude Code mod shows such a
+  rule as `(now 3 matches in 14 files)` or `(now no match in 14 files)`.
+  `rules evaluate` still reads every line of a part, fences included.
+- `board call changes.open` and every changes word that reads a change's
+  attached records answer faster: the gather of those records looks up
+  each named path instead of reading every record on the board. The output
+  is unchanged.
+- `board handoff write`, its settling and `board handoff adopt` group
+  records by the board that holds them as well as by kind, subject and
+  role. A write for `/projects/lead` in a board that mounts another board
+  with a current `/projects/lead` handoff now succeeds and leaves that
+  record current; before, its put tried to supersede the mounted record and
+  was refused with `board::put::through_mount`. `board handoff show` without
+  `--role` prints the newest current record that has no role, and warns
+  `handoff::show::several_current` only when one board holds two current
+  records with the same role. When only records with a role are current,
+  it refuses with `handoff::show::none`, whose hint names each role's
+  `--role`, and `--kind` when the kind asked for is not handoff.
+- A commit after a review that edits the change's lifecycle doc keeps the
+  review counting only when the doc is a Markdown file. When the lifecycle
+  record names another kind of file as its doc, such as a crate's
+  `src/lib.rs`, a later commit that edits it needs a review of the head, and
+  the review check's detail names the doc and says it counts only as a
+  Markdown file. The Review line of `changes pr` says the same.
+- `board github push`, `pr-create` and the pre-push hook scan every binary
+  file a commit changes except fonts and images (`woff2`, `woff`, `ttf`,
+  `otf`, `png`, `jpg`, `gif`, `ico` and `webp`, in any case), so a token or
+  a private name inside a SQLite fixture, a PDF or a zip is refused. Since
+  0.1.2 such a file was left out when most of its bytes were NULs or not
+  UTF-8. `binary_skipped` and the hook's warning now list only fonts and
+  images. A commit whose diff is larger than 16 MiB, the most the boundary
+  reads from git, is refused with `github::push::too_large`, which names
+  the commit and the limit; it used to fail with `github::git::failed`.
+- A board sets its WIP limit in a `changes/settings/v1` record at
+  `/settings/changes`, whose `wip_limit` replaces the default of five; a
+  bad record refuses moves into build with `changes::wip::bad_limit`.
+- `board upgrade check` prints the running Board, the newest release, the
+  board's `min_board`, each enabled plugin whose stored schemas differ, the
+  steps a session may take, and the notes in `/notes/` from the last 14
+  days. It finds the newest release with `git ls-remote` and keeps the
+  answer for 24 hours. Board prints the install step and never runs it.
+  Check names `board upgrade apply` while the board's `min_board` is below
+  a release build's version, so a rerun follows an apply that refused, and
+  names `board skills install` while a Board skill in `~/.claude/skills`
+  differs from the running Board's. When a folder that is not Board's sits
+  at a shipped skill's name, check names no install step and says in its
+  `notices` that only the person may move that folder.
+- `board upgrade apply` enables each plugin whose schemas are older, runs
+  the release's migrations, and then raises `min_board` to the running
+  release unless an enable or a migration refused. It writes this machine's
+  note at `/notes/<date>-board-<version>-on-<machine>.md` and names each
+  machine with no note for this release, which installs it before it writes
+  the board again. A Board below `min_board` still reads, and its refusal
+  names the install step. On a board with no `min_board`, the first apply
+  enables `rules`, `changes` and `github` and runs the github plugin's
+  migration. Apply stamps the schemas it enables only when the `min_board`
+  it found is at or above 0.1.10; below that it writes its note, naming the
+  plugins it enables, before the first enable. On a board below 0.1.10,
+  while a recent note names a newer release, apply leaves the plugins that
+  note planned to enable, runs no migration and leaves `min_board`, and
+  check names the install step, so an older Board never replaces a newer
+  release's unstamped schemas. A note dated after today holds no such
+  guard, and apply dates its note by the UTC day. Apply never lowers a `min_board` that
+  another machine raised after the board was opened, and refuses with
+  `board::put::stale` when it finds one it cannot read.
+- `plugin enable` stamps each schema with `x-board-release` once
+  `min_board` is at or above 0.1.10. A Board that finds a schema stamped by
+  a newer release runs the call against it and warns with
+  `board::plugin::schema_newer`, and `plugin enable` refuses to replace it.
+- The rules mod's session-start hook runs `board upgrade apply` on a release
+  build when check names it, and its block gives one line saying what apply
+  did, each other step, and each note another machine left that this machine
+  has not shown.
+- No manual step is needed for this release.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
@@ -44,6 +469,22 @@
   block at session start. A board that does not enable the plugin reads
   its preferences as before. `preferences.load` has a 100 ms session-start
   budget in `board timing check`.
+- Sync reads conflict records and records of a type whose schema both
+  sides changed when they hold an `$id`. When two clones merge each
+  other's conflict, sync now corrects the `kept` of a conflict record
+  that holds an `$id`, and keeps that `$id`, well-formed or not; before,
+  such a record was skipped and kept a stale `kept`. A local record judged
+  against a schema both sides changed is judged without its `$id`, so a
+  schema that denies unknown fields no longer lists every such record
+  with an id in `failing`, and a guarded sync, such as autosync's, no
+  longer names such a record among the paths it refuses on.
+- In a board whose ids are on, sync gives each conflict record it writes
+  under `conflicts/` a fresh `$id`, so `board check` no longer reports it as
+  `board::id::missing`, and a conflict record without an `$id` whose `kept`
+  sync corrects gets one too. The record keeps the name it had without an
+  `$id`, and a record already at its path is still kept as it is. In a board
+  whose ids are off, sync writes the same bytes as before.
+
 - Board ships a `suite-loop` skill, which `board skills install` installs.
   It sets up a weekly Claude Code Desktop scheduled task whose prompt runs a
   suite, records the run, opens one task for each failing case, closes the
@@ -133,6 +574,30 @@
   the path was added. Build, review and land carry the check from plan,
   and `next` waits on the owner there only when such a path lapsed the
   approval, or when Board cannot list the plan's revisions to tell.
+- Each answer item of a `changes round` names its question's path in a new
+  `question_path` field, beside the question's digest, so a reader of the
+  round sees which question the answer names. A round counts only when that
+  path is the one the answer names. A round signed before this release has
+  no `question_path` and still counts. A Board older than this release
+  refuses a round item it does not know, so until a machine upgrades, its
+  older Board ignores a round asked with this release: its owner checks
+  read missing, and it may ask the owner to sign the same answer again.
+  The round counts there once that machine runs this release; nobody needs
+  to do anything else.
+- The new built-in `schedules` plugin stores schedules and their runs.
+  `board schedules add` writes `/schedules/<name>` with one cadence (a cron
+  expression in an IANA zone, an interval from a start, or one moment), a
+  grace, and one action (a prompt, a task or a plugin call). `board
+  schedules ran` records a run under `/schedules/<name>/runs/` with its
+  outcome, `ok`, `failed` or `skipped`, for the latest slot unless `--due`
+  names one. `board schedules due` gives each schedule's state at `--at`,
+  `missed`, `due`, `ok` or `done`, with its latest slot and its latest run,
+  missed rows first, and with `--apply true` keeps one open task for each
+  missed schedule until a run is recorded. Board never fires a schedule;
+  a harness reads `due` and records each run. A board that holds no
+  schedule is unchanged.
+- Record schemas gain the shared shapes `Cron`, `Duration`, `TimeZone` and
+  `CallName`.
 
 ## 0.1.9 (2026-11-29)
 

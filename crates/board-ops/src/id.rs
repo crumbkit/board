@@ -9,7 +9,7 @@ use board_model::{
     Classified, Code, Fields, LogicalPath, MAX_RECORD_BYTES, RecordId, Refusal, Role, Source,
     canonical_json, classify, frontmatter_with_id, frontmatter_without_id, with_id,
 };
-use board_tree::Working;
+use board_tree::{IdDraw, Working};
 use serde_json::Value;
 
 use crate::board::Board;
@@ -17,6 +17,12 @@ use crate::host::literal;
 use crate::index::{RefreshError, transact};
 use crate::put::{Failure, Prepared, PutError, Removal};
 use crate::query::{QueryError, QueryReport};
+
+mod board;
+#[cfg(test)]
+pub(crate) use board::RANDOM_UNREADABLE;
+pub use board::{BoardIdReport, board_id_at};
+pub(crate) use board::{draw_board_id, with_board_id};
 
 /// The earliest build date that `board id backfill --apply` writes into
 /// `min_board`, beside `"ids": true`, when it turns a board's ids on. The
@@ -36,18 +42,14 @@ pub const IDS_SINCE: &str = "2026-12-02T00:00:00Z";
 /// How many more ids a put draws after the one it drew is held.
 pub(crate) const REDRAWS: usize = 3;
 
-/// What draws each fresh id a put tries.
-pub(crate) struct Draw(Box<dyn Fn() -> Option<RecordId> + Send>);
+/// What draws each fresh id a put tries, and each id a sync gives the
+/// records it writes.
+#[derive(Debug)]
+pub(crate) struct Draw(pub(crate) IdDraw);
 
 impl Default for Draw {
     fn default() -> Self {
-        Self(Box::new(fresh))
-    }
-}
-
-impl std::fmt::Debug for Draw {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Draw")
+        Self(IdDraw::new(fresh))
     }
 }
 
@@ -121,8 +123,9 @@ impl Board {
 
     /// Draws each fresh id with `draw` from now on, as a test does to make
     /// one collide.
-    pub fn draw_ids(&mut self, draw: impl Fn() -> RecordId + Send + 'static) {
-        self.draw = Draw(Box::new(move || Some(draw())));
+    pub fn draw_ids(&mut self, draw: impl Fn() -> RecordId + Send + Sync + 'static) {
+        self.draw = Draw(IdDraw::new(move || Some(draw())));
+        self.give_ids();
     }
 
     /// Reads the index kept under `cache` when a put must learn which ids
@@ -222,7 +225,7 @@ impl Board {
                 let mut tries = 0;
                 while held(&holders, id).is_some() {
                     tries += 1;
-                    if let Some(drawn) = (tries <= REDRAWS).then(|| (self.draw.0)()).flatten() {
+                    if let Some(drawn) = (tries <= REDRAWS).then(|| self.draw.0.draw()).flatten() {
                         // A redrawn id is looked up alone: a fresh id is
                         // held elsewhere about once in 2^64 draws.
                         if !holders.contains_key(&drawn) {
@@ -283,7 +286,7 @@ impl Board {
                 let found = moved.iter().position(|(_, body)| *body == item.canonical);
                 match found {
                     Some(at) => Some((moved.remove(at).0, Check::Kept)),
-                    None if self.ids_on() => (self.draw.0)().map(|id| (id, Check::Fresh)),
+                    None if self.ids_on() => self.draw.0.draw().map(|id| (id, Check::Fresh)),
                     None => None,
                 }
             }

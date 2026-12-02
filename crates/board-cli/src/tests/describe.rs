@@ -28,6 +28,7 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("mount update", &[], &["/vendor/lib"]),
     ("repo add", &[], &["crumbkit/board"]),
     ("id find", &[], &["01h8xgjwbwbkphmq0aqfj1kzy6"]),
+    ("id show", &[], &[]),
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
@@ -54,6 +55,8 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("ui kinds", &[], &[]),
     ("ui template", &[], &["markdown"]),
     ("ui open", &[], &["/bindings/review"]),
+    ("upgrade check", &[], &[]),
+    ("upgrade apply", &[], &[]),
     ("skills install", &[], &[]),
     ("skills list", &[], &[]),
     ("completion install", &[], &[]),
@@ -82,6 +85,7 @@ const WHOLE: &[&str] = &[
     "mount update",
     "repo add",
     "id find",
+    "id show",
     "plugin list",
     "plugin find",
     "plugin enable",
@@ -96,6 +100,8 @@ const WHOLE: &[&str] = &[
     "serve",
     "ui template",
     "ui open",
+    "upgrade check",
+    "upgrade apply",
     "completion print",
     "timing check",
 ];
@@ -320,7 +326,9 @@ fn schemas_show_prints_outside_a_board_the_schema_plugin_enable_writes_for_a_plu
             .join(".board/types/rules/report/v1.schema.json"),
     )
     .unwrap();
-    let written: Value = serde_json::from_slice(&written).unwrap();
+    let mut written: Value = serde_json::from_slice(&written).unwrap();
+    // Enable stamps the release that wrote it; the shipped schema has none.
+    written.as_object_mut().unwrap().remove("x-board-release");
     let outside = Scenario::new();
     let show = |id: &str| {
         board_built_in(

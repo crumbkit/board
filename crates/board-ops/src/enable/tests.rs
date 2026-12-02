@@ -12,7 +12,8 @@ const MANIFEST: &str = r#"{"$type": "board/plugin-manifest/v1", "name": "notes",
 
 const SCHEMA: &str = r#"{"type": "object", "required": ["title"]}"#;
 
-/// The schema as `enable` writes it: canonical.
+/// The schema as `enable` writes it on a board whose `min_board` is below
+/// 0.1.10: canonical and unstamped.
 const WRITTEN: &[u8] = b"{\n  \"required\": [\n    \"title\"\n  ],\n  \"type\": \"object\"\n}\n";
 
 /// A board with commits off, and a plugins directory holding notes, which
@@ -548,4 +549,76 @@ fn enabling_a_plugin_again_does_not_collide_with_its_own_alias() {
     open(&board)
         .plugin_enable(Some(&plugins), None, &notes(), &[])
         .unwrap();
+}
+
+#[test]
+fn enable_stamps_each_schema_once_min_board_is_at_least_0_1_10_and_writes_it_unstamped_below() {
+    let at = ".board/types/notes/note/v1.schema.json";
+    let config = |min: &str| {
+        format!(r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": "{min}"}}"#)
+    };
+    // A Board of 0.1.9 refuses a stamped schema, so a board that admits
+    // one as a writer gets the schema unstamped.
+    let (board, _data, plugins) = installed_with(&config("0.1.9"), MANIFEST, SCHEMA);
+    let mut opened = open(&board);
+    opened.running("0.4.2", None);
+    opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(read(&board, at), WRITTEN);
+    let (board, _data, plugins) = installed_with(&config("0.1.10"), MANIFEST, SCHEMA);
+    let mut opened = open(&board);
+    opened.running("0.4.2", None);
+    opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    let written: Value = serde_json::from_slice(&read(&board, at)).unwrap();
+    assert_eq!(written["x-board-release"], "0.4.2");
+    // The stamped schema is the shipped one, so a Board of any release
+    // finds nothing to replace.
+    let mut again = open(&board);
+    again.running("0.4.2", None);
+    let again = again
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(again.put.writes, Vec::new());
+    assert_eq!(again.replaced, Vec::<String>::new());
+}
+
+#[test]
+fn enable_refuses_to_replace_a_schema_stamped_newer_and_replaces_one_stamped_older() {
+    let at = ".board/types/notes/note/v1.schema.json";
+    let (board, _data, plugins) = installed(SCHEMA);
+    let newer = r#"{"type": "object", "x-board-release": "0.5.0"}"#;
+    board.write(at, Item::File(newer));
+    let mut opened = open(&board);
+    opened.running("0.4.2", None);
+    let refused = opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::PluginSchemaNewer);
+    assert!(refused.to_string().contains("0.5.0"), "{refused}");
+    assert_eq!(read(&board, at), newer.as_bytes(), "nothing is written");
+    assert_eq!(open(&board).config().plugins, Vec::<PluginName>::new());
+    let mut opened = open(&board);
+    opened.running("0.5.1", None);
+    let report = opened
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    assert_eq!(report.replaced, [at]);
+}
+
+#[test]
+fn enable_keeps_the_board_id_the_configuration_holds() {
+    let held = "01h8xgjwbwbkphmq0aqfj1kzy6";
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {{"board_id": "{held}"}}}}"#
+    );
+    let (board, _data, plugins) = installed_with(&config, MANIFEST, SCHEMA);
+    open(&board)
+        .plugin_enable(Some(&plugins), None, &notes(), &[])
+        .unwrap();
+    let written: Value = serde_json::from_slice(&read(&board, ".board/board.json")).unwrap();
+    assert_eq!(written["plugins"], serde_json::json!(["notes"]));
+    assert_eq!(written["min_board"]["board_id"], held);
 }

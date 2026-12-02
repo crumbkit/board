@@ -5,10 +5,13 @@
       "description": "One element the built page lacks or shows differently from the design.",
       "properties": {
         "accepted": {
-          "description": "The owner's `plans/answer/v1` that accepted the difference, under\nthe change or under its repository's project. The difference stops\nblocking once Board reads that answer, attached or not.",
+          "description": "The owner's answer that accepted the difference, under the change or\nunder its repository's project. The difference stops blocking once\nBoard reads that signed answer, attached or not, and its option's\n`clears` names this difference.",
           "format": "board-ref",
           "type": "string",
-          "x-board-type": "plans/answer/v1"
+          "x-board-type": [
+            "plans/answer/v1",
+            "plans/answer/v2"
+          ]
         },
         "built": {
           "description": "What the build shows, when it shows the element.",
@@ -27,6 +30,11 @@
           "type": "string",
           "x-board-prose": true
         },
+        "id": {
+          "description": "The difference's name, unique in the record, which an accepting\noption's `clears` names. A difference without one cannot be cleared\nand stays blocking until the critic writes a new record.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
         "kind": {
           "description": "Whether the build lacks the element or shows it differently.",
           "enum": [
@@ -36,7 +44,7 @@
           "type": "string"
         },
         "question": {
-          "description": "The `plans/question/v1` a builder filed because it could not build\nthe element. The difference stops blocking once the owner's\n`plans/answer/v1` to it is attached.",
+          "description": "The question a builder filed because it could not build the element.\nThe difference stops blocking once the owner's signed answer to it,\nwhose option's `clears` names this difference, is attached.",
           "format": "board-ref",
           "type": "string"
         }

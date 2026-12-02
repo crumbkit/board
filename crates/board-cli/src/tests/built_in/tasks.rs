@@ -18,6 +18,7 @@ mod migrate;
 mod owner;
 mod refs;
 mod schema;
+mod stands_for;
 mod trees;
 mod write;
 
@@ -439,9 +440,13 @@ fn board_lists_tasks_as_built_in_enabled_and_working_and_enabling_wrote_the_sche
     );
     assert_eq!(listed["enabled"], true);
     let shipped = tasks.read(".board/types/tasks/task/v2.schema.json");
-    assert_eq!(shipped, SCHEMA, "the Python plugin's bytes");
+    assert_eq!(
+        unstamped(&shipped),
+        unstamped(SCHEMA),
+        "the Python plugin's bytes"
+    );
     let shipped = tasks.read(".board/types/tasks/task/v3.schema.json");
-    assert_eq!(shipped, SCHEMA_V3);
+    assert_eq!(unstamped(&shipped), unstamped(SCHEMA_V3));
     assert!(
         !tasks
             .board

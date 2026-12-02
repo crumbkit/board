@@ -5,7 +5,7 @@ in `plugins/plans/claude-code/` shows the owner and what it writes.
 `plugins/plans/README.md` says how to load it.
 
 Agent sessions file the questions they need the owner to answer as
-`plans/question/v1` records. The mod puts those questions in front of the
+`plans/question/v2` records. The mod puts those questions in front of the
 owner in any session, so no session has to relay them.
 
 ## Where it reads
@@ -60,18 +60,19 @@ stays listed until `plans.open` stops listing it.
 The answer carries `written_by: "plans/pane-answer"`. In the desktop app the
 mod also passes `--session` with this session's id from
 `CLAUDE_CODE_HOST_SESSION_ID`, so the answer's `by` is
-`{"session": <local_ id>}`, the same form questions use. Elsewhere no
+`{"session": <local_ id>}`. Elsewhere no
 `local_` id names the session, so `by` is left out. Answering needs no Touch
-ID, because the press is the owner's own.
+ID; the owner later signs the pane's answers in one round
+(docs/architecture/writes/rounds/README.md). An answer `changes.round`
+refuses on its own leaves the queue, and a toast names it.
 
 The answer is recorded in Board whether or not the asking session hears of
 it. After the write, the mod sends the asking session, and each session in
 `also_asked`, the question, the choice, the words and the answer's path, with
 `$.session.send({ to })`, each `local_` id as a string.
 The send is best effort. `{ sessionId }` is not used, because a headless probe
-on 2.1.308 showed it refuses a live session's `local_` id. The string is the
-SendMessage tool's spelling of a recipient; it was refused in the same
-headless probe, and its delivery in the desktop app has not been tested. When
+on 2.1.308 showed it refuses a live session's `local_` id; the string form,
+untested in the desktop app, was refused there too. When
 the send to the asking session is refused, the toast says the answer is
 recorded in Board and the message was not delivered. When a person asked
 without a session, the toast says so and names any `also_asked` session

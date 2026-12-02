@@ -80,13 +80,7 @@ impl Writer {
             .collect::<Result<Vec<(String, String)>, _>>()?;
         rows.into_iter()
             .map(|(path, text)| {
-                let read = serde_json::from_str::<Vec<RawReached<'_>>>(&text).ok();
-                let reached = read.and_then(|raw| {
-                    (raw.into_iter())
-                        .map(|raw| decoded_reached(raw, own))
-                        .collect::<Option<Vec<Reached>>>()
-                });
-                let reached = reached.ok_or_else(|| IndexError::Unreadable {
+                let reached = kept_reached(&text, own).ok_or_else(|| IndexError::Unreadable {
                     path: path.clone(),
                     logical: None,
                     column: "reached",
@@ -186,6 +180,16 @@ fn encoded(location: &Location, own: &Board) -> RawLocation {
             .collect(),
         follow: location.follow.clone(),
     }
+}
+
+/// The references `text`, the `reached` column of a `resolutions` row,
+/// keeps, in order, each location in the board `own` that the row's key
+/// decided: `None` when one of them reads as none.
+pub fn kept_reached(text: &str, own: &Board) -> Option<Vec<Reached>> {
+    let raw = serde_json::from_str::<Vec<RawReached<'_>>>(text).ok()?;
+    (raw.into_iter())
+        .map(|raw| decoded_reached(raw, own))
+        .collect()
 }
 
 /// The reference `raw` keeps, in the board `own`, or `None` when it reads

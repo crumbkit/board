@@ -5,9 +5,6 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use board_tree::WriteGate;
-use serde::{Deserialize, Deserializer};
-
 /// A release number, `major.minor.patch`, and whether it is a pre-release.
 /// A `-` suffix, such as `-rc1`, marks a pre-release, which is older than
 /// the release it precedes; a `+` suffix, such as the `+<commit>` that
@@ -43,6 +40,26 @@ impl FromStr for Version {
             },
             _ => Err(not_a_version(text)),
         }
+    }
+}
+
+/// The step that installs the newest release built with Homebrew, which a
+/// refusal of a release build names.
+pub(crate) const BREW_STEP: &str = "brew upgrade crumbkit/tap/board && board skills install";
+
+/// The first release whose Board runs a call against a schema stamped by a
+/// newer release instead of refusing it. Board stamps a schema only once a
+/// board's `min_board` is at or above it, since an older writer refuses a
+/// stamped schema (docs/architecture/released/upgrading.md).
+pub(crate) const STAMPS_FROM: Version = Version {
+    numbers: [0, 1, 10],
+    release: true,
+};
+
+impl Version {
+    /// Whether this is a release, not a pre-release.
+    pub fn is_release(&self) -> bool {
+        self.release
     }
 }
 
@@ -116,7 +133,7 @@ impl Running {
     /// replaces. A published release is numbered above 0.0.0 and prints
     /// `+<commit>` as well, so the number decides: a source checkout is
     /// numbered 0.0.0 until a release is cut.
-    fn is_source(&self) -> bool {
+    pub(crate) fn is_source(&self) -> bool {
         self.version.numbers == [0, 0, 0]
     }
 }
@@ -175,71 +192,9 @@ pub fn running_release() -> String {
     format!("{major}.{minor}.{patch}")
 }
 
-/// A board's `min_board`: the oldest Board that may write it. It is a
-/// version string (`"0.4.0"`), a UTC timestamp (`"2026-11-13T10:00:00Z"`),
-/// or an object with `version` and `built`, either or both, and `ids`, a
-/// boolean that turns the board's record ids on when it is true. A Board
-/// older on a count that is named is refused; a build with no date is
-/// judged by the version alone. Any other value, such as a key or a string
-/// form a newer Board introduced, is one this Board cannot read, so it
-/// refuses to write the board and still reads it. A Board from before `ids`
-/// reads every `min_board` that names it so.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MinBoard(Reading);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Reading {
-    Named {
-        version: Option<Version>,
-        built: Option<Built>,
-        ids: bool,
-    },
-    Unreadable(String),
-}
-
-impl MinBoard {
-    /// Whether this `min_board` holds `"ids": true`, which turns the
-    /// board's record ids on whatever date it names.
-    pub(crate) fn ids(&self) -> bool {
-        matches!(&self.0, Reading::Named { ids: true, .. })
-    }
-
-    /// What this `min_board` makes of writes by `running`, if anything.
-    pub(crate) fn gate(&self, running: &Running) -> Option<WriteGate> {
-        let (version, built) = match &self.0 {
-            Reading::Unreadable(detail) => {
-                return Some(WriteGate::Unreadable {
-                    detail: detail.clone(),
-                });
-            }
-            Reading::Named { version, built, .. } => (version, built),
-        };
-        let old_version = version.filter(|min| running.version < *min);
-        let old_build = match (built, running.built) {
-            (Some(min), Some(built)) if built < *min => Some(*min),
-            _ => None,
-        };
-        if old_version.is_some() || old_build.is_some() {
-            return Some(WriteGate::TooOld {
-                min_board: self.to_string(),
-                running: running.to_string(),
-                install: install(running, old_version, old_build),
-            });
-        }
-        match (built, running.built) {
-            (Some(min), None) => Some(WriteGate::Unchecked {
-                note: format!(
-                    "this Board has no build date, so it cannot check the build date {min} that this board's `min_board` names, and it wrote the board anyway; build it from a git checkout, or set SOURCE_DATE_EPOCH or BOARD_BUILD_COMMIT, so that it embeds one"
-                ),
-            }),
-            _ => None,
-        }
-    }
-}
-
 /// What to install so that `running` satisfies the counts `min_board` names
 /// that it is older on.
-fn install(running: &Running, version: Option<Version>, built: Option<Built>) -> String {
+pub(crate) fn install(running: &Running, version: Option<Version>, built: Option<Built>) -> String {
     if running.is_source() {
         let mut steps = Vec::new();
         if let Some(version) = version {
@@ -258,7 +213,7 @@ fn install(running: &Running, version: Option<Version>, built: Option<Built>) ->
         let mut steps = Vec::new();
         if let Some(version) = version {
             steps.push(format!(
-                "install a release of version {version} or newer (README.md, \"Installing a release\")"
+                "install a release of version {version} or newer (README.md, \"Installing a release\"): `{BREW_STEP}`"
             ));
         }
         if let Some(built) = built {
@@ -270,79 +225,8 @@ fn install(running: &Running, version: Option<Version>, built: Option<Built>) ->
     }
 }
 
-impl fmt::Display for MinBoard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Reading::Named { version, built, .. } = &self.0 else {
-            return write!(f, "a `min_board` this Board cannot read");
-        };
-        let mut parts = Vec::new();
-        if let Some(version) = version {
-            parts.push(format!("version {version} or newer"));
-        }
-        if let Some(built) = built {
-            parts.push(format!("a build dated {built} or later"));
-        }
-        write!(f, "{}", parts.join(" and "))
-    }
-}
-
-impl<'de> Deserialize<'de> for MinBoard {
-    /// Never fails: a value this Board cannot read is kept as such, so that
-    /// the board it is in still opens for reads.
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = serde_json::Value::deserialize(deserializer)?;
-        Ok(Self(match read(&value) {
-            Ok((version, built, ids)) => Reading::Named {
-                version,
-                built,
-                ids,
-            },
-            Err(detail) => Reading::Unreadable(detail),
-        }))
-    }
-}
-
-/// The version and the build date `value` names, and whether it turns ids
-/// on, or why it names neither a version nor a date.
-fn read(value: &serde_json::Value) -> Result<(Option<Version>, Option<Built>, bool), String> {
-    use serde_json::Value;
-    match value {
-        Value::String(text) => match (text.parse::<Version>(), text.parse::<Built>()) {
-            (Ok(version), _) => Ok((Some(version), None, false)),
-            (_, Ok(built)) => Ok((None, Some(built), false)),
-            _ => Err(format!(
-                "{text:?} is neither a version (major.minor.patch, such as 0.4.0) nor an RFC 3339 UTC timestamp (such as 2026-11-13T00:00:00Z)"
-            )),
-        },
-        Value::Object(pair) => {
-            if let Some(key) = pair
-                .keys()
-                .find(|key| !matches!(key.as_str(), "version" | "built" | "ids"))
-            {
-                return Err(format!(
-                    "the key {key:?} is not one of `version`, `built` and `ids`"
-                ));
-            }
-            let text = |key: &str| match pair.get(key) {
-                None => Ok(None),
-                Some(Value::String(text)) => Ok(Some(text)),
-                Some(_) => Err(format!("`{key}` is not a string")),
-            };
-            let version = text("version")?.map(|text| text.parse()).transpose()?;
-            let built = text("built")?.map(|text| text.parse()).transpose()?;
-            let ids = match pair.get("ids") {
-                None => false,
-                Some(Value::Bool(ids)) => *ids,
-                Some(_) => return Err("`ids` is not true or false".to_owned()),
-            };
-            if version.is_none() && built.is_none() {
-                return Err("it names neither a version nor a build date".to_owned());
-            }
-            Ok((version, built, ids))
-        }
-        _ => Err("it is neither a string nor an object".to_owned()),
-    }
-}
+mod min_board;
+pub use min_board::MinBoard;
 
 #[cfg(test)]
 mod tests;

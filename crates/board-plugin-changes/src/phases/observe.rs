@@ -23,6 +23,7 @@ use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
+use crate::round::{self, Rounds};
 use crate::rules::{
     Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
     on_plan,
@@ -155,7 +156,7 @@ pub(crate) fn observe_known(
     }
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
-            .map_err(|refusal| format!("{} {}", refusal.code, refusal.message));
+            .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
         found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {
@@ -165,7 +166,35 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Accepted) {
         found.accepted = accepted_answers(host, &found.records)?;
     }
+    if wanted.contains(&Read::Covered) {
+        covered(host, &mut found)?;
+    }
     Ok(found)
+}
+
+/// Adds to `found` the answers and decisions the owner signed: those an
+/// approved round in the personal board names with their current content,
+/// or why Board could not read the rounds. A signed `changes.approve`
+/// covers no answer here: its statement shows none of the typed fields of
+/// the answer it followed, so it counts only as the owner's approval of the
+/// revision it names (`gates::revision::approvals`).
+fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
+    let root = match (host.board_root(), &found.board) {
+        (None, Some(root)) => round::root_of(std::path::Path::new(root)),
+        _ => round::host_root(host)?,
+    };
+    match Rounds::read(host) {
+        Ok(rounds) => {
+            let covered = round::signed(host, &root, &found.records, &found.accepted, &rounds);
+            found.covered = covered.paths;
+            found.bound = covered.bound;
+            if !covered.skipped.is_empty() {
+                found.covered_unread = Some(covered.skipped.join("; "));
+            }
+        }
+        Err(why) => found.covered_unread = Some(why),
+    }
+    Ok(())
 }
 
 /// What Board reads at each path a difference of a conformance record in
@@ -278,7 +307,7 @@ fn given(
 /// For each commit that a record a `records` check of `checks` counts
 /// covers, other than the change's head: the commits after it to the head
 /// when each edits only paths its `unchanged_by` rules list or the
-/// change's lifecycle doc, cleanly merges the branch the mount follows, or
+/// change's lifecycle doc when it is a Markdown file, cleanly merges the branch the mount follows, or
 /// is a fix commit a counted `changes/fix/v1` names, or else why not.
 pub(crate) fn after_review<'a>(
     host: &dyn Host,
@@ -330,12 +359,12 @@ pub(crate) fn after_review<'a>(
         let (fixed, refused) = fixes(found, &kinds, &commit);
         let fixed: Vec<String> = fixed.into_iter().map(|(_, commit)| commit).collect();
         let walk = match after(host, &at, &commit, head) {
-            Ok(steps) => allowed(host, &rules, &found.change.mount, doc.as_deref(), &steps).map(
-                |(allowed, absent)| {
-                    accepted(&steps, &allowed, &fixed, &at.mount)
+            Ok(steps) => {
+                allowed(host, &rules, &found.change.mount, &steps).map(|(allowed, absent)| {
+                    accepted(&steps, &allowed, doc.as_deref(), &fixed, &at.mount)
                         .map_err(|why| with_absent(with_refused(why, &refused), &absent))
-                },
-            )?,
+                })?
+            }
             Err(why) => Err(why),
         };
         walked.insert(commit, walk);
@@ -410,26 +439,26 @@ fn with_refused(why: String, refused: &[String]) -> String {
 }
 
 /// `why` with the rules `absent` names, which the board does not hold, so
-/// only clean merges and the lifecycle doc count.
+/// only clean merges and a Markdown lifecycle doc count.
 fn with_absent(why: String, absent: &[String]) -> String {
     if absent.is_empty() {
         return why;
     }
     format!(
-        "{why}; no rule {} exists, so only clean merges of main and the lifecycle doc count; \
+        "{why}; no rule {} exists, so only clean merges of main and a Markdown lifecycle doc \
+         count; \
          write the rule",
         absent.join(" or ")
     )
 }
 
-/// The files of `steps` the `rules` list, with `doc`, and the rules
+/// The files of `steps` the `rules` list, and the rules
 /// neither the board nor the repository mounted at `mount` holds, each
 /// named at every place it may be held.
 fn allowed(
     host: &dyn Host,
     rules: &[String],
     mount: &str,
-    doc: Option<&str>,
     steps: &[Step],
 ) -> Result<(BTreeSet<String>, Vec<String>), PluginError> {
     let files: Vec<String> = (steps.iter())
@@ -438,7 +467,7 @@ fn allowed(
             Step::Merge { .. } => Vec::new(),
         })
         .collect();
-    let mut allowed: BTreeSet<String> = doc.map(str::to_owned).into_iter().collect();
+    let mut allowed = BTreeSet::new();
     let mut absent = Vec::new();
     for rule in rules {
         match listed_by(host, rule, mount, &files)? {

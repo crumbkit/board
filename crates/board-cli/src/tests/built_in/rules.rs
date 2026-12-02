@@ -12,6 +12,7 @@ mod evaluate;
 mod for_paths;
 mod for_stage;
 mod from_standards;
+mod owed;
 mod owed_by;
 mod own;
 mod rename;
@@ -72,9 +73,11 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
     assert_eq!(
         paths,
         [
+            ".board/types/rules/rule/v2.schema.json",
             ".board/types/rules/rule/v1.schema.json",
             ".board/types/rules/source/v1.schema.json",
             ".board/types/rules/group/v1.schema.json",
+            ".board/types/rules/report/v3.schema.json",
             ".board/types/rules/report/v2.schema.json",
             ".board/types/rules/report/v1.schema.json",
             ".board/types/controls/control/v1.schema.json",
@@ -82,7 +85,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
         ]
     );
     for (path, text) in shipped {
-        assert_eq!(board.read(&path), text, "{path}");
+        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
     }
 }
 

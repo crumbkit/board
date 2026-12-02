@@ -744,7 +744,7 @@ fn a_control_at_a_malformed_path_fails_the_check_naming_its_file_and_its_twin_at
 }
 
 #[test]
-fn a_pattern_or_judged_control_is_stated_and_a_budget_beside_it_is_measured() {
+fn a_judged_control_is_stated_a_pattern_control_is_applied_and_a_budget_beside_them_is_measured() {
     let board = board();
     board
         .write("docs/a.md", "one two")
@@ -770,13 +770,14 @@ fn a_pattern_or_judged_control_is_stated_and_a_budget_beside_it_is_measured() {
             "controls/short.json",
             &budget("Short.", &["docs/*.md"], &words(2)),
         );
+    let output = check(&board, &[]);
     assert_eq!(
-        names(&check(&board, &[])),
-        named(
-            &["/controls/short"],
-            &["/controls/names", "/controls/plain"]
-        )
+        names(&output),
+        named(&["/controls/short"], &["/controls/plain"])
     );
+    assert_eq!(output["patterns"][0]["rule"], "/controls/names");
+    assert_eq!(output["patterns"][0]["files"], 1);
+    assert_eq!(output["patterns"][0]["findings"], json!([]));
 }
 
 #[test]
@@ -822,4 +823,61 @@ fn board_rules_check_lists_a_failing_zero_rule_and_exits_with_passed_false() {
         json!([{"name": "remaining", "value": 3}, {"name": "unknown", "value": 0}])
     );
     assert!(zero["age_s"].as_u64().unwrap() > 0, "{zero}");
+}
+
+/// A `rules/rule/v2` record on `paths` whose checker is `checker`.
+fn rule_v2(paths: &[&str], checker: &Value) -> String {
+    json!({
+        "$type": "rules/rule/v2",
+        "requirement": "R.",
+        "purpose": "A test.",
+        "paths": paths,
+        "checker": checker,
+    })
+    .to_string()
+}
+
+#[test]
+fn board_rules_check_fails_a_contains_rule_a_file_lacks_and_passes_its_twin_and_an_excepted_owner()
+{
+    let board = Fixture::enabling(&["rules"]);
+    board
+        .write("patterns/gate.txt", "^\\[lints\\]$\n")
+        .write("patterns/calls.txt", "spawn\\(\n")
+        .write("conf/a.toml", "[lints]\n")
+        .write("conf/b.toml", "nothing\n")
+        .write("src/owner.rs", "spawn()\n")
+        .write(
+            "rules/gate.json",
+            &rule_v2(&["conf/*"], &json!({"check": "contains", "file": "/patterns/gate.txt", "each": true})),
+        )
+        .write(
+            "rules/gate-a.json",
+            &rule_v2(&["conf/a.toml"], &json!({"check": "contains", "file": "/patterns/gate.txt", "each": true})),
+        )
+        .write(
+            "rules/owner.json",
+            &rule_v2(
+                &["src/*"],
+                &json!({"check": "pattern", "file": "/patterns/calls.txt", "quote": "match-only", "except": ["src/owner.rs"]}),
+            ),
+        );
+    let output = failing(&board, &[]);
+    let lacking: Vec<(&Value, &Value)> = (output["contains"].as_array().unwrap().iter())
+        .map(|row| (&row["rule"], &row["lacking"]))
+        .collect();
+    assert_eq!(
+        lacking,
+        [
+            (
+                &json!("/rules/gate"),
+                &json!([{"line": 1, "files": ["/conf/b.toml"], "repositories": [], "omitted": null}])
+            ),
+            (&json!("/rules/gate-a"), &json!([])),
+        ],
+        "{output}"
+    );
+    assert_eq!(output["patterns"][0]["rule"], "/rules/owner");
+    assert_eq!(output["patterns"][0]["files"], 0);
+    assert_eq!(output["patterns"][0]["findings"], json!([]));
 }

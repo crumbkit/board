@@ -27,6 +27,14 @@
     },
     "type": "object"
   },
+  "BoardId": {
+    "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
+    "type": "string"
+  },
+  "CallName": {
+    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+    "type": "string"
+  },
   "CodeName": {
     "pattern": "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$",
     "type": "string"
@@ -35,9 +43,35 @@
     "pattern": "^[0-9a-f]{7,40}$",
     "type": "string"
   },
+  "Cron": {
+    "pattern": "^\\S+( \\S+){4}$",
+    "type": "string"
+  },
   "Date": {
     "format": "date",
     "type": "string"
+  },
+  "DifferenceRef": {
+    "additionalProperties": false,
+    "description": "One difference a conformance record lists, named by the record and the\ndifference's `id` in it, such as the difference an owner's answer\naccepts as built.",
+    "properties": {
+      "conformance": {
+        "description": "The conformance record that lists the difference.",
+        "format": "board-ref",
+        "type": "string",
+        "x-board-type": "changes/conformance/v1"
+      },
+      "difference": {
+        "description": "The difference's `id` in that record.",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "conformance",
+      "difference"
+    ],
+    "type": "object"
   },
   "Digest": {
     "pattern": "^sha256:[0-9a-f]{64}$",
@@ -45,6 +79,10 @@
   },
   "DottedVersion": {
     "pattern": "^[0-9]+(\\.[0-9]+)*$",
+    "type": "string"
+  },
+  "Duration": {
+    "pattern": "^([1-9][0-9]*[wdhms])+$",
     "type": "string"
   },
   "Glob": {
@@ -130,6 +168,10 @@
   },
   "Summary": {
     "pattern": "^\\S+( \\S+){0,24}$",
+    "type": "string"
+  },
+  "TimeZone": {
+    "pattern": "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$",
     "type": "string"
   },
   "Timestamp": {

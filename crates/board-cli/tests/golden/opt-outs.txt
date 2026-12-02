@@ -1,4 +1,4 @@
-board has 27 opt-outs from the conventions and sets 10 budgets.
+board has 28 opt-outs from the conventions and sets 10 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -69,6 +69,10 @@ documents/rows-whole: board plugin list
 documents/rows-whole: board plugin find
   Reason: an agent that asks for --json gets every field without needing a second flag
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
+
+listings/show-ids: board id show
+  Reason: a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for
+  Cost: An agent runs the command once for each id.
 
 suite/skip: Check::Help
   Reason: board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted
@@ -162,7 +166,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 40 declarations.
+board has 43 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -221,6 +225,15 @@ document-name: board repo add
 
 document-name: board id find
   Declares: The command prints board/id-find-report/v2, where its path gives the name id-find.
+
+document-name: board id show
+  Declares: The command prints board/id-show-report/v1, where its path gives the name id-show.
+
+document-name: board upgrade check
+  Declares: The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check.
+
+document-name: board upgrade apply
+  Declares: The command prints board/upgrade-apply-report/v1, where its path gives the name upgrade-apply.
 
 document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.

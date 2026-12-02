@@ -20,7 +20,8 @@ use crumbkit::{Document, Listing, Prose};
 use serde_json::{Map, Value, json};
 
 use crate::report::Output;
-use kit::{Flagged, Note, Refused, Said, Whole};
+pub(crate) use kit::Note;
+use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Printer, TOOL};
 
 mod effects;
@@ -67,6 +68,9 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
     Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
+    (Leaf::new(&["id", "show"]).document(crate::run::ID_SHOW)).effects(ADDS.idempotent()),
+    (Leaf::new(&["upgrade", "check"]).document(UPGRADE_CHECK)).effects(READS.open_world()),
+    (Leaf::new(&["upgrade", "apply"]).document(UPGRADE_APPLY)).effects(ADDS.idempotent()),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
@@ -153,7 +157,7 @@ pub(crate) const GOALS: Group = Group::new(
         ),
         Goal::new(
             "These commands find and run plugins and install skills",
-            &["plugin", "call", "skills"],
+            &["plugin", "call", "skills", "upgrade"],
         ),
         Goal::new(
             "These commands ask the owner and record the answer",
@@ -188,6 +192,18 @@ const PUT: Document<Answer> = prose(
     "What each write wrote or removed, and its commit.",
 );
 const ENABLE: Document<Answer> = prose("plugin-enable-report", "What enabling a plugin wrote.");
+pub(crate) const UPGRADE_CHECK: Document<Answer> = Document::new(
+    "board",
+    "upgrade-check-report",
+    1,
+    "What this machine's Board and the board's plugin schemas need, the steps to take, and the recent notes.",
+);
+pub(crate) const UPGRADE_APPLY: Document<Answer> = Document::new(
+    "board",
+    "upgrade-apply-report",
+    1,
+    "What applying a release to the board raised, enabled, ran and wrote, and the machines it waits for.",
+);
 const MOUNT_UPDATE: Document<Answer> =
     prose("mount-update-report", "Where a mount moved from and to.");
 const REPO_ADD: Document<Answer> = prose(
@@ -467,7 +483,9 @@ The URI is board://, the board's git origin as a repo record stores it
 uri take a URI in place of a path, with no plain path, -C or --personal
 beside it, and run as the known board in $XDG_CONFIG_HOME/board/config.json
 whose origin the URI names. A board with no origin is refused with
-board::uri::no_remote.
+board::uri::no_remote. --by-id names the board by its id instead, as
+board://~<id>/<path>, which reads as the known board that holds that id; a
+board with no id is refused with board::uri::no_board_id.
 
 Examples:
   board uri /tasks/fix-login

@@ -10,16 +10,23 @@ use board_plugin::shape::Record;
 use serde_json::Value;
 
 use crate::question::answer_path;
-use crate::records::{AnswerRecord, QuestionRecord};
+use crate::records::{ANSWER_TYPES, QuestionRecord, QuestionV2Record};
 
 /// How many characters of the owner's words the line quotes.
 const WORDS: usize = 80;
 
-pub(crate) static GET_NOTES: [GetNote; 1] = [GetNote {
-    record_type: QuestionRecord::TYPE,
-    beside,
-    line,
-}];
+pub(crate) static GET_NOTES: [GetNote; 2] = [
+    GetNote {
+        record_type: QuestionRecord::TYPE,
+        beside,
+        line,
+    },
+    GetNote {
+        record_type: QuestionV2Record::TYPE,
+        beside,
+        line,
+    },
+];
 
 /// `/…/answers/<id>` beside an open question at `/…/questions/<id>`, under
 /// the same mount; nothing beside a question in any other status.
@@ -70,7 +77,7 @@ fn line(asked: &Asked, beside: &Beside<'_>) -> Option<String> {
 /// Whether `record` is an answer that names `asked`.
 fn answers(record: &Value, asked: &Asked) -> bool {
     let named = |field: &str| record.get(field).and_then(Value::as_str);
-    named("$type") == Some(AnswerRecord::TYPE)
+    named("$type").is_some_and(|kind| ANSWER_TYPES.contains(&kind))
         && named("question").is_some_and(|question| {
             [
                 asked.path.as_str(),

@@ -22,7 +22,7 @@ mod write;
 #[cfg(test)]
 mod tests;
 
-pub use crate::git::{Contents, GitError, Repository, latest};
+pub use crate::git::{Contents, GitError, IdDraw, Repository, latest};
 pub use crate::history::{Change, End, History, MAX_WALKED, Walk};
 pub use crate::mounts::{
     Cache, Choice, Crossing, Held, Matched, MountPoint, Mounted, Origin, Pin, PinError, Place,
@@ -34,7 +34,7 @@ pub use crate::resolve::{
 };
 pub use crate::symlink::Refused;
 pub use crate::through::{Inside, Through};
-pub use crate::transport::{Deadline, GIT_DEADLINE, Upstream};
+pub use crate::transport::{Deadline, GIT_DEADLINE, Upstream, remote_tags};
 pub use crate::trees::{Rows, TreeRow, TreeRows, walk_stored};
 pub use crate::walk::{Beneath, Entry, Link, Name, Status};
 pub use crate::worktree::{

@@ -4,8 +4,9 @@ This file holds detail for docs/architecture.md, Records.
 
 A record's id is its `$id`: 26 lowercase Crockford base32 characters that
 spell 128 random bits, so the first character is 0 to 7. A JSON record holds it at its top level beside `$type`, and a
-Markdown record quoted, as the first line of its frontmatter. Every record and
-pointer carries one except `.board/board.json`.
+Markdown record quoted, as its frontmatter's first line. Every record and
+pointer carries one except `.board/board.json`, which holds the board id
+([ids/board.md](ids/board.md)).
 
 `classify` takes `$id` out of the record's value into the record's `id`.
 Schemas, fills, drops, pointers and plugins see the value without it, so a
@@ -55,6 +56,6 @@ paths in the working tree.
 
 ## What is not built yet
 
-`board id backfill`, which gives a board's records ids and turns its ids on,
-comes next. References, `changes attach`, pull-request matching, question
+`board id backfill`, which gives records ids and turns ids on, comes next.
+References, `changes attach`, pull-request matching, question
 dedup, share's earlier copy and `board log` still name records by path.

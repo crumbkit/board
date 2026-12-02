@@ -10,10 +10,12 @@ use serde::{Deserialize, Serialize};
 
 mod conformance;
 mod fix;
+mod settings;
 mod understanding;
 
 pub(crate) use conformance::ConformanceRecord;
 pub(crate) use fix::FixRecord;
+pub(crate) use settings::{SETTINGS_PATH, SettingsRecord};
 pub(crate) use understanding::{Subject, UnderstandingRecord};
 
 /// The record types a change's `tickets` may reference; the jira and github
@@ -586,7 +588,7 @@ impl Record for PlanRecord {
 pub(crate) enum OwnerQuestion {}
 
 impl Accepts for OwnerQuestion {
-    const TYPES: &'static [&'static str] = &["plans/question/v1"];
+    const TYPES: &'static [&'static str] = &["plans/question/v1", "plans/question/v2"];
 }
 
 /// Why a run stopped: `reached` its stop, `waiting` on the owner or a

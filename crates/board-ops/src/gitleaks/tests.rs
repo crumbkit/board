@@ -1,0 +1,195 @@
+//! The version check, the check token and the windows a long input is
+//! sent in.
+
+use super::windows::{FIXED, Layout, OVERLAP, WINDOW, windows};
+use super::{Checked, LEAD, OLDEST, Reported, version};
+
+#[test]
+fn a_version_reads_with_or_without_its_v_and_orders_by_number() {
+    assert_eq!(version("8.30.1"), Some((8, 30, 1)));
+    assert_eq!(version("v8.19.0\n"), Some((8, 19, 0)));
+    assert!(version("8.18.4") < Some(OLDEST));
+    assert!(version("8.26.1") < Some(OLDEST));
+    assert!(version("8.27.0") >= Some(OLDEST));
+    assert_eq!(version("dev"), None);
+}
+
+fn finding(line: u64) -> Reported {
+    Reported {
+        rule: "github-pat".to_owned(),
+        commit: None,
+        file: String::new(),
+        line,
+        end_line: line,
+        start_column: 0,
+        end_column: 0,
+    }
+}
+
+/// The check token, the last line of what gitleaks reads.
+fn token(checked: &Checked) -> String {
+    let text = String::from_utf8(checked.bytes().to_vec()).unwrap();
+    text.lines().last().unwrap().to_owned()
+}
+
+#[test]
+fn a_checked_input_sits_between_the_lead_and_a_fresh_token_on_a_line_of_its_own() {
+    for (input, line) in [(&b"one\ntwo\n"[..], 6), (b"one\ntwo", 6), (b"", 4)] {
+        let checked = Checked::new(input).unwrap();
+        let bytes = checked.bytes();
+        assert!(bytes.starts_with(LEAD.as_bytes()));
+        assert!(bytes[LEAD.len()..].starts_with(input));
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert_eq!(text.lines().count(), line, "{input:?}");
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(
+            lines[line - 3..line - 1],
+            ["", FIXED.trim_end()],
+            "{input:?}"
+        );
+        let token = token(&checked);
+        assert_eq!(token.len(), 40);
+        assert_eq!(&token[..4], ["gh", "p_"].concat());
+        assert!(token[4..].bytes().all(|byte| byte.is_ascii_alphanumeric()));
+        assert_ne!(token, self::token(&Checked::new(input).unwrap()));
+    }
+}
+
+#[test]
+fn findings_drop_the_token_and_number_lines_after_the_lead_and_a_report_without_it_is_none() {
+    let checked = Checked::new(b"one\ntwo\n").unwrap();
+    let found = checked.found(vec![finding(3), finding(6)]).unwrap();
+    assert_eq!(found, [finding(2)]);
+    assert_eq!(checked.found(vec![finding(6)]), Some(Vec::new()));
+    assert_eq!(checked.found(vec![finding(3)]), None);
+    assert_eq!(checked.found(Vec::new()), None);
+}
+
+/// 200,000 bytes of input: short lines, then one line of 120,000 bytes,
+/// then short lines again, so windows fall both at line starts and inside
+/// a line.
+fn long_input() -> Vec<u8> {
+    let mut input = "short line of text\n".repeat(2_000);
+    input.push_str(&"x ".repeat(60_000));
+    input.push('\n');
+    while input.len() < 200_000 {
+        input.push_str("another short line\n");
+    }
+    input.into_bytes()
+}
+
+#[test]
+fn a_short_input_is_one_window_and_a_long_one_is_windows_that_overlap_and_each_fit_well_under_a_fragment()
+ {
+    assert_eq!(windows(b""), vec![std::ops::Range { start: 0, end: 0 }]);
+    let short = vec![b'x'; WINDOW];
+    let whole = std::ops::Range {
+        start: 0,
+        end: WINDOW,
+    };
+    assert_eq!(windows(&short), vec![whole]);
+    let input = long_input();
+    let cut = windows(&input);
+    assert!(cut.len() > 10, "{}", cut.len());
+    assert_eq!(cut[0].start, 0);
+    assert_eq!(cut.last().unwrap().end, input.len());
+    for pair in cut.windows(2) {
+        assert!(pair[0].end - pair[0].start <= WINDOW, "{pair:?}");
+        assert!(pair[1].start > pair[0].start, "{pair:?}");
+        assert!(pair[0].end >= pair[1].start + OVERLAP, "{pair:?}");
+    }
+    // Where lines are short, each window starts and ends at a line start.
+    let at_line_start = |at: usize| at == 0 || input[at - 1] == b'\n';
+    assert!(at_line_start(cut[1].start) && at_line_start(cut[0].end));
+    // gitleaks reads at most 25,000 bytes past a read for a blank line, so
+    // one must come well within that of every byte.
+    let checked = Checked::new(&input).unwrap();
+    let text = String::from_utf8(checked.bytes().to_vec()).unwrap();
+    let longest = text.split("\n\n").map(str::len).max().unwrap();
+    assert!(longest <= WINDOW + FIXED.len() + 2, "{longest}");
+}
+
+#[test]
+fn a_window_never_cuts_a_character_in_two() {
+    let input = "é".repeat(WINDOW);
+    for window in windows(input.as_bytes()) {
+        assert!(input.is_char_boundary(window.start) && input.is_char_boundary(window.end));
+    }
+}
+
+fn spanning(line: u64, end_line: u64, start_column: u64, end_column: u64) -> Reported {
+    Reported {
+        end_line,
+        start_column,
+        end_column,
+        ..finding(line)
+    }
+}
+
+#[test]
+fn a_finding_in_a_window_is_numbered_at_its_input_line_and_column_and_one_across_windows_covers_whole_lines()
+ {
+    // One line of 100,000 bytes after a short first line.
+    let input = format!("first\n{}\n", "y".repeat(100_000));
+    let cut = windows(input.as_bytes());
+    let layout = Layout::new(LEAD, input.as_bytes());
+    // Window 0 takes stream lines 2 and 3, then a blank line and FIXED;
+    // window 1 starts inside input line 2, on stream line 6.
+    assert_eq!(
+        layout.number(spanning(3, 3, 12, 51)),
+        spanning(2, 2, 12, 51)
+    );
+    let shift = u64::try_from(cut[1].start - "first\n".len()).unwrap();
+    assert_eq!(
+        layout.number(spanning(6, 6, 12, 51)),
+        spanning(2, 2, 12 + shift, 51 + shift)
+    );
+    // From window 0 into the blank line and FIXED after it, or into window
+    // 1: whole lines.
+    assert_eq!(layout.number(spanning(3, 5, 12, 3)), spanning(2, 2, 12, 0));
+    assert_eq!(layout.number(spanning(2, 6, 1, 9)), spanning(1, 2, 0, 0));
+    assert_eq!(layout.number(spanning(1, 1, 1, 5)), spanning(0, 0, 1, 5));
+}
+
+#[test]
+fn windows_of_bytes_that_are_all_continuation_bytes_move_forward_and_cover_them_and_utf8_text_is_cut_at_characters()
+ {
+    // No caller sends bytes that are not UTF-8 today, but `Gitleaks::stdin`
+    // takes any bytes, so a run of continuation bytes must not stop the
+    // windows or push one past the input.
+    let input = vec![0x80_u8; 3 * WINDOW];
+    let ranges = windows(&input);
+    assert_eq!(ranges.first().map(|range| range.start), Some(0));
+    assert_eq!(ranges.last().map(|range| range.end), Some(input.len()));
+    for pair in ranges.windows(2) {
+        assert!(pair[1].start > pair[0].start, "{ranges:?}");
+        assert!(pair[0].end - pair[1].start >= OVERLAP, "{ranges:?}");
+    }
+    let text = "é".repeat(2 * WINDOW);
+    for range in windows(text.as_bytes()) {
+        assert!(text.is_char_boundary(range.start) && text.is_char_boundary(range.end));
+    }
+}
+
+#[test]
+fn a_blank_or_whitespace_line_is_sent_as_a_backtick_line_so_only_boards_own_blank_lines_end_a_fragment_and_lines_keep_their_numbers()
+ {
+    let input = b"\none\n\ntwo\n  \t\nthree\r\n\r\nfour\n   ";
+    let layout = Layout::new(LEAD, input);
+    let sent = String::from_utf8(layout.bytes.clone()).unwrap();
+    let body = sent.strip_prefix(LEAD).unwrap();
+    assert_eq!(
+        body,
+        format!("`\none\n`\ntwo\n`\nthree\r\n`\nfour\n`\n\n{FIXED}")
+    );
+    // The only blank line left is the one after the window.
+    assert_eq!(sent.matches("\n\n").count(), 1, "{sent:?}");
+    // A finding on `four`, line 8 of the input, is numbered back to it.
+    assert_eq!(layout.number(finding(9)).line, 8);
+    // An input with no blank line is sent as it is.
+    let plain = Layout::new(LEAD, b"one\ntwo\n");
+    assert_eq!(
+        plain.bytes,
+        format!("{LEAD}one\ntwo\n\n{FIXED}").into_bytes()
+    );
+}

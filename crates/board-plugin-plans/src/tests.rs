@@ -125,14 +125,15 @@ fn skill_section(heading: &str) -> String {
 }
 
 #[test]
-fn the_skill_says_a_project_with_no_mounted_repository_keeps_its_plan_in_its_project_tasks_body() {
+fn the_skill_says_a_project_with_no_mounted_repository_keeps_its_plan_in_its_project_records_body()
+{
     let section = skill_section("A project's plan");
     for words in [
-        "A project with no mounted repository keeps its plan in the Markdown body of its project task",
-        "tasks add --title '<project title>' --kind project --text",
-        "board -C <board> get <project task> > plan.md",
-        "board -C <board> put <project task> --expect <blob> < plan.md",
-        "board -C <board> --json get <project task> | jq -r '.data[0].blob'",
+        "A project with no mounted repository keeps its plan in the Markdown body of its project record",
+        "projects new --name <project> --title '<project title>' --brief",
+        "board -C <board> get /projects/<project>.md > plan.md",
+        "board -C <board> put /projects/<project>.md --expect <blob> < plan.md",
+        "board -C <board> --json get /projects/<project>.md | jq -r '.data[0].blob'",
     ] {
         assert!(section.contains(words), "{words:?} not in {section:?}");
     }
@@ -149,7 +150,13 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
     assert_eq!(
         types,
-        ["plans/question/v1", "plans/answer/v1", "plans/decision/v1"]
+        [
+            "plans/question/v1",
+            "plans/answer/v1",
+            "plans/decision/v1",
+            "plans/question/v2",
+            "plans/answer/v2"
+        ]
     );
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
@@ -398,7 +405,7 @@ fn each_committed_schema_file_is_what_its_record_struct_generates() {
     let shipped = Plans.schemas();
     let types = Path::new(env!("CARGO_MANIFEST_DIR")).join("types");
     let overwrite = std::env::var("SNAPSHOTS").as_deref() == Ok("overwrite");
-    assert_eq!(shipped.len(), 3);
+    assert_eq!(shipped.len(), 5);
     for (record_type, schema) in shipped {
         let file = types.join(format!("{}.schema.json", record_type.as_str()));
         let generated = canonical_json(&schema);
@@ -614,7 +621,8 @@ fn a_question_names_its_repository_by_a_reference_to_its_mount() {
 /// query names the type `QuestionRecord::TYPE` gives.
 #[test]
 fn open_reads_fields_the_question_struct_declares() {
-    let question = &Plans.schemas()[0].1;
+    let schemas = Plans.schemas();
+    let (question, v2) = (&schemas[0].1, &schemas[3].1);
     for field in [
         "question",
         "by",
@@ -630,8 +638,13 @@ fn open_reads_fields_the_question_struct_declares() {
         "context_path",
     ] {
         assert!(question["properties"].get(field).is_some(), "{field}");
+        assert!(v2["properties"].get(field).is_some(), "{field}");
     }
-    assert!(open::questions().contains(&format!("type = '{}'", QuestionRecord::TYPE)));
+    assert!(open::questions().contains(&format!(
+        "type IN ('{}', '{}')",
+        QuestionRecord::TYPE,
+        crate::records::QuestionV2Record::TYPE
+    )));
 }
 
 #[test]
@@ -673,5 +686,12 @@ fn decisions_and_questions_go_with_a_whole_they_name_and_answers_do_not() {
         .filter(|(_, schema)| schema["x-board-goes-with-whole"] == true)
         .map(|(record_type, _)| record_type.as_str().to_owned())
         .collect();
-    assert_eq!(marked, ["plans/question/v1", "plans/decision/v1"]);
+    assert_eq!(
+        marked,
+        [
+            "plans/question/v1",
+            "plans/decision/v1",
+            "plans/question/v2"
+        ]
+    );
 }

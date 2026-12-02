@@ -4,19 +4,21 @@
 //! `types/controls/` are the schemas of the types before the rename, which
 //! the plugin reads and ships as they were until every board has migrated.
 
-use std::borrow::Cow;
-
 use board_model::{AgentKind, Stage};
 use board_plugin::shape::{
     Accepts, Date, DottedVersion, Glob, LogicalGlob, Open, PathKey, Prose, Record, Ref, Summary,
     Tag, Url,
 };
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-/// `rules/rule/v1`: a requirement on files, why it exists, and optionally
-/// a checker a program runs.
+/// `rules/rule/v2`: a requirement on files, why it exists, and optionally
+/// a checker a program runs. It is `rules/rule/v1` with three more
+/// checkers, `tree`, `exists` and `contains`, a pattern rule's `except`, a
+/// `lines` unit for a budget and a tree rule, and a budget's `per` of
+/// `directory`; Board still reads
+/// and ships v1, whose schema is frozen.
 ///
 /// It applies to the entries `applies_to` references and to every entry of
 /// the board whose path matches one of `paths`. A rule whose `show` is an
@@ -113,15 +115,23 @@ pub(crate) const OWED_BY_TYPES: [&str; 4] = [
 pub(crate) const PULL_TYPE: &str = board_plugin_github::records::PullRecord::TYPE;
 
 impl Record for RuleRecord {
-    const TYPE: &'static str = "rules/rule/v1";
+    const TYPE: &'static str = "rules/rule/v2";
 }
+
+/// The rule type Board 0.1.9 released, which has no tree or exists
+/// checker. Board reads it as it reads v2, and `from-standards` and the
+/// rename still write it, so a Board without v2 reads what they write.
+pub const RULE_V1: &str = "rules/rule/v1";
+
+/// The schema of [`RULE_V1`], as Board 0.1.9 shipped it.
+pub(crate) const RULE_V1_SCHEMA: &str = include_str!("../types/rules/rule/v1.schema.json");
 
 /// The type of a rule before the rename, whose checker is named `rule`.
 pub const CONTROL_TYPE: &str = "controls/control/v1";
 
 /// Each type before the rename, and the type that replaces it.
 pub const RENAMED: [(&str, &str); 2] = [
-    (CONTROL_TYPE, RuleRecord::TYPE),
+    (CONTROL_TYPE, RULE_V1),
     ("controls/source/v1", SourceRecord::TYPE),
 ];
 
@@ -132,12 +142,12 @@ pub(crate) const FORMER_SCHEMAS: [&str; 2] = [
     include_str!("../types/controls/source/v1.schema.json"),
 ];
 
-/// The record types a query for rules matches, as an SQL list: the type
-/// and the one before the rename. A macro, so `concat!` builds queries
+/// The record types a query for rules matches, as an SQL list: both
+/// versions of the type and the one before the rename. A macro, so `concat!` builds queries
 /// with it.
 macro_rules! rule_types {
     () => {
-        "('rules/rule/v1', 'controls/control/v1')"
+        "('rules/rule/v2', 'rules/rule/v1', 'controls/control/v1')"
     };
 }
 pub(crate) use rule_types;
@@ -302,24 +312,33 @@ pub enum Check {
     Judged,
     Version,
     Zero,
+    Tree,
+    Exists,
+    Contains,
 }
 
 impl Check {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 8] = [
         Self::Budget,
         Self::Pattern,
         Self::Judged,
         Self::Version,
         Self::Zero,
+        Self::Tree,
+        Self::Exists,
+        Self::Contains,
     ];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Budget => "budget",
             Self::Pattern => "pattern",
             Self::Judged => "judged",
             Self::Version => "version",
             Self::Zero => "zero",
+            Self::Tree => "tree",
+            Self::Exists => "exists",
+            Self::Contains => "contains",
         }
     }
 }
@@ -335,6 +354,9 @@ pub enum Checker {
     Judged(Judged),
     Version(Version),
     Zero(Zero),
+    Tree(Tree),
+    Exists(Exists),
+    Contains(Contains),
     Other(Map<String, Value>),
 }
 
@@ -346,7 +368,12 @@ impl Checker {
         match self {
             Self::Budget(budget) => budget.known().is_some(),
             Self::Pattern(pattern) => pattern.quote.known().is_some(),
-            Self::Judged(_) | Self::Version(_) | Self::Zero(_) => true,
+            Self::Tree(tree) => tree.unit.known().is_some(),
+            Self::Judged(_)
+            | Self::Version(_)
+            | Self::Zero(_)
+            | Self::Exists(_)
+            | Self::Contains(_) => true,
             Self::Other(_) => false,
         }
     }
@@ -356,12 +383,15 @@ impl Checker {
 /// beside `check`.
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "check", rename_all = "lowercase")]
-enum Tagged<B, P, J, V, Z> {
+enum Tagged<B, P, J, V, Z, T, E, C> {
     Budget(B),
     Pattern(P),
     Judged(J),
     Version(V),
     Zero(Z),
+    Tree(T),
+    Exists(E),
+    Contains(C),
 }
 
 impl<'de> Deserialize<'de> for Checker {
@@ -381,45 +411,57 @@ impl<'de> Deserialize<'de> for Checker {
             return Ok(Self::Other(fields));
         }
         let tagged =
-            Tagged::<Budget, Pattern, Judged, Version, Zero>::deserialize(Value::Object(fields))
-                .map_err(D::Error::custom)?;
+            Tagged::<Budget, Pattern, Judged, Version, Zero, Tree, Exists, Contains>::deserialize(
+                Value::Object(fields),
+            )
+            .map_err(D::Error::custom)?;
         Ok(match tagged {
             Tagged::Budget(rule) => Self::Budget(rule),
             Tagged::Pattern(rule) => Self::Pattern(rule),
             Tagged::Judged(rule) => Self::Judged(rule),
             Tagged::Version(rule) => Self::Version(rule),
             Tagged::Zero(rule) => Self::Zero(rule),
+            Tagged::Tree(rule) => Self::Tree(rule),
+            Tagged::Exists(rule) => Self::Exists(rule),
+            Tagged::Contains(rule) => Self::Contains(rule),
         })
     }
 }
 
 impl Serialize for Checker {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let tagged: Tagged<&Budget, &Pattern, &Judged, &Version, &Zero> = match self {
-            Self::Budget(rule) => Tagged::Budget(rule),
-            Self::Pattern(rule) => Tagged::Pattern(rule),
-            Self::Judged(rule) => Tagged::Judged(rule),
-            Self::Version(rule) => Tagged::Version(rule),
-            Self::Zero(rule) => Tagged::Zero(rule),
-            Self::Other(fields) => return fields.serialize(serializer),
-        };
+        let tagged: Tagged<&Budget, &Pattern, &Judged, &Version, &Zero, &Tree, &Exists, &Contains> =
+            match self {
+                Self::Budget(rule) => Tagged::Budget(rule),
+                Self::Pattern(rule) => Tagged::Pattern(rule),
+                Self::Judged(rule) => Tagged::Judged(rule),
+                Self::Version(rule) => Tagged::Version(rule),
+                Self::Zero(rule) => Tagged::Zero(rule),
+                Self::Tree(rule) => Tagged::Tree(rule),
+                Self::Exists(rule) => Tagged::Exists(rule),
+                Self::Contains(rule) => Tagged::Contains(rule),
+                Self::Other(fields) => return fields.serialize(serializer),
+            };
         tagged.serialize(serializer)
     }
 }
 
-/// A budget rule: a limit on the words or bytes of the files the control
-/// applies to, or of the text `evaluate` is given.
+/// A budget rule: a limit on the words, bytes or lines of the files the
+/// control applies to, or of the text `evaluate` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "BudgetChecker")]
 pub struct Budget {
-    /// What the budget counts: `words`, separated by any whitespace, or
-    /// `bytes`.
-    pub unit: Open<Measure>,
-    /// The most words or bytes allowed.
+    /// What the budget counts: `words`, separated by any whitespace,
+    /// `bytes`, or `lines`, each ended by a newline, and a last line with
+    /// none.
+    pub unit: Open<Unit>,
+    /// The most words, bytes or lines allowed.
     pub max: u64,
-    /// `total`, the default, to sum the files' usage, or `file` to hold
-    /// each file on its own within `max`.
+    /// `total`, the default, to sum the files' usage, `file` to hold each
+    /// file on its own within `max`, or `directory` to hold each directory
+    /// that holds a file the rule reaches within `max`, counting only the
+    /// files directly inside it.
     // Left out when the record leaves it out, so an output repeats the rule
     // as the record holds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -430,7 +472,7 @@ pub struct Budget {
 impl Budget {
     /// What the budget counts and over what, `per` defaulting to `total`,
     /// when this Board knows both.
-    pub fn known(&self) -> Option<(Measure, Per)> {
+    pub fn known(&self) -> Option<(Unit, Per)> {
         let per = match &self.per {
             Some(per) => *per.known()?,
             None => Per::Total,
@@ -451,6 +493,14 @@ pub struct Pattern {
     /// What a finding quotes: `match-only` quotes what matched and never
     /// the expression, and `pattern` names the expression too.
     pub quote: Open<Quote>,
+    /// The files the pattern does not apply to, such as the one module
+    /// allowed to make a call, as `SQLite` GLOB patterns from the board's
+    /// root, like `paths`.
+    // Left out when the record leaves it out, so an output repeats the rule
+    // as the record holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Vec<Glob>>", extend("type" = "array"))]
+    pub except: Option<Vec<String>>,
 }
 
 /// A judged rule: a rubric that a clean-context model reads text against.
@@ -505,81 +555,33 @@ pub struct Zero {
     pub within_days: Option<u16>,
 }
 
-/// A rule's schema: `check` names its kind, and each kind's `$defs` entry
-/// holds that kind's fields, which it requires when `check` names the kind
-/// and refuses otherwise. The kinds are applied through `allOf`, where
-/// Board searches the pattern file and the rubric as references; it
-/// searches none under `oneOf` or `then`. `unevaluatedProperties` refuses a
-/// field no kind names.
-impl JsonSchema for Checker {
-    fn schema_name() -> Cow<'static, str> {
-        "Checker".into()
-    }
+mod contains;
+mod schema;
+mod tree;
+pub use contains::Contains;
+pub(crate) use schema::rule_output_schema;
+pub use tree::{Exists, Tree};
 
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let kinds = vec![
-            kind::<Budget>(generator, Check::Budget),
-            kind::<Pattern>(generator, Check::Pattern),
-            kind::<Judged>(generator, Check::Judged),
-            kind::<Version>(generator, Check::Version),
-            kind::<Zero>(generator, Check::Zero),
-        ];
-        let mut check = generator.subschema_for::<Check>();
-        check.insert(
-            "description".to_owned(),
-            json!("The kind of rule, which decides its other fields."),
-        );
-        json_schema!({
-            "type": "object",
-            "description": "What a program checks: a budget, a pattern file, a judged rubric, a version floor or measures a suite's latest run must report as 0, named by `check`.",
-            "properties": {"check": check},
-            "required": ["check"],
-            "allOf": kinds,
-            "unevaluatedProperties": false,
-        })
-    }
-}
-
-/// `T`'s fields as one kind of rule's `$defs` entry, and a reference to it.
-fn kind<T: JsonSchema>(generator: &mut SchemaGenerator, check: Check) -> Value {
-    let mut schema = T::json_schema(generator);
-    let required = schema.remove("required").unwrap_or_else(|| json!([]));
-    schema.remove("type");
-    schema.remove("additionalProperties");
-    let fields: Vec<Value> = (schema.get("properties").and_then(Value::as_object))
-        .into_iter()
-        .flat_map(|properties| properties.keys())
-        .map(|field| json!({"required": [field]}))
-        .collect();
-    schema.insert(
-        "if".to_owned(),
-        json!({"properties": {"check": {"const": check.name()}}, "required": ["check"]}),
-    );
-    schema.insert("then".to_owned(), json!({"required": required}));
-    schema.insert("else".to_owned(), json!({"not": {"anyOf": fields}}));
-    let name = T::schema_name().into_owned();
-    let reference = json!({"$ref": format!("#/$defs/{name}")});
-    generator.definitions_mut().insert(name, schema.into());
-    reference
-}
-
-/// A rule as an output repeats it, or null for a control without one.
-pub(crate) fn rule_output_schema(generator: &mut SchemaGenerator) -> Schema {
-    // Null widens the object's type. A `oneOf` with null would hide the
-    // board-ref fields inside it, and Board checks no reference there.
-    let mut rule = <Checker as JsonSchema>::json_schema(generator);
-    rule.insert("type".to_owned(), json!(["object", "null"]));
-    rule
-}
-
-// What a budget counts. No doc comment, which would describe the inlined
-// enum in the committed schema.
+// What a budget or a tree rule counts. No doc comment, which would
+// describe the inlined enum in the committed schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
-pub enum Measure {
+pub enum Unit {
     Words,
     Bytes,
+    Lines,
+}
+
+impl Unit {
+    /// The unit's name, as a record writes it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Words => "words",
+            Self::Bytes => "bytes",
+            Self::Lines => "lines",
+        }
+    }
 }
 
 // What a pattern finding quotes: the match only, or the expression too.
@@ -591,11 +593,13 @@ pub enum Quote {
     Pattern,
 }
 
-// Whether a budget sums its files or limits each one.
+// Whether a budget sums its files, limits each one, or limits each
+// directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
 pub enum Per {
     Total,
     File,
+    Directory,
 }

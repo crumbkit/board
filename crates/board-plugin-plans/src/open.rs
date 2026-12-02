@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use self::asked::{Instant, instant};
 use crate::question::{NAMED, OWN_PATH};
-use crate::records::{CHANGE_TYPES, Choice, TASK_TYPES};
+use crate::records::{CHANGE_TYPES, TASK_TYPES, TypedChoice};
 
 /// Every question whose status is open and that no answer names. The path's
 /// prefix is matched in Rust: `starts_with` compares as `substr` and `length`
@@ -41,7 +41,7 @@ pub(crate) fn questions() -> String {
     let tasks = TASK_TYPES.map(|each| format!("'{each}'")).join(", ");
     format!(
         "WITH named AS MATERIALIZED (SELECT a.source AS source, CAST(json_extract(a.body, '$.question') AS TEXT) AS target \
-         FROM records a WHERE a.type = 'plans/answer/v1') \
+         FROM records a WHERE a.type IN ('plans/answer/v1', 'plans/answer/v2')) \
          SELECT q.logical, q.code, q.body, \
          (SELECT CASE \
            WHEN w.type IN ({changes}) AND json_extract(w.body, '$.phase') IS NOT NULL THEN \
@@ -55,7 +55,7 @@ pub(crate) fn questions() -> String {
           WHERE w.logical = substr(q.logical, 1, length(q.logical) - length({OWN_PATH})) \
             || json_extract(q.body, '$.blocks')) AS work \
          FROM records q \
-         WHERE q.type = 'plans/question/v1' AND json_extract(q.body, '$.status') = 'open' \
+         WHERE q.type IN ('plans/question/v1', 'plans/question/v2') AND json_extract(q.body, '$.status') = 'open' \
          AND NOT {NAMED}"
     )
 }
@@ -126,7 +126,10 @@ pub(crate) struct Waiting {
     /// who asks again is not merged twice.
     #[serde(skip)]
     pub(crate) also_people: Vec<String>,
-    options: Vec<Choice>,
+    /// Each option with the typed fields that say what choosing it
+    /// approves, clears and concerns, which a `plans/question/v1` option
+    /// leaves out.
+    options: Vec<TypedChoice>,
     recommendation: Option<String>,
     why: Option<String>,
     pub(crate) blocks: Option<String>,
@@ -283,14 +286,11 @@ fn readable(path: &str, body: &Value, work: Option<&str>) -> Option<(Instant, Wa
     Some((when, question))
 }
 
-fn choice(option: &Map<String, Value>) -> Option<Choice> {
-    let text = |name| {
-        (option.get(name)?.as_str())
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-    };
-    let (id, text) = (text("id")?, text("text")?);
-    (option.len() == 2).then_some(Choice { id, text })
+/// The option `option` as `plans/question/v2` shapes it, with an id and a
+/// text that are not empty; `None` for any other shape.
+fn choice(option: &Map<String, Value>) -> Option<TypedChoice> {
+    let choice: TypedChoice = serde_json::from_value(Value::Object(option.clone())).ok()?;
+    (!choice.id.is_empty() && !choice.text.is_empty()).then_some(choice)
 }
 
 #[cfg(test)]

@@ -7,10 +7,10 @@ use std::collections::BTreeSet;
 
 use super::remedy::{Values, fill, unfilled};
 use super::revision::{self, NONE, Standing, TOUCH_ID, meeting};
+use super::typed;
 use super::{
-    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, owner_answered,
-    owner_signed, reviewed_head, route_missing, same_commit, signed_decisions, strings,
-    task_missing, unset,
+    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, option_of, owner_gave,
+    reviewed_head, route_missing, same_commit, signed_decisions, strings, task_missing, unset,
 };
 use board_plugin::shape::Record;
 
@@ -21,7 +21,7 @@ use crate::rules::current;
 /// The most paths a detail names (STANDARDS 23); it counts the rest.
 const SHOWN: usize = 10;
 pub(crate) const ANSWER_TYPE: &str = "plans/answer/v1";
-pub(super) const QUESTION_TYPE: &str = "plans/question/v1";
+pub(crate) const QUESTION_TYPE: &str = "plans/question/v1";
 
 /// Whether `each` also counts the owner's answer whose chosen option names
 /// the change: it counts decisions the owner signed, names no head, and
@@ -272,10 +272,11 @@ fn names(observed: &Observed, target: &Target, each: &str) -> bool {
     }
 }
 
-/// Whether the record `body` meets every condition of `rules`, with the
-/// change's `head` when they name one.
+/// Whether the record `body` at `path` meets every condition of `rules`,
+/// with the change's `head` when they name one.
 pub(super) fn meets(
     observed: &Observed,
+    path: &str,
     body: &Map<String, Value>,
     rules: &Where,
     head: Option<&str>,
@@ -295,17 +296,20 @@ pub(super) fn meets(
         (finding.get("severity").and_then(Value::as_str))
             .is_some_and(|severity| severities.iter().any(|each| each.as_str() == severity))
     });
-    let signed = rules.owner_signed != Some(true)
-        || if answer {
-            owner_answered(body)
-        } else {
-            owner_signed(body)
-        };
+    let bound = rules.owner_signed == Some(true);
+    let signed = !bound || owner_gave(observed, path);
     let refs = if answer {
-        chose_change(observed, body)
+        revision::approved(observed, path, body, true, bound).is_some()
     } else {
-        (rules.refs.iter().flatten())
-            .all(|target| strings(body, "refs").any(|each| names(observed, target, each)))
+        // A signed record adopts a ref only when its signature binds it, so
+        // one held in a mounted board, whose round binds nothing here, fails.
+        let binding = |target: &Target, each: &str| match target {
+            Target::Type(kind) if bound => typed::binds_ref(observed, path, kind, each),
+            _ => true,
+        };
+        (rules.refs.iter().flatten()).all(|target| {
+            strings(body, "refs").any(|each| names(observed, target, each) && binding(target, each))
+        })
     };
     values && clean && signed && refs
 }
@@ -332,20 +336,20 @@ fn passed_after(observed: &Observed, each: &flow::Check) -> Option<String> {
     let head = observed.change.head.as_deref()?;
     let kind = each.record_type.as_deref()?;
     let records = || observed.records.of_type(kind);
-    if records().any(|(_, body)| {
-        meets(observed, body, rules, Some(head), false)
+    if records().any(|(path, body)| {
+        meets(observed, path, body, rules, Some(head), false)
             && same_commit(reviewed_head(body).as_ref(), head)
     }) {
         return None;
     }
     records()
-        .filter(|(_, body)| meets(observed, body, rules, Some(head), false))
+        .filter(|(path, body)| meets(observed, path, body, rules, Some(head), false))
         .find_map(|(path, body)| {
             let commits = accepted_after(observed, body, rules)?.as_ref().ok()?;
             let shown: Vec<&str> = commits.iter().map(String::as_str).collect();
             Some(format!(
                 "{path} covers an earlier commit; the commits after it, {}, edit only record \
-                 paths or the lifecycle doc, cleanly merge main, or are fix commits a \
+                 paths or a Markdown lifecycle doc, cleanly merge main, or are fix commits a \
                  changes/fix/v1 names, so it still counts",
                 bounded(&shown)
             ))
@@ -366,22 +370,21 @@ fn not_after(observed: &Observed, each: &flow::Check, rules: &Where) -> String {
         .collect()
 }
 
-/// Whether `answer` chose the `approve` option of the approval question
-/// `changes ask` files for the change, which names a revision of its plan.
-fn chose_change(observed: &Observed, answer: &Map<String, Value>) -> bool {
-    revision::approved(observed, answer, true).is_some()
-}
-
-/// The text of the option `answer` chose, when it names the change whole.
-pub(crate) fn chosen_text<'a>(
+/// The text of the option `answer` chose, when its `approves` names a
+/// revision of the change's plan, which `changes.approve` follows whether
+/// or not a signature covers the answer yet.
+pub(crate) fn approving_text<'a>(
     observed: &'a Observed,
     answer: &Map<String, Value>,
 ) -> Option<&'a str> {
-    chosen_option(observed, answer).filter(|text| names_whole(text, &observed.path))
+    let approves = typed::meant(observed, answer).approves?;
+    typed::revision_of(observed, approves, false)?;
+    chosen_option(observed, answer)
 }
 
 /// The text of the option `answer` chose: the attached question it
-/// answers has an option whose `id` is its `choice`.
+/// answers gives one option the `id` that is its `choice`
+/// (`gates::option_of`).
 pub(super) fn chosen_option<'a>(
     observed: &'a Observed,
     answer: &Map<String, Value>,
@@ -390,37 +393,29 @@ pub(super) fn chosen_option<'a>(
     let (Some(question), Some(choice)) = (field("question"), field("choice")) else {
         return None;
     };
-    (observed.records.of_type(QUESTION_TYPE))
-        .filter(|(path, _)| *path == question)
-        .flat_map(|(_, body)| objects(body, "options"))
-        .filter(|option| option.get("id").and_then(Value::as_str) == Some(choice))
-        .find_map(|option| option.get("text").and_then(Value::as_str))
+    let (_, asked) =
+        (observed.records.of_type(QUESTION_TYPE)).find(|(path, _)| *path == question)?;
+    option_of(asked, choice).and_then(|option| option.get("text")?.as_str())
+}
+
+/// Each attached answer the owner gave whose chosen option's `refs` names
+/// `path`, in a record the signature that covers the answer binds.
+fn answered_refs<'a>(observed: &'a Observed, path: &'a str) -> impl Iterator<Item = &'a str> {
+    (observed.records.of_type(ANSWER_TYPE))
+        .filter(|(answer, _)| owner_gave(observed, answer))
+        .filter(move |(answer, body)| {
+            typed::meant(observed, body).refs.contains(&path)
+                && typed::binds(observed, answer, path)
+        })
+        .map(|(answer, _)| answer)
 }
 
 /// Each attached answer from the owner, by path, with the text of the
 /// option it chose.
 pub(super) fn owner_choices(observed: &Observed) -> impl Iterator<Item = (&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter(|(_, body)| owner_answered(body))
+        .filter(|(path, _)| owner_gave(observed, path))
         .filter_map(|(path, body)| Some((path, chosen_option(observed, body)?)))
-}
-
-/// Whether `text` names `path` whole, and not as part of a longer path: a
-/// `#` after it joins it, as a fragment does, and so does a `?` or a `.`
-/// before a letter or digit, as a query or an extension does. A `.` that
-/// ends a sentence does not join.
-pub(crate) fn names_whole(text: &str, path: &str) -> bool {
-    let joined = |next: char| next.is_alphanumeric() || "-_/".contains(next);
-    (text.match_indices(path)).any(|(at, _)| {
-        let after = &text[at + path.len()..];
-        let longer = after
-            .strip_prefix(['?', '.'])
-            .is_some_and(|rest| rest.starts_with(char::is_alphanumeric));
-        !text[..at].ends_with(joined)
-            && !after.starts_with(joined)
-            && !after.starts_with('#')
-            && !longer
-    })
 }
 
 /// The attached answer from the owner whose chosen option names `named`,
@@ -516,7 +511,7 @@ pub(super) fn owners_judged(
     let passing = meeting(observed, each, rules, None).filter(|(path, _, _)| !lapsed(path));
     let count = counted(passing, each);
     // The owner's Touch ID approval counts once.
-    let signed = matches!(observed.approval, Approval::Signed(_)) && !lapsed(TOUCH_ID);
+    let signed = matches!(observed.approval, Approval::Signed { .. }) && !lapsed(TOUCH_ID);
     let count = count + usize::from(signed);
     let min = each.min.map_or(1, |min| min as usize);
     if count >= min {
@@ -573,7 +568,7 @@ fn records_detail(
         format!(" whose refs name {}", targets.join(" and "))
     };
     let signed = if rules.owner_signed == Some(true) {
-        " that the owner signed with by.person"
+        " that a round the owner signed names"
     } else {
         ""
     };
@@ -645,24 +640,25 @@ pub(super) fn understood_missing(observed: &Observed, each: &flow::Check) -> Opt
         (observed.records.of_type(UNDERSTANDING_TYPE))
             .filter(|(_, body)| understands(observed, body, subject))
             .collect();
-    let signed = (signed_decisions(observed)).any(|(_, body)| {
-        strings(body, "refs").any(|named| understood.iter().any(|(path, _)| *path == named))
-    });
-    let answered = || {
-        owner_choices(observed).any(|(_, text)| {
-            names_whole(text, &observed.path)
-                && (understood.iter()).any(|(path, _)| names_whole(text, path))
+    let signed = (signed_decisions(observed)).any(|(decision, body)| {
+        let decides = body.get("decides").and_then(Value::as_str);
+        decides.is_some_and(|named| {
+            understood.iter().any(|(path, _)| *path == named)
+                && typed::binds(observed, decision, named)
         })
-    };
+    });
+    let answered =
+        || (understood.iter()).any(|(path, _)| answered_refs(observed, path).next().is_some());
     if !signed && !answered() {
         return Some(format!(
-            "no attached plans/decision/v1 the owner signed with by.person references an \
-             attached {UNDERSTANDING_TYPE} of this change's {}, nor does an attached answer \
-             from the owner choose an option naming the change and that record{}; run the \
-             understanding-check skill, then have the owner sign a decision with by.person whose \
-             refs name its record, or answer the question `board changes ask` files",
+            "no attached plans/decision/v1 that a round the owner signed names decides an \
+             attached {UNDERSTANDING_TYPE} of this change's {}, nor does such an answer choose \
+             an option whose refs name that record{}{}; run the understanding-check skill, then \
+             have the owner answer the question `board changes ask` files and sign the answer \
+             with `board changes round`",
             subject_word(subject),
-            unnamed_records(observed, &understood)
+            unnamed_records(observed, &understood),
+            super::rounds_unread(observed)
         ));
     }
     let wanted = each.rechecks? as usize;
@@ -672,12 +668,13 @@ pub(super) fn understood_missing(observed: &Observed, each: &flow::Check) -> Opt
 }
 
 /// What the detail of a missing sign-off adds when an attached answer from
-/// the owner chose an option that names the change but none of the
-/// understanding checks `understood`: the records it leaves out.
+/// the owner approves the change's plan but its option's `refs` names none
+/// of the understanding checks `understood`: the records it leaves out.
 fn unnamed_records(observed: &Observed, understood: &[(&str, &Map<String, Value>)]) -> String {
-    let Some((answer, _)) =
-        owner_choices(observed).find(|(_, text)| names_whole(text, &observed.path))
-    else {
+    let approving = (observed.records.of_type(ANSWER_TYPE))
+        .filter(|(answer, _)| owner_gave(observed, answer))
+        .find(|(_, body)| approving_text(observed, body).is_some());
+    let Some((answer, _)) = approving else {
         return String::new();
     };
     let paths: Vec<&str> = understood.iter().map(|(path, _)| *path).collect();
@@ -685,7 +682,7 @@ fn unnamed_records(observed: &Observed, understood: &[(&str, &Map<String, Value>
         return String::new();
     }
     format!(
-        "; the owner's answer {answer} names {} but not {}",
+        "; the owner's answer {answer} approves the plan of {} but its refs do not name {}",
         observed.path,
         bounded(&paths)
     )
@@ -795,6 +792,9 @@ pub(super) fn flow_valid_missing(observed: &Observed) -> Option<String> {
     }
     (!said.is_empty()).then(|| said.join("; "))
 }
+
+mod whole;
+pub(crate) use whole::names_whole;
 
 #[cfg(test)]
 mod tests;

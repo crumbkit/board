@@ -1,0 +1,89 @@
+{
+  "additionalProperties": false,
+  "description": "`projects/project/v1`: a project, the frontmatter of a Markdown record\nat `/projects/<name>.md` whose body is its brief. Its members are the\nrecords under `/projects/<name>/`. Every reference names a record in\nthe project's own board, so a project never holds a path into another\nboard; a task in another board is tracked through a local task that\nstands for it.",
+  "else": {
+    "not": {
+      "required": [
+        "reason"
+      ]
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "enum": [
+          "paused",
+          "dropped"
+        ]
+      }
+    }
+  },
+  "properties": {
+    "$type": {
+      "const": "projects/project/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "parent": {
+      "description": "The project this one is part of. A project without one is a realm.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-local": true,
+      "x-board-part-of": true,
+      "x-board-type": "projects/project/v1"
+    },
+    "reason": {
+      "description": "Why the project is paused or dropped, which those statuses require\nand the others refuse.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "repositories": {
+      "description": "The records of the repositories the project changes, such as\n/repositories/crumbkit/board.",
+      "items": {
+        "format": "board-ref",
+        "type": "string",
+        "x-board-local": true,
+        "x-board-type": "board/repo/v2"
+      },
+      "type": "array"
+    },
+    "status": {
+      "description": "The owner's intent: active, paused, done or dropped.",
+      "enum": [
+        "active",
+        "paused",
+        "done",
+        "dropped"
+      ],
+      "type": "string"
+    },
+    "tasks": {
+      "description": "The roots of the project's task trees, each a task in the project's\nown board, which may stand for a task in another board.",
+      "items": {
+        "format": "board-ref",
+        "type": "string",
+        "x-board-local": true,
+        "x-board-type": "tasks/task/v3"
+      },
+      "type": "array"
+    },
+    "title": {
+      "description": "What the project is for, in one line.",
+      "type": "string",
+      "x-board-prose": true
+    }
+  },
+  "required": [
+    "$type",
+    "title",
+    "status"
+  ],
+  "then": {
+    "required": [
+      "reason"
+    ]
+  },
+  "title": "Project",
+  "type": "object",
+  "x-board-folder": "/projects/"
+}

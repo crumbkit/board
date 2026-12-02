@@ -1,6 +1,6 @@
 //! `board rules report` through the binary: a controls board with imposed
 //! rules, groups and a compliance suite, mounting a repository that holds
-//! rules of its own, prints one `rules/report/v2` document that the schema
+//! rules of its own, prints one `rules/report/v3` document that the schema
 //! `board schemas show` prints admits.
 
 use board_scenario::seed::mount_of;
@@ -129,7 +129,8 @@ fn the_report_lists_imposed_and_own_rules_rolls_up_the_group_and_names_the_drift
             "state": "failing",
             "counts": {
                 "within": 0, "over": 1, "behind": 0, "zero": 0, "not_zero": 0, "no_run": 0,
-                "stale": 0, "missing_measure": 0, "written": 2, "unmeasured": 0, "unreadable": 0,
+                "stale": 0, "missing_measure": 0, "matched": 0, "unlinked": 0, "missing": 0,
+                "lacking": 0, "written": 2, "unmeasured": 0, "unreadable": 0,
             },
             "suites": {"pass": 0, "fail": 0, "no_run": 0},
         }])
@@ -155,7 +156,7 @@ fn the_report_lists_imposed_and_own_rules_rolls_up_the_group_and_names_the_drift
         (version.split('.')).all(|part| part.parse::<u64>().is_ok()),
         "{version}"
     );
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 #[test]
@@ -186,7 +187,7 @@ fn board_rules_report_prints_the_document_and_exits_0_with_a_failing_rule() {
     ]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["$type"], "rules/report/v2");
+    assert_eq!(report["$type"], "rules/report/v3");
     assert_eq!(report["rules"][1]["result"], "over");
 }
 
@@ -236,7 +237,7 @@ fn help_for_the_report_shows_its_example_commands() {
         "board rules report --path /repos/app --repository owner/app",
         "board rules report --path /repos/app --imposed /rules/imposed",
         "board rules report --path /",
-        "board schemas show rules/report/v2",
+        "board schemas show rules/report/v3",
     ] {
         assert!(help.contains(example), "{example}: {help}");
     }
@@ -415,7 +416,7 @@ fn a_mounted_repository_s_report_gives_body_targets_the_judging_suite_and_the_ow
         json!(["/rules/pr/elsewhere"])
     );
     assert_eq!(report["refused"], json!([]), "{report}");
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 #[test]
@@ -479,7 +480,7 @@ fn a_repository_s_own_rule_looks_up_its_judging_suite_and_owing_pull_request_bel
         })
     );
     assert_eq!(report["refused"], json!([]), "{report}");
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 /// A board that enables rules and runs, mounting at /repos/app a
@@ -561,7 +562,7 @@ fn a_repository_s_own_rules_are_measured_over_its_files_as_imposed_rules_are() {
         !report.to_string().contains("\"unmeasured\""),
         "the report no longer writes unmeasured: {report}"
     );
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 #[test]
@@ -591,7 +592,7 @@ fn a_repository_s_own_rule_whose_file_cannot_be_read_is_unreadable_with_one_refu
             .contains("docs/gone.md"),
         "{report}"
     );
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 /// A run of the suite `suite` that recorded `count`.
@@ -633,7 +634,7 @@ fn own_zero(shadow: bool) -> Value {
     );
     mount(&board, "repos/app.json", &repository, commit);
     let report = reported(&board);
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
     report
 }
 
@@ -707,7 +708,7 @@ fn a_repository_s_own_version_rule_with_an_invalid_capture_is_unreadable_with_on
         )],
         "{report}"
     );
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }
 
 #[test]
@@ -761,5 +762,5 @@ fn a_suite_whose_runs_latest_refuses_counts_no_run_and_makes_its_group_stale_bes
         ],
         "{report}"
     );
-    shown(&board, "rules/report/v2").validate(&report).unwrap();
+    shown(&board, "rules/report/v3").validate(&report).unwrap();
 }

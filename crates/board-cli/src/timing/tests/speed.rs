@@ -1158,3 +1158,73 @@ fn a_stubbed_gh_run_is_imported_once_and_a_missing_gh_warns_and_writes_nothing()
     assert!(import::import(&other, &bad, &live).is_err());
     assert_eq!(text(&other, path), None);
 }
+
+/// A GitHub token that gitleaks flags, made for this run.
+fn token() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    let tail: String = (0..36_u64)
+        .map(|round| {
+            hasher.write_u64(round);
+            char::from(alphabet[usize::try_from(hasher.finish() % 62).unwrap()])
+        })
+        .collect();
+    format!("ghp_{tail}")
+}
+
+/// The gitleaks on the PATH the tests run with, which a test names
+/// because Board never searches `PATH` for it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test finds the gitleaks it runs, as a person's shell would"
+)]
+fn gitleaks() -> OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|directory| directory.join("gitleaks"))
+        .find(|program| program.is_file())
+        .expect("the tests need gitleaks on PATH")
+        .into_os_string()
+}
+
+#[test]
+fn a_ci_run_holding_a_token_is_refused_by_the_recording_board_and_a_plain_one_is_imported() {
+    let scenario = personal();
+    let cache = tempfile::tempdir().unwrap();
+    let context = crate::config::Context {
+        cache: Some(cache.path().to_path_buf()),
+        environment: board_plugin::Environment {
+            gitleaks: Some(gitleaks()),
+            ..board_plugin::Environment::default()
+        },
+        ..crate::tests::context_in(scenario.workdir())
+    };
+    let board = super::super::command::recording(&context, scenario.workdir()).unwrap();
+    let stub = tempfile::tempdir().unwrap();
+    let downloads = tempfile::tempdir().unwrap();
+    let live: BTreeSet<String> = ["get".to_owned()].into();
+    let secret = token();
+    let mut leaky = ci_run(&[("get", "fail")]);
+    leaky["results"][0]["note"] = json!(format!("export GH={secret}"));
+    let gh = Gh {
+        program: stub_gh(stub.path(), &leaky).display().to_string(),
+        environment: environment(stub.path()),
+        directory: downloads.path().to_path_buf(),
+    };
+    let refused = import::import(&board, &gh, &live).unwrap_err();
+    assert!(refused.contains("credential"), "{refused}");
+    assert!(!refused.contains(&secret), "{refused}");
+    assert_eq!(text(&board, "/suites/board-speed-ci/runs/42"), None);
+    let plain = Gh {
+        program: stub_gh(stub.path(), &ci_run(&[("get", "fail")]))
+            .display()
+            .to_string(),
+        ..gh
+    };
+    let imported = import::import(&board, &plain, &live).unwrap();
+    assert_eq!(
+        imported,
+        Imported::Wrote("/suites/board-speed-ci/runs/42".parse().unwrap())
+    );
+}

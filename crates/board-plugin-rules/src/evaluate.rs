@@ -1,13 +1,12 @@
 //! `evaluate`: check named parts of text against controls' budget, pattern,
-//! version and judged rules. A zero rule reads a suite's runs, not text, so
-//! `evaluate` states it.
+//! contains, version and judged rules. A zero rule reads a suite's runs, not
+//! text, so `evaluate` states it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::LogicalPath;
 use board_ops::{Host, PluginError};
-use board_plugin::shape::Open;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -16,12 +15,12 @@ use crate::check::measure;
 use crate::index;
 use crate::judged::Judge;
 use crate::logical;
-use crate::records::{Check, Checker, Measure, Pattern, Quote, Version};
+use crate::pattern::{self, Expressions, SHOWN, unreadable};
+use crate::records::{Check, Checker, Contains, Pattern, Unit, Version};
 use crate::version;
 
-/// The findings a result shows; the rest are counted in `omitted`, so
-/// output stays bounded.
-const SHOWN: usize = 20;
+// judged and version split text into lines as a pattern match numbers them.
+pub(crate) use crate::pattern::lines;
 
 /// Check each part of text against each control's rule.
 #[derive(Deserialize, JsonSchema)]
@@ -82,6 +81,17 @@ pub(crate) struct Finding {
 }
 
 impl Finding {
+    /// A pattern finding: what matched, its line, and the expression when
+    /// the rule shows it.
+    fn matched(found: pattern::Found) -> Self {
+        Self {
+            text: found.text,
+            line: Some(found.line),
+            pattern: found.pattern,
+            rewrite: None,
+        }
+    }
+
     /// A judged finding: the text at fault, how to rewrite it, and its line
     /// when the model gave one.
     pub(crate) fn judged(text: &str, rewrite: &str, line: Option<usize>) -> Self {
@@ -103,9 +113,6 @@ enum Status {
     Skipped,
     Stated,
 }
-
-/// A pattern file's expressions, each with the line it was read from.
-type Expressions = Vec<(String, Regex)>;
 
 /// Each control's verdict on each part: budget and pattern rules first,
 /// then judged rules.
@@ -142,25 +149,22 @@ pub(crate) fn evaluate(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
     let sources = sources(host, &rules)?;
     let mut results: BTreeMap<(&str, &str), Evaluated> = BTreeMap::new();
     for (control, rule) in &rules {
-        let expressions = match rule {
-            Some(Checker::Pattern(pattern)) => expressions(control, pattern, &sources)?,
-            _ => Vec::new(),
-        };
+        let (expressions, wanted) = compiled(control, rule.as_ref(), &sources)?;
         let floor = match rule {
             Some(Checker::Version(rule)) => Some((version::compile(control, rule)?, rule)),
             _ => None,
         };
         for (part, text) in &parts {
             let result = match rule {
-                None => Some(stated(control, part, None)),
+                // A tree or exists rule reads a repository's files, never a part.
+                None | Some(Checker::Tree(_) | Checker::Exists(_)) => {
+                    Some(stated(control, part, None))
+                }
                 Some(Checker::Budget(budget)) => (budget.known())
                     .map(|(measure, _)| budgeted(control, part, text, measure, budget.max)),
-                Some(Checker::Pattern(pattern)) => {
-                    let (found, total) = matches(
-                        &expressions,
-                        pattern.quote == Open::Known(Quote::Pattern),
-                        text,
-                    );
+                Some(Checker::Pattern(rule)) => {
+                    let (found, total) = pattern::matches(&expressions, pattern::shown(rule), text);
+                    let found = found.into_iter().map(Finding::matched).collect();
                     let status = failed_if(total > 0);
                     Some(result(
                         control,
@@ -170,6 +174,9 @@ pub(crate) fn evaluate(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
                         found,
                         total,
                     ))
+                }
+                Some(Checker::Contains(rule)) => {
+                    Some(contained(control, part, text, rule, &wanted))
                 }
                 Some(Checker::Version(_)) => floor
                     .as_ref()
@@ -227,6 +234,7 @@ fn sources(
     for (control, rule) in rules {
         let file = match rule {
             Some(Checker::Pattern(pattern)) => &pattern.file,
+            Some(Checker::Contains(contains)) => &contains.file,
             Some(Checker::Judged(judged)) => &judged.rubric,
             _ => continue,
         };
@@ -290,12 +298,9 @@ fn stated(control: &str, part: &str, checker: Option<Check>) -> Evaluated {
 }
 
 /// The verdict of a budget on `text`, with what it used.
-fn budgeted(control: &str, part: &str, text: &str, budget: Measure, max: u64) -> Evaluated {
+fn budgeted(control: &str, part: &str, text: &str, budget: Unit, max: u64) -> Evaluated {
     let used = measure(text.as_bytes(), budget);
-    let unit = match budget {
-        Measure::Words => "words",
-        Measure::Bytes => "bytes",
-    };
+    let unit = budget.name();
     let over: Vec<Finding> = (used > max)
         .then(|| Finding {
             text: format!("{used} {unit}, more than the {max} allowed"),
@@ -342,164 +347,65 @@ fn floored(control: &str, part: &str, text: &str, expression: &Regex, rule: &Ver
     )
 }
 
-/// The expressions in a pattern rule's file, one per line, blank lines
-/// skipped, compiled once for every part with `^` and `$` matching at each
-/// line.
-///
-/// An invalid one is `rules::pattern::invalid`. With `quote` `match-only`
-/// the error names the line and, for a syntax error, the column of the
-/// fault, and nothing the expression holds, since the parser's own message
-/// can quote part of it.
+/// The verdict of a contains rule on `text`, a part read as one file
+/// whatever the rule's `each`: a finding for each expression no line
+/// matches, naming its line in the pattern file and never quoting it.
+fn contained(
+    control: &str,
+    part: &str,
+    text: &str,
+    rule: &Contains,
+    wanted: &[(usize, String, Regex)],
+) -> Evaluated {
+    let findings: Vec<Finding> = (wanted.iter())
+        .filter(|(_, _, expression)| !expression.is_match(text))
+        .map(|(line, _, _)| Finding {
+            text: format!("no line matches line {line} of {}", rule.file),
+            line: None,
+            pattern: None,
+            rewrite: None,
+        })
+        .collect();
+    let total = findings.len();
+    result(
+        control,
+        part,
+        Some(Check::Contains),
+        failed_if(total > 0),
+        findings,
+        total,
+    )
+}
+
+/// A pattern rule's expressions, and a contains rule's with their line
+/// numbers.
+type Compiled = (Expressions, Vec<(usize, String, Regex)>);
+
+/// The expressions of a pattern rule's file, and those of a contains
+/// rule's file with their line numbers, read from `sources`; none for any
+/// other rule.
+fn compiled(
+    control: &str,
+    rule: Option<&Checker>,
+    sources: &BTreeMap<String, Vec<u8>>,
+) -> Result<Compiled, PluginError> {
+    Ok(match rule {
+        Some(Checker::Pattern(rule)) => (expressions(control, rule, sources)?, Vec::new()),
+        Some(Checker::Contains(rule)) => (
+            Vec::new(),
+            pattern::numbered(control, &rule.file, false, &sources[&rule.file])?,
+        ),
+        _ => (Vec::new(), Vec::new()),
+    })
+}
+
+/// The expressions of the pattern file `rule` names, read from `sources`.
 fn expressions(
     control: &str,
     rule: &Pattern,
     sources: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Expressions, PluginError> {
-    let file = &rule.file;
-    let text = String::from_utf8_lossy(&sources[file]);
-    let mut expressions = Vec::new();
-    for (number, line) in (1..).zip(text.lines()) {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let checked = regex_syntax::ParserBuilder::new()
-            .multi_line(true)
-            .build()
-            .parse(line);
-        let fault = match checked {
-            Ok(_) => match RegexBuilder::new(line).multi_line(true).build() {
-                Ok(expression) => {
-                    expressions.push((line.to_owned(), expression));
-                    continue;
-                }
-                // Past the parser only a size limit is left, which names no column.
-                Err(error) => (None, error.to_string()),
-            },
-            Err(error) => syntax(&error),
-        };
-        let quoted = rule.quote == Open::Known(Quote::Pattern);
-        return Err(invalid(control, file, number, quoted, line, fault));
-    }
-    Ok(expressions)
-}
-
-/// The column of a syntax error and the parser's message for it, which
-/// may quote the expression.
-fn syntax(error: &regex_syntax::Error) -> (Option<usize>, String) {
-    match error {
-        regex_syntax::Error::Parse(error) => {
-            (Some(error.span().start.column), error.kind().to_string())
-        }
-        regex_syntax::Error::Translate(error) => {
-            (Some(error.span().start.column), error.kind().to_string())
-        }
-        other => (None, other.to_string()),
-    }
-}
-
-/// The first `SHOWN` non-empty matches in `text` of the expressions, with
-/// the line each starts on and the expression if `shown`, ordered by line,
-/// and how many there are in all.
-fn matches(expressions: &Expressions, shown: bool, text: &str) -> (Vec<Finding>, usize) {
-    let (mut hits, scanned) = hits(expressions, text);
-    debug_assert!(scanned <= text.len() * expressions.len());
-    // Stable, so matches on one line keep the expressions' order.
-    hits.sort_by_key(|hit| hit.line);
-    let findings = (hits.iter().take(SHOWN))
-        .map(|hit| Finding {
-            text: text[hit.start..hit.end].to_owned(),
-            line: Some(hit.line),
-            pattern: shown.then(|| expressions[hit.expression].0.clone()),
-            rewrite: None,
-        })
-        .collect();
-    (findings, hits.len())
-}
-
-/// Where a non-empty match lies in a part.
-struct Hit {
-    line: usize,
-    expression: usize,
-    start: usize,
-    end: usize,
-}
-
-/// Whether `c` breaks a line, as Python's `str.splitlines` reads it, which
-/// a model may read as a line break too.
-fn is_break(c: char) -> bool {
-    matches!(
-        c,
-        '\n' | '\r'
-            | '\u{b}'
-            | '\u{c}'
-            | '\u{1c}'
-            | '\u{1d}'
-            | '\u{1e}'
-            | '\u{85}'
-            | '\u{2028}'
-            | '\u{2029}'
-    )
-}
-
-/// The lines of `text`, split at each line break, `\r\n` counting as one,
-/// without a last empty line after a final break.
-pub(crate) fn lines(text: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        if !is_break(c) {
-            continue;
-        }
-        lines.push(&text[start..at]);
-        start = at + c.len_utf8();
-        if c == '\r' && chars.peek().is_some_and(|(_, next)| *next == '\n') {
-            chars.next();
-            start += 1;
-        }
-    }
-    if start < text.len() {
-        lines.push(&text[start..]);
-    }
-    lines
-}
-
-/// How many line breaks lie between byte `from` and byte `to` of `text`, as
-/// [`lines`] counts them: a `\n` just after a `\r` is part of its break.
-fn breaks(text: &str, from: usize, to: usize) -> usize {
-    (text[from..to].char_indices())
-        .filter(|&(at, c)| {
-            let at = from + at;
-            is_break(c) && !(c == '\n' && at > 0 && text.as_bytes()[at - 1] == b'\r')
-        })
-        .count()
-}
-
-/// Each expression's non-empty matches in `text`, in order, and how many
-/// bytes Board scanned to number their lines: each expression's matches come
-/// in increasing order, so the line count runs on from the last match and
-/// scans no byte twice for one expression.
-fn hits(expressions: &Expressions, text: &str) -> (Vec<Hit>, usize) {
-    let mut hits = Vec::new();
-    let mut scanned = 0;
-    for (index, (_, expression)) in expressions.iter().enumerate() {
-        let (mut at, mut line) = (0, 1);
-        for matched in expression.find_iter(text) {
-            if matched.is_empty() {
-                continue;
-            }
-            scanned += matched.start() - at;
-            line += breaks(text, at, matched.start());
-            at = matched.start();
-            hits.push(Hit {
-                line,
-                expression: index,
-                start: matched.start(),
-                end: matched.end(),
-            });
-        }
-    }
-    (hits, scanned)
+    pattern::expressions(control, rule, &sources[&rule.file])
 }
 
 fn not_found(missing: &[&String]) -> PluginError {
@@ -512,52 +418,6 @@ fn not_found(missing: &[&String]) -> PluginError {
             names.join(", ")
         ),
         fields: Map::from_iter([("rules".to_owned(), Value::from(names))]),
-        hint: None,
-    }
-}
-
-fn unreadable(control: &str, file: &str, code: &str) -> PluginError {
-    PluginError {
-        code: "rules::checker::unreadable".to_owned(),
-        message: format!(
-            "{control} names {file} in its rule, which Board cannot read as a file ({code}); write \
-             the file, or change the control's rule"
-        ),
-        fields: Map::from_iter([
-            ("rule".to_owned(), Value::from(control)),
-            ("file".to_owned(), Value::from(file)),
-            ("code".to_owned(), Value::from(code)),
-        ]),
-        hint: None,
-    }
-}
-
-/// `rules::pattern::invalid` for line `number` of `file`. Only with
-/// `quote` `pattern` does it quote the line and the parser's message.
-fn invalid(
-    control: &str,
-    file: &str,
-    number: usize,
-    quoted: bool,
-    line: &str,
-    (column, why): (Option<usize>, String),
-) -> PluginError {
-    let detail = match (quoted, column) {
-        (true, _) => format!(" ({line:?}): {why}"),
-        (false, Some(column)) => format!(" at column {column}"),
-        (false, None) => String::new(),
-    };
-    PluginError {
-        code: "rules::pattern::invalid".to_owned(),
-        message: format!(
-            "line {number} of {file}, which {control} names, is not a valid regular expression\
-             {detail}; fix that line"
-        ),
-        fields: Map::from_iter([
-            ("rule".to_owned(), Value::from(control)),
-            ("file".to_owned(), Value::from(file)),
-            ("line".to_owned(), Value::from(number)),
-        ]),
         hint: None,
     }
 }

@@ -35,17 +35,32 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// ported, and its types stay unfrozen until that shape has been used, both
 /// in its old directory and in its crate. The map plugin's `map/layout/v1`
 /// gains optional fields in map increments 3 and 4, so it stays unfrozen
-/// until increment 4 lands. `timing check`'s report stays unfrozen while the
+/// until increment 4 lands. The projects plugin's `projects/project/v1`
+/// changes in place until Flightdeck's project view reads a real build.
+/// `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
+/// `upgrade check`'s and `upgrade apply`'s reports stay unfrozen until one
+/// release has been applied through them on every machine. The schedules
+/// plugin's types and capabilities stay unfrozen until a harness has fired
+/// schedules through them; an entry also matches a capability's
+/// `<plugin>.<capability>` name.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
     "crates/board-plugin-map/types/",
+    // owed: /rules/board/projects-types-unfrozen - freeze the projects types once Flightdeck's project view reads a real Board build
+    "crates/board-plugin-projects/types/",
+    "crates/board-plugin-schedules/types/",
+    "schedules.",
+    // owed: /rules/board/timing-check-report-unfrozen - remove this entry and list its fields in released.json once the budgets leave their silent week
     "board/timing-check-report/v2",
     "board/about-report/v1",
     "board/where-report/v1",
+    // owed: /rules/board/upgrade-reports-unfrozen - remove these two entries and list their fields in released.json once one release is applied on every machine
+    "board/upgrade-check-report/v1",
+    "board/upgrade-apply-report/v1",
 ];
 
 /// Whether `name`, a schema file's path or a report's `schema`, is one that
@@ -750,6 +765,15 @@ const DYNAMIC: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "plans::ask::{reason}",
+        &[
+            "plans::ask::repeated_difference",
+            "plans::ask::unread_reference",
+            "plans::ask::unknown_difference",
+            "plans::ask::wrong_reference",
+        ],
+    ),
+    (
         "review::{area}::not_found",
         &["review::brief::not_found", "review::report::not_found"],
     ),
@@ -1045,6 +1069,7 @@ fn samples() -> Vec<(String, Value)> {
         ),
         (&["mount", "update", "/vendor/lib"], b""),
         (&["repo", "add", "crumbkit/board"], b""),
+        (&["id", "show", "--apply"], b""),
         (&["plugin", "list"], b""),
         (&["plugin", "find"], b""),
         (&["plugin", "enable", "tasks"], b""),
@@ -1078,6 +1103,77 @@ fn samples() -> Vec<(String, Value)> {
             (schema.to_owned(), report)
         })
         .collect()
+}
+
+/// The reports of `upgrade check`, once with the newest release and once
+/// unreachable, and of an `upgrade apply` that waits, each holding every
+/// optional field.
+fn upgraded(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
+    use board_ops::{Applied, Behind, MachineState, Note, Release, SchemaState, Step};
+    let checked = |newest| board_ops::UpgradeCheck {
+        running: "0.1.10".to_owned(),
+        source: false,
+        newest,
+        min_board: Some("version 0.1.8 or newer".to_owned()),
+        machine: Some("mini".to_owned()),
+        state: MachineState::Behind,
+        schemas: SchemaState::Older,
+        plugins: vec![Behind {
+            plugin: "rules".to_owned(),
+            schemas: vec![board_ops::SchemaProblem {
+                record_type: "rules/rule/v1".parse().unwrap(),
+                path: ".board/types/rules/rule/v1.schema.json".to_owned(),
+                code: board_model::Code::PluginSchemaDiffers,
+                newer: None,
+            }],
+        }],
+        waiting: vec!["studio".to_owned()],
+        steps: vec![Step {
+            command: board_ops::BREW_STEP.to_owned(),
+            why: "Board 0.1.11 is released".to_owned(),
+        }],
+        notices: vec!["a folder that is not Board's blocks the install".to_owned()],
+        notes: vec![Note {
+            path: "/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned(),
+            blob: board_model::ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567")
+                .unwrap(),
+            date: "2026-11-29".to_owned(),
+            text: "# Board 0.1.10 is installed on mini\n".to_owned(),
+        }],
+    };
+    let release = Release {
+        version: "0.1.11".to_owned(),
+        checked: "2026-11-29T10:00:00Z".to_owned(),
+        cached: true,
+    };
+    let unreachable = board_ops::UpgradeError::Unreachable {
+        reason: "offline".to_owned(),
+    };
+    let applied = Applied {
+        machine: "mini".to_owned(),
+        raised: Some("0.1.10".to_owned()),
+        enabled: vec!["rules".to_owned()],
+        migrated: vec!["github.migrate".to_owned()],
+        refused: vec!["github.migrate: /gh/a/b/pulls/1".to_owned()],
+        note: Some("/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned()),
+        waiting: vec!["studio".to_owned()],
+        no_board_id: true,
+    };
+    let words = ["upgrade", "check"];
+    vec![
+        (
+            words.to_vec(),
+            crate::run::upgrade::check(printer(&words), &checked(Ok(release))),
+        ),
+        (
+            words.to_vec(),
+            crate::run::upgrade::check(printer(&words), &checked(Err(unreachable.refusal()))),
+        ),
+        (
+            vec!["upgrade", "apply"],
+            crate::run::upgrade::apply(printer(&["upgrade", "apply"]), &applied),
+        ),
+    ]
 }
 
 /// The reports of `serve`, `ui open`, `answer`, and of a `put` and a
@@ -1137,6 +1233,7 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     rendered.push((vec!["plugin", "enable"], enable));
     let answer = render::answer(printer(&["answer"]), &answered);
     rendered.push((vec!["answer"], answer));
+    rendered.extend(upgraded(&printer));
     rendered
 }
 
@@ -1149,8 +1246,9 @@ fn fields(input: &Value, output: &Value) -> BTreeMap<String, Field> {
     fields
 }
 
-/// Each built-in plugin's capability with the fields its input and output
-/// schemas declare, as `plugin find` lists them in a board.
+/// Each built-in plugin's capability outside [`UNFROZEN`], with the fields
+/// its input and output schemas declare, as `plugin find` lists them in a
+/// board.
 fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
     let board = board();
     let context = Context {
@@ -1180,7 +1278,9 @@ fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
             row["plugin"].as_str().unwrap(),
             row["capability"].as_str().unwrap()
         );
-        capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        if !unfrozen(&name) {
+            capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        }
     }
     capabilities
 }
@@ -1402,6 +1502,25 @@ fn every_released_type_report_and_code_is_as_it_was_released() {
     assert!(
         check.contains_key("input.path") && check.contains_key("output.measured"),
         "{check:?}"
+    );
+    // The projects plugin's type changes in place until a reader uses a
+    // real build, so a release lists no schema of it.
+    assert!(
+        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-projects/")),
+        "{:?}",
+        present.types.keys()
+    );
+    // The schedules plugin's types and capabilities change in place until
+    // a later release, so a release lists neither, while rules' are listed.
+    assert!(
+        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-schedules/")),
+        "{:?}",
+        present.types.keys()
+    );
+    assert!(
+        !(present.capabilities.keys()).any(|name| name.starts_with("schedules.")),
+        "{:?}",
+        present.capabilities.keys()
     );
     // Each capability field carries its type, read from the schemas Board
     // serves, so a capability another change adds is listed with no edit here.
@@ -1640,6 +1759,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
         "crates/board-plugin-changes/types/changes/change/v1.schema.json"
     ));
     assert!(!is_schema(".board/types/controls/control/v1.schema.json"));
+    // projects/project/v1 changes in place until a reader uses a real build.
+    assert!(!is_schema(
+        "crates/board-plugin-projects/types/projects/project/v1.schema.json"
+    ));
     assert!(is_plugin_source(
         "crates/board-plugin-runs/src/qualifying.rs"
     ));

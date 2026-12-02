@@ -4,13 +4,17 @@
 
 use std::time::SystemTime;
 
-use board_model::{Code, LogicalPath, Object, frontmatter};
-use board_ops::{Host, Limit, PluginError, literal};
+use board_model::frontmatter;
+use board_ops::{Host, PluginError};
 use board_plugin::shape::{Actor, Record, session_id};
 use serde_json::{Map, Value, json};
 
 use crate::records::{HandoffDoc, Kind, Role, Status};
-use crate::{SESSION_VARIABLES, refusal, refused};
+use crate::{SESSION_VARIABLES, refusal};
+
+pub(crate) mod board;
+
+pub(crate) use board::{Held, Key, held, named, read};
 
 /// The most characters of a title a file name keeps.
 const SLUG_CHARS: usize = 60;
@@ -76,9 +80,15 @@ impl Front {
     }
 
     /// The key a later handoff or role state replaces this one under:
-    /// its kind, its subject as [`subject_of`] gives it, and its role.
-    pub(crate) fn key(&self) -> (Kind, String, Option<Role>) {
-        (self.kind, subject_of(&self.subject), self.role)
+    /// its kind, its subject as [`subject_of`] gives it, its role, and
+    /// `board`, the board that holds it as [`board::board_of`] names it.
+    pub(crate) fn key(&self, board: &str) -> Key {
+        (
+            self.kind,
+            subject_of(&self.subject),
+            self.role,
+            board.to_owned(),
+        )
     }
 }
 
@@ -234,119 +244,6 @@ pub(crate) fn superseded(text: &str, by: &str, path: &str) -> Result<String, Plu
         None => out.insert(end, named),
     }
     Ok(out.concat())
-}
-
-/// A record the board holds now.
-#[derive(Clone, Debug)]
-pub(crate) struct Held {
-    pub(crate) path: String,
-    pub(crate) blob: String,
-    pub(crate) kind: Option<Kind>,
-    /// The subject as the record names it.
-    pub(crate) subject: String,
-    /// The subject as [`subject_of`] gives it, which groups records about
-    /// one subject however they spell it.
-    pub(crate) group: String,
-    pub(crate) role: Option<Role>,
-    pub(crate) title: String,
-    pub(crate) written: String,
-    pub(crate) status: Option<Status>,
-    pub(crate) superseded_by: Option<String>,
-}
-
-impl Held {
-    pub(crate) fn current(&self) -> bool {
-        self.status == Some(Status::Current)
-    }
-}
-
-/// Every `handoff/doc/v1` record in the board and its mounts, by path.
-pub(crate) fn held(host: &dyn Host) -> Result<Vec<Held>, PluginError> {
-    let sql = format!(
-        "SELECT logical, blob, body FROM records WHERE type = {} ORDER BY logical",
-        literal(HandoffDoc::TYPE)
-    );
-    let report =
-        (host.query(&sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
-    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-    Ok((report.rows.iter())
-        .map(|row| {
-            let body: Value = (row[2].as_str())
-                .and_then(|body| serde_json::from_str(body).ok())
-                .unwrap_or(Value::Null);
-            let read = |key: &str| body[key].as_str().map(str::to_owned);
-            Held {
-                path: text(&row[0]),
-                blob: text(&row[1]),
-                kind: read("kind").and_then(|kind| named(&kind, &Kind::ALL, Kind::name)),
-                subject: read("subject").unwrap_or_default(),
-                group: subject_of(&read("subject").unwrap_or_default()),
-                role: read("role").and_then(|role| named(&role, &Role::ALL, Role::name)),
-                title: read("title").unwrap_or_default(),
-                written: read("written").unwrap_or_default(),
-                status: read("status").and_then(|status| {
-                    named(&status, &[Status::Current, Status::Superseded], |status| {
-                        status.name()
-                    })
-                }),
-                superseded_by: read("superseded_by"),
-            }
-        })
-        .collect())
-}
-
-/// The one of `all` whose name is `text`.
-pub(crate) fn named<T: Copy>(text: &str, all: &[T], name: fn(T) -> &'static str) -> Option<T> {
-    all.iter().copied().find(|item| name(*item) == text)
-}
-
-/// The text and blob of the file at `path`.
-pub(crate) fn read(host: &dyn Host, path: &str) -> Result<(String, String), PluginError> {
-    let logical = logical(path)?;
-    let answers =
-        (host.get_each(&[logical])).map_err(|error| refused("get", &error.refusal("get")))?;
-    let report = match answers.into_iter().next() {
-        Some(Ok(report)) => report,
-        Some(Err(error)) if error.code() == Code::PathNotFound => {
-            return Err(refusal(
-                "handoff::path::not_found",
-                format!("{path} names nothing in the board"),
-                &[("path", json!(path))],
-            ));
-        }
-        Some(Err(error)) => return Err(refused("get", &error.refusal("get"))),
-        None => {
-            return Err(refusal(
-                "handoff::path::not_found",
-                format!("board get gave no answer for {path}"),
-                &[("path", json!(path))],
-            ));
-        }
-    };
-    let Object::Blob(blob) = report.location.object else {
-        return Err(refusal(
-            "handoff::path::not_a_file",
-            format!("{path} is a directory or a mount, not a Markdown file"),
-            &[("path", json!(path))],
-        ));
-    };
-    let text = String::from_utf8(report.bytes).map_err(|_| {
-        refusal(
-            "handoff::path::not_text",
-            format!("{path} is not UTF-8 text"),
-            &[("path", json!(path))],
-        )
-    })?;
-    Ok((text, blob.to_string()))
-}
-
-/// `path` as a logical path, refused as `board get` would refuse it.
-pub(crate) fn logical(path: &str) -> Result<LogicalPath, PluginError> {
-    path.parse().map_err(|error: board_model::PathError| {
-        let refusal =
-            board_model::Refusal::new(error.code(), &error, &board_model::Fields::default());
-        refused("get", &refusal)
-    })
 }
 
 /// `subject` as the plugin groups and finds records by it: with no `/` at

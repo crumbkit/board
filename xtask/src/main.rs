@@ -10,6 +10,7 @@ mod bench;
 mod budgets;
 mod config;
 mod files;
+// owed: /rules/board/migrate-shapes-xtask-deletion - delete this module and its dispatch once every board is migrated
 mod migrate;
 mod process;
 mod profile;
@@ -217,7 +218,7 @@ enum LintError {
     Files(#[from] FilesError),
     #[error(transparent)]
     Config(#[from] ConfigError),
-    #[error("{path} is not a rule with a requirement; see rules/rule/v1")]
+    #[error("{path} is not a rule with a requirement; see rules/rule/v2")]
     Rule {
         path: String,
         #[source]

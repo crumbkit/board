@@ -57,7 +57,8 @@ const HEAD: &str = "a3f9c0de1234567890abcdef1234567890abcdef";
 const BASE: &str = "0123456789abcdef0123456789abcdef01234567";
 /// Types other plugins own, which a change references. The fixture board
 /// keeps a loose schema of its own for each.
-const FOREIGN_TYPES: [&str; 10] = [
+const FOREIGN_TYPES: [&str; 11] = [
+    "artifacts/version/v1",
     "tasks/task/v2",
     "tasks/task/v3",
     "runs/suite/v1",
@@ -274,6 +275,22 @@ struct Changes {
     cache: tempfile::TempDir,
     /// The known boards file Board reads, when a test gives one.
     boards: Option<PathBuf>,
+    /// The test signer and a known boards file naming this board as the
+    /// personal one, set up when a test first signs a round, so a board
+    /// that signs none still has no personal board.
+    owner: std::cell::RefCell<Option<Owner>>,
+    /// The approving decision [`Changes::approved`] wrote, which the owner
+    /// signs once `change_at` has written the plan revision it decides, so
+    /// the round can bind that revision.
+    unsigned: std::cell::Cell<bool>,
+}
+
+/// The owner of a [`Changes`] board that signs rounds: the test signer,
+/// whose key the allowed signers file lists, and the directory holding
+/// the known boards file.
+struct Owner {
+    signer: Signer,
+    xdg: Scenario,
 }
 
 impl Changes {
@@ -297,6 +314,8 @@ impl Changes {
             bin: Scenario::new(),
             cache: tempfile::tempdir().unwrap(),
             boards: None,
+            owner: std::cell::RefCell::new(None),
+            unsigned: std::cell::Cell::new(false),
         };
         fixture.write(
             ".board/board.json",
@@ -433,12 +452,16 @@ impl Changes {
             self.delete(&held);
         }
         self.write(file, &change(phase, &Value::Object(kept)));
+        if self.exists("changes/t/plans/1.json") && self.unsigned.replace(false) {
+            self.sign(&[APPROVED]);
+        }
     }
 
     /// Writes the owner's decision whose refs name /changes/t, which decides
     /// its plan revision /changes/t/plans/1 and whose `by` names a person, which the
     /// plan gate's owner-approval check needs, and returns its path for a
-    /// plan record to attach.
+    /// plan record to attach. The owner signs it in a round once the plan
+    /// revision it decides is written, since the round binds that revision.
     fn approved(&self) -> &'static str {
         self.write(
             "changes/t/approved.json",
@@ -450,7 +473,44 @@ impl Changes {
                 }),
             ),
         );
+        if self.exists("changes/t/plans/1.json") {
+            self.sign(&[APPROVED]);
+        } else {
+            self.unsigned.set(true);
+        }
         APPROVED
+    }
+
+    /// Asks the owner to sign a round of `records` with `changes.round`,
+    /// and approves it as the owner with `board answer`, which the test
+    /// signer signs in place of Touch ID. The first round names this board
+    /// as the personal one.
+    fn sign(&self, records: &[&str]) {
+        if self.owner.borrow().is_none() {
+            let xdg = Scenario::new();
+            let known = json!({"personal": self.board.path()}).to_string();
+            xdg.write("board/config.json", Item::File(&known));
+            *self.owner.borrow_mut() = Some(Owner {
+                signer: Signer::new(),
+                xdg,
+            });
+        }
+        let mut arguments = vec!["--json", "call", "changes.round"];
+        for each in records {
+            arguments.extend(["--records", each]);
+        }
+        let asked = self.run(&arguments, "");
+        let document = json(&asked);
+        assert_eq!(asked.code, 0, "{document}");
+        let output = &document["data"]["output"];
+        // The same records with the same content were signed already.
+        if output["state"] == "approved" {
+            return;
+        }
+        assert_eq!(output["state"], "asked", "{output}");
+        let effect = output["effect"].as_str().unwrap();
+        let answered = self.run(&["answer", effect, "approve"], "");
+        assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
     }
 
     /// The board's root.
@@ -510,14 +570,18 @@ impl Changes {
     ) -> (Output, Ran) {
         let root = self.root().to_path_buf();
         let caller = caller.to_path_buf();
+        let owner = self.owner.borrow();
+        let boards = (self.boards.clone()).or_else(|| {
+            (owner.as_ref()).map(|owner| owner.xdg.workdir().join("board/config.json"))
+        });
         let context = Context {
             start: root.clone(),
             home: None,
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
-            boards: self.boards.clone(),
-            signer: None,
-            allowed_signers: None,
+            boards,
+            signer: (owner.as_ref()).map(|owner| owner.signer.program().into_os_string()),
+            allowed_signers: (owner.as_ref()).map(|owner| owner.signer.allowed()),
             attention_allowed_signers: None,
             environment: board_plugin::Environment {
                 path: Some(format!("{}:{PATH}", self.bin.workdir().display()).into()),
@@ -874,6 +938,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
             "run",
             "stop",
             "approve",
+            "round",
             "plan-amend"
         ])
     );
@@ -889,7 +954,9 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
         ("reopen/v1", REOPEN_SCHEMA),
         ("amendment/v1", AMENDMENT_SCHEMA),
     ] {
-        let written = board.read(&format!(".board/types/changes/{kind}.schema.json"));
+        let mut written = board.read(&format!(".board/types/changes/{kind}.schema.json"));
+        // Enable stamps the release that wrote it, which no comparison counts.
+        written.as_object_mut().unwrap().remove("x-board-release");
         let shipped: Value = serde_json::from_str(schema).unwrap();
         assert_eq!(written, shipped, "{kind}");
     }

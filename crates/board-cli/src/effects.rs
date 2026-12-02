@@ -206,12 +206,14 @@ pub(crate) fn from_plugin(context: &Context, ran: &Ran) -> Option<Box<Refusal>> 
 pub(crate) fn asker(context: &Context, personal: bool) -> Result<Asker, Box<Refusal>> {
     let plugin = plugin(context)?;
     let known = personal.then(|| context.known()).transpose()?;
-    board_ops::asker(
+    let mut asker = board_ops::asker(
         plugin,
         known.as_ref(),
         context.home.clone(),
         signing(context),
-    )
+    )?;
+    asker.credentials = crate::run::credentials(context);
+    Ok(asker)
 }
 
 /// How the owner signs an approval or an order, and the allowed signers

@@ -1,7 +1,7 @@
 //! `changes/conformance/v1`, a critic's comparison of a built page with an
 //! agreed design.
 
-use board_plugin::shape::{Accepts, CommitName, Prose, Record, Ref, Summary, Tag, Timestamp};
+use board_plugin::shape::{Accepts, CommitName, Prose, Record, Ref, Slug, Summary, Tag, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +71,12 @@ enum Verdict {
 #[serde(deny_unknown_fields)]
 #[schemars(title = "Difference")]
 struct Difference {
+    /// The difference's name, unique in the record, which an accepting
+    /// option's `clears` names. A difference without one cannot be cleared
+    /// and stays blocking until the critic writes a new record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<Slug>")]
+    id: Option<String>,
     /// The element, such as `flow graph` or `status badge`.
     #[schemars(with = "Prose", extend("minLength" = 1))]
     element: String,
@@ -79,15 +85,16 @@ struct Difference {
     /// What the version shows.
     #[schemars(with = "Prose", extend("minLength" = 1))]
     expected: String,
-    /// The `plans/question/v1` a builder filed because it could not build
-    /// the element. The difference stops blocking once the owner's
-    /// `plans/answer/v1` to it is attached.
+    /// The question a builder filed because it could not build the element.
+    /// The difference stops blocking once the owner's signed answer to it,
+    /// whose option's `clears` names this difference, is attached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref>")]
     question: Option<String>,
-    /// The owner's `plans/answer/v1` that accepted the difference, under
-    /// the change or under its repository's project. The difference stops
-    /// blocking once Board reads that answer, attached or not.
+    /// The owner's answer that accepted the difference, under the change or
+    /// under its repository's project. The difference stops blocking once
+    /// Board reads that signed answer, attached or not, and its option's
+    /// `clears` names this difference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref<OwnerAnswer>>")]
     accepted: Option<String>,
@@ -111,5 +118,5 @@ enum Gap {
 enum OwnerAnswer {}
 
 impl Accepts for OwnerAnswer {
-    const TYPES: &'static [&'static str] = &["plans/answer/v1"];
+    const TYPES: &'static [&'static str] = &["plans/answer/v1", "plans/answer/v2"];
 }

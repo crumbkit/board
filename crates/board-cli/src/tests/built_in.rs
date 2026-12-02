@@ -749,6 +749,14 @@ fn codes(entries: &[(&str, Option<&str>)]) -> BTreeMap<String, Option<String>> {
 }
 
 /// The schemas the built-in `plugin` ships, by their path in a board.
+/// `text`, a schema `plugin enable` wrote, without the release it stamped
+/// in `x-board-release`, in canonical form, as `shipped` gives a schema.
+fn unstamped(text: &str) -> String {
+    let mut schema: serde_json::Value = serde_json::from_str(text).unwrap();
+    schema.as_object_mut().unwrap().remove("x-board-release");
+    board_model::canonical_json(&schema).as_str().to_owned()
+}
+
 fn shipped(plugin: &str) -> Vec<(String, String)> {
     let plugin = (board_plugins::BUILT_IN.0.iter())
         .find(|built| built.manifest().name.as_str() == plugin)
@@ -825,6 +833,18 @@ impl Personal {
     /// Runs `board` in `directory` with the known boards file, the signer
     /// and the allowed signers file, and `stdin` as its standard input.
     fn run_in(&self, directory: &Path, arguments: &[&str], stdin: &str) -> Output {
+        self.run_as(None, directory, arguments, stdin)
+    }
+
+    /// [`Personal::run_in`] with `BOARD_PLUGIN` set to `plugin`, as a
+    /// plugin's own process runs `board`.
+    fn run_as(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+    ) -> Output {
         let context = Context {
             start: directory.to_path_buf(),
             home: None,
@@ -836,6 +856,7 @@ impl Personal {
             attention_allowed_signers: Some(self.signer.allowed()),
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
+                plugin: plugin.map(OsString::from),
                 ..board_plugin::Environment::default()
             },
             complete: None,
@@ -891,6 +912,27 @@ impl Personal {
         let answered = self.run(&["answer", effect, answer]);
         assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
     }
+
+    /// Asks the owner to sign a round of `records` with `changes.round`,
+    /// and approves it as the owner: the round's effect id.
+    fn sign(&self, records: &[&str]) -> String {
+        // The `=` form, which the plans pane passes for each answer.
+        let flags: Vec<String> = records
+            .iter()
+            .map(|each| format!("--records={each}"))
+            .collect();
+        let mut arguments = vec!["--json", "call", "changes.round"];
+        arguments.extend(flags.iter().map(String::as_str));
+        let asked = self.run(&arguments);
+        let document = json(&asked);
+        assert_eq!(asked.code, 0, "{document}");
+        let effect = document["data"]["output"]["effect"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        self.answer(&effect, "approve");
+        effect
+    }
 }
 
 /// A board that does not commit.
@@ -907,6 +949,7 @@ mod autosync;
 mod boundary;
 mod changes;
 mod evals;
+mod foreign;
 mod github;
 mod handoff;
 mod init;
@@ -919,10 +962,13 @@ mod places;
 mod plans;
 mod preferences;
 mod priorities;
+mod projects;
 mod prompts;
 mod review;
 mod rules;
 mod runs;
+mod schedules;
+mod service_map;
 mod share;
 mod tasks;
 
