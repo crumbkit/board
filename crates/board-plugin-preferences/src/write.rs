@@ -119,11 +119,23 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
                 .to_owned(),
             &[],
         );
-        refused.hint = Some(
-            "set when, such as {\"board\": [\"personal\"]}, or set everywhere to true for a \
-             preference that applies in every session"
-                .to_owned(),
+        let example = host.board_id().map_or_else(
+            || {
+                "set when, such as {\"repo\": [\"owner/name\"]}; this board holds no id for \
+                 when.board to name until `board id show --apply` gives it one"
+                    .to_owned()
+            },
+            |id| {
+                format!(
+                    "set when, such as {{\"board\": [\"{}\"]}} for this board",
+                    id.as_str()
+                )
+            },
         );
+        refused.hint = Some(format!(
+            "{example}, or set everywhere to true for a preference that applies wherever its \
+             board is read"
+        ));
         return Err(refused);
     }
     if asked.description.contains(['\n', '\r']) {

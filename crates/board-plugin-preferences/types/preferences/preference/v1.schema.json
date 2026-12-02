@@ -14,12 +14,12 @@
         "board": {
           "anyOf": [
             {
-              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
               "type": "string"
             },
             {
               "items": {
-                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "pattern": "^[0-7][0-9a-hjkmnp-tv-z]{25}$",
                 "type": "string"
               },
               "minItems": 1,
@@ -27,7 +27,7 @@
               "uniqueItems": true
             }
           ],
-          "description": "The board the session reads: personal, or another board's name."
+          "description": "The id of the board the session reads, as `board id show` prints\nit. A board that holds no id matches no value."
         },
         "org": {
           "anyOf": [

@@ -463,9 +463,10 @@
   subject without `replaces` or `new`, and `preferences migrate` lists the
   untyped preference files of a board, refuses in the dry run each file
   Board's check would refuse, and, with `--yes`, types them all in one
-  commit. A session in a directory that no board holds gets no board
-  facet, so loading with `--personal` there applies only the preferences
-  that name no board. The `board-preferences` Claude Code mod adds the
+  commit. `when.board` names a board by its id, so two boards whose
+  folders share a name stay apart. A session in a directory that no board
+  holds, or in a board that holds no id, gets no board facet, so only the
+  preferences that name no board apply there. The `board-preferences` Claude Code mod adds the
   block at session start. A board that does not enable the plugin reads
   its preferences as before. `preferences.load` has a 100 ms session-start
   budget in `board timing check`.

@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::marker::PhantomData;
 
-use board_plugin::shape::{Date, PathKey, Prose, Record, Ref, Repository, Slug, Tag};
+use board_plugin::shape::{BoardId, Date, PathKey, Prose, Record, Ref, Repository, Slug, Tag};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -63,10 +63,11 @@ pub enum Priority {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct When {
-    /// The board the session reads: personal, or another board's name.
+    /// The id of the board the session reads, as `board id show` prints
+    /// it. A board that holds no id matches no value.
     #[serde(default, skip_serializing_if = "Values::is_empty")]
-    #[schemars(with = "Option<Values<Slug>>")]
-    pub board: Values<Slug>,
+    #[schemars(with = "Option<Values<BoardId>>")]
+    pub board: Values<BoardId>,
     /// The repository the session is in, as owner/name.
     #[serde(default, skip_serializing_if = "Values::is_empty")]
     #[schemars(with = "Option<Values<Repository>>")]

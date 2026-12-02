@@ -15,6 +15,11 @@ use crate::load::{Applied, Found, block, cut, resolve};
 use crate::migrate::migrated;
 use crate::records::{Values, When};
 use crate::session::{Facets, board_name};
+
+/// Three board ids, as `when.board` names boards.
+const HOME: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+const STUDIO: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+const GARDEN: &str = "03h8xgjwbwbkphmq0aqfj1kzy6";
 use crate::store::Held;
 use crate::write::{holds_secret, render};
 
@@ -71,7 +76,7 @@ fn the_schema_admits_a_preference_and_refuses_each_malformed_twin() {
     let compiled = board_validate::Schema::compile(Preferences.schemas().remove(0).1).unwrap();
     compiled.validate(&record()).unwrap();
     let mut full = record();
-    full["when"] = json!({"board": ["personal", "studio"], "repo": "crumbkit/board", "org": ["crumbkit"], "path": ["/repos/board"]});
+    full["when"] = json!({"board": [HOME, STUDIO], "repo": "crumbkit/board", "org": ["crumbkit"], "path": ["/repos/board"]});
     full["refines"] = json!("/preferences/all-prs.md");
     full["priority"] = json!("high");
     full["roles"] = json!(["lead", "orchestrator"]);
@@ -81,7 +86,9 @@ fn the_schema_admits_a_preference_and_refuses_each_malformed_twin() {
         ("description", json!("")),
         ("description", json!("x".repeat(501))),
         ("date", json!("29 November")),
-        ("when", json!({"board": ["Personal"]})),
+        ("when", json!({"board": ["personal"]})),
+        ("when", json!({"board": [HOME.to_uppercase()]})),
+        ("when", json!({"board": ["81h8xgjwbwbkphmq0aqfj1kzy6"]})),
         ("when", json!({"board": []})),
         ("when", json!({"repo": "board"})),
         ("when", json!({"path": "repos/board"})),
@@ -97,8 +104,10 @@ fn the_schema_admits_a_preference_and_refuses_each_malformed_twin() {
     }
 }
 
+/// A session in the board whose id is `board`, named home.
 fn facets(board: &str, repo: Option<&str>, paths: &[&str]) -> Facets {
     Facets {
+        name: Some("home".to_owned()),
         board: Some(board.to_owned()),
         repo: repo.map(str::to_owned),
         org: repo
@@ -120,55 +129,60 @@ fn when(board: &[&str], repo: &[&str], path: &[&str]) -> When {
 
 #[test]
 fn a_condition_applies_only_when_every_facet_it_sets_matches() {
-    let session = facets("personal", Some("crumbkit/board"), &["/repos/board/crates"]);
+    let session = facets(HOME, Some("crumbkit/board"), &["/repos/board/crates"]);
     assert!(When::default().applies(&session));
-    assert!(when(&["personal", "studio"], &[], &[]).applies(&session));
-    assert!(!when(&["studio"], &[], &[]).applies(&session));
+    assert!(when(&[HOME, STUDIO], &[], &[]).applies(&session));
+    assert!(!when(&[STUDIO], &[], &[]).applies(&session));
     assert!(when(&[], &["Crumbkit/Board"], &[]).applies(&session));
-    assert!(!when(&["personal"], &["crumbkit/other"], &[]).applies(&session));
+    assert!(!when(&[HOME], &["crumbkit/other"], &[]).applies(&session));
     assert!(when(&[], &[], &["/repos/board"]).applies(&session));
     assert!(when(&[], &[], &["/"]).applies(&session));
     assert!(!when(&[], &[], &["/repos/boa"]).applies(&session));
-    assert!(!when(&[], &["crumbkit/board"], &[]).applies(&facets("personal", None, &[])));
+    assert!(!when(&[], &["crumbkit/board"], &[]).applies(&facets(HOME, None, &[])));
     let org = When {
         org: Values::of(vec!["crumbkit".to_owned()]),
         ..When::default()
     };
     assert!(org.applies(&session));
-    assert!(!org.applies(&facets("personal", Some("other/board"), &[])));
+    assert!(!org.applies(&facets(HOME, Some("other/board"), &[])));
     let nowhere = Facets {
+        name: None,
         board: None,
-        ..facets("personal", None, &[])
+        ..facets(HOME, None, &[])
     };
     assert!(When::default().applies(&nowhere));
-    assert!(!when(&["personal"], &[], &[]).applies(&nowhere));
+    assert!(!when(&[HOME], &[], &[]).applies(&nowhere));
+    // A board that holds no id matches no when.board, whatever its name.
+    let unnamed = Facets {
+        board: None,
+        ..facets(HOME, None, &[])
+    };
+    assert!(When::default().applies(&unnamed));
+    assert!(!when(&[HOME], &[], &[]).applies(&unnamed));
 }
 
 #[test]
 fn a_refinement_narrows_only_when_it_keeps_every_facet_to_a_subset_and_narrows_one() {
-    let parent = when(&["personal", "studio"], &[], &["/repos"]);
+    let parent = when(&[HOME, STUDIO], &[], &["/repos"]);
+    assert_eq!(when(&[HOME], &[], &["/repos"]).not_narrowing(&parent), None);
     assert_eq!(
-        when(&["personal"], &[], &["/repos"]).not_narrowing(&parent),
+        when(&[HOME, STUDIO], &[], &["/repos/board"]).not_narrowing(&parent),
         None
     );
     assert_eq!(
-        when(&["personal", "studio"], &[], &["/repos/board"]).not_narrowing(&parent),
+        when(&[HOME, STUDIO], &["crumbkit/board"], &["/repos"]).not_narrowing(&parent),
         None
     );
-    assert_eq!(
-        when(&["personal", "studio"], &["crumbkit/board"], &["/repos"]).not_narrowing(&parent),
-        None
-    );
-    let same = when(&["studio", "personal"], &[], &["/repos"]).not_narrowing(&parent);
+    let same = when(&[STUDIO, HOME], &[], &["/repos"]).not_narrowing(&parent);
     assert!(same.unwrap().contains("no facet more narrowly"));
-    let wider = when(&["personal", "garden"], &[], &["/repos"]).not_narrowing(&parent);
-    assert!(wider.unwrap().contains("board garden"));
-    let dropped = when(&["personal"], &[], &[]).not_narrowing(&parent);
+    let wider = when(&[HOME, GARDEN], &[], &["/repos"]).not_narrowing(&parent);
+    assert!(wider.unwrap().contains(&format!("board {GARDEN}")));
+    let dropped = when(&[HOME], &[], &[]).not_narrowing(&parent);
     assert!(dropped.unwrap().contains("leaves out path"));
-    let outside = when(&["personal"], &[], &["/notes"]).not_narrowing(&parent);
+    let outside = when(&[HOME], &[], &["/notes"]).not_narrowing(&parent);
     assert!(outside.unwrap().contains("path /notes"));
     assert_eq!(
-        when(&["studio"], &[], &[]).not_narrowing(&When::default()),
+        when(&[STUDIO], &[], &[]).not_narrowing(&When::default()),
         None
     );
     assert!(When::default().not_narrowing(&When::default()).is_some());
@@ -195,24 +209,16 @@ fn names(applied: &[Applied]) -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn a_refines_chain_shows_its_most_specific_member_and_siblings_are_both_shown_and_marked() {
-    let session = facets("personal", Some("crumbkit/board"), &["/repos/board"]);
+    let session = facets(HOME, Some("crumbkit/board"), &["/repos/board"]);
     let all = [
         held("a-base", None, None),
-        held(
-            "b-personal",
-            Some(when(&["personal"], &[], &[])),
-            Some("a-base"),
-        ),
+        held("b-personal", Some(when(&[HOME], &[], &[])), Some("a-base")),
         held(
             "c-board",
-            Some(when(&["personal"], &["crumbkit/board"], &[])),
+            Some(when(&[HOME], &["crumbkit/board"], &[])),
             Some("b-personal"),
         ),
-        held(
-            "d-studio",
-            Some(when(&["studio"], &[], &[])),
-            Some("a-base"),
-        ),
+        held("d-studio", Some(when(&[STUDIO], &[], &[])), Some("a-base")),
         held(
             "e-path",
             Some(when(&[], &[], &["/repos/board"])),
@@ -236,7 +242,7 @@ fn a_refines_chain_shows_its_most_specific_member_and_siblings_are_both_shown_an
             ("f-alone".to_owned(), vec![]),
         ]
     );
-    let studio = resolve(&found, &facets("studio", None, &[]), None);
+    let studio = resolve(&found, &facets(STUDIO, None, &[]), None);
     assert_eq!(
         names(&studio),
         [
@@ -269,7 +275,7 @@ fn roles_and_priority_order_the_preferences_and_a_role_s_own_come_first() {
             held,
         })
         .collect();
-    let session = facets("personal", None, &[]);
+    let session = facets(HOME, None, &[]);
     let order = |role| {
         resolve(&found, &session, role)
             .into_iter()
@@ -295,7 +301,7 @@ fn applied(count: usize, description: &str) -> Vec<Applied> {
 
 #[test]
 fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
-    let session = facets("personal", None, &[]);
+    let session = facets(HOME, None, &[]);
     let (text, shown) = block(&session, None, &applied(5, "Rule."), false, 0, 3, 9_000);
     assert_eq!((shown, text.matches("\n- ").count()), (3, 3));
     assert!(text.contains("2 more preferences are not shown"), "{text}");
@@ -320,10 +326,37 @@ fn the_block_keeps_its_count_and_byte_budgets_and_names_what_it_left_out() {
     let (text, shown) = block(&session, Some("lead"), &[], false, 2, 45, 9_000);
     assert_eq!(shown, 0);
     assert!(
-        text.starts_with("The owner's preferences for this session (board personal, role lead).")
+        text.starts_with(&format!(
+            "The owner's preferences for this session (board home, id {HOME}, role lead)."
+        )),
+        "{text}"
     );
     assert!(text.contains("2 files are in /preferences without being a typed preference"));
     assert!(text.contains("board preferences write") && text.contains("memory file"));
+    let no_id = Facets {
+        board: None,
+        ..session.clone()
+    };
+    let (text, _) = block(&no_id, None, &[], false, 0, 45, 9_000);
+    assert!(
+        text.starts_with(
+            "The owner's preferences for this session (board home, which holds no board id, so a \
+             preference that names a board does not apply; `board id show --apply` gives it one)."
+        ),
+        "{text}"
+    );
+    let outside = Facets {
+        name: None,
+        ..no_id
+    };
+    let (text, _) = block(&outside, None, &[], false, 0, 45, 9_000);
+    assert!(
+        text.starts_with(
+            "The owner's preferences for this session (no board holds this directory, so a \
+             preference that names a board does not apply)."
+        ),
+        "{text}"
+    );
 }
 
 #[test]
@@ -370,7 +403,7 @@ fn ranking_shares_words_as_the_home_script_did() {
 fn a_rendered_preference_reads_back_as_the_record_it_renders() {
     let mut preference: PreferenceRecord = serde_json::from_value(record()).unwrap();
     preference.description = "Say this: always # and \"quote\" it.".to_owned();
-    preference.when = Some(when(&["personal"], &["crumbkit/board"], &["/repos/board"]));
+    preference.when = Some(when(&[HOME], &["crumbkit/board"], &["/repos/board"]));
     preference.refines = Some("/preferences/all-prs.md".to_owned());
     preference.priority = Some(records::Priority::High);
     preference.roles = vec!["lead".to_owned()];
@@ -393,35 +426,55 @@ fn a_credential_is_found_and_ordinary_words_are_not() {
 const LEGACY: &str = "---\nname: ask-once\ndescription: \"Ask: one question.\"\nscope: all\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n";
 
 #[test]
-fn migration_adds_the_type_and_turns_scope_into_a_condition_keeping_every_other_byte() {
-    let (text, scope, becomes) = migrated(LEGACY, "ask-once", "personal").unwrap();
+fn migration_adds_the_type_and_turns_scope_into_a_condition_on_the_board_s_id_keeping_every_other_byte()
+ {
+    let (text, scope, becomes) = migrated(LEGACY, "ask-once", "personal", Some(HOME)).unwrap();
     assert_eq!((scope.as_str(), becomes.as_str()), ("all", "no when"));
     assert_eq!(
         text,
         "---\n$type: preferences/preference/v1\nname: ask-once\ndescription: \"Ask: one question.\"\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n"
     );
     let personal = LEGACY.replace("scope: all", "scope: personal");
-    let (text, _, becomes) = migrated(&personal, "ask-once", "personal").unwrap();
-    assert_eq!(becomes, "when.board: [personal]");
+    let (text, _, becomes) = migrated(&personal, "ask-once", "personal", Some(HOME)).unwrap();
+    assert_eq!(becomes, format!("when.board: [{HOME}]"));
     assert!(
-        text.contains("\nwhen:\n  board: [personal]\npriority: high\n"),
+        text.contains(&format!("\nwhen:\n  board: [{HOME}]\npriority: high\n")),
         "{text}"
     );
     let read = board_model::frontmatter(text.as_bytes()).unwrap().unwrap();
-    assert_eq!(read["when"], json!({"board": ["personal"]}));
+    assert_eq!(read["when"], json!({"board": [HOME]}));
     let studio = LEGACY.replace("scope: all", "scope: studio");
     assert_eq!(
-        migrated(&studio, "ask-once", "studio").unwrap().2,
-        "when.board: [studio]"
+        migrated(&studio, "ask-once", "studio", Some(STUDIO))
+            .unwrap()
+            .2,
+        format!("when.board: [{STUDIO}]")
+    );
+    // A board that holds no id still migrates a file that names no board.
+    assert_eq!(
+        migrated(LEGACY, "ask-once", "studio", None).unwrap().2,
+        "no when"
     );
 }
 
 #[test]
 fn migration_refuses_each_file_a_record_cannot_hold() {
-    let refused = |text: &str, stem: &str| migrated(text, stem, "personal").unwrap_err();
+    let refused =
+        |text: &str, stem: &str| migrated(text, stem, "personal", Some(HOME)).unwrap_err();
     assert!(
         refused(&LEGACY.replace("scope: all", "scope: studio"), "ask-once")
             .contains("scope studio")
+    );
+    let unnamed = migrated(
+        &LEGACY.replace("scope: all", "scope: studio"),
+        "ask-once",
+        "studio",
+        None,
+    )
+    .unwrap_err();
+    assert!(
+        unnamed.contains("holds no board id") && unnamed.contains("board id show --apply"),
+        "{unnamed}"
     );
     assert!(refused(LEGACY, "ask-twice").contains("is not its file's name"));
     assert!(refused(&LEGACY.replace("scope: all\n", ""), "ask-once").contains("no scope"));
@@ -440,7 +493,7 @@ fn migration_refuses_each_file_a_record_cannot_hold() {
 }
 
 #[test]
-fn a_board_other_than_the_personal_board_is_named_by_its_directory() {
+fn a_board_other_than_the_personal_board_is_labelled_by_its_directory() {
     assert_eq!(
         board_name(Some(Path::new("/Users/ana/Code/board/studio"))),
         "studio"
@@ -453,7 +506,7 @@ fn a_board_other_than_the_personal_board_is_named_by_its_directory() {
 /// copy of this header: at most 400 words of fixed text, and 60 a line.
 #[test]
 fn the_block_s_fixed_text_and_each_line_keep_the_mod_context_budget() {
-    let session = facets("personal", None, &[]);
+    let session = facets(HOME, None, &[]);
     let words = |text: &str| text.split_whitespace().count();
     for (role, mark, skipped) in [(None, false, 0), (Some("orchestrator"), true, 2)] {
         let (fixed, _) = block(&session, role, &[], mark, skipped, 45, 9_000);

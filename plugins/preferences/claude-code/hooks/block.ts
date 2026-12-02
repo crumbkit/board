@@ -28,10 +28,11 @@ function failure(stdout: string): { code: string; message: string } | null {
 export function parseLoad(exitCode: number, stdout: string, stderr: string): Loaded {
   if (exitCode === 0) {
     try {
-      const output = (JSON.parse(stdout) as { data?: { output?: { text?: unknown; facets?: { board?: unknown } } } }).data?.output
+      const output = (JSON.parse(stdout) as { data?: { output?: { text?: unknown; facets?: { name?: unknown; board?: unknown } } } })
+        .data?.output
       if (typeof output?.text === 'string') {
-        const board = typeof output.facets?.board === 'string' ? output.facets.board : 'unknown'
-        return { kind: 'read', board, text: output.text }
+        const text = (value: unknown) => (typeof value === 'string' ? value : null)
+        return { kind: 'read', name: text(output.facets?.name), board: text(output.facets?.board), text: output.text }
       }
     } catch {
       // read as a failure below

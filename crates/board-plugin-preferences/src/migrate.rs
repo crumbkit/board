@@ -66,12 +66,15 @@ pub(crate) struct Output {
 }
 
 /// The file `text`, at `/preferences/<stem>.md` in the board named
-/// `board`, as a typed preference, with its legacy scope and the
-/// condition it becomes; or why it cannot be one.
+/// `board` whose id is `id`, as a typed preference, with its legacy scope
+/// and the condition it becomes; or why it cannot be one. A legacy scope
+/// names a board by the name the home script gave it, and the record
+/// names it by its id.
 pub(crate) fn migrated(
     text: &str,
     stem: &str,
     board: &str,
+    id: Option<&str>,
 ) -> Result<(String, String, String), String> {
     let rest = text.strip_prefix("---\n").ok_or("it has no frontmatter")?;
     let mut at = 0;
@@ -117,10 +120,16 @@ pub(crate) fn migrated(
         return Err("it has no date".to_owned());
     }
     let scope = text_of("scope").ok_or("it has no scope")?;
-    let becomes = match scope {
-        "all" => String::new(),
-        named if named == board => format!("when:\n  board: [{named}]\n"),
-        other => {
+    let becomes = match (scope, id) {
+        ("all", _) => String::new(),
+        (named, Some(id)) if named == board => format!("when:\n  board: [{id}]\n"),
+        (named, None) if named == board => {
+            return Err(format!(
+                "its scope {named} names this board, which holds no board id to name in \
+                 when.board; run `board id show --apply` to give it one"
+            ));
+        }
+        (other, _) => {
             return Err(format!(
                 "its scope {other} is neither all nor this board's name, {board}"
             ));
@@ -145,10 +154,9 @@ pub(crate) fn migrated(
     }
     PreferenceRecord::deserialize(&check)
         .map_err(|error| format!("it is no preference once rewritten: {error}"))?;
-    let shown = if becomes.is_empty() {
-        "no when".to_owned()
-    } else {
-        format!("when.board: [{board}]")
+    let shown = match id {
+        Some(id) if !becomes.is_empty() => format!("when.board: [{id}]"),
+        _ => "no when".to_owned(),
     };
     Ok((written, scope.to_owned(), shown))
 }
@@ -159,6 +167,7 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         Ok(None) => PERSONAL.to_owned(),
         Ok(Some(_)) | Err(_) => board_name(host.board_root()),
     };
+    let id = host.board_id().map(|id| id.as_str().to_owned());
     let store = read(host, &board)?;
     let (untyped, left): (Vec<_>, Vec<_>) =
         (store.skipped.iter()).partition(|(row, _)| row.code == UNTYPED);
@@ -191,7 +200,7 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
             Ok(_) => Err("it is not a file".to_owned()),
             Err(error) => Err(error.refusal("get").message),
         };
-        let line = (text.and_then(|text| migrated(&text, stem, &board))).and_then(
+        let line = (text.and_then(|text| migrated(&text, stem, &board, id.as_deref()))).and_then(
             |(written, scope, becomes)| {
                 let line = json!({"path": row.path, "expect": blob, "text": written});
                 // Board's own check of the line, as --yes would put it.

@@ -1,6 +1,6 @@
-//! The facets of the session that called: the board it reads, the
-//! repository it is in, that repository's owner, and the logical paths of
-//! its directory. A preference's `when` matches against them.
+//! The facets of the session that called: the id of the board it reads,
+//! the repository it is in, that repository's owner, and the logical paths
+//! of its directory. A preference's `when` matches against them.
 
 use std::path::Path;
 
@@ -12,17 +12,21 @@ use serde::Serialize;
 
 use crate::records::When;
 
-/// The name of the personal board, as `when.board` names it.
+/// The name the output shows for the personal board.
 pub(crate) const PERSONAL: &str = "personal";
 
 /// What a preference's `when` is matched against.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Facets {
-    /// personal, or the name of the board the session reads; none when no
-    /// board holds the session's directory, as when a session outside
-    /// every board loads the personal board's preferences, so that no
-    /// preference that names a board applies.
+    /// The name the block shows for the board the session reads: personal,
+    /// or the last part of its root directory. None when no board holds
+    /// the session's directory, as when a session outside every board
+    /// loads the personal board's preferences. No preference matches it.
+    pub(crate) name: Option<String>,
+    /// The id of the board the session reads, which `when.board` matches.
+    /// None when no board holds the session's directory or the board holds
+    /// no id, so that no preference that names a board applies.
     pub(crate) board: Option<String>,
     /// The repository the session is in, as owner/name; none outside a
     /// GitHub repository.
@@ -33,8 +37,8 @@ pub(crate) struct Facets {
     pub(crate) paths: Vec<String>,
 }
 
-/// The name a board other than the personal board has: the last part of
-/// its root directory, lowercase, with every run of other characters than
+/// The name the output shows for a board other than the personal board:
+/// the last part of its root directory, lowercase, with every run of other characters than
 /// letters and digits made one `-`, such as `studio` for `~/Code/studio`.
 pub(crate) fn board_name(root: Option<&Path>) -> String {
     let base = (root.and_then(Path::file_name))
@@ -76,8 +80,9 @@ pub(crate) fn personal(host: &dyn Host) -> Result<Option<Box<dyn Host + '_>>, Bo
     }
 }
 
-/// The name of the board `host` acts on, when `is_personal` says whether
-/// it is the personal board.
+/// The name the output shows for the board `host` acts on, when
+/// `is_personal` says whether it is the personal board. Two boards can
+/// share it, so nothing matches on it; `when.board` matches the board's id.
 pub(crate) fn own_name(host: &dyn Host, is_personal: bool) -> String {
     if is_personal {
         PERSONAL.to_owned()
@@ -92,7 +97,11 @@ pub(crate) fn own_name(host: &dyn Host, is_personal: bool) -> String {
 pub(crate) fn facets(host: &dyn Host, is_personal: bool) -> Facets {
     let paths = paths(host);
     let outside = host.settings().caller.is_some() && paths.is_empty();
-    let board = (!outside).then(|| own_name(host, is_personal));
+    let name = (!outside).then(|| own_name(host, is_personal));
+    let board = (!outside)
+        .then(|| host.board_id())
+        .flatten()
+        .map(|id| id.as_str().to_owned());
     let (repo, org) = match host.caller_remote() {
         Origin::Url(url) => match github_remote(&url) {
             Some((owner, name)) => (Some(format!("{owner}/{name}")), Some(owner.to_lowercase())),
@@ -101,6 +110,7 @@ pub(crate) fn facets(host: &dyn Host, is_personal: bool) -> Facets {
         Origin::Outside | Origin::Unread(_) => (None, None),
     };
     Facets {
+        name,
         board,
         repo,
         org,

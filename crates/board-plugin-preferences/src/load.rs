@@ -258,13 +258,17 @@ pub(crate) fn line(row: &Applied, mark: bool) -> String {
 /// The block's first paragraph.
 fn header(facets: &Facets, role: Option<&str>, mark: bool) -> String {
     let who = role.map_or_default(|role| format!(", role {role}"));
-    let board = facets.board.as_ref().map_or_else(
-        || {
+    let board = match (&facets.name, &facets.board) {
+        (None, _) => {
             "no board holds this directory, so a preference that names a board does not apply"
                 .to_owned()
-        },
-        |board| format!("board {board}"),
-    );
+        }
+        (Some(name), Some(id)) => format!("board {name}, id {id}"),
+        (Some(name), None) => format!(
+            "board {name}, which holds no board id, so a preference that names a board does not \
+             apply; `board id show --apply` gives it one"
+        ),
+    };
     let read = if mark {
         "Read one's full text with `board get /preferences/<name>.md`, or with `board --personal get` \
          for one marked (personal)."

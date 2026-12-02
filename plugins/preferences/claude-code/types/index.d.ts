@@ -4,7 +4,8 @@
  * session's directory and no personal board is named.
  */
 export type Loaded =
-  | { kind: 'read'; board: string; text: string }
+  /** `name` is the board's name as the block shows it and `board` its id; each is null when load gave none. */
+  | { kind: 'read'; name: string | null; board: string | null; text: string }
   | { kind: 'failed'; code: string; message: string }
   | { kind: 'none' }
 

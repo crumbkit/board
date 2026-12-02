@@ -15,7 +15,7 @@ const whole = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 
 // The header preferences.load writes, as board-cli's load module writes it.
 const HEADER =
-  "The owner's preferences for this session (board personal). Each line gives a preference's name and its " +
+  "The owner's preferences for this session (board personal, id 01h8xgjwbwbkphmq0aqfj1kzy6). Each line gives a preference's name and its " +
   "rule, cut at 150 characters. Read one's full text with `board get /preferences/<name>.md`. A line marked " +
   'with conflicts names preferences that refine the same rule and both apply; ask the owner which holds. When ' +
   'the owner corrects you or states a lasting preference, run `board preferences write`, which replaces the ' +
@@ -30,7 +30,7 @@ const LINES = [
 ]
 const block = (items: number[]) => HEADER + items.map(index => `${LINES[index]}\n`).join('')
 const report = (text: string) =>
-  JSON.stringify({ schema: 'board/call-report/v2', data: { plugin: 'preferences', capability: 'load', output: { facets: { board: 'personal' }, text } } })
+  JSON.stringify({ schema: 'board/call-report/v2', data: { plugin: 'preferences', capability: 'load', output: { facets: { name: 'personal', board: '01h8xgjwbwbkphmq0aqfj1kzy6' }, text } } })
 const NOT_FOUND = JSON.stringify({ schema: 'board/failure/v1', code: 'board::config::not_found', message: 'no board holds /tmp/x' })
 
 type Answer = { exitCode: number; stdout: string; stderr?: string } | 'throws'
@@ -61,6 +61,12 @@ test('a session in a board starts with the block load wrote, read once in its di
   expect(ran[0]?.slice(-4)).toEqual(['board', '--json', 'call', 'preferences.load'])
   expect(context.blocks.map(b => b.name)).toEqual(['claudeMd', 'boardPreferences'])
   expect(context.blocks[1]?.text).toBe(block([0, 1]).trimEnd())
+  expect(parseLoad(0, report(block([0])), '')).toEqual({
+    kind: 'read',
+    name: 'personal',
+    board: '01h8xgjwbwbkphmq0aqfj1kzy6',
+    text: block([0]),
+  })
 })
 
 test('a directory no board holds loads the personal board, and no personal board adds no block', async ($, on) => {

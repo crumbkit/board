@@ -9,8 +9,30 @@ use std::path::PathBuf;
 
 use super::*;
 
-/// The name the plugin gives the second board, by its directory.
+/// The name the plugin shows for the second board, by its directory.
 const TEAM: &str = "team";
+/// The personal board's id, which `when.board` names it by.
+const HOME_ID: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+/// The second board's id.
+const TEAM_ID: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// `when.board` naming the board whose id is `id`, as frontmatter lines.
+fn on_board(id: &str) -> String {
+    format!("when:\n  board: [{id}]\n")
+}
+
+/// Gives the board at `directory` the id `id` in its settings, keeping the
+/// plugins it enables.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the settings are rewritten in place, as `board upgrade apply` writes an id"
+)]
+fn identify(directory: &Path, id: &str) {
+    let file = directory.join(".board/board.json");
+    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    config["min_board"] = json!({"board_id": id});
+    std::fs::write(file, config.to_string()).unwrap();
+}
 
 /// The personal board and a second board in a directory named [`TEAM`],
 /// both enabling the preferences plugin, both listed in the known boards
@@ -33,6 +55,8 @@ fn boards() -> (Personal, tempfile::TempDir, PathBuf) {
         .xdg
         .write("board/config.json", Item::File(&known.to_string()));
     personal.enable(&team, &["preferences"]);
+    identify(personal.board.workdir(), HOME_ID);
+    identify(&team, TEAM_ID);
     (personal, parent, team)
 }
 
@@ -166,22 +190,23 @@ fn a_session_loads_the_preferences_of_the_board_that_holds_its_directory_and_the
         .write("preferences/a-all.md", &preference("a-all", ""))
         .write(
             "preferences/b-personal.md",
-            &preference("b-personal", "when:\n  board: [personal]\n"),
+            &preference("b-personal", &on_board(HOME_ID)),
         )
         .write("preferences/old.md", &legacy("old", "all"));
     put(
         &team,
         "preferences/c-team.md",
-        &preference("c-team", "when:\n  board: [team]\n"),
+        &preference("c-team", &on_board(TEAM_ID)),
     );
     put(
         &team,
         "preferences/d-other.md",
-        &preference("d-other", "when:\n  board: [personal]\n"),
+        &preference("d-other", &on_board(HOME_ID)),
     );
 
     let at_home = personal.answered(personal.board.workdir(), "load", &json!({}));
-    assert_eq!(at_home["facets"]["board"], "personal");
+    assert_eq!(at_home["facets"]["board"], HOME_ID);
+    assert_eq!(at_home["facets"]["name"], "personal");
     assert_eq!(
         shown(&at_home),
         rows(&[("a-all", "personal"), ("b-personal", "personal")])
@@ -201,7 +226,8 @@ fn a_session_loads_the_preferences_of_the_board_that_holds_its_directory_and_the
     );
 
     let in_team = personal.answered(&team, "load", &json!({}));
-    assert_eq!(in_team["facets"]["board"], TEAM);
+    assert_eq!(in_team["facets"]["board"], TEAM_ID);
+    assert_eq!(in_team["facets"]["name"], TEAM);
     assert_eq!(
         shown(&in_team),
         rows(&[("a-all", "personal"), ("c-team", TEAM)])
@@ -222,7 +248,7 @@ fn a_directory_in_no_board_is_refused_and_with_personal_loads_only_the_preferenc
         .write("preferences/a-all.md", &preference("a-all", ""))
         .write(
             "preferences/b-personal.md",
-            &preference("b-personal", "when:\n  board: [personal]\n"),
+            &preference("b-personal", &on_board(HOME_ID)),
         );
     let nowhere = tempfile::tempdir().unwrap();
     let (code, refused) = personal.preferences(nowhere.path(), false, "load", &json!({}));
@@ -233,7 +259,7 @@ fn a_directory_in_no_board_is_refused_and_with_personal_loads_only_the_preferenc
     let output = &document["data"]["output"];
     assert_eq!(
         output["facets"],
-        json!({"board": null, "repo": null, "org": null, "paths": []})
+        json!({"name": null, "board": null, "repo": null, "org": null, "paths": []})
     );
     assert_eq!(shown(output), rows(&[("a-all", "personal")]));
     let text = output["text"].as_str().unwrap();
@@ -261,7 +287,7 @@ fn a_repository_a_board_mounts_gives_its_path_and_remote_as_facets() {
             &preference("elsewhere", "when:\n  path: [/notes]\n"),
         );
     let output = personal.answered(&library.workdir().join("docs"), "load", &json!({}));
-    assert_eq!(output["facets"]["board"], "personal");
+    assert_eq!(output["facets"]["board"], HOME_ID);
     assert!(
         (output["facets"]["paths"].as_array().unwrap()).contains(&json!("/repos/lib/docs")),
         "{output}"
@@ -281,7 +307,7 @@ fn a_refinement_replaces_its_parent_where_it_applies_and_a_role_adds_its_own() {
             "preferences/drafts-home.md",
             &preference(
                 "drafts-home",
-                "when:\n  board: [personal]\nrefines: /preferences/drafts.md\n",
+                &format!("{}refines: /preferences/drafts.md\n", on_board(HOME_ID)),
             ),
         )
         .write(
@@ -354,7 +380,7 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
     let home = personal.board.workdir();
     personal.write(
         "preferences/pull-request-size.md",
-        &preference("pull-request-size", "when:\n  board: [personal]\n").replace(
+        &preference("pull-request-size", &on_board(HOME_ID)).replace(
             "Rule pull-request-size.",
             "Keep every pull request small enough to review.",
         ),
@@ -366,8 +392,17 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
     };
     let unset = json!({"name": "unset", "description": "A rule.", "text": "Why."});
     refused(&unset, "preferences::write::where_unset");
+    let (_, document) = personal.preferences(home, false, "write", &unset);
+    assert!(
+        document.to_string().contains(HOME_ID),
+        "the hint names this board's id: {document}"
+    );
     refused(
-        &json!({"name": "both", "description": "A rule.", "text": "Why.", "when": {"board": ["personal"]}, "everywhere": true}),
+        &json!({"name": "by-name", "description": "A rule.", "text": "Why.", "when": {"board": ["personal"]}}),
+        "board::plugin::bad_input",
+    );
+    refused(
+        &json!({"name": "both", "description": "A rule.", "text": "Why.", "when": {"board": [HOME_ID]}, "everywhere": true}),
         "preferences::write::when_and_everywhere",
     );
     let titles = json!({"name": "pull-request-titles", "description": "Name every pull request by what it does.", "text": "Why.", "everywhere": true});
@@ -395,7 +430,7 @@ fn write_refuses_a_secret_a_near_subject_and_a_refinement_that_does_not_narrow_a
     leaky["text"] = json!("Never print a token.");
     personal.answered(home, "write", &leaky);
     wider.as_object_mut().unwrap().remove("everywhere");
-    wider["when"] = json!({"board": ["personal"], "repo": ["crumbkit/board"]});
+    wider["when"] = json!({"board": [HOME_ID], "repo": ["crumbkit/board"]});
     let narrower = personal.answered(home, "write", &wider);
     assert_eq!(narrower["path"], "/preferences/size-everywhere.md");
     let file = std::fs::read_to_string(home.join("preferences/size-everywhere.md")).unwrap();
@@ -430,7 +465,7 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
         dry["files"],
         json!([
             {"path": "/preferences/a-all.md", "scope": "all", "becomes": "no when"},
-            {"path": "/preferences/b-personal.md", "scope": "personal", "becomes": "when.board: [personal]"},
+            {"path": "/preferences/b-personal.md", "scope": "personal", "becomes": format!("when.board: [{HOME_ID}]")},
         ])
     );
     assert_eq!(dry["refused"][0]["path"], "/preferences/c-studio.md");
@@ -468,7 +503,7 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
         after,
         before
             .replacen("---\n", "---\n$type: preferences/preference/v1\n", 1)
-            .replace("scope: personal\n", "when:\n  board: [personal]\n")
+            .replace("scope: personal\n", &on_board(HOME_ID))
     );
     let again = personal.answered(home, "migrate", &json!({}));
     assert_eq!(
@@ -497,5 +532,56 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
             ("c-studio", TEAM),
             ("typed", "personal")
         ])
+    );
+}
+
+/// A board that holds no id matches no `when.board`, so its sessions get
+/// only the preferences that name no board, and migrate refuses a scope
+/// that names it. Once the board holds an id, both pass.
+#[test]
+fn a_board_that_holds_no_id_matches_no_when_board_and_migrate_refuses_a_scope_naming_it_until_it_holds_one()
+ {
+    let (personal, _parent, team) = boards();
+    put(
+        &team,
+        ".board/board.json",
+        r#"{"$type": "board/config/v1", "commit_on_put": false}"#,
+    );
+    personal.enable(&team, &["preferences"]);
+    personal.write("preferences/a-all.md", &preference("a-all", ""));
+    put(
+        &team,
+        "preferences/c-team.md",
+        &preference("c-team", &on_board(TEAM_ID)),
+    );
+    put(&team, "preferences/d-legacy.md", &legacy("d-legacy", TEAM));
+    let unnamed = personal.answered(&team, "load", &json!({}));
+    assert_eq!(unnamed["facets"]["board"], Value::Null);
+    assert_eq!(unnamed["facets"]["name"], TEAM);
+    assert_eq!(shown(&unnamed), rows(&[("a-all", "personal")]));
+    let text = unnamed["text"].as_str().unwrap();
+    assert!(text.contains("which holds no board id"), "{text}");
+    let dry = personal.answered(&team, "migrate", &json!({}));
+    assert_eq!(
+        dry["refused"][0]["path"], "/preferences/d-legacy.md",
+        "{dry}"
+    );
+    assert!(
+        (dry["refused"][0]["why"].as_str().unwrap()).contains("board id show --apply"),
+        "{dry}"
+    );
+
+    identify(&team, TEAM_ID);
+    let named = personal.answered(&team, "load", &json!({}));
+    assert_eq!(named["facets"]["board"], TEAM_ID);
+    assert_eq!(
+        shown(&named),
+        rows(&[("a-all", "personal"), ("c-team", TEAM)])
+    );
+    let dry = personal.answered(&team, "migrate", &json!({}));
+    assert_eq!(dry["refused"], json!([]), "{dry}");
+    assert_eq!(
+        dry["files"][0]["becomes"],
+        format!("when.board: [{TEAM_ID}]")
     );
 }

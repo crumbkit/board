@@ -40,7 +40,7 @@ The full text: the rule, why the owner wants it, and how to apply it.
 - `name` equals the file's stem.
 - `description` is the rule in one line of at most 500 characters.
 - `date` is the day the owner stated or last changed it.
-- `when` sets any of `board` (`personal`, or another board's name), `repo`
+- `when` sets any of `board` (a board's id, as `board id show` prints it), `repo`
   (`owner/name`), `org` (an owner, lowercase) and `path` (a logical path
   prefix). Each takes one value or a list, and a list matches any of its
   values. Left out, the preference applies wherever its board is read.
@@ -61,8 +61,9 @@ The full text: the rule, why the owner wants it, and how to apply it.
   that could not be read, such as a personal board Board cannot find. It
   reads the board the call opened and the personal board. When no board
   holds or mounts the caller's directory, as when a session outside every
-  board runs `board --personal preferences load`, the `board` facet is
-  null and no preference that sets `when.board` applies.
+  board runs `board --personal preferences load`, or the board holds no
+  id, the `board` facet is null and no preference that sets `when.board`
+  applies. `facets.name` is the name the block shows for the board.
 - `find --words <words>` lists at most 10 preferences of the session's
   board and the personal board that share words with `words`, each with
   its `score`, the share of words both hold.
@@ -81,7 +82,9 @@ The full text: the rule, why the owner wants it, and how to apply it.
   in `files`, with its legacy `scope` and what it `becomes`, and each file
   it cannot type in `refused`, which includes each file Board's own check
   of the rewritten file refuses. With `--yes` it writes them all in one bulk
-  commit, or refuses and writes nothing when any file is refused. `typed`
+  commit, or refuses and writes nothing when any file is refused. A scope
+  that names the board becomes `when.board` with the board's id, and is
+  refused when the board holds none. `typed`
   counts the files already typed, which it leaves.
 
 ## Codes
