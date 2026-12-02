@@ -2,6 +2,7 @@
 // owner read from them. Pure functions, so the tests can pin every word.
 
 import type { Checked, Kind, Rule, StateBadge, Warning } from '../types'
+import { HOW_TO_READ, line, nameLine } from './lines'
 
 /**
  * The speed check, which session start runs detached: the shell returns at
@@ -62,7 +63,7 @@ function failure(exitCode: number, stdout: string, stderr: string): { code: stri
   return { code: `exit ${exitCode}`, message: text || 'board printed nothing' }
 }
 
-type Stated = { rule: string; requirement: string; kind?: string; state?: string; close?: string }
+type Stated = { rule: string; requirement: string; kind?: string; state?: string; close?: string; paths?: unknown }
 type Measured = Stated & { budget: string; used: number; max: number; unreadable?: unknown[] }
 type Pinned = Stated & { at_least: string; behind?: unknown[]; unreadable?: unknown[] }
 type Zeroed = Stated & {
@@ -164,15 +165,15 @@ function zeroes(z: Zeroed): string {
   return `${values.join(', ')} in ${z.run}${z.age_s === null ? '' : `, ${age(z.age_s)}`}${stale}`
 }
 
+/** A stated rule's path patterns, when rules.check gives any. */
+function globs(s: Stated): { paths?: string[] } {
+  const paths = Array.isArray(s.paths) ? s.paths.filter((p): p is string => typeof p === 'string') : []
+  return paths.length > 0 ? { paths } : {}
+}
+
 /** An obligation's `close` line, as the rules plugin gives it; nothing for a standing rule. */
 function closing(c: Stated): { close?: string } {
   return typeof c.close === 'string' ? { close: c.close } : {}
-}
-
-/** A rule's line in a list, with an obligation's close line indented beneath it. */
-function line(c: Rule): string {
-  const head = `- ${c.rule}: ${c.requirement}${c.usage ? ` (now ${c.usage})` : ''}${c.described ? ' (described)' : ''}`
-  return c.close ? `${head}\n  ${c.close}` : head
 }
 
 /**
@@ -247,6 +248,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       rule: s.rule,
       requirement: s.requirement,
       ...(s.state === 'described' ? { described: true } : {}),
+      ...globs(s),
       ...closing(s),
     }))
     const warnings = (Array.isArray(found.warnings) ? (found.warnings as Warning[]) : []).filter(
@@ -310,16 +312,14 @@ export function contextText(checked: Checked): string | null {
   }
   const warns = warnings(checked)
   if (checked.rules.length === 0 && warns === '') return null
-  const lines = checked.rules.map(line)
+  const lines = checked.rules.map(nameLine)
   const from =
     checked.at === undefined
       ? ''
       : checked.stale !== undefined
         ? ` ${staleText(checked.root, checked.at, checked.stale)}`
         : ` These are from the check at ${checkedAt(checked.at)}. A fresh check runs now, and this session is told if it finds other rules.`
-  const intro =
-    `The board's rules state requirements on files in ${checked.root}. Follow each one that applies to a ` +
-    `file you change. \`board get <rule>\` shows which files a rule names.${from}`
+  const intro = `The board's rules state requirements on files in ${checked.root}. ${HOW_TO_READ}${from}`
   return paragraphs(intro, lines.join('\n'), warns)
 }
 
@@ -353,9 +353,7 @@ export function freshText(checked: Checked | null, root: string): string {
   }
   return (
     `The rules check for ${root} has answered since this session started, and these rules replace any listed before. ` +
-    paragraphs(
-      'Follow each one that applies to a file you change. `board get <rule>` shows which files a rule names.',
-      checked.rules.map(line).join('\n'),
+    paragraphs(HOW_TO_READ, checked.rules.map(nameLine).join('\n'),
       warnings(checked),
     )
   )
@@ -381,7 +379,8 @@ function isRule(value: unknown): value is Rule {
     KINDS.includes(String(r.kind)) &&
     optional('usage', 'string') &&
     optional('close', 'string') &&
-    optional('described', 'boolean')
+    optional('described', 'boolean') &&
+    (r.paths === undefined || (Array.isArray(r.paths) && r.paths.every(p => typeof p === 'string')))
   )
 }
 
@@ -436,7 +435,7 @@ export function sections(rules: readonly Rule[]): { heading: string; rules: Rule
 
 /** What the pane says under its sections. */
 export const REMINDER_NOTE =
-  'Editing a file adds a reminder for each rule on that file that this session was not told about.'
+  'Editing a file adds a reminder with the requirement of each rule on that file, once per session.'
 
 /** A state badge the owner configured: its label and the command whose first line of output is its value. */
 export type Configured = { label: string; argv: string[] }

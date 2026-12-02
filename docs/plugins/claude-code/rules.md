@@ -7,7 +7,9 @@ The engine waits for the start hook before the first request, and a check on
 a large board can take several seconds. So the mod keeps the last good answer
 for each repository root in its `$.store`, which Claude Code keeps on this
 machine across sessions. An entry holds the time of the check, each rule's
-path, kind, requirement, usage and close line, and the Board badge's name.
+path, kind, requirement, usage, path patterns and close line, and the Board
+badge's name. An entry an older mod wrote has no path patterns, and its
+rules print without them until the fresh check replaces it.
 The mod keeps the 16 roots checked most recently. It stores no failed answer,
 and it removes a root that no board holds.
 

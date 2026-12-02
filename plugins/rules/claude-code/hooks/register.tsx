@@ -153,9 +153,6 @@ async function speed($: EngineInterface, root: string) {
   }
 }
 
-/** The rules the context block names. */
-const toldBy = (answer: Checked | null) => (answer?.kind === 'read' ? answer.rules.map(c => c.rule) : [])
-
 /** Runs rules.check at the repository root. */
 async function check($: EngineInterface, root: string): Promise<Checked | null> {
   try {
@@ -261,7 +258,8 @@ async function remember($: EngineInterface, root: string, entry: Remembered | nu
  * Keeps a check's answer for the session. A failure leaves remembered rules
  * in place and marks them as possibly out of date. Once the first message has
  * carried the block, an answer that tells other rules than it did, or that
- * failure, is appended as one hidden row.
+ * failure, is appended as one hidden row. The row names rules without their
+ * requirements, so it marks none as told.
  */
 async function settle($: EngineInterface, root: string, answer: Checked | null) {
   const before = await read($, checked)
@@ -275,12 +273,8 @@ async function settle($: EngineInterface, root: string, answer: Checked | null) 
     return
   }
   await update($, checked, () => answer)
-  if (!(await read($, sent)) || sameRules(before, answer)) {
-    await update($, told, all => ({ ...all, '': toldBy(answer) }))
-    return
-  }
+  if (!(await read($, sent)) || sameRules(before, answer)) return
   await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: freshText(answer, root) }] } })
-  await update($, told, all => ({ ...all, '': toldBy(answer) }))
 }
 
 /** Checks the root, its upgrade and the badges, keeps them for the session, and remembers a good check. */
@@ -302,7 +296,7 @@ async function refresh($: EngineInterface, cwd: string, root: string) {
 // over when the module reloads.
 const forPath = new Map<string, Rule[] | null>()
 
-/** Appends a hidden row naming each rule on `file` the conversation was not told about. */
+/** Appends a hidden row giving the requirement of each rule on `file` the conversation has not been given. */
 // The path goes to board relative to the root, so a file in a directory that
 // does not exist yet is looked up too. A file outside the root, or a session
 // in a repository no board holds, runs nothing.
@@ -359,15 +353,16 @@ export const register: Register = on => {
   })
 
   // One block, which the engine sends in the first request and again after a
-  // compaction or /clear. The rows that named other rules are gone then, so
-  // the main conversation counts as told only what the block says. `sent` is
+  // compaction or /clear. The rows that gave requirements are gone then, and
+  // the block names rules without theirs, so the main conversation counts as
+  // told no rule's requirement until an edit gives it. `sent` is
   // set before `checked` is read, so a check that settles in between appends
   // its row rather than being lost.
   on('prompt.context', async ($, e, next) => {
     const context = await next(e)
     await update($, sent, () => true)
     const answer = await read($, checked)
-    await update($, told, all => ({ ...all, '': toldBy(answer) }))
+    await update($, told, all => ({ ...all, '': [] }))
     const text = answer === null ? null : contextText(answer)
     const upgraded = await read($, upgrade)
     const notes = await read($, upgradeNotes)

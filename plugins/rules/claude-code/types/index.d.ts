@@ -12,6 +12,8 @@ export type Rule = {
   described?: boolean
   /** For an obligation, how to close it, as the rules plugin gives it. */
   close?: string
+  /** The path patterns the rule names, when rules.check gives them; the session-start block prints them. */
+  paths?: string[]
 }
 
 /** Something `rules.check` says of a rule without failing it, such as `board::ref::unreadable`. */
@@ -59,7 +61,7 @@ declare module 'claude-code' {
     'board-rules': {
       /** The rules on the session's repository; null when no board holds it. */
       checked: Checked | null
-      /** The rules each conversation was told about, keyed by agent id, '' for the main one. */
+      /** The rules whose requirement each conversation was given, keyed by agent id, '' for the main one. */
       told: Record<string, string[]>
       /** The state badges read at session start. */
       state: StateBadge[]
