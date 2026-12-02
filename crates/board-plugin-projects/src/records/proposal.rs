@@ -96,7 +96,9 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Evidence {
+    /// Which typed reference pairs them.
     pub kind: EvidenceKind,
+    /// The record that makes the reference.
     #[schemars(with = "BoardPath")]
     pub record: String,
 }
@@ -121,12 +123,17 @@ pub enum EvidenceKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pointer {
+    /// The pointer's path.
     #[schemars(with = "BoardPath")]
     pub path: String,
+    /// Where the pointer leads.
     #[schemars(with = "BoardPath")]
     pub target: String,
+    /// The records whose typed references pass through the pointer.
     #[serde(default)]
     #[schemars(with = "Vec<BoardPath>")]
     pub refs: Vec<String>,
+    /// Rewrite those references to the target and name the `board rm`
+    /// that removes the pointer.
     pub delete: bool,
 }

@@ -127,6 +127,9 @@
     "crates/board-plugin-places/types/places/workspace-change/v1.schema.json": {
       "shape": "ea308437a88edac6e407d13de868fb6ac65b3355"
     },
+    "crates/board-plugin-places/types/places/workspace-project/v1.schema.json": {
+      "shape": "072063b9fa9738f4d6a01b44bb4a7b4c9ed29514"
+    },
     "crates/board-plugin-plans/types/plans/answer/v1.schema.json": {
       "shape": "1995b417c841e8596b4a07f4a98aa6a09de5ec03"
     },
@@ -12221,6 +12224,99 @@
         ]
       }
     },
+    "places.attach-project": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project"
+          ]
+        ]
+      },
+      "input.agent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.person": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.program": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.session": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "machine",
+            "path",
+            "project",
+            "replaced",
+            "workspace",
+            "workspace_id",
+            "written"
+          ]
+        ]
+      },
+      "output.machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.replaced": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.workspace_id": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
     "places.detach": {
       "input": {
         "type": [
@@ -12264,6 +12360,145 @@
         ]
       }
     },
+    "places.detach-project": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project"
+          ]
+        ]
+      },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "removed"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.removed": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
+    "places.here": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changes",
+            "machine",
+            "projects",
+            "workspace",
+            "workspace_id"
+          ]
+        ]
+      },
+      "output.changes": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.changes[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "change",
+            "path"
+          ]
+        ]
+      },
+      "output.changes[].change": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.changes[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "project"
+          ]
+        ]
+      },
+      "output.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.workspace": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.workspace_id": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "places.list": {
       "input": {
         "type": [
@@ -12271,6 +12506,11 @@
         ]
       },
       "input.all": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.archived": {
         "type": [
           "boolean"
         ]
@@ -12285,6 +12525,11 @@
           "string"
         ]
       },
+      "input.project": {
+        "type": [
+          "string"
+        ]
+      },
       "output": {
         "type": [
           "object"
@@ -12293,6 +12538,9 @@
           [
             "joins",
             "machine",
+            "projects",
+            "projects_total",
+            "projects_truncated",
             "total",
             "truncated"
           ]
@@ -12388,6 +12636,109 @@
       "output.machine": {
         "type": [
           "string"
+        ]
+      },
+      "output.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "machine",
+            "path",
+            "project",
+            "since",
+            "status",
+            "workspace",
+            "workspace_id"
+          ]
+        ]
+      },
+      "output.projects[].machine": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "status",
+            "title"
+          ]
+        ]
+      },
+      "output.projects[].project.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].project.status": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].project.title": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.projects[].since": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "live",
+          "replaced",
+          "archived",
+          "gone",
+          "unknown"
+        ]
+      },
+      "output.projects[].workspace": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects[].workspace_id": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.projects_total": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.projects_truncated": {
+        "type": [
+          "boolean"
         ]
       },
       "output.total": {
@@ -23034,6 +23385,8 @@
     "places::mxv::cut",
     "places::mxv::failed",
     "places::mxv::no_id",
+    "places::project::not_found",
+    "places::project::wrong_type",
     "places::record::unreadable",
     "places::workspace::no_id",
     "places::workspace::not_found",

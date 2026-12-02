@@ -112,8 +112,8 @@ fn manifest() -> Value {
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
         "description": "Projects at /projects/<name>.md that name their parent, repositories and \
-            root tasks. Use it to list projects or to see one with its tasks, questions and \
-            decisions.",
+            root tasks. Use it to list, show, add, edit or check projects, or to migrate project \
+            tasks and folders into project records.",
         "metadata": {"area": "planning"},
         "types": [Project::TYPE, Proposal::TYPE],
         "capabilities": [

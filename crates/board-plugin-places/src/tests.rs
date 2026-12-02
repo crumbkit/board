@@ -12,9 +12,11 @@ use serde_json::json;
 use super::*;
 
 mod commands;
+mod here;
 mod host;
 mod listing;
 mod machines;
+mod projects;
 mod workspaces;
 
 /// The committed schema file holds, byte for byte, the canonical JSON of
@@ -62,11 +64,21 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
     );
     assert_eq!(manifest.run, Vec::<String>::new());
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
-    assert_eq!(types, [WorkspaceChange::TYPE]);
+    assert_eq!(types, [WorkspaceChange::TYPE, WorkspaceProject::TYPE]);
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
         .collect();
-    assert_eq!(names, ["attach", "detach", "list"]);
+    assert_eq!(
+        names,
+        [
+            "attach",
+            "attach-project",
+            "detach",
+            "detach-project",
+            "here",
+            "list"
+        ]
+    );
     assert_eq!(super::manifest()["description"], skill_description());
 }
 
@@ -89,7 +101,8 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
     for capability in manifest["capabilities"].as_array().unwrap() {
         let input = &capability["inputSchema"];
         assert_eq!(input["additionalProperties"], false);
-        for (name, property) in input["properties"].as_object().unwrap() {
+        let properties = input["properties"].as_object();
+        for (name, property) in properties.into_iter().flatten() {
             let sentence = property["description"].as_str().unwrap();
             assert!(sentence.ends_with('.'), "{name}: {sentence}");
             described.push(format!("{}.{name}", capability["name"].as_str().unwrap()));
@@ -104,18 +117,57 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
             "attach.program",
             "attach.session",
             "attach.workspace",
+            "attach-project.agent",
+            "attach-project.person",
+            "attach-project.program",
+            "attach-project.project",
+            "attach-project.session",
+            "attach-project.workspace",
             "detach.change",
             "detach.workspace",
+            "detach-project.project",
+            "detach-project.workspace",
             "list.all",
+            "list.archived",
             "list.limit",
             "list.machine",
+            "list.project",
         ]
     );
 }
 
 fn compiled() -> board_validate::Schema {
-    let [(_, schema)] = <[_; 1]>::try_from(Places.schemas()).unwrap();
+    let [(_, schema), _] = <[_; 2]>::try_from(Places.schemas()).unwrap();
     board_validate::Schema::compile(schema).unwrap()
+}
+
+fn compiled_project() -> board_validate::Schema {
+    let [_, (record_type, schema)] = <[_; 2]>::try_from(Places.schemas()).unwrap();
+    assert_eq!(record_type.as_str(), WorkspaceProject::TYPE);
+    board_validate::Schema::compile(schema).unwrap()
+}
+
+#[test]
+fn the_project_join_schema_refuses_an_unknown_field_and_a_bad_id_and_admits_a_full_record() {
+    let schema = compiled_project();
+    let full = projects::project_join(&json!({"by": {"program": "claude-code", "person": "ana"}}));
+    schema.validate(&full).unwrap();
+    let unknown = projects::project_join(&json!({"branch": "fix-login"}));
+    assert_eq!(
+        schema.validate(&unknown).unwrap_err().code(),
+        Code::RecordInvalid
+    );
+    let short = projects::project_join(&json!({"workspace_id": "0123456789abcdef"}));
+    assert_eq!(
+        schema.validate(&short).unwrap_err().code(),
+        Code::RecordInvalid
+    );
+    let typed = Places.schemas().remove(1).1;
+    assert_eq!(
+        typed["properties"]["project"]["x-board-type"],
+        "projects/project/v1"
+    );
+    assert_eq!(typed["properties"]["workspace"].get("x-board-type"), None);
 }
 
 /// A join as `attach` writes it, with `fields` added or replacing its own.
@@ -195,7 +247,8 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_one_it_offers_runs() {
     assert_eq!(refused.code, "places::call::unknown_capability");
     assert_eq!(
         refused.message,
-        "places offers no capability prune; it offers attach, detach, list"
+        "places offers no capability prune; it offers attach, attach-project, detach, \
+         detach-project, here, list"
     );
     let known: CapabilityName = "list".parse().unwrap();
     host.mxv(&[], &[]);

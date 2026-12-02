@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 153] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 161] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -108,6 +108,14 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 153] = [
     ("plans/question/v2", "/question", UntilAdopted, "Prose"),
     ("plans/question/v2", "/recommendation", UntilAdopted, "Slug (audit row 33)"),
     ("plans/question/v2", "/why", UntilAdopted, "Prose"),
+    ("projects/proposal/v1", "/pointers/-/path", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/pointers/-/refs/-", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/pointers/-/target", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/projects/-/blocking/-", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/projects/-/candidates/-", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/projects/-/evidence/-/record", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/projects/-/folder", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
+    ("projects/proposal/v1", "/projects/-/task", Local, "a path in the board as the proposal read it at `made`, which applying the proposal may delete, so it is no reference that `board check` would hold to an entry"),
     ("prompts/prompt/v1", "/inputs/{key}", UntilAdopted, "Prose: an input's default text"),
     ("prompts/prompt/v1", "/purpose", UntilAdopted, "Prose"),
     ("prompts/prompt/v1", "/runs_in/directory", Local, "only prompts starts work in a directory given as an absolute, home or input path"),

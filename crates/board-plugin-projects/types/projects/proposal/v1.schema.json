@@ -103,7 +103,7 @@
       "description": "A record whose typed reference pairs a task with a folder.",
       "properties": {
         "kind": {
-          "description": "Which typed reference pairs them: a decision's `refs`, a question's\n`blocks`, or the keeper map's `projects[].task` and `tasks`.",
+          "description": "Which typed reference pairs them.",
           "enum": [
             "decision-refs",
             "question-blocks",
@@ -112,6 +112,7 @@
           "type": "string"
         },
         "record": {
+          "description": "The record that makes the reference.",
           "format": "board-path",
           "pattern": "^/",
           "type": "string"
@@ -128,15 +129,18 @@
       "description": "A pointer at `/projects/<name>` into another board, the records whose\ntyped references pass through it, and whether to delete it: rewrite\nthose references to its target and name the `board rm` that removes\nit, which only the owner may run.",
       "properties": {
         "delete": {
+          "description": "Rewrite those references to the target and name the `board rm`\nthat removes the pointer.",
           "type": "boolean"
         },
         "path": {
+          "description": "The pointer's path.",
           "format": "board-path",
           "pattern": "^/",
           "type": "string"
         },
         "refs": {
           "default": [],
+          "description": "The records whose typed references pass through the pointer.",
           "items": {
             "format": "board-path",
             "pattern": "^/",
@@ -145,6 +149,7 @@
           "type": "array"
         },
         "target": {
+          "description": "Where the pointer leads.",
           "format": "board-path",
           "pattern": "^/",
           "type": "string"

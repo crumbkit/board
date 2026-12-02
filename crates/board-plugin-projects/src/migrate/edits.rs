@@ -107,11 +107,7 @@ impl Edits {
             }
             // Board's paths are case-sensitive, and a JSON record's logical
             // path drops `.json`, so only a lowercase `.md` names Markdown.
-            #[expect(
-                clippy::case_sensitive_file_extension_comparisons,
-                reason = "Board paths are case-sensitive"
-            )]
-            let markdown = path.ends_with(".md");
+            let markdown = matches!(path.rsplit_once('.'), Some((_, "md")));
             if markdown {
                 let text = String::from_utf8_lossy(&report.bytes);
                 let mut keys: Vec<String> = (edit.changes.iter())

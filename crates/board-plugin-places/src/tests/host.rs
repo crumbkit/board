@@ -64,21 +64,21 @@ pub(crate) const SINCE: &str = "2026-11-20T09:00:00Z";
 pub(crate) const MACHINE: &str = "quokka";
 
 impl Real {
-    /// A board with the places and change schemas, on the machine
+    /// A board with every places schema and the change schema, on the machine
     /// `quokka`, called from no directory.
     pub(crate) fn new() -> Self {
         let board = Scenario::board();
         board.identified();
-        let (record_type, schema) = Places.schemas().remove(0);
-        board
-            .write(
+        for (record_type, schema) in Places.schemas() {
+            board.write(
                 &format!(".board/types/{}.schema.json", record_type.as_str()),
                 Item::File(board_model::canonical_json(&schema).as_str()),
-            )
-            .write(
-                ".board/types/changes/change/v2.schema.json",
-                Item::File(CHANGE_SCHEMA),
             );
+        }
+        board.write(
+            ".board/types/changes/change/v2.schema.json",
+            Item::File(CHANGE_SCHEMA),
+        );
         Self {
             board,
             settings: Settings {

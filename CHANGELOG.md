@@ -37,6 +37,22 @@
 - `board init --personal` suggests `board projects new` for a first
   project.
 
+||||||| 7c8a47459
+- A workspace joins a project through places. `board places attach-project
+  --project <name>` writes a `places/workspace-project/v1` record at
+  `/places/<machine>/<workspace>/projects/<name>`, finding the workspace as
+  `attach` does. It takes the project's name or `/projects/<name>.md`, and
+  refuses with `places::project::not_found` unless the project is a
+  `projects/project/v1` record or a folder under `/projects/`, and with
+  `places::project::wrong_type` when the path holds another record type.
+  `board places detach-project` removes the join. `board places here` names
+  the workspace that holds the caller's directory, its id, and its change
+  and project joins, with a null workspace outside every one. `board places
+  list` gains `projects`, `projects_total` and `projects_truncated`, one row
+  per project join with the project's title and status, and `--project`
+  keeps one project's joins. `list` now leaves out joins whose workspace is
+  archived, change joins included, and counts only the rows it shows;
+  `--archived` lists them as before.
 - A new built-in plugin, `projects`, reads projects. A project is a
   Markdown record at `/projects/<name>.md` whose frontmatter is a
   `projects/project/v1` record and whose body is its brief: `title`,
