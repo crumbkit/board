@@ -52,13 +52,28 @@ pub enum Named {
     Loader(String),
 }
 
-/// The owner's file as a host names it, and the board's root as the host
-/// found it when it was made for the plugin call, before the call read any
-/// record.
+/// The effects that send a board's work to GitHub, which every checkout of
+/// the repository trusts. While the owner's file lists any board, a call of
+/// one, and every call it makes, reads every board on, so a copy or clone of
+/// a listed board cannot push, open or merge its pull requests on labelled
+/// answers.
+pub const SENDS: [(&str, &str); 3] = [
+    ("github", "push"),
+    ("github", "pr-create"),
+    ("github", "merge"),
+];
+
+/// The owner's file as a host names it, the board's root as the host found
+/// it when it was made for the plugin call, before the call read any
+/// record, and the sending effect the call runs in.
 #[derive(Clone, Debug, Default)]
 pub struct SignedRoundsFile {
     pub named: Named,
     pub opened: Option<Root>,
+    /// The effect, one of [`SENDS`], that this call or a call that made it
+    /// runs, such as `github merge`: while the file lists any board, every
+    /// board reads on ([`SignedRoundsFile::called`]).
+    pub sending: Option<String>,
 }
 
 /// One board the file lists: its canonical root when listed, and the
@@ -181,6 +196,14 @@ impl SignedRounds {
         .or_else(|| (boards.iter().any(|each| each.path == canonical)).then_some("its path"));
         if let Some(how) = matched {
             let why = format!("the owner's file {shown} lists this board by {how}");
+            return Self::listed_on(why, entry, boards, before);
+        }
+        if let Some(sending) = &file.sending {
+            let why = format!(
+                "the owner's file {shown} lists {}, and `board {sending}` reads every board on \
+                 while it lists any",
+                counted(boards.len())
+            );
             return Self::listed_on(why, entry, boards, before);
         }
         let git = match &root.git {
@@ -321,61 +344,6 @@ impl SignedRounds {
     }
 }
 
-impl SignedRoundsFile {
-    /// The file at `path`, or none when Board found no owner's home.
-    #[must_use]
-    pub fn at(path: Option<PathBuf>) -> Self {
-        Self {
-            named: path.map_or(Named::NoOwnerHome, Named::At),
-            opened: None,
-        }
-    }
-
-    /// This file with the identities of the board's root at `root` and of
-    /// its repository's common git directory at `common` taken now, which a
-    /// host does when it is made for a plugin call, before the call reads
-    /// any record.
-    #[must_use]
-    pub fn opened_at(&self, root: &Path, common: &Path) -> Self {
-        Self {
-            named: self.named.clone(),
-            opened: Some(Root::opened(root, common)),
-        }
-    }
-
-    /// This file, untrusted when one of `names`, the variables of Board's
-    /// environment, makes the dynamic loader load other code into Board:
-    /// every `DYLD_` variable, and `LD_PRELOAD`, `LD_AUDIT` and
-    /// `LD_LIBRARY_PATH`. Such code could answer the passwd lookup with
-    /// another home, and so another file, so every board reads on. Code that
-    /// removes its variable before Board reads the environment, or a Board
-    /// built by someone else, is beyond what a check inside Board can see.
-    #[must_use]
-    pub fn loaded_by<'a>(self, names: impl IntoIterator<Item = &'a str>) -> Self {
-        let loads = |name: &&str| {
-            name.starts_with("DYLD_")
-                || matches!(*name, "LD_PRELOAD" | "LD_AUDIT" | "LD_LIBRARY_PATH")
-        };
-        match names.into_iter().find(loads) {
-            Some(name) => Self {
-                named: Named::Loader(name.to_owned()),
-                ..self
-            },
-            None => self,
-        }
-    }
-
-    /// The file's path as a reading names it.
-    fn shown(&self) -> String {
-        match &self.named {
-            Named::Unnamed => "(unnamed)".to_owned(),
-            Named::NoOwnerHome => "(no owner's home)".to_owned(),
-            Named::At(path) => path.display().to_string(),
-            Named::Loader(_) => "in the owner's home".to_owned(),
-        }
-    }
-}
-
 /// `count` boards, in words.
 fn counted(count: usize) -> String {
     if count == 1 {
@@ -387,6 +355,7 @@ fn counted(count: usize) -> String {
 
 mod file;
 mod git;
+mod named;
 mod root;
 
 #[cfg(test)]

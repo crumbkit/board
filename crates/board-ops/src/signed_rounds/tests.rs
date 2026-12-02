@@ -763,3 +763,43 @@ fn a_listed_entry_not_checked_before_the_deadline_leaves_sharing_in_doubt_and_on
     let found = sharing_within(&entries, &git, wait, Checked::at);
     assert!(matches!(found, Sharing::None), "{found:?}");
 }
+
+/// The owner's answer 17ba closes the copy route: while the file lists any
+/// board, `github push`, `github pr-create` and `github merge` read every
+/// board on, a board the file does not list included, and so does every
+/// call they make, such as the `changes.next` that merge runs. The twins:
+/// another capability reads an unlisted board off, and with no file or a
+/// file that lists no board those effects read off as before.
+#[test]
+fn a_sending_github_effect_reads_every_board_on_while_any_board_is_listed_and_off_with_none_listed()
+{
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    for capability in ["push", "pr-create", "merge"] {
+        let file = fixture.file().called("github", capability);
+        let read = SignedRounds::read(&file, &fixture.other);
+        assert!(read.on, "{capability}: {read:?}");
+        assert!(read.doubt.is_none(), "{read:?}");
+        assert!(
+            read.why.contains(&format!("`board github {capability}`")),
+            "{read:?}"
+        );
+    }
+    let nested = (fixture.file().called("github", "merge"))
+        .opened_at(&fixture.other, &fixture.other.join(".git"))
+        .called("changes", "next");
+    let read = SignedRounds::read(&nested, &fixture.other);
+    assert!(read.on, "{read:?}");
+    assert!(read.why.contains("`board github merge`"), "{read:?}");
+    for (plugin, capability) in [("changes", "next"), ("github", "ci"), ("git", "merge")] {
+        let file = fixture.file().called(plugin, capability);
+        let read = SignedRounds::read(&file, &fixture.other);
+        assert!(!read.on, "{plugin}.{capability}: {read:?}");
+    }
+    fixture.list(&[]);
+    let read = SignedRounds::read(&fixture.file().called("github", "merge"), &fixture.other);
+    assert!(!read.on, "{read:?}");
+    std::fs::remove_file(fixture.folder().join("signed-rounds.json")).unwrap();
+    let read = SignedRounds::read(&fixture.file().called("github", "merge"), &fixture.other);
+    assert!(!read.on, "{read:?}");
+}

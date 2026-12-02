@@ -201,9 +201,14 @@ impl Board {
                 known: plugins.known,
                 signing: plugins.signing.clone(),
                 // The identities of the root and of the repository's
-                // common git directory before the plugin reads any record.
+                // common git directory before the plugin reads any record,
+                // and the sending effect this call is or runs in.
                 signed_rounds: (plugins.signed_rounds)
-                    .opened_at(root, self.repository().common_dir()),
+                    .opened_at(root, self.repository().common_dir())
+                    .called(
+                        chosen.manifest.name.as_str(),
+                        chosen.capability().name.as_str(),
+                    ),
                 // This Board leads its plugins' groups, and the built-in
                 // runs in it, so a process plugin it calls leads its own.
                 leads: plugins.leads || environment.depth()? == 0,

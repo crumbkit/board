@@ -43,6 +43,10 @@ pub(super) struct Desk {
     root: tempfile::TempDir,
     pub(super) personal: Scenario,
     signer: Signer,
+    /// Whether the desk's runs read the owner's signed-rounds file beside
+    /// the signer's allowed signers file; otherwise they name none, and
+    /// every board reads on.
+    rounds: std::cell::Cell<bool>,
 }
 
 impl Desk {
@@ -53,6 +57,7 @@ impl Desk {
             root: tempfile::tempdir().unwrap(),
             personal: Scenario::new(),
             signer: Signer::new(),
+            rounds: std::cell::Cell::new(false),
         };
         for directory in ["home/config/board", "bin", "cache", "widgets"] {
             std::fs::create_dir_all(desk.root.path().join(directory)).unwrap();
@@ -129,6 +134,23 @@ impl Desk {
             "commit": self.git(at, &["rev-parse", "HEAD"]),
         });
         self.write("repos/team.json", &mount.to_string());
+    }
+
+    /// Writes the owner's signed-rounds file listing each folder at
+    /// `roots` by its canonical path, device and inode, and makes the
+    /// desk's runs read it.
+    pub(super) fn list_boards(&self, roots: &[&Path]) {
+        let boards: Vec<Value> = (roots.iter())
+            .map(|root| {
+                let canonical = root.canonicalize().unwrap();
+                let found = board_plugin::descriptor::identity(&canonical).unwrap();
+                json!({"path": canonical, "device": found.device, "inode": found.inode})
+            })
+            .collect();
+        let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
+        self.signer
+            .write("signed-rounds.json", Item::File(&file.to_string()));
+        self.rounds.set(true);
     }
 
     pub(super) fn home(&self) -> PathBuf {
@@ -295,7 +317,8 @@ impl Desk {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
-            signed_rounds: None,
+            signed_rounds: (self.rounds.get())
+                .then(|| self.signer.allowed().with_file_name("signed-rounds.json")),
             environment: board_plugin::Environment {
                 path: Some(self.path().into()),
                 home: Some(home.clone().into_os_string()),
