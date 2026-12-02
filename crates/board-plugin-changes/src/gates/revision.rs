@@ -7,11 +7,13 @@
 //! `plans/question/v2` blocking the change, names a revision in its
 //! `approves`; or a Touch ID approval of the revision it signed. The
 //! signature that covers the decision or answer must bind that revision.
-//! Any other decision or answer approves nothing, whatever its text says. An approval of a revision Board no longer reads
-//! lapses. The plan differs in substance when its typed answers differ,
-//! the text of its Outcome, Out of scope, UX or Data section differs once
-//! runs of whitespace are collapsed, or its `paths` add a path that is not a
-//! test, doc or CHANGELOG path (`amend::kind`); anything else is routine.
+//! Any other decision or answer approves nothing, whatever its text says.
+//! An approval of a revision Board no longer reads lapses. The plan
+//! differs in substance when its typed answers differ (a `gates` answer
+//! left out reads as none), the text of its Outcome, Out of scope, UX,
+//! Data or Gate changes section differs once runs of whitespace are
+//! collapsed, or its `paths` add a path that is not a test, doc or
+//! CHANGELOG path (`amend::kind`); anything else is routine.
 
 use std::collections::BTreeMap;
 
@@ -27,14 +29,16 @@ pub(crate) mod carried;
 
 /// The sections whose text an approval covers, by heading in lower case,
 /// with the heading as a reader writes it.
-const SUBSTANCE: [(&str, &str); 4] = [
+const SUBSTANCE: [(&str, &str); 5] = [
     ("outcome", "Outcome"),
     ("out of scope", "Out of scope"),
     ("ux", "UX"),
     ("data", "Data"),
+    ("gate changes", "Gate changes"),
 ];
-/// The typed answers an approval covers.
-const ANSWERS: [&str; 3] = ["ux", "data", "lifecycle"];
+/// The typed answers an approval covers. A plan that leaves `gates` out
+/// answers none, so the two compare equal.
+const ANSWERS: [&str; 4] = ["ux", "data", "lifecycle", "gates"];
 /// The plan record's fields that change routinely.
 const ROUTINE: [&str; 5] = ["paths", "owed", "uses", "considered", "lifecycle"];
 /// The id of the option that approves the plan in the question `changes
@@ -185,7 +189,10 @@ fn differences(
         (revision.record.get("answers"))
             .and_then(|answers| answers.get(key))
             .cloned()
-            .unwrap_or(Value::Null)
+            .unwrap_or_else(|| match key {
+                "gates" => Value::from("none"),
+                _ => Value::Null,
+            })
     };
     substance.extend(
         (ANSWERS.iter())

@@ -1244,8 +1244,9 @@ it signed; `next` tries each revision, newest first.
 
 The approval counts while the current plan does not differ from that
 revision in substance. The plan differs in substance when its `answers`
-differ, when the text of its Outcome, Out of scope, UX or Data section
-differs once runs of whitespace are collapsed, or when its `paths` list a
+differ, a `gates` answer left out counting as none, when the text of its
+Outcome, Out of scope, UX, Data or Gate changes section differs once runs
+of whitespace are collapsed, or when its `paths` list a
 path the approved revision does not that is not a test, doc or CHANGELOG
 path, as `plan-amend` defines them; the detail names those paths. The
 rule compares the two revisions, so it holds whether `plan-amend` or a

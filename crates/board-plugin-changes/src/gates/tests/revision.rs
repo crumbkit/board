@@ -812,3 +812,116 @@ fn an_added_source_path_lapses_the_approval_and_an_added_test_doc_or_changelog_p
         assert_eq!(owner_check(&given), None);
     }
 }
+
+/// A plan section saying how the change loosens a gate.
+const LOOSENING: &str = "\n## Gate changes\n\nThe build gate warns where it refused.\n";
+
+/// The owner's answer approving the earlier revision, which gave
+/// `earlier_answers` and `earlier_text`, and a current revision giving
+/// `answers` and `text`.
+fn approved_before(
+    earlier_answers: &Value,
+    earlier_text: &str,
+    answers: &Value,
+    text: &str,
+) -> Given {
+    let records = owners_answer(EARLIER);
+    let every: Vec<&str> = records.iter().map(|(path, _)| *path).collect();
+    let revisions = vec![
+        revision(
+            EARLIER,
+            &record(EARLIER, earlier_answers, &json!({}), &["/q/1", "/a/1"]),
+            Some(earlier_text),
+        ),
+        revision(
+            CURRENT,
+            &record(CURRENT, answers, &json!({}), &every),
+            Some(text),
+        ),
+    ];
+    (approving("plan").with(json!({"route": "owner"})))
+        .answers(answers.clone())
+        .plan(Some(text))
+        .records(records)
+        .revisions(Ok(revisions))
+}
+
+/// The status and detail of the check `id`.
+fn check_of(given: &Given, id: &str) -> (Status, String) {
+    let check = (gate(&given.observed()).into_iter())
+        .find(|each| each.check == id)
+        .unwrap_or_else(|| panic!("no check {id}"));
+    (check.status, check.detail)
+}
+
+/// `answers` with `gates` set to `gates`.
+fn with_gates(gates: &str) -> Value {
+    let mut answers = stores();
+    answers["gates"] = json!(gates);
+    answers
+}
+
+/// The owner's approval of a revision that changed no gate does not count
+/// for a later revision that loosens one, so neither owner-approval nor
+/// loosening-decision passes until the owner approves the loosening.
+#[test]
+fn an_approval_of_a_revision_that_loosened_no_gate_lapses_when_a_later_revision_loosens_one() {
+    let loosening = format!("{PLAN}{LOOSENING}");
+    let later = approved_before(&stores(), PLAN, &with_gates("loosens"), &loosening);
+    for id in ["owner-approval", "loosening-decision"] {
+        let (status, detail) = check_of(&later, id);
+        assert_eq!(status, Status::Missing, "{id}: {detail}");
+        assert!(
+            detail.contains("its Gate changes section"),
+            "{id}: {detail}"
+        );
+        assert!(detail.contains("its `gates` answer"), "{id}: {detail}");
+    }
+    // The twin: the owner approved the revision that loosens the gate, and
+    // the current plan changes only its Problem section since.
+    let problem = loosening.replace("Suites hang.", "Suites hang for hours.");
+    let approved = approved_before(
+        &with_gates("loosens"),
+        &loosening,
+        &with_gates("loosens"),
+        &problem,
+    );
+    for id in ["owner-approval", "loosening-decision"] {
+        let (status, detail) = check_of(&approved, id);
+        assert_eq!(status, Status::Pass, "{id}: {detail}");
+    }
+}
+
+/// An approval of a loosening covers the Gate changes section's text, so a
+/// rewrite of that section lapses it, as a rewrite of the Outcome does.
+#[test]
+fn a_rewritten_gate_changes_section_lapses_the_approval_of_the_loosening() {
+    let loosening = format!("{PLAN}{LOOSENING}");
+    let wider = loosening.replace("warns where it refused.", "skips the review check.");
+    let rewritten = approved_before(
+        &with_gates("loosens"),
+        &loosening,
+        &with_gates("loosens"),
+        &wider,
+    );
+    let (status, detail) = check_of(&rewritten, "loosening-decision");
+    assert_eq!(status, Status::Missing, "{detail}");
+    assert!(
+        detail.contains("changes its Gate changes section;"),
+        "{detail}"
+    );
+}
+
+/// Leaving `gates` out answers none, so a revision that gives none where
+/// the approved one left it out keeps the approval; one that gives
+/// tightens lapses it.
+#[test]
+fn a_gates_answer_of_none_where_the_approved_revision_gave_none_keeps_the_approval() {
+    let none = approved_before(&stores(), PLAN, &with_gates("none"), PLAN);
+    let (status, detail) = check_of(&none, "owner-approval");
+    assert_eq!(status, Status::Pass, "{detail}");
+    let tightens = approved_before(&stores(), PLAN, &with_gates("tightens"), PLAN);
+    let (status, detail) = check_of(&tightens, "owner-approval");
+    assert_eq!(status, Status::Missing, "{detail}");
+    assert!(detail.contains("changes its `gates` answer;"), "{detail}");
+}
