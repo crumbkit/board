@@ -34,12 +34,12 @@ pub fn replace_file(file: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
 }
 
 /// Replaces `file` with `bytes` through `crumbkit_durable::write_atomically`.
-/// The error has the operating system's kind, and its text names the step
-/// that failed, the file and the operating system's reason, such as
-/// "Permission denied", which a warning shows.
+/// The error has the operating system's kind, and its text gives the
+/// operating system's reason first, such as "Permission denied", as a
+/// warning shows it, then the step that failed and the file.
 pub(crate) fn write_durably(file: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
     crumbkit_durable::write_atomically(file, bytes, mode)
-        .map_err(|error| io::Error::new(error.source.kind(), format!("{error}: {}", error.source)))
+        .map_err(|error| io::Error::new(error.source.kind(), format!("{}: {error}", error.source)))
 }
 
 /// Appends `line` and a newline to `file`, created readable only by its
