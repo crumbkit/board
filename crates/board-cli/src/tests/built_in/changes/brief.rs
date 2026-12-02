@@ -686,6 +686,11 @@ fn a_rule_too_long_to_fit_leaves_room_for_the_shorter_rules_after_it() {
 #[test]
 fn every_rule_gets_its_summary_before_any_rule_gets_its_matched_paths() {
     let board = with_source();
+    // 80 rules, down from 100: the plan phase's instruction grew when plans
+    // gained the `gates` answer, which leaves room for fewer summaries in the
+    // brief's 600 words. The test needs every summary to fit and too little
+    // room left for every rule's matched paths, so do not lower it further
+    // without checking that the last rule still goes without its paths.
     let count = 80;
     for number in 0..count {
         board.write(
