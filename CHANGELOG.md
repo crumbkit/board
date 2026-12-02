@@ -32,6 +32,14 @@
   migrate`. On a board that enables projects, `plans.ask` and
   `plans.decide` warn `plans::project::no_record` when the project they
   name has no record, and still write.
+- `board projects list` gives each project's `reason`, its
+  `repositories`, and in `counts` its open and done tasks, read through
+  `tasks.tree` as `show` reads them, and its answers. `board projects
+  show` gives an `answers` section, newest first with each question's
+  text, which `records` no longer holds; each child's open tasks and
+  waiting questions; who made each decision; each task's holder, due day
+  and first body line; the mounts of this board that read each
+  repository; and a `workspaces` section from `places.list --project`.
 - `board projects list` gives a null question count, and `show` an
   unavailable `questions` section, when `plans.open` stops at its limit
   and leaves questions out.
