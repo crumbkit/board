@@ -8,8 +8,18 @@
   that tightens or loosens a gate says how under Gate changes; and a plan
   that loosens one waits for the owner's decision or answer, which a
   decision an agent wrote does not replace. At review and land, a diff that
-  edits gate code fails while the plan answers none. A change already in
-  flight keeps its stored flow until `changes reflow`.
+  edits gate code fails while the plan answers none. A repository with no
+  gate-paths rule passes those checks, and `changes brief` warns
+  `changes::brief::no_rule`. A change already in flight keeps its stored
+  flow until `changes reflow`. A Board release before this one cannot read
+  a plan record or a stored flow that gives `gates` and reports it as a
+  parse failure, so a plan should give `gates` only once every machine
+  that reads the board runs this release.
+- An owner approval lapses when a later revision of the plan changes its
+  `gates` answer or its Gate changes section; a `gates` answer left out
+  compares equal to none. `changes ask` on a plan that loosens a gate
+  quotes its Gate changes section in the question, and the approving
+  option names that section.
 - `changes plan` no longer warns about a section that a check asks for
   only under answers the plan does not give, and `changes brief` names
   several missing rules in one `changes::brief::no_rule` warning.
