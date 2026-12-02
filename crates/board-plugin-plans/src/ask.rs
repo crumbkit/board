@@ -188,6 +188,7 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     host.check(std::slice::from_ref(&line))
         .map_err(put_refused)?;
     typed::checked(host, &question)?;
+    crate::decide::unrecorded(host, &project)?;
     let text = (question.get("question").and_then(Value::as_str)).unwrap_or_default();
     let key = (folder.clone(), words(text));
     let asker = question.get("by").cloned().unwrap_or(Value::Null);

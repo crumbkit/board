@@ -1286,3 +1286,48 @@ fn plans_ask_with_a_project_flag_and_the_stdin_flag_reads_the_question_from_stdi
     let (paths, _) = listed(&board, &[]);
     assert_eq!(paths.len(), 2, "{paths:?}");
 }
+
+/// `plans.ask` and `plans.decide` in a project with no record still write,
+/// and warn with `plans::project::no_record`, naming `board projects new`;
+/// once /projects/a.md holds the project, neither warns.
+#[test]
+fn ask_and_decide_warn_when_the_project_has_no_record_and_not_once_it_has_one() {
+    let board = Fixture::enabling(&["plans", "projects"]);
+    let ask = json!({"project": "a", "question": {"question": "Which way?",
+        "by": {"session": "local_0a1b"}}});
+    let decide = [
+        "--json",
+        "plans",
+        "decide",
+        "--project",
+        "a",
+        "--decision",
+        "Ship it.",
+        "--why",
+        "It is ready.",
+        "--session",
+        "local_0a1b",
+    ];
+    for recorded in [false, true] {
+        if recorded {
+            board.write(
+                "projects/a.md",
+                "---\n$type: projects/project/v1\ntitle: A\nstatus: active\n---\n",
+            );
+        }
+        let asked = board.run_with(
+            &["--json", "call", "plans.ask", "--stdin"],
+            &ask.to_string(),
+        );
+        let decided = board.run_with(&decide, "");
+        for (name, output) in [("ask", &asked), ("decide", &decided)] {
+            assert_eq!(output.code, 0, "{name}: {}", text(&output.stdout));
+            let stderr = text(&output.stderr);
+            let warned = stderr.contains("plans::project::no_record");
+            assert_eq!(warned, !recorded, "{name}, recorded {recorded}: {stderr}");
+            if warned {
+                assert!(stderr.contains("board projects new --name a"), "{stderr}");
+            }
+        }
+    }
+}

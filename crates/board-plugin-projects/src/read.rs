@@ -342,15 +342,31 @@ pub(crate) fn last_activity(members: &[Member]) -> Option<String> {
     members.iter().filter_map(|member| member.utc.clone()).max()
 }
 
+/// The most questions `waiting` asks `plans.open` for, its own limit.
+const WAITING_LIMIT: usize = 10_000;
+
+/// The code that leaves the questions unavailable when `plans.open` left
+/// some out at [`WAITING_LIMIT`].
+const TRUNCATED: &str = "projects::questions::truncated";
+
 /// The waiting questions of `plans.open` under `path`, or the code it was
 /// refused with, which leaves the questions unavailable.
 pub(crate) fn waiting(host: &dyn Host, path: &str) -> Result<Vec<Value>, String> {
     let target: board_plugin::Target = "plans.open"
         .parse()
         .expect("plans.open is <plugin>.<capability>");
-    let report = (host.call(&target, &json!({"path": path, "limit": 10_000})))
+    let report = (host.call(&target, &json!({"path": path, "limit": WAITING_LIMIT})))
         .map_err(|refusal| refusal.code.as_str().to_owned())?;
-    Ok((report.output.get("questions").and_then(Value::as_array))
+    questions(&report.output)
+}
+
+/// The questions of a `plans.open` answer, or [`TRUNCATED`] when it left
+/// some out, so a count never reads a part as the whole.
+pub(crate) fn questions(output: &Value) -> Result<Vec<Value>, String> {
+    if output.get("truncated").and_then(Value::as_bool) == Some(true) {
+        return Err(TRUNCATED.to_owned());
+    }
+    Ok((output.get("questions").and_then(Value::as_array))
         .cloned()
         .unwrap_or_default())
 }

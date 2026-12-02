@@ -947,3 +947,5 @@ fn both_calls_answer_the_same_from_a_warm_index_as_from_a_cold_one_and_one_built
     assert_eq!(answer(None), cold);
     assert_eq!(cold.1["tasks"].as_array().unwrap().len(), 4, "{}", cold.1);
 }
+mod migrate;
+mod write;

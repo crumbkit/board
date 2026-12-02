@@ -276,13 +276,13 @@ fn add_with_stands_for_is_refused_by_board_when_the_foreign_plugin_is_not_enable
 }
 
 #[test]
-fn add_with_stands_for_refuses_a_project_task_as_not_v3_and_admits_a_plain_one() {
+fn add_with_stands_for_refuses_a_project_task_and_admits_a_plain_one() {
     let boards = Boards::new();
     let refused = boards.refused(
         "add",
         &json!({"title": "Track", "stands_for": FAR, "kind": "project"}),
     );
-    assert_eq!(refused["code"], "tasks::ref::not_v3", "{refused}");
+    assert_eq!(refused["code"], "tasks::add::project_kind", "{refused}");
     assert_eq!(
         (boards.files("foreign"), boards.files("tasks")),
         (vec![], vec![])

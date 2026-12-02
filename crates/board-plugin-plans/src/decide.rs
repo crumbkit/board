@@ -19,6 +19,9 @@ use crate::records::DecisionRecord;
 /// The code of the warning for a project that held nothing before.
 const NEW_PROJECT: &str = "plans::decide::new_project";
 
+/// The code of the warning for a project with no project record.
+const NO_RECORD: &str = "plans::project::no_record";
+
 /// How many of the nearest projects the warning names.
 const NEAREST: usize = 3;
 
@@ -147,6 +150,7 @@ pub(crate) fn decide(host: &dyn Host, input: &Value) -> Result<Value, PluginErro
     }
     let folder = format!("/projects/{project}");
     let projects = projects(host)?;
+    unrecorded(host, &project)?;
     let line = json!({"new": format!("{folder}/decisions/"), "record": record});
     let report = (host.put(&[line]))
         .map_err(|error| PluginError::board_refused("plans", "put --batch", &error.refusal()))?;
@@ -179,6 +183,36 @@ impl Warning {
         ));
         refusal
     }
+}
+
+/// Warns with `plans::project::no_record` when this board's own tree holds
+/// no project record at `/projects/<project>.md`. The question or decision
+/// is still written: decision /projects/board/decisions/20261129T0231Z-c975
+/// makes a check that prevents no harm a warning.
+pub(crate) fn unrecorded(host: &dyn Host, project: &str) -> Result<(), PluginError> {
+    let sql = format!(
+        "SELECT 1 FROM records WHERE source = 'worktree' AND logical = {} \
+         AND type = 'projects/project/v1'",
+        board_ops::literal(&format!("/projects/{project}.md"))
+    );
+    let report = (host.query(&sql, Limit::ALL))
+        .map_err(|error| PluginError::board_refused("plans", "query", &error.refusal()))?;
+    if report.rows.is_empty() {
+        let plans: PluginName = "plans".parse().expect("plans is a plugin name");
+        let code = PluginCode::parse(&plans, NO_RECORD.to_owned()).expect("the code is plans'");
+        let mut refusal = Refusal::plugin(
+            code,
+            format!(
+                "/projects/{project}.md holds no project record, so the project is a folder alone"
+            ),
+            Map::new(),
+        );
+        refusal.hint = Some(format!(
+            "create it with `board projects new --name {project} --title '<title>'`"
+        ));
+        host.warn(&refusal);
+    }
+    Ok(())
 }
 
 /// The names of the projects that hold an entry, each the folder below

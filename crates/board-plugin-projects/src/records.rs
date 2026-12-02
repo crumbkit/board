@@ -6,6 +6,8 @@ use board_plugin::shape::{Prose, Record, Tag};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
+pub mod proposal;
+
 /// The folder that holds a board's projects, each at `<name>.md`, with its
 /// members under `<name>/`.
 pub const FOLDER: &str = "/projects/";

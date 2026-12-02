@@ -13943,6 +13943,204 @@
         ]
       }
     },
+    "projects.check": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "clean",
+            "cycles",
+            "folders",
+            "parented",
+            "project_tasks",
+            "shared"
+          ]
+        ]
+      },
+      "output.clean": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.cycles": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.cycles[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.folders": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.folders[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.parented": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.parented[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "project",
+            "task"
+          ]
+        ]
+      },
+      "output.parented[].project": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.parented[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.project_tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.project_tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shared": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shared[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "projects",
+            "task"
+          ]
+        ]
+      },
+      "output.shared[].projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shared[].projects[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shared[].task": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.edit": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path"
+          ]
+        ]
+      },
+      "input.parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.reason": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "input.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "changed",
+            "path"
+          ]
+        ]
+      },
+      "output.changed": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      }
+    },
     "projects.list": {
       "input": {
         "type": [
@@ -14093,6 +14291,498 @@
         ]
       },
       "output.unreadable[].path": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "projects.migrate": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.out": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.plan": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.yes": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "entries",
+            "out",
+            "pointers",
+            "proposal",
+            "repos",
+            "wrote"
+          ]
+        ]
+      },
+      "output.entries": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.entries[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message",
+            "name",
+            "state",
+            "task"
+          ]
+        ]
+      },
+      "output.entries[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].message": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.entries[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "proposed",
+          "recorded",
+          "done",
+          "refused",
+          "skipped",
+          "rewritten"
+        ]
+      },
+      "output.entries[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.out": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.pointers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.pointers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "refs",
+            "remove",
+            "state"
+          ]
+        ]
+      },
+      "output.pointers[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.pointers[].refs": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.pointers[].remove": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.pointers[].state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "proposed",
+          "recorded",
+          "done",
+          "refused",
+          "skipped",
+          "rewritten"
+        ]
+      },
+      "output.proposal": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "$type",
+            "made",
+            "pointers",
+            "projects"
+          ]
+        ]
+      },
+      "output.proposal.$type": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "projects/proposal/v1"
+        ]
+      },
+      "output.proposal.made": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.pointers[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "delete",
+            "path",
+            "refs",
+            "target"
+          ]
+        ]
+      },
+      "output.proposal.pointers[].delete": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.pointers[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers[].refs": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.pointers[].refs[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.pointers[].target": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "blob",
+            "name",
+            "status",
+            "task",
+            "title"
+          ]
+        ]
+      },
+      "output.proposal.projects[].blob": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].blocking": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].blocking[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].candidates": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].candidates[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].evidence": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.proposal.projects[].evidence[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "kind",
+            "record"
+          ]
+        ]
+      },
+      "output.proposal.projects[].evidence[].kind": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "decision-refs",
+          "question-blocks",
+          "keeper-map"
+        ]
+      },
+      "output.proposal.projects[].evidence[].record": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].folder": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].keep_task": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].reason": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].recorded": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].skip": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.proposal.projects[].status": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "active",
+          "paused",
+          "done",
+          "dropped"
+        ]
+      },
+      "output.proposal.projects[].task": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.proposal.projects[].title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.repos[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "commit",
+            "refused",
+            "repo",
+            "unpushed",
+            "unsynced"
+          ]
+        ]
+      },
+      "output.repos[].commit": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repos[].refused": {
+        "type": [
+          "null",
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message"
+          ]
+        ]
+      },
+      "output.repos[].refused.code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].refused.message": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].repo": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.repos[].unpushed": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.repos[].unsynced": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.wrote": {
+        "type": [
+          "boolean"
+        ]
+      }
+    },
+    "projects.new": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "title"
+          ]
+        ]
+      },
+      "input.brief": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.parent": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.repositories": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.repositories[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.tasks": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.tasks[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.title": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "written"
+          ]
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.written": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.written[]": {
         "type": [
           "string"
         ]
@@ -22361,6 +23051,7 @@
     "plans::decide::no_author",
     "plans::migrate::over_budget",
     "plans::migrate::unread",
+    "plans::project::no_record",
     "plans::stale::no_session",
     "plans::withdraw::already_answered",
     "plans::withdraw::no_question",
@@ -22382,10 +23073,27 @@
     "projects::board::refused",
     "projects::call::bad_input",
     "projects::call::unknown_capability",
+    "projects::check::found",
+    "projects::migrate::input",
+    "projects::migrate::path",
+    "projects::name::taken",
+    "projects::parent::cycle",
+    "projects::parent::not_found",
     "projects::project::invalid",
     "projects::project::misplaced",
     "projects::project::not_found",
+    "projects::project::not_local",
     "projects::project::unreadable",
+    "projects::proposal::invalid",
+    "projects::questions::truncated",
+    "projects::repo::invalid_record",
+    "projects::repo::not_found",
+    "projects::repo::not_synced",
+    "projects::repository::wrong_type",
+    "projects::stand_in::refused",
+    "projects::status::reason",
+    "projects::task::changed",
+    "projects::task::unfit",
     "prompts::board::refused",
     "prompts::call::bad_input",
     "prompts::call::unknown_capability",
@@ -22490,6 +23198,7 @@
     "tasks::add::cross_repo",
     "tasks::add::no_v3_schema",
     "tasks::add::parent_not_found",
+    "tasks::add::project_kind",
     "tasks::board::refused",
     "tasks::call::bad_input",
     "tasks::call::unknown_capability",
