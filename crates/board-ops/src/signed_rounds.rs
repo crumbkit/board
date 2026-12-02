@@ -29,8 +29,10 @@ pub enum Named {
     /// every board reads on, so a host that forgets the file fails closed.
     #[default]
     Unnamed,
-    /// Board found no owner's home in the passwd entry: no board needs
-    /// signed rounds, as no board has a signer.
+    /// Board found no owner's home in the passwd entry: every board reads
+    /// on, because a process can make the lookup fail for itself, as under
+    /// `sandbox-exec`. Such a run has no signer either, so its owner checks
+    /// stay unmet and fail closed.
     NoOwnerHome,
     /// The file's path.
     At(PathBuf),

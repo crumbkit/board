@@ -98,7 +98,6 @@ fn a_missing_file_or_folder_reads_every_board_off_and_a_listing_file_reads_its_b
     assert!(!missing.listed);
     std::fs::create_dir_all(fixture.folder()).unwrap();
     assert!(!fixture.read(&fixture.listed).on);
-    assert!(!SignedRounds::read(&SignedRoundsFile::at(None), &fixture.listed).on);
     fixture.list(&[entry_of(&fixture.listed)]);
     let listed = fixture.read(&fixture.listed);
     assert!(listed.on && listed.listed, "{listed:?}");
@@ -337,8 +336,8 @@ fn a_change_through_a_mount_reads_on_naming_the_holding_board_while_any_board_is
 }
 
 /// A host that names no owner's file, such as a later host that forgets
-/// to, reads every board on. The twins: a host that found no owner's home,
-/// or names a file that is missing, reads every board off.
+/// to, reads every board on. The twin: a host that names a file that is
+/// missing reads every board off.
 #[test]
 fn a_host_that_names_no_file_reads_every_board_on_and_one_that_names_a_missing_file_reads_off() {
     let fixture = Fixture::new();
@@ -346,7 +345,21 @@ fn a_host_that_names_no_file_reads_every_board_on_and_one_that_names_a_missing_f
     assert!(unnamed.on, "{unnamed:?}");
     assert!(unnamed.doubt.is_some(), "{unnamed:?}");
     assert!(!fixture.read(&fixture.listed).on);
-    assert!(!SignedRounds::read(&SignedRoundsFile::at(None), &fixture.listed).on);
+}
+
+/// A host that found no owner's home, as when a process denies itself the
+/// passwd lookup, cannot tell whether the owner's file lists the board, so
+/// every board reads on and the doubt says the file cannot be read. The
+/// twin: a host that found the home, whose file is missing, reads off.
+#[test]
+fn a_host_that_found_no_owners_home_reads_every_board_on_and_one_that_found_it_reads_off() {
+    let fixture = Fixture::new();
+    let homeless = SignedRounds::read(&SignedRoundsFile::at(None), &fixture.listed);
+    assert!(homeless.on, "{homeless:?}");
+    assert!(homeless.unreadable, "{homeless:?}");
+    let doubt = homeless.doubt.unwrap();
+    assert!(doubt.contains("passwd"), "{doubt}");
+    assert!(!fixture.read(&fixture.listed).on);
 }
 
 /// A run's root that is a symbolic link, or whose path does not

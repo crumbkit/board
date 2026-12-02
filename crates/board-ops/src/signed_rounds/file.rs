@@ -27,9 +27,9 @@ pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
             );
         }
         Named::NoOwnerHome => {
-            return Listed::Missing(
-                "Board found no owner's home in the passwd entry, so no board has a signer or a \
-                 signed-rounds file"
+            return Listed::Doubtful(
+                "cannot be read: Board found no owner's home in the passwd entry, which a \
+                 process can bring about by denying itself the passwd lookup"
                     .to_owned(),
             );
         }
