@@ -17,6 +17,9 @@ deny = [
     { crate = "gix", wrappers = ["board-scenario", "board-tree"] },
     { crate = "rusqlite", wrappers = ["board-index"] },
     { crate = "jsonschema", wrappers = ["board-validate"] },
+    # Only board-plugin-code runs plugin code, through the vendored starlark
+    # copy (STANDARDS.md 7).
+    { crate = "starlark", wrappers = ["board-plugin-code"] },
     # crumbkit reads the terminal width with rustix; Board never asks it to,
     # because it builds every sink with Sink::new over a buffer.
     # board-tree's tests check that a stopped sync leaves no process running;
