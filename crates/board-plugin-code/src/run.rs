@@ -43,6 +43,19 @@ pub enum RunError {
     },
     #[error("the plugin code returned {bytes} bytes of output, over its limit of {limit} bytes")]
     Output { bytes: usize, limit: usize },
+    /// The tier refused a read, a write or a call; `code` is
+    /// `plugin-code::tier::<why>`.
+    #[error("{message}")]
+    Tier {
+        code: &'static str,
+        message: String,
+        hint: String,
+        line: Option<usize>,
+    },
+    #[error("the plugin code was handed {bytes} bytes of host data, over its limit of {limit} bytes")]
+    HostData { bytes: usize, limit: usize },
+    #[error("the plugin code queued more than its limit of {limit} writes")]
+    Writes { limit: usize },
 }
 
 impl RunError {
@@ -53,6 +66,9 @@ impl RunError {
             Self::Deadline { .. } => "plugin-code::run::deadline",
             Self::Failed { .. } => "plugin-code::run::failed",
             Self::Output { .. } => "plugin-code::run::output",
+            Self::Tier { code, .. } => code,
+            Self::HostData { .. } => "plugin-code::run::host_data",
+            Self::Writes { .. } => "plugin-code::run::writes",
         }
     }
 
@@ -60,10 +76,11 @@ impl RunError {
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::Code(error) => error.line(),
-            Self::Memory { line, .. } | Self::Deadline { line, .. } | Self::Failed { line, .. } => {
-                *line
-            }
-            Self::Output { .. } => None,
+            Self::Memory { line, .. }
+            | Self::Deadline { line, .. }
+            | Self::Failed { line, .. }
+            | Self::Tier { line, .. } => *line,
+            Self::Output { .. } | Self::HostData { .. } | Self::Writes { .. } => None,
         }
     }
 }
@@ -89,6 +106,12 @@ impl Runtime {
     /// host builtins.
     pub fn new() -> Self {
         Self::with(|_| {})
+    }
+
+    /// The Starlark standard with `print`, `json`, `set` and `struct`, the
+    /// `board` namespace and `refuse`, which [`Runtime::serve`] answers.
+    pub fn board() -> Self {
+        Self::with(crate::board::builtins)
     }
 
     /// The standard builtins plus the ones `extend` adds, such as the
@@ -153,6 +176,43 @@ impl Runtime {
             output,
             printed: printed.0.into_inner(),
         })
+    }
+}
+
+impl Runtime {
+    /// Each of `functions` that `program` does not define as a callable at
+    /// its top level, once its module is evaluated inside `limits` with no
+    /// host. The module's top level should only define functions, so a
+    /// builtin it calls there fails the check.
+    pub fn missing(
+        &self,
+        program: &Program,
+        functions: &[&str],
+        limits: &Limits,
+    ) -> Result<Vec<String>, RunError> {
+        let deadline = Deadline::new(limits.deadline);
+        set_max_repeat_bytes(limits.heap_bytes);
+        set_memory_limit(Some(limits.heap_bytes));
+        let host = HostState(());
+        let result = Module::with_temp_heap(|module| {
+            let mut eval = Evaluator::new(&module);
+            eval.extra = Some(&host);
+            eval.set_print_handler(&Printed::default());
+            eval.set_check_cancelled(Box::new(|| deadline.passed()));
+            eval.eval_module(program.ast(), &self.globals)
+                .map_err(|error| refused(&error, limits, &deadline))?;
+            Ok(functions
+                .iter()
+                .filter(|function| {
+                    !module
+                        .get(function)
+                        .is_some_and(|value| value.get_type() == "function")
+                })
+                .map(|function| (*function).to_owned())
+                .collect())
+        });
+        set_memory_limit(None);
+        result
     }
 }
 

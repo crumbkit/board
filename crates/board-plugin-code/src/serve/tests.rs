@@ -1,0 +1,245 @@
+//! The `board` builtins against a host that answers from memory: each
+//! refusal beside its admitted twin, and the host-data and write limits.
+
+use serde_json::json;
+
+use super::*;
+use crate::tier::Tier;
+
+/// A board of records by path, with `tasks.add` writing and every other
+/// capability read-only. It records each ask.
+#[derive(Default)]
+struct Memory {
+    asked: Vec<Ask>,
+}
+
+impl Serve for Memory {
+    fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
+        self.asked.push(ask.clone());
+        match ask {
+            Ask::Records { record_type, .. } => Ok(json!([
+                {"path": "/effects/a", "type": record_type, "repo": null, "degraded": null, "body": {}},
+                {"path": "/schedules/a", "type": record_type, "repo": null, "degraded": null, "body": {"summary": "a"}},
+            ])),
+            Ask::Get { path } if path == "/schedules/a" => Ok(json!({
+                "path": path, "type": "schedules/schedule/v1", "repo": null,
+                "degraded": null, "body": {"summary": "a"}
+            })),
+            Ask::Get { .. } => Ok(Value::Null),
+            Ask::Refs { path } => Ok(json!({"path": path, "refs": []})),
+            Ask::ReadOnly { target } => Ok(json!(target != "tasks.add")),
+            Ask::Call { target, .. } if target == "tasks.missing" => Err(Refusal {
+                code: "board::call::unknown".to_owned(),
+                message: "no such capability".to_owned(),
+                hint: Some("run board plugin list".to_owned()),
+                line: None,
+            }),
+            Ask::Call { input, .. } => Ok(json!({"echo": input})),
+        }
+    }
+}
+
+fn setup(tier: Tier) -> Setup {
+    Setup {
+        reach: Reach {
+            name: "schedules".to_owned(),
+            tier,
+            writes: vec!["schedules/schedule/v1".to_owned()],
+        },
+        clock: json!({"now": "2026-12-02T10:00:00Z", "utc_offset": 0, "day_start": null, "today": "2026-12-02"}),
+        context: json!({"machine": "mac", "session": null, "remote": null}),
+    }
+}
+
+fn serve(source: &str, tier: Tier, limits: &Limits) -> (Result<Finished, Ended>, Vec<Ask>) {
+    let program = Program::parse("code.star", source, limits).expect("parses");
+    let mut host = Memory::default();
+    let result = Runtime::board().serve(&program, "f", &json!({}), setup(tier), limits, &mut host);
+    (result, host.asked)
+}
+
+fn output(source: &str, tier: Tier) -> Value {
+    serve(source, tier, &Limits::default()).0.expect("runs").output
+}
+
+fn code(source: &str, tier: Tier) -> String {
+    let ended = serve(source, tier, &Limits::default()).0.expect_err("refused");
+    ended.code().to_owned()
+}
+
+#[test]
+fn records_and_get_hand_in_frozen_records_and_leave_out_protected_paths() {
+    let source = "\
+def f(input):
+    rows = board.records(type = 'schedules/schedule/v1', under = '/schedules')
+    one = board.get('/schedules/a')
+    return {'paths': [r['path'] for r in rows], 'summary': one['body']['summary'], 'none': board.get('/schedules/b')}
+";
+    assert_eq!(
+        output(source, Tier::Lower),
+        json!({"paths": ["/schedules/a"], "summary": "a", "none": null})
+    );
+    let mutate = "def f(input):\n    board.get('/schedules/a')['body']['summary'] = 'b'\n    return {}\n";
+    assert_eq!(code(mutate, Tier::Owner), "plugin-code::run::failed");
+}
+
+#[test]
+fn a_read_under_effects_is_refused_for_its_path_and_one_beside_it_is_admitted() {
+    let refused = "def f(input):\n    board.get('/effects/a')\n    return {}\n";
+    let (ended, asked) = serve(refused, Tier::Owner, &Limits::default());
+    let ended = ended.expect_err("refused");
+    assert_eq!(ended.code(), "plugin-code::tier::path");
+    assert_eq!(ended.line(), Some(2));
+    assert!(asked.is_empty(), "the host was asked {asked:?}");
+    let records = "def f(input):\n    board.records(under = '/orders')\n    return {}\n";
+    assert_eq!(code(records, Tier::Owner), "plugin-code::tier::path");
+    let admitted = "def f(input):\n    return {'r': board.refs('/schedules/a')}\n";
+    assert_eq!(
+        output(admitted, Tier::Lower),
+        json!({"r": {"path": "/schedules/a", "refs": []}})
+    );
+}
+
+#[test]
+fn put_queues_writes_for_the_host_and_the_lower_tier_refuses_an_undeclared_type() {
+    let declared = "\
+def f(input):
+    board.put('/schedules/a', {'$type': 'schedules/schedule/v1'}, expect = 'none')
+    return {}
+";
+    let finished = serve(declared, Tier::Lower, &Limits::default()).0.unwrap();
+    assert_eq!(
+        finished.writes,
+        vec![json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1"}, "expect": "none"})]
+    );
+    let undeclared = "\
+def f(input):
+    board.put('/schedules/a', {'$type': 'schedules/schedule/v1'})
+    board.put('/tasks/a', {'$type': 'tasks/task/v3'})
+    return {}
+";
+    let ended = serve(undeclared, Tier::Lower, &Limits::default()).0.unwrap_err();
+    assert_eq!(ended.code(), "plugin-code::tier::type");
+    assert_eq!(ended.line(), Some(3));
+    let owner = serve(undeclared, Tier::Owner, &Limits::default()).0.unwrap();
+    assert_eq!(owner.writes.len(), 2);
+}
+
+#[test]
+fn the_lower_tier_refuses_a_call_that_may_write_and_admits_a_read_only_one() {
+    let writing = "def f(input):\n    board.call('tasks.add', {'title': 't'})\n    return {}\n";
+    let (ended, asked) = serve(writing, Tier::Lower, &Limits::default());
+    assert_eq!(ended.unwrap_err().code(), "plugin-code::tier::write_call");
+    assert!(
+        !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
+        "{asked:?}"
+    );
+    let reading = "\
+def f(input):
+    out, err = board.call('tasks.available', {'n': 1})
+    none, refused = board.call('tasks.missing', {})
+    return {'out': out, 'err': err, 'none': none, 'code': refused['code']}
+";
+    assert_eq!(
+        output(reading, Tier::Lower),
+        json!({"out": {"echo": {"n": 1}}, "err": null, "none": null, "code": "board::call::unknown"})
+    );
+    assert_eq!(
+        output(writing.replace("return {}", "return {'ok': True}").as_str(), Tier::Owner),
+        json!({"ok": true})
+    );
+}
+
+#[test]
+fn refuse_ends_the_call_with_its_own_code_and_drops_the_queued_writes() {
+    let source = "\
+def f(input):
+    board.put('/schedules/a', {'$type': 'schedules/schedule/v1'})
+    refuse('schedules::run::exists', 'a exists', 'pick another name')
+    return {}
+";
+    let Err(Ended::Refused(refusal)) = serve(source, Tier::Owner, &Limits::default()).0 else {
+        panic!("refused")
+    };
+    assert_eq!(
+        refusal,
+        Refusal {
+            code: "schedules::run::exists".to_owned(),
+            message: "a exists".to_owned(),
+            hint: Some("pick another name".to_owned()),
+            line: Some(3),
+        }
+    );
+}
+
+#[test]
+fn clock_and_context_give_what_the_host_pinned_with_the_tier_and_name() {
+    let source = "def f(input):\n    return {'clock': board.clock()['today'], 'context': board.context()}\n";
+    assert_eq!(
+        output(source, Tier::Lower),
+        json!({
+            "clock": "2026-12-02",
+            "context": {"machine": "mac", "session": null, "remote": null, "tier": "lower", "name": "schedules"}
+        })
+    );
+}
+
+#[test]
+fn host_data_over_the_limit_ends_the_run_and_data_within_it_is_admitted() {
+    let source = "def f(input):\n    for i in range(input.get('n', 0) or 3):\n        board.get('/schedules/a')\n    return {}\n";
+    let small = Limits {
+        host_data_bytes: 300,
+        ..Limits::default()
+    };
+    let ended = serve(source, Tier::Owner, &small).0.unwrap_err();
+    assert_eq!(ended.code(), "plugin-code::run::host_data");
+    let roomy = Limits {
+        host_data_bytes: 1_000,
+        ..Limits::default()
+    };
+    assert!(serve(source, Tier::Owner, &roomy).0.is_ok());
+}
+
+#[test]
+fn a_write_past_the_queue_limit_ends_the_run_and_the_limit_itself_is_admitted() {
+    let source = |n: usize| {
+        format!(
+            "def f(input):\n    for i in range({n}):\n        board.put('/schedules/%d' % i, {{'$type': 'schedules/schedule/v1'}})\n    return {{}}\n"
+        )
+    };
+    let limits = Limits {
+        queued_writes: 5,
+        ..Limits::default()
+    };
+    let ended = serve(&source(6), Tier::Lower, &limits).0.unwrap_err();
+    assert_eq!(ended.code(), "plugin-code::run::writes");
+    let finished = serve(&source(5), Tier::Lower, &limits).0.unwrap();
+    assert_eq!(finished.writes.len(), 5);
+}
+
+#[test]
+fn a_run_after_a_memory_refusal_through_serve_passes() {
+    let limits = Limits {
+        heap_bytes: 8 << 20,
+        ..Limits::default()
+    };
+    let grow = "def f(input):\n    return {'n': len([i for i in range(10000000)])}\n";
+    assert_eq!(
+        serve(grow, Tier::Owner, &limits).0.unwrap_err().code(),
+        "plugin-code::run::memory"
+    );
+    let source = "def f(input):\n    return {'a': board.get('/schedules/a')['path']}\n";
+    assert_eq!(
+        serve(source, Tier::Owner, &limits).0.unwrap().output,
+        json!({"a": "/schedules/a"})
+    );
+}
+
+#[test]
+fn missing_names_each_function_the_code_does_not_define() {
+    let limits = Limits::default();
+    let program = Program::parse("code.star", "def add(input):\n    return {}\nran = 1\n", &limits)
+        .unwrap();
+    let missing = Runtime::board().missing(&program, &["add", "ran", "due"], &limits);
+    assert_eq!(missing, Ok(vec!["ran".to_owned(), "due".to_owned()]));
+}
