@@ -3,3 +3,7 @@ board plugin         Work with plugins
 board plugin list    List the installed plugins, their capabilities and whether this board enables them
 board plugin find    List the installed plugins' capabilities, or those that match every filter
 board plugin enable  Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
+board plugin copy    Copy a built-in plugin's starlark code into the board to customise it
+board plugin check   Check that a plugin's starlark code parses and defines each capability
+board plugin review  Ask the owner to approve a board's plugin, lifting it to the owner tier
+board plugin run     Run a capability of a board's own plugin

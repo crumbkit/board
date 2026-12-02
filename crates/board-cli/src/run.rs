@@ -282,7 +282,11 @@ Examples:
 Examples:
   board plugin list
   board plugin find --capability available
-  board plugin enable tasks"
+  board plugin enable tasks
+  board plugin copy --name schedules
+  board plugin check --name tally
+  board plugin review --name tally
+  board plugin run --name tally --capability tally"
     )]
     Plugin(crate::plugin::PluginCommand),
     /// Add types.

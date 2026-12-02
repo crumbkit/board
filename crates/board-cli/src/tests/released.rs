@@ -1234,7 +1234,53 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     let answer = render::answer(printer(&["answer"]), &answered);
     rendered.push((vec!["answer"], answer));
     rendered.extend(upgraded(&printer));
+    rendered.extend(starlark(&printer));
     rendered
+}
+
+/// The reports of `plugin copy`, `check`, `review` and `run`, each holding
+/// every field, from the functions that render them.
+fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
+    use board_ops::starlark::{CodeChecked, CodeRan, Copied, Hosting, Tier};
+    let copied = Copied {
+        name: "schedules".to_owned(),
+        record: "/plugins/schedules/plugin".to_owned(),
+        source: "/plugins/schedules/main.star".to_owned(),
+    };
+    let checked = CodeChecked {
+        name: "schedules".to_owned(),
+        tier: Tier::Owner,
+        functions: vec!["due".to_owned()],
+    };
+    let ran = Hosting {
+        returned: CodeRan {
+            name: "tally".to_owned(),
+            capability: "tally".to_owned(),
+            tier: Tier::Lower,
+            output: serde_json::json!({"count": 1}),
+        },
+        warnings: Vec::new(),
+    };
+    let name = "tally".parse().unwrap();
+    let words = |verb| vec!["plugin", verb];
+    vec![
+        (
+            words("copy"),
+            render::plugin_copy(printer(&words("copy")), &copied),
+        ),
+        (
+            words("check"),
+            render::plugin_check(printer(&words("check")), &checked),
+        ),
+        (
+            words("review"),
+            render::plugin_review(printer(&words("review")), &name, Some("e1")),
+        ),
+        (
+            words("run"),
+            render::plugin_run(printer(&words("run")), &ran),
+        ),
+    ]
 }
 
 /// The fields a capability whose schemas are `input` and `output` declares.

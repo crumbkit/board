@@ -84,6 +84,11 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// this machine and today; tests/upgrade.rs here runs them with a fixed
 /// machine and a release cache.
 const UPGRADES: &str = "the command names this machine and today, and check asks github.com for the newest release; tests/upgrade.rs runs both with a fixed machine and a release cache";
+/// No built-in plugin ships starlark code until the schedules plugin does;
+/// `plugin_starlark.rs` in these tests copies a test plugin's code.
+const NO_SHIPPED: &str = "no built-in plugin of this build ships starlark code yet; plugin_starlark.rs copies a test plugin's shipped code";
+/// A review waits for the owner's approval, which no example run gives.
+const NO_REVIEW: &str = "a review waits for the owner's approval, which the example runs cannot give; plugin_starlark.rs runs it with a test signer";
 const ALLOW: &[Allow] = &[
     Allow::example("upgrade check", &[], UPGRADES),
     Allow::example("upgrade check", &["--json"], UPGRADES),
@@ -146,6 +151,14 @@ const ALLOW: &[Allow] = &[
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
     ),
+    Allow::example("plugin copy", &["--name", "schedules"], NO_SHIPPED),
+    Allow::example(
+        "plugin copy",
+        &["--name", "schedules", "--json"],
+        NO_SHIPPED,
+    ),
+    Allow::example("plugin review", &["--name", "tally"], NO_REVIEW),
+    Allow::example("plugin review", &["--name", "tally", "--json"], NO_REVIEW),
     Allow::example("serve", &[], SERVES),
     Allow::example("serve", &["--idle", "2m"], SERVES),
     Allow::example("ui open", &["/bindings/review"], SERVES),
@@ -214,6 +227,10 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
             "vendor/lib.json",
             Item::File(&mount_of(&library.path(), old)),
         )
+        // A board's own plugin, so `plugin check` and `plugin run` have
+        // starlark code to read.
+        .write("plugins/tally/plugin.json", Item::File(TALLY))
+        .write("plugins/tally/main.star", Item::File(TALLY_SOURCE))
         .identified();
     // The board follows a remote that holds its files in one commit, which
     // `sync` checks out; the mount pointer names a directory of this run,
@@ -249,6 +266,16 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
         .allow(ALLOW);
     Suite::new(build).examples(examples).run(Check::Examples);
 }
+
+/// The record of the fixture board's own plugin `tally`, which counts the
+/// board's tasks.
+const TALLY: &str = r#"{"$type": "board/plugin/v1", "summary": "Count the board's tasks.", "capabilities": [{"name": "tally", "description": "Count the tasks, plus n.", "input": {"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": false}, "output": {"type": "object", "required": ["count"]}, "read_only": true}]}"#;
+
+/// The starlark source of `tally`.
+const TALLY_SOURCE: &str = "\
+def tally(input):
+    return {'count': len(board.records(type = 'lr/task/v1')) + input.get('n', 0)}
+";
 
 /// Every text file below `root` but git's own, by `/`-separated path.
 fn files_of(root: &Path) -> Vec<(String, String)> {
@@ -350,6 +377,11 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
             "answer",
             1_260,
             "answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.",
+        ),
+        Budget::new(
+            "plugin",
+            1_150,
+            "plugin has seven commands, three for installed plugins (list, find, enable) and four for a plugin's starlark code (copy, check, review, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
         ),
         Budget::new(
             "skills install",

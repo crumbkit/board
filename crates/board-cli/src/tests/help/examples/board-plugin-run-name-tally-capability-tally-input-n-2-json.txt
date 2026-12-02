@@ -1,0 +1,1 @@
+{"schema":"board/plugin-run-report/v2","data":{"capability":"tally","name":"tally","output":{"count":5},"tier":"lower"},"failures":[]}

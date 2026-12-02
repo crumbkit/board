@@ -23,5 +23,6 @@ ok runs 0.1.0 disabled offers latest, trend, migrate
 ok schedules 0.1.0 disabled offers add, ran, due
 ok service-map 0.1.0 disabled offers publish, list
 ok share 0.1.0 disabled offers to
+ok tally disabled lower tier
 ok tasks 0.5.0 disabled offers available, tree, add, claim, done, defer, drop, reviewed, move, ref, migrate
 ok topics 0.1.0 disabled

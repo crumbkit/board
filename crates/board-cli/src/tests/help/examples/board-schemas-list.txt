@@ -18,9 +18,9 @@ board/upgrade-apply-report/v1  output  document  What applying a release to the 
 board/plugin-list-report/v2    output  document  The installed and enabled plugins.
 board/plugin-find-report/v2    output  document  The installed capabilities, or those that match every filter given.
 board/plugin-enable-report/v2  output  document  What enabling a plugin wrote.
+board/plugin-copy-report/v2    output  document  Where the copy of a built-in plugin's starlark code was written.
+board/plugin-check-report/v2   output  document  The tier a plugin's starlark code runs in and the function of each capability, each defined.
+board/plugin-review-report/v2  output  document  The owner's approval that puts a plugin in the owner tier.
+board/plugin-run-report/v2     output  document  What a capability of a board's own plugin returned, and the tier it ran in.
 board/call-report/v2           output  document  What a plugin's capability returned.
 board/query-report/v2          output  document  The rows a query returned.
-board/search-report/v1         output  document  The entries a search matched, or with --filters the filters a search can use.
-board/about-report/v1          output  document  What a subject resolved to, and its open changes, waiting questions, newest decisions, open tasks, handoffs and research.
-board/where-report/v1          output  document  The folder a kind of record goes in, and the one command that writes it in this board.
-board/decide-report/v2         output  document  The capability admitted at a path, and the pending effect whose approval admitted it.

@@ -29,6 +29,11 @@ const ALLOW: &[Allow] = &[
     ),
     Allow::new(
         Rule::Yes,
+        "plugin run",
+        "the plugin's starlark code decides what it writes within its tier, which the owner chose by approving it or not, and its writes land in one commit that names the plugin",
+    ),
+    Allow::new(
+        Rule::Yes,
         "answer",
         "an approval waits for the owner's Touch ID unless --signature gives a signature made elsewhere, --no-input refuses that wait, and a refusal writes only the answer",
     ),
@@ -68,7 +73,7 @@ const ROOT_VERBS: &[&str] = &[
 /// The verbs below a resource that crumbkit's own list does not hold.
 const VERBS: &[&str] = &[
     "update", "find", "enable", "add", "kinds", "template", "open", "install", "check", "print",
-    "apply",
+    "apply", "copy", "review", "run",
 ];
 
 /// Why an option takes repeats but not commas.

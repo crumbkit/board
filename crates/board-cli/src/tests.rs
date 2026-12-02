@@ -2626,6 +2626,7 @@ mod history;
 mod id;
 mod known;
 mod not_found;
+mod plugin_starlark;
 mod plugins;
 mod query;
 mod recoveries;
