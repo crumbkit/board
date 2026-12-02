@@ -16,7 +16,7 @@ personal board's preferences that name no board apply. The mod keeps the answer 
 sends it in the first request, and again after a compaction or `/clear`.
 
 The block is the `text` that `preferences.load` wrote, with the budgets
-docs/plugins/built-in/preferences.md gives. When Board refuses, is
+docs/plugins/built-in/preferences/README.md gives. When Board refuses, is
 missing, or does not answer within 10 seconds, the block names the failure
 and says to run `board preferences load`. When neither the session's
 directory nor a personal board is known, the mod adds no block.

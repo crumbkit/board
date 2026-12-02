@@ -14,7 +14,7 @@ Board has the plugin built in, so nothing is installed:
 
 This writes the schema it ships to `.board/types/preferences/`. The mod in
 `claude-code/` puts the block in each Claude Code session; it is installed
-on its own (docs/plugins/claude-code/preferences.md).
+on its own (docs/plugins/claude-code/preferences/README.md).
 
 ## Records
 

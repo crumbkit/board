@@ -94,6 +94,36 @@ pub(crate) struct Output {
     replaced: Option<String>,
 }
 
+/// The refusal of an input that sets neither `when` nor `everywhere`,
+/// whose hint names the board's id for `when.board` when it holds one.
+fn where_unset(host: &dyn Host) -> PluginError {
+    let mut refused = refusal(
+        "preferences::write::where_unset",
+        "the input sets neither when nor everywhere, so it does not say where the preference \
+         applies"
+            .to_owned(),
+        &[],
+    );
+    let example = host.board_id().map_or_else(
+        || {
+            "set when, such as {\"repo\": [\"owner/name\"]}; this board holds no id for \
+             when.board to name until `board id show --apply` gives it one"
+                .to_owned()
+        },
+        |id| {
+            format!(
+                "set when, such as {{\"board\": [\"{}\"]}} for this board",
+                id.as_str()
+            )
+        },
+    );
+    refused.hint = Some(format!(
+        "{example}, or set everywhere to true for a preference that applies wherever its \
+         board is read"
+    ));
+    refused
+}
+
 pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let asked: Input = PluginError::read_input("preferences", "write", input)?;
     if asked.replaces.is_some() && asked.new {
@@ -112,31 +142,7 @@ pub(crate) fn write(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         ));
     }
     if when.is_none() && !asked.everywhere {
-        let mut refused = refusal(
-            "preferences::write::where_unset",
-            "the input sets neither when nor everywhere, so it does not say where the preference \
-             applies"
-                .to_owned(),
-            &[],
-        );
-        let example = host.board_id().map_or_else(
-            || {
-                "set when, such as {\"repo\": [\"owner/name\"]}; this board holds no id for \
-                 when.board to name until `board id show --apply` gives it one"
-                    .to_owned()
-            },
-            |id| {
-                format!(
-                    "set when, such as {{\"board\": [\"{}\"]}} for this board",
-                    id.as_str()
-                )
-            },
-        );
-        refused.hint = Some(format!(
-            "{example}, or set everywhere to true for a preference that applies wherever its \
-             board is read"
-        ));
-        return Err(refused);
+        return Err(where_unset(host));
     }
     if asked.description.contains(['\n', '\r']) {
         return Err(refusal(

@@ -19,7 +19,7 @@ way Board refuses or warns.
 ## The session's facets
 
 The `board` facet is the id of the session's board, as `board id show`
-prints it (architecture/records/ids/board.md), so two boards whose
+prints it (docs/architecture/records/ids/board.md), so two boards whose
 folders share a name stay apart and moving a board's folder changes
 nothing. A board that holds no id has no `board` facet until
 `board id show --apply` gives it one. The block names the board by
@@ -34,7 +34,7 @@ a preference that sets `when.board` does not apply there.
 `load` reads the board the call opened and the personal board. It lists
 the role's preferences first, then `priority: high`, then by name, at most
 45 lines of 150 characters within 9,000 bytes, and names those it left
-out. Its budget is 100 ms at p90 (architecture/performance/budgets.md).
+out. Its budget is 100 ms at p90 (docs/architecture/performance/budgets.md).
 
 ## Migrating
 
@@ -45,4 +45,4 @@ id. A board that holds no id refuses such a file in the dry run. With `yes` it w
 or nothing when any file is refused. Run it in each board.
 
 The `board-preferences` mod puts the block in each Claude Code session
-(claude-code/preferences.md).
+(docs/plugins/claude-code/preferences/README.md).
