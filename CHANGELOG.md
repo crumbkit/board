@@ -9,10 +9,22 @@
   names the range still to review and up to 20 uncovered commits. A commit
   the review gate's rules admit, such as a counted fix commit, a clean merge
   of the followed branch or a record-paths edit, still passes, and `review
-  covered` lists each one in a new `allowed` output.
+  covered` lists each one in a new `allowed` output. A change keeps the
+  flow version it stored when it started, so a change started before this
+  release has no `review-covered` check and lands and merges without it.
+  Such a change takes the check once it moves to the current flow, with
+  `board changes reflow --path <change> --flow development`, or `--flow
+  small` for a small change; a change started after this release has it
+  from the start.
+- A fix commit that a `changes/fix/v1` names counts in the land check only
+  on the first-parent chain after the head of the report the record
+  answers, and only up to a later report with a critical, high or medium
+  finding, as in the review gate.
 - A chain of review reports linked by `follows` covers every range in the
   chain when its last report approves the head with no critical or high
   finding.
+- A review finding with no severity now blocks coverage in `board review
+  covered`, as a critical or high finding does.
 - A `changes/fix/v1` now counts only when its report has no critical, high
   or medium finding, so a fix of a medium finding needs a review of the fix
   range.

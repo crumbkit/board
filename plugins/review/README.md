@@ -198,7 +198,9 @@ subagent, and commit it.
     report need not be at `/reviews/<id>/report`. The call counts reports
     as the changes plugin's `review-covered` land check does, through the
     same code: a report asking for changes never covers, and neither does
-    one with a critical or high finding or a severity Board does not know.
+    one with a critical or high finding, a finding with no severity, or a
+    severity Board does not know. The earlier `review.covered` skipped a
+    finding with no severity; it now blocks.
     A chain of reports linked by `follows` whose last report approves
     the head with no such finding covers every range in the chain. The
     review gate also needs a report whose range ends at the change's head;
