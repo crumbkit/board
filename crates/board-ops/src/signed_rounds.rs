@@ -6,11 +6,19 @@
 //! Board never writes the file and never caches what it reads. board-cli's
 //! config module derives the file's path as it derives the allowed signers
 //! file's, so `HOME` and the XDG variables never move it.
+//!
+//! A board is listed by its root folder, and so is every folder that shares
+//! its repository's common git directory: a linked worktree of it, or a
+//! folder whose `.git` file names its git directory ([`Shared`]).
 
 use std::path::{Path, PathBuf};
 
-use board_plugin::descriptor::Identity;
 use serde::{Deserialize, Serialize};
+
+pub use git::{Checked, MOST_WAIT, Shared, checked};
+use git::{Sharing, sharing};
+use root::Before;
+pub use root::Root;
 
 /// The `$type` the file's one object holds.
 pub const FILE_TYPE: &str = "changes/signed-rounds/v1";
@@ -68,15 +76,6 @@ pub enum Listed {
     Boards(Vec<Entry>),
 }
 
-/// The board's root as the reading sees it: the path the host reads the
-/// board through, and what one descriptor of it gave, or why Board cannot
-/// take its identity.
-#[derive(Clone, Debug)]
-pub struct Root {
-    pub path: PathBuf,
-    pub found: Result<Identity, String>,
-}
-
 /// Whether one board needs signed rounds, and why.
 #[derive(Clone, Debug, Default)]
 pub struct SignedRounds {
@@ -102,8 +101,9 @@ pub struct SignedRounds {
     /// The root of the board that holds the change, for a change reached
     /// through a mount ([`SignedRounds::through_mount`]).
     pub holder: Option<String>,
-    /// The root the reading opened, and its device and inode then.
-    before: Option<(PathBuf, u64, u64)>,
+    /// The root the reading opened, and its device and inode then, and
+    /// the repository's common git directory then.
+    before: Option<Before>,
 }
 
 impl SignedRounds {
@@ -161,7 +161,12 @@ impl SignedRounds {
                 return Self::doubtful(doubt, entry, true, boards, None);
             }
         };
-        let before = Some((root.path.clone(), found.device, found.inode));
+        let before = Some(Before {
+            path: root.path.clone(),
+            device: found.device,
+            inode: found.inode,
+            git: root.git.as_ref().ok().cloned(),
+        });
         let by_identity = |each: &&Entry| each.device == found.device && each.inode == found.inode;
         let matched = (boards
             .iter()
@@ -169,17 +174,26 @@ impl SignedRounds {
             .map(|_| "its device and inode"))
         .or_else(|| (boards.iter().any(|each| each.path == canonical)).then_some("its path"));
         if let Some(how) = matched {
-            return Self {
-                on: true,
-                why: format!("the owner's file {shown} lists this board by {how}"),
-                doubt: None,
-                unreadable: false,
-                entry,
-                listed: true,
-                boards,
-                holder: None,
-                before,
-            };
+            let why = format!("the owner's file {shown} lists this board by {how}");
+            return Self::listed_on(why, entry, boards, before);
+        }
+        let git = match &root.git {
+            Ok(git) => git,
+            Err(why) => {
+                let doubt = format!(
+                    "Board cannot find the git directory of the board's root {canonical} \
+                     ({why}), and the owner's file {shown} lists boards"
+                );
+                return Self::doubtful(doubt, entry, true, boards, before);
+            }
+        };
+        match sharing(&boards, git) {
+            Sharing::Listed(why) => {
+                let why = format!("the owner's file {shown} lists {why}");
+                return Self::listed_on(why, entry, boards, before);
+            }
+            Sharing::Doubt(why) => return Self::doubtful(why, entry, false, boards, before),
+            Sharing::None => {}
         }
         if !LOCAL.contains(&found.file_system.as_str()) {
             let doubt = format!(
@@ -235,47 +249,37 @@ impl SignedRounds {
         }
     }
 
-    /// Why the root changed since the reading, when the file lists a board
-    /// and the path the host reads the board through no longer opens, as a
-    /// plain folder, to the device and inode the reading took. The gates'
-    /// records may then come from another folder. A path that resolves to
-    /// another folder only between the two checks is not seen: Board's
-    /// repository layer opens the board by its path.
-    #[must_use]
-    pub fn moved(&self) -> Option<String> {
-        let (path, device, inode) = self.before.as_ref()?;
-        let now = Root::open(path).found;
-        let same = now
-            .as_ref()
-            .is_ok_and(|now| (now.device, now.inode) == (*device, *inode));
-        if same {
-            return None;
-        }
-        let after = match now {
-            Ok(now) => format!("device {} and inode {}", now.device, now.inode),
-            Err(error) => format!("not a folder Board can check ({error})"),
-        };
-        Some(format!(
-            "the board's root {} was device {device} and inode {inode} before Board read the \
-             gates' records and is {after} after, so the records may come from another folder; \
-             run the command again",
-            path.display()
-        ))
-    }
-
     /// Each listed board whose path no longer opens to its device and
     /// inode: a board copied, cloned or moved to another volume, or one
-    /// that is gone.
+    /// that is gone. A path not checked within [`MOST_WAIT`], as on a
+    /// network volume that does not answer, counts as stale.
     #[must_use]
     pub fn stale(&self) -> Vec<Entry> {
-        (self.boards.iter())
-            .filter(|each| {
-                board_plugin::descriptor::identity(Path::new(&each.path)).map_or(true, |found| {
-                    (found.device, found.inode) != (each.device, each.inode)
-                })
-            })
-            .cloned()
+        let found = checked(&self.boards, MOST_WAIT, Checked::at);
+        (self.boards.iter().zip(found))
+            .filter(|(each, found)| !found.as_ref().is_some_and(|found| found.listed(each)))
+            .map(|(each, _)| each.clone())
             .collect()
+    }
+
+    /// A reading that is on because the file lists the board, for `why`.
+    fn listed_on(
+        why: String,
+        entry: Option<Entry>,
+        boards: Vec<Entry>,
+        before: Option<Before>,
+    ) -> Self {
+        Self {
+            on: true,
+            why,
+            doubt: None,
+            unreadable: false,
+            entry,
+            listed: true,
+            boards,
+            holder: None,
+            before,
+        }
     }
 
     fn off(why: String, entry: Option<Entry>) -> Self {
@@ -295,7 +299,7 @@ impl SignedRounds {
         entry: Option<Entry>,
         unreadable: bool,
         boards: Vec<Entry>,
-        before: Option<(PathBuf, u64, u64)>,
+        before: Option<Before>,
     ) -> Self {
         Self {
             on: true,
@@ -321,14 +325,15 @@ impl SignedRoundsFile {
         }
     }
 
-    /// This file with the identity of the board's root at `root` taken
-    /// now, which a host does when it is made for a plugin call, before the
-    /// call reads any record.
+    /// This file with the identities of the board's root at `root` and of
+    /// its repository's common git directory at `common` taken now, which a
+    /// host does when it is made for a plugin call, before the call reads
+    /// any record.
     #[must_use]
-    pub fn opened_at(&self, root: &Path) -> Self {
+    pub fn opened_at(&self, root: &Path, common: &Path) -> Self {
         Self {
             named: self.named.clone(),
-            opened: Some(Root::open(root)),
+            opened: Some(Root::opened(root, common)),
         }
     }
 
@@ -342,42 +347,6 @@ impl SignedRoundsFile {
     }
 }
 
-impl Root {
-    /// The root at `path`, the path the host reads the board through, which
-    /// Board canonicalised when it opened the board. Its identity comes from
-    /// one descriptor opened without following a link at its last step. A
-    /// path that no longer canonicalises to itself, because a link now
-    /// stands at it or above it, gives no identity: Board's reads may go
-    /// through that link to another folder.
-    #[must_use]
-    pub fn open(path: &Path) -> Self {
-        let found = match path.canonicalize() {
-            Ok(canonical) if canonical == path => {
-                board_plugin::descriptor::identity(path).map_err(|error| error.to_string())
-            }
-            Ok(canonical) => Err(format!(
-                "it resolves through a symbolic link to {}",
-                canonical.display()
-            )),
-            Err(error) => Err(error.to_string()),
-        };
-        Self {
-            path: path.to_path_buf(),
-            found,
-        }
-    }
-
-    /// The line that lists this root.
-    fn entry(&self) -> Option<Entry> {
-        let found = self.found.as_ref().ok()?;
-        Some(Entry {
-            path: self.path.to_string_lossy().into_owned(),
-            device: found.device,
-            inode: found.inode,
-        })
-    }
-}
-
 /// `count` boards, in words.
 fn counted(count: usize) -> String {
     if count == 1 {
@@ -388,6 +357,8 @@ fn counted(count: usize) -> String {
 }
 
 mod file;
+mod git;
+mod root;
 
 #[cfg(test)]
 mod tests;

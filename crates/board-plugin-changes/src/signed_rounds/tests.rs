@@ -188,8 +188,8 @@ impl Boards {
         let home = scenario.workdir().canonicalize().unwrap();
         let listed = home.join("listed");
         let unlisted = home.join("unlisted");
-        std::fs::create_dir(&listed).unwrap();
-        std::fs::create_dir(&unlisted).unwrap();
+        std::fs::create_dir_all(listed.join(".git")).unwrap();
+        std::fs::create_dir_all(unlisted.join(".git")).unwrap();
         Self {
             scenario,
             listed,

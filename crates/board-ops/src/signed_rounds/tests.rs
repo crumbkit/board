@@ -10,7 +10,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{Entry, Listed, MOST_BOARDS, MOST_BYTES, Root, SignedRounds, SignedRoundsFile};
+use super::{
+    Checked, Entry, Listed, MOST_BOARDS, MOST_BYTES, Root, Shared, SignedRounds, SignedRoundsFile,
+    checked,
+};
 
 /// An owner's home with no file yet, and two board folders beside it.
 struct Fixture {
@@ -30,7 +33,7 @@ impl Fixture {
         let listed = home.path().join("boards/listed");
         let other = home.path().join("boards/other");
         for each in [&listed, &other] {
-            std::fs::create_dir_all(each).unwrap();
+            std::fs::create_dir_all(each.join(".git")).unwrap();
         }
         Self {
             listed: listed.canonicalize().unwrap(),
@@ -267,6 +270,11 @@ fn a_board_on_a_file_system_that_is_not_local_reads_on_while_any_board_is_listed
             inode: 9,
             file_system: file_system.to_owned(),
         }),
+        git: Ok(Shared {
+            path: fixture.other.join(".git"),
+            device: 9,
+            inode: 10,
+        }),
     };
     let network = SignedRounds::judge(&fixture.file(), listing.clone(), &root("smbfs"));
     assert!(network.on, "{network:?}");
@@ -301,7 +309,7 @@ fn a_root_whose_identity_changes_between_the_two_checks_is_moved_and_an_unchange
 fn with_no_board_listed_a_swapped_root_is_not_checked() {
     let fixture = Fixture::new();
     let read = fixture.read(&fixture.listed);
-    std::fs::remove_dir(&fixture.listed).unwrap();
+    std::fs::remove_dir_all(&fixture.listed).unwrap();
     assert_eq!(read.moved(), None);
 }
 
@@ -396,7 +404,7 @@ fn a_root_link_repointed_at_the_listed_board_after_the_reading_never_judges_it_o
     fixture.list(&[entry_of(&fixture.listed)]);
     let boards = fixture.listed.parent().unwrap();
     let target = boards.join("run.real");
-    std::fs::create_dir(&target).unwrap();
+    std::fs::create_dir_all(target.join(".git")).unwrap();
     let root = boards.join("run");
     std::os::unix::fs::symlink(&target, &root).unwrap();
     let read = fixture.read(&root);
@@ -440,16 +448,173 @@ fn a_listed_board_swapped_for_a_link_during_the_reading_reads_on_and_one_left_in
 fn the_root_identity_taken_when_the_host_is_made_is_the_one_judged_and_checked() {
     let fixture = Fixture::new();
     let root = fixture.listed.parent().unwrap().join("run");
-    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
     fixture.list(&[entry_of(&fixture.listed)]);
-    let opened = fixture.file().opened_at(&root);
+    let opened = fixture.file().opened_at(&root, &root.join(".git"));
     let left = SignedRounds::read(&opened, &root);
     assert!(!left.on, "{left:?}");
     assert_eq!(left.moved(), None);
-    let opened = fixture.file().opened_at(&root);
+    let opened = fixture.file().opened_at(&root, &root.join(".git"));
     std::fs::rename(&root, fixture.listed.parent().unwrap().join("run.aside")).unwrap();
     std::fs::rename(&fixture.listed, &root).unwrap();
     let swapped = SignedRounds::read(&opened, &root);
     assert!(!swapped.on, "{swapped:?}");
     assert!(swapped.moved().is_some(), "{swapped:?}");
+}
+
+/// A folder whose `.git` file names `git_dir`, as `git worktree add` and
+/// `git init --separate-git-dir` write one.
+fn alias(at: &Path, git_dir: &Path) {
+    write(
+        &at.join(".git"),
+        format!("gitdir: {}\n", git_dir.display()).as_bytes(),
+    );
+}
+
+/// A linked worktree of the repository whose main worktree is `main`, as
+/// `git worktree add` lays it out: a `.git` file naming a folder under
+/// the main git directory, whose `commondir` file names that directory.
+fn worktree(main: &Path, at: &Path) {
+    let name = at.file_name().unwrap();
+    let private = main.join(".git/worktrees").join(name);
+    write(&private.join("commondir"), b"../..\n");
+    write(&private.join("HEAD"), b"ref: refs/heads/w\n");
+    alias(at, &private);
+}
+
+/// Reviewer A3's probe: a folder whose `.git` file names the listed
+/// board's git directory reads and writes the listed board's repository,
+/// so it reads on. The twin: a folder whose `.git` file names an unlisted
+/// board's git directory reads off.
+#[test]
+fn a_folder_whose_git_file_names_a_listed_boards_git_directory_reads_on_and_one_naming_an_unlisted_one_reads_off()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let shared = boards.join("shared");
+    alias(&shared, &fixture.listed.join(".git"));
+    let read = fixture.read(&shared);
+    assert!(read.on, "{read:?}");
+    assert!(read.doubt.is_none(), "{read:?}");
+    assert!(read.why.contains("git directory"), "{read:?}");
+    let relative = boards.join("relative");
+    write(&relative.join(".git"), b"gitdir: ../listed/.git\n");
+    assert!(fixture.read(&relative).on);
+    let apart = boards.join("apart");
+    alias(&apart, &fixture.other.join(".git"));
+    let read = fixture.read(&apart);
+    assert!(!read.on, "{read:?}");
+}
+
+/// A linked worktree of the listed board shares its git directory, so it
+/// reads on. The twin: a linked worktree of an unlisted board reads off.
+#[test]
+fn a_linked_worktree_of_a_listed_board_reads_on_and_one_of_an_unlisted_board_reads_off() {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let linked = boards.join("linked");
+    worktree(&fixture.listed, &linked);
+    let read = fixture.read(&linked);
+    assert!(read.on, "{read:?}");
+    let apart = boards.join("apart");
+    worktree(&fixture.other, &apart);
+    let read = fixture.read(&apart);
+    assert!(!read.on, "{read:?}");
+}
+
+/// The listed board's own `.git` moved aside and replaced by a file that
+/// names it: a folder naming the moved git directory still shares the
+/// listed board's repository, so it reads on. A listed board whose git
+/// directory Board cannot find reads every other board on. The twin: the
+/// listed board with its git directory in place leaves an unlisted board
+/// off.
+#[test]
+fn a_listed_board_whose_git_directory_moved_still_reads_its_aliases_on_and_one_with_none_reads_every_board_on()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    assert!(!fixture.read(&fixture.other).on);
+    let boards = fixture.listed.parent().unwrap();
+    let moved = boards.join("moved.git");
+    std::fs::rename(fixture.listed.join(".git"), &moved).unwrap();
+    alias(&fixture.listed, &moved);
+    let shared = boards.join("shared");
+    alias(&shared, &moved);
+    assert!(fixture.read(&shared).on);
+    std::fs::remove_file(fixture.listed.join(".git")).unwrap();
+    let read = fixture.read(&fixture.other);
+    assert!(read.on, "{read:?}");
+    assert!(
+        read.doubt.as_deref().unwrap().contains("git directory"),
+        "{read:?}"
+    );
+}
+
+/// A run's root whose git directory Board cannot find reads on while the
+/// file lists a board. The twin: one with a git directory reads off.
+#[test]
+fn a_root_with_no_git_directory_reads_on_while_a_board_is_listed_and_one_with_its_git_directory_reads_off()
+ {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let bare = fixture.listed.parent().unwrap().join("bare");
+    std::fs::create_dir(&bare).unwrap();
+    let read = fixture.read(&bare);
+    assert!(read.on, "{read:?}");
+    assert!(read.unreadable, "{read:?}");
+    assert!(!fixture.read(&fixture.other).on);
+}
+
+/// The git directory the host found is checked again after the reads: a
+/// git directory swapped for the listed board's between the two checks
+/// is moved. The twin: one left alone is not.
+#[test]
+fn a_git_directory_swapped_after_the_reading_is_moved_and_one_left_alone_is_not() {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let boards = fixture.listed.parent().unwrap();
+    let run = boards.join("run");
+    let own = boards.join("run.git");
+    std::fs::create_dir_all(&own).unwrap();
+    alias(&run, &own);
+    let opened = fixture.file().opened_at(&run, &own);
+    let left = SignedRounds::read(&opened, &run);
+    assert!(!left.on, "{left:?}");
+    assert_eq!(left.moved(), None);
+    std::fs::rename(&own, boards.join("run.git.aside")).unwrap();
+    std::os::unix::fs::symlink(fixture.listed.join(".git"), &own).unwrap();
+    let moved = left.moved().unwrap();
+    assert!(moved.contains("git directory"), "{moved}");
+}
+
+/// Board checks the listed boards under a deadline, so a listed path on a
+/// volume that does not answer cannot hold a run: an entry not checked in
+/// time has no result. The twin: an entry checked in time has one.
+#[test]
+fn an_entry_not_checked_before_the_deadline_has_no_result_and_one_checked_in_time_has_one() {
+    let entries = vec![
+        Entry {
+            path: "/quick".into(),
+            device: 1,
+            inode: 1,
+        },
+        Entry {
+            path: "/slow".into(),
+            device: 2,
+            inode: 2,
+        },
+    ];
+    let results = checked(&entries, std::time::Duration::from_millis(200), |entry| {
+        if entry.path == "/slow" {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+        Checked {
+            root: Err("unchecked".into()),
+            git: Err("unchecked".into()),
+        }
+    });
+    assert!(results[0].is_some());
+    assert!(results[1].is_none());
 }

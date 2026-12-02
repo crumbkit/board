@@ -545,3 +545,65 @@ fn unsigned_in_an_unlisted_board_lists_a_mounted_listed_boards_records_and_with_
         "{listed}"
     );
 }
+
+/// The personal board's files committed, so a linked worktree or a folder
+/// that shares its git directory checks them out.
+fn committed(personal: &Personal) -> std::path::PathBuf {
+    let root = personal.board.workdir().canonicalize().unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "fixture", "--allow-empty"]);
+    root
+}
+
+/// Reviewer A3's probe: a linked worktree of the listed board reads and
+/// writes the listed board's repository, so it reads on and its gates do
+/// not count the labelled answer. The twin: with the file listing another
+/// board, the worktree reads off and the answer passes.
+#[test]
+fn a_linked_worktree_of_a_listed_board_reads_on_and_with_another_board_listed_reads_off() {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let root = committed(&personal);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let linked = elsewhere.path().canonicalize().unwrap().join("linked");
+    git(
+        &root,
+        &["worktree", "add", "-q", "-b", "w", linked.to_str().unwrap()],
+    );
+    personal.rounds_on();
+    assert_eq!(outcome_in(&personal, &linked), "missing on");
+    let file = json!({"$type": "changes/signed-rounds/v1",
+                      "boards": [{"path": "/nowhere", "device": 0, "inode": 0}]});
+    personal
+        .signer
+        .write("signed-rounds.json", Item::File(&file.to_string()));
+    assert_eq!(outcome_in(&personal, &linked), "pass");
+}
+
+/// Reviewer A3's probe: a folder whose `.git` file names the listed
+/// board's git directory, holding a copy of the board's files, reads on.
+/// The twin: with the file listing another board, it reads off.
+#[test]
+fn a_folder_whose_git_file_names_the_listed_boards_git_directory_reads_on_and_with_another_board_listed_reads_off()
+ {
+    let personal = asked_off(APPROVE);
+    answered(&personal, &["--written_by", "plans/pane-answer"]);
+    let root = committed(&personal);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let alias = elsewhere.path().canonicalize().unwrap().join("alias");
+    std::fs::create_dir(&alias).unwrap();
+    std::fs::write(
+        alias.join(".git"),
+        format!("gitdir: {}\n", root.join(".git").display()),
+    )
+    .unwrap();
+    git(&alias, &["checkout", "--", "."]);
+    personal.rounds_on();
+    assert_eq!(outcome_in(&personal, &alias), "missing on");
+    let file = json!({"$type": "changes/signed-rounds/v1",
+                      "boards": [{"path": "/nowhere", "device": 0, "inode": 0}]});
+    personal
+        .signer
+        .write("signed-rounds.json", Item::File(&file.to_string()));
+    assert_eq!(outcome_in(&personal, &alias), "pass");
+}

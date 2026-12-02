@@ -36,11 +36,12 @@ pub struct Plugins<'a> {
 }
 
 impl Plugins<'_> {
-    /// These plugins for a host on the board whose root is at `root`, with
-    /// the root's identity taken now, before the plugin reads any record.
-    pub(crate) fn on_board(&self, root: &Path) -> Self {
+    /// These plugins for a host on the board whose root is at `root` and
+    /// whose repository's common git directory is `common`, with the
+    /// identities of both taken now, before the plugin reads any record.
+    pub(crate) fn on_board(&self, root: &Path, common: &Path) -> Self {
         Self {
-            signed_rounds: self.signed_rounds.opened_at(root),
+            signed_rounds: self.signed_rounds.opened_at(root, common),
             ..self.clone()
         }
     }

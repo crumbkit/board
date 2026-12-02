@@ -627,7 +627,8 @@ impl Host for Hosted<'_> {
         board.running_as(self.board.running.clone());
         board.scan_like(&self.board);
         let memo = Memo::opened(&self.memo, &self.board, &board);
-        let plugins = self.plugins.on_board(board.repository().path());
+        let repository = board.repository();
+        let plugins = (self.plugins).on_board(repository.path(), repository.common_dir());
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),
             settings: self.settings.clone(),
