@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 36] = [
+pub const NOT_REPRODUCED: [(Code, &str); 41] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -156,11 +156,34 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
          removes a record a Markdown link names and one nothing names",
     ),
     (
+        Code::PluginRunHostData,
+        "a run must be handed more than 32 MiB of records, too large a board for these checks; \
+         board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it",
+    ),
+    (Code::PluginCodeExists, NOT_SHIPPED),
+    (Code::PluginRunCustomised, NOT_SHIPPED),
+    (
+        Code::PluginCustomised,
+        "a call of a built-in plugin prints it as a warning and refuses nothing, and no built-in \
+         plugin ships starlark code yet; board-cli/src/tests/plugin_starlark.rs ships a fixture's \
+         code and runs a remixed copy",
+    ),
+    (
+        Code::PluginPrinted,
+        "a run prints it as a warning beside its output and refuses nothing; \
+         board-cli/src/tests/plugin_starlark.rs runs code that prints",
+    ),
+    (
         Code::RmChanged,
         "files must be added beneath an rm -r directory between each of its 3 searches and the lock; \
          board-ops/src/put/tests/removing.rs adds one before every lock and one before the first",
     ),
 ];
+
+/// Why the codes of a copy of shipped starlark code are not provoked.
+const NOT_SHIPPED: &str = "it needs a built-in plugin that ships starlark code, and none in the \
+     binary does yet; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and pairs each \
+     refusal with an admitted twin";
 
 /// Why the guarded sync's refusals are not provoked through `board sync`.
 const GUARDED: &str = "only a guarded sync, which the autosync plugin asks for, refuses with it; \

@@ -990,6 +990,50 @@ board uri --by-id /projects/p
   run board id show --apply
     exits 0
 
+board plugin check --name absent
+  fails with board::plugin::code_missing
+  run board plugin list
+    exits 0
+
+board plugin check --name broken
+  fails with board::plugin::code_invalid
+  run board plugin check --name broken
+    not run, because the chain ran it already
+
+board plugin run --name failing --capability go
+  fails with board::plugin::run_failed
+  run board plugin check --name failing
+    exits 0
+
+board plugin run --name output --capability go
+  fails with board::plugin::run_output
+  hint
+
+board plugin run --name protecting --capability go
+  fails with board::plugin::protected
+  hint
+
+board plugin run --name undeclared --capability go
+  fails with board::plugin::undeclared_write
+  run board get /plugins/undeclared/plugin
+    exits 0
+
+board plugin run --name calling --capability go
+  fails with board::plugin::write_call
+  hint
+
+board plugin run --name heavy --capability go
+  fails with board::plugin::run_memory
+  hint
+
+board plugin run --name looping --capability go
+  fails with board::plugin::run_deadline
+  hint
+
+board plugin run --name writing --capability go
+  fails with board::plugin::run_writes
+  hint
+
 codes that no start provokes:
   board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
@@ -1026,6 +1070,11 @@ codes that no start provokes:
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
+  board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it
+  board::plugin::code_exists: it needs a built-in plugin that ships starlark code, and none in the binary does yet; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and pairs each refusal with an admitted twin
+  board::plugin::run_customised: it needs a built-in plugin that ships starlark code, and none in the binary does yet; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and pairs each refusal with an admitted twin
+  board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing, and no built-in plugin ships starlark code yet; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
+  board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
   board::settings::asked: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
   board::settings::refused: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again

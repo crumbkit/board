@@ -79,7 +79,10 @@ fn context(host: &dyn Host) -> Value {
 /// plugin refuses only with its own codes.
 fn ended(code: &Loaded, ended: &Ended) -> Refusal {
     let mut fields = Map::new();
-    fields.insert("name".to_owned(), json!(code.name));
+    let plugin = code.name.parse::<PluginName>().ok();
+    if plugin.is_none() {
+        fields.insert("name".to_owned(), json!(code.name));
+    }
     if let Some(line) = ended.line() {
         fields.insert("line".to_owned(), json!(line));
     }
@@ -89,10 +92,13 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
     let at = (ended.line()).map_or_else(String::new, |line| format!(" (line {line})"));
     let message = format!("{ended}{at}");
     let text = ended.code();
-    let own = (code.name.parse::<PluginName>().ok())
-        .and_then(|name| PluginCode::parse(&name, text.to_owned()).ok());
+    let own = (plugin.as_ref()).and_then(|name| PluginCode::parse(name, text.to_owned()).ok());
+    let typed = Fields {
+        plugin,
+        ..Fields::default()
+    };
     let mut refusal = match (Code::parse(text), own) {
-        (Some(board), _) => Refusal::new(board, message, &Fields::default()),
+        (Some(board), _) => Refusal::new(board, message, &typed),
         (None, Some(own)) => Refusal::plugin(own, message, Map::new()),
         (None, None) => {
             fields.insert("code".to_owned(), json!(text));
@@ -107,7 +113,14 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
         }
     };
     refusal.fields.extend(fields);
-    if let Some(hint) = ended.hint() {
+    if let Some(plugin) = &typed.plugin {
+        refusal
+            .fields
+            .insert("plugin".to_owned(), json!(plugin.as_str()));
+    }
+    // A tier's refusal takes its code's hint, which names the plugin; a
+    // Board refusal inside the code keeps the hint Board gave it.
+    if let (Ended::Refused(_), Some(hint)) = (ended, ended.hint()) {
         refusal = refusal.with_hint(hint);
     }
     refusal

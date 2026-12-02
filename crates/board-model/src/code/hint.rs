@@ -116,6 +116,9 @@ fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Option<String> {
 /// The hint for `code` with the values in `fields`, when it names one and
 /// `fields` holds it. A command it names in backticks must parse as it is.
 fn filled(code: Code, fields: &Fields) -> Option<String> {
+    if let Some(hint) = starlark::filled(code, fields) {
+        return Some(hint);
+    }
     let path = fields.path.as_ref();
     let pointer = fields
         .pointer

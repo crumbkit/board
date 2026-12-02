@@ -3,7 +3,7 @@
 //! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`, with the tier
 //! it runs in.
 
-use board_model::{Code, Fields, LogicalPath, Object, Refusal, canonical_json};
+use board_model::{Code, Fields, LogicalPath, Object, PluginName, Refusal, canonical_json};
 use board_plugin_code::Tier;
 use serde_json::{Value, json};
 
@@ -54,15 +54,26 @@ pub fn source_path(name: &str) -> String {
 }
 
 /// Board's refusal with `code`, naming `fields`, with `hint` in place of the
-/// code's when given.
+/// code's when given. A `name` that is a plugin name is the failure's
+/// `plugin`, which fills the code's hint.
 pub(crate) fn refused(
     code: Code,
     message: impl Into<String>,
     fields: &[(&str, Value)],
     hint: Option<&str>,
 ) -> Refusal {
-    let mut refusal = Refusal::new(code, message.into(), &Fields::default());
+    let plugin = (fields.iter())
+        .find(|(name, _)| *name == "name")
+        .and_then(|(_, value)| value.as_str()?.parse::<PluginName>().ok());
+    let typed = Fields {
+        plugin,
+        ..Fields::default()
+    };
+    let mut refusal = Refusal::new(code, message.into(), &typed);
     for (name, value) in fields {
+        if *name == "name" && typed.plugin.is_some() {
+            continue;
+        }
         refusal.fields.insert((*name).to_owned(), value.clone());
     }
     if let Some(hint) = hint {
@@ -94,7 +105,7 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
         Box::new(refused(
             Code::PluginCodeInvalid,
             format!("the plugin at {} {why}", record_path(name)),
-            &[("path", json!(record_path(name)))],
+            &[("name", json!(name)), ("path", json!(record_path(name)))],
             None,
         ))
     };

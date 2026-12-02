@@ -146,3 +146,39 @@ fn each_starlark_code_reads_back_from_its_spelling_and_its_hint_names_the_plugin
     }
     assert_eq!(Code::parse("board::plugin::code"), None);
 }
+
+#[test]
+fn a_starlark_hint_given_the_plugin_names_a_command_that_parses_and_the_generic_hint_names_no_placeholder_command()
+ {
+    let fields = Fields {
+        plugin: Some("tally".parse().unwrap()),
+        ..Fields::default()
+    };
+    for (spelling, command) in [
+        (
+            "board::plugin::code_invalid",
+            "`board plugin check --name tally`",
+        ),
+        (
+            "board::plugin::run_failed",
+            "`board plugin check --name tally`",
+        ),
+        (
+            "board::plugin::code_exists",
+            "`board get /plugins/tally/plugin`",
+        ),
+        (
+            "board::plugin::undeclared_write",
+            "`board get /plugins/tally/plugin`",
+        ),
+    ] {
+        let text = Code::parse(spelling).unwrap().hint(&fields);
+        assert!(text.contains(command), "{spelling}: {text}");
+    }
+    for spelling in STARLARK {
+        let text = hint(Code::parse(spelling).unwrap());
+        let commands = text.split('`').skip(1).step_by(2);
+        let placeholders: Vec<&str> = commands.filter(|quoted| quoted.contains('<')).collect();
+        assert!(placeholders.is_empty(), "{spelling}: {text}");
+    }
+}
