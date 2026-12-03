@@ -1,7 +1,7 @@
 # Built-in plugins
 
 This file holds detail for docs/plugins.md about how Board calls compiled-in
-plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
+plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, [`bypass`](built-in/bypass/README.md), `plans`, `evals`, `runs`,
 [`foreign`](built-in/foreign.md), `github`, [`handoff`](built-in/handoff.md), `jira`, [`map`](built-in/map.md), `notes`, `params`, `places`, [`preferences`](built-in/preferences/README.md), [`priorities`](built-in/priorities.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, [`schedules`](built-in/schedules/README.md), `service-map`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), `changes` and
 [`requests`](built-in/requests.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.

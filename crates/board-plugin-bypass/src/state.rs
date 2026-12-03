@@ -1,6 +1,6 @@
 //! A grant's state, derived each time it is read and never stored: expired
 //! at `until`; active for a process grant, a signed one, or one the owner
-//! answered with break-glass; refused when he refused its effect; pending
+//! answered with break-glass; refused when the owner refused its effect; pending
 //! otherwise (the lifecycle record of the change that added the plugin).
 
 use std::time::SystemTime;
@@ -39,7 +39,8 @@ pub(crate) fn grants(host: &dyn Host, condition: &str) -> Result<Vec<Held>, Plug
 
 /// The path and body of each row `sql` gives.
 pub(crate) fn rows(host: &dyn Host, sql: &str) -> Result<Vec<(String, Value)>, PluginError> {
-    let report = (host.query(sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
+    let report =
+        (host.query(sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
     Ok((report.rows.into_iter())
         .filter_map(|row| {
             let path = row.first()?.as_str()?.to_owned();
@@ -133,7 +134,7 @@ pub(crate) fn derive(
 /// Each answer to `question` by a person, with the option it chose. An
 /// answer that names no person, such as one only a session wrote, chooses
 /// nothing here. Board cannot tell the owner's answer from another
-/// person's, so a break-glass use is recorded and shown until he signs.
+/// person's, so a break-glass use is recorded and shown until the owner signs.
 /// The query matches `question` as the answer holds it, which is right for
 /// answers in this board; an answer in a mounted board names its question
 /// by its own path, and is not found (a soft limit, until a gate runs in a

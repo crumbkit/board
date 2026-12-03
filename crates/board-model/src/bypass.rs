@@ -1,5 +1,5 @@
 //! The registry of gates a bypass grant may cover
-//! (docs/architecture/bypass.md). A gate refuses an action Board could
+//! (docs/plugins/built-in/bypass/README.md). A gate refuses an action Board could
 //! perform because a policy says no; a refusal because Board cannot act,
 //! such as unparseable JSON or a held lock, is no gate and has no bypass.
 //!
@@ -16,8 +16,8 @@ pub const FLOW_CHECK: &str = "changes::gate::unmet";
 pub enum Class {
     /// A process gate, such as a flow check or the WIP limit.
     Process,
-    /// A gate that stands for the owner's own choice, such as his
-    /// approval of a plan. An answer lets the change go on until merge.
+    /// A gate that stands for the owner's own choice, such as the
+    /// owner's approval of a plan. An answer lets the change go on until merge.
     Owner,
     /// A gate on a change to signing. It needs a signature every time.
     Signing,
@@ -37,8 +37,8 @@ impl Class {
         }
     }
 
-    /// Whether a bypass needs the owner's signature, or his break-glass
-    /// answer.
+    /// Whether a bypass needs the owner's signature, or the owner's
+    /// break-glass answer.
     pub const fn signed(self) -> bool {
         !matches!(self, Self::Process)
     }
@@ -63,7 +63,7 @@ pub struct Gate {
 /// Declares [`GATES`] from rows of `kind class file: names`.
 macro_rules! gates {
     ($($kind:ident $class:ident $file:literal: [$($name:literal),+ $(,)?];)+) => {
-        /// Every gate, as docs/architecture/bypass.md lists them.
+        /// Every gate, as docs/plugins/built-in/bypass/README.md lists them.
         pub const GATES: [Gate; [$($($name),+),+].len()] = [$($(Gate {
             name: $name,
             kind: Kind::$kind,

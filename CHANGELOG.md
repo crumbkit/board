@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- A new built-in plugin, `bypass`, gives every gate one way past it.
+  `board bypass grant --gate <code> --scope <scope> --reason <at least 20
+  words> --confirm 'I bypass <code> for <scope>'` writes a
+  `bypass/grant/v1` at `/bypasses/<id>` that counts for 60 minutes, or
+  `--for` up to 1440. Board sets its class from a registry of 74 gates.
+  A process grant counts at once. An owner, signing or leak grant files a
+  question for the owner and a pending effect the owner signs with Touch ID;
+  the owner's `break-glass` answer lets it through unsigned and `bypass check` records
+  the use as a `bypass/break-glass/v1`. `bypass check` says whether a grant
+  admits a gate's retried action, and `bypass list` shows recent grants.
+  No gate calls `bypass check` yet.
+
 - `changes pr` writes pr.md also for a change that already records a pull
   request. Before, it returned the path of pr.md and the pull request's URL
   but wrote nothing, so the path could hold no file or an older body. It

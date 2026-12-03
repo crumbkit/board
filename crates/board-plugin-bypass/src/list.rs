@@ -56,7 +56,10 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let now = host.settings().now;
     let days = u64::from(input.days.unwrap_or(7));
     let since = now - Duration::from_secs(days * 24 * 60 * 60);
-    let condition = format!("json_extract(body, '$.at') >= {}", literal(&utc_seconds(since)));
+    let condition = format!(
+        "json_extract(body, '$.at') >= {}",
+        literal(&utc_seconds(since))
+    );
     let mut grants = Vec::new();
     for held in state::grants(host, &condition)? {
         let derived = derive(host, &held, now, false)?;

@@ -3,7 +3,7 @@
 //! repeat the code and scope exactly, the reason is shorter than
 //! [`REASON_WORDS`] words, or the code is no gate. An owner, signing or
 //! leak grant first files the owner's question, then writes the grant
-//! naming it, then asks for his signature through a pending effect.
+//! naming it, then asks for the owner's signature through a pending effect.
 
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ pub(crate) const SIGNED: &str = "signed";
 #[schemars(rename = "GrantInput")]
 pub(crate) struct Input {
     /// The code the gate refused with, as it printed it, such as
-    /// changes::wip::full.
+    /// `changes::wip::full`.
     #[schemars(with = "CodeName")]
     gate: String,
     /// The `bypass_scope` the gate printed, such as /changes/x#head.
@@ -197,7 +197,7 @@ fn checked(input: &Input) -> Result<(), PluginError> {
             &[("gate", &input.gate), ("scope", &input.scope)],
         );
         gate.hint = Some(
-            "pass the code and the bypass_scope the gate printed; docs/architecture/bypass.md \
+            "pass the code and the bypass_scope the gate printed; docs/plugins/built-in/bypass/README.md \
              lists every gate"
                 .to_owned(),
         );

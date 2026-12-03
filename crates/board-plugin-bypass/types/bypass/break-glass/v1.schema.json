@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "`bypass/break-glass/v1`: the owner's answer let a grant through without\nhis signature, at `/bypasses/<id>/break-glass`, written once when a gate\nfirst admits through it. The use is ratified once the owner signs the\neffect, and refused once he refuses it.",
+  "description": "`bypass/break-glass/v1`: the owner's answer let a grant through without\na signature, at `/bypasses/<id>/break-glass`, written once when a gate\nfirst admits through it. The use is ratified once the owner signs the\neffect, and refused once the owner refuses it.",
   "properties": {
     "$type": {
       "const": "bypass/break-glass/v1",

@@ -25,11 +25,12 @@ such as bad JSON or a held lock, is no gate: fix its cause.
 3. Run the refused command again before `until`. It needs no flag.
 
 A process grant counts at once. An owner, signing or leak grant waits for
-the owner: `grant` gives the pending effect, which he signs with `board
-answer <effect> approve` and Touch ID, and a question. When he cannot sign,
-his answer choosing `break-glass` lets it through, and the use is shown
-until he signs or refuses the effect. An owner grant whose question he
-answered `signed` lets the change go on until merge.
+the owner: `grant` gives the pending effect, which the owner signs with
+`board answer <effect> approve` and Touch ID, and a question. When the
+owner cannot sign, an answer choosing `break-glass` lets it through, and
+the use is shown until the owner signs or refuses the effect. An owner
+grant whose question was answered `signed` lets the change go on until
+merge.
 
 `board bypass list` shows the grants of the last 7 days with their state;
 `--days` reaches further back.

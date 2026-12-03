@@ -60,9 +60,9 @@ impl Record for GrantRecord {
 }
 
 /// `bypass/break-glass/v1`: the owner's answer let a grant through without
-/// his signature, at `/bypasses/<id>/break-glass`, written once when a gate
+/// a signature, at `/bypasses/<id>/break-glass`, written once when a gate
 /// first admits through it. The use is ratified once the owner signs the
-/// effect, and refused once he refuses it.
+/// effect, and refused once the owner refuses it.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BreakGlassRecord {

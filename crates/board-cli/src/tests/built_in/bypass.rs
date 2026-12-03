@@ -82,12 +82,25 @@ fn grant_refuses_a_19_word_reason_and_writes_a_process_grant_with_20() {
     assert_eq!(refused["code"], "bypass::grant::reason_short", "{refused}");
     assert_eq!(personal.bypasses(), Vec::<String>::new());
     let granted = personal.grant(&flags(WIP, CHANGE));
-    assert_eq!((&granted["class"], &granted["state"]), (&json!("process"), &json!("active")));
+    assert_eq!(
+        (&granted["class"], &granted["state"]),
+        (&json!("process"), &json!("active"))
+    );
     let path = granted["path"].as_str().unwrap();
     let record = personal.record(path).unwrap();
     assert_eq!(
-        (&record["$type"], &record["gate"], &record["scope"], &record["reason"]),
-        (&json!("bypass/grant/v1"), &json!(WIP), &json!(CHANGE), &json!(reason(20)))
+        (
+            &record["$type"],
+            &record["gate"],
+            &record["scope"],
+            &record["reason"]
+        ),
+        (
+            &json!("bypass/grant/v1"),
+            &json!(WIP),
+            &json!(CHANGE),
+            &json!(reason(20))
+        )
     );
     assert_eq!(personal.pending(), Vec::<String>::new());
 }
@@ -183,7 +196,10 @@ impl Personal {
             "answered": "2026-12-03T10:00:00Z",
             "by": {"person": "owner"},
         });
-        self.write(&format!("projects/bypass/answers/{file}.json"), &answer.to_string());
+        self.write(
+            &format!("projects/bypass/answers/{file}.json"),
+            &answer.to_string(),
+        );
     }
 }
 
@@ -242,15 +258,24 @@ fn a_leak_grant_that_names_no_session_or_person_is_refused_and_one_that_names_a_
 fn a_leak_grant_waits_for_the_owner_and_admits_once_he_signs_its_effect() {
     let personal = Personal::enabling(&["bypass", "plans"]);
     let granted = leak(&personal);
-    assert_eq!((&granted["class"], &granted["state"]), (&json!("leak"), &json!("pending")));
+    assert_eq!(
+        (&granted["class"], &granted["state"]),
+        (&json!("leak"), &json!("pending"))
+    );
     let effect = granted["effect"].as_str().unwrap();
     assert_eq!(personal.pending(), [effect]);
     let record = personal.record(granted["path"].as_str().unwrap()).unwrap();
-    assert_eq!((&record["finding"], &record["question"]), (&json!("fingerprint-1"), &granted["question"]));
+    assert_eq!(
+        (&record["finding"], &record["question"]),
+        (&json!("fingerprint-1"), &granted["question"])
+    );
     let waiting = personal.check(CREDENTIAL, NOTE, &[]);
     assert_eq!(waiting["admitted"], false, "{waiting}");
     assert_eq!(
-        (&waiting["waiting"][0]["state"], &waiting["waiting"][0]["effect"]),
+        (
+            &waiting["waiting"][0]["state"],
+            &waiting["waiting"][0]["effect"]
+        ),
         (&json!("pending"), &json!(effect))
     );
     personal.answer(effect, "approve");
@@ -291,7 +316,12 @@ fn a_signed_answer_without_a_signature_admits_no_leak_grant_and_a_break_glass_an
     let record = personal.record(&glass).unwrap();
     let effect = granted["effect"].as_str().unwrap();
     assert_eq!(
-        (&record["$type"], &record["grant"], &record["answer"], &record["effect"]),
+        (
+            &record["$type"],
+            &record["grant"],
+            &record["answer"],
+            &record["effect"]
+        ),
         (
             &json!("bypass/break-glass/v1"),
             &json!(path),
@@ -300,7 +330,10 @@ fn a_signed_answer_without_a_signature_admits_no_leak_grant_and_a_break_glass_an
         )
     );
     let (_, listed) = personal.bypass("list", &[]);
-    assert_eq!(listed["data"]["output"]["grants"][0]["break_glass"], glass.as_str());
+    assert_eq!(
+        listed["data"]["output"]["grants"][0]["break_glass"],
+        glass.as_str()
+    );
 }
 
 #[test]
@@ -313,10 +346,16 @@ fn an_answered_owner_grant_admits_until_merge_and_a_signed_one_admits_at_merge()
     assert_eq!(personal.check(unmet, scope, &[])["admitted"], false);
     personal.choose(granted["question"].as_str().unwrap(), "signed", "a");
     let answered = personal.check(unmet, scope, &[]);
-    assert_eq!((&answered["admitted"], &answered["how"]), (&json!(true), &json!("answered")));
+    assert_eq!(
+        (&answered["admitted"], &answered["how"]),
+        (&json!(true), &json!("answered"))
+    );
     let merge = ["--at_merge", "true"];
     assert_eq!(personal.check(unmet, scope, &merge)["admitted"], false);
     personal.answer(granted["effect"].as_str().unwrap(), "approve");
     let signed = personal.check(unmet, scope, &merge);
-    assert_eq!((&signed["admitted"], &signed["how"]), (&json!(true), &json!("signed")));
+    assert_eq!(
+        (&signed["admitted"], &signed["how"]),
+        (&json!(true), &json!("signed"))
+    );
 }

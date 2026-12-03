@@ -4,7 +4,7 @@
 //! window; `check` says whether a grant admits a gate's retried action; and
 //! `list` shows recent grants. Board sets a grant's class from its registry
 //! of gates (`board_model::BYPASS_GATES`). An owner, signing or leak grant
-//! asks the owner, through a pending effect he signs with Touch ID and a
+//! asks the owner, through a pending effect the owner signs with Touch ID and a
 //! question whose break-glass option admits it unsigned.
 
 mod check;
@@ -42,9 +42,15 @@ impl Plugin for Bypass {
 
     fn schemas(&self) -> Vec<(RecordType, Value)> {
         let settings = SchemaSettings::draft2020_12;
-        let typed = |name: &str| name.parse().expect("each TYPE is a record type; a test parses it");
+        let typed = |name: &str| {
+            name.parse()
+                .expect("each TYPE is a record type; a test parses it")
+        };
         vec![
-            (typed(GrantRecord::TYPE), schema_of::<GrantRecord>(settings())),
+            (
+                typed(GrantRecord::TYPE),
+                schema_of::<GrantRecord>(settings()),
+            ),
             (
                 typed(BreakGlassRecord::TYPE),
                 schema_of::<BreakGlassRecord>(settings()),

@@ -35,7 +35,7 @@ pub(crate) struct Input {
 }
 
 /// Whether a grant admits, which one and how; and each live grant that
-/// waits for the owner, with the effect he signs.
+/// waits for the owner, with the effect the owner signs.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
