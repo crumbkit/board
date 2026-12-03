@@ -126,7 +126,10 @@ its owner checks stay unmet.
      `github::merge::no_change` before gh runs, since it reads no gate;
    - `github push` and `pr-create` refuse with
      `github::push::default_branch` before git pushes when the branch is
-     GitHub's default branch, or when gh cannot say which branch that is.
+     the default branch on GitHub of the repository origin names, or of
+     the repository git pushes to after any `insteadOf` rewrite, which
+     `git ls-remote --symref origin HEAD` names, or when gh or git cannot
+     say which branch that is.
 
    With no board listed, the sending effects read as every other call
    does, and all three behave as before.
@@ -236,7 +239,7 @@ checks. A mount written and removed again between the reading and
 | the effect run: `github push`, `pr-create`, `merge` | the caller | n/a | n/a | every board on while any board is listed |
 | change's flow or stored flow version | board writers | n/a | n/a | `signed-approval` judged in a sending effect |
 | `github merge` input without `--change` | the caller | refused, `github::merge::no_change`, before gh | n/a | n/a |
-| default branch from GitHub | GitHub | push refused, before git | push refused | push of that branch refused, before git |
+| default branch from GitHub, and the `HEAD` of the repository an `insteadOf` rewrite pushes to | GitHub; the caller writes the rewrite | push refused, before git | push refused | push of that branch refused, before git |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |

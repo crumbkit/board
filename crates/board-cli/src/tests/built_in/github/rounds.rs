@@ -394,3 +394,47 @@ fn with_a_board_listed_merge_counts_a_round_the_owner_signed_for_the_carried_app
     assert_eq!(merge_misses(&desk), Vec::<Value>::new());
     assert_eq!(desk.record(CHANGE).unwrap()["phase"], "done");
 }
+
+/// Makes the stub gh answer `gh api repos/octo/widgets` with `main` as the
+/// default branch and every other repository with `trunk`.
+fn default_branch_by_repository(desk: &Desk) {
+    desk.gh_also(
+        "if [ \"$1\" = api ]; then case \"$2\" in \
+         repos/octo/widgets) printf '%s' '{\"default_branch\":\"main\"}';; \
+         *) printf '%s' '{\"default_branch\":\"trunk\"}';; esac; exit 0; fi",
+    );
+}
+
+/// Reviewers A6 and B6: an `insteadOf` alias made `github push` ask GitHub
+/// about the repository origin names as configured, whose default branch
+/// is another, while git pushed to the repository the alias leads to. The
+/// desk's bare remote stands for the listed repository, whose default is
+/// main. While a board is listed, push now also asks the repository git
+/// pushes to for its default branch, so main is refused and the remote
+/// does not move. The twin: under the same alias a change branch pushes.
+#[test]
+fn while_any_board_is_listed_push_through_an_insteadof_alias_refuses_the_default_branch_it_reaches_and_pushes_a_change_branch()
+ {
+    let desk = Desk::new();
+    desk.list_boards(&[&desk.checkout()]);
+    default_branch_by_repository(&desk);
+    let elsewhere = "https://github.com/octo/elsewhere.git";
+    let checkout = desk.checkout();
+    desk.git(&checkout, &["remote", "set-url", "origin", elsewhere]);
+    let rewrite = format!("url.{}.insteadOf", desk.remote().display());
+    desk.git(&checkout, &["config", "--add", &rewrite, elsewhere]);
+    let before = desk.remote_head("main");
+    desk.commit("Add a lever");
+    let (ran, document) = desk.call("push", &[]);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        document["code"], "github::push::default_branch",
+        "{document}"
+    );
+    assert_eq!(desk.remote_head("main"), before);
+    desk.git(&checkout, &["switch", "-q", "-c", "feature"]);
+    let sha = desk.commit("Add a handle");
+    let (ran, document) = desk.call("push", &[]);
+    assert_eq!(ran.code, 0, "{document}");
+    assert_eq!(desk.remote_head("feature"), Some(sha));
+}

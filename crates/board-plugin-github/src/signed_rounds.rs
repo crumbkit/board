@@ -7,11 +7,13 @@
 //! board listed, all three behave as before. merge.rs is already over 400
 //! lines, so these checks live here.
 
+use std::path::Path;
+
 use board_ops::{Host, PluginError};
 use serde_json::{Value, json};
 
 use crate::gh;
-use crate::git::error;
+use crate::git::{error, git};
 
 /// The code `merge` refuses with when it is given no change.
 pub(crate) const NO_CHANGE: &str = "github::merge::no_change";
@@ -39,9 +41,16 @@ pub(crate) fn merge_names_a_change(host: &dyn Host) -> Result<(), PluginError> {
 
 /// Refuses with [`DEFAULT_BRANCH`] while the owner's file lists any board
 /// or cannot be trusted, before git pushes, when `branch` is the default
-/// branch of `repository` on GitHub or gh cannot say which branch that is.
+/// branch of `repository` on GitHub, or of the repository git pushes to
+/// from the checkout at `top`, or when gh or git cannot say which branch
+/// that is. `repository` is origin's URL as configured, and an `insteadOf`
+/// rewrite can send the push elsewhere, so the place the push goes is
+/// asked too, with `git ls-remote --symref origin HEAD`, which applies the
+/// same rewrites; `remote::repository` already refuses a push URL that
+/// differs from the fetch URL.
 pub(crate) fn push_off_default(
     host: &dyn Host,
+    top: &Path,
     repository: &str,
     branch: &str,
 ) -> Result<(), PluginError> {
@@ -49,8 +58,7 @@ pub(crate) fn push_off_default(
         return Ok(());
     };
     let endpoint = format!("repos/{repository}");
-    let fields = json!({"branch": branch, "repository": repository});
-    let default = match gh::api(host, &endpoint) {
+    let on_github = match gh::api(host, &endpoint) {
         Ok(about) => (about.as_ref())
             .and_then(|about| about.get("default_branch"))
             .and_then(Value::as_str)
@@ -58,23 +66,56 @@ pub(crate) fn push_off_default(
             .ok_or_else(|| format!("`gh api {endpoint}` named no default branch")),
         Err(failed) => Err(failed.message),
     };
+    let pushed_to = remote_default(host, top);
+    for (default, of) in [
+        (on_github, format!("{repository} on GitHub")),
+        (pushed_to, "the repository origin pushes to".to_owned()),
+    ] {
+        refuse_default(default, &of, branch, &why)?;
+    }
+    Ok(())
+}
+
+/// The branch the remote origin pushes to names as its `HEAD`, the default
+/// branch, by `git ls-remote --symref origin HEAD`, or why it is unknown.
+fn remote_default(host: &dyn Host, top: &Path) -> Result<String, String> {
+    let listed = git(host, top, &["ls-remote", "--symref", "origin", "HEAD"], "")
+        .map_err(|failed| failed.message)?;
+    (listed.lines())
+        .find_map(|line| {
+            line.strip_prefix("ref: refs/heads/")?
+                .strip_suffix("\tHEAD")
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| "`git ls-remote --symref origin HEAD` named no default branch".to_owned())
+}
+
+/// [`DEFAULT_BRANCH`] when `default`, the default branch of `of`, is
+/// `branch` or unknown.
+fn refuse_default(
+    default: Result<String, String>,
+    of: &str,
+    branch: &str,
+    why: &str,
+) -> Result<(), PluginError> {
+    let fields = json!({"branch": branch, "of": of});
     match default {
         Ok(default) if default != branch => Ok(()),
         Ok(default) => Err(error(
             DEFAULT_BRANCH,
             format!(
-                "{default} is the default branch of {repository} on GitHub, and {why}, so Board \
-                 pushes no default branch; nothing was pushed, so push a change branch and land \
-                 it with `board github merge --change /changes/<name>`"
+                "{default} is the default branch of {of}, and {why}, so Board pushes no default \
+                 branch; nothing was pushed, so push a change branch and land it with `board \
+                 github merge --change /changes/<name>`"
             ),
             fields,
         )),
         Err(unknown) => Err(error(
             DEFAULT_BRANCH,
             format!(
-                "Board cannot learn the default branch of {repository} on GitHub ({unknown}), \
-                 and {why}, so it cannot tell whether {branch} is that branch; nothing was \
-                 pushed, so check `gh auth status` and run the command again"
+                "Board cannot learn the default branch of {of} ({unknown}), and {why}, so it \
+                 cannot tell whether {branch} is that branch; nothing was pushed, so check `gh \
+                 auth status` and origin's URL and run the command again"
             ),
             fields,
         )),

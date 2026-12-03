@@ -377,7 +377,8 @@ Refusals:
   read the owner's approval
   (docs/architecture/writes/signed-rounds/README.md). gh does not run.
 - `github::push::default_branch`: `push` or `pr-create` would push GitHub's
-  default branch, or gh cannot name the default, while the owner's
+  default branch, of origin's repository or of the one an `insteadOf`
+  rewrite pushes to, or gh or git cannot name it, while the owner's
   signed-rounds file lists any board or cannot be trusted. git does not
   push. Push a change branch and land it with `merge --change`.
 - `github::merge::gate`: `merge` named a change that is not in its land

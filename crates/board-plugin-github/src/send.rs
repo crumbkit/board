@@ -217,7 +217,7 @@ fn pushed(
     ask_owner: bool,
 ) -> Result<Push, PluginError> {
     let (host, top) = (place.host, &place.top);
-    crate::signed_rounds::push_off_default(host, &place.repository(), &branch)?;
+    crate::signed_rounds::push_off_default(host, top, &place.repository(), &branch)?;
     let have = git::advertised(host, top, "origin")?;
     let (commits, mut parts, binary_skipped) = push_parts(host, top, &branch, head, &have)?;
     parts.extend(extra.clone());

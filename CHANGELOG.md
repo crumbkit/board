@@ -335,7 +335,8 @@
   `github merge` without `--change` then refuses with
   `github::merge::no_change`, and `github push` and `pr-create` refuse with
   `github::push::default_branch` when they would push GitHub's default
-  branch or gh cannot name it; with no board listed all three behave as
+  branch, of origin's repository or of the one an `insteadOf` rewrite
+  pushes to, or gh or git cannot name it; with no board listed all three behave as
   before. The owner's answers to the changes plugin's rounds and
   `changes.approve` now count in the `changes.next` that `github merge`
   runs, where they did not, because that call asks as the github plugin.
