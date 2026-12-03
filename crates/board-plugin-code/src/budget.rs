@@ -161,6 +161,9 @@ pub(crate) fn paused() -> Paused {
 struct Counter<'a> {
     budget: Option<&'a Budget>,
     limit: usize,
+    /// The bytes the heap cap leaves once the heap and the JSON the run
+    /// holds are counted; neither grows while a value is measured.
+    room: usize,
     bytes: usize,
     clock_at: usize,
     over: Option<Over>,
@@ -180,12 +183,10 @@ impl io::Write for Counter<'_> {
             let (bytes, limit) = (self.bytes, self.limit);
             return Err(self.refuse(Over::Output { bytes, limit }));
         }
+        if self.bytes > self.room {
+            return Err(self.refuse(Over::Memory));
+        }
         if let Some(budget) = self.budget {
-            let total =
-                (memory_used().saturating_add(budget.held.get())).saturating_add(self.bytes);
-            if total > budget.heap_bytes {
-                return Err(self.refuse(Over::Memory));
-            }
             if self.bytes >= self.clock_at {
                 self.clock_at = self.bytes.saturating_add(CLOCK_EVERY);
                 if budget.passed() {
@@ -208,9 +209,14 @@ impl io::Write for Counter<'_> {
 /// `Ok(None)`; the caller's conversion then says why.
 pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over> {
     let budget = CURRENT.with(|current| current.borrow().clone());
+    let room = budget.as_deref().map_or(usize::MAX, |budget| {
+        let used = memory_used().saturating_add(budget.held.get());
+        budget.heap_bytes.saturating_sub(used)
+    });
     let mut counter = Counter {
         budget: budget.as_deref(),
         limit,
+        room,
         bytes: 0,
         clock_at: 0,
         over: None,

@@ -319,11 +319,16 @@ def f(input):
 ";
 
 /// `NESTED` handing `b` to `call`, refused for memory well before the
-/// deadline, with nothing queued or asked.
+/// deadline, with nothing queued or asked. The heap cap is 8 MiB, so the
+/// refusal comes after 8 MiB of the gigabyte of JSON is written.
 fn assert_nested_refused(call: &str) {
     let source = format!("{NESTED}    {call}\n    return {{}}\n");
+    let limits = Limits {
+        heap_bytes: 8 << 20,
+        ..Limits::default()
+    };
     let started = std::time::Instant::now();
-    let (ended, asked) = serve(&source, Tier::Owner, &Limits::default());
+    let (ended, asked) = serve(&source, Tier::Owner, &limits);
     let took = started.elapsed();
     let ended = ended.expect_err("refused");
     assert_eq!(ended.code(), "board::plugin::run_memory", "{call}: {ended}");

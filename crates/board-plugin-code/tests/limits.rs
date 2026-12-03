@@ -281,11 +281,11 @@ fn a_value_json_cannot_hold_is_failed_and_a_dict_of_json_values_returns() {
     assert_eq!(ok, Ok(json!({"n": 1.5, "l": [null, true]})));
 }
 
-/// Runs the probe `name`, which must be refused with `code` well before
-/// the deadline and before the JSON it asks for is built.
-fn assert_refused_fast_then_next_passes(name: &str, code: &str) {
+/// Runs the probe `name` within `limits`, which must refuse it with `code`
+/// well before the deadline and before the JSON it asks for is built.
+fn assert_refused_fast_then_next_passes(name: &str, code: &str, limits: &Limits) {
     let started = Instant::now();
-    let error = run(&probe(name), &Limits::default()).expect_err("the probe is refused");
+    let error = run(&probe(name), limits).expect_err("the probe is refused");
     let took = started.elapsed();
     assert_eq!(error.code(), code, "{name}: {error}");
     assert!(
@@ -297,12 +297,27 @@ fn assert_refused_fast_then_next_passes(name: &str, code: &str) {
 
 #[test]
 fn output_of_nested_references_is_refused_while_it_is_written_and_the_next_run_passes() {
-    assert_refused_fast_then_next_passes("nested_refs_output", "board::plugin::run_output");
+    let limits = Limits::default();
+    assert_refused_fast_then_next_passes(
+        "nested_refs_output",
+        "board::plugin::run_output",
+        &limits,
+    );
 }
 
 #[test]
 fn json_encode_of_nested_references_is_refused_for_memory_and_the_next_run_passes() {
-    assert_refused_fast_then_next_passes("nested_refs_encode", "board::plugin::run_memory");
+    // The refusal comes once the JSON and the heap pass the cap, so a 16 MiB
+    // cap keeps the test quick in a debug build.
+    let limits = Limits {
+        heap_bytes: 16 << 20,
+        ..Limits::default()
+    };
+    assert_refused_fast_then_next_passes(
+        "nested_refs_encode",
+        "board::plugin::run_memory",
+        &limits,
+    );
 }
 
 #[test]
