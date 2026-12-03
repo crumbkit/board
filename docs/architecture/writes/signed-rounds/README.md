@@ -128,10 +128,12 @@ its owner checks stay unmet.
      name refuses with `github::merge::other_pull` before gh runs;
    - `github push` and `pr-create` refuse with
      `github::push::default_branch` before git pushes when the branch is
-     the default branch on GitHub of the repository origin names, or of
-     the repository git pushes to after any `insteadOf` rewrite, which
-     `git ls-remote --symref origin HEAD` names, or when gh or git cannot
-     say which branch that is.
+     the default branch on GitHub of the repository origin names, or the
+     branch that `git ls-remote --symref origin HEAD` reports as `HEAD`
+     after any `insteadOf` rewrite, or when gh or git cannot say which
+     branch that is. The lookup and the push are separate git sessions,
+     so the lookup asks the repository the push reaches only while git's
+     transport is plain (see Limits).
 
    With no board listed, the sending effects read as every other call
    does, and all three behave as before.
@@ -242,7 +244,7 @@ checks. A mount written and removed again between the reading and
 | change's flow or stored flow version | board writers | n/a | n/a | `signed-approval` judged in a sending effect |
 | `github merge` input without `--change` | the caller | refused, `github::merge::no_change`, before gh | n/a | n/a |
 | `github merge --number` of a pull request the change does not record | the caller | n/a | n/a | refused, `github::merge::other_pull`, before gh |
-| default branch from GitHub, and the `HEAD` of the repository an `insteadOf` rewrite pushes to | GitHub; the caller writes the rewrite | push refused, before git | push refused | push of that branch refused, before git |
+| default branch from GitHub, and the `HEAD` that `git ls-remote --symref origin HEAD` reports after any `insteadOf` rewrite | GitHub; the caller writes the rewrite and git's transport | push refused, before git | push refused | push of that branch refused, before git; a customised transport can report another repository's `HEAD` (a stated limit, pending the security model) |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
@@ -258,8 +260,12 @@ reads an answer and asks nothing, reads the answers to the effect the
 calling plugin asked and to the effect the built-in whose code runs asked,
 such as the changes plugin's `changes.round` (`host/asking.rs`). It reads
 both before either counts: a refusal of either refuses, and else the
-calling plugin's approval, then the running built-in's, counts. It reads no
-other plugin's answer, whatever plugin the capability names. Without this,
+calling plugin's approval, then the running built-in's, counts. The calling
+plugin is the one `BOARD_PLUGIN` names when it is set, which the caller
+chooses, and the running built-in otherwise, so a caller chooses whose
+answer is read, the plugin the capability names included. Every approval it
+reads is still the owner's signature over the same plugin, op, path, board
+and content. Without this,
 no round and no `changes.approve` the owner signed counted inside `github
 merge`, and no change in a listed board could merge. `Host::decide`, which
 writes a pending effect, still asks as the calling plugin, so a boundary
@@ -314,21 +320,33 @@ check's detail and remedy name the board's state.
   compares only `refs`, `refs/heads`, `packed-refs` and `objects`
   themselves. Such a run reads off outside the sending effects, and its
   advances cannot be merged by Board on unsigned answers.
-- A mount above the folder that holds the owner's home is not seen; the
-  tests stub device numbers and mount ids and attach no disk image or
-  bind mount. On Linux, a forged procfs mounted over `/proc` could show
-  the first namespace's uid map; the mount id check still sees a bind
-  mount on the way to the file.
+- A mount at or above the folder that holds the owner's home is not seen,
+  because Board opens that folder, the walk's first, by its path and
+  compares only the folders below it with their parents; the tests stub
+  device numbers and mount ids and attach no disk image or bind mount. On
+  Linux, a forged procfs mounted over `/proc` could show the first
+  namespace's uid map; the mount id check still sees a bind mount over the
+  home, `.config` or `.config/board`.
 - `gh` and `git` run directly, outside Board, are logged in as the owner
   and can push to the default branch or merge a pull request whatever
   signed rounds say. Only a GitHub ruleset on the default branch closes
-  that.
+  that. Board itself runs the first `gh` and `git` on `PATH`, so one placed
+  earlier on `PATH` answers Board's lookups and does its pushes as it
+  chooses.
+- `git ls-remote` and `git push` are separate transport sessions. A
+  transport the checkout's config or Board's caller customises, such as
+  `core.sshCommand`, `GIT_SSH_COMMAND`, `GIT_SSH`, `ssh.variant`, a
+  `<helper>::` or `ext::` URL, or a proxy or TLS override, can answer the
+  default-branch lookup from one repository and take the push to another,
+  so `github push` and `pr-create` can push the listed repository's
+  default branch. This is a stated limit, pending the security model.
 - A process that confines Board, such as with `sandbox-exec` or a seccomp
   filter, can make the open of the owner's file fail as if it were
   missing, and so every board reads off. The owner accepted this limit
   (/projects/board/decisions/20261203T2047Z-7863).
 - The owner's signature binds the plan revision, not the head that
-  merges: in land, `changes attach --head` can move the change's head, and
-  `github merge` merges the pull request at that head with gh's
-  `--match-head-commit`.
+  merges or the pull request merged: in land, `changes attach --head` can
+  move the change's head, `changes attach --ref` can attach another pull
+  request record, and `github merge` merges a pull request the change
+  records at that head with gh's `--match-head-commit`.
 - The tests do not prove that agents leave the file alone.

@@ -80,13 +80,15 @@ pub(crate) fn merge_names_its_pull(
 
 /// Refuses with [`DEFAULT_BRANCH`] while the owner's file lists any board
 /// or cannot be trusted, before git pushes, when `branch` is the default
-/// branch of `repository` on GitHub, or of the repository git pushes to
-/// from the checkout at `top`, or when gh or git cannot say which branch
-/// that is. `repository` is origin's URL as configured, and an `insteadOf`
-/// rewrite can send the push elsewhere, so the place the push goes is
-/// asked too, with `git ls-remote --symref origin HEAD`, which applies the
-/// same rewrites; `remote::repository` already refuses a push URL that
-/// differs from the fetch URL.
+/// branch of `repository` on GitHub, or the `HEAD` that origin reports to
+/// `git ls-remote --symref origin HEAD` from the checkout at `top`, or when
+/// gh or git cannot say which branch that is. `repository` is origin's URL
+/// as configured, and an `insteadOf` rewrite can send the push elsewhere,
+/// so origin is asked too, through the same rewrites; `remote::repository`
+/// already refuses a push URL that differs from the fetch URL. The lookup
+/// and the push are separate git sessions, so a customised transport can
+/// answer the lookup from another repository (README Limits, pending the
+/// security model).
 pub(crate) fn push_off_default(
     host: &dyn Host,
     top: &Path,

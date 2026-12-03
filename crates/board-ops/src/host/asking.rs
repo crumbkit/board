@@ -51,8 +51,11 @@ impl Hosted<'_> {
     /// that is another plugin, as inside a call another plugin's call
     /// makes. Both are read before either counts, so a refusal of either
     /// refuses, and else the calling plugin's approval, then the running
-    /// built-in's, is found. No other plugin's answer is read, whatever
-    /// plugin `capability` names.
+    /// built-in's, is found. The calling plugin is the one `BOARD_PLUGIN`
+    /// names when it is set, which the caller chooses, so the caller
+    /// chooses whose answer is read, the plugin `capability` names
+    /// included; every approval found is still the owner's signature over
+    /// the same plugin, op, path, board and content.
     pub(super) fn answered(
         &self,
         capability: &str,
