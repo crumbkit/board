@@ -28,6 +28,11 @@ Board changed these copies. Each changed file is one that a patch in
   which `memory_limit::catch` turns into an error, so a deeply nested value
   cannot overflow the stack. `%` and the `'{}'.format` instruction catch
   the unwind themselves, so their error keeps the instruction's line.
+- `patches/buffers.diff`, applied after `depth.diff`, adds
+  `memory_limit::Held`, which counts a temporary Rust buffer against the
+  budget while it lives, and holds the buffers of `split`, `rsplit`,
+  `splitlines`, `sorted`, `reversed`, a string slice with a step and
+  `tuple` of an iterable of unknown length.
 - `patches/syntax.diff` makes starlark_syntax's lexer refuse the opening
   quote of an f-string when the dialect disables f-strings, so the parser
   never reads the expressions in its braces.

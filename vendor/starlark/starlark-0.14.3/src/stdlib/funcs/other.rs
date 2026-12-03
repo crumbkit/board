@@ -307,7 +307,10 @@ pub(crate) fn register_other(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] a: ValueOfUnchecked<'v, StarlarkIter<Value<'v>>>,
         heap: Heap<'v>,
     ) -> starlark::Result<Vec<Value<'v>>> {
-        let mut v: Vec<Value> = a.get().iterate(heap)?.collect();
+        // The vector is held while it grows, since a range is lazy; the
+        // list copied from it is allocated after this returns.
+        let mut held = crate::values::memory_limit::Held::new();
+        let mut v: Vec<Value> = crate::values::memory_limit::collect(a.get().iterate(heap)?, &mut held);
         v.reverse();
         Ok(v)
     }
@@ -343,16 +346,26 @@ pub(crate) fn register_other(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<AllocList<impl IntoIterator<Item = Value<'v>> + use<'v>>> {
         let it = x.get().iterate(eval.heap())?;
+        // The pairs are held while they grow, since a range is lazy, and
+        // while they are sorted; the list copied from them is allocated
+        // after this returns.
+        let mut held = crate::values::memory_limit::Held::new();
         let mut it = match key {
-            None => it.map(|x| (x, x)).collect(),
+            None => crate::values::memory_limit::collect(it.map(|x| (x, x)), &mut held),
             Some(key) => {
                 let mut v = Vec::new();
                 for el in it {
+                    crate::values::memory_limit::room(&mut v, &mut held, 0);
                     v.push((el, key.invoke_pos(&[el], eval)?));
                 }
                 v
             }
         };
+        // A stable sort allocates scratch space of up to half the items, or
+        // of all of them up to 8 MB.
+        let size = std::mem::size_of::<(Value, Value)>();
+        let scratch = std::cmp::max(it.len() / 2, std::cmp::min(it.len(), 8_000_000 / size));
+        held.set(held.bytes().saturating_add(scratch.saturating_mul(size)));
 
         let mut compare_ok = Ok(());
 

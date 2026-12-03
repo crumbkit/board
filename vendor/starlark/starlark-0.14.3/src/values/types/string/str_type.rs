@@ -322,6 +322,10 @@ impl<'v> StarlarkValue<'v> for StarlarkStr {
         let s = self;
         if matches!(stride, Some(stride) if stride.unpack_i32() != Some(1)) {
             // The stride case is super rare and super complex, so let's do something inefficient but safe
+            // The characters, the sliced characters and the string built
+            // from them are held until the string is allocated.
+            let mut held = crate::values::memory_limit::Held::new();
+            held.set(s.len().saturating_mul(2 * std::mem::size_of::<char>() + 1));
             let xs = s.chars().collect::<Vec<_>>();
             let xs = apply_slice(&xs, start, stop, stride)?;
             return Ok(heap.alloc(xs.into_iter().collect::<String>()));

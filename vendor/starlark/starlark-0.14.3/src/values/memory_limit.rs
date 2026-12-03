@@ -3,7 +3,10 @@
 //!
 //! The arena charges every value it allocates, dicts and sets charge each
 //! inserted entry, and `join`, `replace`, `repr` and `str` check the Rust
-//! buffer they build. A charge past the limit unwinds with
+//! buffer they build. `split`, `rsplit`, `splitlines`, `sorted`,
+//! `reversed`, a string slice with a step and `tuple` of an iterable of
+//! unknown length count the Rust buffer they build with [`Held`] while it
+//! lives. A charge past the limit unwinds with
 //! [`MemoryLimitExceeded`], and `Evaluator::eval_module` and
 //! `Evaluator::eval_function` turn that into an error. The evaluator and its
 //! heap must be dropped after that error, not reused. This misses Rust
@@ -149,6 +152,64 @@ pub(crate) fn check(bytes: usize) {
     if let Some(limit) = over(bytes) {
         panic::panic_any(MemoryLimitExceeded { limit });
     }
+}
+
+/// Bytes of a temporary Rust buffer that a builtin builds before the heap
+/// holds its result, such as the slices of a split, counted against the
+/// limit until it is dropped.
+pub(crate) struct Held(usize);
+
+impl Held {
+    pub(crate) const fn new() -> Self {
+        Held(0)
+    }
+
+    /// Counts the buffer as `bytes` in all from now on, unwinding first if
+    /// the growth would pass the limit.
+    pub(crate) fn set(&mut self, bytes: usize) {
+        if bytes > self.0 {
+            charge(bytes - self.0);
+        } else {
+            USED.with(|u| u.set(u.get().saturating_sub(self.0 - bytes)));
+        }
+        self.0 = bytes;
+    }
+
+    /// The bytes counted.
+    pub(crate) fn bytes(&self) -> usize {
+        self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
+/// Makes room in `v` for one more item. When `v` is full, it counts the
+/// doubled capacity plus `other` bytes in `held` before `v` grows.
+pub(crate) fn room<T>(v: &mut Vec<T>, held: &mut Held, other: usize) {
+    if v.len() == v.capacity() {
+        let capacity = v.capacity().saturating_mul(2).max(4);
+        held.set(
+            capacity
+                .saturating_mul(std::mem::size_of::<T>())
+                .saturating_add(other),
+        );
+        v.reserve_exact(capacity - v.len());
+    }
+}
+
+/// Collects `items` into a vector whose capacity is counted in `held`
+/// before it grows.
+pub(crate) fn collect<T>(items: impl IntoIterator<Item = T>, held: &mut Held) -> Vec<T> {
+    let mut v = Vec::new();
+    for item in items {
+        room(&mut v, held, 0);
+        v.push(item);
+    }
+    v
 }
 
 /// Runs `f`, turning an unwind from a charge into an error.

@@ -10,8 +10,15 @@ bytes in Rust for each byte of text before the heap counts them. With the
 64 MiB heap that is about 4 MiB of text, less what the run already holds,
 such as the text itself: a run that builds 3 MB of JSON text decodes it,
 and one that builds 3.6 MB is refused as `run_memory`. The cap
-bounds the Starlark heap and the buffers it checks, not every Rust buffer,
-so a call can briefly hold a few times the cap. `crates/board-plugin-code` is the only crate that depends on
+bounds the Starlark heap and the buffers it checks, not every Rust buffer.
+`split`, `rsplit`, `splitlines`, `sorted`, `reversed`, a string slice with
+a step and `tuple` of an iterable of unknown length count the Rust buffer
+they build while it lives, so splitting 4 MiB of commas, which builds 64 MiB
+of slices, is `run_memory`. A few buffers go uncounted until the heap
+holds the result: the vector `reversed` returns, one copy of its list, and
+the text of `upper`, `lower`, `title` and `capitalize`, at most three times
+the input's bytes, since a case change can turn one character into three.
+So a call can briefly hold up to about four times the cap. `crates/board-plugin-code` is the only crate that depends on
 starlark; `board.rs` and `time.rs` there define these.
 
 ## board

@@ -280,7 +280,10 @@ impl<'v> Heap<'v> {
                 v.to_value()
             }
         } else {
-            self.alloc_tuple(&elems.collect::<Vec<_>>())
+            // Of unknown length, such as a range: the items are held until
+            // the tuple that copies them is allocated.
+            let mut held = crate::values::memory_limit::Held::new();
+            self.alloc_tuple(&crate::values::memory_limit::collect(elems, &mut held))
         }
     }
 }

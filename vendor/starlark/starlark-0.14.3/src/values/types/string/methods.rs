@@ -35,6 +35,8 @@ use crate::values::Value;
 use crate::values::ValueOfUnchecked;
 use crate::values::list::AllocList;
 use crate::values::list::UnpackList;
+use crate::values::memory_limit;
+use crate::values::memory_limit::Held;
 use crate::values::none::NoneOr;
 use crate::values::string::dot_format;
 use crate::values::tuple::UnpackTuple;
@@ -45,8 +47,10 @@ use crate::values::typing::iter::StarlarkIter;
 
 // This does not exists in rust, split would cut the string incorrectly and
 // split_whitespace cannot take a n parameter.
-fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+// Each piece and the vector's capacity are counted in `held`.
+fn splitn_whitespace(s: &str, maxsplit: usize, held: &mut Held) -> Vec<String> {
     let mut v = Vec::new();
+    let mut pieces = 0;
     let mut cur = String::new();
     let mut split = 1;
     let mut eat_ws = true;
@@ -55,6 +59,8 @@ fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
             cur.push(c)
         } else if c.is_whitespace() {
             if !cur.is_empty() {
+                pieces += cur.capacity();
+                hold_piece(&mut v, held, pieces);
                 v.push(cur);
                 cur = String::new();
                 split += 1;
@@ -66,13 +72,25 @@ fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
         }
     }
     if !cur.is_empty() {
+        pieces += cur.capacity();
+        hold_piece(&mut v, held, pieces);
         v.push(cur)
     }
     v
 }
 
-fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+/// Counts `v`'s capacity, with room for one more piece, and `pieces` bytes
+/// of the pieces it holds in `held`.
+fn hold_piece(v: &mut Vec<String>, held: &mut Held, pieces: usize) {
+    memory_limit::room(v, held, pieces);
+    held.set(
+        (v.capacity() * std::mem::size_of::<String>()).saturating_add(pieces),
+    );
+}
+
+fn rsplitn_whitespace(s: &str, maxsplit: usize, held: &mut Held) -> Vec<String> {
     let mut v = Vec::new();
+    let mut pieces = 0;
     let mut cur = String::new();
     let mut split = 1;
     let mut eat_ws = true;
@@ -81,6 +99,8 @@ fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
             cur.push(c)
         } else if c.is_whitespace() {
             if !cur.is_empty() {
+                pieces += cur.capacity();
+                hold_piece(&mut v, held, pieces);
                 v.push(cur.chars().rev().collect());
                 cur = String::new();
                 split += 1;
@@ -92,6 +112,8 @@ fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
         }
     }
     if !cur.is_empty() {
+        pieces += cur.capacity();
+        hold_piece(&mut v, held, pieces);
         v.push(cur.chars().rev().collect());
     }
     v.reverse();
@@ -946,19 +968,21 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                 }
             }
         };
+        // The pieces are held until the list that copies them is allocated.
+        let mut held = Held::new();
         Ok(match sep.into_option() {
             None => match maxsplit {
                 None => heap
                     .alloc_typed_unchecked(AllocList(this.split_whitespace()))
                     .cast(),
                 Some(maxsplit) => heap
-                    .alloc_typed_unchecked(rsplitn_whitespace(this, maxsplit))
+                    .alloc_typed_unchecked(rsplitn_whitespace(this, maxsplit, &mut held))
                     .cast(),
             },
             Some(sep) => {
                 let mut v: Vec<_> = match maxsplit {
-                    None => this.rsplit(sep).collect(),
-                    Some(maxsplit) => this.rsplitn(maxsplit, sep).collect(),
+                    None => memory_limit::collect(this.rsplit(sep), &mut held),
+                    Some(maxsplit) => memory_limit::collect(this.rsplitn(maxsplit, sep), &mut held),
                 };
                 v.reverse();
                 heap.alloc_typed_unchecked(AllocList(v)).cast()
@@ -1045,12 +1069,14 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                 }
             }
         };
+        // The pieces are held until the list that copies them is allocated.
+        let mut held = Held::new();
         Ok(match (sep.into_option(), maxsplit) {
             (None, None) => heap
                 .alloc_typed_unchecked(AllocList(this.split_whitespace()))
                 .cast(),
             (None, Some(maxsplit)) => heap
-                .alloc_typed_unchecked(AllocList(splitn_whitespace(this, maxsplit)))
+                .alloc_typed_unchecked(AllocList(splitn_whitespace(this, maxsplit, &mut held)))
                 .cast(),
             (Some(sep), None) => {
                 if sep.len() == 1 {
@@ -1058,6 +1084,7 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                     // Since it is one byte, given how UTF8 works, all the resultant slices must be UTF8 too.
                     let b = sep.as_bytes()[0];
                     let count = fast_string::count_matches_byte(this, b);
+                    held.set((count + 1).saturating_mul(std::mem::size_of::<&str>()));
                     let mut res = Vec::with_capacity(count + 1);
                     res.extend(
                         this.as_bytes()
@@ -1101,10 +1128,13 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
         this: &str,
         #[starlark(require = pos, default = false)] keepends: bool,
         heap: Heap<'v>,
-    ) -> anyhow::Result<Vec<StringValue<'v>>> {
+    ) -> anyhow::Result<ValueOfUnchecked<'v, UnpackList<String>>> {
         let mut s = this;
         let mut lines: Vec<StringValue> = Vec::new();
+        // The lines are held until the list that copies them is allocated.
+        let mut held = Held::new();
         loop {
+            memory_limit::room(&mut lines, &mut held, 0);
             if let Some(x) = s.find(['\n', '\r']) {
                 let y = x;
                 let x = match s.get(y..y + 2) {
@@ -1117,14 +1147,14 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
                     lines.push(heap.alloc_str(s.get(..y).unwrap()))
                 }
                 if x == s.len() {
-                    return Ok(lines);
+                    return Ok(heap.alloc_typed_unchecked(AllocList(lines)).cast());
                 }
                 s = s.get(x..).unwrap();
             } else {
                 if !s.is_empty() {
                     lines.push(heap.alloc_str(s));
                 }
-                return Ok(lines);
+                return Ok(heap.alloc_typed_unchecked(AllocList(lines)).cast());
             }
         }
     }

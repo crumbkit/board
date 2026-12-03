@@ -397,3 +397,103 @@ fn json_decode_of_text_too_long_for_the_heap_left_is_refused_before_it_parses_an
     );
     assert_next_run_passes();
 }
+
+/// Runs `body` as the function `f`, on the default limits.
+fn run_body(body: &str) -> Result<Value, RunError> {
+    run(&format!("def f(input):\n{body}"), &Limits::default())
+}
+
+/// Builtins that build a Rust buffer for each piece of a string or each
+/// item of an iterable before the heap holds the result: each is refused
+/// for memory once that buffer would pass the 64 MiB heap cap, and the
+/// same call on a small input returns. Without the hold, each of these
+/// returned while the process held more than the cap: the split of 4 MiB of
+/// commas built 64 MiB of slices beside a 32 MiB list.
+const BUFFERS: [(&str, &str, &str); 9] = [
+    (
+        "split on one byte",
+        "    s = ',' * {n}\n    return len(s.split(','))\n",
+        "4 << 20",
+    ),
+    (
+        "split on two bytes",
+        "    s = ',;' * {n}\n    return len(s.split(',;'))\n",
+        "4 << 20",
+    ),
+    (
+        "rsplit",
+        "    s = ',' * {n}\n    return len(s.rsplit(','))\n",
+        "4 << 20",
+    ),
+    (
+        "splitlines",
+        "    s = '\\n' * {n}\n    return len(s.splitlines())\n",
+        "6 << 20",
+    ),
+    (
+        "split on whitespace with a limit",
+        "    s = 'a ' * {n}\n    return len(s.split(None, 1 << 30))\n",
+        "3 << 20",
+    ),
+    (
+        "rsplit on whitespace with a limit",
+        "    s = 'a ' * {n}\n    return len(s.rsplit(None, 1 << 30))\n",
+        "3 << 20",
+    ),
+    ("sorted", "    return len(sorted(range({n})))\n", "6 << 20"),
+    (
+        "sorted with a key",
+        "    return len(sorted(range({n}), key = lambda x: -x))\n",
+        "6 << 20",
+    ),
+    (
+        "a slice with a step",
+        "    s = 'a' * {n}\n    return len(s[::2])\n",
+        "20 << 20",
+    ),
+];
+
+#[test]
+fn a_builtin_whose_rust_buffer_would_pass_the_heap_cap_is_refused_for_memory_and_a_small_one_returns()
+ {
+    let mut wrong = Vec::new();
+    for (name, body, n) in BUFFERS {
+        let large = run_body(&body.replace("{n}", &format!("({n})")));
+        if large.as_ref().err().map(RunError::code) != Some("board::plugin::run_memory") {
+            wrong.push(format!("{name}: {large:?}"));
+        }
+        let small = run_body(&body.replace("{n}", "100"));
+        assert!(small.is_ok(), "{name}: {small:?}");
+    }
+    assert!(
+        wrong.is_empty(),
+        "not refused for memory:\n{}",
+        wrong.join("\n")
+    );
+    assert_next_run_passes();
+}
+
+/// reversed and sorted of a range collect it before they allocate the
+/// list, so without the hold reversed(range(1 << 30)) would build 8 GiB in
+/// Rust first. It is refused once the buffer passes the cap.
+#[test]
+fn reversing_or_sorting_a_range_of_a_billion_is_refused_for_memory_and_a_small_range_returns() {
+    for call in ["reversed", "sorted"] {
+        let error = run_body(&format!("    return len({call}(range(1 << 30)))\n")).expect_err(call);
+        assert_eq!(error.code(), "board::plugin::run_memory", "{call}: {error}");
+        let small = run_body(&format!("    return len({call}(range(100)))\n"));
+        assert_eq!(small.ok(), Some(json!(100)), "{call}");
+    }
+}
+
+/// The reviewer's measurement: a split of 30 MiB of commas peaked at
+/// 607 MB before it was refused. It is still refused, now before the
+/// slices are built; the string alone returns.
+#[test]
+fn a_split_of_30_mib_of_commas_is_refused_for_memory_and_the_string_alone_returns() {
+    let error = run_body("    s = ',' * (30 << 20)\n    x = s.split(',')\n    return 1\n")
+        .expect_err("refused");
+    assert_eq!(error.code(), "board::plugin::run_memory", "{error}");
+    let alone = run_body("    s = ',' * (30 << 20)\n    return len(s)\n");
+    assert_eq!(alone.ok(), Some(json!(30 << 20)));
+}

@@ -9,12 +9,13 @@ use sha2::{Digest, Sha256};
 const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
 const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
 const DEPTH_SHA256: &str = "ca7330c50adebe28d338a02fe1a358a2ccc36978ec7d7ab307af084406c8b2cd";
+const BUFFERS_SHA256: &str = "385b87131d5f514e33b322f920969d4b5d42f7cb8bf9514f4369126a11db53fa";
 const SYNTAX_SHA256: &str = "6c048b637002e96b35643d6eca3a84942c1269ee0eb3450764a67dc7a737d61c";
 
 /// Each vendored file a patch changes or adds, with its SHA-256, so a file
 /// cannot drift from the patches that record it. Regenerate a patch from
 /// the files after changing one, then update both digests.
-const PATCHED: [(&str, &str); 28] = [
+const PATCHED: [(&str, &str); 30] = [
     (
         "starlark-0.14.3/Cargo.toml",
         "2b938411973689aff4453f9c00fdf63aaae364fbaaed458a5c055378ebebc075",
@@ -44,12 +45,20 @@ const PATCHED: [(&str, &str); 28] = [
         "5b7b36331ad11d6198adc330f0b6ed9527ad324a76322a0943ab5f109d5195c0",
     ),
     (
+        "starlark-0.14.3/src/stdlib/funcs/other.rs",
+        "aa9845c948b584aea96c241a5069b4cb668ede5a13b69b8bce7130bfe6fadcbc",
+    ),
+    (
         "starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md",
         "15311ecef0efd3f454936f9e1a8e329a845ef417130a0ed3d5e05471b311b4bc",
     ),
     (
         "starlark-0.14.3/src/values.rs",
         "c8fc9ee7adf1db4480e8cd463eb185aced9e6f870ccad3a411a43ac51bd46559",
+    ),
+    (
+        "starlark-0.14.3/src/values/layout/avalues/tuple.rs",
+        "ae1a2b00a11ac69316a3edb87848ce8aa9f9a60140d721c5a98d0e93b59ffd39",
     ),
     (
         "starlark-0.14.3/src/values/layout/heap/arena.rs",
@@ -61,7 +70,7 @@ const PATCHED: [(&str, &str); 28] = [
     ),
     (
         "starlark-0.14.3/src/values/memory_limit.rs",
-        "ffd2f4152db9e40f8150dcf1c17f46c9cd8be197cee02b14c204cfa0a35f168e",
+        "9c440ac9886379be9cc776772143bc456121ba08043eb7d14bb3496a54469d37",
     ),
     (
         "starlark-0.14.3/src/values/repeat_limit.rs",
@@ -105,11 +114,11 @@ const PATCHED: [(&str, &str); 28] = [
     ),
     (
         "starlark-0.14.3/src/values/types/string/methods.rs",
-        "272708eec372d213368875ba528b658c45aeb0b2523037093bcf5aad1fe242f3",
+        "bd342bfbcba79eb8658af695870322a67eca98ec8cac8ab07a478110f77a8393",
     ),
     (
         "starlark-0.14.3/src/values/types/string/str_type.rs",
-        "8cbb3d31023ff1044cb9774305695af4429a5d257d6b9c4844eca92fab2b2666",
+        "15254dc6541042308ff59a24da8ff35bad6ff3ae933b18f29972df56784edd82",
     ),
     (
         "starlark-0.14.3/src/values/types/tuple/value.rs",
@@ -129,10 +138,11 @@ const PATCHED: [(&str, &str); 28] = [
     ),
 ];
 
-const PATCHES: [&str; 4] = [
+const PATCHES: [&str; 5] = [
     "patches/trim.diff",
     "patches/cap.diff",
     "patches/depth.diff",
+    "patches/buffers.diff",
     "patches/syntax.diff",
 ];
 
@@ -171,10 +181,11 @@ fn the_vendored_crates_are_starlark_0_14_3_and_starlark_syntax_0_14_2() {
 }
 
 #[test]
-fn the_trim_cap_depth_and_syntax_patches_have_their_pinned_digests() {
+fn each_patch_has_its_pinned_digest() {
     assert_eq!(digest("patches/trim.diff"), TRIM_SHA256);
     assert_eq!(digest("patches/cap.diff"), CAP_SHA256);
     assert_eq!(digest("patches/depth.diff"), DEPTH_SHA256);
+    assert_eq!(digest("patches/buffers.diff"), BUFFERS_SHA256);
     assert_eq!(digest("patches/syntax.diff"), SYNTAX_SHA256);
 }
 

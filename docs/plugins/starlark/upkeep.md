@@ -2,7 +2,7 @@
 
 This file holds detail for docs/plugins/starlark.md. Board carries a trimmed
 copy of starlark 0.14.3 and starlark_syntax 0.14.2 in `vendor/starlark/`,
-wired in through `[patch.crates-io]` in the root Cargo.toml. Four patches
+wired in through `[patch.crates-io]` in the root Cargo.toml. Five patches
 make it from the crates.io sources, and all are kept in
 `vendor/starlark/patches/`:
 
@@ -27,6 +27,14 @@ make it from the crates.io sources, and all are kept in
   overflow the stack. Equality and comparison keep starlark's own
   recursion limit (`values/stack_guard.rs`), and Board turns the garbage
   collector off, because it copies values recursively.
+- `buffers.diff`, applied after `depth.diff`, adds `memory_limit::Held`,
+  which counts a temporary Rust buffer against the budget while it lives
+  and returns the bytes when it is dropped. `split`, `rsplit`,
+  `splitlines`, `sorted` (with its sort's scratch space), `reversed`, a
+  string slice with a step and `tuple` of an iterable of unknown length
+  hold the vector they build before the heap holds their result, since a
+  split builds 16 bytes of slices for each byte of input and a range is
+  lazy, so `reversed(range(1 << 30))` would build 8 GiB.
 - `syntax.diff` makes starlark_syntax's lexer refuse the opening quote of
   an f-string (`f"`, `f'`, `fr"` or `fr'`) when the dialect disables
   f-strings, as Board's does. Upstream's lexer reads f-strings whatever
@@ -50,8 +58,11 @@ commit, and a patched file cannot drift from its patch.
    `git apply --3way`, then redo by hand the two Cargo.toml edits, because
    upstream's manifests use workspace form and the crates.io copies are
    normalised.
-2. Port `cap.diff`, then `depth.diff` and `syntax.diff`. Check each new allocation or insert site upstream added
-   against the charge sites: an uncharged site is a gap in the cap. Check
+2. Port `cap.diff`, then `depth.diff`, `buffers.diff` and `syntax.diff`.
+   Check each new allocation or insert site upstream added against the
+   charge sites: an uncharged site is a gap in the cap. Check each Rust
+   buffer a builtin builds in proportion to its input the same way: one
+   that neither `check` nor `Held` counts is a gap. Check
    each new recursion into a value's children the same way: one that
    reaches no `nest`, `try_nest` or `stack_guard` is a gap in the depth
    limit, which `tests/nesting.rs` should catch.

@@ -1,0 +1,316 @@
+diff --git a/starlark-0.14.3/src/stdlib/funcs/other.rs b/starlark-0.14.3/src/stdlib/funcs/other.rs
+index e1fe33aca..22ab71fe8 100644
+--- a/starlark-0.14.3/src/stdlib/funcs/other.rs
++++ b/starlark-0.14.3/src/stdlib/funcs/other.rs
+@@ -307,7 +307,10 @@ pub(crate) fn register_other(builder: &mut GlobalsBuilder) {
+         #[starlark(require = pos)] a: ValueOfUnchecked<'v, StarlarkIter<Value<'v>>>,
+         heap: Heap<'v>,
+     ) -> starlark::Result<Vec<Value<'v>>> {
+-        let mut v: Vec<Value> = a.get().iterate(heap)?.collect();
++        // The vector is held while it grows, since a range is lazy; the
++        // list copied from it is allocated after this returns.
++        let mut held = crate::values::memory_limit::Held::new();
++        let mut v: Vec<Value> = crate::values::memory_limit::collect(a.get().iterate(heap)?, &mut held);
+         v.reverse();
+         Ok(v)
+     }
+@@ -343,16 +346,26 @@ pub(crate) fn register_other(builder: &mut GlobalsBuilder) {
+         eval: &mut Evaluator<'v, '_, '_>,
+     ) -> starlark::Result<AllocList<impl IntoIterator<Item = Value<'v>> + use<'v>>> {
+         let it = x.get().iterate(eval.heap())?;
++        // The pairs are held while they grow, since a range is lazy, and
++        // while they are sorted; the list copied from them is allocated
++        // after this returns.
++        let mut held = crate::values::memory_limit::Held::new();
+         let mut it = match key {
+-            None => it.map(|x| (x, x)).collect(),
++            None => crate::values::memory_limit::collect(it.map(|x| (x, x)), &mut held),
+             Some(key) => {
+                 let mut v = Vec::new();
+                 for el in it {
++                    crate::values::memory_limit::room(&mut v, &mut held, 0);
+                     v.push((el, key.invoke_pos(&[el], eval)?));
+                 }
+                 v
+             }
+         };
++        // A stable sort allocates scratch space of up to half the items, or
++        // of all of them up to 8 MB.
++        let size = std::mem::size_of::<(Value, Value)>();
++        let scratch = std::cmp::max(it.len() / 2, std::cmp::min(it.len(), 8_000_000 / size));
++        held.set(held.bytes().saturating_add(scratch.saturating_mul(size)));
+ 
+         let mut compare_ok = Ok(());
+ 
+diff --git a/starlark-0.14.3/src/values/layout/avalues/tuple.rs b/starlark-0.14.3/src/values/layout/avalues/tuple.rs
+index a0a6e4661..88919bb1f 100644
+--- a/starlark-0.14.3/src/values/layout/avalues/tuple.rs
++++ b/starlark-0.14.3/src/values/layout/avalues/tuple.rs
+@@ -280,7 +280,10 @@ impl<'v> Heap<'v> {
+                 v.to_value()
+             }
+         } else {
+-            self.alloc_tuple(&elems.collect::<Vec<_>>())
++            // Of unknown length, such as a range: the items are held until
++            // the tuple that copies them is allocated.
++            let mut held = crate::values::memory_limit::Held::new();
++            self.alloc_tuple(&crate::values::memory_limit::collect(elems, &mut held))
+         }
+     }
+ }
+diff --git a/starlark-0.14.3/src/values/memory_limit.rs b/starlark-0.14.3/src/values/memory_limit.rs
+index c7946a39c..5b73675df 100644
+--- a/starlark-0.14.3/src/values/memory_limit.rs
++++ b/starlark-0.14.3/src/values/memory_limit.rs
+@@ -3,7 +3,10 @@
+ //!
+ //! The arena charges every value it allocates, dicts and sets charge each
+ //! inserted entry, and `join`, `replace`, `repr` and `str` check the Rust
+-//! buffer they build. A charge past the limit unwinds with
++//! buffer they build. `split`, `rsplit`, `splitlines`, `sorted`,
++//! `reversed`, a string slice with a step and `tuple` of an iterable of
++//! unknown length count the Rust buffer they build with [`Held`] while it
++//! lives. A charge past the limit unwinds with
+ //! [`MemoryLimitExceeded`], and `Evaluator::eval_module` and
+ //! `Evaluator::eval_function` turn that into an error. The evaluator and its
+ //! heap must be dropped after that error, not reused. This misses Rust
+@@ -151,6 +154,64 @@ pub(crate) fn check(bytes: usize) {
+     }
+ }
+ 
++/// Bytes of a temporary Rust buffer that a builtin builds before the heap
++/// holds its result, such as the slices of a split, counted against the
++/// limit until it is dropped.
++pub(crate) struct Held(usize);
++
++impl Held {
++    pub(crate) const fn new() -> Self {
++        Held(0)
++    }
++
++    /// Counts the buffer as `bytes` in all from now on, unwinding first if
++    /// the growth would pass the limit.
++    pub(crate) fn set(&mut self, bytes: usize) {
++        if bytes > self.0 {
++            charge(bytes - self.0);
++        } else {
++            USED.with(|u| u.set(u.get().saturating_sub(self.0 - bytes)));
++        }
++        self.0 = bytes;
++    }
++
++    /// The bytes counted.
++    pub(crate) fn bytes(&self) -> usize {
++        self.0
++    }
++}
++
++impl Drop for Held {
++    fn drop(&mut self) {
++        self.set(0);
++    }
++}
++
++/// Makes room in `v` for one more item. When `v` is full, it counts the
++/// doubled capacity plus `other` bytes in `held` before `v` grows.
++pub(crate) fn room<T>(v: &mut Vec<T>, held: &mut Held, other: usize) {
++    if v.len() == v.capacity() {
++        let capacity = v.capacity().saturating_mul(2).max(4);
++        held.set(
++            capacity
++                .saturating_mul(std::mem::size_of::<T>())
++                .saturating_add(other),
++        );
++        v.reserve_exact(capacity - v.len());
++    }
++}
++
++/// Collects `items` into a vector whose capacity is counted in `held`
++/// before it grows.
++pub(crate) fn collect<T>(items: impl IntoIterator<Item = T>, held: &mut Held) -> Vec<T> {
++    let mut v = Vec::new();
++    for item in items {
++        room(&mut v, held, 0);
++        v.push(item);
++    }
++    v
++}
++
+ /// Runs `f`, turning an unwind from a charge into an error.
+ pub(crate) fn catch<R>(f: impl FnOnce() -> crate::Result<R>) -> crate::Result<R> {
+     match panic::catch_unwind(panic::AssertUnwindSafe(f)) {
+diff --git a/starlark-0.14.3/src/values/types/string/methods.rs b/starlark-0.14.3/src/values/types/string/methods.rs
+index 6876493bd..563c5f245 100644
+--- a/starlark-0.14.3/src/values/types/string/methods.rs
++++ b/starlark-0.14.3/src/values/types/string/methods.rs
+@@ -35,6 +35,8 @@ use crate::values::Value;
+ use crate::values::ValueOfUnchecked;
+ use crate::values::list::AllocList;
+ use crate::values::list::UnpackList;
++use crate::values::memory_limit;
++use crate::values::memory_limit::Held;
+ use crate::values::none::NoneOr;
+ use crate::values::string::dot_format;
+ use crate::values::tuple::UnpackTuple;
+@@ -45,8 +47,10 @@ use crate::values::typing::iter::StarlarkIter;
+ 
+ // This does not exists in rust, split would cut the string incorrectly and
+ // split_whitespace cannot take a n parameter.
+-fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
++// Each piece and the vector's capacity are counted in `held`.
++fn splitn_whitespace(s: &str, maxsplit: usize, held: &mut Held) -> Vec<String> {
+     let mut v = Vec::new();
++    let mut pieces = 0;
+     let mut cur = String::new();
+     let mut split = 1;
+     let mut eat_ws = true;
+@@ -55,6 +59,8 @@ fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+             cur.push(c)
+         } else if c.is_whitespace() {
+             if !cur.is_empty() {
++                pieces += cur.capacity();
++                hold_piece(&mut v, held, pieces);
+                 v.push(cur);
+                 cur = String::new();
+                 split += 1;
+@@ -66,13 +72,25 @@ fn splitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+         }
+     }
+     if !cur.is_empty() {
++        pieces += cur.capacity();
++        hold_piece(&mut v, held, pieces);
+         v.push(cur)
+     }
+     v
+ }
+ 
+-fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
++/// Counts `v`'s capacity, with room for one more piece, and `pieces` bytes
++/// of the pieces it holds in `held`.
++fn hold_piece(v: &mut Vec<String>, held: &mut Held, pieces: usize) {
++    memory_limit::room(v, held, pieces);
++    held.set(
++        (v.capacity() * std::mem::size_of::<String>()).saturating_add(pieces),
++    );
++}
++
++fn rsplitn_whitespace(s: &str, maxsplit: usize, held: &mut Held) -> Vec<String> {
+     let mut v = Vec::new();
++    let mut pieces = 0;
+     let mut cur = String::new();
+     let mut split = 1;
+     let mut eat_ws = true;
+@@ -81,6 +99,8 @@ fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+             cur.push(c)
+         } else if c.is_whitespace() {
+             if !cur.is_empty() {
++                pieces += cur.capacity();
++                hold_piece(&mut v, held, pieces);
+                 v.push(cur.chars().rev().collect());
+                 cur = String::new();
+                 split += 1;
+@@ -92,6 +112,8 @@ fn rsplitn_whitespace(s: &str, maxsplit: usize) -> Vec<String> {
+         }
+     }
+     if !cur.is_empty() {
++        pieces += cur.capacity();
++        hold_piece(&mut v, held, pieces);
+         v.push(cur.chars().rev().collect());
+     }
+     v.reverse();
+@@ -946,19 +968,21 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
+                 }
+             }
+         };
++        // The pieces are held until the list that copies them is allocated.
++        let mut held = Held::new();
+         Ok(match sep.into_option() {
+             None => match maxsplit {
+                 None => heap
+                     .alloc_typed_unchecked(AllocList(this.split_whitespace()))
+                     .cast(),
+                 Some(maxsplit) => heap
+-                    .alloc_typed_unchecked(rsplitn_whitespace(this, maxsplit))
++                    .alloc_typed_unchecked(rsplitn_whitespace(this, maxsplit, &mut held))
+                     .cast(),
+             },
+             Some(sep) => {
+                 let mut v: Vec<_> = match maxsplit {
+-                    None => this.rsplit(sep).collect(),
+-                    Some(maxsplit) => this.rsplitn(maxsplit, sep).collect(),
++                    None => memory_limit::collect(this.rsplit(sep), &mut held),
++                    Some(maxsplit) => memory_limit::collect(this.rsplitn(maxsplit, sep), &mut held),
+                 };
+                 v.reverse();
+                 heap.alloc_typed_unchecked(AllocList(v)).cast()
+@@ -1045,12 +1069,14 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
+                 }
+             }
+         };
++        // The pieces are held until the list that copies them is allocated.
++        let mut held = Held::new();
+         Ok(match (sep.into_option(), maxsplit) {
+             (None, None) => heap
+                 .alloc_typed_unchecked(AllocList(this.split_whitespace()))
+                 .cast(),
+             (None, Some(maxsplit)) => heap
+-                .alloc_typed_unchecked(AllocList(splitn_whitespace(this, maxsplit)))
++                .alloc_typed_unchecked(AllocList(splitn_whitespace(this, maxsplit, &mut held)))
+                 .cast(),
+             (Some(sep), None) => {
+                 if sep.len() == 1 {
+@@ -1058,6 +1084,7 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
+                     // Since it is one byte, given how UTF8 works, all the resultant slices must be UTF8 too.
+                     let b = sep.as_bytes()[0];
+                     let count = fast_string::count_matches_byte(this, b);
++                    held.set((count + 1).saturating_mul(std::mem::size_of::<&str>()));
+                     let mut res = Vec::with_capacity(count + 1);
+                     res.extend(
+                         this.as_bytes()
+@@ -1101,10 +1128,13 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
+         this: &str,
+         #[starlark(require = pos, default = false)] keepends: bool,
+         heap: Heap<'v>,
+-    ) -> anyhow::Result<Vec<StringValue<'v>>> {
++    ) -> anyhow::Result<ValueOfUnchecked<'v, UnpackList<String>>> {
+         let mut s = this;
+         let mut lines: Vec<StringValue> = Vec::new();
++        // The lines are held until the list that copies them is allocated.
++        let mut held = Held::new();
+         loop {
++            memory_limit::room(&mut lines, &mut held, 0);
+             if let Some(x) = s.find(['\n', '\r']) {
+                 let y = x;
+                 let x = match s.get(y..y + 2) {
+@@ -1117,14 +1147,14 @@ pub(crate) fn string_methods(builder: &mut MethodsBuilder) {
+                     lines.push(heap.alloc_str(s.get(..y).unwrap()))
+                 }
+                 if x == s.len() {
+-                    return Ok(lines);
++                    return Ok(heap.alloc_typed_unchecked(AllocList(lines)).cast());
+                 }
+                 s = s.get(x..).unwrap();
+             } else {
+                 if !s.is_empty() {
+                     lines.push(heap.alloc_str(s));
+                 }
+-                return Ok(lines);
++                return Ok(heap.alloc_typed_unchecked(AllocList(lines)).cast());
+             }
+         }
+     }
+diff --git a/starlark-0.14.3/src/values/types/string/str_type.rs b/starlark-0.14.3/src/values/types/string/str_type.rs
+index 2df27ac30..016a77d6e 100644
+--- a/starlark-0.14.3/src/values/types/string/str_type.rs
++++ b/starlark-0.14.3/src/values/types/string/str_type.rs
+@@ -322,6 +322,10 @@ impl<'v> StarlarkValue<'v> for StarlarkStr {
+         let s = self;
+         if matches!(stride, Some(stride) if stride.unpack_i32() != Some(1)) {
+             // The stride case is super rare and super complex, so let's do something inefficient but safe
++            // The characters, the sliced characters and the string built
++            // from them are held until the string is allocated.
++            let mut held = crate::values::memory_limit::Held::new();
++            held.set(s.len().saturating_mul(2 * std::mem::size_of::<char>() + 1));
+             let xs = s.chars().collect::<Vec<_>>();
+             let xs = apply_slice(&xs, start, stop, stride)?;
+             return Ok(heap.alloc(xs.into_iter().collect::<String>()));
