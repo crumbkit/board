@@ -6,7 +6,10 @@ builtins below. `json` is Board's own, with serde_json under both words:
 `json.encode` refuses a value whose JSON would pass the heap cap as it
 writes it, and `json.decode` refuses text longer than a sixteenth of the
 heap the run has left before it parses it, since parsing builds up to 16
-bytes in Rust for each byte of text before the heap counts them. The cap
+bytes in Rust for each byte of text before the heap counts them. With the
+64 MiB heap that is about 4 MiB of text, less what the run already holds,
+such as the text itself: a run that builds 3 MB of JSON text decodes it,
+and one that builds 3.6 MB is refused as `run_memory`. The cap
 bounds the Starlark heap and the buffers it checks, not every Rust buffer,
 so a call can briefly hold a few times the cap. `crates/board-plugin-code` is the only crate that depends on
 starlark; `board.rs` and `time.rs` there define these.

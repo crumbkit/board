@@ -1,4 +1,4 @@
-//! Board converts a run's value to JSON only in src/budget.rs, which
+//! Board converts a run's value to JSON only in src/budget/json.rs, which
 //! measures the value first, so no builtin can convert a value that is
 //! nested too deep or too large as JSON without the run's limits.
 
@@ -25,5 +25,5 @@ fn only_the_budget_converts_a_value_to_json_so_every_conversion_is_measured_firs
         .filter(|(_, text)| text.contains(".to_json()") || text.contains(".to_json_value()"))
         .map(|(path, _)| path.strip_prefix(&src).expect("under src").to_owned())
         .collect();
-    assert_eq!(converting, vec![std::path::PathBuf::from("budget.rs")]);
+    assert_eq!(converting, vec![std::path::PathBuf::from("budget/json.rs")]);
 }
