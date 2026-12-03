@@ -287,14 +287,14 @@ fn output(
     limits: &Limits,
     budget: &Budget,
 ) -> Result<Value, RunError> {
-    match crate::budget::measure(returned, limits.output_bytes) {
-        Ok(_) => {}
-        Err(over) => return Err(over_error(over, limits, budget, None)),
+    match crate::budget::converted(returned, limits.output_bytes) {
+        Ok(Ok(output)) => Ok(output),
+        Ok(Err(error)) => Err(RunError::Failed {
+            message: format!("its output cannot be JSON: {error}"),
+            line: None,
+        }),
+        Err(over) => Err(over_error(over, limits, budget, None)),
     }
-    returned.to_json_value().map_err(|error| RunError::Failed {
-        message: format!("its output cannot be JSON: {error}"),
-        line: None,
-    })
 }
 
 /// The refusal for the limit `over` that writing a value's JSON passed.

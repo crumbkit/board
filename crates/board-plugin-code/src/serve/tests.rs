@@ -586,3 +586,14 @@ fn a_call_whose_host_answers_pass_the_wall_clock_ceiling_is_refused_and_one_with
     let finished = serve_slowly(&asking(3), &limits, 100).expect("300 ms is within the ceiling");
     assert_eq!(finished.output, json!({"ok": true}));
 }
+
+#[test]
+fn time_latest_of_a_value_100000_levels_deep_is_refused_as_too_deep_and_of_time_crons_result_returns()
+ {
+    assert_too_deep("n = time.latest(x, 0)", Some(5));
+    let source = "def f(input):\n    cron, err = time.cron('0 9 * * *', 'UTC')\n    return {'at': time.latest(cron, 86400)}\n";
+    let finished = serve(source, Tier::Lower, &Limits::default())
+        .0
+        .expect("returns");
+    assert_eq!(finished.output, json!({"at": 32400}));
+}

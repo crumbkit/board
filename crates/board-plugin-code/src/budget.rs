@@ -358,6 +358,25 @@ pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over>
     }
 }
 
+/// `value` as a JSON value, measured first as [`measure`] measures it
+/// within `limit` bytes, so the conversion cannot pass a limit of the run
+/// or overflow the stack. `Err` is the limit it passed, and `Ok(Err(text))`
+/// says why JSON cannot hold the value, such as a function. Every
+/// conversion of a run's value to JSON goes through here or [`encode`].
+pub(crate) fn converted(
+    value: Value,
+    limit: usize,
+) -> Result<Result<serde_json::Value, String>, Over> {
+    measure(value, limit)?;
+    Ok(value.to_json_value().map_err(|error| error.to_string()))
+}
+
+/// [`converted`] with no byte limit of its own, for a builtin, whose
+/// refusal ends the run.
+pub(crate) fn json_value(value: Value) -> starlark::Result<Result<serde_json::Value, String>> {
+    converted(value, usize::MAX).map_err(|over| starlark::Error::new_other(Refused(over)))
+}
+
 /// `value` as compact JSON text, refused as [`measure`] refuses, for
 /// `json.encode`.
 pub(crate) fn encode(value: Value) -> starlark::Result<String> {

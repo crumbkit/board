@@ -65,7 +65,9 @@ pub(super) fn time(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] cron: Value<'v>,
         #[starlark(require = pos)] at: i64,
     ) -> starlark::Result<NoneOr<i64>> {
-        let read = cron.to_json_value().ok().and_then(|cron| {
+        // Measured first, so a deep or huge value is refused before it is
+        // converted.
+        let read = crate::budget::json_value(cron)?.ok().and_then(|cron| {
             let expression = cron.get("cron")?.as_str()?.to_owned();
             let tz = cron.get("tz")?.as_str()?.to_owned();
             Slots::cron(&expression, &tz).ok()
