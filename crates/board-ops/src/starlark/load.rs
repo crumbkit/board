@@ -183,8 +183,7 @@ pub fn tier(host: &dyn Host, code: &Loaded, shipped: &[&Shipped]) -> Result<Tier
 pub fn writes(code: &Loaded, shipped: &[&Shipped]) -> Vec<String> {
     let own = (code.record.customises.as_deref())
         .and_then(|plugin| shipped.iter().find(|each| each.plugin == plugin))
-        .map(|each| each.types)
-        .unwrap_or_default();
+        .map_or_default(|each| each.types);
     let mut writes = code.record.writes.clone();
     writes.extend(own.iter().map(|each| (*each).to_owned()));
     writes.sort();
