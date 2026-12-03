@@ -116,6 +116,21 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
     refusal
 }
 
+/// The logical path of each mount in the board, as the rules plugin reads
+/// them, so the tier keeps a mounted board's `effects` and `orders` out of
+/// reach.
+const MOUNTS: &str = "SELECT e.logical FROM mounts m \
+    JOIN entries e ON e.source = m.source AND e.path = m.path \
+    WHERE e.logical IS NOT NULL";
+
+fn mounts(host: &dyn Host) -> Result<Vec<String>, Box<Refusal>> {
+    let report =
+        (host.query(MOUNTS, crate::Limit::ALL)).map_err(|error| Box::new(error.refusal()))?;
+    Ok((report.rows.iter())
+        .filter_map(|row| row.first().and_then(Value::as_str).map(str::to_owned))
+        .collect())
+}
+
 /// Warns with `code`, naming what the plugin's code did.
 fn warn(host: &dyn Host, code: Code, message: String) {
     host.warn(&Refusal::new(code, message, &Fields::default()));
@@ -140,6 +155,7 @@ pub fn run(
             name: code.name.clone(),
             tier,
             writes: super::writes(code, shipped),
+            mounts: mounts(host)?,
         },
         clock: clock(host),
     };

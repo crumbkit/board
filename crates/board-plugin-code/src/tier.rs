@@ -70,16 +70,37 @@ impl TierError {
 }
 
 /// Whether no tier reaches `path`: a path with a `.board` segment, or under
-/// `/effects` or `/orders`. Segments compare without case, since a
-/// case-insensitive file system lands `/Effects/a` in `effects/`, and a `.`
-/// or `..` segment is refused too, since it could climb into one of them.
-pub fn protected(path: &str) -> bool {
-    let mut segments = path.split('/').filter(|segment| !segment.is_empty());
-    let first = segments.clone().next().map(str::to_ascii_lowercase);
-    if matches!(first.as_deref(), Some("effects" | "orders")) {
+/// `/effects` or `/orders`, or under the `effects` or `orders` folder of a
+/// board mounted at one of `mounts`, such as `/repos/team/effects/a`.
+/// Segments compare without case, since a case-insensitive file system
+/// lands `/Effects/a` in `effects/`, and a `.` or `..` segment is refused
+/// too, since it could climb into one of them.
+pub fn protected(path: &str, mounts: &[String]) -> bool {
+    let segments: Vec<&str> = path
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    if (segments.iter())
+        .any(|segment| matches!(*segment, "." | "..") || segment.eq_ignore_ascii_case(".board"))
+    {
         return true;
     }
-    segments.any(|segment| matches!(segment, "." | "..") || segment.eq_ignore_ascii_case(".board"))
+    let guarded = |at: usize| {
+        (segments.get(at)).is_some_and(|segment| {
+            segment.eq_ignore_ascii_case("effects") || segment.eq_ignore_ascii_case("orders")
+        })
+    };
+    guarded(0)
+        || mounts.iter().any(|mount| {
+            let root: Vec<&str> = mount
+                .split('/')
+                .filter(|segment| !segment.is_empty())
+                .collect();
+            !root.is_empty()
+                && segments.len() > root.len()
+                && (root.iter().zip(&segments)).all(|(a, b)| a.eq_ignore_ascii_case(b))
+                && guarded(root.len())
+        })
 }
 
 /// The tier's rules for one run of the plugin code `name`, which may write
@@ -89,12 +110,15 @@ pub struct Reach {
     pub name: String,
     pub tier: Tier,
     pub writes: Vec<String>,
+    /// The logical path of each board or repository mounted in this one,
+    /// whose own `effects` and `orders` folders no tier reaches either.
+    pub mounts: Vec<String>,
 }
 
 impl Reach {
     /// Whether the plugin code may read `path`.
     pub fn read(&self, path: &str) -> Result<(), TierError> {
-        if protected(path) {
+        if protected(path, &self.mounts) {
             return Err(TierError::Path {
                 path: path.to_owned(),
             });

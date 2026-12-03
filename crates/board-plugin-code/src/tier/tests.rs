@@ -5,6 +5,7 @@ fn reach(tier: Tier) -> Reach {
         name: "schedules".to_owned(),
         tier,
         writes: vec!["schedules/schedule/v1".to_owned()],
+        mounts: vec!["/repos/team".to_owned()],
     }
 }
 
@@ -19,8 +20,10 @@ fn no_tier_reaches_board_settings_effects_or_orders_and_a_path_beside_them_is_ad
         "/.Board/types/a",
         "/schedules/../effects/a",
         "/schedules/./a",
+        "/repos/team/effects/pending/a",
+        "/Repos/Team/ORDERS/deadband",
     ] {
-        assert!(protected(path), "{path}");
+        assert!(protected(path, &reach(Tier::Owner).mounts), "{path}");
         for tier in [Tier::Owner, Tier::Lower] {
             let refused = reach(tier).read(path).unwrap_err();
             assert_eq!(refused.code(), "board::plugin::protected", "{path}");
@@ -31,8 +34,11 @@ fn no_tier_reaches_board_settings_effects_or_orders_and_a_path_beside_them_is_ad
         "/notes/effects/a",
         "/repos/orders/a",
         "/board/a",
+        "/repos/team/notes/effects/a",
+        "/repos/teams/effects/a",
+        "/repos/team",
     ] {
-        assert!(!protected(path), "{path}");
+        assert!(!protected(path, &reach(Tier::Owner).mounts), "{path}");
         assert_eq!(reach(Tier::Lower).read(path), Ok(()), "{path}");
     }
 }
