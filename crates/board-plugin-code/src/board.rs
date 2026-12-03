@@ -92,7 +92,8 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(frozen(eval, &reachable(bridge, records)))
     }
 
-    /// The record at `path`, or None when nothing is there.
+    /// The record at `path`, or None when no record is there, such as at a
+    /// folder.
     fn get<'v>(
         #[starlark(require = pos)] path: &str,
         eval: &mut Evaluator<'v, '_, '_>,

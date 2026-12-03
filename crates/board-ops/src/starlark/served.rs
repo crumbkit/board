@@ -102,9 +102,11 @@ impl Served<'_> {
                     "blob": blob,
                 }))
             }
+            // Nothing is there, or a folder is, which holds no record, such
+            // as a schedule whose record is gone but whose runs remain.
+            Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
             Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
             Some(Err(error)) => Err(refusal(&error.refusal("get"))),
-            None => Ok(Value::Null),
         }
     }
 

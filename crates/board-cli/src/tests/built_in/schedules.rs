@@ -409,6 +409,39 @@ fn add_refuses_a_name_that_exists_and_replaces_it_when_asked() {
 }
 
 #[test]
+fn add_writes_a_schedule_whose_record_is_gone_but_whose_runs_remain_and_refuses_one_that_exists() {
+    let board = board();
+    let flags = [
+        "--name",
+        "sweep",
+        "--summary",
+        "Again.",
+        "--at",
+        "2026-12-01T09:00:00Z",
+        "--grace",
+        "1h",
+        "--prompt",
+        "Sweep.",
+    ];
+    board.write(
+        "schedules/sweep/runs/20261201T090100Z.json",
+        &run(
+            "sweep",
+            "2026-12-01T09:00:00Z",
+            "2026-12-01T09:01:00Z",
+            "ok",
+            &json!({}),
+        ),
+    );
+    let output = board.call("schedules.add", &flags);
+    assert_eq!(output["path"], "/schedules/sweep", "{output}");
+    let record: Value = serde_json::from_str(&board.read("schedules/sweep.json")).unwrap();
+    assert_eq!(record["summary"], "Again.");
+    let refused = board.refusal("schedules.add", &flags);
+    assert_eq!(refused["code"], "schedules::schedule::exists", "{refused}");
+}
+
+#[test]
 fn ran_refuses_a_schedule_that_is_missing_and_records_a_run_of_one_that_exists() {
     let board = board();
     let refused = board.refusal(
