@@ -18,10 +18,13 @@
   A process grant counts at once. An owner, signing or leak grant files a
   question for the owner and a pending effect, and counts only once the
   owner signs it with Touch ID. `bypass check` says whether a grant admits
-  a gate's retried action. It reads only `/bypasses/<id>` in the gate's own
-  board and the class from the registry, so a hand-written, edited or
-  mounted record admits nothing. `bypass list` shows recent grants, and
-  every invalid one first. No gate calls `bypass check` yet.
+  a gate's retried action. It reads only committed records at
+  `/bypasses/<id>` in the gate's own board and the class from the
+  registry, so an uncommitted, mounted or forged record and an edited
+  signed grant admit nothing. A gate that judged a plan revision, a head
+  or a finding names it in the scope, so a grant covers only that.
+  `bypass list` shows recent grants, and every invalid one first. No gate
+  calls `bypass check` yet.
 - `board put` and `board rm` refuse to overwrite or remove a file under
   `/bypasses/`, as `board::put::written_once`.
 

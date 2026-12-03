@@ -27,8 +27,10 @@ such as bad JSON or a held lock, is no gate: fix its cause.
 A process grant counts at once. An owner, signing or leak grant waits for
 the owner: `grant` gives the pending effect, which only the owner can sign,
 with `board answer <effect> approve` and Touch ID, and a question that asks
-him in /ask. An answer to the question admits nothing. A grant you write by
-hand, or edit, admits nothing either.
+him in /ask. An answer to the question admits nothing. A grant counts only
+once the board's git history holds it, so a grant you write by hand
+admits nothing until it is committed and holds what `grant` writes, and a
+signed grant you edit admits nothing.
 
 `board bypass list` shows the grants of the last 7 days with their state;
 `--days` reaches further back.
@@ -42,3 +44,7 @@ hand, or edit, admits nothing either.
 - `bypass::grant::not_a_gate`: the code is no gate, a flow check's scope
   names no check id (`/changes/<name>#<check id>`), or the scope lacks the
   `@<pin>` the gate printed.
+- `bypass::grant::session_differs`: unset `BOARD_SESSION`, or set it to
+  the session the host names.
+- `bypass::grant::change_differs`, `bypass::grant::finding_differs`: leave
+  `--change` or `--finding` out; the scope supplies it.
