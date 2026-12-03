@@ -19,7 +19,7 @@ compiler then shows what changed.
 | Type | Reads or writes |
 | --- | --- |
 | `Report<D>`, `Printed<D>` | the envelope of every report, or a report or the failure document, told apart by `schema` |
-| `Failure`, `Recovery`, `FieldValue` | `board/failure/v1` and each entry of a report's `failures`; re-exported from `crumbkit_client::failure` |
+| `Failure`, `Recovery`, `FieldValue` | `board/failure/v1` and each entry of a report's `failures`; re-exported from `crumbkit_client::failure`, where `Decimal`, the number a `FieldValue::Decimal` holds, also lives |
 | `PutReport` | the data of `board/put-report/v2` |
 | `File<R>` | each file in the data of `board/get-report/v2`; the default `R` skips records unread |
 | `BatchLine<R>` | one line of `board put --batch` |
