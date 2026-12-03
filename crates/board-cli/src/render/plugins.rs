@@ -72,10 +72,6 @@ struct Listed {
     /// `ok`, or `degraded` when the plugin has a problem. Text adds the
     /// problem's code, which JSON holds in `code`.
     status: Health,
-    /// The tier a plugin's starlark code runs in, `owner` or `lower`; left
-    /// out for a plugin without starlark code.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    tier: Option<&'static str>,
     /// An installed plugin's version.
     #[serde(skip_serializing_if = "Option::is_none")]
     version: Option<String>,
@@ -96,17 +92,13 @@ impl Listed {
             .map(|offered| offered.name.to_string())
             .collect();
         let version = manifest.map(|manifest| manifest.version.to_string());
-        let tier = (plugin.starlark.as_ref())
-            .and_then(|code| code.tier)
-            .map(board_ops::starlark::Tier::as_str);
         let line = format!(
-            "{status} {}{} {}{}{}{}",
+            "{status} {}{} {}{}{}",
             plugin.name,
             version
                 .as_ref()
                 .map_or_else(String::new, |v| format!(" {v}")),
             enabled(plugin.enabled),
-            tier.map_or_else(String::new, |tier| format!(" {tier} tier")),
             problems(plugin),
             if offers.is_empty() {
                 String::new()
@@ -146,7 +138,6 @@ impl Listed {
                 .collect(),
             shadows: (plugin.shadows.as_ref()).map(|directory| directory.display().to_string()),
             status,
-            tier,
             version,
             line,
         }
@@ -161,7 +152,7 @@ impl Row for Listed {
     const LONG_COLUMNS: &'static [&'static str] = &["description", "message", "schemas"];
     const WHOLE: bool = true;
     const LINE: Option<Line<Self>> = Some(Line::new(
-        "<STATUS> <NAME> [<VERSION>] <ENABLED>[ <TIER> tier][: <PROBLEMS>][ offers <OFFERS>]",
+        "<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>]",
         |row: &Self| Some(row.line.clone()),
     ));
     /// A row with a `code` reports a problem. `code` is not a column, because

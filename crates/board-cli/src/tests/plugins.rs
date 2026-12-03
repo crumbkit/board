@@ -105,7 +105,7 @@ fn plugin_list_fields_admits_description_and_refuses_an_unknown_field() {
     assert_eq!(
         text(&output.stderr),
         "error: --fields names an unknown field 'summary'\n  \
-         help:  use the valid fields: blob, capabilities, code, description, enabled, message, metadata, name, offers, run, schemas, shadows, status, tier, version\n  \
+         help:  use the valid fields: blob, capabilities, code, description, enabled, message, metadata, name, offers, run, schemas, shadows, status, version\n  \
          code:  board::cli::usage\n"
     );
 }
@@ -136,9 +136,7 @@ fn plugin_list_help_names_its_columns() {
     let help = text(&output.stdout);
     assert!(!help.contains("<ENTRY>"), "{help}");
     assert!(
-        help.contains(
-            "<STATUS> <NAME> [<VERSION>] <ENABLED>[ <TIER> tier][: <PROBLEMS>][ offers <OFFERS>]"
-        ),
+        help.contains("<STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>]"),
         "{help}"
     );
     let output = plugin(&board, &data, &["plugin", "list", "--help"]);

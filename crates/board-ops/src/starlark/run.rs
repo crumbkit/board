@@ -3,7 +3,7 @@
 //! and the refusal it ends with.
 
 use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
-use board_plugin_code::{Ended, Limits, Program, Reach, Runtime, Setup, Tier};
+use board_plugin_code::{Ended, Limits, Program, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
 
 use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code, source_path};
@@ -20,11 +20,10 @@ pub struct Offered<'a> {
     pub output: Option<&'a Value>,
 }
 
-/// What a run returned, and the tier it ran in.
+/// What a run returned.
 #[derive(Debug)]
 pub struct Ran {
     pub output: Value,
-    pub tier: Tier,
 }
 
 /// The local date at `seconds` after the epoch, `offset` seconds east of
@@ -118,7 +117,7 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
             .fields
             .insert("plugin".to_owned(), json!(plugin.as_str()));
     }
-    // A tier's refusal takes its code's hint, which names the plugin; a
+    // A reach refusal takes its code's hint, which names the plugin; a
     // Board refusal inside the code keeps the hint Board gave it.
     if let (Ended::Refused(_), Some(hint)) = (ended, ended.hint()) {
         refusal = refusal.with_hint(hint);
@@ -127,8 +126,8 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
 }
 
 /// The logical path of each mount in the board, as the rules plugin reads
-/// them, so the tier keeps a mounted board's `effects` and `orders` out of
-/// reach.
+/// them, so the reach check keeps a mounted board's `effects` and `orders`
+/// out of reach.
 const MOUNTS: &str = "SELECT e.logical FROM mounts m \
     JOIN entries e ON e.source = m.source AND e.path = m.path \
     WHERE e.logical IS NOT NULL";
@@ -146,7 +145,7 @@ fn warn(host: &dyn Host, code: Code, message: String) {
     host.warn(&Refusal::new(code, message, &Fields::default()));
 }
 
-/// Runs `code`'s `function` with `input` in `tier`, and commits what it
+/// Runs `code`'s `function` with `input`, and commits what it
 /// queued in one put whose commit names the plugin and the blob of its
 /// source. It writes only the types [`super::writes`] gives, and its own
 /// `/plugins/<name>/data/`. Each line it printed is a warning. The output
@@ -155,7 +154,6 @@ fn warn(host: &dyn Host, code: Code, message: String) {
 pub fn run(
     host: &dyn Host,
     (code, shipped): (&Loaded, &[&Shipped]),
-    tier: Tier,
     (function, input): (&str, &Value),
     offered: Offered<'_>,
 ) -> Result<Ran, Box<Refusal>> {
@@ -168,7 +166,6 @@ pub fn run(
     let setup = Setup {
         reach: Reach {
             name: code.name.clone(),
-            tier,
             writes: super::writes(code, shipped),
             mounts: mounts(host)?,
         },
@@ -206,7 +203,6 @@ pub fn run(
     }
     Ok(Ran {
         output: finished.output,
-        tier,
     })
 }
 
@@ -234,8 +230,8 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
 }
 
 /// Runs `shipped`'s capability `capability` with `input`: from the board's
-/// copy when the board holds one, warning that it does and naming its blob
-/// and tier, else from the shipped source in the owner tier. A built-in
+/// copy when the board holds one, warning that it does and naming its blob,
+/// else from the shipped source. A built-in
 /// plugin whose [`crate::Plugin::starlark`] gives `shipped` calls this from
 /// its `call`, with the capability's `timeout` and output schema from its
 /// manifest in `offered`.
@@ -247,27 +243,19 @@ pub fn run_shipped(
 ) -> Result<Value, PluginError> {
     let plugin = shipped.plugin;
     let ran = (|| {
-        let (code, tier) = match in_board(host, plugin)? {
+        let code = match in_board(host, plugin)? {
             Some(copy) => {
-                let tier = super::tier(host, &copy, &[shipped])?;
                 let message = format!(
-                    "{plugin} runs the board's copy at {} (blob {}) in the {} tier",
+                    "{plugin} runs the board's copy at {} (blob {})",
                     record_path(plugin),
                     copy.blob.as_deref().unwrap_or("unknown"),
-                    tier.as_str()
                 );
                 warn(host, Code::PluginCustomised, message);
-                (copy, tier)
+                copy
             }
-            None => (shipped_code(shipped), Tier::Owner),
+            None => shipped_code(shipped),
         };
-        run(
-            host,
-            (&code, &[shipped]),
-            tier,
-            (capability, input),
-            offered,
-        )
+        run(host, (&code, &[shipped]), (capability, input), offered)
     })();
     ran.map(|ran| ran.output)
         .map_err(|refusal| as_plugins(plugin, *refusal))

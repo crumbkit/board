@@ -16,7 +16,6 @@ starlark.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-bolero.workspace = true
 sha2.workspace = true
 
 [lints]

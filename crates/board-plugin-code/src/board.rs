@@ -1,7 +1,7 @@
 //! The builtins plugin code sees beside the Starlark standard: the `board`
 //! namespace and `refuse` (docs/plugins/starlark.md, Builtins). Each one
-//! reaches the run's [`Bridge`]; a builtin that the tier refuses ends the
-//! run before it asks the host or queues anything.
+//! reaches the run's [`Bridge`]; a builtin that the reach check refuses ends
+//! the run before it asks the host or queues anything.
 
 use serde_json::{Value as Json, json};
 use starlark::environment::GlobalsBuilder;
@@ -36,8 +36,8 @@ fn misused(text: String) -> starlark::Error {
 }
 
 /// A Starlark value as JSON, or the run's failure saying what `what` held.
-/// The JSON is measured first, so a value too large for the heap cap as
-/// JSON ends the run before Board builds it.
+/// Its depth is measured first, so a value nested too deep ends the run
+/// before Board converts it.
 fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
     crate::budget::json_value(value)?
         .map_err(|error| misused(format!("{what} cannot be JSON: {error}")))
@@ -48,7 +48,7 @@ fn answered(bridge: &Bridge, answer: Result<Json, Refusal>) -> starlark::Result<
     answer.map_err(|refusal| bridge.end(Ended::Refused(refusal)))
 }
 
-/// Each record whose path no tier reaches is dropped.
+/// Each record whose path plugin code never reaches is dropped.
 fn reachable(bridge: &Bridge, records: Json) -> Json {
     match records {
         Json::Array(rows) => Json::Array(
@@ -80,7 +80,7 @@ fn board(builder: &mut GlobalsBuilder) {
             glob.into_option(),
         );
         if let Some(under) = under {
-            (bridge.setup.reach.read(under)).map_err(|error| bridge.tier(&error))?;
+            (bridge.setup.reach.read(under)).map_err(|error| bridge.reach(&error))?;
         }
         let ask = Ask::Records {
             record_type: r#type.map(str::to_owned),
@@ -98,7 +98,7 @@ fn board(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
-        (bridge.setup.reach.read(path)).map_err(|error| bridge.tier(&error))?;
+        (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
         let record = answered(
             bridge,
             bridge.ask(Ask::Get {
@@ -128,7 +128,7 @@ fn board(builder: &mut GlobalsBuilder) {
                     )
                 })?
         };
-        (bridge.setup.reach.read(&path)).map_err(|error| bridge.tier(&error))?;
+        (bridge.setup.reach.read(&path)).map_err(|error| bridge.reach(&error))?;
         let refs = answered(bridge, bridge.ask(Ask::Refs { path })?)?;
         Ok(frozen(eval, &refs))
     }
@@ -149,7 +149,7 @@ fn board(builder: &mut GlobalsBuilder) {
                 "board.put takes a record dict with a \"$type\" string".to_owned(),
             ));
         };
-        (bridge.setup.reach.write(path, record_type)).map_err(|error| bridge.tier(&error))?;
+        (bridge.setup.reach.write(path, record_type)).map_err(|error| bridge.reach(&error))?;
         let mut line = json!({"path": path, "record": record});
         if let Some(expect) = expect.into_option() {
             line["expect"] = json!(expect);
@@ -168,17 +168,6 @@ fn board(builder: &mut GlobalsBuilder) {
     ) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
         let input = json_of(input, "the call's input")?;
-        let read_only = answered(
-            bridge,
-            bridge.ask(Ask::ReadOnly {
-                target: target.to_owned(),
-            })?,
-        )?;
-        (bridge
-            .setup
-            .reach
-            .call(target, read_only == Json::Bool(true)))
-        .map_err(|error| bridge.tier(&error))?;
         let answer = bridge.ask(Ask::Call {
             target: target.to_owned(),
             input,
@@ -201,15 +190,13 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(frozen(eval, &clock))
     }
 
-    /// Who runs the plugin code: `machine`, `session`, `remote`, `tier` and
-    /// `name`.
+    /// Who runs the plugin code: `machine`, `session`, `remote` and `name`.
     fn context<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
         let mut context = answered(bridge, bridge.ask(Ask::Context)?)?;
         if !context.is_object() {
             context = json!({});
         }
-        context["tier"] = json!(bridge.setup.reach.tier.as_str());
         context["name"] = json!(bridge.setup.reach.name);
         Ok(frozen(eval, &context))
     }

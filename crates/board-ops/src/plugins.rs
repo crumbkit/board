@@ -90,7 +90,7 @@ impl PluginListReport {
     /// The plugins built into Board and those in `plugins`, a plugins
     /// directory, as `plugin list` lists them where no board opens: each
     /// with `enabled` false, in name order, and each shipped plugin's
-    /// starlark code in the owner tier, as a fresh board lists it.
+    /// starlark code, as a fresh board lists it.
     pub fn unopened(built_in: BuiltIn, plugins: Option<&Path>) -> Result<Self, DiscoveryError> {
         let listed = (offered(built_in, plugins)?.into_iter())
             .map(|installed| entry(installed, false, Vec::new()))
@@ -101,7 +101,6 @@ impl PluginListReport {
             .map(|shipped| crate::starlark::Coded {
                 name: shipped.plugin.to_owned(),
                 origin: crate::starlark::CodeOrigin::Shipped,
-                tier: Some(board_plugin_code::Tier::Owner),
                 blob: Some(board_tree::default_blob_id(shipped.source.as_bytes()).to_string()),
                 customises: Some(shipped.plugin.to_owned()),
                 problem: None,
@@ -111,8 +110,8 @@ impl PluginListReport {
         Ok(report)
     }
 
-    /// Adds what `codes` says of each plugin's starlark code: its tier and
-    /// blob on the plugin it belongs to, and an entry for each plugin the
+    /// Adds what `codes` says of each plugin's starlark code: its blob on
+    /// the plugin it belongs to, and an entry for each plugin the
     /// board holds that Board does not ship, in name order.
     pub fn coded(&mut self, codes: Vec<crate::starlark::Coded>) {
         for coded in codes {
@@ -121,7 +120,6 @@ impl PluginListReport {
                 board_model::RefusalCode::Plugin(_) => None,
             });
             let starlark = Starlark {
-                tier: coded.tier,
                 blob: coded.blob,
                 problem,
             };
@@ -169,8 +167,6 @@ pub struct PluginEntry {
 /// A plugin's starlark code as `plugin list` shows it.
 #[derive(Debug)]
 pub struct Starlark {
-    /// The tier it runs in; none when it cannot be read.
-    pub tier: Option<board_plugin_code::Tier>,
     /// The blob of its source: the board's copy, else the shipped source.
     pub blob: Option<String>,
     /// Why it cannot be read.

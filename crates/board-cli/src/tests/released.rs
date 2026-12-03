@@ -826,6 +826,11 @@ const SHARED: &[(&str, &str, &[&str])] = &[
         &["board::refused"],
     ),
     (
+        "include_str!(\"../main.star\")",
+        "crates/board-ops/src/starlark/run.rs",
+        &["board::refused"],
+    ),
+    (
         "read_input",
         "crates/board-ops/src/host/error.rs",
         &["call::bad_input"],
@@ -1241,10 +1246,10 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     rendered
 }
 
-/// The reports of `plugin copy`, `check`, `review` and `run`, each holding
+/// The reports of `plugin copy`, `check` and `run`, each holding
 /// every field, from the functions that render them.
 fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
-    use board_ops::starlark::{CodeChecked, CodeRan, Copied, Hosting, Tier};
+    use board_ops::starlark::{CodeChecked, CodeRan, Copied, Hosting};
     let copied = Copied {
         name: "schedules".to_owned(),
         record: "/plugins/schedules/plugin".to_owned(),
@@ -1252,19 +1257,16 @@ fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
     };
     let checked = CodeChecked {
         name: "schedules".to_owned(),
-        tier: Tier::Owner,
         functions: vec!["due".to_owned()],
     };
     let ran = Hosting {
         returned: CodeRan {
             name: "count".to_owned(),
             capability: "count".to_owned(),
-            tier: Tier::Lower,
             output: serde_json::json!({"count": 1}),
         },
         warnings: Vec::new(),
     };
-    let name = "count".parse().unwrap();
     let words = |verb| vec!["plugin", verb];
     vec![
         (
@@ -1274,10 +1276,6 @@ fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
         (
             words("check"),
             render::plugin_check(printer(&words("check")), &checked),
-        ),
-        (
-            words("review"),
-            render::plugin_review(printer(&words("review")), &name, Some("e1")),
         ),
         (
             words("run"),

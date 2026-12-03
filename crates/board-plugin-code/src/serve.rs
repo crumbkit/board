@@ -17,13 +17,10 @@ use starlark::any::HostState;
 
 use crate::limits::Limits;
 use crate::program::Program;
+use crate::reach::{Reach, ReachError};
 use crate::run::{RunError, Runtime};
-use crate::tier::{Reach, TierError};
 
 /// The stack the worker thread evaluates on, as large as a main thread's.
-/// A larger stack would only raise the depth at which a missed recursion
-/// overflows: Rust aborts the whole process on a stack overflow on any
-/// thread, so the depth limits, not the stack, keep Board alive.
 const WORKER_STACK: usize = 8 << 20;
 
 thread_local! {
@@ -83,9 +80,7 @@ pub enum Ask {
     /// `board.call`: answered with the capability's output, or with the
     /// refusal as the error.
     Call { target: String, input: Value },
-    /// Whether `target` is marked read-only, answered with a boolean.
-    ReadOnly { target: String },
-    /// `board.context()` without `tier` and `name`, which the run adds:
+    /// `board.context()` without `name`, which the run adds:
     /// `machine`, `session` and `remote`. It is asked only when the code
     /// calls `board.context()`, since finding the machine may run a program.
     Context,
@@ -113,7 +108,7 @@ pub trait Serve {
 }
 
 /// What the plugin code sees of the board without asking: who it is, its
-/// tier and declared types, and the clock pinned when the call started.
+/// declared types, and the clock pinned when the call started.
 #[derive(Clone, Debug)]
 pub struct Setup {
     pub reach: Reach,
@@ -150,7 +145,7 @@ impl Ended {
 
     pub fn hint(&self) -> Option<&str> {
         match self {
-            Self::Run(RunError::Tier { hint, .. }) => Some(hint),
+            Self::Run(RunError::Reach { hint, .. }) => Some(hint),
             Self::Run(_) => None,
             Self::Refused(refusal) => refusal.hint.as_deref(),
         }
@@ -201,8 +196,8 @@ impl Bridge {
         starlark::Error::new_native(Stop(text))
     }
 
-    pub(crate) fn tier(&self, error: &TierError) -> starlark::Error {
-        self.end(Ended::Run(RunError::Tier {
+    pub(crate) fn reach(&self, error: &ReachError) -> starlark::Error {
+        self.end(Ended::Run(RunError::Reach {
             code: error.code(),
             message: error.to_string(),
             hint: error.hint().to_owned(),
@@ -244,7 +239,6 @@ impl Bridge {
         // The ceiling counts the host's time, so a run that asks many
         // times ends here once it passes.
         if crate::budget::passed() {
-            crate::budget::refusing();
             return Err(starlark::Error::new_other(Late));
         }
         let bytes = match &answer {
@@ -263,8 +257,6 @@ impl Bridge {
                 limit: self.writes_limit,
             })));
         }
-        let bytes = serde_json::to_vec(&line).map_or(usize::MAX, |json| json.len());
-        crate::budget::hold(bytes);
         self.writes.borrow_mut().push(line);
         Ok(())
     }
@@ -361,12 +353,12 @@ fn at(ended: Ended, line: Option<usize>) -> Ended {
             line: refusal.line.or(line),
             ..refusal
         }),
-        Ended::Run(RunError::Tier {
+        Ended::Run(RunError::Reach {
             code,
             message,
             hint,
             line: None,
-        }) => Ended::Run(RunError::Tier {
+        }) => Ended::Run(RunError::Reach {
             code,
             message,
             hint,

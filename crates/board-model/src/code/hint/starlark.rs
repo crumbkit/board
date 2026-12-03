@@ -11,9 +11,6 @@ pub(super) fn filled(code: Code, fields: &Fields) -> Option<String> {
         Code::PluginCodeInvalid => format!(
             "fix the plugin's record or main.star at the line the message gives, then run `board plugin check --name {plugin}`"
         ),
-        Code::PluginCodeDeep => format!(
-            "split the deepest expression at the line the message gives into named steps, then run `board plugin check --name {plugin}`"
-        ),
         Code::PluginRunFailed => format!(
             "fix the plugin's starlark code at the line the message gives, then run `board plugin check --name {plugin}`"
         ),
@@ -22,9 +19,6 @@ pub(super) fn filled(code: Code, fields: &Fields) -> Option<String> {
         ),
         Code::PluginUndeclaredWrite => format!(
             "declare the type in the `writes` of the plugin's record, which `board get /plugins/{plugin}/plugin` shows, or write under /plugins/{plugin}/data/"
-        ),
-        Code::PluginWriteCall => format!(
-            "the lower tier calls only read-only capabilities; the owner can approve the plugin with board plugin review --name {plugin}"
         ),
         _ => return None,
     })
@@ -60,14 +54,8 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginRunWrites => {
             "the plugin's starlark code queued more than 1,000 writes; write fewer records in one call"
         }
-        Code::PluginCodeDeep => {
-            "the plugin's starlark code nests more than 100 levels of brackets, operators and indented blocks; split the deepest expression at the line the message gives into named steps, then check it with board plugin check"
-        }
-        Code::PluginParserUnavailable => {
-            "the machine could not start the thread that parses a plugin's starlark code, which reserves 256 MiB of address space; the code is not at fault, so run the command again once fewer board processes run, or raise the process's address-space limit"
-        }
         Code::PluginRunDepth => {
-            "the plugin's starlark code wrote or printed a value nested more than 128 levels deep; flatten it, such as into a list of rows"
+            "the plugin's starlark code wrote a value nested more than 128 levels deep, as its output, a record, a call's input or a refusal's fields; flatten it, such as into a list of rows"
         }
         Code::PluginRunCustomised => {
             "board plugin run runs only a board's own plugin, and this one customises a built-in plugin; run the built-in plugin's capability with board call, which runs the board's copy"
@@ -78,15 +66,12 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginUndeclaredWrite => {
             "declare the type in the `writes` of the plugin's record at /plugins/<name>/plugin, or write under /plugins/<name>/data/"
         }
-        Code::PluginWriteCall => {
-            "the lower tier calls only read-only capabilities; the owner can approve the plugin with board plugin review"
-        }
         Code::PluginPrinted => {
             "the plugin's starlark code printed this line; read it as the plugin's note"
         }
         Code::PluginCustomised => {
-            "the board holds its own copy of the plugin's starlark code; `board plugin list` shows its tier, and removing /plugins/<name>/ runs the shipped code again"
+            "the board holds its own copy of the plugin's starlark code; `board plugin list` shows its blob, and removing /plugins/<name>/ runs the shipped code again"
         }
-        _ => "run `board plugin list` to see each plugin's starlark code and its tier",
+        _ => "run `board plugin list` to see each plugin's starlark code and its blob",
     }
 }

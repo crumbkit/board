@@ -5,13 +5,9 @@
 use super::*;
 
 /// Each plugin's name and the body of its one function `go`.
-const PLUGINS: [(&str, &str); 12] = [
+const PLUGINS: [(&str, &str); 10] = [
     ("fine", "    return {}"),
     ("broken", "    return {"),
-    (
-        "nested",
-        "    return -----------------------------------------------------------------------------------------------------1",
-    ),
     ("failing", "    fail('stopped')"),
     ("output", "    return {'s': 'x' * (17 << 20)}"),
     (
@@ -22,7 +18,6 @@ const PLUGINS: [(&str, &str); 12] = [
         "undeclared",
         "    board.put('/notes/n', {'$type': 'lr/note/v1'})\n    return {}",
     ),
-    ("calling", "    board.call('tasks.add', {})\n    return {}"),
     (
         "heavy",
         "    s = 'x' * (200 << 20)\n    return {'n': len(s)}",
@@ -64,12 +59,10 @@ pub(super) fn starlark_plugins(starts: &mut Starts) {
     let lines = [
         (Code::PluginCodeMissing, check("absent"), check("fine")),
         (Code::PluginCodeInvalid, check("broken"), check("fine")),
-        (Code::PluginCodeDeep, check("nested"), check("fine")),
         (Code::PluginRunFailed, run("failing"), run("fine")),
         (Code::PluginRunOutput, run("output"), run("fine")),
         (Code::PluginProtected, run("protecting"), run("fine")),
         (Code::PluginUndeclaredWrite, run("undeclared"), run("fine")),
-        (Code::PluginWriteCall, run("calling"), run("fine")),
         (Code::PluginRunMemory, run("heavy"), run("fine")),
         (Code::PluginRunDeadline, run("looping"), run("fine")),
         (Code::PluginRunWrites, run("writing"), run("fine")),

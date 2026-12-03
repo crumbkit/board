@@ -642,12 +642,9 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginRunHostData
         | Code::PluginRunWrites
         | Code::PluginRunDepth
-        | Code::PluginCodeDeep
-        | Code::PluginParserUnavailable
         | Code::PluginRunCustomised
         | Code::PluginProtected
         | Code::PluginUndeclaredWrite
-        | Code::PluginWriteCall
         | Code::PluginPrinted
         | Code::PluginCustomised => starlark::starlark(code),
         Code::PluginTooLarge => {

@@ -1,5 +1,5 @@
-//! `board plugin list`, `find` and `enable`, and `copy`, `check`, `review`
-//! and `run` for a plugin's starlark code.
+//! `board plugin list`, `find` and `enable`, and `copy`, `check` and `run`
+//! for a plugin's starlark code.
 
 use std::ffi::OsString;
 
@@ -72,16 +72,6 @@ Examples:
         #[arg(long)]
         name: PluginName,
     },
-    /// Ask the owner to approve a board's plugin, lifting it to the owner tier.
-    #[command(after_help = "\
-Examples:
-  board plugin review --name count
-  board plugin review --name count --json")]
-    Review {
-        /// The board's plugin at `/plugins/<name>/`.
-        #[arg(long)]
-        name: PluginName,
-    },
     /// Run a capability of a board's own plugin.
     #[command(after_help = "\
 Examples:
@@ -100,8 +90,8 @@ Examples:
     },
 }
 
-/// The plugins a plugin's starlark code reaches, with the known boards a
-/// review reads, as `board call` gives a built-in plugin.
+/// The plugins a plugin's starlark code reaches, with the known boards, as
+/// `board call` gives a built-in plugin.
 fn with_plugins(
     context: &Context,
     printer: Printer,
@@ -176,12 +166,6 @@ pub(crate) fn plugin(
         PluginCommand::Check { name } => with_plugins(context, printer, |plugins, printer| {
             match board.plugin_check(plugins, &name) {
                 Ok(checked) => render::plugin_check(printer, &checked),
-                Err(refusal) => render::refused(printer, *refusal),
-            }
-        }),
-        PluginCommand::Review { name } => with_plugins(context, printer, |plugins, printer| {
-            match board.plugin_review(plugins, &name) {
-                Ok(effect) => render::plugin_review(printer, &name, effect.as_deref()),
                 Err(refusal) => render::refused(printer, *refusal),
             }
         }),

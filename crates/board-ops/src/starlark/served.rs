@@ -188,11 +188,6 @@ impl Serve for Served<'_> {
             Ask::Get { path } => self.get(&path),
             Ask::Context => Ok(context(self.host)),
             Ask::Refs { path } => self.refs(&path),
-            Ask::ReadOnly { target } => {
-                let read_only =
-                    (target.parse::<Target>().ok()).and_then(|target| self.host.read_only(&target));
-                Ok(json!(read_only == Some(true)))
-            }
             Ask::Call { target, input } => {
                 let target: Target = target.parse().map_err(|error| Refusal {
                     code: Code::CliUsage.as_str().to_owned(),

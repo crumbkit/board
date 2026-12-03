@@ -1,6 +1,6 @@
 //! What one run may spend beyond the heap the cap patch charges: the
-//! evaluation deadline, the wall-clock ceiling on the whole call, and the
-//! JSON Board writes from the run's values.
+//! evaluation deadline, the ceiling on the whole call, and the depth of a
+//! value Board converts to JSON.
 //!
 //! [`Runtime::run`](crate::Runtime::run) installs a [`Budget`] on the thread
 //! that evaluates, as the cap patch keeps its byte count per thread. The
@@ -9,17 +9,19 @@
 //! longer than the whole evaluation. The ceiling counts the host's answers
 //! too, so code that asks the host many cheap times still ends.
 //!
-//! `json::measure` writes a value's JSON into a counter that refuses once
-//! the bytes pass a limit, the bytes and the heap together pass the heap
-//! cap, or the deadline passes, so a value that is small on the heap but
-//! huge as JSON, such as nested references to one list, is refused before
-//! its JSON is built. The counter also refuses a value nested more than
-//! [`MAX_DEPTH`] levels before it goes deeper, so neither the measure nor
-//! the conversion that follows it can overflow the stack.
+//! [`measure`] counts the levels of a value's lists, dicts, tuples and
+//! structs before it descends into each one, and refuses a value nested
+//! more than [`MAX_DEPTH`] levels, so neither the measure nor the
+//! conversion that follows it can overflow the stack. It walks only the
+//! values Board converts; starlark's own `str`, `repr`, `json.encode` and
+//! hashing still recurse without a limit.
 
 use std::cell::{Cell, RefCell};
+use std::io;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+use starlark::values::Value;
 
 use crate::limits::Limits;
 
@@ -27,22 +29,6 @@ use crate::limits::Limits;
 /// as JSON may nest, the limit `serde_json` applies when it reads JSON, as
 /// `json.decode` does.
 pub(crate) const MAX_DEPTH: usize = 128;
-
-/// Bytes written between two looks at the clock.
-const CLOCK_EVERY: usize = 64 << 10;
-
-/// The limit a run passed while Board wrote JSON from one of its values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Over {
-    /// The JSON passed `limit` bytes; `bytes` is how far it got.
-    Output { bytes: usize, limit: usize },
-    /// The JSON and the heap together passed the heap cap.
-    Memory,
-    /// The deadline passed.
-    Deadline,
-    /// The value nests more than `limit` levels.
-    Depth { limit: usize },
-}
 
 /// Which of the run's clocks ran out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,26 +39,21 @@ pub(crate) enum Late {
     Wall,
 }
 
-/// The run's deadline clock, its caps, and the bytes of JSON it holds
-/// outside the heap, such as queued writes.
+/// The run's deadline clock, its ceiling, and whether [`measure`] refused
+/// one of its values as too deep.
 #[derive(Debug)]
 pub(crate) struct Budget {
     deadline: Duration,
     wall: Duration,
     started: Instant,
-    heap_bytes: usize,
     /// Evaluation time before the clock last started.
     spent: Cell<Duration>,
     /// When the clock last started, or none while it is paused.
     since: Cell<Option<Instant>>,
     late: Cell<Option<Late>>,
-    held: Cell<usize>,
-    /// The limit [`json::measure`] last refused for, which the run reports in
-    /// place of the error that stopped the evaluator.
-    over: Cell<Option<Over>>,
-    /// Whether a builtin has returned a refusal for a limit, which then
-    /// ends the run with its own error and line.
-    refused: Cell<bool>,
+    /// Whether [`measure`] refused a value, which the run reports in place
+    /// of the error that stopped the evaluator.
+    deep: Cell<bool>,
 }
 
 thread_local! {
@@ -85,13 +66,10 @@ impl Budget {
             deadline: limits.deadline,
             wall: limits.wall,
             started: Instant::now(),
-            heap_bytes: limits.heap_bytes,
             spent: Cell::new(Duration::ZERO),
             since: Cell::new(Some(Instant::now())),
             late: Cell::new(None),
-            held: Cell::new(0),
-            over: Cell::new(None),
-            refused: Cell::new(false),
+            deep: Cell::new(false),
         })
     }
 
@@ -128,22 +106,14 @@ impl Budget {
         late.is_some()
     }
 
-    /// Whether the evaluator should cancel the run: a clock ran out and no
-    /// builtin has refused for a limit yet. starlark checks this again when
-    /// a call returns and replaces the call's error with its own, which has
-    /// no line, so a builtin's refusal keeps the line only if this is false.
-    pub(crate) fn cancels(&self) -> bool {
-        !self.refused.get() && self.passed()
-    }
-
     /// Which clock [`Budget::passed`] found run out, when one did.
     pub(crate) fn late(&self) -> Option<Late> {
         self.late.get()
     }
 
-    /// The limit [`json::measure`] refused for, when it refused.
-    pub(crate) fn over(&self) -> Option<Over> {
-        self.over.get()
+    /// Whether [`measure`] refused one of the run's values as too deep.
+    pub(crate) fn deep(&self) -> bool {
+        self.deep.get()
     }
 
     fn pause(&self) {
@@ -183,16 +153,6 @@ impl Drop for Paused {
     }
 }
 
-/// Counts `bytes` of JSON this thread's run now holds outside the heap,
-/// such as a queued write, against its heap cap.
-pub(crate) fn hold(bytes: usize) {
-    CURRENT.with(|current| {
-        if let Some(budget) = current.borrow().as_ref() {
-            budget.held.set(budget.held.get().saturating_add(bytes));
-        }
-    });
-}
-
 /// Whether this thread's run has passed its deadline or its ceiling.
 pub(crate) fn passed() -> bool {
     CURRENT.with(|current| {
@@ -201,16 +161,6 @@ pub(crate) fn passed() -> bool {
             .as_ref()
             .is_some_and(|budget| budget.passed())
     })
-}
-
-/// Notes that a builtin of this thread's run returns a refusal for one of
-/// its limits, so the evaluator lets that refusal end the run.
-pub(crate) fn refusing() {
-    CURRENT.with(|current| {
-        if let Some(budget) = current.borrow().as_ref() {
-            budget.refused.set(true);
-        }
-    });
 }
 
 /// Stops the deadline clock of this thread's run until the guard drops.
@@ -222,6 +172,92 @@ pub(crate) fn paused() -> Paused {
     Paused(budget)
 }
 
-mod json;
+/// A value nested more than [`MAX_DEPTH`] levels deep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("the value nests more than {limit} levels deep")]
+pub(crate) struct Deep {
+    pub(crate) limit: usize,
+}
 
-pub(crate) use json::{converted, encode, hold_within, json_value, parsable};
+/// A serde formatter that writes nothing and refuses to open a list or
+/// dict more than [`MAX_DEPTH`] levels deep, so the serializer never
+/// recurses past it. serde opens each level before it serializes what the
+/// level holds.
+struct Depth<'a> {
+    levels: usize,
+    deep: &'a Cell<bool>,
+}
+
+impl Depth<'_> {
+    fn open(&mut self) -> io::Result<()> {
+        self.levels += 1;
+        if self.levels > MAX_DEPTH {
+            self.deep.set(true);
+            return Err(io::Error::other("the value nests too deep"));
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        self.levels -= 1;
+    }
+}
+
+impl serde_json::ser::Formatter for Depth<'_> {
+    fn begin_array<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        self.open()
+    }
+
+    fn end_array<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        self.close();
+        Ok(())
+    }
+
+    fn begin_object<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        self.open()
+    }
+
+    fn end_object<W: ?Sized + io::Write>(&mut self, _writer: &mut W) -> io::Result<()> {
+        self.close();
+        Ok(())
+    }
+}
+
+/// Refuses `value` when it nests more than [`MAX_DEPTH`] levels, checked
+/// before each level is entered, and remembers the refusal in the thread's
+/// budget. A value JSON cannot hold, such as a function, passes; the
+/// caller's conversion then says why.
+pub(crate) fn measure(value: Value) -> Result<(), Deep> {
+    let deep = Cell::new(false);
+    let formatter = Depth {
+        levels: 0,
+        deep: &deep,
+    };
+    let mut serializer = serde_json::Serializer::with_formatter(io::sink(), formatter);
+    // Only the depth matters here; any other error is the conversion's to
+    // report.
+    let _ = serde::Serialize::serialize(&value, &mut serializer);
+    if !deep.get() {
+        return Ok(());
+    }
+    CURRENT.with(|current| {
+        if let Some(budget) = current.borrow().as_ref() {
+            budget.deep.set(true);
+        }
+    });
+    Err(Deep { limit: MAX_DEPTH })
+}
+
+/// `value` as a JSON value, measured first, so the conversion cannot
+/// overflow the stack. `Err` is the depth refusal, and `Ok(Err(text))` says
+/// why JSON cannot hold the value, such as a function. Every conversion of
+/// a run's value to JSON goes through here.
+pub(crate) fn converted(value: Value) -> Result<Result<serde_json::Value, String>, Deep> {
+    measure(value)?;
+    Ok(value.to_json_value().map_err(|error| error.to_string()))
+}
+
+/// [`converted`] for a builtin, whose refusal ends the run.
+pub(crate) fn json_value(value: Value) -> starlark::Result<Result<serde_json::Value, String>> {
+    converted(value).map_err(starlark::Error::new_other)
+}

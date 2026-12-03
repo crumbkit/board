@@ -34,7 +34,6 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("plugin enable", &[], &["tasks"]),
     ("plugin copy", &["--name", "schedules"], &[]),
     ("plugin check", &["--name", "schedules"], &[]),
-    ("plugin review", &["--name", "count"], &[]),
     (
         "plugin run",
         &["--name", "count", "--capability", "count"],
@@ -99,7 +98,6 @@ const WHOLE: &[&str] = &[
     "plugin enable",
     "plugin copy",
     "plugin check",
-    "plugin review",
     "plugin run",
     "type add",
     "call",
@@ -263,7 +261,6 @@ fn commands_list_of_a_path_lists_that_branch_and_a_path_that_names_nothing_is_re
             "board plugin enable",
             "board plugin copy",
             "board plugin check",
-            "board plugin review",
             "board plugin run"
         ]
     );

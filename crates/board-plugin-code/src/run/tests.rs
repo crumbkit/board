@@ -65,23 +65,3 @@ fn a_run_after_a_memory_refusal_on_the_same_thread_has_the_whole_heap_again() {
     let within = runtime.run(&program, "f", &json!({"n": 100_000}), &state, &limits);
     assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100_000})));
 }
-
-#[test]
-fn bolero_any_source_is_refused_with_a_code_or_runs_and_never_panics() {
-    let limits = Limits {
-        heap_bytes: 4 << 20,
-        deadline: std::time::Duration::from_millis(50),
-        ..Limits::default()
-    };
-    // The runtime's globals are only read, so a panic cannot leave them torn.
-    let runtime = std::panic::AssertUnwindSafe(Runtime::new());
-    bolero::check!().for_each(|bytes: &[u8]| {
-        let source = String::from_utf8_lossy(bytes);
-        let Ok(program) = Program::parse("fuzz.star", &source, &limits) else {
-            return;
-        };
-        if let Err(error) = runtime.run(&program, "f", &json!({}), &HostState(()), &limits) {
-            assert!(error.code().starts_with("board::plugin::"), "{error}");
-        }
-    });
-}

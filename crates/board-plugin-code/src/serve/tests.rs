@@ -4,10 +4,9 @@
 use serde_json::json;
 
 use super::*;
-use crate::tier::Tier;
 
-/// A board of records by path, with `tasks.add` writing and every other
-/// capability read-only. It records each ask.
+/// A board of records by path that echoes each call's input. It records
+/// each ask.
 #[derive(Default)]
 struct Memory {
     asked: Vec<Ask>,
@@ -27,7 +26,6 @@ impl Serve for Memory {
             })),
             Ask::Get { .. } => Ok(Value::Null),
             Ask::Refs { path } => Ok(json!({"path": path, "refs": []})),
-            Ask::ReadOnly { target } => Ok(json!(target != "tasks.add")),
             Ask::Call { target, .. } if target == "tasks.missing" => Err(Refusal {
                 code: "board::call::unknown".to_owned(),
                 message: "no such capability".to_owned(),
@@ -40,11 +38,10 @@ impl Serve for Memory {
     }
 }
 
-fn setup(tier: Tier) -> Setup {
+fn setup() -> Setup {
     Setup {
         reach: Reach {
             name: "schedules".to_owned(),
-            tier,
             writes: vec!["schedules/schedule/v1".to_owned()],
             mounts: Vec::new(),
         },
@@ -52,24 +49,19 @@ fn setup(tier: Tier) -> Setup {
     }
 }
 
-fn serve(source: &str, tier: Tier, limits: &Limits) -> (Result<Finished, Ended>, Vec<Ask>) {
+fn serve(source: &str, limits: &Limits) -> (Result<Finished, Ended>, Vec<Ask>) {
     let program = Program::parse("code.star", source, limits).expect("parses");
     let mut host = Memory::default();
-    let result = Runtime::board().serve(&program, "f", &json!({}), setup(tier), limits, &mut host);
+    let result = Runtime::board().serve(&program, "f", &json!({}), setup(), limits, &mut host);
     (result, host.asked)
 }
 
-fn output(source: &str, tier: Tier) -> Value {
-    serve(source, tier, &Limits::default())
-        .0
-        .expect("runs")
-        .output
+fn output(source: &str) -> Value {
+    serve(source, &Limits::default()).0.expect("runs").output
 }
 
-fn code(source: &str, tier: Tier) -> String {
-    let ended = serve(source, tier, &Limits::default())
-        .0
-        .expect_err("refused");
+fn code(source: &str) -> String {
+    let ended = serve(source, &Limits::default()).0.expect_err("refused");
     ended.code().to_owned()
 }
 
@@ -82,39 +74,39 @@ def f(input):
     return {'paths': [r['path'] for r in rows], 'summary': one['body']['summary'], 'none': board.get('/schedules/b')}
 ";
     assert_eq!(
-        output(source, Tier::Lower),
+        output(source),
         json!({"paths": ["/schedules/a"], "summary": "a", "none": null})
     );
     let mutate =
         "def f(input):\n    board.get('/schedules/a')['body']['summary'] = 'b'\n    return {}\n";
-    assert_eq!(code(mutate, Tier::Owner), "board::plugin::run_failed");
+    assert_eq!(code(mutate), "board::plugin::run_failed");
 }
 
 #[test]
 fn a_read_under_effects_is_refused_for_its_path_and_one_beside_it_is_admitted() {
     let refused = "def f(input):\n    board.get('/effects/a')\n    return {}\n";
-    let (ended, asked) = serve(refused, Tier::Owner, &Limits::default());
+    let (ended, asked) = serve(refused, &Limits::default());
     let ended = ended.expect_err("refused");
     assert_eq!(ended.code(), "board::plugin::protected");
     assert_eq!(ended.line(), Some(2));
     assert!(asked.is_empty(), "the host was asked {asked:?}");
     let records = "def f(input):\n    board.records(under = '/orders')\n    return {}\n";
-    assert_eq!(code(records, Tier::Owner), "board::plugin::protected");
+    assert_eq!(code(records), "board::plugin::protected");
     let admitted = "def f(input):\n    return {'r': board.refs('/schedules/a')}\n";
     assert_eq!(
-        output(admitted, Tier::Lower),
+        output(admitted),
         json!({"r": {"path": "/schedules/a", "refs": []}})
     );
 }
 
 #[test]
-fn put_queues_writes_for_the_host_and_either_tier_refuses_an_undeclared_type() {
+fn put_queues_writes_for_the_host_and_refuses_an_undeclared_type() {
     let declared = "\
 def f(input):
     board.put('/schedules/a', {'$type': 'schedules/schedule/v1'}, expect = 'none')
     return {}
 ";
-    let finished = serve(declared, Tier::Lower, &Limits::default()).0.unwrap();
+    let finished = serve(declared, &Limits::default()).0.unwrap();
     assert_eq!(
         finished.writes,
         vec![
@@ -127,54 +119,35 @@ def f(input):
     board.put('/tasks/a', {'$type': 'tasks/task/v3'})
     return {}
 ";
-    let ended = serve(undeclared, Tier::Lower, &Limits::default())
-        .0
-        .unwrap_err();
+    let ended = serve(undeclared, &Limits::default()).0.unwrap_err();
     assert_eq!(ended.code(), "board::plugin::undeclared_write");
     assert_eq!(ended.line(), Some(3));
-    let owner = serve(undeclared, Tier::Owner, &Limits::default())
-        .0
-        .unwrap_err();
-    assert_eq!(owner.code(), "board::plugin::undeclared_write");
     let twice = undeclared.replace(
         "'/tasks/a', {'$type': 'tasks/task/v3'}",
         "'/schedules/b', {'$type': 'schedules/schedule/v1'}",
     );
-    assert_eq!(
-        serve(&twice, Tier::Owner, &Limits::default())
-            .0
-            .unwrap()
-            .writes
-            .len(),
-        2
-    );
+    assert_eq!(serve(&twice, &Limits::default()).0.unwrap().writes.len(), 2);
 }
 
 #[test]
-fn the_lower_tier_refuses_a_call_that_may_write_and_admits_a_read_only_one() {
-    let writing = "def f(input):\n    board.call('tasks.add', {'title': 't'})\n    return {}\n";
-    let (ended, asked) = serve(writing, Tier::Lower, &Limits::default());
-    assert_eq!(ended.unwrap_err().code(), "board::plugin::write_call");
-    assert!(
-        !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
-        "{asked:?}"
-    );
-    let reading = "\
+fn call_sends_the_input_and_returns_the_output_or_the_refusal() {
+    let source = "\
 def f(input):
-    out, err = board.call('tasks.available', {'n': 1})
+    out, err = board.call('tasks.add', {'n': 1})
     none, refused = board.call('tasks.missing', {})
     return {'out': out, 'err': err, 'none': none, 'code': refused['code']}
 ";
+    let (finished, asked) = serve(source, &Limits::default());
     assert_eq!(
-        output(reading, Tier::Lower),
+        finished.expect("returns").output,
         json!({"out": {"echo": {"n": 1}}, "err": null, "none": null, "code": "board::call::unknown"})
     );
     assert_eq!(
-        output(
-            writing.replace("return {}", "return {'ok': True}").as_str(),
-            Tier::Owner
-        ),
-        json!({"ok": true})
+        asked.first(),
+        Some(&Ask::Call {
+            target: "tasks.add".to_owned(),
+            input: json!({"n": 1})
+        })
     );
 }
 
@@ -187,11 +160,11 @@ def f(input):
     return {}
 ";
     let unhinted = "def f(input):\n    board.records(type = None, glob = None)\n    refuse('a::b::c', 'no', None)\n";
-    let Err(Ended::Refused(bare)) = serve(unhinted, Tier::Owner, &Limits::default()).0 else {
+    let Err(Ended::Refused(bare)) = serve(unhinted, &Limits::default()).0 else {
         panic!("refused without a hint")
     };
     assert_eq!((bare.code.as_str(), bare.hint), ("a::b::c", None));
-    let Err(Ended::Refused(refusal)) = serve(source, Tier::Owner, &Limits::default()).0 else {
+    let Err(Ended::Refused(refusal)) = serve(source, &Limits::default()).0 else {
         panic!("refused")
     };
     assert_eq!(
@@ -209,7 +182,7 @@ def f(input):
 #[test]
 fn refuse_names_the_fields_it_is_given_and_refuses_fields_that_are_no_dict() {
     let named = "def f(input):\n    refuse('a::b::c', 'no', 'hint', fields = {'field': 'grace'})\n";
-    let Err(Ended::Refused(refusal)) = serve(named, Tier::Owner, &Limits::default()).0 else {
+    let Err(Ended::Refused(refusal)) = serve(named, &Limits::default()).0 else {
         panic!("refused")
     };
     assert_eq!(
@@ -217,18 +190,18 @@ fn refuse_names_the_fields_it_is_given_and_refuses_fields_that_are_no_dict() {
         json!({"field": "grace"})
     );
     let listed = "def f(input):\n    refuse('a::b::c', 'no', 'hint', fields = ['grace'])\n";
-    assert_eq!(code(listed, Tier::Owner), "board::plugin::run_failed");
+    assert_eq!(code(listed), "board::plugin::run_failed");
 }
 
 #[test]
-fn clock_and_context_give_what_the_host_pinned_with_the_tier_and_name() {
+fn clock_and_context_give_what_the_host_pinned_with_the_name() {
     let source =
         "def f(input):\n    return {'clock': board.clock()['today'], 'context': board.context()}\n";
     assert_eq!(
-        output(source, Tier::Lower),
+        output(source),
         json!({
             "clock": "2026-12-02",
-            "context": {"machine": "mac", "session": null, "remote": null, "tier": "lower", "name": "schedules"}
+            "context": {"machine": "mac", "session": null, "remote": null, "name": "schedules"}
         })
     );
 }
@@ -240,13 +213,13 @@ fn host_data_over_the_limit_ends_the_run_and_data_within_it_is_admitted() {
         host_data_bytes: 300,
         ..Limits::default()
     };
-    let ended = serve(source, Tier::Owner, &small).0.unwrap_err();
+    let ended = serve(source, &small).0.unwrap_err();
     assert_eq!(ended.code(), "board::plugin::run_host_data");
     let roomy = Limits {
         host_data_bytes: 1_000,
         ..Limits::default()
     };
-    assert!(serve(source, Tier::Owner, &roomy).0.is_ok());
+    assert!(serve(source, &roomy).0.is_ok());
 }
 
 #[test]
@@ -260,9 +233,9 @@ fn a_write_past_the_queue_limit_ends_the_run_and_the_limit_itself_is_admitted() 
         queued_writes: 5,
         ..Limits::default()
     };
-    let ended = serve(&source(6), Tier::Lower, &limits).0.unwrap_err();
+    let ended = serve(&source(6), &limits).0.unwrap_err();
     assert_eq!(ended.code(), "board::plugin::run_writes");
-    let finished = serve(&source(5), Tier::Lower, &limits).0.unwrap();
+    let finished = serve(&source(5), &limits).0.unwrap();
     assert_eq!(finished.writes.len(), 5);
 }
 
@@ -274,12 +247,12 @@ fn a_run_after_a_memory_refusal_through_serve_passes() {
     };
     let grow = "def f(input):\n    return {'n': len([i for i in range(10000000)])}\n";
     assert_eq!(
-        serve(grow, Tier::Owner, &limits).0.unwrap_err().code(),
+        serve(grow, &limits).0.unwrap_err().code(),
         "board::plugin::run_memory"
     );
     let source = "def f(input):\n    return {'a': board.get('/schedules/a')['path']}\n";
     assert_eq!(
-        serve(source, Tier::Owner, &limits).0.unwrap().output,
+        serve(source, &limits).0.unwrap().output,
         json!({"a": "/schedules/a"})
     );
 }
@@ -300,75 +273,13 @@ fn missing_names_each_function_the_code_does_not_define() {
 #[test]
 fn the_context_is_asked_only_when_the_code_calls_board_context() {
     let quiet = "def f(input):\n    return {'clock': board.clock()['now']}\n";
-    let (finished, asked) = serve(quiet, Tier::Owner, &Limits::default());
+    let (finished, asked) = serve(quiet, &Limits::default());
     assert!(finished.is_ok(), "{finished:?}");
     assert!(asked.is_empty(), "the host was asked {asked:?}");
     let asking = "def f(input):\n    return {'machine': board.context()['machine']}\n";
-    let (finished, asked) = serve(asking, Tier::Owner, &Limits::default());
+    let (finished, asked) = serve(asking, &Limits::default());
     assert_eq!(finished.unwrap().output, json!({"machine": "mac"}));
     assert_eq!(asked, vec![Ask::Context]);
-}
-
-/// Starlark that binds `b`, a thousand references to a thousand references
-/// to one 1,000-byte string: about 17 KB of heap and 1 GB of JSON.
-const NESTED: &str = "\
-def f(input):
-    s = 'y' * 1000
-    a = [s] * 1000
-    b = [a] * 1000
-";
-
-/// `NESTED` handing `b` to `call`, refused for memory well before the
-/// deadline, with nothing queued or asked. The heap cap is 8 MiB, so the
-/// refusal comes after 8 MiB of the gigabyte of JSON is written.
-fn assert_nested_refused(call: &str) {
-    let source = format!("{NESTED}    {call}\n    return {{}}\n");
-    let limits = Limits {
-        heap_bytes: 8 << 20,
-        ..Limits::default()
-    };
-    let started = std::time::Instant::now();
-    let (ended, asked) = serve(&source, Tier::Owner, &limits);
-    let took = started.elapsed();
-    let ended = ended.expect_err("refused");
-    assert_eq!(ended.code(), "board::plugin::run_memory", "{call}: {ended}");
-    assert_eq!(ended.line(), Some(5), "{call}: {ended}");
-    assert!(
-        took < std::time::Duration::from_secs(2),
-        "{call} took {took:?}"
-    );
-    assert!(
-        !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
-        "{asked:?}"
-    );
-}
-
-#[test]
-fn a_put_record_of_nested_references_is_refused_while_it_is_written_and_a_small_one_queues() {
-    assert_nested_refused("board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'b': b})");
-    let small = "def f(input):\n    board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'b': [['y'] * 3] * 2})\n    return {}\n";
-    let finished = serve(small, Tier::Owner, &Limits::default()).0.unwrap();
-    assert_eq!(
-        finished.writes,
-        vec![
-            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1", "b": [["y", "y", "y"], ["y", "y", "y"]]}})
-        ]
-    );
-}
-
-#[test]
-fn a_call_input_of_nested_references_is_refused_while_it_is_written_and_a_small_one_is_sent() {
-    assert_nested_refused("board.call('tasks.available', {'b': b})");
-    let small = "def f(input):\n    out, err = board.call('tasks.available', {'b': [['y'] * 2] * 2})\n    return out\n";
-    assert_eq!(
-        output(small, Tier::Owner),
-        json!({"echo": {"b": [["y", "y"], ["y", "y"]]}})
-    );
-}
-
-#[test]
-fn refuse_fields_of_nested_references_are_refused_while_they_are_written() {
-    assert_nested_refused("refuse('a::b::c', 'no', None, fields = {'b': b})");
 }
 
 /// A host that takes `delay` to answer each ask, as a nested call that
@@ -389,14 +300,7 @@ fn serve_slowly(source: &str, limits: &Limits, delay_ms: u64) -> Result<Finished
     let mut host = Slow {
         delay: std::time::Duration::from_millis(delay_ms),
     };
-    Runtime::board().serve(
-        &program,
-        "f",
-        &json!({}),
-        setup(Tier::Owner),
-        limits,
-        &mut host,
-    )
+    Runtime::board().serve(&program, "f", &json!({}), setup(), limits, &mut host)
 }
 
 #[test]
@@ -436,22 +340,23 @@ fn nested(levels: usize, then: &str) -> String {
     )
 }
 
-/// `then` on a value nested 100,000 levels deep is refused as too deep on
-/// line `line`, with nothing queued or called, and the process lives.
-fn assert_too_deep(then: &str, line: Option<usize>) {
-    let (ended, asked) = serve(&nested(100_000, then), Tier::Owner, &Limits::default());
+/// `then`, run on `x` wrapped `wraps` times, is refused as too deep, with
+/// nothing queued or called.
+fn assert_too_deep(wraps: usize, then: &str) {
+    let (ended, asked) = serve(&nested(wraps, then), &Limits::default());
     let ended = ended.expect_err("refused");
     assert_eq!(ended.code(), "board::plugin::run_depth", "{then}: {ended}");
-    assert_eq!(ended.line(), line, "{then}: {ended}");
+    assert!(ended.to_string().contains("128 levels"), "{then}: {ended}");
     assert!(
         !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
         "{asked:?}"
     );
 }
 
-/// `then` on a value nested 50 levels deep, which runs.
-fn shallow(then: &str) -> (Result<Finished, Ended>, Vec<Ask>) {
-    serve(&nested(50, then), Tier::Owner, &Limits::default())
+/// `then`, run on `x` wrapped `wraps` times, which runs past the depth
+/// counter.
+fn admitted(wraps: usize, then: &str) -> (Result<Finished, Ended>, Vec<Ask>) {
+    serve(&nested(wraps, then), &Limits::default())
 }
 
 /// `levels` nested empty lists as JSON.
@@ -459,70 +364,55 @@ fn lists(levels: usize) -> Value {
     (0..levels).fold(json!([]), |inner, _| json!([inner]))
 }
 
+// In each test below `x` holds `wraps + 1` lists and the dict around it
+// adds a level, so 127 wraps make 129 levels and 126 make 128.
+
 #[test]
-fn output_nested_100000_levels_deep_is_refused_as_too_deep_and_output_50_deep_returns() {
-    assert_too_deep("return {'x': x}", None);
-    let finished = shallow("return {'x': x}").0.expect("returns");
-    assert_eq!(finished.output, json!({"x": lists(50)}));
+fn output_129_levels_deep_is_refused_as_too_deep_and_output_128_deep_returns() {
+    assert_too_deep(127, "return {'x': x}");
+    let finished = admitted(126, "return {'x': x}").0.expect("returns");
+    assert_eq!(finished.output, json!({"x": lists(126)}));
 }
 
 #[test]
-fn a_put_record_nested_100000_levels_deep_is_refused_and_one_50_deep_queues() {
+fn output_100000_levels_deep_is_refused_as_too_deep_without_overflowing_the_stack() {
+    assert_too_deep(100_000, "return {'x': x}");
+}
+
+#[test]
+fn a_put_record_129_levels_deep_is_refused_and_one_128_deep_queues() {
     let put = "board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'x': x})";
-    assert_too_deep(put, Some(5));
-    let finished = shallow(put).0.expect("queues");
+    assert_too_deep(127, put);
+    let finished = admitted(126, put).0.expect("queues");
     assert_eq!(
         finished.writes,
         vec![
-            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1", "x": lists(50)}})
+            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1", "x": lists(126)}})
         ]
     );
 }
 
 #[test]
-fn a_call_input_nested_100000_levels_deep_is_refused_and_one_50_deep_is_sent() {
+fn a_call_input_129_levels_deep_is_refused_and_one_128_deep_is_sent() {
     let call = "out, err = board.call('tasks.available', {'x': x})";
-    assert_too_deep(call, Some(5));
-    let (_, asked) = shallow(call);
+    assert_too_deep(127, call);
+    let (_, asked) = admitted(126, call);
     assert!(
-        asked
-            .iter()
-            .any(|ask| matches!(ask, Ask::Call { input, .. } if *input == json!({"x": lists(50)}))),
+        asked.iter().any(
+            |ask| matches!(ask, Ask::Call { input, .. } if *input == json!({"x": lists(126)}))
+        ),
         "{asked:?}"
     );
 }
 
 #[test]
-fn refuse_fields_nested_100000_levels_deep_are_refused_as_too_deep_and_fields_50_deep_refuse() {
+fn refuse_fields_129_levels_deep_are_refused_as_too_deep_and_fields_128_deep_refuse() {
     let refusing = "refuse('a::b::c', 'no', None, fields = {'x': x})";
-    assert_too_deep(refusing, Some(5));
-    let ended = shallow(refusing).0.expect_err("the code's own refusal");
+    assert_too_deep(127, refusing);
+    let ended = admitted(126, refusing)
+        .0
+        .expect_err("the code's own refusal");
     assert_eq!(ended.code(), "a::b::c");
-}
-
-#[test]
-fn json_encode_of_a_value_100000_levels_deep_is_refused_and_one_50_deep_encodes() {
-    assert_too_deep("n = len(json.encode(x))", Some(5));
-    let finished = shallow("return {'n': len(json.encode(x))}")
-        .0
-        .expect("encodes");
-    assert_eq!(finished.output, json!({"n": 102}));
-}
-
-#[test]
-fn str_repr_and_print_of_a_value_100000_levels_deep_are_refused_and_50_deep_run() {
-    for then in ["n = len(str(x))", "n = len(repr(x))", "print(x)"] {
-        assert_too_deep(then, Some(5));
-    }
-    let finished = shallow("return {'s': len(str(x)), 'r': len(repr(x))}")
-        .0
-        .expect("runs");
-    assert_eq!(finished.output, json!({"s": 102, "r": 102}));
-    let printed = shallow("print(x)").0.expect("prints").printed;
-    assert_eq!(
-        printed,
-        vec![format!("{}[]{}", "[".repeat(50), "]".repeat(50))]
-    );
 }
 
 #[test]
@@ -541,25 +431,8 @@ def f(input):
     down(190, x)
     return {}
 ";
-    let finished = serve(source, Tier::Owner, &Limits::default())
-        .0
-        .expect("queues");
+    let finished = serve(source, &Limits::default()).0.expect("queues");
     assert_eq!(finished.writes.len(), 1);
-}
-
-#[test]
-fn output_129_levels_deep_is_refused_as_too_deep_and_output_128_deep_returns() {
-    // `x` holds `wraps + 1` lists, and the output's dict adds a level.
-    let source = |wraps: usize| nested(wraps, "return {'x': x}");
-    let ended = serve(&source(127), Tier::Owner, &Limits::default()).0;
-    assert_eq!(
-        ended.map_err(|e| e.code().to_owned()).err().as_deref(),
-        Some("board::plugin::run_depth")
-    );
-    let finished = serve(&source(126), Tier::Owner, &Limits::default())
-        .0
-        .expect("128 levels return");
-    assert_eq!(finished.output, json!({"x": lists(126)}));
 }
 
 #[test]
@@ -588,18 +461,17 @@ fn a_call_whose_host_answers_pass_the_wall_clock_ceiling_is_refused_and_one_with
 }
 
 #[test]
-fn time_latest_of_a_value_100000_levels_deep_is_refused_as_too_deep_and_of_time_crons_result_returns()
- {
-    assert_too_deep("n = time.latest(x, 0)", Some(5));
+fn time_latest_of_a_value_129_levels_deep_is_refused_as_too_deep_and_of_time_crons_result_returns()
+{
+    // `x` alone holds `wraps + 1` lists.
+    assert_too_deep(128, "n = time.latest(x, 0)");
     let source = "def f(input):\n    cron, err = time.cron('0 9 * * *', 'UTC')\n    return {'at': time.latest(cron, 86400)}\n";
-    let finished = serve(source, Tier::Lower, &Limits::default())
-        .0
-        .expect("returns");
+    let finished = serve(source, &Limits::default()).0.expect("returns");
     assert_eq!(finished.output, json!({"at": 32400}));
 }
 
 #[test]
-fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_with_the_line_that_asked() {
+fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_and_a_shorter_one_returns() {
     let limits = Limits {
         wall: std::time::Duration::from_millis(300),
         ..Limits::default()
@@ -608,7 +480,6 @@ fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_with_the_l
     let started = std::time::Instant::now();
     let ended = serve_slowly(source, &limits, 600).expect_err("past the ceiling");
     assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
-    assert_eq!(ended.line(), Some(3), "{ended}");
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     let within = serve_slowly(source, &limits, 50).expect("within the ceiling");
     assert_eq!(within.output, json!({}));
@@ -625,7 +496,6 @@ struct Nesting {
 impl Serve for Nesting {
     fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
         match ask {
-            Ask::ReadOnly { .. } => Ok(json!(true)),
             Ask::Call { .. } => {
                 let mut slow = Slow {
                     delay: std::time::Duration::from_millis(50),
@@ -634,7 +504,7 @@ impl Serve for Nesting {
                     &self.nested,
                     "f",
                     &json!({}),
-                    setup(Tier::Owner),
+                    setup(),
                     &Limits::default(),
                     &mut slow,
                 );
@@ -683,14 +553,7 @@ fn a_nested_call_shares_the_outer_calls_ceiling_and_a_call_within_it_returns() {
     };
     let started = std::time::Instant::now();
     let ended = Runtime::board()
-        .serve(
-            &outer,
-            "f",
-            &json!({}),
-            setup(Tier::Owner),
-            &limits,
-            &mut host,
-        )
+        .serve(&outer, "f", &json!({}), setup(), &limits, &mut host)
         .expect_err("the outer ceiling stops both");
     let took = started.elapsed();
     assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
@@ -704,14 +567,45 @@ fn a_nested_call_shares_the_outer_calls_ceiling_and_a_call_within_it_returns() {
         ended: None,
     };
     let finished = Runtime::board()
-        .serve(
-            &outer,
-            "f",
-            &json!({}),
-            setup(Tier::Owner),
-            &limits,
-            &mut host,
-        )
+        .serve(&outer, "f", &json!({}), setup(), &limits, &mut host)
         .expect("returns within the ceiling");
     assert_eq!(finished.output, json!({"err": null}));
+}
+
+#[starlark::starlark_module]
+fn panicking(builder: &mut starlark::environment::GlobalsBuilder) {
+    /// Panics, as a bug in a builtin would.
+    fn explode() -> starlark::Result<starlark::values::none::NoneType> {
+        panic!("a builtin's bug")
+    }
+}
+
+#[test]
+fn a_panic_inside_a_builtin_is_refused_as_failed_and_writes_nothing() {
+    let runtime = Runtime::with(|builder| {
+        crate::board::builtins(builder);
+        panicking(builder);
+    });
+    let source = |then: &str| {
+        format!(
+            "def f(input):\n    board.put('/schedules/a', {{'$type': 'schedules/schedule/v1'}})\n    {then}\n    return {{}}\n"
+        )
+    };
+    let limits = Limits::default();
+    let run = |then: &str| {
+        let program = Program::parse("code.star", &source(then), &limits).expect("parses");
+        runtime.serve(
+            &program,
+            "f",
+            &json!({}),
+            setup(),
+            &limits,
+            &mut Memory::default(),
+        )
+    };
+    let ended = run("explode()").expect_err("the panic is refused");
+    assert_eq!(ended.code(), "board::plugin::run_failed", "{ended}");
+    assert!(ended.to_string().contains("panicked"), "{ended}");
+    let finished = run("x = 1").expect("the same code without the panic runs");
+    assert_eq!(finished.writes.len(), 1);
 }

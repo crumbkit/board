@@ -30,7 +30,7 @@ const ALLOW: &[Allow] = &[
     Allow::new(
         Rule::Yes,
         "plugin run",
-        "the plugin's starlark code decides what it writes within its tier, which the owner chose by approving it or not, and its writes land in one commit that names the plugin",
+        "the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin",
     ),
     Allow::new(
         Rule::Yes,

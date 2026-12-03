@@ -6,10 +6,10 @@ use serde_json::Value;
 use starlark::any::HostState;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
-use starlark::values::memory_limit::{MemoryLimitExceeded, set_depth_limit, set_memory_limit};
+use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
 
-use crate::budget::{Budget, Late, MAX_DEPTH, Over};
+use crate::budget::{Budget, Late, MAX_DEPTH};
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
 
@@ -54,10 +54,10 @@ pub enum RunError {
     },
     #[error("the plugin code returned {bytes} bytes of output, over its limit of {limit} bytes")]
     Output { bytes: usize, limit: usize },
-    /// The tier refused a read, a write or a call; `code` is
-    /// `board::plugin::protected`, `undeclared_write` or `write_call`.
+    /// The reach check refused a read or a write; `code` is
+    /// `board::plugin::protected` or `undeclared_write`.
     #[error("{message}")]
-    Tier {
+    Reach {
         code: &'static str,
         message: String,
         hint: String,
@@ -81,7 +81,7 @@ impl RunError {
             Self::Deadline { .. } | Self::Wall { .. } => "board::plugin::run_deadline",
             Self::Failed { .. } => "board::plugin::run_failed",
             Self::Output { .. } => "board::plugin::run_output",
-            Self::Tier { code, .. } => code,
+            Self::Reach { code, .. } => code,
             Self::HostData { .. } => "board::plugin::run_host_data",
             Self::Writes { .. } => "board::plugin::run_writes",
             Self::Depth { .. } => "board::plugin::run_depth",
@@ -96,7 +96,7 @@ impl RunError {
             | Self::Deadline { line, .. }
             | Self::Wall { line, .. }
             | Self::Failed { line, .. }
-            | Self::Tier { line, .. }
+            | Self::Reach { line, .. }
             | Self::Depth { line, .. } => *line,
             Self::Output { .. } | Self::HostData { .. } | Self::Writes { .. } => None,
         }
@@ -110,11 +110,11 @@ impl Default for Runtime {
 }
 
 /// The extensions plugin code gets beside the Starlark standard: `print`,
-/// which a run collects, `set` and `struct`. `json` is Board's own
-/// (`crate::json`), whose `encode` writes within the run's budget. None of
-/// them reach files, the environment, processes or the network.
+/// which a run collects, `json`, `set` and `struct`. None of them reach
+/// files, the environment, processes or the network.
 const EXTENSIONS: &[LibraryExtension] = &[
     LibraryExtension::Print,
+    LibraryExtension::Json,
     LibraryExtension::SetType,
     LibraryExtension::StructType,
 ];
@@ -137,7 +137,6 @@ impl Runtime {
     /// [`host`].
     pub fn with(extend: impl FnOnce(&mut GlobalsBuilder)) -> Self {
         let mut builder = GlobalsBuilder::extended_by(EXTENSIONS);
-        crate::json::builtins(&mut builder);
         extend(&mut builder);
         Self {
             globals: builder.build(),
@@ -159,35 +158,28 @@ impl Runtime {
         let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
-        set_depth_limit(Some(MAX_DEPTH));
         let result = Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.cancels()));
-            // Starlark's garbage collector copies values recursively, so a
-            // value the top level holds nested deep enough would overflow
-            // the stack. The top level only defines functions and the heap
-            // cap bounds the heap, so a run gives up nothing without it.
-            eval.disable_gc();
+            eval.set_check_cancelled(Box::new(|| budget.passed()));
             eval.set_max_callstack_size(limits.stack_frames)
                 .map_err(|error| RunError::Failed {
                     message: error.to_string(),
                     line: None,
                 })?;
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, &eval, limits, &budget))?;
+                .map_err(|error| refused(&error, limits, &budget))?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                 function: function.to_owned(),
             })?;
             let argument = charged(limits, || module.heap().alloc(input))?;
             let returned = eval
                 .eval_function(callable, &[argument], &[])
-                .map_err(|error| refused(&error, &eval, limits, &budget))?;
-            output(returned, limits, &budget)
+                .map_err(|error| refused(&error, limits, &budget))?;
+            output(returned, limits)
         });
         set_memory_limit(None);
-        set_depth_limit(None);
         Ok(Returned {
             output: result?,
             printed: printed.0.into_inner(),
@@ -210,21 +202,15 @@ impl Runtime {
         let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
-        set_depth_limit(Some(MAX_DEPTH));
         let host = HostState(());
         let printed = Printed::default();
         let result = Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.cancels()));
-            // Starlark's garbage collector copies values recursively, so a
-            // value the top level holds nested deep enough would overflow
-            // the stack. The top level only defines functions and the heap
-            // cap bounds the heap, so a run gives up nothing without it.
-            eval.disable_gc();
+            eval.set_check_cancelled(Box::new(|| budget.passed()));
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, &eval, limits, &budget))?;
+                .map_err(|error| refused(&error, limits, &budget))?;
             Ok(functions
                 .iter()
                 .filter(|function| {
@@ -236,7 +222,6 @@ impl Runtime {
                 .collect())
         });
         set_memory_limit(None);
-        set_depth_limit(None);
         result
     }
 }
@@ -260,14 +245,12 @@ struct NoHost {
     wanted: &'static str,
 }
 
-/// Each line `print` writes during a run. The lines count against the heap
-/// cap, as queued writes do, so printing cannot grow memory past it.
+/// Each line `print` writes during a run.
 #[derive(Debug, Default)]
 struct Printed(RefCell<Vec<String>>);
 
 impl starlark::PrintHandler for Printed {
     fn println(&self, text: &str) -> starlark::Result<()> {
-        crate::budget::hold_within(text.len())?;
         self.0.borrow_mut().push(text.to_owned());
         Ok(())
     }
@@ -292,34 +275,32 @@ fn charged<'v>(
     })
 }
 
-/// The function's returned value as JSON, refused while it is written once
-/// it passes the output limit, the heap cap or the deadline.
-fn output(
-    returned: starlark::values::Value,
-    limits: &Limits,
-    budget: &Budget,
-) -> Result<Value, RunError> {
-    match crate::budget::converted(returned, limits.output_bytes) {
-        Ok(Ok(output)) => Ok(output),
-        Ok(Err(error)) => Err(RunError::Failed {
-            message: format!("its output cannot be JSON: {error}"),
-            line: None,
-        }),
-        Err(over) => Err(over_error(over, limits, budget, None)),
+/// The function's returned value as JSON, refused when it nests too deep
+/// or passes the output limit.
+fn output(returned: starlark::values::Value, limits: &Limits) -> Result<Value, RunError> {
+    let output = match crate::budget::converted(returned) {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => {
+            return Err(RunError::Failed {
+                message: format!("its output cannot be JSON: {error}"),
+                line: None,
+            });
+        }
+        Err(deep) => {
+            return Err(RunError::Depth {
+                limit: deep.limit,
+                line: None,
+            });
+        }
+    };
+    let bytes = serde_json::to_vec(&output).map_or(usize::MAX, |json| json.len());
+    if bytes > limits.output_bytes {
+        return Err(RunError::Output {
+            bytes,
+            limit: limits.output_bytes,
+        });
     }
-}
-
-/// The refusal for the limit `over` that writing a value's JSON passed.
-fn over_error(over: Over, limits: &Limits, budget: &Budget, line: Option<usize>) -> RunError {
-    match over {
-        Over::Output { bytes, limit } => RunError::Output { bytes, limit },
-        Over::Memory => RunError::Memory {
-            limit: limits.heap_bytes,
-            line,
-        },
-        Over::Deadline => late_error(budget, line),
-        Over::Depth { limit } => RunError::Depth { limit, line },
-    }
+    Ok(output)
 }
 
 /// The refusal for the clock that ran out, the deadline unless the ceiling
@@ -337,29 +318,17 @@ fn late_error(budget: &Budget, line: Option<usize>) -> RunError {
     }
 }
 
-/// The refusal a Starlark error stands for. `eval` is the evaluator that
-/// stopped.
-fn refused(
-    error: &starlark::Error,
-    eval: &Evaluator,
-    limits: &Limits,
-    budget: &Budget,
-) -> RunError {
+/// The refusal a Starlark error stands for.
+fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
-    // A refusal a builtin returned carries no span, so it takes the line
-    // of the builtin call the evaluator stopped at.
-    if let Some(over) = budget.over() {
-        over_error(over, limits, budget, line.or_else(|| top_line(eval)))
-    } else if budget.late().is_some() {
-        late_error(budget, line.or_else(|| top_line(eval)))
-    // The depth patch's memory_limit::catch turns the unwind of `repr` or
-    // `str` past the depth limit into an untyped error with this text.
-    } else if message.starts_with("depth limit of ") {
+    if budget.deep() {
         RunError::Depth {
             limit: MAX_DEPTH,
-            line: line.or_else(|| top_line(eval)),
+            line,
         }
+    } else if budget.late().is_some() {
+        late_error(budget, line)
     // The cap patch's memory_limit::catch turns the unwind into an untyped
     // error with this text, so the text is the only sign of it.
     } else if message.starts_with("memory limit of ")
@@ -372,13 +341,6 @@ fn refused(
     } else {
         RunError::Failed { message, line }
     }
-}
-
-/// The 1-based line of the builtin call an unwind left, for an error that
-/// carries no span; the evaluator's call stack still points at it.
-fn top_line(eval: &Evaluator) -> Option<usize> {
-    eval.call_stack_top_location()
-        .map(|span| span.resolve_span().begin.line + 1)
 }
 
 /// The 1-based line `error` points at, when it points at one.

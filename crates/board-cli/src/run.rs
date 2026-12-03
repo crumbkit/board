@@ -285,7 +285,6 @@ Examples:
   board plugin enable tasks
   board plugin copy --name schedules
   board plugin check --name count
-  board plugin review --name count
   board plugin run --name count --capability count"
     )]
     Plugin(crate::plugin::PluginCommand),

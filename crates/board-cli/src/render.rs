@@ -43,7 +43,7 @@ pub(crate) use plugins::{CALL_REPORT, call, plugin_find, plugin_list};
 pub(crate) use put::{mount_add, put};
 use put::{put_data, put_text};
 pub(crate) use refs::{REFS_HELP, refs};
-pub(crate) use starlark::{plugin_check, plugin_copy, plugin_review, plugin_run};
+pub(crate) use starlark::{plugin_check, plugin_copy, plugin_run};
 pub(crate) use ui::{serve, ui_kinds, ui_open, ui_template};
 
 /// The leaf of each command, with the document it prints and its effects.
@@ -78,7 +78,6 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
     starlark::COPY.effects(ADDS),
     starlark::CHECK.effects(READS),
-    starlark::REVIEW.effects(ADDS.idempotent()),
     starlark::RUN.effects(CHANGES),
     Leaf::new(&["type", "add"]).document(PUT).effects(ADDS),
     plugins::CALL.effects(CHANGES.open_world()),

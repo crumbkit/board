@@ -293,7 +293,6 @@ fn every_listing_command_takes_limit_and_all() {
         "plugin enable",
         "plugin copy",
         "plugin check",
-        "plugin review",
         "plugin run",
         "upgrade check",
         "upgrade apply",

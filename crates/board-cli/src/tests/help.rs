@@ -84,8 +84,6 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// this machine and today; tests/upgrade.rs here runs them with a fixed
 /// machine and a release cache.
 const UPGRADES: &str = "the command names this machine and today, and check asks github.com for the newest release; tests/upgrade.rs runs both with a fixed machine and a release cache";
-/// A review waits for the owner's approval, which no example run gives.
-const NO_REVIEW: &str = "a review waits for the owner's approval, which the example runs cannot give; plugin_starlark.rs runs it with a test signer";
 const ALLOW: &[Allow] = &[
     Allow::example("upgrade check", &[], UPGRADES),
     Allow::example("upgrade check", &["--json"], UPGRADES),
@@ -148,8 +146,6 @@ const ALLOW: &[Allow] = &[
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
     ),
-    Allow::example("plugin review", &["--name", "count"], NO_REVIEW),
-    Allow::example("plugin review", &["--name", "count", "--json"], NO_REVIEW),
     Allow::example("serve", &[], SERVES),
     Allow::example("serve", &["--idle", "2m"], SERVES),
     Allow::example("ui open", &["/bindings/review"], SERVES),
@@ -372,7 +368,7 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
         Budget::new(
             "plugin",
             1_150,
-            "plugin has seven commands, three for installed plugins (list, find, enable) and four for a plugin's starlark code (copy, check, review, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
+            "plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
         ),
         Budget::new(
             "skills install",

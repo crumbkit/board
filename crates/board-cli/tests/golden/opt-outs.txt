@@ -17,7 +17,7 @@ effects/yes: board call
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board plugin run
-  Reason: the plugin's starlark code decides what it writes within its tier, which the owner chose by approving it or not, and its writes land in one commit that names the plugin
+  Reason: the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board answer
@@ -151,7 +151,7 @@ help-budget/command: board answer
 
 help-budget/command: board plugin
   Budget: 1150 bytes, where the default is 800 bytes.
-  Reason: plugin has seven commands, three for installed plugins (list, find, enable) and four for a plugin's starlark code (copy, check, review, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.
+  Reason: plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.
   Cost: Each read of the page can cost 350 bytes more than the default, about 88 tokens.
 
 help-budget/command: board skills install
@@ -175,7 +175,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 47 declarations.
+board has 46 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -248,7 +248,7 @@ document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.
 
 text-line: board plugin list
-  Declares: The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[ <TIER> tier][: <PROBLEMS>][ offers <OFFERS>] in place of a table row.
+  Declares: The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>] in place of a table row.
 
 document-name: board plugin find
   Declares: The command prints board/plugin-find-report/v2, where its path gives the name plugin-find.
@@ -264,9 +264,6 @@ document-name: board plugin copy
 
 document-name: board plugin check
   Declares: The command prints board/plugin-check-report/v2, where its path gives the name plugin-check.
-
-document-name: board plugin review
-  Declares: The command prints board/plugin-review-report/v2, where its path gives the name plugin-review.
 
 document-name: board plugin run
   Declares: The command prints board/plugin-run-report/v2, where its path gives the name plugin-run.

@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal,
-    Source,
+    CapabilityName, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal, Source,
 };
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Signers, Target};
@@ -31,8 +30,6 @@ mod memo;
 mod settings;
 pub use built_in::{BuiltIn, Reshaped};
 pub use error::PluginError;
-pub use hosted::PLUGIN_REVIEW;
-pub(crate) use hosted::reviewer;
 pub(crate) use hosted::{HostBoard, Hosted};
 use hosted::{opened, prefixes};
 pub use limit::{Limit, literal};
@@ -135,34 +132,6 @@ pub trait Host {
         _source: &[u8],
     ) -> Result<PutReport, PutError> {
         self.put(lines)
-    }
-    /// Whether the capability `target` names is marked read-only
-    /// (`readOnlyHint`), or none when no plugin offers it. A host with no
-    /// plugins, as a test's, knows none.
-    fn read_only(&self, _target: &Target) -> Option<bool> {
-        None
-    }
-    /// Asks the owner, as [`Host::decide`] does but always as `board plugin
-    /// review`, to approve the plugin whose record is at `path`, showing
-    /// `shown`, its record and source, so the approval binds their digest
-    /// whichever plugin runs the code. The default has no owner to ask.
-    fn review_plugin(
-        &self,
-        path: &LogicalPath,
-        _shown: &Shown,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        let message = format!("no owner can review the plugin at {path} from this host");
-        Err(Box::new(Refusal::new(
-            Code::CliUsage,
-            message,
-            &Fields::default(),
-        )))
-    }
-    /// Whether the owner approved the plugin at `path` showing exactly
-    /// `shown`, as [`Host::review_plugin`] asked, without asking. The default
-    /// finds no approval.
-    fn plugin_reviewed(&self, _path: &LogicalPath, _shown: &Shown) -> Result<bool, Box<Refusal>> {
-        Ok(false)
     }
     /// Checks `lines` as [`Host::put`] would, against the schema of each
     /// record's type and the rest of its checks, and writes nothing. A host
@@ -483,39 +452,6 @@ impl Host for Hosted<'_> {
             blob,
         });
         board.put_batch(&mut text.as_bytes())
-    }
-
-    fn read_only(&self, target: &Target) -> Option<bool> {
-        let offered = self.board.offered(self.plugins.directory).ok()?;
-        let chosen = board_plugin::choose(offered, &self.board.config().plugins, target).ok()?;
-        let annotations = chosen.capability().annotations.as_ref();
-        Some(annotations.and_then(|annotations| annotations.read_only_hint) == Some(true))
-    }
-
-    fn review_plugin(
-        &self,
-        path: &LogicalPath,
-        shown: &Shown,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        self.memo.forget();
-        (self
-            .asking_as(reviewer())?
-            .decide_capability(PLUGIN_REVIEW, path, Some(shown)))
-        .map_err(|error| Box::new(error.refusal()))
-    }
-
-    fn plugin_reviewed(&self, path: &LogicalPath, shown: &Shown) -> Result<bool, Box<Refusal>> {
-        let board = self.asking_as(reviewer())?;
-        match board.decided_capability(PLUGIN_REVIEW, path, Some(shown)) {
-            Ok(decided) => Ok(decided.is_some()),
-            // The owner refused it, or no personal board holds an answer:
-            // it stays in the lower tier.
-            Err(
-                crate::effects::EffectError::Refused { .. }
-                | crate::effects::EffectError::NoPersonal { .. },
-            ) => Ok(false),
-            Err(error) => Err(Box::new(error.refusal())),
-        }
     }
 
     fn check(&self, lines: &[Value]) -> Result<(), PutError> {

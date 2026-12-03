@@ -1,8 +1,8 @@
 //! A plugin's starlark code through the binary, beside a built-in plugin
-//! `sweep` that ships its code: `board plugin list`, `copy`, `check`,
-//! `review` and `run`, the shipped code run through `board call`, each tier
-//! refusal beside its admitted twin, and the trailer on each commit a
-//! plugin's code causes.
+//! `sweep` that ships its code: `board plugin list`, `copy`, `check` and
+//! `run`, the shipped code run through `board call`, each reach refusal
+//! beside its admitted twin, and the trailer on each commit a plugin's code
+//! causes.
 
 use board_model::{CapabilityName, RecordType};
 use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
@@ -221,16 +221,12 @@ impl Code {
         self.board.head().unwrap().message
     }
 
-    /// The `tier` and `blob` `board plugin list` gives the plugin `name`.
-    fn listed(&self, name: &str) -> (Value, Value) {
+    /// The `blob` `board plugin list` gives the plugin `name`.
+    fn listed(&self, name: &str) -> Value {
         let listed = self.json(&["plugin", "list"]).unwrap();
         let rows = listed.as_array().unwrap();
         let row = (rows.iter()).find(|row| row["name"] == name).unwrap();
-        (row["tier"].clone(), row["blob"].clone())
-    }
-
-    fn tier(&self, name: &str) -> Value {
-        self.listed(name).0
+        row["blob"].clone()
     }
 
     /// Writes the board's own plugin `name` offering `count`, which
@@ -270,24 +266,26 @@ impl Code {
 }
 
 #[test]
-fn list_shows_shipped_code_in_the_owner_tier_with_its_blob_and_a_boards_own_plugin_beside_it() {
+fn list_shows_shipped_code_with_its_blob_and_a_boards_own_plugin_beside_it() {
     let code = Code::new();
     assert_eq!(
         code.listed("sweep"),
-        (
-            json!("owner"),
-            json!(code.board.blob(SWEEP_SOURCE).to_string())
-        )
+        json!(code.board.blob(SWEEP_SOURCE).to_string())
     );
-    code.count("count", &[], "def count(input):\n    return {'count': 1}\n");
-    assert_eq!(code.tier("count"), "lower");
+    let source = "def count(input):\n    return {'count': 1}\n";
+    code.count("count", &[], source);
+    assert_eq!(
+        code.listed("count"),
+        json!(code.board.blob(source).to_string())
+    );
     let listed = code.json(&["plugin", "list"]).unwrap();
     let names: Vec<&str> = (listed.as_array().unwrap().iter())
         .filter_map(|row| row["name"].as_str())
         .collect();
     assert_eq!(names, ["count", "sweep"]);
     let text = text(&code.run(&["plugin", "list"]).stdout);
-    assert!(text.contains("count disabled lower tier"), "{text}");
+    assert!(text.contains("count disabled"), "{text}");
+    assert!(!text.contains("tier"), "{text}");
 }
 
 #[test]
@@ -302,25 +300,23 @@ fn copy_writes_the_shipped_code_once_and_refuses_unknown_code_or_a_second_copy()
     assert_eq!(source.unwrap(), SWEEP_SOURCE);
     let again = code.refused(&["plugin", "copy", "--name", "sweep"]);
     assert_eq!(again.0, "board::plugin::code_exists");
-    assert_eq!(
-        code.tier("sweep"),
-        "owner",
-        "a copy equal to the shipped code"
-    );
 }
 
 #[test]
-fn a_remix_of_shipped_code_drops_to_the_lower_tier_and_restoring_the_source_lifts_it_again() {
+fn a_remix_of_shipped_code_lists_its_own_blob_and_restoring_the_source_lists_the_shipped_one() {
     let code = Code::new();
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
     let remix = format!("{SWEEP_SOURCE}# remixed\n");
     code.write("plugins/sweep/main.star", &remix);
     assert_eq!(
         code.listed("sweep"),
-        (json!("lower"), json!(code.board.blob(&remix).to_string()))
+        json!(code.board.blob(&remix).to_string())
     );
     code.write("plugins/sweep/main.star", SWEEP_SOURCE);
-    assert_eq!(code.tier("sweep"), "owner");
+    assert_eq!(
+        code.listed("sweep"),
+        json!(code.board.blob(SWEEP_SOURCE).to_string())
+    );
 }
 
 #[test]
@@ -331,7 +327,6 @@ fn check_refuses_code_that_does_not_parse_or_lacks_a_function_and_admits_code_de
         shipped["functions"],
         json!(["sweep", "stamp", "relay", "spin", "linger"])
     );
-    assert_eq!(shipped["tier"], "owner");
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
     code.write(
         "plugins/sweep/main.star",
@@ -351,36 +346,6 @@ fn check_refuses_code_that_does_not_parse_or_lacks_a_function_and_admits_code_de
         .unwrap_err();
     assert_eq!(broken["code"], "board::plugin::code_invalid");
     assert_eq!(broken["fields"]["line"], 3);
-}
-
-#[test]
-fn check_and_run_refuse_source_nested_too_deep_before_compiling_it_and_admit_its_shallow_twin() {
-    let code = Code::new();
-    let brackets = format!(
-        "def count(input):\n    return {{'x': {}{}}}\n",
-        "[".repeat(100_000),
-        "]".repeat(100_000)
-    );
-    // Lambdas whose parameter lists hold commas, 3,000 deep.
-    let lambdas = format!(
-        "def count(input):\n    g = {}1\n    return {{}}\n",
-        "lambda a, b: ".repeat(3_000)
-    );
-    for deep in [brackets, lambdas] {
-        code.count("count", &[], &deep);
-        let checked = code
-            .json(&["plugin", "check", "--name", "count"])
-            .unwrap_err();
-        assert_eq!(checked["code"], "board::plugin::code_deep");
-        assert_eq!(checked["fields"]["line"], 2);
-        let ran = code.refused(&["plugin", "run", "--name", "count", "--capability", "count"]);
-        assert_eq!(ran.0, "board::plugin::code_deep");
-    }
-    code.write(
-        "plugins/count/main.star",
-        "def count(input):\n    g = lambda a, b: lambda a, b: 1\n    return {'count': len([[[[1]]]])}\n",
-    );
-    code.json(&["plugin", "check", "--name", "count"]).unwrap();
 }
 
 #[test]
@@ -408,7 +373,7 @@ def count(input):
     code.count("count", &[], source);
     let ran = code.count_run(&json!({"n": 2})).unwrap();
     assert_eq!(ran["output"], json!({"count": 3}));
-    assert_eq!(ran["tier"], "lower");
+    assert_eq!(ran.get("tier"), None);
     assert!(
         code.message().ends_with(&format!(
             "\n\nBoard-Plugin: count@{}",
@@ -426,7 +391,7 @@ def count(input):
 }
 
 #[test]
-fn either_tier_refuses_an_undeclared_type_and_admits_the_same_write_once_it_is_declared() {
+fn an_undeclared_type_is_refused_and_the_same_write_is_admitted_once_it_is_declared() {
     let code = Code::new();
     let source = "\
 def count(input):
@@ -443,16 +408,17 @@ def count(input):
 }
 
 #[test]
-fn the_lower_tier_refuses_a_call_that_writes_and_admits_a_read_only_one() {
+fn a_boards_own_plugin_calls_a_capability_that_writes_and_one_that_reads() {
     let code = Code::new();
     let writing = "\
 def count(input):
-    board.call('sweep.stamp', {})
-    return {'count': 1}
+    out, err = board.call('sweep.stamp', {})
+    return {'count': out['count']}
 ";
     code.count("count", &[], writing);
-    let refused = code.count_refused(&json!({}));
-    assert_eq!(refused.0, "board::plugin::write_call");
+    let ran = code.count_run(&json!({})).unwrap();
+    assert_eq!(ran["output"], json!({"count": 1}));
+    assert!(code.exists("plugins/sweep/data/stamp.json"));
     let reading = "\
 def count(input):
     out, err = board.call('sweep.sweep', {})
@@ -460,11 +426,13 @@ def count(input):
 ";
     code.count("count", &[], reading);
     let ran = code.count_run(&json!({})).unwrap();
-    assert_eq!(ran["output"], json!({"count": 1}));
+    let swept = code.run(&["--json", "call", "sweep.sweep"]);
+    assert_eq!(swept.code, 0, "{}", text(&swept.stderr));
+    assert_eq!(ran["output"], json(&swept)["data"]["output"]);
 }
 
 #[test]
-fn reading_effects_is_refused_in_every_tier_and_reading_beside_it_is_admitted() {
+fn reading_effects_is_refused_and_reading_beside_it_is_admitted() {
     let code = Code::new();
     code.count(
         "count",
@@ -562,33 +530,7 @@ fn run_refuses_a_copy_that_customises_a_built_in_plugin_and_runs_the_boards_own_
 }
 
 #[test]
-fn the_owners_approval_lifts_a_plugin_to_the_owner_tier_until_its_source_changes() {
-    let code = Code::new();
-    let writing = "\
-def count(input):
-    board.call('sweep.stamp', {})
-    return {'count': 1}
-";
-    code.count("count", &[], writing);
-    assert_eq!(code.tier("count"), "lower");
-    let asked = code
-        .json(&["plugin", "review", "--name", "count"])
-        .unwrap_err();
-    assert_eq!(asked["code"], "board::settings::asked");
-    let effect = asked["fields"]["effect"].as_str().unwrap().to_owned();
-    let answered = code.run(&["answer", &effect, "approve"]);
-    assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
-    assert_eq!(code.tier("count"), "owner");
-    let reviewed = code.json(&["plugin", "review", "--name", "count"]).unwrap();
-    assert_eq!(reviewed["effect"], effect);
-    code.count_run(&json!({})).unwrap();
-    assert!(code.exists("plugins/sweep/data/stamp.json"));
-    code.write("plugins/count/main.star", &format!("{writing}# remixed\n"));
-    assert_eq!(code.tier("count"), "lower");
-}
-
-#[test]
-fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_in_the_lower_tier_with_a_warning() {
+fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_with_a_warning_naming_its_blob() {
     let code = Code::new();
     let call = |capability: &str| code.run(&["--json", "call", &format!("sweep.{capability}")]);
     let stamped = call("stamp");
@@ -597,17 +539,18 @@ fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_in_the_lower_tier_
     assert!(code.message().contains("\n\nBoard-Plugin: sweep@"));
     code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
     let remix = SWEEP_SOURCE.replace(
-        "def sweep(input):\n",
-        "def sweep(input):\n    board.call('sweep.stamp', {})\n",
+        "return {'count': len(board.records(type = 'board/plugin/v1'))}",
+        "return {'count': 42}",
     );
+    assert_ne!(remix, SWEEP_SOURCE);
     code.write("plugins/sweep/main.star", &remix);
-    let refused = call("sweep");
-    let failure = json(&refused);
-    assert_eq!(failure["code"], "sweep::board::refused");
-    assert_eq!(failure["fields"]["code"], "board::plugin::write_call");
-    let stderr = text(&call("stamp").stderr);
+    let swept = call("sweep");
+    assert_eq!(swept.code, 0, "{}", text(&swept.stderr));
+    assert_eq!(json(&swept)["data"]["output"], json!({"count": 42}));
+    let stderr = text(&swept.stderr);
     assert!(stderr.contains("board::plugin::customised"), "{stderr}");
-    assert!(stderr.contains("in the lower tier"), "{stderr}");
+    let blob = code.board.blob(&remix).to_string();
+    assert!(stderr.contains(&format!("(blob {blob})")), "{stderr}");
 }
 
 #[test]
@@ -704,29 +647,4 @@ fn a_called_capabilitys_commit_stays_when_the_run_is_refused_after_the_call() {
         "{}",
         code.message()
     );
-}
-
-#[test]
-fn two_reviews_of_the_same_content_leave_one_pending_effect_and_an_edit_asks_again() {
-    let code = Code::new();
-    let source = "def count(input):\n    return {'count': 1}\n";
-    code.count("count", &[], source);
-    let review = || {
-        let asked = code
-            .json(&["plugin", "review", "--name", "count"])
-            .unwrap_err();
-        assert_eq!(asked["code"], "board::settings::asked", "{asked}");
-        asked["fields"]["effect"].as_str().unwrap().to_owned()
-    };
-    let first = review();
-    assert_eq!(review(), first);
-    let pending = || {
-        std::fs::read_dir(code.board.workdir().join("effects/pending"))
-            .unwrap()
-            .count()
-    };
-    assert_eq!(pending(), 1);
-    code.write("plugins/count/main.star", &format!("{source}# edited\n"));
-    assert_ne!(review(), first);
-    assert_eq!(pending(), 2);
 }

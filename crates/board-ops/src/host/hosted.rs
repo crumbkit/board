@@ -20,18 +20,6 @@ use crate::{Board, OpenError};
 
 use super::Memo;
 
-/// The capability whose approval puts a plugin's starlark code in the
-/// owner tier: `board plugin review`.
-pub const PLUGIN_REVIEW: &str = "plugin.review";
-
-/// The name that asks for, and finds, a review of a plugin's starlark code:
-/// `plugin`, after the `board plugin` commands that ask.
-pub(crate) fn reviewer() -> PluginName {
-    "plugin"
-        .parse()
-        .expect("plugin is a plugin name; a test reviews a plugin's starlark code")
-}
-
 /// The host a built-in plugin sees during one call.
 pub(crate) struct Hosted<'a> {
     pub(crate) board: HostBoard<'a>,
@@ -105,23 +93,6 @@ impl Hosted<'_> {
     ) -> Result<PutReport, PutError> {
         let (board, text) = self.batch_of(lines, bulk)?;
         board.put_batch(&mut text.as_bytes())
-    }
-
-    /// The board opened again asking as `plugin`, with the personal board
-    /// and signing `board decide` reads.
-    pub(super) fn asking_as(&self, plugin: PluginName) -> Result<Board, Box<Refusal>> {
-        let default = KnownBoards::default();
-        let known = self.plugins.known.unwrap_or(&default);
-        let home = self.board.repositories().home().map(Path::to_path_buf);
-        let asker = known::asker(
-            Some(plugin),
-            Some(known),
-            home,
-            self.plugins.signing.clone(),
-        )?;
-        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        board.ask_as(asker);
-        Ok(board)
     }
 
     /// The board opened as the plugin, and `lines` as the text of a batch.
@@ -210,6 +181,17 @@ impl Hosted<'_> {
             )));
         }
         let plugin = self.plugin().map_err(|error| Box::new(error.refusal()))?;
-        self.asking_as(plugin)
+        let default = KnownBoards::default();
+        let known = self.plugins.known.unwrap_or(&default);
+        let home = self.board.repositories().home().map(Path::to_path_buf);
+        let asker = known::asker(
+            Some(plugin),
+            Some(known),
+            home,
+            self.plugins.signing.clone(),
+        )?;
+        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
+        board.ask_as(asker);
+        Ok(board)
     }
 }

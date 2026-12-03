@@ -40,7 +40,7 @@
     {
       "rule": "effects/yes",
       "applies_to": "board plugin run",
-      "reason": "the plugin's starlark code decides what it writes within its tier, which the owner chose by approving it or not, and its writes land in one commit that names the plugin",
+      "reason": "the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin",
       "costs": [
         "An agent without a terminal cannot run the command, or the command runs without asking anyone."
       ],
@@ -356,7 +356,7 @@
     {
       "rule": "help-budget/command",
       "applies_to": "board plugin",
-      "reason": "plugin has seven commands, three for installed plugins (list, find, enable) and four for a plugin's starlark code (copy, check, review, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
+      "reason": "plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
       "costs": [
         "Each read of the page can cost 350 bytes more than the default, about 88 tokens."
       ],
@@ -541,7 +541,7 @@
     {
       "declaration": "text-line",
       "applies_to": "board plugin list",
-      "declares": "The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[ <TIER> tier][: <PROBLEMS>][ offers <OFFERS>] in place of a table row."
+      "declares": "The text prints each row as the line <STATUS> <NAME> [<VERSION>] <ENABLED>[: <PROBLEMS>][ offers <OFFERS>] in place of a table row."
     },
     {
       "declaration": "document-name",
@@ -567,11 +567,6 @@
       "declaration": "document-name",
       "applies_to": "board plugin check",
       "declares": "The command prints board/plugin-check-report/v2, where its path gives the name plugin-check."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board plugin review",
-      "declares": "The command prints board/plugin-review-report/v2, where its path gives the name plugin-review."
     },
     {
       "declaration": "document-name",

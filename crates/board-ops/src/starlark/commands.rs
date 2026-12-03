@@ -1,13 +1,13 @@
-//! `board plugin list`'s tiers and blobs, and `board plugin copy`, `check`,
-//! `review` and `run` (docs/plugins/starlark.md, Commands).
+//! `board plugin list`'s blobs, and `board plugin copy`, `check` and `run`
+//! (docs/plugins/starlark.md, Commands).
 
 use board_model::{Code, PluginName, Refusal};
-use board_plugin_code::{Limits, Program, Runtime, Tier};
+use board_plugin_code::{Limits, Program, Runtime};
 use serde_json::{Value, json};
 
 use super::hosting::Hosting;
 use super::load::{
-    Loaded, Origin, Shipped, in_board, path, record_path, refused, shipped_code, shown, source_path,
+    Loaded, Origin, Shipped, in_board, record_path, refused, shipped_code, source_path,
 };
 use super::record::copied;
 use crate::plugins::Plugins;
@@ -18,8 +18,6 @@ use crate::{Board, Host, Limit};
 pub struct Coded {
     pub name: String,
     pub origin: Origin,
-    /// The tier it runs in; none when its code cannot be read.
-    pub tier: Option<Tier>,
     /// The blob of its source: the board's copy, else the shipped source.
     pub blob: Option<String>,
     /// The built-in plugin it customises.
@@ -36,11 +34,10 @@ pub struct Copied {
     pub source: String,
 }
 
-/// What `board plugin check` found: the tier and each function, defined.
+/// What `board plugin check` found: each function, defined.
 #[derive(Debug)]
 pub struct CodeChecked {
     pub name: String,
-    pub tier: Tier,
     pub functions: Vec<String>,
 }
 
@@ -49,7 +46,6 @@ pub struct CodeChecked {
 pub struct CodeRan {
     pub name: String,
     pub capability: String,
-    pub tier: Tier,
     pub output: Value,
 }
 
@@ -57,6 +53,14 @@ pub struct CodeRan {
 const PLUGIN_ROWS: &str = "SELECT logical FROM records \
      WHERE type = 'board/plugin/v1' AND logical GLOB '/plugins/*/plugin' \
      AND logical NOT GLOB '/plugins/*/*/*' ORDER BY logical";
+
+/// The name `board plugin list` reads the board as: `plugin`, after the
+/// `board plugin` commands.
+fn lister() -> PluginName {
+    "plugin"
+        .parse()
+        .expect("plugin is a plugin name; a test lists a board's plugins")
+}
 
 /// The board's copy of `name`, refused as missing when the board holds
 /// none.
@@ -94,7 +98,7 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
                     Code::PluginCodeInvalid,
                     format!("{} customises {customised}, which ships no starlark code", code.name),
                     &[("name", json!(code.name))],
-                    Some("name in customises a plugin that `board plugin list` shows with a tier"),
+                    Some("name in customises a plugin that `board plugin list` shows with a blob"),
                 )
                 })?;
             each.capabilities
@@ -151,14 +155,10 @@ impl Board {
                 let name = (logical.strip_prefix("/plugins/"))
                     .and_then(|rest| rest.strip_suffix("/plugin"))
                     .unwrap_or_default();
-                let read = in_board(host, name).and_then(|copy| {
-                    (copy.map(|copy| Ok((super::tier(host, &copy, &shipped)?, copy)))).transpose()
-                });
-                rows.push(match read {
-                    Ok(Some((tier, copy))) => Coded {
+                rows.push(match in_board(host, name) {
+                    Ok(Some(copy)) => Coded {
                         name: name.to_owned(),
                         origin: Origin::Board,
-                        tier: Some(tier),
                         blob: copy.blob,
                         customises: copy.record.customises,
                         problem: None,
@@ -167,7 +167,6 @@ impl Board {
                     Err(problem) => Coded {
                         name: name.to_owned(),
                         origin: Origin::Board,
-                        tier: None,
                         blob: None,
                         customises: None,
                         problem: Some(problem),
@@ -176,14 +175,12 @@ impl Board {
             }
             Ok::<_, Box<Refusal>>(rows)
         };
-        let any = crate::host::reviewer();
-        let mut rows = self.hosting(plugins, &any, listing)?.returned?;
+        let mut rows = self.hosting(plugins, &lister(), listing)?.returned?;
         for each in &shipped {
             if !rows.iter().any(|row| row.name == each.plugin) {
                 rows.push(Coded {
                     name: each.plugin.to_owned(),
                     origin: Origin::Shipped,
-                    tier: Some(Tier::Owner),
                     blob: Some(self.blob_of(each.source)),
                     customises: Some(each.plugin.to_owned()),
                     problem: None,
@@ -288,27 +285,10 @@ impl Board {
             }
             Ok(CodeChecked {
                 name: name.to_string(),
-                tier: super::tier(host, &code, &shipped)?,
                 functions: wanted,
             })
         };
         self.hosting(plugins, name, checking)?.returned
-    }
-
-    /// Asks the owner to approve the board's plugin `name` for its exact
-    /// record and source, which puts it in the owner tier, and gives the
-    /// approved effect.
-    pub fn plugin_review(
-        &self,
-        plugins: &Plugins<'_>,
-        name: &PluginName,
-    ) -> Result<Option<String>, Box<Refusal>> {
-        let reviewing = |host: &dyn Host| {
-            let code = held(host, name.as_str())?;
-            let report = host.review_plugin(&path(&record_path(name.as_str()))?, &shown(&code))?;
-            Ok(report.effect)
-        };
-        self.hosting(plugins, name, reviewing)?.returned
     }
 
     /// Runs the capability `capability` of the board's own plugin `name`
@@ -352,16 +332,14 @@ impl Board {
                 Value::Object(offered.output.clone()),
             );
             admitted(&input_schema, input, Code::PluginBadInput, "input")?;
-            let tier = super::tier(host, &code, &shipped)?;
             let checks = super::Offered {
                 timeout: None,
                 output: Some(&output_schema),
             };
-            let ran = super::run(host, (&code, &shipped), tier, (capability, input), checks)?;
+            let ran = super::run(host, (&code, &shipped), (capability, input), checks)?;
             Ok(CodeRan {
                 name: name.to_string(),
                 capability: capability.to_owned(),
-                tier: ran.tier,
                 output: ran.output,
             })
         };

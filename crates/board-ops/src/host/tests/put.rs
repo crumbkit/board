@@ -412,38 +412,3 @@ fn a_built_ins_traced_put_commits_with_the_plugin_codes_name_and_source_blob_and
         "a plain put carries no trailer"
     );
 }
-
-/// `fixture` answering whether `target` is read-only: 1 when it is, 0 when
-/// it may write, and -1 when no plugin offers it.
-fn asking_read_only(target: &'static str) -> Fixture {
-    answering(
-        "fixture",
-        Box::new(move |host| {
-            let count = match host.read_only(&target.parse().unwrap()) {
-                Some(true) => 1,
-                Some(false) => 0,
-                None => -1,
-            };
-            Ok(json!({"count": count}))
-        }),
-    )
-}
-
-#[test]
-fn a_built_in_learns_whether_a_capability_is_read_only_and_none_for_one_no_plugin_offers() {
-    for (fixture, target, count) in [
-        (
-            asking_read_only("fixture.due").read_only(),
-            "fixture.due",
-            1,
-        ),
-        (asking_read_only("fixture.due"), "fixture.due", 0),
-        (asking_read_only("fixture.gone"), "fixture.gone", -1),
-    ] {
-        let scenario = notes();
-        let mut board = open(&scenario);
-        board.build_in(built(vec![fixture]));
-        let report = call_base(&board, &Plugins::default()).unwrap();
-        assert_eq!(report.output["count"], count, "{target}");
-    }
-}

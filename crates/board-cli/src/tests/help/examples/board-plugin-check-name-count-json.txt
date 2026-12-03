@@ -1,1 +1,1 @@
-{"schema":"board/plugin-check-report/v2","data":{"functions":["count"],"name":"count","tier":"lower"},"failures":[]}
+{"schema":"board/plugin-check-report/v2","data":{"functions":["count"],"name":"count"},"failures":[]}

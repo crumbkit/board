@@ -1,14 +1,12 @@
 //! A plugin's starlark code as Board finds it: shipped in the binary by a
 //! built-in plugin, or copied or written into the board at
-//! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`, with the tier
-//! it runs in.
+//! `/plugins/<name>/plugin` and `/plugins/<name>/main.star`.
 
-use board_model::{Code, Fields, LogicalPath, Object, PluginName, Refusal, canonical_json};
-use board_plugin_code::Tier;
+use board_model::{Code, Fields, LogicalPath, Object, PluginName, Refusal};
 use serde_json::{Value, json};
 
 use super::record::{PluginRecord, copied};
-use crate::{Host, Shown};
+use crate::Host;
 
 /// The starlark code a built-in plugin ships: the plugin it runs for, its
 /// source, what `board plugin copy` writes in its record, the functions
@@ -36,8 +34,6 @@ pub struct Loaded {
     pub name: String,
     pub origin: Origin,
     pub record: PluginRecord,
-    /// The record as stored, which a review shows.
-    pub raw: Value,
     pub source: String,
     /// The blob of the board's copy of the source; none for shipped code.
     pub blob: Option<String>,
@@ -135,46 +131,21 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
         name: name.to_owned(),
         origin: Origin::Board,
         record: read,
-        raw,
         source,
         blob,
     }))
 }
 
-/// `shipped` as starlark code that runs in the owner tier.
+/// `shipped` as starlark code to run.
 pub fn shipped_code(shipped: &Shipped) -> Loaded {
     let raw = copied(shipped.summary, shipped.plugin);
     Loaded {
         name: shipped.plugin.to_owned(),
         origin: Origin::Shipped,
         record: PluginRecord::read(&raw).unwrap_or_default(),
-        raw,
         source: shipped.source.to_owned(),
         blob: None,
     }
-}
-
-/// What a review shows the owner: the record, then the source.
-pub fn shown(code: &Loaded) -> Shown {
-    let text = format!("{}\n\n{}", canonical_json(&code.raw).as_str(), code.source);
-    Shown::Text(text.into_bytes())
-}
-
-/// The tier `code` runs in: the owner's when it ships in the binary, when
-/// it equals the shipped source of the plugin it customises, or when the
-/// owner approved its exact record and source; the lower tier otherwise.
-pub fn tier(host: &dyn Host, code: &Loaded, shipped: &[&Shipped]) -> Result<Tier, Box<Refusal>> {
-    if code.origin == Origin::Shipped {
-        return Ok(Tier::Owner);
-    }
-    let same = (code.record.customises.as_deref())
-        .and_then(|customised| shipped.iter().find(|each| each.plugin == customised))
-        .is_some_and(|each| each.source == code.source);
-    if same {
-        return Ok(Tier::Owner);
-    }
-    let reviewed = host.plugin_reviewed(&path(&record_path(&code.name))?, &shown(code))?;
-    Ok(if reviewed { Tier::Owner } else { Tier::Lower })
 }
 
 /// The types `code` may write: those its record declares in `writes`, and

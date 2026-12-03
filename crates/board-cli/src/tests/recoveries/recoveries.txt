@@ -1000,11 +1000,6 @@ board plugin check --name broken
   run board plugin check --name broken
     not run, because the chain ran it already
 
-board plugin check --name nested
-  fails with board::plugin::code_deep
-  run board plugin check --name nested
-    not run, because the chain ran it already
-
 board plugin run --name failing --capability go
   fails with board::plugin::run_failed
   run board plugin check --name failing
@@ -1022,10 +1017,6 @@ board plugin run --name undeclared --capability go
   fails with board::plugin::undeclared_write
   run board get /plugins/undeclared/plugin
     exits 0
-
-board plugin run --name calling --capability go
-  fails with board::plugin::write_call
-  hint
 
 board plugin run --name heavy --capability go
   fails with board::plugin::run_memory
@@ -1092,7 +1083,6 @@ codes that no start provokes:
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
   board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it
-  board::plugin::parser_unavailable: the machine must refuse a thread that reserves 256 MiB of stack, which no test machine does; board-plugin-code/src/program/tests.rs asks for a petabyte stack and for the usual one
   board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
