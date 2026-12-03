@@ -36,7 +36,11 @@ fn misused(text: String) -> starlark::Error {
 }
 
 /// A Starlark value as JSON, or the run's failure saying what `what` held.
+/// The JSON is measured first, so a value too large for the heap cap as
+/// JSON ends the run before Board builds it.
 fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
+    crate::budget::measure(value, usize::MAX)
+        .map_err(|over| starlark::Error::new_other(crate::budget::Refused(over)))?;
     (value.to_json_value()).map_err(|error| misused(format!("{what} cannot be JSON: {error}")))
 }
 

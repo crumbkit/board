@@ -188,8 +188,13 @@ impl Bridge {
                 ..Refusal::default()
             }))
         };
-        self.asks.send(ask).map_err(|_| gone())?;
-        let answer = self.answers.recv().map_err(|_| gone())?;
+        let answer = {
+            // The host's time answering, such as a nested call that
+            // commits, does not count against the evaluation deadline.
+            let _paused = crate::budget::paused();
+            self.asks.send(ask).map_err(|_| gone())?;
+            self.answers.recv().map_err(|_| gone())?
+        };
         let bytes = match &answer {
             Ok(value) => serde_json::to_vec(value).map_or(usize::MAX, |json| json.len()),
             Err(refusal) => refusal.message.len() + refusal.code.len(),
@@ -206,6 +211,8 @@ impl Bridge {
                 limit: self.writes_limit,
             })));
         }
+        let bytes = serde_json::to_vec(&line).map_or(usize::MAX, |json| json.len());
+        crate::budget::hold(bytes);
         self.writes.borrow_mut().push(line);
         Ok(())
     }

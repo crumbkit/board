@@ -65,3 +65,20 @@ def f(input):
 ### list_comprehension
 def f(input):
     return len([i for i in range(50000000)])
+
+# The probes below build a value that is small on the heap but huge as
+# JSON: a thousand references to a thousand references to one 1,000-byte
+# string, about 17 KB of heap and 1 GB of JSON. Board must refuse it while
+# it writes the JSON, not after.
+
+### nested_refs_output
+def f(input):
+    s = 'y' * 1000
+    a = [s] * 1000
+    return {'b': [a] * 1000}
+
+### nested_refs_encode
+def f(input):
+    s = 'y' * 1000
+    a = [s] * 1000
+    return len(json.encode([a] * 1000))

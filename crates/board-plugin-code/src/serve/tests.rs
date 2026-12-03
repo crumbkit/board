@@ -307,3 +307,117 @@ fn the_context_is_asked_only_when_the_code_calls_board_context() {
     assert_eq!(finished.unwrap().output, json!({"machine": "mac"}));
     assert_eq!(asked, vec![Ask::Context]);
 }
+
+/// Starlark that binds `b`, a thousand references to a thousand references
+/// to one 1,000-byte string: about 17 KB of heap and 1 GB of JSON.
+const NESTED: &str = "\
+def f(input):
+    s = 'y' * 1000
+    a = [s] * 1000
+    b = [a] * 1000
+";
+
+/// `NESTED` handing `b` to `call`, refused for memory well before the
+/// deadline, with nothing queued or asked.
+fn assert_nested_refused(call: &str) {
+    let source = format!("{NESTED}    {call}\n    return {{}}\n");
+    let started = std::time::Instant::now();
+    let (ended, asked) = serve(&source, Tier::Owner, &Limits::default());
+    let took = started.elapsed();
+    let ended = ended.expect_err("refused");
+    assert_eq!(ended.code(), "board::plugin::run_memory", "{call}: {ended}");
+    assert_eq!(ended.line(), Some(5), "{call}: {ended}");
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "{call} took {took:?}"
+    );
+    assert!(
+        !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_put_record_of_nested_references_is_refused_while_it_is_written_and_a_small_one_queues() {
+    assert_nested_refused("board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'b': b})");
+    let small = "def f(input):\n    board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'b': [['y'] * 3] * 2})\n    return {}\n";
+    let finished = serve(small, Tier::Owner, &Limits::default()).0.unwrap();
+    assert_eq!(
+        finished.writes,
+        vec![
+            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1", "b": [["y", "y", "y"], ["y", "y", "y"]]}})
+        ]
+    );
+}
+
+#[test]
+fn a_call_input_of_nested_references_is_refused_while_it_is_written_and_a_small_one_is_sent() {
+    assert_nested_refused("board.call('tasks.available', {'b': b})");
+    let small = "def f(input):\n    out, err = board.call('tasks.available', {'b': [['y'] * 2] * 2})\n    return out\n";
+    assert_eq!(
+        output(small, Tier::Owner),
+        json!({"echo": {"b": [["y", "y"], ["y", "y"]]}})
+    );
+}
+
+#[test]
+fn refuse_fields_of_nested_references_are_refused_while_they_are_written() {
+    assert_nested_refused("refuse('a::b::c', 'no', None, fields = {'b': b})");
+}
+
+/// A host that takes `delay` to answer each ask, as a nested call that
+/// commits does.
+struct Slow {
+    delay: std::time::Duration,
+}
+
+impl Serve for Slow {
+    fn answer(&mut self, _ask: Ask) -> Result<Value, Refusal> {
+        std::thread::sleep(self.delay);
+        Ok(Value::Null)
+    }
+}
+
+fn serve_slowly(source: &str, limits: &Limits, delay_ms: u64) -> Result<Finished, Ended> {
+    let program = Program::parse("code.star", source, limits).expect("parses");
+    let mut host = Slow {
+        delay: std::time::Duration::from_millis(delay_ms),
+    };
+    Runtime::board().serve(
+        &program,
+        "f",
+        &json!({}),
+        setup(Tier::Owner),
+        limits,
+        &mut host,
+    )
+}
+
+#[test]
+fn time_the_host_spends_answering_does_not_count_against_the_deadline() {
+    let limits = Limits {
+        deadline: std::time::Duration::from_millis(200),
+        ..Limits::default()
+    };
+    let asking = "def f(input):\n    for i in range(4):\n        board.get('/schedules/a')\n    return {'ok': True}\n";
+    let finished = serve_slowly(asking, &limits, 100).expect("the host's 400 ms is not counted");
+    assert_eq!(finished.output, json!({"ok": true}));
+}
+
+#[test]
+fn evaluation_between_slow_answers_still_counts_against_the_deadline() {
+    let limits = Limits {
+        deadline: std::time::Duration::from_millis(200),
+        ..Limits::default()
+    };
+    let looping = "\
+def f(input):
+    board.get('/schedules/a')
+    n = 0
+    for i in range(2000000000):
+        n = i % 7
+    return {'n': n}
+";
+    let ended = serve_slowly(looping, &limits, 100).expect_err("the loop is stopped");
+    assert_eq!(ended.code(), "board::plugin::run_deadline");
+}

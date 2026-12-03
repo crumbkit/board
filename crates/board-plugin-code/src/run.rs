@@ -1,13 +1,15 @@
-use std::cell::{Cell, RefCell};
-use std::time::{Duration, Instant};
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::time::Duration;
 
 use serde_json::Value;
 use starlark::any::HostState;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
-use starlark::values::memory_limit::set_memory_limit;
+use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
 
+use crate::budget::{Budget, Over};
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
 
@@ -94,11 +96,11 @@ impl Default for Runtime {
 }
 
 /// The extensions plugin code gets beside the Starlark standard: `print`,
-/// which a run collects, `json`, `set` and `struct`. None of them reach
-/// files, the environment, processes or the network.
+/// which a run collects, `set` and `struct`. `json` is Board's own
+/// (`crate::json`), whose `encode` writes within the run's budget. None of
+/// them reach files, the environment, processes or the network.
 const EXTENSIONS: &[LibraryExtension] = &[
     LibraryExtension::Print,
-    LibraryExtension::Json,
     LibraryExtension::SetType,
     LibraryExtension::StructType,
 ];
@@ -121,6 +123,7 @@ impl Runtime {
     /// [`host`].
     pub fn with(extend: impl FnOnce(&mut GlobalsBuilder)) -> Self {
         let mut builder = GlobalsBuilder::extended_by(EXTENSIONS);
+        crate::json::builtins(&mut builder);
         extend(&mut builder);
         Self {
             globals: builder.build(),
@@ -138,44 +141,34 @@ impl Runtime {
         limits: &Limits,
     ) -> Result<Returned, RunError> {
         let printed = Printed::default();
-        let deadline = Deadline::new(limits.deadline);
+        let budget = Budget::new(limits);
+        let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
         let result = Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| deadline.passed()));
+            eval.set_check_cancelled(Box::new(|| budget.passed()));
             eval.set_max_callstack_size(limits.stack_frames)
                 .map_err(|error| RunError::Failed {
                     message: error.to_string(),
                     line: None,
                 })?;
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &deadline))?;
+                .map_err(|error| refused(&error, limits, &budget))?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                 function: function.to_owned(),
             })?;
-            let argument = module.heap().alloc(input);
+            let argument = charged(limits, || module.heap().alloc(input))?;
             let returned = eval
                 .eval_function(callable, &[argument], &[])
-                .map_err(|error| refused(&error, limits, &deadline))?;
-            returned.to_json_value().map_err(|error| RunError::Failed {
-                message: format!("its output cannot be JSON: {error}"),
-                line: None,
-            })
+                .map_err(|error| refused(&error, limits, &budget))?;
+            output(returned, limits, &budget)
         });
         set_memory_limit(None);
-        let output = result?;
-        let bytes = serde_json::to_vec(&output).map_or(usize::MAX, |json| json.len());
-        if bytes > limits.output_bytes {
-            return Err(RunError::Output {
-                bytes,
-                limit: limits.output_bytes,
-            });
-        }
         Ok(Returned {
-            output,
+            output: result?,
             printed: printed.0.into_inner(),
         })
     }
@@ -192,7 +185,8 @@ impl Runtime {
         functions: &[&str],
         limits: &Limits,
     ) -> Result<Vec<String>, RunError> {
-        let deadline = Deadline::new(limits.deadline);
+        let budget = Budget::new(limits);
+        let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
         let host = HostState(());
@@ -201,9 +195,9 @@ impl Runtime {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| deadline.passed()));
+            eval.set_check_cancelled(Box::new(|| budget.passed()));
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &deadline))?;
+                .map_err(|error| refused(&error, limits, &budget))?;
             Ok(functions
                 .iter()
                 .filter(|function| {
@@ -249,39 +243,66 @@ impl starlark::PrintHandler for Printed {
     }
 }
 
-/// When the run must stop, and whether the evaluator was told to stop.
-#[derive(Debug)]
-struct Deadline {
-    limit: Duration,
-    at: Instant,
-    passed: Cell<bool>,
+/// `alloc`'s value, or the memory refusal when allocating it passes the
+/// heap cap. Evaluation catches the cap's unwind itself; this catches it
+/// for what the run allocates outside evaluation, such as the input.
+fn charged<'v>(
+    limits: &Limits,
+    alloc: impl FnOnce() -> starlark::values::Value<'v>,
+) -> Result<starlark::values::Value<'v>, RunError> {
+    catch_unwind(AssertUnwindSafe(alloc)).map_err(|payload| {
+        if payload.is::<MemoryLimitExceeded>() {
+            RunError::Memory {
+                limit: limits.heap_bytes,
+                line: None,
+            }
+        } else {
+            resume_unwind(payload)
+        }
+    })
 }
 
-impl Deadline {
-    fn new(limit: Duration) -> Self {
-        Self {
-            limit,
-            at: Instant::now() + limit,
-            passed: Cell::new(false),
-        }
+/// The function's returned value as JSON, refused while it is written once
+/// it passes the output limit, the heap cap or the deadline.
+fn output(
+    returned: starlark::values::Value,
+    limits: &Limits,
+    budget: &Budget,
+) -> Result<Value, RunError> {
+    match crate::budget::measure(returned, limits.output_bytes) {
+        Ok(_) => {}
+        Err(over) => return Err(over_error(over, limits, budget, None)),
     }
+    returned.to_json_value().map_err(|error| RunError::Failed {
+        message: format!("its output cannot be JSON: {error}"),
+        line: None,
+    })
+}
 
-    fn passed(&self) -> bool {
-        let passed = Instant::now() >= self.at;
-        if passed {
-            self.passed.set(true);
-        }
-        passed
+/// The refusal for the limit `over` that writing a value's JSON passed.
+fn over_error(over: Over, limits: &Limits, budget: &Budget, line: Option<usize>) -> RunError {
+    match over {
+        Over::Output { bytes, limit } => RunError::Output { bytes, limit },
+        Over::Memory => RunError::Memory {
+            limit: limits.heap_bytes,
+            line,
+        },
+        Over::Deadline => RunError::Deadline {
+            deadline: budget.deadline(),
+            line,
+        },
     }
 }
 
 /// The refusal a Starlark error stands for.
-fn refused(error: &starlark::Error, limits: &Limits, deadline: &Deadline) -> RunError {
+fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
-    if deadline.passed.get() {
+    if let Some(over) = budget.over() {
+        over_error(over, limits, budget, line)
+    } else if budget.has_passed() {
         RunError::Deadline {
-            deadline: deadline.limit,
+            deadline: budget.deadline(),
             line,
         }
     // The cap patch's memory_limit::catch turns the unwind into an untyped

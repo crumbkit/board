@@ -280,3 +280,64 @@ fn a_value_json_cannot_hold_is_failed_and_a_dict_of_json_values_returns() {
     );
     assert_eq!(ok, Ok(json!({"n": 1.5, "l": [null, true]})));
 }
+
+/// Runs the probe `name`, which must be refused with `code` well before
+/// the deadline and before the JSON it asks for is built.
+fn assert_refused_fast_then_next_passes(name: &str, code: &str) {
+    let started = Instant::now();
+    let error = run(&probe(name), &Limits::default()).expect_err("the probe is refused");
+    let took = started.elapsed();
+    assert_eq!(error.code(), code, "{name}: {error}");
+    assert!(
+        took < Duration::from_secs(2),
+        "{name} stopped after {took:?}"
+    );
+    assert_next_run_passes();
+}
+
+#[test]
+fn output_of_nested_references_is_refused_while_it_is_written_and_the_next_run_passes() {
+    assert_refused_fast_then_next_passes("nested_refs_output", "board::plugin::run_output");
+}
+
+#[test]
+fn json_encode_of_nested_references_is_refused_for_memory_and_the_next_run_passes() {
+    assert_refused_fast_then_next_passes("nested_refs_encode", "board::plugin::run_memory");
+}
+
+#[test]
+fn json_encode_and_decode_of_an_ordinary_value_round_trip() {
+    let source = "\
+def f(input):
+    text = json.encode({'a': [1, 2.5, None, True], 'b': 'x'})
+    return {'text': text, 'back': json.decode(text)}
+";
+    assert_eq!(
+        run(source, &Limits::default()),
+        Ok(json!({
+            "text": "{\"a\":[1,2.5,null,true],\"b\":\"x\"}",
+            "back": {"a": [1, 2.5, null, true], "b": "x"},
+        }))
+    );
+}
+
+#[test]
+fn an_input_over_the_heap_cap_is_refused_for_memory_and_one_within_it_runs() {
+    let limits = Limits {
+        heap_bytes: 1 << 20,
+        ..Limits::default()
+    };
+    let program = Program::parse(
+        "in.star",
+        "def f(input):\n    return {'n': len(input['l'])}\n",
+        &limits,
+    )
+    .expect("parses");
+    let runtime = Runtime::new();
+    let big = json!({"l": vec!["x"; 200_000]});
+    let over = runtime.run(&program, "f", &big, &HostState(()), &limits);
+    assert_eq!(over.map_err(|e| e.code()), Err("board::plugin::run_memory"));
+    let small = json!({"l": vec!["x"; 100]});
+    let within = runtime.run(&program, "f", &small, &HostState(()), &limits);
+    assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100})));
+}

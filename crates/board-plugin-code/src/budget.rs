@@ -1,0 +1,259 @@
+//! What one run may spend beyond the heap the cap patch charges: the
+//! evaluation deadline, and the JSON Board writes from the run's values.
+//!
+//! [`Runtime::run`](crate::Runtime::run) installs a [`Budget`] on the thread
+//! that evaluates, as the cap patch keeps its byte count per thread. The
+//! deadline counts only time spent evaluating: [`paused`] stops the clock
+//! while the host answers an ask, since a nested call that commits can take
+//! longer than the whole evaluation. [`measure`] writes a value's JSON into
+//! a counter that refuses once the bytes pass a limit, the bytes and the
+//! heap together pass the heap cap, or the deadline passes, so a value that
+//! is small on the heap but huge as JSON, such as nested references to one
+//! list, is refused before its JSON is built.
+
+use std::cell::{Cell, RefCell};
+use std::io;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use starlark::values::Value;
+use starlark::values::memory_limit::memory_used;
+
+use crate::limits::Limits;
+
+/// Bytes written between two looks at the clock.
+const CLOCK_EVERY: usize = 64 << 10;
+
+/// The limit a run passed while Board wrote JSON from one of its values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Over {
+    /// The JSON passed `limit` bytes; `bytes` is how far it got.
+    Output { bytes: usize, limit: usize },
+    /// The JSON and the heap together passed the heap cap.
+    Memory,
+    /// The deadline passed.
+    Deadline,
+}
+
+/// The run's deadline clock, its caps, and the bytes of JSON it holds
+/// outside the heap, such as queued writes.
+#[derive(Debug)]
+pub(crate) struct Budget {
+    deadline: Duration,
+    heap_bytes: usize,
+    /// Evaluation time before the clock last started.
+    spent: Cell<Duration>,
+    /// When the clock last started, or none while it is paused.
+    since: Cell<Option<Instant>>,
+    passed: Cell<bool>,
+    held: Cell<usize>,
+    /// The limit [`measure`] last refused for, which the run reports in
+    /// place of the error that stopped the evaluator.
+    over: Cell<Option<Over>>,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<Rc<Budget>>> = const { RefCell::new(None) };
+}
+
+impl Budget {
+    pub(crate) fn new(limits: &Limits) -> Rc<Self> {
+        Rc::new(Self {
+            deadline: limits.deadline,
+            heap_bytes: limits.heap_bytes,
+            spent: Cell::new(Duration::ZERO),
+            since: Cell::new(Some(Instant::now())),
+            passed: Cell::new(false),
+            held: Cell::new(0),
+            over: Cell::new(None),
+        })
+    }
+
+    /// Makes this the budget of the runs on this thread until the guard
+    /// drops.
+    pub(crate) fn install(self: &Rc<Self>) -> Installed {
+        let previous = CURRENT.with(|current| current.replace(Some(Rc::clone(self))));
+        Installed { previous }
+    }
+
+    pub(crate) fn deadline(&self) -> Duration {
+        self.deadline
+    }
+
+    /// Whether the evaluation time has reached the deadline, remembering
+    /// that it has.
+    pub(crate) fn passed(&self) -> bool {
+        let running = (self.since.get()).map_or(Duration::ZERO, |since| since.elapsed());
+        let passed = self.spent.get() + running >= self.deadline;
+        if passed {
+            self.passed.set(true);
+        }
+        passed
+    }
+
+    /// Whether [`Budget::passed`] ever said so.
+    pub(crate) fn has_passed(&self) -> bool {
+        self.passed.get()
+    }
+
+    /// The limit [`measure`] refused for, when it refused.
+    pub(crate) fn over(&self) -> Option<Over> {
+        self.over.get()
+    }
+
+    fn pause(&self) {
+        if let Some(since) = self.since.take() {
+            self.spent.set(self.spent.get() + since.elapsed());
+        }
+    }
+
+    fn resume(&self) {
+        if self.since.get().is_none() {
+            self.since.set(Some(Instant::now()));
+        }
+    }
+}
+
+/// Restores the thread's previous budget when dropped.
+#[must_use]
+pub(crate) struct Installed {
+    previous: Option<Rc<Budget>>,
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        CURRENT.with(|current| *current.borrow_mut() = self.previous.take());
+    }
+}
+
+/// Restarts the deadline clock when dropped.
+#[must_use]
+pub(crate) struct Paused(Option<Rc<Budget>>);
+
+impl Drop for Paused {
+    fn drop(&mut self) {
+        if let Some(budget) = &self.0 {
+            budget.resume();
+        }
+    }
+}
+
+/// Counts `bytes` of JSON this thread's run now holds outside the heap,
+/// such as a queued write, against its heap cap.
+pub(crate) fn hold(bytes: usize) {
+    CURRENT.with(|current| {
+        if let Some(budget) = current.borrow().as_ref() {
+            budget.held.set(budget.held.get().saturating_add(bytes));
+        }
+    });
+}
+
+/// Stops the deadline clock of this thread's run until the guard drops.
+pub(crate) fn paused() -> Paused {
+    let budget = CURRENT.with(|current| current.borrow().clone());
+    if let Some(budget) = &budget {
+        budget.pause();
+    }
+    Paused(budget)
+}
+
+/// Counts the bytes serde writes, refusing once a limit passes.
+struct Counter<'a> {
+    budget: Option<&'a Budget>,
+    limit: usize,
+    bytes: usize,
+    clock_at: usize,
+    over: Option<Over>,
+}
+
+impl Counter<'_> {
+    fn refuse(&mut self, over: Over) -> io::Error {
+        self.over = Some(over);
+        io::Error::other("a limit of the run passed")
+    }
+}
+
+impl io::Write for Counter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.bytes = self.bytes.saturating_add(buf.len());
+        if self.bytes > self.limit {
+            let (bytes, limit) = (self.bytes, self.limit);
+            return Err(self.refuse(Over::Output { bytes, limit }));
+        }
+        if let Some(budget) = self.budget {
+            let total =
+                (memory_used().saturating_add(budget.held.get())).saturating_add(self.bytes);
+            if total > budget.heap_bytes {
+                return Err(self.refuse(Over::Memory));
+            }
+            if self.bytes >= self.clock_at {
+                self.clock_at = self.bytes.saturating_add(CLOCK_EVERY);
+                if budget.passed() {
+                    return Err(self.refuse(Over::Deadline));
+                }
+            }
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How many bytes `value` takes as compact JSON, or the limit it passed
+/// first: `limit` bytes, the heap cap counting the heap, the JSON the run
+/// holds and these bytes, or the deadline. A refusal is remembered in the
+/// thread's budget. A value JSON cannot hold, such as a function, gives
+/// `Ok(None)`; the caller's conversion then says why.
+pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over> {
+    let budget = CURRENT.with(|current| current.borrow().clone());
+    let mut counter = Counter {
+        budget: budget.as_deref(),
+        limit,
+        bytes: 0,
+        clock_at: 0,
+        over: None,
+    };
+    let written = serde_json::to_writer(&mut counter, &value);
+    match (counter.over, written) {
+        (Some(over), _) => {
+            if let Some(budget) = &budget {
+                budget.over.set(Some(over));
+            }
+            Err(over)
+        }
+        (None, Ok(())) => Ok(Some(counter.bytes)),
+        (None, Err(_)) => Ok(None),
+    }
+}
+
+/// `value` as compact JSON text, refused as [`measure`] refuses, for
+/// `json.encode`.
+pub(crate) fn encode(value: Value) -> starlark::Result<String> {
+    measure(value, usize::MAX).map_err(|over| starlark::Error::new_other(Refused(over)))?;
+    value
+        .to_json()
+        .map_err(|error| starlark::Error::new_other(Unencodable(error.to_string())))
+}
+
+/// A value whose JSON passed a limit of the run.
+#[derive(Debug, thiserror::Error)]
+#[error("{}", over_text(*.0))]
+pub(crate) struct Refused(pub(crate) Over);
+
+/// A value JSON cannot hold, such as a function.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Unencodable(String);
+
+/// What a refusal of `over` says, before the run replaces it with its own.
+fn over_text(over: Over) -> String {
+    match over {
+        Over::Output { bytes, limit } => {
+            format!("the value's JSON passed {bytes} bytes, over its limit of {limit} bytes")
+        }
+        Over::Memory => "the value's JSON would pass the plugin code's memory limit".to_owned(),
+        Over::Deadline => "the plugin code ran past its deadline".to_owned(),
+    }
+}
