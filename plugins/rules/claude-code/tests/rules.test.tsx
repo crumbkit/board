@@ -190,7 +190,8 @@ const edit = ($: Engine, file: string) =>
 
 const INTRO =
   `The board's rules state requirements on files in ${ROOT}. Each line names a rule, and the files it covers when the rule ` +
-  'gives path patterns; a rule with neither path patterns nor usage gives its requirement in full. Before you edit a file, run `board call rules.for-path --path <file>` in its directory to read the ' +
+  'gives path patterns. A rule with neither path patterns nor usage, or one whose files all lie in the board\'s own record ' +
+  'folders, which `board put` writes, gives its requirement in full. Before you edit a file, run `board call rules.for-path --path <file>` in its directory to read the ' +
   'requirements on it, or `board get <rule>` to read one rule. An edit of a file a rule covers also adds that rule\'s ' +
   'requirement to this conversation.'
 
@@ -225,6 +226,37 @@ test('a rule that gives no path patterns keeps its requirement and close line in
   expect(text).not.toContain(OWED.close)
   expect(text).not.toContain('Write plainly.')
   expect(freshText(pathless, ROOT)).toContain(`- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n  ${OWED.close}`)
+})
+
+// Rules on the board's own record folders, which agents write with board put
+// in a Bash command, and a rule on a mounted repository, which shows the board mounts one.
+const BUDGET = { rule: '/rules/evals/budget', kind: 'standing', requirement: 'An eval that spends money states its budget.', files: 2, paths: ['evals/*.json', 'suites/*.json'], purpose: 'p' }
+const HANDOFF = { rule: '/rules/handoff/lead-handoff-budget', requirement: 'A handoff holds at most 8,000 bytes.', budget: 'bytes', used: 9000, max: 8000, files: ['/projects/lead/handoff.md', '/projects/board/handoff.md'] }
+const MOUNTED = { rule: '/rules/crumbkit/rust-7', kind: 'standing', requirement: 'Unit tests live in tests.rs.', files: 4, paths: ['repos/crumbkit/*.rs'], purpose: 'p' }
+
+test('in a board that mounts repositories a rule whose paths all lie in its record folders keeps its requirement in the block', () => {
+  const checked = parseCheck(ROOT, 0, report({ measured: [HANDOFF], stated: [BUDGET, MOUNTED] }), '')
+  const text = checked === null ? '' : (contextText(checked) ?? '')
+  expect(text).toContain('- /rules/handoff/lead-handoff-budget: A handoff holds at most 8,000 bytes. (now 9000 of 8000 bytes, over budget)\n')
+  expect(text).toContain('- /rules/evals/budget: An eval that spends money states its budget.\n')
+  expect(text).toMatch(/- \/rules\/crumbkit\/rust-7 on repos\/crumbkit\/\*\.rs$/)
+  expect(freshText(checked, ROOT)).toContain('- /rules/evals/budget: An eval that spends money states its budget.')
+})
+
+test('a rule on record folders and a mounted repository, on a script, or in a board that mounts no repository prints one line', () => {
+  const mixed = { ...BUDGET, paths: ['evals/*.json', 'repos/board/evals/*.json'] }
+  const script = { ...BUDGET, rule: '/rules/scripts/tidy', paths: ['scripts/*.sh'] }
+  const mounted = { ...HANDOFF, files: ['/projects/lead/handoff.md', '/repos/board/AGENTS.md'] }
+  const twins = parseCheck(ROOT, 0, report({ measured: [mounted], stated: [mixed, script, MOUNTED] }), '')
+  const short = twins === null ? '' : (contextText(twins) ?? '')
+  expect(short).toContain('- /rules/handoff/lead-handoff-budget (now 9000 of 8000 bytes, over budget)\n')
+  expect(short).toContain('- /rules/evals/budget on evals/*.json, repos/board/evals/*.json\n')
+  expect(short).toContain('- /rules/scripts/tidy on scripts/*.sh\n')
+  for (const rule of [BUDGET, HANDOFF, script]) expect(short).not.toContain(rule.requirement)
+  const unmounted = parseCheck(ROOT, 0, report({ measured: [HANDOFF], stated: [BUDGET, README] }), '')
+  const own = unmounted === null ? '' : (contextText(unmounted) ?? '')
+  expect(own).toContain('- /rules/handoff/lead-handoff-budget (now 9000 of 8000 bytes, over budget)\n')
+  expect(own).toContain('- /rules/evals/budget on evals/*.json, suites/*.json\n')
 })
 
 test('a rule with more than five path patterns shows five and counts the rest', () => {
@@ -535,6 +567,32 @@ test('an edit of a file whose rule the block gave in full appends nothing, and i
   expect(appended[0]).toContain('- /rules/example/readme: Keep the usage section of the README current.')
 })
 
+test('an edit of a board record file whose rule the block gave in full appends nothing, and a NotebookEdit of a ruled file appends its rule', async ($, on) => {
+  const { clock, events, appended } = engine(on, {
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [BUDGET, README, MOUNTED] }) },
+    forPath: { 'evals/trial.json': [BUDGET], 'notes/explore.ipynb': [PARSER] },
+  })
+  await start($, clock)
+  await $.prompt.context({ blocks: [] })
+  await $.tool.call({ tool: 'Write', file_path: `${ROOT}/evals/trial.json`, content: '{}' })
+  expect(appended).toHaveLength(0)
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: `${ROOT}/notes/explore.ipynb`, new_source: 'x' })
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/tmp/scratch.ipynb', new_source: 'x' })
+  expect(appended).toEqual([
+    `This board rule applies to ${ROOT}/notes/explore.ipynb, which you are editing now. Follow each one in this ` +
+      'edit and any that follows.\n\n- /rules/crumbkit/rust-10: A hand-written parser says what it misses.',
+  ])
+  expect(events).toEqual([
+    'check',
+    `for-path ${ROOT}/evals/trial.json`,
+    'edit',
+    `for-path ${ROOT}/notes/explore.ipynb`,
+    'append',
+    'edit',
+    'edit',
+  ])
+})
+
 test('a fresh check after the first message counts a rule it gives in full as told, and a rule it names by patterns as not', async ($, on) => {
   const { clock, appended } = engine(on, {
     now: AT,
@@ -760,6 +818,9 @@ test('only a well-formed entry for the root is recalled, and the 16 newest roots
   const older = { ...KEPT, rules: [{ kind: 'standing', rule: '/rules/example/readme', requirement: 'Keep it.' }] }
   expect(recalled({ [ROOT]: older }, ROOT)).toEqual(older)
   expect(recalled({ [ROOT]: { ...KEPT, rules: [{ ...KEPT.rules[0], paths: [3] }] } }, ROOT)).toBeNull()
+  const onRecords = { ...KEPT, rules: [{ ...KEPT.rules[0], records: true }] }
+  expect(recalled({ [ROOT]: onRecords }, ROOT)).toEqual(onRecords)
+  expect(recalled({ [ROOT]: { ...KEPT, rules: [{ ...KEPT.rules[0], records: 'yes' }] } }, ROOT)).toBeNull()
   expect(recalled({ [ROOT]: { ...KEPT, at: 'soon' } }, ROOT)).toBeNull()
   expect(recalled('not a map', ROOT)).toBeNull()
   const many = Object.fromEntries(Array.from({ length: REMEMBER_ROOTS }, (_, i) => [`/work/r${i}`, { ...KEPT, at: AT + i }]))

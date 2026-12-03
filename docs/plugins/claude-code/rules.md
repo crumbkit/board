@@ -7,8 +7,8 @@ The engine waits for the start hook before the first request, and a check on
 a large board can take several seconds. So the mod keeps the last good answer
 for each repository root in its `$.store`, which Claude Code keeps on this
 machine across sessions. An entry holds the time of the check, each rule's
-path, kind, requirement, usage, path patterns and close line, and the Board
-badge's name. An entry an older mod wrote has no path patterns, so its rules
+path, kind, requirement, usage, path patterns, close line and whether it
+lies in record folders, and the Board badge's name. An entry an older mod wrote has no path patterns, so its rules
 without usage print in full until the fresh check replaces it.
 The mod keeps the 16 roots checked most recently. It stores no failed answer,
 and it removes a root that no board holds.
@@ -38,8 +38,23 @@ remembered entry gives them only when the fresh check answers.
 
 A measured, version, zero, pattern, tree or contains rule prints only its
 usage, since `rules.check` gives it no path patterns. Its requirement reaches
-a session through an edit of a file it covers, or `board get`. A rule with
-neither patterns nor usage, such as one on commit messages, prints its
-requirement and close line in full. The main conversation counts it as told,
-so an edit does not repeat it, and a compaction or `/clear` resets the list
-to these rules.
+a session through an edit of a file it covers, or `board get`. Two kinds of
+rule print their requirement and close line in full:
+
+- A rule with neither patterns nor usage, such as one on commit messages,
+  which no edit may ever match.
+- In a board that mounts repositories, a rule whose paths all lie in the
+  board's own record folders: every pattern of a stated rule, or every file
+  of a measured or version rule, lies outside `repos/` and names a JSON or
+  Markdown file. Agents write those files with `board put` in a Bash
+  command, and the edit hook sees only `Edit`, `Write` and `NotebookEdit`.
+  The mod reads only the paths, and counts the board as mounting
+  repositories when some rule in the answer names a path under `repos/`. A
+  repository that is its own board keeps its docs at its root, where a path
+  alone cannot tell them from records, so there every rule with patterns
+  prints one line.
+
+The main conversation counts these rules as told, so an edit does not
+repeat them, and a compaction or `/clear` resets the list to these rules.
+A file written through any other Bash command gets no edit row, which is a
+known gap.

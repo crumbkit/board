@@ -23,7 +23,9 @@ unreadable file is data in a passing answer, which the block gives as usage,
 such as "now 300 of 200 words, over budget".
 A rule with path patterns or usage gets one line, its path, up to five
 patterns and the usage, and leaves its requirement to `rules.for-path`.
-Others print in full ([claude-code/rules.md](claude-code/rules.md)).
+A rule with neither, and a rule on the board's own record folders, which
+agents write with `board put`, print in full
+([claude-code/rules.md](claude-code/rules.md)).
 
 A later start uses the last good answer ([claude-code/rules.md](claude-code/rules.md)).
 
@@ -32,12 +34,13 @@ The mod's badges in the band above the prompt are described in
 
 ## Before an edit
 
-A hook on `Edit` and `Write` runs `rules.for-path` at the repository root,
+A hook on `Edit`, `Write` and `NotebookEdit` runs `rules.for-path` at the repository root,
 with the file's path relative to it, before the edit runs. A file outside the
 repository, or one in a repository no board holds, runs nothing. For each rule whose requirement the
 conversation lacks, the hook appends a hidden row giving it, so the model
 reads it before its next step. Each agent has its own list. A compaction or
-`/clear` drops the rows and resets the list.
+`/clear` drops the rows and resets the list. A file written through a Bash
+command, such as by `board put`, gets no row.
 
 The answer is cached per file for the session. A cache per directory was
 rejected because a pattern such as `*.rs` can match one file in a directory

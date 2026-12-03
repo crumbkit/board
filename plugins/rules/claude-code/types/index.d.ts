@@ -14,6 +14,8 @@ export type Rule = {
   close?: string
   /** The path patterns the rule names, when rules.check gives them; the session-start block prints them. */
   paths?: string[]
+  /** True when every path the rule covers lies in the board's own record folders, so the block gives its requirement in full. */
+  records?: boolean
 }
 
 /** Something `rules.check` says of a rule without failing it, such as `board::ref::unreadable`. */

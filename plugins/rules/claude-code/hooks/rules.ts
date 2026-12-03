@@ -2,7 +2,7 @@
 // owner read from them. Pure functions, so the tests can pin every word.
 
 import type { Checked, Kind, Rule, StateBadge, Warning } from '../types'
-import { HOW_TO_READ, line, nameLine } from './lines'
+import { HOW_TO_READ, line, mountsRepositories, nameLine, onRecords } from './lines'
 
 /**
  * The speed check, which session start runs detached: the shell returns at
@@ -64,8 +64,8 @@ function failure(exitCode: number, stdout: string, stderr: string): { code: stri
 }
 
 type Stated = { rule: string; requirement: string; kind?: string; state?: string; close?: string; paths?: unknown }
-type Measured = Stated & { budget: string; used: number; max: number; unreadable?: unknown[] }
-type Pinned = Stated & { at_least: string; behind?: unknown[]; unreadable?: unknown[] }
+type Measured = Stated & { budget: string; used: number; max: number; files?: unknown; unreadable?: unknown[] }
+type Pinned = Stated & { at_least: string; files?: unknown; behind?: unknown[]; unreadable?: unknown[] }
 type Zeroed = Stated & {
   suite: string
   run: string | null
@@ -201,11 +201,13 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
     if (!all.every(item => typeof item.rule === 'string')) {
       return { kind: 'failed', root, code: UNREADABLE, message: 'rules.check named a rule in a way this mod does not read; update the mod and Board together' }
     }
+    const mounts = mountsRepositories(all.flatMap(row => [row.paths, (row as { files?: unknown }).files]))
     const measured = (found.measured as Measured[]).map(m => ({
       kind: 'budget' as const,
       rule: m.rule,
       requirement: m.requirement,
       usage: `${m.used} of ${m.max} ${m.budget}${m.used > m.max ? ', over budget' : ''}${unread(m.unreadable)}`,
+      ...onRecords(m.files, mounts),
       ...closing(m),
     }))
     const versions = versionList.map(v => ({
@@ -213,6 +215,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       rule: v.rule,
       requirement: v.requirement,
       usage: `${pins(v)}${unread(v.unreadable)}`,
+      ...onRecords(v.files, mounts),
       ...closing(v),
     }))
     const zeros = zeroList.map(z => ({
@@ -249,6 +252,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       requirement: s.requirement,
       ...(s.state === 'described' ? { described: true } : {}),
       ...globs(s),
+      ...onRecords(s.paths, mounts),
       ...closing(s),
     }))
     const warnings = (Array.isArray(found.warnings) ? (found.warnings as Warning[]) : []).filter(
@@ -380,6 +384,7 @@ function isRule(value: unknown): value is Rule {
     optional('usage', 'string') &&
     optional('close', 'string') &&
     optional('described', 'boolean') &&
+    optional('records', 'boolean') &&
     (r.paths === undefined || (Array.isArray(r.paths) && r.paths.every(p => typeof p === 'string')))
   )
 }

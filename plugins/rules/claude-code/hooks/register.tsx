@@ -382,12 +382,18 @@ export const register: Register = on => {
   })
 
   // A lookup that fails leaves the edit to run as it would without the mod.
+  // A file written through a Bash command, such as by `board put`, gets no
+  // row; the block gives rules on board record folders in full for that.
   on('tool.call', { tool: 'Edit' }, async ($, e, next) => {
     await beforeEdit($, e.file_path, e.agentId)
     return next(e)
   }).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'Write' }, async ($, e, next) => {
     await beforeEdit($, e.file_path, e.agentId)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('tool.call', { tool: 'NotebookEdit' }, async ($, e, next) => {
+    await beforeEdit($, e.notebook_path, e.agentId)
     return next(e)
   }).catch(($, e, next) => next(e))
 
