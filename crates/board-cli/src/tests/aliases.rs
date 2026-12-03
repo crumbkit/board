@@ -541,7 +541,7 @@ fn a_former_name_runs_the_renamed_plugin_through_call_and_its_word_and_warns() {
 #[test]
 fn a_board_enabling_a_former_name_runs_the_renamed_plugin_and_warns_and_one_enabling_its_name_does_not()
  {
-    let enabled_by = "the board's .board/board.json enables chores, the former name of the tasks plugin; `board plugin enable tasks` adds its name";
+    let enabled_by = "the board's .board/board.json enables chores, the former name of the tasks plugin; `board plugin enable tasks` writes its name in place of chores";
     let (board, data) = renamed(&["chores"]);
     let output = run_in(&board, &data, &["tasks", "due"]);
     assert_eq!(output.code, 0, "{}", text(&output.stderr));

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Enabling a renamed plugin by its current name, on a board whose
+  `.board/board.json` lists only a former name (such as `attention` for
+  `orders`, or `controls` for `rules`), now writes the current name in
+  place of the former entry, so the `board::plugin::former_name` warning
+  stops. `upgrade apply` does the same when it enables such a plugin. The
+  warning now says that enabling the plugin writes its name in place of
+  the former one.
 - A plan may answer `gates` none, tightens or loosens, and leaving it out
   answers none. In the development flow, a plan whose paths reach the
   repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan
