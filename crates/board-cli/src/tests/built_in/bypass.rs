@@ -797,7 +797,9 @@ fn a_forged_approval_leaves_its_grant_pending_and_list_still_lists_every_grant()
         "$type": "board/seen/v1",
         "effect": format!("/effects/answered/{effect}"),
         "answer": "approve",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nAAAA\n-----END SSH SIGNATURE-----\n",
+        // Any text that is not the owner's signature; the lint keeps the
+        // armour's header in the signing owners.
+        "signature": "AAAA forged by an agent",
     });
     personal.commit_grant(&format!("effects/seen/{effect}.json"), &forged.to_string());
     let (code, listed) = personal.bypass("list", &[]);
