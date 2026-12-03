@@ -786,9 +786,13 @@ fn apply_files_one_task_for_a_missed_schedule_none_again_and_closes_it_after_a_r
 }
 
 #[test]
-fn apply_opens_a_task_for_each_of_twelve_missed_schedules_and_reports_success() {
+fn apply_opens_a_task_for_each_of_three_missed_schedules_and_reports_success() {
+    // board-plugin-code's test
+    // time_the_host_spends_answering_does_not_count_against_the_deadline
+    // proves that the time tasks.add takes does not count against the
+    // deadline; this test shows that apply opens one task for each schedule.
     let board = board();
-    for index in 0..12 {
+    for index in 0..3 {
         board.write(
             &format!("schedules/once{index}.json"),
             &daily(&json!({"cadence": {"at": "2026-11-30T09:00:00Z"}})),
@@ -798,7 +802,7 @@ fn apply_opens_a_task_for_each_of_twelve_missed_schedules_and_reports_success() 
     board.committing();
     let applied = board.due_at("2026-11-30T11:30:00Z", &["--apply", "true"]);
     let opened = applied["applied"]["opened"].as_array().unwrap();
-    assert_eq!(opened.len(), 12, "{applied}");
+    assert_eq!(opened.len(), 3, "{applied}");
     assert_eq!(applied["applied"]["failures"], json!([]), "{applied}");
 }
 
