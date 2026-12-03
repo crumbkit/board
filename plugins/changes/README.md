@@ -1052,8 +1052,10 @@ The plugin ships three flows, compiled in from
 `crates/board-plugin-changes/flows/`. `development` has the phases plan,
 build, review and land, and stops through plan. `small` has build, review
 and land, and stops through review. Its `not-small` check at build refuses a
-diff that edits a path the `ui-paths` or `data-paths` rule lists, and sends
-the change to the development flow. Its `lifecycle-recorded` check at build,
+diff that edits a path the `ui-paths`, `data-paths` or `gate-paths` rule
+lists, and sends the change to the development flow, whose gate checks then
+apply. A change already following an older version of `small` keeps it
+until `changes reflow`. Its `lifecycle-recorded` check at build,
 `lifecycle-paths` at review and `lifecycle-paths-at-land` refuse a diff that
 edits a path the `lifecycle-paths` rule lists until Board reads a
 `changes/lifecycle/v1` at `/changes/<name>/lifecycle`, so the builder writes
