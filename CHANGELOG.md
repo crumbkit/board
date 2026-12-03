@@ -514,6 +514,31 @@
   `board::repo::duplicate_remote` for repo and repository records that
   hold an `$id`, which it skipped before, and a clone finds its board
   through a repo record that holds one.
+- Board has a built-in `preferences` plugin. It keeps the owner's
+  preferences as `preferences/preference/v1` Markdown records at
+  `/preferences/<name>.md` in any board, each with optional `when`
+  conditions on the session's board, repository, owner and path, and an
+  optional `refines` naming the preference it narrows. `preferences load`
+  gives the preferences that apply to the calling session from its board
+  and the personal board, shows only the most specific member of a
+  `refines` chain, marks two refinements of one preference that both apply
+  as conflicting, and writes them as one block of at most 45 lines and
+  9,000 bytes. `preferences find` ranks preferences by shared words,
+  `preferences write` adds or replaces one, requires `when` or
+  `everywhere` so the writer says where it applies, and refuses a
+  credential, a refinement that does not narrow its parent and a near
+  subject without `replaces` or `new`, and `preferences migrate` lists the
+  untyped preference files of a board, refuses in the dry run each file
+  Board's check would refuse or that holds a line the standard layout has
+  no place for, naming the line, and, with `--yes`, rewrites them all in
+  the layout `write` renders, on each file's own date, in one
+  commit. `when.board` names a board by its id, so two boards whose
+  folders share a name stay apart. A session in a directory that no board
+  holds, or in a board that holds no id, gets no board facet, so only the
+  preferences that name no board apply there. The `board-preferences` Claude Code mod adds the
+  block at session start. A board that does not enable the plugin reads
+  its preferences as before. `preferences.load` has a 100 ms session-start
+  budget in `board timing check`.
 - Sync reads conflict records and records of a type whose schema both
   sides changed when they hold an `$id`. When two clones merge each
   other's conflict, sync now corrects the `kept` of a conflict record
