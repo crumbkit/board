@@ -164,7 +164,7 @@ impl Runtime {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.passed()));
+            eval.set_check_cancelled(Box::new(|| budget.cancels()));
             // Starlark's garbage collector copies values recursively, so a
             // value the top level holds nested deep enough would overflow
             // the stack. The top level only defines functions and the heap
@@ -217,7 +217,7 @@ impl Runtime {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
-            eval.set_check_cancelled(Box::new(|| budget.passed()));
+            eval.set_check_cancelled(Box::new(|| budget.cancels()));
             // Starlark's garbage collector copies values recursively, so a
             // value the top level holds nested deep enough would overflow
             // the stack. The top level only defines functions and the heap
@@ -345,10 +345,12 @@ fn refused(
 ) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
+    // A refusal a builtin returned carries no span, so it takes the line
+    // of the builtin call the evaluator stopped at.
     if let Some(over) = budget.over() {
-        over_error(over, limits, budget, line)
+        over_error(over, limits, budget, line.or_else(|| top_line(eval)))
     } else if budget.late().is_some() {
-        late_error(budget, line)
+        late_error(budget, line.or_else(|| top_line(eval)))
     // The depth patch's memory_limit::catch turns the unwind of `repr` or
     // `str` past the depth limit into an untyped error with this text.
     } else if message.starts_with("depth limit of ") {

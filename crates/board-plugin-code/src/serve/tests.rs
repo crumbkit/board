@@ -597,3 +597,121 @@ fn time_latest_of_a_value_100000_levels_deep_is_refused_as_too_deep_and_of_time_
         .expect("returns");
     assert_eq!(finished.output, json!({"at": 32400}));
 }
+
+#[test]
+fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_with_the_line_that_asked() {
+    let limits = Limits {
+        wall: std::time::Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let source = "def f(input):\n    x = 1\n    board.get('/schedules/a')\n    return {}\n";
+    let started = std::time::Instant::now();
+    let ended = serve_slowly(source, &limits, 600).expect_err("past the ceiling");
+    assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
+    assert_eq!(ended.line(), Some(3), "{ended}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    let within = serve_slowly(source, &limits, 50).expect("within the ceiling");
+    assert_eq!(within.output, json!({}));
+}
+
+/// A host that answers each call by running `nested` with the default
+/// limits, as Board runs a starlark capability that `board.call` reaches,
+/// whose own host answers slowly.
+struct Nesting {
+    nested: Program,
+    ended: Option<Ended>,
+}
+
+impl Serve for Nesting {
+    fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
+        match ask {
+            Ask::ReadOnly { .. } => Ok(json!(true)),
+            Ask::Call { .. } => {
+                let mut slow = Slow {
+                    delay: std::time::Duration::from_millis(50),
+                };
+                let ran = Runtime::board().serve(
+                    &self.nested,
+                    "f",
+                    &json!({}),
+                    setup(Tier::Owner),
+                    &Limits::default(),
+                    &mut slow,
+                );
+                match ran {
+                    Ok(finished) => Ok(finished.output),
+                    Err(ended) => {
+                        let refusal = Refusal {
+                            code: ended.code().to_owned(),
+                            message: ended.to_string(),
+                            ..Refusal::default()
+                        };
+                        self.ended = Some(ended);
+                        Err(refusal)
+                    }
+                }
+            }
+            _ => Ok(Value::Null),
+        }
+    }
+}
+
+#[test]
+fn a_nested_call_shares_the_outer_calls_ceiling_and_a_call_within_it_returns() {
+    // The nested code asks its host for ever, so only a ceiling stops it.
+    let asking = |times: &str| {
+        Program::parse(
+            "nested.star",
+            &format!("def f(input):\n    for i in {times}:\n        board.get('/schedules/a')\n    return {{'ok': True}}\n"),
+            &Limits::default(),
+        )
+        .expect("parses")
+    };
+    let outer = Program::parse(
+        "outer.star",
+        "def f(input):\n    out, err = board.call('nested.f', {})\n    return {'err': err}\n",
+        &Limits::default(),
+    )
+    .expect("parses");
+    let limits = Limits {
+        wall: std::time::Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let mut host = Nesting {
+        nested: asking("range(1000000)"),
+        ended: None,
+    };
+    let started = std::time::Instant::now();
+    let ended = Runtime::board()
+        .serve(
+            &outer,
+            "f",
+            &json!({}),
+            setup(Tier::Owner),
+            &limits,
+            &mut host,
+        )
+        .expect_err("the outer ceiling stops both");
+    let took = started.elapsed();
+    assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
+    assert_eq!(
+        host.ended.as_ref().map(Ended::code),
+        Some("board::plugin::run_deadline")
+    );
+    assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
+    let mut host = Nesting {
+        nested: asking("range(3)"),
+        ended: None,
+    };
+    let finished = Runtime::board()
+        .serve(
+            &outer,
+            "f",
+            &json!({}),
+            setup(Tier::Owner),
+            &limits,
+            &mut host,
+        )
+        .expect("returns within the ceiling");
+    assert_eq!(finished.output, json!({"err": null}));
+}

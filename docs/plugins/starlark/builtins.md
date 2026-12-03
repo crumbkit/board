@@ -63,7 +63,7 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | --- | --- | --- |
 | heap, through the cap patch | 64 MiB | `board::plugin::run_memory` |
 | evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
-| the whole call, the host's answers included | 30 s | `run_deadline` |
+| the whole call, the host's answers included, checked as each answer returns; a starlark call that `board.call` reaches shares what is left of it | 30 s | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
 | nesting of the source: brackets, operators, `lambda` (4 each), indented blocks and `elif`s, counted before it is parsed | 100 levels | `code_deep` |
 | host data handed in, input included | 32 MiB | `run_host_data` |
@@ -91,6 +91,14 @@ comparison stop at starlark's own recursion limit as `run_failed`. Board
 turns starlark's garbage collector off, because it copies values
 recursively; the top level only defines functions, so it has little to
 collect.
+
+The ceiling is checked whenever the host returns an answer, so a call ends
+once the answer that passes it returns, with the line of the builtin that
+asked. A starlark capability that `board.call` reaches runs inside its
+caller's answer and stops at the earlier of its own ceiling and its
+caller's, so nested calls share one 30 s. A process plugin that
+`board.call` reaches has its own time limit, so one such answer can still
+carry a call past 30 s.
 
 A Starlark error is `run_failed` and a syntax error `code_invalid`, each with
 the line in `fields.line`. A refused run writes nothing it queued; a

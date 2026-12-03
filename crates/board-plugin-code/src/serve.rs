@@ -10,6 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use starlark::any::HostState;
@@ -20,7 +21,46 @@ use crate::run::{RunError, Runtime};
 use crate::tier::{Reach, TierError};
 
 /// The stack the worker thread evaluates on, as large as a main thread's.
+/// A larger stack would only raise the depth at which a missed recursion
+/// overflows: Rust aborts the whole process on a stack overflow on any
+/// thread, so the depth limits, not the stack, keep Board alive.
 const WORKER_STACK: usize = 8 << 20;
+
+thread_local! {
+    /// When the outermost run being served on this thread must end. The
+    /// host answers a run's asks on the thread that serves it, so a run
+    /// that `board.call` reaches is served on the same thread, inside its
+    /// caller's answer, and takes the caller's ceiling when it is earlier.
+    static CEILING: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// The thread's ceiling while a run is served, restored when dropped.
+struct Ceiling {
+    outer: Option<Instant>,
+}
+
+impl Ceiling {
+    /// Starts a run whose own ceiling is `wall` from now, giving the guard
+    /// and the time left before the earlier of it and the outer ceiling.
+    fn enter(wall: Duration) -> (Self, Duration) {
+        let now = Instant::now();
+        let own = now.checked_add(wall);
+        let outer = CEILING.with(Cell::get);
+        let ceiling = match (outer, own) {
+            (Some(outer), Some(own)) => Some(outer.min(own)),
+            (outer, own) => outer.or(own),
+        };
+        CEILING.with(|cell| cell.set(ceiling));
+        let left = ceiling.map_or(wall, |ceiling| ceiling.saturating_duration_since(now));
+        (Self { outer }, left)
+    }
+}
+
+impl Drop for Ceiling {
+    fn drop(&mut self) {
+        CEILING.with(|cell| cell.set(self.outer));
+    }
+}
 
 /// What the builtins ask the host while the plugin code runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -204,6 +244,7 @@ impl Bridge {
         // The ceiling counts the host's time, so a run that asks many
         // times ends here once it passes.
         if crate::budget::passed() {
+            crate::budget::refusing();
             return Err(starlark::Error::new_other(Late));
         }
         let bytes = match &answer {
@@ -253,6 +294,11 @@ impl Runtime {
                 limit: limits.host_data_bytes,
             }));
         }
+        let (_ceiling, left) = Ceiling::enter(limits.wall);
+        let limits = &Limits {
+            wall: left,
+            ..limits.clone()
+        };
         let (asks, asked) = channel::<Ask>();
         let (answer, answers) = channel::<Result<Value, Refusal>>();
         std::thread::scope(|scope| {

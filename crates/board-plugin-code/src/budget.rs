@@ -73,6 +73,9 @@ pub(crate) struct Budget {
     /// The limit [`measure`] last refused for, which the run reports in
     /// place of the error that stopped the evaluator.
     over: Cell<Option<Over>>,
+    /// Whether a builtin has returned a refusal for a limit, which then
+    /// ends the run with its own error and line.
+    refused: Cell<bool>,
 }
 
 thread_local! {
@@ -91,6 +94,7 @@ impl Budget {
             late: Cell::new(None),
             held: Cell::new(0),
             over: Cell::new(None),
+            refused: Cell::new(false),
         })
     }
 
@@ -125,6 +129,14 @@ impl Budget {
         };
         self.late.set(late);
         late.is_some()
+    }
+
+    /// Whether the evaluator should cancel the run: a clock ran out and no
+    /// builtin has refused for a limit yet. starlark checks this again when
+    /// a call returns and replaces the call's error with its own, which has
+    /// no line, so a builtin's refusal keeps the line only if this is false.
+    pub(crate) fn cancels(&self) -> bool {
+        !self.refused.get() && self.passed()
     }
 
     /// Which clock [`Budget::passed`] found run out, when one did.
@@ -192,6 +204,16 @@ pub(crate) fn passed() -> bool {
             .as_ref()
             .is_some_and(|budget| budget.passed())
     })
+}
+
+/// Notes that a builtin of this thread's run returns a refusal for one of
+/// its limits, so the evaluator lets that refusal end the run.
+pub(crate) fn refusing() {
+    CURRENT.with(|current| {
+        if let Some(budget) = current.borrow().as_ref() {
+            budget.refused.set(true);
+        }
+    });
 }
 
 /// Stops the deadline clock of this thread's run until the guard drops.
@@ -272,6 +294,7 @@ pub(crate) fn parsable(bytes: usize) -> starlark::Result<()> {
     }
     if let Some(budget) = &budget {
         budget.over.set(Some(Over::Memory));
+        budget.refused.set(true);
     }
     Err(starlark::Error::new_other(Refused(Over::Memory)))
 }
@@ -350,6 +373,7 @@ pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over>
         (Some(over), _) => {
             if let Some(budget) = &budget {
                 budget.over.set(Some(over));
+                budget.refused.set(true);
             }
             Err(over)
         }
