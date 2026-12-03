@@ -10,10 +10,11 @@
 //! allocations made elsewhere, such as the bytecode compiler's own buffers,
 //! which a source-size limit bounds instead. It needs `panic = "unwind"`.
 //!
-//! `repr` and `str` also count the levels they descend into a value, and
-//! past the limit [`set_depth_limit`] sets they unwind with
-//! [`DepthLimitExceeded`], which the same two methods turn into an error,
-//! so a deeply nested value cannot overflow the stack.
+//! `repr`, `str`, `Display`, `Debug` and hashing also count the levels they
+//! descend into a value. Past the limit [`set_depth_limit`] sets, hashing
+//! returns an error and the others unwind with [`DepthLimitExceeded`],
+//! which the same two methods turn into an error, so a deeply nested value
+//! cannot overflow the stack.
 
 use std::cell::Cell;
 use std::panic;
@@ -34,11 +35,11 @@ thread_local! {
 /// Bytes a dict or set entry is charged, including the index and growth slack.
 pub(crate) const ENTRY_BYTES: usize = 48;
 
-/// The payload of the unwind that `repr` or `str` of a value nested past
-/// the depth limit starts.
+/// The payload of the unwind that `repr`, `str`, `Display` or `Debug` of
+/// a value nested past the depth limit starts.
 #[derive(Debug, Clone, Copy)]
 pub struct DepthLimitExceeded {
-    /// The most levels `repr` and `str` may descend.
+    /// The most levels a walk into a value may descend.
     pub limit: usize,
 }
 
@@ -61,8 +62,8 @@ fn quiet_hook() {
     });
 }
 
-/// Sets how many levels `repr` and `str` may descend into a value on this
-/// thread, so a deeply nested value unwinds before it overflows the stack.
+/// Sets how many levels `repr`, `str`, `Display`, `Debug` and hashing may
+/// descend into a value on this thread, so a deeply nested value unwinds before it overflows the stack.
 /// `None` removes the limit.
 pub fn set_depth_limit(limit: Option<usize>) {
     quiet_hook();
@@ -70,7 +71,7 @@ pub fn set_depth_limit(limit: Option<usize>) {
     DEPTH.with(|d| d.set(0));
 }
 
-/// One level of `repr` or `str`, left when dropped.
+/// One level of a walk into a value, left when dropped.
 pub(crate) struct Nested;
 
 impl Drop for Nested {
@@ -79,9 +80,9 @@ impl Drop for Nested {
     }
 }
 
-/// Enters one level of `repr` or `str`, unwinding past the depth limit.
+/// Enters one level of a walk into a value, or the limit it passed.
 #[inline]
-pub(crate) fn nest() -> Nested {
+fn enter() -> Result<Nested, DepthLimitExceeded> {
     let depth = DEPTH.with(|d| {
         let depth = d.get().saturating_add(1);
         d.set(depth);
@@ -90,9 +91,28 @@ pub(crate) fn nest() -> Nested {
     let nested = Nested;
     let limit = DEPTH_LIMIT.with(|l| l.get());
     if depth > limit {
-        panic::panic_any(DepthLimitExceeded { limit });
+        return Err(DepthLimitExceeded { limit });
     }
-    nested
+    Ok(nested)
+}
+
+/// Enters one level of `repr`, `str`, `Display` or `Debug`, unwinding past
+/// the depth limit, since they cannot return the error.
+#[inline]
+pub(crate) fn nest() -> Nested {
+    match enter() {
+        Ok(nested) => nested,
+        Err(exceeded) => panic::panic_any(exceeded),
+    }
+}
+
+/// Enters one level of hashing, which returns the error past the depth
+/// limit.
+#[inline]
+pub(crate) fn try_nest() -> crate::Result<Nested> {
+    enter().map_err(|e| {
+        crate::Error::new_other(anyhow::anyhow!("depth limit of {} levels exceeded", e.limit))
+    })
 }
 
 /// Sets the limit for evaluations on this thread and resets the count.

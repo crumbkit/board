@@ -18,10 +18,15 @@ make it from the crates.io sources, and all are kept in
   insert sites; and `join`, `replace`, `repr`, `str` and `*` check the buffer
   they are about to build. Its 43 lines in 13 existing files are the charge
   sites.
-- `depth.diff`, applied after `cap.diff`, makes `repr` and `str` count the
-  levels they descend and unwind past the limit `set_depth_limit` sets, in
-  `memory_limit.rs` and the two `collect_` methods of `Value`, so a value
-  nested 100,000 levels deep cannot overflow the stack.
+- `depth.diff`, applied after `cap.diff`, makes every walk into a value
+  that starlark does not already bound count the levels it descends, past
+  the limit `set_depth_limit` sets, in `memory_limit.rs` and five places in
+  `values/layout/value.rs`: the two `collect_` methods of `Value`, its
+  `Display` and `Debug`, and its `write_hash`, which returns the error
+  where the others unwind. So a value nested 100,000 levels deep cannot
+  overflow the stack. Equality and comparison keep starlark's own
+  recursion limit (`values/stack_guard.rs`), and Board turns the garbage
+  collector off, because it copies values recursively.
 
 `vendor/starlark/README.md` names the crates' origin and licence and says
 which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
@@ -37,7 +42,10 @@ in the same commit.
    upstream's manifests use workspace form and the crates.io copies are
    normalised.
 2. Port `cap.diff`, then `depth.diff`. Check each new allocation or insert site upstream added
-   against the charge sites: an uncharged site is a gap in the cap.
+   against the charge sites: an uncharged site is a gap in the cap. Check
+   each new recursion into a value's children the same way: one that
+   reaches no `nest`, `try_nest` or `stack_guard` is a gap in the depth
+   limit, which `tests/nesting.rs` should catch.
 3. Run starlark's own tests. 918 pass and 1 fails, the json 128-bit test
    the trim breaks; any other change needs a reason.
 4. Run `crates/board-plugin-code`'s tests. The 13 memory probes in

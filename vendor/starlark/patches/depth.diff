@@ -1,8 +1,24 @@
 diff --git a/starlark-0.14.3/src/values/layout/value.rs b/starlark-0.14.3/src/values/layout/value.rs
-index 1794a48..603bafa 100644
+index 1794a48..1629568 100644
 --- a/starlark-0.14.3/src/values/layout/value.rs
 +++ b/starlark-0.14.3/src/values/layout/value.rs
-@@ -1398,6 +1398,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
+@@ -167,6 +167,7 @@ impl Default for FrozenValue {
+ 
+ impl Display for Value<'_> {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        let _nested = crate::values::memory_limit::nest();
+         match repr_stack_push(*self) {
+             Ok(_guard) => {
+                 // We want to reuse Display for `repr`, so that means that
+@@ -197,6 +198,7 @@ fn debug_value(typ: &str, v: Value, f: &mut fmt::Formatter) -> fmt::Result {
+             return f.debug_tuple(typ).field(&fwd).finish();
+         }
+     }
++    let _nested = crate::values::memory_limit::nest();
+     f.debug_tuple(typ).field(v.get_ref().as_debug()).finish()
+ }
+ 
+@@ -1398,6 +1400,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
  
      fn collect_repr(self, collector: &mut String) {
          crate::values::memory_limit::check(collector.len());
@@ -10,7 +26,7 @@ index 1794a48..603bafa 100644
          match repr_stack_push(self) {
              Ok(_guard) => {
                  self.get_ref().collect_repr(collector);
-@@ -1415,6 +1416,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
+@@ -1415,6 +1418,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
              collector.push_str(s.as_str());
              return;
          }
@@ -18,34 +34,43 @@ index 1794a48..603bafa 100644
          match repr_stack_push(self) {
              Ok(_guard) => {
                  self.get_ref().collect_str(collector);
+@@ -1426,6 +1430,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
+     }
+ 
+     fn write_hash(self, hasher: &mut StarlarkHasher) -> crate::Result<()> {
++        let _nested = crate::values::memory_limit::try_nest()?;
+         self.get_ref().write_hash(hasher)
+     }
+ 
 diff --git a/starlark-0.14.3/src/values/memory_limit.rs b/starlark-0.14.3/src/values/memory_limit.rs
-index 5b0eb2f..5e093e7 100644
+index 5b0eb2f..2dedea2 100644
 --- a/starlark-0.14.3/src/values/memory_limit.rs
 +++ b/starlark-0.14.3/src/values/memory_limit.rs
-@@ -9,6 +9,11 @@
+@@ -9,6 +9,12 @@
  //! heap must be dropped after that error, not reused. This misses Rust
  //! allocations made elsewhere, such as the bytecode compiler's own buffers,
  //! which a source-size limit bounds instead. It needs `panic = "unwind"`.
 +//!
-+//! `repr` and `str` also count the levels they descend into a value, and
-+//! past the limit [`set_depth_limit`] sets they unwind with
-+//! [`DepthLimitExceeded`], which the same two methods turn into an error,
-+//! so a deeply nested value cannot overflow the stack.
++//! `repr`, `str`, `Display`, `Debug` and hashing also count the levels they
++//! descend into a value. Past the limit [`set_depth_limit`] sets, hashing
++//! returns an error and the others unwind with [`DepthLimitExceeded`],
++//! which the same two methods turn into an error, so a deeply nested value
++//! cannot overflow the stack.
  
  use std::cell::Cell;
  use std::panic;
-@@ -29,18 +34,71 @@ thread_local! {
+@@ -29,18 +35,90 @@ thread_local! {
  /// Bytes a dict or set entry is charged, including the index and growth slack.
  pub(crate) const ENTRY_BYTES: usize = 48;
  
 -/// Sets the limit for evaluations on this thread and resets the count.
 -/// `None` removes the limit.
 -pub fn set_memory_limit(limit: Option<usize>) {
-+/// The payload of the unwind that `repr` or `str` of a value nested past
-+/// the depth limit starts.
++/// The payload of the unwind that `repr`, `str`, `Display` or `Debug` of
++/// a value nested past the depth limit starts.
 +#[derive(Debug, Clone, Copy)]
 +pub struct DepthLimitExceeded {
-+    /// The most levels `repr` and `str` may descend.
++    /// The most levels a walk into a value may descend.
 +    pub limit: usize,
 +}
 +
@@ -69,8 +94,8 @@ index 5b0eb2f..5e093e7 100644
      });
 +}
 +
-+/// Sets how many levels `repr` and `str` may descend into a value on this
-+/// thread, so a deeply nested value unwinds before it overflows the stack.
++/// Sets how many levels `repr`, `str`, `Display`, `Debug` and hashing may
++/// descend into a value on this thread, so a deeply nested value unwinds before it overflows the stack.
 +/// `None` removes the limit.
 +pub fn set_depth_limit(limit: Option<usize>) {
 +    quiet_hook();
@@ -78,7 +103,7 @@ index 5b0eb2f..5e093e7 100644
 +    DEPTH.with(|d| d.set(0));
 +}
 +
-+/// One level of `repr` or `str`, left when dropped.
++/// One level of a walk into a value, left when dropped.
 +pub(crate) struct Nested;
 +
 +impl Drop for Nested {
@@ -87,9 +112,9 @@ index 5b0eb2f..5e093e7 100644
 +    }
 +}
 +
-+/// Enters one level of `repr` or `str`, unwinding past the depth limit.
++/// Enters one level of a walk into a value, or the limit it passed.
 +#[inline]
-+pub(crate) fn nest() -> Nested {
++fn enter() -> Result<Nested, DepthLimitExceeded> {
 +    let depth = DEPTH.with(|d| {
 +        let depth = d.get().saturating_add(1);
 +        d.set(depth);
@@ -98,9 +123,28 @@ index 5b0eb2f..5e093e7 100644
 +    let nested = Nested;
 +    let limit = DEPTH_LIMIT.with(|l| l.get());
 +    if depth > limit {
-+        panic::panic_any(DepthLimitExceeded { limit });
++        return Err(DepthLimitExceeded { limit });
 +    }
-+    nested
++    Ok(nested)
++}
++
++/// Enters one level of `repr`, `str`, `Display` or `Debug`, unwinding past
++/// the depth limit, since they cannot return the error.
++#[inline]
++pub(crate) fn nest() -> Nested {
++    match enter() {
++        Ok(nested) => nested,
++        Err(exceeded) => panic::panic_any(exceeded),
++    }
++}
++
++/// Enters one level of hashing, which returns the error past the depth
++/// limit.
++#[inline]
++pub(crate) fn try_nest() -> crate::Result<Nested> {
++    enter().map_err(|e| {
++        crate::Error::new_other(anyhow::anyhow!("depth limit of {} levels exceeded", e.limit))
++    })
 +}
 +
 +/// Sets the limit for evaluations on this thread and resets the count.
@@ -110,7 +154,7 @@ index 5b0eb2f..5e093e7 100644
      LIMIT.with(|l| l.set(limit.unwrap_or(usize::MAX)));
      USED.with(|u| u.set(0));
  }
-@@ -81,7 +139,13 @@ pub(crate) fn catch<R>(f: impl FnOnce() -> crate::Result<R>) -> crate::Result<R>
+@@ -81,7 +159,13 @@ pub(crate) fn catch<R>(f: impl FnOnce() -> crate::Result<R>) -> crate::Result<R>
                  "memory limit of {} bytes exceeded",
                  e.limit
              ))),

@@ -22,8 +22,9 @@ Board changed these copies. Each changed file is one that a patch in
   for the thread that evaluates, and charges it at each allocation and
   insert site.
 - `patches/depth.diff`, applied after `cap.diff`, adds
-  `starlark::values::memory_limit::set_depth_limit`: `repr` and `str`
-  count the levels they descend into a value and unwind past the limit,
+  `starlark::values::memory_limit::set_depth_limit`: `repr`, `str`,
+  `Display`, `Debug` and hashing count the levels they descend into a
+  value. Past the limit, hashing returns an error and the others unwind,
   which `memory_limit::catch` turns into an error, so a deeply nested value
   cannot overflow the stack.
 

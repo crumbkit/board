@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
 const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
-const DEPTH_SHA256: &str = "f6ec9ad7e3203fd5dfdd6782c3e174fb7696f9dcf6cb0883a85d4ae93c469e16";
+const DEPTH_SHA256: &str = "97fd5a20aff0331805c3b51dbc468ab921d42cd00be7ac24b3422a62627c70bd";
 
 fn vendor() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/starlark")

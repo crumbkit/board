@@ -165,6 +165,11 @@ impl Runtime {
             eval.extra = Some(host);
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
+            // Starlark's garbage collector copies values recursively, so a
+            // value the top level holds nested deep enough would overflow
+            // the stack. The top level only defines functions and the heap
+            // cap bounds the heap, so a run gives up nothing without it.
+            eval.disable_gc();
             eval.set_max_callstack_size(limits.stack_frames)
                 .map_err(|error| RunError::Failed {
                     message: error.to_string(),
@@ -213,6 +218,11 @@ impl Runtime {
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
+            // Starlark's garbage collector copies values recursively, so a
+            // value the top level holds nested deep enough would overflow
+            // the stack. The top level only defines functions and the heap
+            // cap bounds the heap, so a run gives up nothing without it.
+            eval.disable_gc();
             eval.eval_module(program.ast(), &self.globals)
                 .map_err(|error| refused(&error, &eval, limits, &budget))?;
             Ok(functions
