@@ -470,7 +470,11 @@ const MERGED: &str = "0123456789abcdef0123456789abcdef01234567";
 fn landing(fields: &Value) -> Changes {
     let board = gh();
     board.synced_on(&today());
-    let given = record(json!({"plan": "/changes/t/plan.md"}), fields);
+    let (head, report) = board.reviewed_head();
+    let given = record(
+        json!({"plan": "/changes/t/plan.md", "head": head, "records": [report]}),
+        fields,
+    );
     board.change_at(
         "changes/t.json",
         "land",
@@ -2142,12 +2146,14 @@ fn a_review_does_not_survive_a_later_commit_to_a_source_file_lifecycle_doc() {
 }
 
 /// The fix round of decision 20261122T2130Z through the real index and
-/// git: a review with no high finding counts after a code commit once an
+/// git: a review with only low findings counts after a code commit once an
 /// attached changes/fix/v1 names that commit and the findings it answers.
 /// A fix record that records a deviation from the plan does not count, and
-/// neither does one that answers a review with a high finding.
+/// since decision 4230 neither does one that answers a review with a medium
+/// or high finding, which needs a recheck of the fix range.
 #[test]
-fn a_fix_commit_a_fix_record_answers_keeps_a_review_with_no_high_finding_and_not_one_with_a_high() {
+fn a_fix_commit_a_fix_record_answers_keeps_a_review_with_only_low_findings_and_not_one_with_a_medium_or_high()
+ {
     let board = Changes::new();
     let (base, reviewed) = reviewing(&board, &["/r/1"]);
     let findings = |severity: &str| {
@@ -2156,7 +2162,7 @@ fn a_fix_commit_a_fix_record_answers_keeps_a_review_with_no_high_finding_and_not
     };
     board.write(
         "r/1.json",
-        &report(&reviewed, "approve", &base, &findings("medium")),
+        &report(&reviewed, "approve", &base, &findings("low")),
     );
     record_paths(&board);
     let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
@@ -2208,19 +2214,20 @@ fn a_fix_commit_a_fix_record_answers_keeps_a_review_with_no_high_finding_and_not
     );
 
     board.write("changes/t/fixes/1.json", &fixing(&json!({})));
-    board.write(
-        "r/1.json",
-        &report(&reviewed, "approve", &base, &findings("high")),
-    );
-    let high = review(&board);
-    assert_eq!(high["status"], "missing", "{high}");
-    assert!(
-        high["detail"]
-            .as_str()
-            .unwrap()
-            .contains("/changes/t/fixes/1 answers /r/1, which has a high finding"),
-        "{high}"
-    );
+    for severity in ["medium", "high"] {
+        board.write(
+            "r/1.json",
+            &report(&reviewed, "approve", &base, &findings(severity)),
+        );
+        let refused = review(&board);
+        assert_eq!(refused["status"], "missing", "{refused}");
+        assert!(
+            refused["detail"].as_str().unwrap().contains(&format!(
+                "/changes/t/fixes/1 answers /r/1, which has a {severity} finding"
+            )),
+            "{refused}"
+        );
+    }
 }
 
 /// A fix record that names a finding the report does not have counts for
@@ -2235,7 +2242,7 @@ fn a_fix_record_naming_a_finding_the_review_lacks_counts_for_nothing() {
             &reviewed,
             "approve",
             &base,
-            &json!({"findings": [{"severity": "medium", "text": "only"}]}),
+            &json!({"findings": [{"severity": "low", "text": "only"}]}),
         ),
     );
     record_paths(&board);
@@ -3004,5 +3011,391 @@ fn advance_on_a_done_change_succeeds_with_already_done_and_on_a_dropped_change_i
     assert_eq!(
         (&refused["code"], &refused["fields"]["phase"]),
         (&json!("changes::phase::final"), &json!("dropped"))
+    );
+}
+
+/// /changes/t in land at `head`, whose plan attaches `records`.
+fn landing_at(board: &Changes, head: &str, records: &[&str]) {
+    board.change_at(
+        "changes/t.json",
+        "land",
+        &json!({"head": head, "records": records}),
+    );
+}
+
+/// The land gate's `review-covered` check, as `next` reports it.
+fn covered_check(board: &Changes) -> Value {
+    let next = board.call("next", &path());
+    (next["gate"].as_array().unwrap().iter())
+        .find(|each| each["check"] == "review-covered")
+        .unwrap_or_else(|| panic!("no review-covered check: {next}"))
+        .clone()
+}
+
+/// Asserts the land gate's `review-covered` check has `status`, and returns
+/// its detail and remedy.
+fn covered_status(board: &Changes, status: &str) -> String {
+    let check = covered_check(board);
+    assert_eq!(check["status"], status, "{check}");
+    format!(
+        "{} {}",
+        check["detail"].as_str().unwrap_or_default(),
+        check["remedy"].as_str().unwrap_or_default()
+    )
+}
+
+/// A changes/fix/v1 at /changes/t/fixes/1 answering `report` with `fix`,
+/// which answers finding 1.
+fn fixing(board: &Changes, report: &str, fix: &str) -> &'static str {
+    board.write(
+        "changes/t/fixes/1.json",
+        &typed(
+            "changes/fix/v1",
+            &json!({"report": report, "commits": [{"commit": fix, "findings": [1]}]}),
+        ),
+    );
+    "/changes/t/fixes/1"
+}
+
+/// A report of `base..head` with `verdict` and one finding of each of
+/// `severities`.
+fn finding_report(head: &str, verdict: &str, base: &str, severities: &[&str]) -> String {
+    let findings: Vec<Value> = (severities.iter())
+        .map(|severity| json!({"severity": severity, "text": "A finding."}))
+        .collect();
+    report(head, verdict, base, &json!({"findings": findings}))
+}
+
+#[test]
+fn land_misses_a_commit_after_the_last_report_and_passes_once_a_report_covers_it() {
+    let board = Changes::new();
+    let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write("r/1.json", &approving(&first, &base));
+    let later = board.commit(&[("src/b.rs", "b\n")], None);
+    landing_at(&board, &later, &["/r/1"]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&later), "{said}");
+    assert!(said.contains(&format!("{first}..{later}")), "{said}");
+    assert!(!said.contains(&format!("{first},")), "{said}");
+    board.write("r/2.json", &approving(&later, &first));
+    landing_at(&board, &later, &["/r/1", "/r/2"]);
+    covered_status(&board, "pass");
+}
+
+/// Decision 4230 (recheck): a fix record counts for a report with only low
+/// findings, and a report with a medium finding needs a recheck of the fix
+/// range. The fixture has the shape of the multiverse access-control merge:
+/// a report at A with two medium findings and a fix commit C after it.
+#[test]
+fn land_counts_a_fix_of_a_low_finding_and_needs_a_recheck_of_the_fix_range_after_a_medium_one() {
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &base, &["low"]),
+    );
+    let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+    let record = fixing(&board, "/r/1", &fix);
+    landing_at(&board, &fix, &["/r/1", record]);
+    covered_status(&board, "pass");
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &base, &["medium", "medium"]),
+    );
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&fix), "{said}");
+    assert!(said.contains("/r/1"), "{said}");
+    assert!(said.contains("medium"), "{said}");
+    assert!(said.contains(&format!("{reviewed}..{fix}")), "{said}");
+    board.write("r/2.json", &approving(&fix, &reviewed));
+    landing_at(&board, &fix, &["/r/1", record, "/r/2"]);
+    covered_status(&board, "pass");
+}
+
+#[test]
+fn land_misses_a_fix_of_a_report_with_a_high_finding_and_passes_with_a_fresh_report() {
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &base, &["high"]),
+    );
+    let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+    let record = fixing(&board, "/r/1", &fix);
+    landing_at(&board, &fix, &["/r/1", record]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&fix), "{said}");
+    board.write("r/2.json", &approving(&fix, &base));
+    landing_at(&board, &fix, &["/r/1", record, "/r/2"]);
+    covered_status(&board, "pass");
+}
+
+/// Each finding a later or same-head report can hold that ends an earlier
+/// report's fix round, as decision 4230 asks of a medium one, and the
+/// status the land check gives: a critical, high or medium finding ends
+/// the round, and a low one does not. A report whose finding has no
+/// severity fails its schema, so Board never reads it as attached; the
+/// unit test of `needs_recheck` covers that case.
+const ROUND_ENDERS: [(&str, &str); 4] = [
+    ("critical", "missing"),
+    ("high", "missing"),
+    ("medium", "missing"),
+    ("low", "pass"),
+];
+
+/// The fixture of review /reviews/board-490/report: R1 at h1 has only a
+/// low finding, R2 at h2 reviews h1..h2, and a fix record answering R1
+/// names c3, pushed after h2. When R2 has a critical, high or medium
+/// finding, R1's fix round ended at R2, so c3 needs a recheck;
+/// when R2 has only a low finding, the fix of R1 still counts.
+#[test]
+fn land_misses_a_fix_of_an_older_report_pushed_after_a_later_report_with_a_medium_finding_and_passes_after_one_with_a_low()
+ {
+    for (severity, status) in ROUND_ENDERS {
+        let board = Changes::new();
+        let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+        board.write(
+            "r/1.json",
+            &finding_report(&first, "approve", &base, &["low"]),
+        );
+        let second = board.commit(&[("src/b.rs", "b\n")], None);
+        board.write(
+            "r/2.json",
+            &finding_report(&second, "approve", &first, &[severity]),
+        );
+        // A clean report of h1..h2, so h2 is covered whatever R2 holds and
+        // only the end of R1's fix round decides c3.
+        board.write("r/3.json", &approving(&second, &first));
+        let third = board.commit(&[("src/a.rs", "fixed\n")], None);
+        let record = fixing(&board, "/r/1", &third);
+        landing_at(&board, &third, &["/r/1", "/r/2", "/r/3", record]);
+        let check = covered_check(&board);
+        assert_eq!(check["status"], status, "{severity:?}: {check}");
+        let said = check["detail"].to_string() + &check["remedy"].to_string();
+        if status == "missing" {
+            assert!(said.contains(&third), "{severity:?}: {said}");
+            assert!(said.contains(&format!("{second}..{third}")), "{said}");
+        }
+    }
+}
+
+/// The probe of review /reviews/board-490-r2/report: R1 and R2 both review
+/// h1, R1 with only a low finding, and a fix record answering R1 names c2.
+/// When R2 has a critical, high or medium finding, the fix round ends at
+/// h1 and c2 needs a recheck; when R2 has only a low finding,
+/// the fix of R1 counts.
+#[test]
+fn land_misses_a_fix_of_a_report_when_another_report_of_the_same_head_has_a_medium_finding_and_passes_when_it_has_a_low()
+ {
+    for (severity, status) in ROUND_ENDERS {
+        let board = Changes::new();
+        let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+        board.write(
+            "r/1.json",
+            &finding_report(&first, "approve", &base, &["low"]),
+        );
+        board.write(
+            "r/2.json",
+            &finding_report(&first, "approve", &base, &[severity]),
+        );
+        let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+        let record = fixing(&board, "/r/1", &fix);
+        landing_at(&board, &fix, &["/r/1", "/r/2", record]);
+        let check = covered_check(&board);
+        assert_eq!(check["status"], status, "{severity:?}: {check}");
+        let said = check["detail"].to_string() + &check["remedy"].to_string();
+        if status == "missing" {
+            assert!(said.contains(&fix), "{severity:?}: {said}");
+        }
+    }
+}
+
+/// A fix record answers findings in what its report read, so it cannot
+/// stand in for a review of a commit before the report's head that the
+/// report's range left out. Its twin names a commit after the head.
+#[test]
+fn land_misses_a_fix_record_naming_a_commit_before_its_reports_head_and_passes_one_after_it() {
+    let board = Changes::new();
+    let (_, skipped) = board.edited(&[("src/a.rs", "a\n")]);
+    let reviewed = board.commit(&[("src/b.rs", "b\n")], None);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &skipped, &["low"]),
+    );
+    let record = fixing(&board, "/r/1", &skipped);
+    landing_at(&board, &reviewed, &["/r/1", record]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&skipped), "{said}");
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write(
+        "r/1.json",
+        &finding_report(&reviewed, "approve", &base, &["low"]),
+    );
+    let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+    let record = fixing(&board, "/r/1", &fix);
+    landing_at(&board, &fix, &["/r/1", record]);
+    covered_status(&board, "pass");
+}
+
+#[test]
+fn land_passes_a_later_commit_to_a_record_path_and_misses_one_to_the_changelog() {
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write("r/1.json", &approving(&reviewed, &base));
+    record_paths(&board);
+    let noted = board.commit(&[("plan/notes.md", "noted\n")], None);
+    landing_at(&board, &noted, &["/r/1"]);
+    covered_status(&board, "pass");
+    let logged = board.commit(&[("CHANGELOG.md", "- a line\n")], None);
+    landing_at(&board, &logged, &["/r/1"]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&logged), "{said}");
+    assert!(!said.contains(&format!("{noted},")), "{said}");
+}
+
+#[test]
+fn land_passes_a_clean_merge_of_main_and_misses_a_merge_that_resolves_a_conflict() {
+    for (main_file, clean) in [("docs/other.md", true), ("src/a.rs", false)] {
+        let board = Changes::new();
+        let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+        board.write("r/1.json", &approving(&reviewed, &base));
+        let root = board.repo_root("repos/x");
+        board.commit(&[(main_file, "main\n")], Some("main"));
+        git(&root, &["checkout", "-q", "work"]);
+        if clean {
+            git(&root, &["merge", "-q", "--no-edit", "main"]);
+        } else {
+            // Both sides edit src/a.rs, so a merge resolved by hand, as
+            // after a conflict, differs from any clean merge of main.
+            git(&root, &["merge", "-q", "-s", "ours", "--no-commit", "main"]);
+            write_file(&root.join("src/a.rs"), "resolved\n");
+            git(&root, &["add", "src/a.rs"]);
+            git(&root, &["commit", "-q", "--no-edit"]);
+        }
+        let merge = git(&root, &["rev-parse", "HEAD"]);
+        landing_at(&board, &merge, &["/r/1"]);
+        if clean {
+            covered_status(&board, "pass");
+        } else {
+            let said = covered_status(&board, "missing");
+            assert!(said.contains(&merge), "{said}");
+        }
+    }
+}
+
+#[test]
+fn land_misses_first_commits_only_a_report_asking_for_changes_covers_and_passes_an_approving_one_of_the_whole_range()
+ {
+    let board = Changes::new();
+    let (base, first) = board.edited(&[("src/a.rs", "a\n")]);
+    let second = board.commit(&[("src/b.rs", "b\n")], None);
+    board.write("r/1.json", &report(&first, "changes", &base, &json!({})));
+    board.write("r/2.json", &approving(&second, &first));
+    landing_at(&board, &second, &["/r/1", "/r/2"]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&first), "{said}");
+    board.write("r/3.json", &approving(&second, &base));
+    landing_at(&board, &second, &["/r/1", "/r/2", "/r/3"]);
+    covered_status(&board, "pass");
+}
+
+/// Decision 210e: a chain of reports linked by `follows` whose last report
+/// approves the head covers every range in the chain, even those whose own
+/// report asked for changes; the same chain ending in changes does not.
+#[test]
+fn land_passes_a_follows_chain_ending_in_approval_of_the_head_and_misses_one_ending_in_changes() {
+    for (last, status) in [("approve", "pass"), ("changes", "missing")] {
+        let board = Changes::new();
+        let (base, one) = board.edited(&[("src/a.rs", "a\n")]);
+        let two = board.commit(&[("src/b.rs", "b\n")], None);
+        let three = board.commit(&[("src/c.rs", "c\n")], None);
+        let four = board.commit(&[("src/d.rs", "d\n")], None);
+        let steps = [
+            (&base, &one, "changes", None),
+            (&one, &two, "comment", Some("/r/1")),
+            (&two, &three, "changes", Some("/r/2")),
+            (&three, &four, last, Some("/r/3")),
+        ];
+        for (number, (from, to, verdict, follows)) in steps.iter().enumerate() {
+            let fields = follows.map_or(json!({}), |follows| json!({"follows": follows}));
+            board.write(
+                &format!("r/{}.json", number + 1),
+                &report(to, verdict, from, &fields),
+            );
+        }
+        landing_at(&board, &four, &["/r/1", "/r/2", "/r/3", "/r/4"]);
+        let said = covered_status(&board, status);
+        if status == "missing" {
+            assert!(said.contains(&one) && said.contains(&three), "{said}");
+        }
+    }
+}
+
+#[test]
+fn land_misses_with_the_reason_when_the_clone_cannot_be_read_and_passes_when_it_can() {
+    let board = Changes::new();
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    board.write("r/1.json", &approving(&reviewed, &base));
+    let lacking = "9".repeat(40);
+    landing_at(&board, &lacking, &["/r/1"]);
+    let said = covered_status(&board, "missing");
+    assert!(said.contains(&lacking) && said.contains("git"), "{said}");
+    landing_at(&board, &reviewed, &["/r/1"]);
+    covered_status(&board, "pass");
+}
+
+/// The review gate, the land gate and `review.covered --change` read one
+/// rule: a fix of a medium finding with no recheck fails all three, and a
+/// recheck passes all three.
+#[test]
+fn the_review_gate_the_land_gate_and_review_covered_agree_on_one_fixture() {
+    let board = Changes::enabling(&["changes", "rules", "review"]);
+    let (base, reviewed) = board.edited(&[("src/a.rs", "a\n")]);
+    // Enabling review writes its own report schema, whose `by` is an object
+    // and whose patch ids are real ones.
+    let real = |findings: Value| json!({"by": {"person": "a-person"}, "patch_ids": [], "findings": findings});
+    board.write(
+        "r/1.json",
+        &report(
+            &reviewed,
+            "approve",
+            &base,
+            &real(json!([{"severity": "medium", "text": "A finding."}])),
+        ),
+    );
+    record_paths(&board);
+    let fix = board.commit(&[("src/a.rs", "fixed\n")], None);
+    let record = fixing(&board, "/r/1", &fix);
+    let verdicts = |board: &Changes, records: &[&str]| {
+        board.change_at(
+            "changes/t.json",
+            "review",
+            &json!({"head": fix, "records": records}),
+        );
+        let next = board.call("next", &path());
+        let review = (next["gate"].as_array().unwrap().iter())
+            .find(|each| each["check"] == "review")
+            .unwrap()["status"]
+            .clone();
+        landing_at(board, &fix, records);
+        let land = covered_check(board)["status"].clone();
+        let covered = board.run(
+            &["--json", "call", "review.covered", "--change", CHANGE],
+            "",
+        );
+        (review, land, covered.code)
+    };
+    assert_eq!(
+        verdicts(&board, &["/r/1", record]),
+        (json!("missing"), json!("missing"), 1)
+    );
+    board.write(
+        "r/2.json",
+        &report(&fix, "approve", &reviewed, &real(json!([]))),
+    );
+    assert_eq!(
+        verdicts(&board, &["/r/1", record, "/r/2"]),
+        (json!("pass"), json!("pass"), 0)
     );
 }

@@ -71,7 +71,8 @@ such as its `parent`, is given as a logical path in this board, such as
   with Board's code for it, or `projects::project::misplaced` for one that
   is not at `projects/<name>.md` in its board. A row holds `path`, `name`,
   `board` (the mount of the board that holds the project, `/` for this
-  board), `title`, `status`, `parent`, `realm`, `counts` and
+  board), `title`, `status`, `reason` (why it is paused or dropped, else
+  null), `parent`, `realm`, `repositories` (logical paths), `counts` and
   `last_activity`.
 - `show --path <project>` gives one document with these sections, each
   always present:
@@ -80,13 +81,19 @@ such as its `parent`, is given as a logical path in this board, such as
     enclosing project's `path`, `name` and `title`, the realm first) and
     `body`, the brief.
   - `children`: each project whose parent is this one, with its `path`,
-    `name`, `title` and `status`.
+    `name`, `title`, `status`, `tasks_open` and `questions`, each count
+    null when the call that makes it is refused.
   - `repositories`: each repository's `path` and the `remote` its record
     holds, or a null `remote` and the reference's `code` when the record
-    cannot be read.
+    cannot be read, and `mounts`: each mount of this board whose clone's
+    origin, read from git's config, is that remote, with its `path`, its
+    `checkout` (the clone's directory on this machine) and the ref it
+    `follow`s.
   - `tasks`: each root task's tree from `tasks.tree`, as rows in tree
     order with `path`, `title`, `status`, `depth` (0 for a root),
-    `parent`, `through` and `code`. `through` is what `tasks.tree` reads
+    `parent`, `through`, `code`, `claimed_by` (the task's `owner`), `due`
+    and `summary` (the first line of its body that is not blank, cut to 25
+    words). A stand-in gives its own `claimed_by`, `due` and `summary`. `through` is what `tasks.tree` reads
     of the far task a stand-in names, such as its title and status, and
     null for any other task. A root whose reference is broken, or which
     `tasks.tree` refuses for its path, is one row with nulls and the
@@ -94,23 +101,34 @@ such as its `parent`, is given as a logical path in this board, such as
   - `questions`: each question waiting in the folder, as `plans.open`
     gives it. An answered question is left out.
   - `decisions`: each `plans/decision/v1` in the folder, newest first,
-    with `path`, `decision` and `decided`.
+    with `path`, `decision`, `decided` and `by`, null when its `by` names
+    no one.
+  - `answers`: each answer in the folder, newest first, with `path`,
+    `question` (the text of the question it answers, null when that
+    cannot be read), `option` (its `choice`), `text` (the owner's words)
+    and `answered`, in UTC.
   - `records`: every other record or Markdown file in the folder, with
     its `path` and `type`, null for Markdown that is no record.
+  - `workspaces`: each project join that `places.list --project <name>`
+    gives, or `{unavailable: <code>}` when that call is refused. A mounted
+    board's project has none, since places joins only this board's
+    projects.
   - `changes` and `evals`: `{unavailable: "projects::changes::unlinked"}`
     and `{unavailable: "projects::evals::unlinked"}` until changes and
     evals name their project.
   - `counts` and `last_activity`, as `list` gives them, with
     `tasks_open` and `tasks_done` over the rows of `tasks`.
 
-  When `tasks.tree` or `plans.open` is refused, for instance because its
-  plugin is not enabled, its section is `{unavailable: <code>}` with the
+  When `tasks.tree`, `plans.open` or `places.list` is refused, for
+  instance because its plugin is not enabled, its section is `{unavailable: <code>}` with the
   code of the refusal, and the other sections still return.
 
 `counts` holds `children`, `tasks` (the root tasks the project lists),
-`questions` (those waiting in its folder, null when `plans.open` cannot
-answer or stops at its limit and leaves questions out), `decisions`, and `records` (every other record or Markdown file
-in its folder). `last_activity` is the latest `asked`, `answered` or
+`tasks_open` and `tasks_done` (the tasks in their trees, read through
+`tasks.tree` by `list` as by `show`, null when it is refused), `questions`
+(those waiting in its folder, null when `plans.open` cannot answer or
+stops at its limit and leaves questions out), `decisions`, `answers`, and
+`records` (every other record or Markdown file in its folder). `last_activity` is the latest `asked`, `answered` or
 `decided` time of a plans record in the folder, in UTC, or null. It reads
 the records, not git history.
 
@@ -247,9 +265,10 @@ project task.
   freeze them yet.
 - `migrate` does not delete a pointer; it names the `board rm` that does.
 - `migrate` pairs only folders whose names are slugs.
-- A repository row does not say which mount reads the repository.
-- `list` reads no task tree, so its `tasks` count holds the root tasks a
-  project lists and not the tasks under them.
+- A mount matches a repository only through its clone's origin, so a
+  mount whose clone has no origin matches none.
+- `list` reads the task tree once per root task of every project, so its
+  cost grows with the number of root tasks.
 - A waiting question that `plans.open` cannot read, such as one with an
   old option shape, counts under `records` and not `questions`, in both
   `list` and `show`.

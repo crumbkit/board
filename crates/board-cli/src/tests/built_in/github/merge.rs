@@ -13,11 +13,44 @@ pub(super) const TESTED: &str = "# Lever\n\n## What the tests prove\n\nIt lands.
 pub(super) const TEAM_TESTED: &str = "# Lever\n\n## What the tests prove\n\nIt lands.\n\n## What the tests do not prove\n\nRetries.\n\n## Team tests\n\nThe team ran it.\n";
 /// The version of the development flow that only the team board holds.
 const TEAM_FLOW: &str = "/flows/development/7ea3000000000000";
+/// The version of the development flow a change here follows: the shipped
+/// one without its `review-covered` check, as a change started before that
+/// check follows it, since these heads are no commits of the checkout. The
+/// test that merges through the check follows the shipped flow.
+const MERGING_FLOW: &str = "/flows/development/3e2c000000000000";
 
-/// Enables the changes plugin and writes a change in `phase` at `head`,
-/// with a plan record whose text holds `plan` and pull request 12. An
-/// empty `head` leaves the change without one.
+/// The shipped development flow without its `review-covered` check, with
+/// `extra` added to its land phase.
+fn uncovered_flow(extra: &[Value]) -> Value {
+    let mut flow: Value = serde_json::from_str(include_str!(
+        "../../../../../board-plugin-changes/flows/development.json"
+    ))
+    .unwrap();
+    let phases = flow["phases"].as_array_mut().unwrap();
+    let land = phases.iter_mut().find(|phase| phase["name"] == "land");
+    let checks = land.unwrap()["checks"].as_array_mut().unwrap();
+    checks.retain(|check| check["id"] != "review-covered");
+    checks.extend(extra.iter().cloned());
+    flow
+}
+
+/// Enables the changes plugin and writes a change in `phase` at `head`
+/// that follows [`MERGING_FLOW`], with a plan record whose text holds
+/// `plan` and pull request 12. An empty `head` leaves the change without
+/// one.
 pub(super) fn change(desk: &Desk, phase: &str, head: &str, plan: &str) {
+    let version = format!("{}.json", MERGING_FLOW.trim_start_matches('/'));
+    let flow = uncovered_flow(&[]).to_string();
+    desk.personal.write(&version, Item::File(&flow));
+    shipped_change(desk, phase, head, plan);
+    let mut record = desk.record(CHANGE).unwrap();
+    record["$type"] = json!("changes/change/v2");
+    record["flow"] = json!(MERGING_FLOW);
+    desk.write("changes/lever.json", &record.to_string());
+}
+
+/// [`change`], following the shipped development flow.
+fn shipped_change(desk: &Desk, phase: &str, head: &str, plan: &str) {
     let enabled = desk.run_in(
         desk.personal.workdir(),
         &["plugin", "enable", "changes"],
@@ -68,19 +101,13 @@ fn lever(board: &Scenario, record: &Value, plan: &str) {
 
 /// Writes, in the team board, a `changes/change/v2` at /changes/lever in
 /// land at [`HEAD`] whose plan's text holds `plan`, and the [`TEAM_FLOW`]
-/// version it follows: the development flow whose land phase also asks for
-/// a Team tests section under the check `team-tests`, which no shipped
-/// flow has. Then commits the team board and moves the pin.
+/// version it follows: the development flow of [`uncovered_flow`] whose land
+/// phase also asks for a Team tests section under the check `team-tests`,
+/// which no shipped flow has. Then commits the team board and moves the pin.
 pub(super) fn team_change(desk: &Desk, team: &Scenario, plan: &str) {
-    let mut flow: Value = serde_json::from_str(include_str!(
-        "../../../../../board-plugin-changes/flows/development.json"
-    ))
-    .unwrap();
-    let phases = flow["phases"].as_array_mut().unwrap();
-    let land = phases.iter_mut().find(|phase| phase["name"] == "land");
-    land.unwrap()["checks"].as_array_mut().unwrap().push(json!({
+    let flow = uncovered_flow(&[json!({
         "id": "team-tests", "kind": "sections", "sections": ["Team tests"],
-    }));
+    })]);
     let version = format!("{}.json", TEAM_FLOW.trim_start_matches('/'));
     team.write(&version, Item::File(&flow.to_string()));
     let record = json!({
@@ -837,5 +864,47 @@ fn a_pull_request_without_a_title_is_refused_when_the_subject_is_left_out_and_me
     desk.gh_answers(&json!(""), 0, "");
     let merged = desk.output("merge", &["--change", CHANGE, "--subject", "Add a lever"]);
     assert_eq!(merged["phase"], "done");
+    assert_eq!(merges(&desk), 1);
+}
+
+/// A land gate check that misses refuses the merge: `review-covered` names
+/// the commit no report covers and the range to review, and an attached
+/// report of that range lets the merge run.
+#[test]
+fn merge_refuses_a_head_no_attached_report_covers_and_merges_once_one_covers_it() {
+    let desk = Desk::new();
+    let checkout = desk.checkout();
+    let base = desk.head();
+    desk.git(&checkout, &["checkout", "-q", "-b", "lever"]);
+    let head = desk.commit("Add a lever");
+    shipped_change(&desk, "land", &head, TESTED);
+    let enabled = desk.run_in(
+        desk.personal.workdir(),
+        &["plugin", "enable", "review"],
+        &[],
+    );
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    pulls(&desk, true);
+    let flags = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::gate");
+    assert_eq!(document["fields"]["missing"], json!(["review-covered"]));
+    let hint = document["recovery"]["text"].as_str().unwrap_or_default();
+    assert!(hint.contains(&format!("{base}..{head}")), "{document}");
+    assert_eq!(desk.gh_calls(), 0);
+    let report = json!({
+        "$type": "review/report/v1", "range": format!("{base}..{head}"), "patch_ids": [],
+        "findings": [], "verdict": "approve", "by": {"person": "a-person"},
+    });
+    desk.write("reviews/lever/report.json", &report.to_string());
+    let planned = json!({
+        "$type": "changes/plan/v1", "text": "/changes/lever/plan.md", "uses": [],
+        "records": ["/reviews/lever/report"],
+        "answers": {"ux": "none", "data": "none", "lifecycle": "none"},
+    });
+    desk.write("changes/lever/plans/1.json", &planned.to_string());
+    desk.gh_answers(&json!(""), 0, "");
+    desk.output("merge", &flags);
     assert_eq!(merges(&desk), 1);
 }

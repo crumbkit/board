@@ -6,7 +6,6 @@
 
 mod covered;
 mod fill;
-mod git;
 mod post;
 pub mod records;
 mod run;
@@ -28,7 +27,7 @@ const PLUGIN: &str = "review";
 /// The record type of a change, which the changes plugin owns, and the
 /// severities that shut its review gate, so an attached report with one
 /// never covers.
-use board_plugin_changes::{BLOCKING, CHANGE_TYPES};
+use board_plugin_changes::CHANGE_TYPES;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Review;
@@ -93,8 +92,10 @@ const CAPABILITIES: [Capability; 3] = [
         description: "The reports in the board's own tree that cover every commit from the \
             merge base of a base and a head to the head, each by a report's range or patch ids, \
             after skipping commits that only add review records. With --change, the reports the \
-            change attaches, and the commits of the clone its mount reads. A report asking for \
-            changes never covers. Fails when a commit is uncovered.",
+            change attaches, the commits of the clone its mount reads from the branch it follows \
+            when --base is left out, and the commits the review gate accepts without a report, \
+            as the land gate counts them. A report asking for changes covers only in a chain \
+            whose last report approves the head. Fails when a commit is uncovered.",
         run: covered::covered,
         input: input::<covered::Input>,
         output: output::<covered::Output>,
@@ -206,6 +207,16 @@ pub(crate) fn refusal<const N: usize>(
         hint: None,
     }
 }
+
+/// The codes this plugin's capabilities give when git cannot read the
+/// commits they check.
+pub(crate) static GIT_CODES: board_plugin_changes::covered::git::Codes =
+    board_plugin_changes::covered::git::Codes {
+        failed: "review::git::failed",
+        unknown: "review::range::unknown",
+        unrelated: "review::range::unrelated",
+        mount: "review::mount::not_found",
+    };
 
 /// `review::board::refused`, for Board's refusal of `board <command>`.
 pub(crate) fn refused(command: &str, refusal: &board_model::Refusal) -> PluginError {

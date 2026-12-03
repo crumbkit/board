@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use board_ops::{Host, PluginError, literal};
+use board_repos::followed;
 use serde_json::json;
 
 use crate::board::{rows, text};
@@ -26,7 +27,6 @@ use crate::gates::{Check, Observed, Status};
 use crate::records::{ChangeRecord, DONE, DROPPED, PAUSED, Phase, Route, TASK_TYPES, is_final};
 use crate::refusal;
 use crate::repo::{CODEOWNERS, ask_first, files, owners, route};
-use crate::wip::followed;
 
 /// How long each git command here may take.
 const DEADLINE: Duration = Duration::from_secs(10);

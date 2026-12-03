@@ -29,26 +29,26 @@ const lines = (output: object) => {
 
 test('a pattern rule with matches names how many it found in how many files', () => {
   expect(lines({ patterns: [CITATIONS] })).toEqual([
-    '- /rules/imposed/trial/docs-no-line-citations: A doc cites code by its path, never by a line number. (now 23 matches in 14 files)',
+    '- /rules/imposed/trial/docs-no-line-citations (now 23 matches in 14 files)',
   ])
 })
 
 test('a pattern rule with no match says so and names the files it read', () => {
   expect(lines({ patterns: [CLEAN] })).toEqual([
-    '- /rules/example/clean: A doc cites code by its path, never by a line number. (now no match in 1 file)',
+    '- /rules/example/clean (now no match in 1 file)',
   ])
 })
 
 test('one match in one file is named in the singular', () => {
   expect(lines({ patterns: [{ ...CLEAN, findings: [finding(3)] }] })).toEqual([
-    '- /rules/example/clean: A doc cites code by its path, never by a line number. (now 1 match in 1 file)',
+    '- /rules/example/clean (now 1 match in 1 file)',
   ])
 })
 
 test('a pattern rule that could not read a file counts it', () => {
   const unread = { ...CLEAN, unreadable: [{ file: '/work/crumbkit/docs/b.md', code: 'board::path::shadowed' }] }
   expect(lines({ patterns: [unread] })).toEqual([
-    '- /rules/example/clean: A doc cites code by its path, never by a line number. (now no match in 1 file, 1 unreadable)',
+    '- /rules/example/clean (now no match in 1 file, 1 unreadable)',
   ])
 })
 

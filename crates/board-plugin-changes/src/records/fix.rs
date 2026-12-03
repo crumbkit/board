@@ -23,9 +23,9 @@ impl board_plugin::shape::Accepts for Report {
 ///
 /// It lives at `/changes/<name>/fixes/<n>`, attached to the change. A
 /// review check whose `where` names `unchanged_by` accepts each commit it
-/// lists after the report it names, when that report has no high finding,
-/// every finding number it gives is one of the report's, and it records no
-/// `deviation`.
+/// lists after the report it names, when that report has no critical, high
+/// or medium finding, every finding number it gives is one of the report's,
+/// and it records no `deviation`.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-board-folder" = "/changes/{change}/fixes/"))]
