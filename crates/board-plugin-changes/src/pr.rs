@@ -42,10 +42,12 @@ const CASES: usize = 20;
 ///
 /// `path` is the logical path of `pr.md`, which holds the body. `command`
 /// is the `gh pr create` line, for a POSIX shell, that would open the pull
-/// request with that body; the plugin never runs it. When the change
-/// already records a pull request, `command` is null, `pull_request` holds
-/// its URL and `pr.md` is not written. `unreadable` lists the references
-/// that reach nothing or that Board marks degraded.
+/// request with that body; the plugin never runs it. `pr.md` is written in
+/// every case that returns. When the change already records a pull request,
+/// `command` is null and `pull_request` holds its URL; send the body to it
+/// with `board github pr-edit --number <n> --body "$(cat <file>)"`.
+/// `unreadable` lists the references that reach nothing or that Board marks
+/// degraded.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(rename = "PrOutput")]
 pub(crate) struct Output {
@@ -494,16 +496,10 @@ pub(crate) fn pr(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
         .map(|(each, _)| each.clone())
         .collect();
     let target = format!("{path}/pr.md");
-    if let Some(reference) = change.pulls().last()
-        && let Some(opened) = pull_of(host, reference)?
-    {
-        return Ok(to_value(Output {
-            path: target,
-            command: None,
-            pull_request: Some(opened.url),
-            unreadable: left,
-        }));
-    }
+    let opened = match change.pulls().last() {
+        Some(reference) => pull_of(host, reference)?,
+        None => None,
+    };
     let tickets = change.tickets.as_deref().unwrap_or_default();
     not_migrated(host, &path, change.pulls().last(), tickets)?;
     let closes = issue_urls(host, tickets)?;
@@ -524,6 +520,16 @@ pub(crate) fn pr(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
         host,
         &[json!({"path": target, "text": body(&observed, &closes)})],
     )?;
+    // A recorded pull request is already open, so there is no command:
+    // `gh pr create` would open a second one.
+    if let Some(opened) = opened {
+        return Ok(to_value(Output {
+            path: target,
+            command: None,
+            pull_request: Some(opened.url),
+            unreadable: left,
+        }));
+    }
     let written = board::resolve(host, &target)?;
     let file = written.map_or_else(String::new, |answer| {
         let location = answer.location;

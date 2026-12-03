@@ -641,9 +641,11 @@ of `changes` still fails `review`.
   (`changes::phase::final`).
 
 - `pr --path /changes/<name>` drafts the pull request. It writes the body
-  to `/changes/<name>/pr.md`, replacing an earlier one, and returns `path`,
-  `command`, `pull_request` and `unreadable`. It never opens the pull request, never runs
-  `gh` or git, and makes no model calls. See "The pull request body".
+  to `/changes/<name>/pr.md`, replacing an earlier one, whether or not the
+  change already records a pull request, and returns `path`, `command`,
+  `pull_request` and `unreadable`. It never opens or edits the pull request,
+  never runs `gh` or git, and makes no model calls. See "The pull request
+  body".
   When the change's newest pull request or one of its tickets is a
   `github/pull/v1` or `github/issue/v1` record, it refuses with
   `changes::pr::not_migrated`, listing them in `fields.records`, and
@@ -1554,8 +1556,12 @@ digits.
   change's `head`. The title is the change's `title` with its whitespace
   collapsed to single spaces.
 - `pull_request`: when the newest of `pulls` is a `github/pull/v2`, the
-  page its repository and number give. `command` is then
-  `null` and `pr.md` is not written.
+  page its repository and number give. `command` is then `null`, because
+  `gh pr create` would open a second pull request. `pr.md` is still
+  written, with the same body as before the pull request existed. Send it
+  to the open pull request with
+  `board github pr-edit --number <n> --body "$(cat <file>)"`, which passes
+  the boundary check; `<file>` is pr.md on disk.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
 

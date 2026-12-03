@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `changes pr` writes pr.md also for a change that already records a pull
+  request. Before, it returned the path of pr.md and the pull request's URL
+  but wrote nothing, so the path could hold no file or an older body. It
+  still returns no `gh pr create` command in that case; send the body with
+  `board github pr-edit --number <n> --body "$(cat <file>)"`.
 - A plan may answer `gates` none, tightens or loosens, and leaving it out
   answers none. In the development flow, a plan whose paths reach the
   repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan

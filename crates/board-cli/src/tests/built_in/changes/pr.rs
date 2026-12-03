@@ -346,16 +346,22 @@ fn a_well_formed_issue_is_closed_by_the_body() {
 }
 
 #[test]
-fn a_change_that_records_a_pull_request_gets_its_url_and_no_command() {
+fn a_change_that_records_a_pull_request_gets_its_url_no_command_and_its_body_in_pr_md() {
     let board = Changes::new();
     let url = "https://github.com/o/r/pull/1";
     landing(&board, "land", &json!({"pull_request": url}));
     let output = pr(&board);
     assert_eq!(
-        (&output["command"], &output["pull_request"]),
-        (&Value::Null, &json!(url))
+        output,
+        json!({
+            "path": "/changes/t/pr.md",
+            "command": null,
+            "pull_request": url,
+            "unreadable": [],
+        })
     );
-    assert!(!board.exists("changes/t/pr.md"));
+    let opened = pr_text(&board);
+    assert!(opened.starts_with("A suite stops.\n"), "{opened}");
     landed(&board);
     let output = pr(&board);
     let command = output["command"].as_str().unwrap();
@@ -363,6 +369,28 @@ fn a_change_that_records_a_pull_request_gets_its_url_and_no_command() {
     assert_eq!(output["pull_request"], Value::Null);
     let text = pr_text(&board);
     assert!(text.starts_with("A suite stops.\n"), "{text}");
+}
+
+#[test]
+fn a_change_that_records_a_pull_request_has_its_pr_md_replaced_by_a_later_call() {
+    let board = Changes::new();
+    landing(
+        &board,
+        "land",
+        &json!({"pull_request": "https://github.com/o/r/pull/1"}),
+    );
+    pr(&board);
+    board.write(
+        "changes/t/plan.md",
+        &PLAN.replace("A suite stops.", "A suite stops after its timeout."),
+    );
+    let output = pr(&board);
+    assert_eq!(output["command"], Value::Null);
+    let text = pr_text(&board);
+    assert!(
+        text.starts_with("A suite stops after its timeout.\n"),
+        "{text}"
+    );
 }
 
 #[test]
