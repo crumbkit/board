@@ -92,8 +92,10 @@ earlier of its own ceiling and its caller's, so nested calls share one
 30 s. A process plugin that `board.call` reaches has its own time limit, so
 one such answer can still carry a call past 30 s. A nested call that
 committed keeps its commit when the ceiling then passes. A refusal raised
-as a host answer returns names no line in `fields.line`, since no starlark
-statement was running. When a `timeout` makes the deadline equal the
+as a host answer returns names no line in `fields.line`, because the bridge
+raises it with `starlark::Error::new_other` (`Bridge::ask` in
+`crates/board-plugin-code/src/serve.rs`), which carries no span, and the
+line comes only from the error's span. When a `timeout` makes the deadline equal the
 ceiling, a run that passes both while evaluating is refused with the
 deadline's message.
 
