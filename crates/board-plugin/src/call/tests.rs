@@ -735,7 +735,7 @@ fn a_former_name_calls_the_renamed_plugin_and_warns_and_its_name_calls_it_quietl
 
 #[test]
 fn a_board_enabling_a_former_name_enables_the_renamed_plugin_and_warns() {
-    let warning = "board::plugin::former_name: the board's .board/board.json enables controls, the former name of the rules plugin; `board plugin enable rules` adds its name";
+    let warning = "board::plugin::former_name: the board's .board/board.json enables controls, the former name of the rules plugin; `board plugin enable rules` writes its name in place of controls";
     for target in [
         "rules.check".parse().unwrap(),
         Target::Capability("check".parse().unwrap()),

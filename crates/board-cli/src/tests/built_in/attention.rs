@@ -522,10 +522,42 @@ fn an_attention_call_or_plugin_list_entry_answers_as_orders_with_a_warning_namin
     let old = Personal::enabling(&["attention"]);
     draft(&old, "push", &json!({"pinned": true}), CONTEXT);
     signed(&old, "push");
-    let enabled = "the board's .board/board.json enables attention, the former name of the orders plugin; `board plugin enable orders` adds its name";
+    let enabled = "the board's .board/board.json enables attention, the former name of the orders plugin; `board plugin enable orders` writes its name in place of attention";
     let ran = old.run(&["--json", "call", "orders.pinned"]);
     assert_eq!(admitted(&ran)["orders"][0]["path"], "/orders/push");
     assert_eq!(former(&ran), [enabled]);
+}
+
+/// The step the warning names replaces `attention` with `orders` in the
+/// board's plugin list, so the warning stops; enabling `attention` again
+/// keeps the entry as it is.
+#[test]
+fn enabling_orders_on_a_board_listing_attention_writes_orders_in_its_place_and_the_warning_stops() {
+    let kept = Personal::enabling(&["attention"]);
+    let enabled = kept.run(&["plugin", "enable", "attention"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    assert_eq!(
+        kept.record("/.board/board").unwrap()["plugins"],
+        json!(["attention"])
+    );
+
+    let old = Personal::enabling(&["attention"]);
+    draft(&old, "push", &json!({"pinned": true}), CONTEXT);
+    signed(&old, "push");
+    let enabled = old.run(&["plugin", "enable", "orders"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    assert!(
+        text(&enabled.stdout).contains("enabled orders"),
+        "{}",
+        text(&enabled.stdout)
+    );
+    assert_eq!(
+        old.record("/.board/board").unwrap()["plugins"],
+        json!(["orders"])
+    );
+    let ran = old.run(&["--json", "call", "orders.pinned"]);
+    assert_eq!(admitted(&ran)["orders"][0]["path"], "/orders/push");
+    assert_eq!(former(&ran), Vec::<String>::new());
 }
 
 /// While the link to the Python plugin, named attention, is still

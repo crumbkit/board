@@ -210,6 +210,38 @@ fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again()
 }
 
 #[test]
+fn an_apply_that_enables_a_renamed_plugin_writes_its_name_in_place_of_the_former_one_listed() {
+    let (board, data, plugins) = noted();
+    board.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes", "older"], "min_board": "0.1.8"}"#,
+        ),
+    );
+    let manifest = (MANIFEST.replace(
+        r#""name": "notes""#,
+        r#""name": "extra", "former_names": ["older"]"#,
+    ))
+    .replace("notes/note/v1", "extra/thing/v1");
+    data.write("plugins/extra/plugin.json", Item::File(&manifest))
+        .write(
+            "plugins/extra/types/extra/thing/v1.schema.json",
+            Item::File(SHIPPED),
+        );
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &["extra"],
+        migrate: &[],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert!(applied.enabled.contains(&"extra".to_owned()), "{applied:?}");
+    assert_eq!(
+        config(&board)["plugins"],
+        serde_json::json!(["notes", "extra"])
+    );
+}
+
+#[test]
 fn a_migration_that_fails_is_listed_keeps_min_board_and_runs_again_on_a_rerun() {
     let (board, _data, plugins) = noted();
     let rows = [ReleaseRow {

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Enabling a renamed plugin by its current name, on a board whose
+  `.board/board.json` lists only a former name (such as `attention` for
+  `orders`, or `controls` for `rules`), now writes the current name in
+  place of the former entry, so the `board::plugin::former_name` warning
+  stops. `upgrade apply` does the same when it enables such a plugin. The
+  warning now says that enabling the plugin writes its name in place of
+  the former one.
 - `changes pr` writes pr.md also for a change that already records a pull
   request. Before, it returned the path of pr.md and the pull request's URL
   but wrote nothing, so the path could hold no file or an older body. It
