@@ -69,11 +69,7 @@ fn too_deep(source: &str) -> bool {
 fn source_nested_100000_levels_deep_is_refused_as_too_deep_with_its_line_and_shallow_source_parses()
 {
     for (name, shape) in SHAPES {
-        // As deep as fits in the source limit, up to 100,000.
-        let mut n = 100_000;
-        while source(shape, n).len() > Limits::default().source_bytes {
-            n = n * 9 / 10;
-        }
+        let n = deepest_fitting(shape);
         let deep = source(shape, n);
         let error = Program::parse("deep.star", &deep, &Limits::default()).expect_err(name);
         assert_eq!(error.code(), "board::plugin::code_deep", "{name}: {error}");
@@ -87,6 +83,28 @@ fn source_nested_100000_levels_deep_is_refused_as_too_deep_with_its_line_and_sha
             "{name}"
         );
     }
+}
+
+/// The most times, up to 100,000, `shape` nests within the source limit.
+/// It searches from an estimate, because indented blocks grow with the
+/// square of their depth.
+fn deepest_fitting(shape: Shape) -> usize {
+    let limit = Limits::default().source_bytes;
+    let fits = |n| source(shape, n).len() <= limit;
+    let per_level = source(shape, 100).len() / 100 + 1;
+    let (mut fitting, mut over) = (1, (limit / per_level + 1).min(100_001));
+    if fits(over) {
+        return over.min(100_000);
+    }
+    while over - fitting > 1 {
+        let middle = fitting + (over - fitting) / 2;
+        if fits(middle) {
+            fitting = middle;
+        } else {
+            over = middle;
+        }
+    }
+    fitting
 }
 
 /// The most times `shape` nests within the limit.
