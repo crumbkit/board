@@ -483,9 +483,10 @@ fn issue_urls(host: &dyn Host, tickets: &[String]) -> Result<Vec<String>, Plugin
         .collect())
 }
 
-/// Writes `<change>/pr.md` and returns its path and the `gh pr create` line
-/// that would use it. A change that records a pull request gets its URL
-/// instead, and no pr.md is written.
+/// Writes `<change>/pr.md` in every case that returns, and returns its path
+/// and the `gh pr create` line that would use it. A change that records a
+/// pull request gets that pull request's URL and no command, and its pr.md
+/// is still written.
 pub(crate) fn pr(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let PathInput { path } = PluginError::read_input(PLUGIN, "pr", input)?;
     let path = path.trim_end_matches('/').to_owned();

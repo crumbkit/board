@@ -367,8 +367,7 @@ fn a_change_that_records_a_pull_request_gets_its_url_no_command_and_its_body_in_
     let command = output["command"].as_str().unwrap();
     assert!(command.starts_with("gh pr create "), "{command}");
     assert_eq!(output["pull_request"], Value::Null);
-    let text = pr_text(&board);
-    assert!(text.starts_with("A suite stops.\n"), "{text}");
+    assert_eq!(pr_text(&board), opened);
 }
 
 #[test]
@@ -522,6 +521,38 @@ fn a_change_whose_ticket_is_a_v1_issue_is_refused_naming_migrate_and_its_v2_twin
         &json!({"issue": "https://github.com/o/r/issues/2"}),
     );
     pr(&board);
+    let text = pr_text(&board);
+    assert!(
+        text.ends_with("\n\nCloses https://github.com/o/r/issues/2\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_change_with_a_v2_pull_request_and_a_v1_ticket_is_refused_and_its_v2_twin_gets_its_url_and_body()
+ {
+    let board = Changes::new();
+    let issue = v1(&board, "issue", 2);
+    let url = "https://github.com/o/r/pull/1";
+    landing(
+        &board,
+        "land",
+        &json!({"pull_request": url, "tickets": [issue]}),
+    );
+    let refused = board.refusal("pr", &json!({"path": CHANGE}));
+    assert_eq!(refused["code"], "changes::pr::not_migrated", "{refused}");
+    assert_eq!(refused["fields"]["records"], json!(["/gh/o/r/issues/2"]));
+    assert!(!board.exists("changes/t/pr.md"));
+    landing(
+        &board,
+        "land",
+        &json!({"pull_request": url, "issue": "https://github.com/o/r/issues/2"}),
+    );
+    let output = pr(&board);
+    assert_eq!(
+        (&output["command"], &output["pull_request"]),
+        (&Value::Null, &json!(url))
+    );
     let text = pr_text(&board);
     assert!(
         text.ends_with("\n\nCloses https://github.com/o/r/issues/2\n"),
