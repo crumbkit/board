@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 39] = [
+pub const NOT_REPRODUCED: [(Code, &str); 40] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -159,6 +159,11 @@ pub const NOT_REPRODUCED: [(Code, &str); 39] = [
         Code::PluginRunHostData,
         "a run must be handed more than 32 MiB of records, too large a board for these checks; \
          board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it",
+    ),
+    (
+        Code::PluginParserUnavailable,
+        "the machine must refuse a thread that reserves 256 MiB of stack, which no test machine does; \
+         board-plugin-code/src/program/tests.rs asks for a petabyte stack and for the usual one",
     ),
     (
         Code::PluginCustomised,
