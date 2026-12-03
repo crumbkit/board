@@ -127,8 +127,9 @@ as a former name, or that two plugins list, is refused with
 `board plugin enable <former>` enables the plugin under the former name,
 and a board that already lists the plugin keeps the entry it lists.
 `board plugin enable <name>`, given the plugin's current name on a board
-that lists only a former name, writes the current name in place of the
-former entry, at the same position, so the warning stops. `board upgrade
+that lists only former names, writes the current name in place of the
+first former entry, at the same position, and drops any other former
+entries, so the board lists the plugin once and the warning stops. `board upgrade
 apply` enables plugins by their current names, so it replaces such an
 entry too. A board that lists both names keeps both.
 A built-in plugin may still ship types in a former name's namespace; an
