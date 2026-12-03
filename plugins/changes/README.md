@@ -1668,7 +1668,7 @@ config, each known board's change records (`changes/<name>.json`, its
 `prototype.json` and its `plans/<stamp>.json`) and its mount records. A
 plan's text, `changes/<name>/plans/<stamp>.md`, stays writable.
 
-Only `board_record` refuses, and `unknown` in a board's checkout. Every other
+Only `config` and `board_record` refuse, and `unknown` in a board's checkout. Every other
 code is advice: the edit runs and
 the guard adds one line to the tool result that starts with the code, says
 the edit ran, and names what to do. The guard remembers the last verdict on
@@ -1681,8 +1681,10 @@ an edit in build. `unknown` advice and every refusal are given on every
 edit. The guard keeps these verdicts until the mod reloads, and `/clear` or
 `/resume` starts over:
 
-- `changes::guard::board_record`: the file is the board config, a change
-  record or a mount record. The refusal names the board command to use.
+- `changes::guard::config`: the file is the board config. Ask the owner to
+  change it.
+- `changes::guard::board_record`: the file is a change record or a mount
+  record. The refusal names the board command to use.
 
 - `changes::guard::no_brief`: the first message starts with neither the
   brief line nor the brief as `changes.brief` prints it, or names a change

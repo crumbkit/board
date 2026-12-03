@@ -840,11 +840,11 @@ test('the board config is refused to every agent, and another file beside it is 
     $.tool.call({ tool: 'Write', file_path: file, content: '{"boards": []}', ...(agentId ? { agentId } : {}) })
   for (const agent of [undefined, 'a1']) {
     expect((await write(CONFIG, agent)).deny).toBe(
-      `changes::guard::board_record: ${CONFIG} is the board config, which changes only outside an agent's ` +
+      `changes::guard::config: ${CONFIG} is the board config, which changes only outside an agent's ` +
         'Edit, Write and NotebookEdit. Ask the owner to change it.',
     )
   }
-  expect((await write('~/.config/board/config.json')).deny).toMatch(/^changes::guard::board_record: /)
+  expect((await write('~/.config/board/config.json')).deny).toMatch(/^changes::guard::config: /)
   expect((await write(`${HOME}/.config/board/notes.txt`)).deny).toBeUndefined()
   expect(edits).toEqual(['Write'])
 })
@@ -1147,7 +1147,7 @@ test('the no_brief and unknown advice read exactly, and next runs once for an ad
   ])
   expect(edits).toEqual(['Edit'])
   const refused = await edit($, CONFIG)
-  expect(refused.deny).toMatch(/^changes::guard::board_record: /)
+  expect(refused.deny).toMatch(/^changes::guard::config: /)
   expect(edits).toEqual(['Edit'])
   answers.queryFails = true
   expect((await edit($)).context).toEqual([

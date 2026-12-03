@@ -15,11 +15,11 @@ round with the owner, and edits only there.
 ## The write guard
 
 With the `board-changes` mod installed, an edit of the repository by an
-agent not started from a brief runs with a line of advice. Two kinds of
-edit are refused: `changes::guard::board_record` refuses an edit of the
-board config, a change record or a mount record, and
-`changes::guard::unknown` refuses an edit in a known board's checkout that
-the guard cannot check. Build from `changes brief` on the brief's change and
+agent not started from a brief runs with a line of advice. Three kinds of
+edit are refused: `changes::guard::config` refuses an edit of the board
+config, `changes::guard::board_record` refuses an edit of a change record
+or a mount record, and `changes::guard::unknown` refuses an edit in a known
+board's checkout that the guard cannot check. Build from `changes brief` on the brief's change and
 mount, after `advance` into `build`; a prototype's builder edits only on
 `proto/<name>`. Change a board record through its command.
 

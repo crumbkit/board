@@ -191,7 +191,7 @@ export function parseHealth(stdout: string): { kind: 'ok' } | { kind: 'failed'; 
 
 /** The refusal of an edit of the board config. */
 export const configRecord = (file: string) =>
-  `changes::guard::board_record: ${file} is the board config, which changes only outside an agent's Edit, ` +
+  `changes::guard::config: ${file} is the board config, which changes only outside an agent's Edit, ` +
   'Write and NotebookEdit. Ask the owner to change it.'
 
 /** The refusal of an edit of a change record. */
