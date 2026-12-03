@@ -687,7 +687,9 @@ fn an_uncommitted_grant_admits_nothing_and_the_same_grant_committed_admits() {
     personal.write("bypasses/handmade.json", &record);
     let uncommitted = personal.check(WIP, CHANGE);
     assert_eq!(uncommitted["admitted"], false, "{uncommitted}");
-    let why = uncommitted["ignored"][0]["why"].as_str().unwrap_or_default();
+    let why = uncommitted["ignored"][0]["why"]
+        .as_str()
+        .unwrap_or_default();
     assert!(why.contains("committed"), "{uncommitted}");
     let (code, listed) = personal.bypass("list", &[]);
     assert_eq!(code, 0, "{listed}");
@@ -710,18 +712,56 @@ fn an_uncommitted_grant_admits_nothing_and_the_same_grant_committed_admits() {
 fn a_committed_grant_whose_fields_grant_would_not_write_admits_nothing_and_writes_no_effect() {
     let personal = Personal::committing(&["bypass", "plans"]);
     let bad = [
-        (WIP, "/changes/b0", "process", json!({"by": {"person": "owner"}})),
-        (WIP, "/changes/b1", "process", json!({"by": {"session": SESSION, "person": "owner"}})),
-        (WIP, "/changes/b2", "process", json!({"question": "/projects/bypass/questions/q"})),
-        (WIP, "/changes/b3", "process", json!({"change": "/changes/z"})),
-        (UNMET, "/changes/b4#owner-approval@r1", "owner", json!({"by": {"person": "owner"}})),
-        (UNMET, "/changes/b5#owner-approval@r1", "owner", json!({"question": null})),
-        (CREDENTIAL, "/notes/b6@fingerprint-1", "leak", json!({"finding": "fingerprint-2"})),
+        (
+            WIP,
+            "/changes/b0",
+            "process",
+            json!({"by": {"person": "owner"}}),
+        ),
+        (
+            WIP,
+            "/changes/b1",
+            "process",
+            json!({"by": {"session": SESSION, "person": "owner"}}),
+        ),
+        (
+            WIP,
+            "/changes/b2",
+            "process",
+            json!({"question": "/projects/bypass/questions/q"}),
+        ),
+        (
+            WIP,
+            "/changes/b3",
+            "process",
+            json!({"change": "/changes/z"}),
+        ),
+        (
+            UNMET,
+            "/changes/b4#owner-approval@r1",
+            "owner",
+            json!({"by": {"person": "owner"}}),
+        ),
+        (
+            UNMET,
+            "/changes/b5#owner-approval@r1",
+            "owner",
+            json!({"question": null}),
+        ),
+        (
+            CREDENTIAL,
+            "/notes/b6@fingerprint-1",
+            "leak",
+            json!({"finding": "fingerprint-2"}),
+        ),
     ];
     for (at, (gate, scope, class, fields)) in bad.iter().enumerate() {
         let mut record: Value =
             serde_json::from_str(&grant_record(gate, scope, class, fields)).unwrap();
-        record.as_object_mut().unwrap().retain(|_, value| !value.is_null());
+        record
+            .as_object_mut()
+            .unwrap()
+            .retain(|_, value| !value.is_null());
         personal.commit_grant(&format!("bypasses/bad-{at}.json"), &record.to_string());
         let check = personal.check(gate, scope);
         assert_eq!(check["admitted"], false, "{fields}: {check}");
@@ -731,7 +771,10 @@ fn a_committed_grant_whose_fields_grant_would_not_write_admits_nothing_and_write
     assert_eq!(personal.pending(), Vec::<String>::new());
     let (code, listed) = personal.bypass("list", &[]);
     assert_eq!(code, 0, "{listed}");
-    let rows = listed["data"]["output"]["grants"].as_array().unwrap().clone();
+    let rows = listed["data"]["output"]["grants"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(rows.len(), bad.len(), "{listed}");
     assert!(rows.iter().all(|row| row["state"] == "invalid"), "{listed}");
     let ok = grant_record(WIP, "/changes/ok", "process", &json!({}));
@@ -759,12 +802,19 @@ fn a_forged_approval_leaves_its_grant_pending_and_list_still_lists_every_grant()
     personal.commit_grant(&format!("effects/seen/{effect}.json"), &forged.to_string());
     let (code, listed) = personal.bypass("list", &[]);
     assert_eq!(code, 0, "{listed}");
-    let rows = listed["data"]["output"]["grants"].as_array().unwrap().clone();
+    let rows = listed["data"]["output"]["grants"]
+        .as_array()
+        .unwrap()
+        .clone();
     let state = |path: &Value| {
         let row = rows.iter().find(|row| &row["path"] == path).unwrap();
         (row["state"].clone(), row["why"].is_string())
     };
-    assert_eq!(state(&process["path"]), (json!("active"), false), "{listed}");
+    assert_eq!(
+        state(&process["path"]),
+        (json!("active"), false),
+        "{listed}"
+    );
     assert_eq!(state(&leaked["path"]), (json!("pending"), true), "{listed}");
     let check = personal.check(CREDENTIAL, NOTE);
     assert_eq!(check["admitted"], false, "{check}");
@@ -790,7 +840,10 @@ fn grant_refuses_a_finding_that_is_not_the_scopes_pin_and_records_the_pin_as_the
     differs["finding"] = json!("fingerprint-2");
     let (code, refused) = personal.grant_json(&differs);
     assert_ne!(code, 0);
-    assert_eq!(refused["code"], "bypass::grant::finding_differs", "{refused}");
+    assert_eq!(
+        refused["code"], "bypass::grant::finding_differs",
+        "{refused}"
+    );
     assert_eq!(personal.bypasses(), Vec::<String>::new());
     let granted = personal.granted(&input(CREDENTIAL, NOTE));
     let record = personal.record(granted["path"].as_str().unwrap()).unwrap();
@@ -805,7 +858,10 @@ fn grant_refuses_a_change_that_is_not_the_scopes_and_records_the_scopes_change()
     differs["change"] = json!("/changes/z");
     let (code, refused) = personal.grant_json(&differs);
     assert_ne!(code, 0);
-    assert_eq!(refused["code"], "bypass::grant::change_differs", "{refused}");
+    assert_eq!(
+        refused["code"], "bypass::grant::change_differs",
+        "{refused}"
+    );
     assert_eq!(personal.bypasses(), Vec::<String>::new());
     let mut same = input(UNMET, scope);
     same["change"] = json!(CHANGE);
@@ -826,7 +882,10 @@ fn grant_refuses_a_board_session_that_is_not_the_host_session_and_records_the_ho
         "",
     );
     assert_ne!(code, 0);
-    assert_eq!(refused["code"], "bypass::grant::session_differs", "{refused}");
+    assert_eq!(
+        refused["code"], "bypass::grant::session_differs",
+        "{refused}"
+    );
     assert_eq!(personal.bypasses(), Vec::<String>::new());
     let (code, granted) = personal.call_bypass_with(
         "grant",
@@ -848,7 +907,10 @@ fn a_process_grant_on_a_board_that_does_not_commit_says_so_and_admits_once_commi
     let personal = Personal::enabling(&["bypass"]);
     let granted = personal.grant(&flags(WIP, CHANGE));
     assert_eq!(granted["state"], "uncommitted", "{granted}");
-    assert!(granted["next"].as_str().unwrap().contains("commit"), "{granted}");
+    assert!(
+        granted["next"].as_str().unwrap().contains("commit"),
+        "{granted}"
+    );
     assert_eq!(personal.check(WIP, CHANGE)["admitted"], false);
     personal.commit_all();
     assert_eq!(personal.check(WIP, CHANGE)["admitted"], true);

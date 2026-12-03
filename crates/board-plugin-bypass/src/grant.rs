@@ -114,14 +114,15 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         .expect("checked refuses a code that is no gate")
         .into();
     let change = given(
-        "change",
+        ("change", "bypass::grant::change_differs"),
         input.change.as_deref(),
         scope_change(&input.scope),
         &input.scope,
     )?;
     let finding = if class == Class::Leak {
         let pin = board_model::bypass_pin(&input.gate, &input.scope);
-        given("finding", input.finding.as_deref(), pin, &input.scope)?
+        let field = ("finding", "bypass::grant::finding_differs");
+        given(field, input.finding.as_deref(), pin, &input.scope)?
     } else {
         input.finding.clone()
     };
@@ -242,9 +243,9 @@ fn checked(input: &Input) -> Result<(), PluginError> {
 }
 
 /// `given` when it equals `named`, `named` when `given` is left out, or
-/// `bypass::grant::<field>_differs` when the two differ.
+/// the refusal `code` when the two differ.
 fn given(
-    field: &str,
+    (field, code): (&str, &str),
     given: Option<&str>,
     named: Option<&str>,
     scope: &str,
@@ -252,7 +253,7 @@ fn given(
     match (given, named) {
         (Some(given), Some(named)) if given != named => {
             let mut differs = refusal(
-                &format!("bypass::grant::{field}_differs"),
+                code,
                 format!("--{field} is {given}, and the scope {scope} names {named}"),
                 &[(field, given), ("scope", scope)],
             );
