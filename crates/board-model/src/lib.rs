@@ -2,6 +2,7 @@
 
 mod app;
 mod attachment;
+mod bypass;
 mod code;
 mod conflict;
 mod effect;
@@ -26,6 +27,10 @@ mod ui;
 
 pub use crate::app::{BINARY_NAME, DISPLAY_NAME};
 pub use crate::attachment::{ATTACHMENT_TYPE, Attachment, Digest, media_type};
+pub use crate::bypass::{
+    Class as BypassClass, FLOW_CHECK, GATES as BYPASS_GATES, Gate as BypassGate,
+    Kind as BypassKind, class as bypass_class,
+};
 pub use crate::code::Code;
 pub use crate::conflict::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Side, Version,
