@@ -256,13 +256,17 @@ fn closing(tasks: &[&str], closes: &str) -> Changes {
     for each in tasks {
         board.write(each.trim_start_matches('/'), &task("open"));
     }
+    let (head, report) = board.reviewed_head();
+    let mut records: Vec<&str> = tasks.to_vec();
+    records.push(report);
     board.write("changes/merged/plans/1.md", &landing_plan(closes));
     board.change_at(
         "changes/merged.json",
         "land",
         &json!({
             "pull_request": pull(1),
-            "records": tasks,
+            "head": head,
+            "records": records,
             "plan": "/changes/merged/plans/1.md",
         }),
     );
@@ -352,7 +356,8 @@ fn a_refused_close_leaves_the_change_in_land_through_sync_and_a_rerun_moves_it()
 }
 
 /// The development flow's version whose land phase has no pull-request
-/// check, so a change on it reaches done with no pull request.
+/// check, so a change on it reaches done with no pull request, and no
+/// review-covered check, since the change records no head.
 const PULLLESS_FLOW: &str = "/flows/development/7ea3000000000001";
 
 #[test]
@@ -368,7 +373,7 @@ fn advance_into_done_with_no_pull_request_closes_no_task_and_refuses_while_a_nam
     land["checks"]
         .as_array_mut()
         .unwrap()
-        .retain(|check| check["id"] != "pull-request");
+        .retain(|check| check["id"] != "pull-request" && check["id"] != "review-covered");
     let version = format!("{}.json", PULLLESS_FLOW.trim_start_matches('/'));
     board.write(&version, &flow.to_string());
     board.write("tasks/left.md", &task("open"));

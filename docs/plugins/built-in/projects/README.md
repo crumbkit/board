@@ -27,13 +27,21 @@ holds its remote and no local path.
 
 ## Reading through other plugins
 
-`show` fills its task section from `tasks.tree` and its question section
-from `plans.open`, through `Host::call`, so the rules for what a task tree
-holds and which questions wait stay in those plugins. When a call is
-refused, its section is `{unavailable: <code>}` and the other sections
-still return. `list` makes one `plans.open` call for the whole board and
-reads no task tree, so its cost does not grow with the number of projects
-or tasks. When `plans.open` stops at its limit and says it left questions
+`show` fills its task section from `tasks.tree`, its question section
+from `plans.open` and its workspace section from `places.list`, through
+`Host::call`, so the rules for what a task tree holds, which questions
+wait and which workspaces join a project stay in those plugins. When a
+call is refused, its section is `{unavailable: <code>}` and the other
+sections still return. `list` makes one `plans.open` call for the whole
+board and one `tasks.tree` call per root task, so its task counts match
+`show`'s, and its cost grows with the number of root tasks.
+
+A repository row lists the mounts of this board whose clone follows it.
+The plugin reads each mount's clone through `refs` and its origin through
+`Host::clone_origin`, which reads git's config without starting a
+process, and compares the origin's stored form with the remote the
+repository record holds. board-repos keeps that reading
+(`board_repos::followed`), which the changes plugin's WIP limit also uses. When `plans.open` stops at its limit and says it left questions
 out, `list` gives each project a null question count and `show` gives
 `{unavailable: "projects::questions::truncated"}`, so no count reads part
 of the questions as all of them.

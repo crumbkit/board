@@ -20,11 +20,12 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
             &json!({"decision": "Agreed.", "decides": RECORD, "by": {"person": PERSON}}),
         ),
     );
+    let (head, report) = board.reviewed_head();
     board.change_at(
         "changes/t.json",
         "land",
-        &json!({"route": "owner", "records": [board.approved(), RECORD, "/decisions/data"],
-                "pull_request": "https://github.com/o/r/pull/7"}),
+        &json!({"route": "owner", "records": [board.approved(), RECORD, "/decisions/data", report],
+                "head": head, "pull_request": "https://github.com/o/r/pull/7"}),
     );
     board.write("changes/t/plans/1.md", &format!("{PLAN}{TESTED}"));
     let mut plan = board.read("changes/t/plans/1.json");
