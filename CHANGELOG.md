@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Enabling a renamed plugin by its current name, on a board whose
+  `.board/board.json` lists only a former name (such as `attention` for
+  `orders`, or `controls` for `rules`), now writes the current name in
+  place of the former entry, so the `board::plugin::former_name` warning
+  stops. `upgrade apply` does the same when it enables such a plugin. The
+  warning now says that enabling the plugin writes its name in place of
+  the former one.
+
 - A new built-in plugin, `bypass`, gives every gate one way past it.
   `board bypass grant --gate <code> --scope <scope> --reason <at least 20
   words> --confirm 'I bypass <code> for <scope>'` writes a

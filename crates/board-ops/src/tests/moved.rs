@@ -173,19 +173,76 @@ fn a_former_name_enables_the_renamed_plugin_under_that_name_with_every_schema_it
     }
 }
 
+/// A board whose `.board/board.json` lists `plugins`, which commits.
+fn listing(plugins: &[&str]) -> Scenario {
+    let scenario = board();
+    scenario.identified();
+    let config = serde_json::json!({"$type": "board/config/v1", "plugins": plugins});
+    scenario.write(".board/board.json", Item::File(&config.to_string()));
+    scenario
+}
+
+/// Enables the plugin `given` in `scenario`, with `Retyped` built in.
+fn enable(scenario: &Scenario, given: &str) -> crate::EnableReport {
+    let mut board = open(scenario);
+    board.build_in(&RETYPED);
+    board
+        .plugin_enable(None, None, &given.parse().unwrap(), &[])
+        .unwrap()
+}
+
+/// The `plugins` that `.board/board.json` lists.
+fn plugins(scenario: &Scenario) -> Value {
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    serde_json::from_str::<Value>(&config).unwrap()["plugins"].clone()
+}
+
 #[test]
-fn enabling_a_renamed_plugin_by_either_name_keeps_the_one_name_the_board_lists() {
-    for (listed, given) in [("controls", "rules"), ("rules", "controls")] {
-        let scenario = board();
-        scenario.identified();
-        let config = format!(r#"{{"$type": "board/config/v1", "plugins": ["{listed}"]}}"#);
-        scenario.write(".board/board.json", Item::File(&config));
-        let mut board = open(&scenario);
-        board.build_in(&RETYPED);
-        let given = given.parse().unwrap();
-        board.plugin_enable(None, None, &given, &[]).unwrap();
-        let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
-        let config: Value = serde_json::from_str(&config).unwrap();
-        assert_eq!(config["plugins"], serde_json::json!([listed]), "{given}");
-    }
+fn enabling_a_renamed_plugin_by_its_name_writes_that_name_in_place_of_the_former_one_listed() {
+    let scenario = listing(&["controls"]);
+    enable(&scenario, "rules");
+    assert_eq!(plugins(&scenario), serde_json::json!(["rules"]));
+    let (_, subject) = scenario.history().remove(0);
+    assert_eq!(subject, "Enable the rules plugin");
+}
+
+#[test]
+fn enabling_a_renamed_plugin_by_its_former_name_keeps_the_former_name_listed() {
+    let scenario = listing(&["controls"]);
+    enable(&scenario, "controls");
+    assert_eq!(plugins(&scenario), serde_json::json!(["controls"]));
+}
+
+#[test]
+fn enabling_a_renamed_plugin_by_its_former_name_where_its_name_is_listed_writes_no_board_json() {
+    let scenario = listing(&["rules"]);
+    let before = std::fs::read(scenario.workdir().join(".board/board.json")).unwrap();
+    let report = enable(&scenario, "controls");
+    let config = std::fs::read(scenario.workdir().join(".board/board.json")).unwrap();
+    assert_eq!(config, before);
+    assert!(
+        !(report.put.writes.iter()).any(|write| write.display.to_string().contains(".board/board")),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn the_name_written_in_place_of_a_former_name_keeps_that_entrys_position() {
+    let scenario = listing(&["tasks", "controls", "evals"]);
+    enable(&scenario, "rules");
+    assert_eq!(
+        plugins(&scenario),
+        serde_json::json!(["tasks", "rules", "evals"])
+    );
+}
+
+#[test]
+fn a_second_enable_by_the_name_written_in_place_of_a_former_name_writes_nothing() {
+    let scenario = listing(&["controls"]);
+    enable(&scenario, "rules");
+    let commits = scenario.history().len();
+    let again = enable(&scenario, "rules");
+    assert!(again.put.writes.is_empty(), "{again:?}");
+    assert_eq!(scenario.history().len(), commits);
+    assert_eq!(plugins(&scenario), serde_json::json!(["rules"]));
 }
