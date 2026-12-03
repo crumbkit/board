@@ -4,6 +4,7 @@ missing  artifacts            skills/artifacts
 missing  attention            skills/attention
 missing  autosync             skills/autosync
 missing  boundary             skills/boundary
+missing  bypass               skills/bypass
 missing  changes              skills/changes
 missing  evals                skills/evals
 missing  flow                 skills/flow

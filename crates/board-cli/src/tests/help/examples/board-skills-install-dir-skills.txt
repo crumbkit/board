@@ -4,6 +4,7 @@ written  artifacts            skills/artifacts
 written  attention            skills/attention
 written  autosync             skills/autosync
 written  boundary             skills/boundary
+written  bypass               skills/bypass
 written  changes              skills/changes
 written  evals                skills/evals
 written  flow                 skills/flow
