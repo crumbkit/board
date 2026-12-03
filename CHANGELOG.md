@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A release installs gitleaks on each runner before its install check, which
+  runs `board put`, so a tag publishes again. `bin/install-gitleaks` pins
+  gitleaks' Intel macOS archive and installs it to `/usr/local/bin`, where
+  board on an Intel Mac looks for it.
 - A plan may answer `gates` none, tightens or loosens, and leaving it out
   answers none. In the development flow, a plan whose paths reach the
   repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan
