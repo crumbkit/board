@@ -376,6 +376,10 @@ Refusals:
   signed-rounds file lists any board or cannot be trusted, so no gate would
   read the owner's approval
   (docs/architecture/writes/signed-rounds/README.md). gh does not run.
+- `github::merge::other_pull`: `merge --change` was given a `--number`
+  that none of the change's pull request records names, while the owner's
+  signed-rounds file lists any board or cannot be trusted. gh does not
+  run. Leave `--number` out or attach the pull request to the change.
 - `github::push::default_branch`: `push` or `pr-create` would push GitHub's
   default branch, of origin's repository or of the one an `insteadOf`
   rewrite pushes to, or gh or git cannot name it, while the owner's

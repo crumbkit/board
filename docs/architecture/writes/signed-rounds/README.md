@@ -123,7 +123,9 @@ its owner checks stay unmet.
      reflowed to it, or one on a stored flow version without an owner
      check cannot merge without his signature;
    - `github merge` without `--change` refuses with
-     `github::merge::no_change` before gh runs, since it reads no gate;
+     `github::merge::no_change` before gh runs, since it reads no gate,
+     and with `--change` a `--number` the change's pull requests do not
+     name refuses with `github::merge::other_pull` before gh runs;
    - `github push` and `pr-create` refuse with
      `github::push::default_branch` before git pushes when the branch is
      the default branch on GitHub of the repository origin names, or of
@@ -239,6 +241,7 @@ checks. A mount written and removed again between the reading and
 | the effect run: `github push`, `pr-create`, `merge` | the caller | n/a | n/a | every board on while any board is listed |
 | change's flow or stored flow version | board writers | n/a | n/a | `signed-approval` judged in a sending effect |
 | `github merge` input without `--change` | the caller | refused, `github::merge::no_change`, before gh | n/a | n/a |
+| `github merge --number` of a pull request the change does not record | the caller | n/a | n/a | refused, `github::merge::other_pull`, before gh |
 | default branch from GitHub, and the `HEAD` of the repository an `insteadOf` rewrite pushes to | GitHub; the caller writes the rewrite | push refused, before git | push refused | push of that branch refused, before git |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
@@ -320,4 +323,12 @@ check's detail and remedy name the board's state.
   and can push to the default branch or merge a pull request whatever
   signed rounds say. Only a GitHub ruleset on the default branch closes
   that.
+- A process that confines Board, such as with `sandbox-exec` or a seccomp
+  filter, can make the open of the owner's file fail as if it were
+  missing, and so every board reads off. The owner accepted this limit
+  (/projects/board/decisions/20261203T2047Z-7863).
+- The owner's signature binds the plan revision, not the head that
+  merges: in land, `changes attach --head` can move the change's head, and
+  `github merge` merges the pull request at that head with gh's
+  `--match-head-commit`.
 - The tests do not prove that agents leave the file alone.

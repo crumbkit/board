@@ -32,7 +32,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `plugin`, `skills` | see docs/plugins.md |
 | `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`, `unbound`; each refuses before writing (cannot write); see docs/architecture/writes/rounds/README.md |
 | `changes::signed_rounds` | `unreadable` (warns), `moved` (harmful) |
-| `github::merge`, `github::push` | `no_change`, `default_branch`; each refuses before gh or git sends (cannot write); see docs/architecture/writes/signed-rounds/README.md |
+| `github::merge`, `github::push` | `no_change`, `other_pull`, `default_branch`; each refuses before gh or git sends (cannot write); see docs/architecture/writes/signed-rounds/README.md |
 | `changes::approve` | `too_long`, `hidden_character`, `unshown`; each refuses before asking the owner (cannot write); see docs/architecture/writes/rounds/README.md |
 | `share::to` | `other_board` (cannot write); see plugins/share/README.md |
 | `plans::ask` | `unread_reference`, `wrong_reference`, `unknown_difference`, `repeated_difference`: an option's `approves`, `clears` or `refs` names no record, a record of another type, a difference id its conformance record does not list, or one it gives to two differences; refuses before writing (cannot write); see plugins/plans/README.md |

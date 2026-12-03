@@ -2,6 +2,7 @@
 //! lists any board or Board cannot trust it
 //! (docs/architecture/writes/signed-rounds/README.md): `merge` merges only a
 //! named change, whose land gate then holds the signed-approval check, and
+//! only a pull request that change records, and
 //! `push` and `pr-create` push no default branch, so no Board command sends
 //! code to GitHub's default branch without the owner's signature. With no
 //! board listed, all three behave as before. merge.rs is already over 400
@@ -36,6 +37,44 @@ pub(crate) fn merge_names_a_change(host: &dyn Host) -> Result<(), PluginError> {
              merged, so run the merge again with --change /changes/<name>"
         ),
         json!({}),
+    ))
+}
+
+/// The code `merge --change` refuses with when `--number` names a pull
+/// request the change does not record.
+pub(crate) const OTHER_PULL: &str = "github::merge::other_pull";
+
+/// Refuses with [`OTHER_PULL`] while the owner's file lists any board or
+/// cannot be trusted, before gh runs, when `number` is not among the pull
+/// requests of `change`, which `named` reads: the change's gate judged the
+/// change, so the pull request merged must be its own.
+pub(crate) fn merge_names_its_pull(
+    host: &dyn Host,
+    change: &str,
+    number: u64,
+    named: impl FnOnce() -> Result<Vec<u64>, PluginError>,
+) -> Result<(), PluginError> {
+    let Some(why) = host.signed_rounds_file().binding() else {
+        return Ok(());
+    };
+    let named = named()?;
+    if named.contains(&number) {
+        return Ok(());
+    }
+    let list: Vec<String> = named.iter().map(|each| format!("#{each}")).collect();
+    let recorded = if list.is_empty() {
+        "records no pull request of this repository".to_owned()
+    } else {
+        format!("records {}", list.join(", "))
+    };
+    Err(error(
+        OTHER_PULL,
+        format!(
+            "--number {number} is not a pull request of {change}, which {recorded}, and {why}, \
+             so Board merges only the pull request of the change whose gate it judged; nothing \
+             was merged, so leave --number out or attach the pull request to the change"
+        ),
+        json!({"number": number, "change": change, "pulls": named}),
     ))
 }
 

@@ -438,3 +438,34 @@ fn while_any_board_is_listed_push_through_an_insteadof_alias_refuses_the_default
     assert_eq!(ran.code, 0, "{document}");
     assert_eq!(desk.remote_head("feature"), Some(sha));
 }
+
+/// Reviewer A6's low: `github merge --change` merged the `--number` it was
+/// given without checking that the change records that pull request.
+/// While a board is listed, a number the change's pulls do not name is
+/// refused with `github::merge::other_pull` before gh merges, and the
+/// change stays in land. The twins: the change's own pull request 12
+/// merges, and with no board listed number 99 merges as before.
+#[test]
+fn while_any_board_is_listed_merge_of_a_change_refuses_a_number_its_pulls_do_not_name_and_merges_its_own()
+ {
+    let desk = labelled_in("land");
+    super::merge::pulls(&desk, true);
+    desk.list_boards(&[desk.personal.workdir()]);
+    sign_the_approval(&desk);
+    let mut other = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
+    other[1] = "99";
+    let (ran, document) = desk.call("merge", &other);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::other_pull", "{document}");
+    assert_eq!(desk.gh_calls(), 0);
+    assert_eq!(desk.record(CHANGE).unwrap()["phase"], "land");
+    assert_eq!(merge_misses(&desk), Vec::<Value>::new());
+    assert_eq!(desk.record(CHANGE).unwrap()["phase"], "done");
+    let twin = labelled_in("land");
+    super::merge::pulls(&twin, true);
+    twin.list_boards(&[]);
+    let (ran, document) = twin.call("merge", &other);
+    assert_eq!(ran.code, 0, "{document}");
+    let merged = twin.gh_file("gh-merge-argv.txt");
+    assert!(merged.lines().any(|line| line == "99"), "{merged}");
+}

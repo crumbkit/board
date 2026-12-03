@@ -333,7 +333,8 @@
   lapse rules keep. So a change on the `small` flow, or on a stored flow
   version without an owner check, cannot merge without his signature.
   `github merge` without `--change` then refuses with
-  `github::merge::no_change`, and `github push` and `pr-create` refuse with
+  `github::merge::no_change`, a `--number` its change does not record
+  with `github::merge::other_pull`, and `github push` and `pr-create` refuse with
   `github::push::default_branch` when they would push GitHub's default
   branch, of origin's repository or of the one an `insteadOf` rewrite
   pushes to, or gh or git cannot name it; with no board listed all three behave as
