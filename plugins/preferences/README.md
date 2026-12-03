@@ -80,12 +80,17 @@ The full text: the rule, why the owner wants it, and how to apply it.
   on a near subject. Every check runs before the one put.
 - `migrate [--yes]` lists each untyped file of the board the call opened
   in `files`, with its legacy `scope` and what it `becomes`, and each file
-  it cannot type in `refused`, which includes each file Board's own check
-  of the rewritten file refuses. With `--yes` it writes them all in one bulk
+  it cannot type in `refused`, with the reason in `why`. A file is refused
+  when Board's own check of the rewritten file refuses it, or when it holds
+  a line the standard layout has no place for, such as a comment, a blank
+  line, an unknown key or a value over several lines; `why` gives that
+  line's number, counting the opening `---` as line 1, and its text. With
+  `--yes` it rewrites each file in the layout `write` renders for the same
+  preference, keeping the file's own date and its body's text, in one bulk
   commit, or refuses and writes nothing when any file is refused. A scope
   that names the board becomes `when.board` with the board's id, and is
-  refused when the board holds none. `typed`
-  counts the files already typed, which it leaves.
+  refused when the board holds none. `typed` counts the files already
+  typed, which it leaves.
 
 ## Codes
 

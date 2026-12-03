@@ -476,24 +476,38 @@ fn a_credential_is_found_and_ordinary_words_are_not() {
 
 const LEGACY: &str = "---\nname: ask-once\ndescription: \"Ask: one question.\"\nscope: all\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n";
 
+/// What `write` renders for LEGACY's preference on LEGACY's own date, with
+/// `when` in place of `{when}`.
+fn standard(when: &str) -> String {
+    format!(
+        "---\n$type: preferences/preference/v1\nname: ask-once\ndescription: \"Ask: one question.\"\ndate: 2026-11-22\n{when}priority: high\nroles: [\"lead\"]\n---\n\nBody with --- inside.\n"
+    )
+}
+
 #[test]
-fn migration_adds_the_type_and_turns_scope_into_a_condition_on_the_board_s_id_keeping_every_other_byte()
+fn migration_writes_the_layout_write_renders_on_the_file_s_own_date_and_turns_scope_into_a_condition_on_the_board_s_id()
  {
     let (text, scope, becomes) = migrated(LEGACY, "ask-once", "personal", Some(HOME)).unwrap();
     assert_eq!((scope.as_str(), becomes.as_str()), ("all", "no when"));
-    assert_eq!(
-        text,
-        "---\n$type: preferences/preference/v1\nname: ask-once\ndescription: \"Ask: one question.\"\npriority: high\nroles: [lead]\ndate: 2026-11-22\n---\n\nBody with --- inside.\n"
-    );
+    assert_eq!(text, standard(""));
     let personal = LEGACY.replace("scope: all", "scope: personal");
     let (text, _, becomes) = migrated(&personal, "ask-once", "personal", Some(HOME)).unwrap();
     assert_eq!(becomes, format!("when.board: [{HOME}]"));
-    assert!(
-        text.contains(&format!("\nwhen:\n  board: [{HOME}]\npriority: high\n")),
-        "{text}"
+    assert_eq!(text, standard(&format!("when:\n  board: [\"{HOME}\"]\n")));
+    // The same bytes `write` renders for the record the file reads as.
+    let mut record: PreferenceRecord =
+        serde_json::from_value(board_model::frontmatter(text.as_bytes()).unwrap().unwrap())
+            .unwrap();
+    record.description = "Ask: one question.".to_owned();
+    assert_eq!(render(&record, "Body with --- inside."), text);
+    // Any order of keys and an unquoted description come out the same.
+    let shuffled = "---\ndate: 2026-11-22\nroles: [lead]\nscope: all\ndescription: 'Ask: one question.'\npriority: high\nname: ask-once\n---\n\nBody with --- inside.\n";
+    assert_eq!(
+        migrated(shuffled, "ask-once", "personal", Some(HOME))
+            .unwrap()
+            .0,
+        standard("")
     );
-    let read = board_model::frontmatter(text.as_bytes()).unwrap().unwrap();
-    assert_eq!(read["when"], json!({"board": [HOME]}));
     let studio = LEGACY.replace("scope: all", "scope: studio");
     assert_eq!(
         migrated(&studio, "ask-once", "studio", Some(STUDIO))
@@ -530,17 +544,72 @@ fn migration_refuses_each_file_a_record_cannot_hold() {
     assert!(refused(LEGACY, "ask-twice").contains("is not its file's name"));
     assert!(refused(&LEGACY.replace("scope: all\n", ""), "ask-once").contains("no scope"));
     assert!(refused(&LEGACY.replace("date: 2026-11-22\n", ""), "ask-once").contains("no date"));
-    assert!(
-        refused(
-            &LEGACY.replace("scope: all", "scope: all\nload: always"),
-            "ask-once"
-        )
-        .contains("load")
-    );
-    let multiline = LEGACY.replace("\"Ask: one question.\"", "|\n  Ask one.\n  Then wait.");
-    assert!(refused(&multiline, "ask-once").contains("more than one line"));
     assert!(refused("No frontmatter.\n", "ask-once").contains("no frontmatter"));
     assert!(refused("---\nname: x\n", "x").contains("no closing"));
+}
+
+/// Each line the standard layout has no place for refuses the file, naming
+/// the line by its number in the file, where the opening `---` is line 1.
+/// The same file without that line migrates.
+#[test]
+fn migration_refuses_a_line_the_layout_cannot_carry_naming_it_and_admits_the_file_without_it() {
+    let cases = [
+        (
+            "scope: all\n",
+            "scope: all\n# kept until the review\n",
+            "line 5",
+            "comment",
+        ),
+        ("scope: all\n", "scope: all\n\n", "line 5", "blank"),
+        (
+            "scope: all\n",
+            "scope: all\nload: always\n",
+            "line 5",
+            "load",
+        ),
+        (
+            "scope: all\n",
+            "scope: all # everywhere\n",
+            "line 4",
+            "comment",
+        ),
+        (
+            "roles: [lead]\n",
+            "roles: [lead] # for now\n",
+            "line 6",
+            "comment",
+        ),
+        (
+            "description: \"Ask: one question.\"\n",
+            "description: |\n  Ask: one question.\n",
+            "line 3",
+            "more than one line",
+        ),
+        (
+            "roles: [lead]\n",
+            "roles:\n  - lead\n",
+            "line 6",
+            "more than one line",
+        ),
+    ];
+    for (line, replaced, number, why) in cases {
+        let text = LEGACY.replace(line, replaced);
+        let refused = migrated(&text, "ask-once", "personal", Some(HOME)).unwrap_err();
+        assert!(
+            refused.contains(number) && refused.contains(why),
+            "{replaced:?}: {refused}"
+        );
+        assert!(
+            migrated(
+                &text.replace(replaced, line),
+                "ask-once",
+                "personal",
+                Some(HOME)
+            )
+            .is_ok(),
+            "{replaced:?}"
+        );
+    }
 }
 
 #[test]

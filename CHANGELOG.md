@@ -499,7 +499,9 @@
   credential, a refinement that does not narrow its parent and a near
   subject without `replaces` or `new`, and `preferences migrate` lists the
   untyped preference files of a board, refuses in the dry run each file
-  Board's check would refuse, and, with `--yes`, types them all in one
+  Board's check would refuse or that holds a line the standard layout has
+  no place for, naming the line, and, with `--yes`, rewrites them all in
+  the layout `write` renders, on each file's own date, in one
   commit. `when.board` names a board by its id, so two boards whose
   folders share a name stay apart. A session in a directory that no board
   holds, or in a board that holds no id, gets no board facet, so only the

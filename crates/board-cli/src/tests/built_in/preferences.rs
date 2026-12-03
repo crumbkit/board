@@ -557,9 +557,9 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
     let after = std::fs::read_to_string(home.join("preferences/b-personal.md")).unwrap();
     assert_eq!(
         after,
-        before
-            .replacen("---\n", "---\n$type: preferences/preference/v1\n", 1)
-            .replace("scope: personal\n", &on_board(HOME_ID))
+        format!(
+            "---\n$type: preferences/preference/v1\nname: b-personal\ndescription: \"Rule b-personal.\"\ndate: 2026-11-22\nwhen:\n  board: [\"{HOME_ID}\"]\n---\n\nWhy b-personal.\n"
+        )
     );
     let again = personal.answered(home, "migrate", &json!({}));
     assert_eq!(
@@ -589,6 +589,66 @@ fn migrate_lists_what_it_would_write_refuses_with_any_file_it_cannot_type_and_wr
             ("typed", "personal")
         ])
     );
+}
+
+/// A file holding a line the standard layout has no place for is refused
+/// in the dry run with that line, and `--yes` writes nothing. Without the
+/// line, `--yes` rewrites each file in the bytes `write` renders for the
+/// same preference, on the file's own date.
+#[test]
+fn migrate_refuses_a_line_the_layout_has_no_place_for_and_without_it_writes_what_write_renders() {
+    let (personal, _parent, _team) = boards();
+    let home = personal.board.workdir();
+    let commented =
+        legacy("e-comment", "all").replace("scope: all\n", "scope: all\n# until the review\n");
+    personal
+        .write(
+            "preferences/b-personal.md",
+            &legacy("b-personal", "personal"),
+        )
+        .write("preferences/e-comment.md", &commented);
+    let dry = personal.answered(home, "migrate", &json!({}));
+    assert_eq!(dry["refused"][0]["path"], "/preferences/e-comment.md");
+    assert!(
+        (dry["refused"][0]["why"].as_str().unwrap()).contains("line 5, `# until the review`"),
+        "{dry}"
+    );
+    let (code, refused) = personal.preferences(home, false, "migrate", &json!({"yes": true}));
+    assert_ne!(code, 0);
+    assert!(
+        (refused["message"].as_str().unwrap()).contains("/preferences/e-comment.md: line 5"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join("preferences/b-personal.md")).unwrap(),
+        legacy("b-personal", "personal")
+    );
+
+    personal.write("preferences/e-comment.md", &legacy("e-comment", "all"));
+    let applied = personal.answered(home, "migrate", &json!({"yes": true}));
+    assert_eq!(applied["applied"], true, "{applied}");
+    let after = std::fs::read_to_string(home.join("preferences/b-personal.md")).unwrap();
+    assert_eq!(
+        after,
+        format!(
+            "---\n$type: preferences/preference/v1\nname: b-personal\ndescription: \"Rule b-personal.\"\ndate: 2026-11-22\nwhen:\n  board: [\"{HOME_ID}\"]\n---\n\nWhy b-personal.\n"
+        )
+    );
+    // write renders the same bytes for the same preference, apart from the
+    // date, which write sets to today.
+    personal.answered(
+        home,
+        "write",
+        &json!({"name": "b-personal", "description": "Rule b-personal.", "text": "Why b-personal.", "when": {"board": [HOME_ID]}}),
+    );
+    let rewritten = std::fs::read_to_string(home.join("preferences/b-personal.md")).unwrap();
+    let date = |text: &str| {
+        (text.lines())
+            .find(|line| line.starts_with("date: "))
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(after.replace(&date(&after), &date(&rewritten)), rewritten);
 }
 
 /// A board that holds no id matches no `when.board`, so its sessions get

@@ -1,11 +1,13 @@
 //! `migrate`: turns each untyped preference file of the board the call
-//! opened into a `preferences/preference/v1` record. It adds `$type` as the
-//! frontmatter's first line and replaces the legacy `scope` line, and keeps
-//! every other byte. Without `yes` it only lists what it would write; with
-//! it, it writes every file in one bulk commit, or nothing when any file
-//! is refused.
+//! opened into a `preferences/preference/v1` record, rewritten in the
+//! layout `write` renders for the same preference on the file's own date.
+//! The legacy `scope` becomes `when` or nothing, and the body keeps its
+//! text. A file holding a line that layout has no place for, such as a
+//! comment, is refused with that line. Without `yes` it only lists what it
+//! would write; with it, it writes every file in one bulk commit, or
+//! nothing when any file is refused.
 
-use board_model::{ID_KEY, LogicalPath, Object};
+use board_model::{LogicalPath, Object};
 use board_ops::{Bulk, Host, PluginError};
 use board_plugin::shape::Record;
 use schemars::JsonSchema;
@@ -15,6 +17,7 @@ use serde_json::{Value, json};
 use crate::records::{MOST_DESCRIPTION, PreferenceRecord};
 use crate::session::{PERSONAL, board_name, personal};
 use crate::store::{UNTYPED, read};
+use crate::write::render;
 use crate::{refusal, refused};
 
 /// The reason the migration's commit gives in its `Board-Bulk:` trailer.
@@ -65,11 +68,56 @@ pub(crate) struct Output {
     left: Vec<crate::store::Skipped>,
 }
 
+/// Why `line` of a legacy frontmatter has no place in the standard
+/// layout, or `None` when the layout carries it: a `key: value` line of a
+/// legacy key whose value fits on the line.
+///
+/// This reads lines, not YAML: it knows only the shapes the home script
+/// wrote, a key at the start of a line and a plain, quoted or flow value.
+/// The YAML parse that follows reads the values; this pass only makes sure
+/// no line holds text that the parse would drop, such as a comment.
+fn uncarried(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return Some("is blank".to_owned());
+    }
+    if trimmed.starts_with('#') {
+        return Some("is a comment".to_owned());
+    }
+    if line.starts_with([' ', '\t', '-']) {
+        return Some("continues a value over more than one line".to_owned());
+    }
+    let Some((key, value)) = line.split_once(':') else {
+        return Some("is not a key and its value".to_owned());
+    };
+    if !LEGACY.contains(&key) {
+        return Some(format!("holds the key {key}, which a preference does not"));
+    }
+    let value = value.trim();
+    if value.is_empty() || value.starts_with(['|', '>']) {
+        return Some("starts a value that spans more than one line".to_owned());
+    }
+    // The text after a quoted or flow value's closing mark, or the whole of
+    // a plain value, where YAML reads ` #` as the start of a comment.
+    let close = match value.chars().next() {
+        Some('"') => value.rfind('"'),
+        Some('\'') => value.rfind('\''),
+        Some('[') => value.rfind(']'),
+        _ => None,
+    };
+    let rest = close.map_or(value, |at| &value[at + 1..]);
+    let comment = match close {
+        Some(_) => rest.trim_start().starts_with('#'),
+        None => rest.contains(" #"),
+    };
+    comment.then(|| "ends in a comment".to_owned())
+}
+
 /// The file `text`, at `/preferences/<stem>.md` in the board named
-/// `board` whose id is `id`, as a typed preference, with its legacy scope
-/// and the condition it becomes; or why it cannot be one. A legacy scope
-/// names a board by the name the home script gave it, and the record
-/// names it by its id.
+/// `board` whose id is `id`, as a typed preference in the layout `write`
+/// renders, with its legacy scope and the condition it becomes; or why it
+/// cannot be one. A legacy scope names a board by the name the home script
+/// gave it, and the record names it by its id.
 pub(crate) fn migrated(
     text: &str,
     stem: &str,
@@ -81,27 +129,29 @@ pub(crate) fn migrated(
     let mut block = None;
     for line in rest.split_inclusive('\n') {
         if line.trim_end() == "---" {
-            block = Some((&rest[..at], &rest[at..]));
+            block = Some((&rest[..at], &rest[at + line.len()..]));
             break;
         }
         at += line.len();
     }
-    let (yaml, after) = block.ok_or("its frontmatter has no closing ---")?;
+    let (yaml, body) = block.ok_or("its frontmatter has no closing ---")?;
+    // The opening --- is line 1, so the frontmatter starts at line 2.
+    for (index, line) in yaml.lines().enumerate() {
+        if let Some(why) = uncarried(line) {
+            return Err(format!(
+                "line {}, `{line}`, {why}, and the standard layout has no place for it",
+                index + 2
+            ));
+        }
+    }
     let typed = format!("---\n$type: {}\n{yaml}---\n", PreferenceRecord::TYPE);
     let value = (board_model::frontmatter(typed.as_bytes()))
         .map_err(|error| format!("its frontmatter does not parse: {error}"))?
         .ok_or("its frontmatter does not parse")?;
-    let fields = value
+    let mut fields = value
         .as_object()
-        .ok_or("its frontmatter is not a mapping")?;
-    if let Some(key) = fields
-        .keys()
-        .find(|key| *key != "$type" && *key != ID_KEY && !LEGACY.contains(&key.as_str()))
-    {
-        return Err(format!(
-            "its frontmatter holds {key}, which a preference does not"
-        ));
-    }
+        .ok_or("its frontmatter is not a mapping")?
+        .clone();
     let text_of = |key: &str| fields.get(key).and_then(Value::as_str);
     let name = text_of("name").ok_or("it has no name")?;
     if name != stem {
@@ -119,10 +169,10 @@ pub(crate) fn migrated(
     if text_of("date").is_none() {
         return Err("it has no date".to_owned());
     }
-    let scope = text_of("scope").ok_or("it has no scope")?;
-    let becomes = match (scope, id) {
-        ("all", _) => String::new(),
-        (named, Some(id)) if named == board => format!("when:\n  board: [{id}]\n"),
+    let scope = text_of("scope").ok_or("it has no scope")?.to_owned();
+    let when = match (scope.as_str(), id) {
+        ("all", _) => None,
+        (named, Some(id)) if named == board => Some(json!({"board": [id]})),
         (named, None) if named == board => {
             return Err(format!(
                 "its scope {named} names this board, which holds no board id to name in \
@@ -135,30 +185,19 @@ pub(crate) fn migrated(
             ));
         }
     };
-    let mut lines = format!("$type: {}\n", PreferenceRecord::TYPE);
-    let mut replaced = false;
-    for line in yaml.split_inclusive('\n') {
-        if !replaced && line.starts_with("scope:") {
-            lines.push_str(&becomes);
-            replaced = true;
-        } else {
-            lines.push_str(line);
-        }
+    fields.remove("scope");
+    if let Some(when) = when {
+        fields.insert("when".to_owned(), when);
     }
-    let written = format!("---\n{lines}{after}");
-    let mut check = (board_model::frontmatter(written.as_bytes()))
-        .map_err(|error| format!("it does not parse once rewritten: {error}"))?
-        .ok_or("it does not parse once rewritten")?;
-    if let Some(object) = check.as_object_mut() {
-        object.remove(ID_KEY);
-    }
-    PreferenceRecord::deserialize(&check)
+    let mut record = PreferenceRecord::deserialize(&Value::Object(fields))
         .map_err(|error| format!("it is no preference once rewritten: {error}"))?;
-    let shown = match id {
-        Some(id) if !becomes.is_empty() => format!("when.board: [{id}]"),
+    record.description = record.description.trim().to_owned();
+    let written = render(&record, body);
+    let shown = match (&record.when, id) {
+        (Some(_), Some(id)) => format!("when.board: [{id}]"),
         _ => "no when".to_owned(),
     };
-    Ok((written, scope.to_owned(), shown))
+    Ok((written, scope, shown))
 }
 
 pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {

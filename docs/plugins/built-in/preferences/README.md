@@ -38,11 +38,16 @@ out. Its budget is 100 ms at p90 (docs/architecture/performance/budgets.md).
 
 ## Migrating
 
-`migrate` adds `$type` to each untyped file of the board the call opened
-and replaces its `scope` line: `all` becomes no `when`, and the board's
-name, as the home script gave it, becomes `when.board` with the board's
-id. A board that holds no id refuses such a file in the dry run. With `yes` it writes them in one bulk commit,
-or nothing when any file is refused. Run it in each board.
+`migrate` rewrites each untyped file of the board the call opened in the
+layout `write` renders for the same preference, keeping the file's own
+date and its body's text. Its `scope` becomes `when`: `all` becomes no
+`when`, and the board's name, as the home script gave it, becomes
+`when.board` with the board's id. A board that holds no id refuses such a
+file in the dry run. The dry run also refuses a file holding a line the
+layout has no place for, such as a comment, a blank line, an unknown key
+or a value over several lines, and names that line. With `yes` it writes
+them in one bulk commit, or nothing when any file is refused. Run it in
+each board.
 
 The `board-preferences` mod puts the block in each Claude Code session
 (docs/plugins/claude-code/preferences/README.md).
