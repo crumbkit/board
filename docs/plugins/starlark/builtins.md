@@ -32,7 +32,9 @@ of the called capability comes back as `board.call`'s error. A refusal whose
 code is not under the plugin's own name is `board::plugin::bad_output`. Inside
 a built-in plugin's call, Board's refusal reaches the caller as
 `<plugin>::board::refused` with Board's code in `fields.code`. Each line
-`print` writes is a `board::plugin::printed` warning.
+`print` writes is a `board::plugin::printed` warning. The printed text counts
+against the 64 MiB heap cap, as queued writes do, so a print that would pass
+it is refused as `run_memory` with its line.
 
 A capability that `board.call` reaches runs and commits at once, before the
 code goes on. Its commits carry the calling plugin's
