@@ -14,7 +14,11 @@
 //!    than a stack of sane size holds with a wide margin. Both
 //!    counts are exact, because a bracket stays open until its own closing
 //!    bracket and a run of prefix operators ends only at an operand, so no
-//!    separator, such as a comma, resets them.
+//!    separator, such as a comma, resets them. The gate skips strings and
+//!    comments as text, so it ends each where the lexer does, and the
+//!    lexer refuses an f-string at its opening quote, since the dialect
+//!    disables f-strings and the parser would otherwise read the
+//!    expressions in its braces (vendor/starlark/patches/syntax.diff).
 //! 2. The parser runs on a thread with [`PARSE_STACK`] of stack, sized
 //!    from the deepest source the gate passes at the size limit.
 //! 3. [`deepest`] walks the parsed tree with an explicit stack, without
@@ -37,11 +41,13 @@ pub(crate) use tree::deepest;
 pub(crate) const MAX_NESTING: usize = 100;
 
 /// The stack of the thread that parses plugin code. Of the source the gate
-/// passes at the 256 KiB size limit, the deepest shapes measured, chains of
-/// lambdas in default values, of `elif`s and of conditional expressions,
-/// parse within 19 MiB in a debug build and 17 MiB in a release build, as
-/// starlark builds at opt-level 3 in both. This is 13 times the larger,
-/// and `tests/source_depth.rs` parses each such shape on a quarter of it.
+/// passes at the 256 KiB size limit, the deepest shapes measured are the
+/// densest chains in bytes for each level: `elif`s written ` elif 1:0`
+/// take 26 MiB in a debug or a release build, conditional expressions
+/// written `0if 0else ` 21 MiB in debug and 20 MiB in release, and lambdas
+/// in default values written `lambda a=` 19 and 16 MiB, as starlark builds
+/// at opt-level 3 in both. 256 MiB is about 10 times the largest, and
+/// `tests/source_depth.rs` parses each such shape on a quarter of it.
 /// The stack is reserved address space; only the pages a parse touches
 /// take memory.
 pub const PARSE_STACK: usize = 256 << 20;
@@ -189,12 +195,20 @@ impl<'a> Scan<'a> {
         self.at += if triple { 3 } else { 1 };
         while let Some(byte) = self.peek(0) {
             match byte {
-                b'\\' => {
-                    if self.peek(1) == Some(b'\n') {
+                // A backslash escapes the byte after it, and before a line
+                // ending, LF or CR LF, it continues the string on the next
+                // line, as the lexer reads it.
+                b'\\' => match (self.peek(1), self.peek(2)) {
+                    (Some(b'\r'), Some(b'\n')) => {
                         self.line += 1;
+                        self.at += 3;
                     }
-                    self.at += 2;
-                }
+                    (Some(b'\n'), _) => {
+                        self.line += 1;
+                        self.at += 2;
+                    }
+                    _ => self.at += 2,
+                },
                 b'\n' if !triple => return,
                 b'\n' => {
                     self.line += 1;

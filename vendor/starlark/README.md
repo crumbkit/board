@@ -28,6 +28,9 @@ Board changed these copies. Each changed file is one that a patch in
   which `memory_limit::catch` turns into an error, so a deeply nested value
   cannot overflow the stack. `%` and the `'{}'.format` instruction catch
   the unwind themselves, so their error keeps the instruction's line.
+- `patches/syntax.diff` makes starlark_syntax's lexer refuse the opening
+  quote of an f-string when the dialect disables f-strings, so the parser
+  never reads the expressions in its braces.
 
 docs/plugins/starlark/upkeep.md says how the copies are made from the
 crates.io sources and how to port the patches to a new release.

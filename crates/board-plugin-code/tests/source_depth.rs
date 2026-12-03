@@ -19,7 +19,7 @@ fn nested(open: &str, middle: &str, close: &str, n: usize) -> String {
 }
 
 /// Each shape that nests, by name.
-const SHAPES: [(&str, Shape); 28] = [
+const SHAPES: [(&str, Shape); 32] = [
     ("brackets", |n| {
         format!("    return {{'x': {}{}}}\n", "[".repeat(n), "]".repeat(n))
     }),
@@ -80,6 +80,22 @@ const SHAPES: [(&str, Shape); 28] = [
             .concat();
         format!("    if input == 0:\n        pass\n{elifs}    return 1\n")
     }),
+    // The densest forms, in bytes for each level, of the chains the gate
+    // does not count.
+    ("dense elifs", |n| {
+        format!(" if 1:0\n{} return 1\n", " elif 1:0\n".repeat(n))
+    }),
+    ("dense conditionals", |n| {
+        format!("    return {}0\n", "0if 0else ".repeat(n))
+    }),
+    ("dense lambdas in default values", |n| {
+        nested("lambda a=", "0", ":0", n)
+    }),
+    // The lexer reads `\` CR LF in a string as a line continuation.
+    (
+        "brackets after a string continued over a Windows line ending",
+        |n| nested("'\\\r\n' + str(", "1", ")", n),
+    ),
     ("blocks", |n| {
         let blocks: String = (0..n)
             .map(|i| format!("{}if input:\n", " ".repeat(4 + i)))
@@ -196,7 +212,7 @@ fn source_as_deep_as_the_limit_allows_checks_on_half_a_test_thread_and_runs_on_a
 /// Shapes the first gate passes at any length, which the parser then reads
 /// in full: each, at the size limit, parses within a quarter of
 /// [`PARSE_STACK`].
-const UNGATED: [&str; 12] = [
+const UNGATED: [&str; 15] = [
     "sum",
     "and",
     "attributes",
@@ -209,6 +225,9 @@ const UNGATED: [&str; 12] = [
     "lambdas in default values",
     "lambdas returned by a def",
     "elifs",
+    "dense elifs",
+    "dense conditionals",
+    "dense lambdas in default values",
 ];
 
 #[test]
@@ -251,4 +270,45 @@ fn source_at_the_size_limit_that_does_not_nest_parses_and_checks() {
         let missing = Runtime::new().missing(&program, &["f"], &Limits::default());
         assert_eq!(missing, Ok(Vec::new()), "{name}");
     }
+}
+
+/// An f-string's braces hold an expression, which the parser would read
+/// recursively. The dialect refuses f-strings, and the lexer refuses the
+/// opening quote, so the parser never reads the braces: an f-string at the
+/// size limit, with its brackets closed or not, is refused as invalid at
+/// its line and parses on a 1 MiB stack. The same brackets in a plain
+/// string parse.
+#[test]
+fn f_strings_at_the_size_limit_are_refused_as_invalid_at_their_line_on_a_small_stack() {
+    let limit = Limits::default().source_bytes;
+    let head = "def f(input):\n    return f\"{";
+    let unclosed = format!("{head}{}", "(".repeat(limit - head.len()));
+    let n = (limit - head.len() - 4) / 2;
+    let balanced = format!("{head}{}1{}}}\"\n", "(".repeat(n), ")".repeat(n));
+    for (name, at_limit) in [("unclosed", unclosed), ("balanced", balanced)] {
+        assert!(at_limit.len() <= limit, "{name}");
+        let parsed = at_limit.clone();
+        let refused = on_stack(name, 1 << 20, move || {
+            let dialect = Dialect {
+                enable_load: false,
+                ..Dialect::Standard
+            };
+            let error = AstModule::parse("limit.star", parsed, &dialect).expect_err("refused");
+            assert!(error.to_string().contains("f-strings"), "{error}");
+        });
+        assert!(refused, "{name} is refused on 1 MiB");
+        let error = Program::parse("limit.star", &at_limit, &Limits::default()).expect_err(name);
+        assert_eq!(
+            error.code(),
+            "board::plugin::code_invalid",
+            "{name}: {error}"
+        );
+        assert_eq!(error.line(), Some(2), "{name}: {error}");
+    }
+    let plain = format!(
+        "def f(input):\n    return \"{{{}\"\n",
+        "(".repeat(limit - 40)
+    );
+    let program = Program::parse("plain.star", &plain, &Limits::default());
+    assert!(program.is_ok(), "{program:?}");
 }

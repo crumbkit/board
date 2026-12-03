@@ -106,3 +106,46 @@ fn the_schedules_plugin_passes_the_gate_and_reaches_a_sixth_of_the_limit() {
     assert_eq!(gate(schedules, MAX_NESTING), None);
     assert_eq!(depth(schedules), 17);
 }
+
+#[test]
+fn a_backslash_before_a_windows_line_ending_continues_a_string_for_the_gate_as_for_the_lexer() {
+    // The lexer reads `\` CR LF in a string as a line continuation, so the
+    // string ends at the quote on the next line and the brackets after it
+    // are code.
+    let continued = |n: usize| format!("x = 'a\\\r\n' + {}1{}\n", "(".repeat(n), ")".repeat(n));
+    assert_eq!(gate(&continued(101), MAX_NESTING), Some(2));
+    assert_eq!(gate(&continued(100), MAX_NESTING), None);
+    let dialect = Dialect::Standard;
+    let parsed = AstModule::parse("t.star", continued(3), &dialect);
+    assert!(parsed.is_ok(), "{parsed:?}");
+}
+
+/// What `crate::Program::parse` refuses `source` with, if anything.
+fn refusal(source: &str) -> Option<(&'static str, String)> {
+    crate::Program::parse("f.star", source, &crate::Limits::default())
+        .err()
+        .map(|error| (error.code(), error.to_string()))
+}
+
+#[test]
+fn an_f_string_is_refused_as_invalid_at_its_quote_before_its_braces_are_read_and_a_name_f_is_not() {
+    let deep = "(".repeat(MAX_NESTING + 1);
+    for source in [
+        format!("x = 1\ny = f\"{{{deep}\"\n"),
+        format!("x = 1\ny = f'{{{deep}1{}}}'\n", ")".repeat(MAX_NESTING + 1)),
+        format!("x = 1\ny = fr\"{{{deep}\"\n"),
+    ] {
+        assert_eq!(gate(&source, MAX_NESTING), None, "{source}");
+        let (code, message) = refusal(&source).expect("refused");
+        assert_eq!(code, "board::plugin::code_invalid", "{message}");
+        assert!(message.contains("f-strings"), "{message}");
+        assert!(message.contains("f.star"), "{message}");
+    }
+    for source in [
+        format!("def f(s):\n    return s\ny = f (\"{{{deep}\")\n"),
+        format!("f = 1\ny = [f, '{{{deep}']\n"),
+        format!("y = \"f{{{deep}\"\n"),
+    ] {
+        assert_eq!(refusal(&source), None, "{source}");
+    }
+}

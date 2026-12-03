@@ -2,7 +2,7 @@
 
 This file holds detail for docs/plugins/starlark.md. Board carries a trimmed
 copy of starlark 0.14.3 and starlark_syntax 0.14.2 in `vendor/starlark/`,
-wired in through `[patch.crates-io]` in the root Cargo.toml. Three patches
+wired in through `[patch.crates-io]` in the root Cargo.toml. Four patches
 make it from the crates.io sources, and all are kept in
 `vendor/starlark/patches/`:
 
@@ -27,6 +27,14 @@ make it from the crates.io sources, and all are kept in
   overflow the stack. Equality and comparison keep starlark's own
   recursion limit (`values/stack_guard.rs`), and Board turns the garbage
   collector off, because it copies values recursively.
+- `syntax.diff` makes starlark_syntax's lexer refuse the opening quote of
+  an f-string (`f"`, `f'`, `fr"` or `fr'`) when the dialect disables
+  f-strings, as Board's does. Upstream's lexer reads f-strings whatever
+  the dialect says, and its parser reads the expressions in the braces
+  recursively before it refuses the f-string, so brackets inside them
+  would escape the source gate in `crates/board-plugin-code/src/nesting.rs`,
+  which skips strings as text. A port must check that every other string
+  form still ends where the gate's string scan ends it.
 
 `vendor/starlark/README.md` names the crates' origin and licence and says
 which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
@@ -42,7 +50,7 @@ commit, and a patched file cannot drift from its patch.
    `git apply --3way`, then redo by hand the two Cargo.toml edits, because
    upstream's manifests use workspace form and the crates.io copies are
    normalised.
-2. Port `cap.diff`, then `depth.diff`. Check each new allocation or insert site upstream added
+2. Port `cap.diff`, then `depth.diff` and `syntax.diff`. Check each new allocation or insert site upstream added
    against the charge sites: an uncharged site is a gap in the cap. Check
    each new recursion into a value's children the same way: one that
    reaches no `nest`, `try_nest` or `stack_guard` is a gap in the depth

@@ -9,11 +9,12 @@ use sha2::{Digest, Sha256};
 const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
 const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
 const DEPTH_SHA256: &str = "ca7330c50adebe28d338a02fe1a358a2ccc36978ec7d7ab307af084406c8b2cd";
+const SYNTAX_SHA256: &str = "8f5eb91be8e448d9b551eea6df6b118c868098a3eb9550a11889035b76dc318c";
 
 /// Each vendored file a patch changes or adds, with its SHA-256, so a file
 /// cannot drift from the patches that record it. Regenerate a patch from
 /// the files after changing one, then update both digests.
-const PATCHED: [(&str, &str); 26] = [
+const PATCHED: [(&str, &str); 27] = [
     (
         "starlark-0.14.3/Cargo.toml",
         "2b938411973689aff4453f9c00fdf63aaae364fbaaed458a5c055378ebebc075",
@@ -118,12 +119,17 @@ const PATCHED: [(&str, &str); 26] = [
         "starlark_syntax-0.14.2/src/codemap.rs",
         "340e58f42990739b0347da943a94ffd8d0915971cb863fef26d03afeb2698fb5",
     ),
+    (
+        "starlark_syntax-0.14.2/src/lexer.rs",
+        "74c27834d544325581e27b30c5ed73b4b676f4d2715d44b052b6caf292f29b9d",
+    ),
 ];
 
-const PATCHES: [&str; 3] = [
+const PATCHES: [&str; 4] = [
     "patches/trim.diff",
     "patches/cap.diff",
     "patches/depth.diff",
+    "patches/syntax.diff",
 ];
 
 fn vendor() -> PathBuf {
@@ -161,10 +167,11 @@ fn the_vendored_crates_are_starlark_0_14_3_and_starlark_syntax_0_14_2() {
 }
 
 #[test]
-fn the_trim_cap_and_depth_patches_have_their_pinned_digests() {
+fn the_trim_cap_depth_and_syntax_patches_have_their_pinned_digests() {
     assert_eq!(digest("patches/trim.diff"), TRIM_SHA256);
     assert_eq!(digest("patches/cap.diff"), CAP_SHA256);
     assert_eq!(digest("patches/depth.diff"), DEPTH_SHA256);
+    assert_eq!(digest("patches/syntax.diff"), SYNTAX_SHA256);
 }
 
 /// The files the patches name after `+++ `, and those they delete.
