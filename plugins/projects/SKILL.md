@@ -14,13 +14,14 @@ its folder, its tasks and its questions apart.
 ## Read
 
 - `board projects list` lists every project in this board and the boards
-  it mounts, with its board, status, parent, realm, counts and last
-  activity.
+  it mounts, with its board, status and reason, parent, realm,
+  repositories, task and answer counts and last activity.
 - `board projects show --path /projects/<name>.md` gives the project,
-  its ancestors, children, repositories, task trees, waiting questions,
-  decisions and other records. A section whose plugin cannot answer is
-  `{unavailable: <code>}`; enable `tasks` and `plans` to fill the task
-  and question sections.
+  its ancestors, children, repositories and the mounts that read them,
+  task trees with each task's holder, due day and summary, waiting
+  questions, answers, decisions, workspaces and other records. A section
+  whose plugin cannot answer is `{unavailable: <code>}`; enable `tasks`,
+  `plans` and `places` to fill the task, question and workspace sections.
 
 ## Write
 

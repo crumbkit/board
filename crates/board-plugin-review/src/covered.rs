@@ -3,36 +3,39 @@
 //!
 //! The reports are those committed in the board's own tree, or those a
 //! change attaches when the call names a change, whose commits are then its
-//! mount's.
+//! mount's. The changes plugin decides coverage (`board_plugin_changes::
+//! covered`), so a change is covered here exactly when its land gate's
+//! `covered` check passes.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 
 use board_model::{Code, LogicalPath, Source};
 use board_ops::{Absent, Host, PluginError, literal};
-use board_plugin::shape::{Open, Record};
+use board_plugin::shape::Record;
+use board_plugin_changes::covered::{self as coverage, Report, SHOWN, git};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::records::{ReportRecord, Severity, Verdict};
-use crate::{BLOCKING, CHANGE_TYPES, PLUGIN, git, readable, refusal, refused, root, rows};
-
-/// How many uncovered commits a refusal names.
-const SHOWN: usize = 20;
+use crate::records::ReportRecord;
+use crate::{CHANGE_TYPES, GIT_CODES, PLUGIN, readable, refusal, refused, root, rows};
 
 /// Whether a committed report, or a report a change attaches, covers the
 /// commits a pull request adds to its base.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(rename = "CoveredInput")]
+#[schemars(
+    rename = "CoveredInput",
+    extend("anyOf" = [{"required": ["base"]}, {"required": ["change"]}])
+)]
 pub(crate) struct Input {
     #[schemars(
         length(min = 1),
         description = "The commit the pull request merges into, in any form git resolves, such as \
-                       its base commit."
+                       its base commit; with a change, the branch its mount follows when left out."
     )]
-    pub(crate) base: String,
+    pub(crate) base: Option<String>,
     #[schemars(
         length(min = 1),
         description = "The commit to check, in any form git resolves, such as a pull request's \
@@ -52,7 +55,9 @@ pub(crate) struct Input {
 ///
 /// `skipped` counts the commits that only add review records and need no
 /// report, `commits` the rest, and `reports` lists the reports that cover at
-/// least one of them.
+/// least one of them. With a change, `allowed` lists each commit no report
+/// covers that the review gate's rule accepts, with the fix record or the
+/// reason that accepts it.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(rename = "CoveredOutput", deny_unknown_fields)]
 pub(crate) struct Output {
@@ -61,49 +66,17 @@ pub(crate) struct Output {
     pub(crate) skipped: usize,
     pub(crate) commits: usize,
     pub(crate) reports: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) allowed: Vec<Allowed>,
 }
 
-/// What `covered` reads of a report of a range, which the schema gives
-/// patch ids.
-struct Covering {
-    path: String,
-    changes: bool,
-    blocking: bool,
-    range: String,
-    patch_ids: Vec<String>,
-}
-
-/// The report at `path` holding `body`, if it is a report of a range.
-fn covering(path: String, body: &str) -> Option<Covering> {
-    let report: Value = serde_json::from_str(body).ok()?;
-    let range = report.get("range")?.as_str()?.to_owned();
-    let findings = report.get("findings").and_then(Value::as_array);
-    Some(Covering {
-        path,
-        // Only a verdict that approves or comments covers, so a verdict this
-        // Board does not know does not cover, and a severity it does not
-        // know blocks.
-        changes: !matches!(
-            report.get("verdict").map(Open::<Verdict>::deserialize),
-            Some(Ok(Open::Known(Verdict::Approve | Verdict::Comment)))
-        ),
-        blocking: (findings.into_iter().flatten())
-            .filter_map(|finding| finding.get("severity"))
-            .any(|severity| {
-                severity
-                    .as_str()
-                    .is_some_and(|text| BLOCKING.contains(&text))
-                    || !matches!(Open::<Severity>::deserialize(severity), Ok(Open::Known(_)))
-            }),
-        range,
-        patch_ids: (report
-            .get("patch_ids")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten())
-        .filter_map(|id| id.as_str().map(str::to_owned))
-        .collect(),
-    })
+/// A commit no report covers that the review gate's rule accepts: `by` is
+/// the `changes/fix/v1` that names it, or the rule's reason.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "CoveredAllowed", deny_unknown_fields)]
+pub(crate) struct Allowed {
+    pub(crate) commit: String,
+    pub(crate) by: String,
 }
 
 /// The reports that cover every commit from the merge base of `base` and
@@ -111,86 +84,64 @@ fn covering(path: String, body: &str) -> Option<Covering> {
 ///
 /// Commits that only add review records need no report, so committing a
 /// report does not leave a head that no report covers. A report with the
-/// verdict `changes` never covers. Another covers each commit its range
-/// contains. It covers by patch id, as after a rebase, only when every
-/// patch id it lists is a commit's in the range, so dropping a commit the
-/// review saw needs a new review. A merge or an empty commit has no patch
-/// id, so only a range that contains it covers it. Only reports committed
-/// at HEAD in the board's own tree count, unless the call names a change:
-/// then only the reports the change attaches count, the commits are those
-/// of the clone its mount reads, and no commit is skipped, since the
-/// reports live in the board.
+/// verdict `changes` covers only in a chain whose last report approves the
+/// head. Another covers each commit its range contains. It covers by patch
+/// id, as after a rebase, only when every patch id it lists is a commit's in
+/// the range, so dropping a commit the review saw needs a new review. A
+/// merge or an empty commit has no patch id, so only a range that contains
+/// it covers it. Only reports committed at HEAD in the board's own tree
+/// count, unless the call names a change: then the changes plugin decides,
+/// as its land gate does, from the reports the change attaches and the
+/// commits of the clone its mount reads, and no commit is skipped, since
+/// the reports live in the board.
 pub(crate) fn covered(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let given: Input = PluginError::read_input(PLUGIN, "covered", input)?;
-    let named = given.change.as_deref();
-    let (repository, named_head, reports) = sources(host, &given)?;
-    let head = repository.commit(&named_head)?;
-    let base = repository.commit(&given.base)?;
+    let output = match given.change.as_deref() {
+        Some(named) => of_change(host, &given, named)?,
+        None => own_tree(host, &given)?,
+    };
+    Ok(serde_json::to_value(output).expect("the output is strings and numbers"))
+}
+
+/// What `covered` says of the board's own tree.
+fn own_tree(host: &dyn Host, given: &Input) -> Result<Output, PluginError> {
+    let repository = git::at(host, &root(host)?, &GIT_CODES);
+    let reports = own(host, &repository)?;
+    let head = repository.commit(given.head.as_deref().unwrap_or("HEAD"))?;
+    // The input schema needs a base when no change is named.
+    let base = repository.commit(given.base.as_deref().unwrap_or("HEAD"))?;
     let merge_base = repository.merge_base(&base, &head)?;
     let added = repository.commits(&merge_base, &head)?;
-    let commits = if named.is_some() {
-        added.clone()
-    } else {
-        let mut kept = Vec::new();
-        for commit in &added {
-            if !repository.review_only(commit)? {
-                kept.push(commit.clone());
-            }
+    let mut commits = Vec::new();
+    for commit in &added {
+        if !repository.review_only(commit)? {
+            commits.push(commit.clone());
         }
-        kept
-    };
-    let skipped = added.len() - commits.len();
-    let patch_ids = repository.patch_ids(&commits)?;
-    let all: HashSet<&String> = commits.iter().collect();
-    let present: HashSet<&String> = patch_ids.values().collect();
-    let mut uncovered: HashSet<String> = commits.iter().cloned().collect();
-    let mut covering = Vec::new();
-    let counted =
-        (reports.iter()).filter(|report| !report.changes && (named.is_none() || !report.blocking));
-    for report in counted {
-        let listed: HashSet<&String> = report.patch_ids.iter().collect();
-        let mut reached = repository.within(&report.range);
-        if listed.is_subset(&present) {
-            let by_id = (uncovered.iter())
-                .filter(|commit| patch_ids.get(*commit).is_some_and(|id| listed.contains(id)));
-            reached.extend(by_id.cloned().collect::<Vec<_>>());
-        }
-        if reached.iter().any(|commit| all.contains(commit)) {
-            covering.push(report.path.clone());
-        }
-        uncovered.retain(|commit| !reached.contains(commit));
     }
+    let skipped = added.len() - commits.len();
+    let (covering, missing) = coverage::cover(&repository, &commits, &head, &reports, |report| {
+        !report.changes
+    })?;
     let output = Output {
         head,
         merge_base,
         skipped,
         commits: commits.len(),
         reports: covering,
+        allowed: Vec::new(),
     };
-    if uncovered.is_empty() {
-        return Ok(serde_json::to_value(output).expect("the output is strings and numbers"));
+    if missing.is_empty() {
+        return Ok(output);
     }
-    let missing: Vec<&String> = (commits.iter())
-        .filter(|commit| uncovered.contains(*commit))
-        .collect();
-    Err(refusal_of(named, &output, &reports, &missing))
+    let range = format!("{}..{}", output.merge_base, output.head);
+    Err(refusal_of(None, &output, &reports, &missing, &[], &range))
 }
 
-/// The repository whose commits are checked, the head it names, and the
-/// reports that count: the board's own, or those the change attaches.
-fn sources<'a>(
-    host: &'a dyn Host,
-    given: &Input,
-) -> Result<(git::Repository<'a>, String, Vec<Covering>), PluginError> {
-    let Some(named) = given.change.as_deref() else {
-        let repository = git::at(host, &root(host)?);
-        let reports = own(host, &repository)?;
-        let head = given.head.clone().unwrap_or_else(|| "HEAD".to_owned());
-        return Ok((repository, head, reports));
-    };
+/// What `covered` says of the change at `named`, as its land gate decides.
+fn of_change(host: &dyn Host, given: &Input, named: &str) -> Result<Output, PluginError> {
     let change = change(host, named)?;
     let text = |key: &str| change.get(key).and_then(Value::as_str);
-    let repository = git::at(host, &clone(host, text("mount").unwrap_or_default())?);
+    clone(host, text("mount").unwrap_or_default())?;
     let Some(head) = given
         .head
         .clone()
@@ -206,8 +157,33 @@ fn sources<'a>(
             [("change", json!(named))],
         ));
     };
+    let found = coverage::of_change(host, named, given.base.as_deref(), Some(&head), &GIT_CODES)??;
+    let output = Output {
+        head: found.head.clone(),
+        merge_base: found.merge_base.clone(),
+        skipped: 0,
+        commits: found.commits.len(),
+        reports: found.reports.clone(),
+        allowed: (found.allowed.iter())
+            .map(|each| Allowed {
+                commit: each.commit.clone(),
+                by: each.by.clone(),
+            })
+            .collect(),
+    };
+    let Some(range) = found.range() else {
+        return Ok(output);
+    };
     let refs = board_plugin_changes::attached(host, named)?;
-    Ok((repository, head, attached(host, &refs)?))
+    let reports = attached(host, &refs)?;
+    Err(refusal_of(
+        Some(named),
+        &output,
+        &reports,
+        &found.uncovered,
+        &found.open,
+        &range,
+    ))
 }
 
 /// `review::head::uncovered`, for the `missing` commits of `checked`, which
@@ -215,8 +191,10 @@ fn sources<'a>(
 fn refusal_of(
     named: Option<&str>,
     checked: &Output,
-    reports: &[Covering],
-    missing: &[&String],
+    reports: &[Report],
+    missing: &[String],
+    open: &[String],
+    reviewed: &str,
 ) -> PluginError {
     let Output {
         head,
@@ -229,7 +207,6 @@ fn refusal_of(
     let blocked = (reports.iter())
         .filter(|report| !report.changes && report.blocking)
         .count();
-    let reviewed = format!("{merge_base}..{head}");
     let (where_, fix, blocking) = match named {
         None => (
             "in the board's own tree".to_owned(),
@@ -248,6 +225,14 @@ fn refusal_of(
             format!(" and {blocked} have a critical or high finding"),
         ),
     };
+    let open = if open.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " {}, so the commits it names need a review of their own.",
+            open.join("; ")
+        )
+    };
     let skipping = if *skipped > 0 {
         format!(", not counting {skipped} commits that only add review records")
     } else {
@@ -258,7 +243,7 @@ fn refusal_of(
         format!(
             "{} of the {commits} commits from {merge_base} to {head} are covered by no \
              review/report/v1 {where_}{skipping}; of {} reports, {asking} ask for \
-             changes{blocking}. The first is {}. {fix}",
+             changes{blocking}. The first is {}.{open} {fix}",
             missing.len(),
             reports.len(),
             missing[0],
@@ -279,7 +264,7 @@ fn refusal_of(
 /// Every readable report of a range in the board's own tree that HEAD
 /// holds as it is on disk, by logical path. A report of a subject reviews a
 /// record, not commits, so it is left out.
-fn own(host: &dyn Host, repository: &git::Repository<'_>) -> Result<Vec<Covering>, PluginError> {
+fn own(host: &dyn Host, repository: &git::Repository<'_>) -> Result<Vec<Report>, PluginError> {
     let sql = format!(
         "SELECT logical, path, blob, body FROM records WHERE source = 'worktree' AND type = {} \
          AND {} ORDER BY logical",
@@ -295,7 +280,7 @@ fn own(host: &dyn Host, repository: &git::Repository<'_>) -> Result<Vec<Covering
             };
             let held = committed.get(path.as_str()?)?;
             (Some(held.as_str()) == blob.as_str()).then_some(())?;
-            covering(logical.as_str()?.to_owned(), body.as_str()?)
+            coverage::report(logical.as_str()?.to_owned(), body.as_str()?)
         })
         .collect())
 }
@@ -365,7 +350,7 @@ fn clone(host: &dyn Host, mount: &str) -> Result<PathBuf, PluginError> {
 ///
 /// The changes plugin's review gate counts the reports a change attaches as
 /// Board reads them, committed or not, so this does too.
-fn attached(host: &dyn Host, refs: &[String]) -> Result<Vec<Covering>, PluginError> {
+fn attached(host: &dyn Host, refs: &[String]) -> Result<Vec<Report>, PluginError> {
     if refs.is_empty() {
         return Ok(Vec::new());
     }
@@ -386,9 +371,6 @@ fn attached(host: &dyn Host, refs: &[String]) -> Result<Vec<Covering>, PluginErr
     let mut seen = HashSet::new();
     Ok((refs.iter())
         .filter(|path| seen.insert(path.as_str()))
-        .filter_map(|path| covering(path.clone(), body(path)?))
+        .filter_map(|path| coverage::report(path.clone(), body(path)?))
         .collect())
 }
-
-#[cfg(test)]
-mod tests;

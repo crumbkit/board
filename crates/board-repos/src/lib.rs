@@ -1,5 +1,6 @@
-//! What the notes, tasks and prompts plugins share: notes repos and the
-//! git remotes their records cover, reading and writing a repo's files,
+//! What the notes, tasks, prompts, changes and projects plugins share:
+//! notes repos and the git remotes their records cover, the repository a
+//! clone follows, reading and writing a repo's files,
 //! the write-and-retry loop, Reflect's slug and the person's day. Each
 //! function takes the calling plugin's name for its codes.
 
@@ -7,6 +8,7 @@ mod day;
 #[cfg(test)]
 mod fake;
 mod listing;
+mod origin;
 mod repo;
 mod slug;
 mod writing;
@@ -19,6 +21,7 @@ pub use listing::{
     COLUMNS, Listed, RECORD, RECORD_TYPE, covering, covers, json_body, listed, parsed, query,
     record, root, scope, shown,
 };
+pub use origin::{Repository, followed, stored};
 pub use repo::{File, Repo};
 pub use slug::slug;
 pub use writing::{

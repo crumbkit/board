@@ -13,17 +13,6 @@ use serde_json::{Value, json};
 use crate::records::Project;
 use crate::{refusal, refused};
 
-/// The types of the plans records whose times say when a project was last
-/// active, and of the decisions `show` lists.
-const DECISION: &str = "plans/decision/v1";
-const STAMPED: [&str; 5] = [
-    "plans/question/v1",
-    "plans/question/v2",
-    "plans/answer/v1",
-    "plans/answer/v2",
-    DECISION,
-];
-
 /// A project the index reads whole: where it is and what it holds.
 #[derive(Clone, Debug)]
 pub(crate) struct Held {
@@ -240,106 +229,6 @@ pub(crate) fn lineage(
     chain.reverse();
     let realm = chain.first().cloned().unwrap_or_else(|| path.to_owned());
     (chain, realm)
-}
-
-/// One entry in a project's folder: its path, its type, and the fields
-/// `show` and the counts read of it.
-#[derive(Clone, Debug)]
-pub(crate) struct Member {
-    pub(crate) path: String,
-    pub(crate) kind: Option<String>,
-    pub(crate) decision: Option<String>,
-    /// Its `decided`, `answered` or `asked` time, as written.
-    pub(crate) stamp: Option<String>,
-    /// That time in UTC, to the second.
-    pub(crate) utc: Option<String>,
-}
-
-/// A plans record's `decision`, its time as written, and that time in UTC.
-type Stamped = (Option<String>, Option<String>, Option<String>);
-
-impl Member {
-    pub(crate) fn is_decision(&self) -> bool {
-        self.kind.as_deref() == Some(DECISION)
-    }
-}
-
-/// The records and Markdown files in each of `folders`, by folder, read in
-/// two queries whatever the number of folders.
-pub(crate) fn members(
-    host: &dyn Host,
-    folders: &[&str],
-) -> Result<BTreeMap<String, Vec<Member>>, PluginError> {
-    let mut by_folder: BTreeMap<String, Vec<Member>> = (folders.iter())
-        .map(|folder| ((*folder).to_owned(), Vec::new()))
-        .collect();
-    if folders.is_empty() {
-        return Ok(by_folder);
-    }
-    let ranges: Vec<String> = (folders.iter())
-        .map(|folder| {
-            format!(
-                "(logical >= {} AND logical < {})",
-                literal(&format!("{folder}/")),
-                literal(&format!("{folder}0"))
-            )
-        })
-        .collect();
-    let within = ranges.join(" OR ");
-    let stamped: Vec<String> = STAMPED.iter().map(|each| literal(each)).collect();
-    let entries = format!(
-        "SELECT logical, type FROM entries WHERE ({within}) AND logical IS NOT NULL \
-         AND (kind = 'record' OR logical GLOB '*.md') ORDER BY logical"
-    );
-    // SQLite's strftime reads the time with its offset and writes it in
-    // UTC to the second, or gives null for text that is no time, so the
-    // latest time is the greatest text.
-    let fields = format!(
-        "SELECT logical, json_extract(body, '$.decision'), stamp, \
-         strftime('%Y-%m-%dT%H:%M:%SZ', stamp) FROM (SELECT logical, body, \
-         COALESCE(json_extract(body, '$.decided'), json_extract(body, '$.answered'), \
-         json_extract(body, '$.asked')) AS stamp FROM records WHERE ({within}) \
-         AND type IN ({}) AND logical IS NOT NULL)",
-        stamped.join(", ")
-    );
-    let read = |sql: &str| {
-        (host.query(sql, Limit::ALL))
-            .map(|report| report.rows)
-            .map_err(|error| refused("query", &error.refusal()))
-    };
-    let mut extra: BTreeMap<String, Stamped> = BTreeMap::new();
-    for row in read(&fields)? {
-        if let [Value::String(logical), decision, stamp, utc] = row.as_slice() {
-            let text = |value: &Value| value.as_str().map(str::to_owned);
-            extra.insert(logical.clone(), (text(decision), text(stamp), text(utc)));
-        }
-    }
-    for row in read(&entries)? {
-        let [Value::String(logical), kind] = row.as_slice() else {
-            continue;
-        };
-        let Some(folder) = (folders.iter()).find(|folder| {
-            (logical.strip_prefix(**folder)).is_some_and(|rest| rest.starts_with('/'))
-        }) else {
-            continue;
-        };
-        let (decision, stamp, utc) = extra.remove(logical).unwrap_or_default();
-        let member = Member {
-            path: logical.clone(),
-            kind: kind.as_str().map(str::to_owned),
-            decision,
-            stamp,
-            utc,
-        };
-        (by_folder.entry((*folder).to_owned()).or_default()).push(member);
-    }
-    Ok(by_folder)
-}
-
-/// The latest of the times the plans records among `members` state, in
-/// UTC, or none when none states one that reads as a time.
-pub(crate) fn last_activity(members: &[Member]) -> Option<String> {
-    members.iter().filter_map(|member| member.utc.clone()).max()
 }
 
 /// The most questions `waiting` asks `plans.open` for, its own limit.

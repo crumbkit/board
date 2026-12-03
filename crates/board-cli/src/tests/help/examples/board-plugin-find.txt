@@ -96,5 +96,5 @@ priorities.set disabled Add an entry or replace one by its id, at a rank or in i
 priorities.move disabled Move an entry to another rank in its horizon.
 priorities.drop disabled Remove an entry.
 priorities.confirm disabled Record that the owner confirmed an entry, or every entry, today.
-projects.list disabled Each project in this board and the boards it mounts, with its board, status, parent, realm, counts and last activity.
-projects.show disabled One project with its ancestors, children, repositories, task trees, waiting questions, decisions and other records; a section Board cannot fill is {unavailable: <code>}.
+projects.list disabled Each project in this board and the boards it mounts, with its board, status and reason, parent, realm, repositories, counts and last activity.
+projects.show disabled One project with its ancestors, children, repositories and their mounts, task trees, waiting questions, decisions, answers, workspaces and other records; a section Board cannot fill is {unavailable: <code>}.

@@ -24,7 +24,7 @@
     {
       "name": "review",
       "agent": "lead",
-      "instruction": "Review {head} with clean context with `board review run`, fix every critical or high finding and review again. After a review with no high finding, fix its findings in one round, write a changes/fix/v1 at /changes/<name>/fixes/<n> naming the report, each fix commit and the findings it answers, attach it and record the new head; the review check counts the review at that head when its verdict is approve or comment, unless the fix record gives a `deviation` from the plan.",
+      "instruction": "Review {head} with clean context with `board review run`, fix every critical or high finding and review again. After a review with only low findings, fix them in one round; a medium finding needs a review of the fix range too, write a changes/fix/v1 at /changes/<name>/fixes/<n> naming the report, each fix commit and the findings it answers, attach it and record the new head; the review check counts the review at that head when its verdict is approve or comment, unless the fix record gives a `deviation` from the plan.",
       "checks": [
         {"id": "review", "kind": "records", "actor": "reviewer", "type": "review/report/v1",
          "where": {"at_head": "range", "values": {"verdict": ["approve", "comment"]}, "no_findings": ["critical", "high"], "unchanged_by": ["/rules/{repo}/record-paths"]}},
@@ -37,9 +37,11 @@
     {
       "name": "land",
       "agent": "lead",
-      "instruction": "Draft and open the pull request with `board changes pr --path {change}`, record it with `board github ref` and attach it with --pull.",
+      "instruction": "Draft and open the pull request with `board changes pr --path {change}`, record it with `board github ref` and attach it with --pull. Every commit from where {head} left the branch {mount} follows needs an attached report that covers it, unless it edits only record paths or a Markdown lifecycle doc, cleanly merges main, or a changes/fix/v1 answering a report with only low findings names it; `board github merge` refuses until then.",
       "checks": [
         {"id": "pull-request", "kind": "field", "field": "pulls", "types": ["github/pull/v2"]},
+        {"id": "review-covered", "kind": "covered", "actor": "reviewer",
+         "remedy": "Only a reviewer can provide this: start one in a fresh agent with tools and a checkout of {head}, have it review the range this check names and write a review/report/v1 with that range at /reviews/<id>/report, and attach it with `board changes attach --path {change} --ref /reviews/<id>/report`."},
         {"id": "lifecycle-paths-at-land", "kind": "rule-paths",
          "rules": ["/rules/{repo}/lifecycle-paths"],
          "when": {"absent": {"path": "/changes/{name}/lifecycle", "type": "changes/lifecycle/v1"}},
