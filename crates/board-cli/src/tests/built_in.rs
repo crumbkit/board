@@ -947,6 +947,7 @@ mod artifacts;
 mod attention;
 mod autosync;
 mod boundary;
+mod bypass;
 mod changes;
 mod evals;
 mod foreign;

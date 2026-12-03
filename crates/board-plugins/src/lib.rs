@@ -11,6 +11,8 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_autosync::Autosync,
     #[cfg(feature = "boundary")]
     &board_plugin_boundary::Boundary,
+    #[cfg(feature = "bypass")]
+    &board_plugin_bypass::Bypass,
     #[cfg(feature = "changes")]
     &board_plugin_changes::Changes,
     #[cfg(feature = "evals")]

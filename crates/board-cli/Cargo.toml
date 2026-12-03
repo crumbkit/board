@@ -12,13 +12,14 @@ name = "board"
 path = "src/main.rs"
 
 [features]
-default = ["artifacts", "attention", "autosync", "boundary", "changes", "evals", "foreign", "github", "handoff", "jira", "map", "notes", "orders", "params", "places", "plans", "preferences", "priorities", "projects", "prompts", "requests", "review", "rules", "runs", "schedules", "service-map", "share", "tasks", "topics"]
+default = ["artifacts", "attention", "autosync", "boundary", "bypass", "changes", "evals", "foreign", "github", "handoff", "jira", "map", "notes", "orders", "params", "places", "plans", "preferences", "priorities", "projects", "prompts", "requests", "review", "rules", "runs", "schedules", "service-map", "share", "tasks", "topics"]
 artifacts = ["board-plugins/artifacts"]
 # The orders plugin's skill ships from plugins/attention/ under its former
 # name, so this feature, which ships it, enables the plugin.
 attention = ["orders"]
 autosync = ["board-plugins/autosync"]
 boundary = ["board-plugins/boundary"]
+bypass = ["board-plugins/bypass"]
 changes = ["board-plugins/changes"]
 evals = ["board-plugins/evals"]
 foreign = ["board-plugins/foreign"]

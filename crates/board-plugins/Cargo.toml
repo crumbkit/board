@@ -11,6 +11,7 @@ rust-version.workspace = true
 artifacts = ["dep:board-plugin-artifacts"]
 autosync = ["dep:board-plugin-autosync"]
 boundary = ["dep:board-plugin-boundary"]
+bypass = ["dep:board-plugin-bypass"]
 changes = ["dep:board-plugin-changes"]
 evals = ["dep:board-plugin-evals"]
 foreign = ["dep:board-plugin-foreign"]
@@ -42,6 +43,7 @@ board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
 board-plugin-boundary = { workspace = true, optional = true }
+board-plugin-bypass = { workspace = true, optional = true }
 board-plugin-changes = { workspace = true, optional = true }
 board-plugin-evals = { workspace = true, optional = true }
 board-plugin-foreign = { workspace = true, optional = true }

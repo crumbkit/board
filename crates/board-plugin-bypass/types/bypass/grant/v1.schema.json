@@ -1,0 +1,116 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`bypass/grant/v1`: one bypass of one gate for one scope, at\n`/bypasses/<id>`, written once. Whether it is pending, active or expired\nis derived each time a gate reads it.",
+  "properties": {
+    "$type": {
+      "const": "bypass/grant/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "at": {
+      "description": "When it was granted.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who granted it."
+    },
+    "change": {
+      "description": "The change the bypass serves.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": [
+        "changes/change/v1",
+        "changes/change/v2"
+      ]
+    },
+    "class": {
+      "description": "Who must approve the bypass, which Board sets from its registry of\ngates.",
+      "enum": [
+        "process",
+        "owner",
+        "signing",
+        "leak"
+      ],
+      "type": "string"
+    },
+    "finding": {
+      "description": "The gitleaks fingerprint or the boundary finding id a leak bypass\nlets through; never the matched text.",
+      "pattern": "^\\S+( \\S+){0,24}$",
+      "type": "string"
+    },
+    "gate": {
+      "description": "The refusal code the grant bypasses, as the gate printed it.",
+      "pattern": "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$",
+      "type": "string"
+    },
+    "question": {
+      "description": "The question that asks the owner to approve an owner, signing or\nleak bypass.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": [
+        "plans/question/v1",
+        "plans/question/v2"
+      ]
+    },
+    "reason": {
+      "description": "Why the gate is bypassed: what refused, why fixing it or waiting is\nworse, and what puts it right.",
+      "type": "string",
+      "x-board-prose": true
+    },
+    "scope": {
+      "description": "What the grant covers, as the gate printed it in `bypass_scope`: a\nlogical path, with `#<check id>` for a flow check.",
+      "pattern": "^/[^\\s{}]*$",
+      "type": "string"
+    },
+    "until": {
+      "description": "When it stops counting.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "$type",
+    "gate",
+    "scope",
+    "class",
+    "reason",
+    "at",
+    "until"
+  ],
+  "title": "GrantRecord",
+  "type": "object"
+}

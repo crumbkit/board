@@ -259,6 +259,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-plugin-bypass"
+version = "0.0.0"
+dependencies = [
+ "board-model",
+ "board-ops",
+ "board-plugin",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "board-plugin-changes"
 version = "0.0.0"
 dependencies = [
@@ -640,6 +652,7 @@ dependencies = [
  "board-plugin-artifacts",
  "board-plugin-autosync",
  "board-plugin-boundary",
+ "board-plugin-bypass",
  "board-plugin-changes",
  "board-plugin-evals",
  "board-plugin-foreign",
