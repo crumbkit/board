@@ -184,12 +184,7 @@ fn a_report_refuses_a_failure_whose_known_recovery_lacks_a_field_and_admits_its_
     assert!(serde_json::from_value::<Printed<PutReport>>(report.clone()).is_ok());
     report["failures"][0]["recovery"] = json!({"kind": "hint"});
     let refused = serde_json::from_value::<Printed<PutReport>>(report).unwrap_err();
-    assert!(
-        refused
-            .to_string()
-            .contains("a `hint` recovery has no `text`"),
-        "{refused}"
-    );
+    assert_eq!(refused.to_string(), "a `hint` recovery has no `text`");
 }
 
 #[test]

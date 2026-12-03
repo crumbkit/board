@@ -30,7 +30,8 @@ Each type names its id as a constant, such as `PutReport::SCHEMA` and
 `FailureSchema`. A report, a failure and a record ignore fields they do not
 know, so a reader keeps working when Board adds one. A batch line refuses
 them, as Board does. A failure refuses what the failure schema forbids, such
-as a `null` optional field or a label line of 0. A program that also depends
+as a `null` optional field or a label line of 0, and reads a number with a
+fraction as `FieldValue::Decimal`. A program that also depends
 on crumbkit-client names the types through `board_types::crumbkit_client`,
 because a direct dependency on another version of crumbkit-client gives a
 second `Failure` type that does not match this one.
