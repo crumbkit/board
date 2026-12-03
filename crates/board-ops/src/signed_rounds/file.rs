@@ -85,10 +85,7 @@ pub(super) fn listed_as(file: &SignedRoundsFile, place: &dyn Fn(&Path, Place) ->
 /// Why Board cannot trust the walk to the file because it runs in a user
 /// namespace other than the first, given its uid map as read; none in the
 /// first namespace.
-#[cfg_attr(
-    not(any(target_os = "linux", test)),
-    expect(dead_code, reason = "only Linux has user namespaces")
-)]
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn namespaced(map: Result<String, String>) -> Option<String> {
     match map {
         Ok(text) if text.split_whitespace().eq(["0", "0", "4294967295"]) => None,
