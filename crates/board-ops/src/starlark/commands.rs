@@ -110,7 +110,12 @@ fn functions(shipped: &[&Shipped], code: &Loaded) -> Result<Vec<String>, Box<Ref
 }
 
 /// `value` checked against `schema`, or refused with `code`.
-fn admitted(schema: &Value, value: &Value, code: Code, what: &str) -> Result<(), Box<Refusal>> {
+pub(super) fn admitted(
+    schema: &Value,
+    value: &Value,
+    code: Code,
+    what: &str,
+) -> Result<(), Box<Refusal>> {
     let fail = |why: String| -> Box<Refusal> {
         refused(code, format!("the {what} {why}"), &[], None).into()
     };
@@ -342,8 +347,11 @@ impl Board {
             );
             admitted(&input_schema, input, Code::PluginBadInput, "input")?;
             let tier = super::tier(host, &code, &shipped)?;
-            let ran = super::run(host, (&code, &shipped), tier, capability, input)?;
-            admitted(&output_schema, &ran.output, Code::PluginBadOutput, "output")?;
+            let checks = super::Offered {
+                timeout: None,
+                output: Some(&output_schema),
+            };
+            let ran = super::run(host, (&code, &shipped), tier, (capability, input), checks)?;
             Ok(CodeRan {
                 name: name.to_string(),
                 capability: capability.to_owned(),

@@ -89,7 +89,7 @@ pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, R
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
-pub use crate::starlark::{Shipped, run_shipped};
+pub use crate::starlark::{Offered, Shipped, run_shipped};
 pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;

@@ -10,6 +10,16 @@ use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code,
 use super::served::Served;
 use crate::{Host, PluginError};
 
+/// What the caller of a run asks of it beside its input: the capability's
+/// `timeout` from its manifest, which raises the evaluation deadline as
+/// [`Limits::with_timeout`] does, and the output schema the returned value
+/// must pass before anything the run queued is committed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Offered<'a> {
+    pub timeout: Option<std::time::Duration>,
+    pub output: Option<&'a Value>,
+}
+
 /// What a run returned, and the tier it ran in.
 #[derive(Debug)]
 pub struct Ran {
@@ -139,15 +149,20 @@ fn warn(host: &dyn Host, code: Code, message: String) {
 /// Runs `code`'s `function` with `input` in `tier`, and commits what it
 /// queued in one put whose commit names the plugin and the blob of its
 /// source. It writes only the types [`super::writes`] gives, and its own
-/// `/plugins/<name>/data/`. Each line it printed is a warning.
+/// `/plugins/<name>/data/`. Each line it printed is a warning. The output
+/// is checked against `offered`'s schema before the commit, so an output the
+/// schema refuses leaves nothing written.
 pub fn run(
     host: &dyn Host,
     (code, shipped): (&Loaded, &[&Shipped]),
     tier: Tier,
-    function: &str,
-    input: &Value,
+    (function, input): (&str, &Value),
+    offered: Offered<'_>,
 ) -> Result<Ran, Box<Refusal>> {
-    let limits = Limits::default();
+    let limits = match offered.timeout {
+        Some(timeout) => Limits::default().with_timeout(timeout),
+        None => Limits::default(),
+    };
     let program = Program::parse(&source_path(&code.name), &code.source, &limits)
         .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?;
     let setup = Setup {
@@ -170,6 +185,9 @@ pub fn run(
     for line in &finished.printed {
         let message = format!("the plugin {} printed: {line}", code.name);
         warn(host, Code::PluginPrinted, message);
+    }
+    if let Some(schema) = offered.output {
+        super::commands::admitted(schema, &finished.output, Code::PluginBadOutput, "output")?;
     }
     if !finished.writes.is_empty() {
         let name: PluginName = (code.name.parse()).map_err(|_| {
@@ -219,12 +237,13 @@ fn as_plugins(plugin: &str, refusal: Refusal) -> PluginError {
 /// copy when the board holds one, warning that it does and naming its blob
 /// and tier, else from the shipped source in the owner tier. A built-in
 /// plugin whose [`crate::Plugin::starlark`] gives `shipped` calls this from
-/// its `call`.
+/// its `call`, with the capability's `timeout` and output schema from its
+/// manifest in `offered`.
 pub fn run_shipped(
     host: &dyn Host,
     shipped: &Shipped,
-    capability: &str,
-    input: &Value,
+    (capability, input): (&str, &Value),
+    offered: Offered<'_>,
 ) -> Result<Value, PluginError> {
     let plugin = shipped.plugin;
     let ran = (|| {
@@ -242,7 +261,13 @@ pub fn run_shipped(
             }
             None => (shipped_code(shipped), Tier::Owner),
         };
-        run(host, (&code, &[shipped]), tier, capability, input)
+        run(
+            host,
+            (&code, &[shipped]),
+            tier,
+            (capability, input),
+            offered,
+        )
     })();
     ran.map(|ran| ran.output)
         .map_err(|refusal| as_plugins(plugin, *refusal))

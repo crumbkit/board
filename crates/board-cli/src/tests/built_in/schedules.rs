@@ -786,6 +786,23 @@ fn apply_files_one_task_for_a_missed_schedule_none_again_and_closes_it_after_a_r
 }
 
 #[test]
+fn apply_opens_a_task_for_each_of_twelve_missed_schedules_and_reports_success() {
+    let board = board();
+    for index in 0..12 {
+        board.write(
+            &format!("schedules/once{index}.json"),
+            &daily(&json!({"cadence": {"at": "2026-11-30T09:00:00Z"}})),
+        );
+    }
+    // Each task the apply opens is then a commit, as in a person's board.
+    board.committing();
+    let applied = board.due_at("2026-11-30T11:30:00Z", &["--apply", "true"]);
+    let opened = applied["applied"]["opened"].as_array().unwrap();
+    assert_eq!(opened.len(), 12, "{applied}");
+    assert_eq!(applied["applied"]["failures"], json!([]), "{applied}");
+}
+
+#[test]
 fn apply_reports_a_task_it_could_not_file_and_files_it_when_tasks_can_be_written() {
     let board = Fixture::enabling(&["schedules"]);
     board.write("schedules/late.json", &daily(&json!({})));

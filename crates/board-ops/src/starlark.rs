@@ -20,7 +20,7 @@ pub use load::{
     tier, writes,
 };
 pub use record::{Capability as CodeCapability, PluginRecord};
-pub use run::{Ran, run, run_shipped};
+pub use run::{Offered, Ran, run, run_shipped};
 
 #[cfg(test)]
 mod tests;

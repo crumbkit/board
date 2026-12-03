@@ -11,8 +11,10 @@ pub mod due;
 pub mod ran;
 pub mod records;
 
+use std::time::Duration;
+
 use board_model::{CapabilityName, RecordType};
-use board_ops::{Host, Plugin, PluginError, Shipped, run_shipped};
+use board_ops::{Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
 use board_plugin::shape::{Record, schema_of};
 use schemars::JsonSchema;
@@ -84,7 +86,14 @@ impl Plugin for Schedules {
                 hint: None,
             });
         };
-        run_shipped(host, &SHIPPED, offered.name, &input)
+        let output = (offered.output)();
+        let checks = Offered {
+            timeout: offered
+                .timeout
+                .map(|seconds| Duration::from_secs(seconds.into())),
+            output: Some(&output),
+        };
+        run_shipped(host, &SHIPPED, (offered.name, &input), checks)
     }
 
     fn starlark(&self) -> Option<&'static Shipped> {
@@ -93,7 +102,8 @@ impl Plugin for Schedules {
 }
 
 /// One capability: its name, what it does, its input and output schemas,
-/// its MCP hints, and the record type it writes.
+/// its MCP hints, the record type it writes, and the `timeout` in seconds
+/// that raises its evaluation deadline past the default 2 s.
 struct Capability {
     name: &'static str,
     description: &'static str,
@@ -102,6 +112,7 @@ struct Capability {
     /// `readOnlyHint`, `destructiveHint` and `idempotentHint`.
     hints: [bool; 3],
     writes: Option<&'static str>,
+    timeout: Option<u16>,
 }
 
 fn input<T: JsonSchema>() -> Value {
@@ -124,6 +135,7 @@ const CAPABILITIES: [Capability; 3] = [
         output: output::<add::Output>,
         hints: [false, false, false],
         writes: Some(ScheduleRecord::TYPE),
+        timeout: None,
     },
     Capability {
         name: "ran",
@@ -134,6 +146,7 @@ const CAPABILITIES: [Capability; 3] = [
         output: output::<ran::Output>,
         hints: [false, false, false],
         writes: Some(RunRecord::TYPE),
+        timeout: None,
     },
     Capability {
         name: "due",
@@ -145,6 +158,7 @@ const CAPABILITIES: [Capability; 3] = [
         output: output::<due::Output>,
         hints: [false, false, true],
         writes: None,
+        timeout: None,
     },
 ];
 
@@ -168,6 +182,9 @@ fn manifest() -> Value {
             });
             if let Some(writes) = offered.writes {
                 tool["_meta"][board_plugin::WRITES] = json!([writes]);
+            }
+            if let Some(timeout) = offered.timeout {
+                tool["timeout"] = json!(timeout);
             }
             tool
         })
