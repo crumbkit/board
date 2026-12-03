@@ -224,6 +224,7 @@ fn covered(
         Err(why) => found.covered_unread = Some(why),
     }
     signed_rounds::confirm(host, &found.path, &reading)?;
+    found.rounds_ask_nothing = signed_rounds::rounds_ask_nothing(host, &found.path, &reading)?;
     signed_rounds::apply(found, reading);
     Ok(())
 }

@@ -469,3 +469,75 @@ fn while_any_board_is_listed_merge_of_a_change_refuses_a_number_its_pulls_do_not
     let merged = twin.gh_file("gh-merge-argv.txt");
     assert!(merged.lines().any(|line| line == "99"), "{merged}");
 }
+
+/// The recovery text of a refused `github merge` of the change, with the
+/// checks it misses.
+fn merge_refusal(desk: &Desk) -> (Value, String) {
+    let (ran, document) = desk.call(
+        "merge",
+        &merging("Add a lever", "Levers lift.", &["--change", CHANGE]),
+    );
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::gate", "{document}");
+    let hint = document["recovery"]["text"].as_str().unwrap_or_default();
+    (document["fields"]["missing"].clone(), hint.to_owned())
+}
+
+/// Reviewer A8's fourth low: when the owner's file lists another board and
+/// not the one that holds the change, `changes round` asks nothing for its
+/// records, yet merge reads every board on, so only the owner's Touch ID
+/// approval through `changes.approve` can clear owner-approval and
+/// signed-approval. Merge's recovery now names only that. The twin: with
+/// the change's own board listed, the round asks and the recovery offers it.
+#[test]
+fn with_only_another_board_listed_merge_names_only_changes_approve_and_with_its_board_listed_a_round()
+ {
+    let desk = labelled_in("land");
+    desk.list_boards(&[&desk.checkout()]);
+    let asked = desk.run_in(
+        &desk.checkout(),
+        &[
+            "--personal",
+            "--json",
+            "call",
+            "changes.round",
+            "--records=/decisions/plan",
+        ],
+        &[],
+    );
+    let document = json(&asked);
+    assert_eq!(asked.code, 0, "{document}");
+    assert_eq!(
+        document["data"]["output"]["not_required"],
+        json!(["/decisions/plan"]),
+        "{document}"
+    );
+    let (missing, hint) = merge_refusal(&desk);
+    for check in ["owner-approval", "signed-approval"] {
+        assert!(
+            missing.as_array().unwrap().contains(&json!(check)),
+            "{missing}"
+        );
+    }
+    assert!(
+        hint.contains(&format!("changes.approve --path {CHANGE}")),
+        "{hint}"
+    );
+    assert!(!hint.contains("changes round --records"), "{hint}");
+    assert!(!hint.contains("board changes ask"), "{hint}");
+    let twin = labelled_in("land");
+    twin.list_boards(&[twin.personal.workdir()]);
+    let (missing, hint) = merge_refusal(&twin);
+    assert!(
+        missing
+            .as_array()
+            .unwrap()
+            .contains(&json!("owner-approval")),
+        "{missing}"
+    );
+    assert!(hint.contains("changes round --records"), "{hint}");
+    assert!(
+        hint.contains(&format!("changes.approve --path {CHANGE}")),
+        "{hint}"
+    );
+}

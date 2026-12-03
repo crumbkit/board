@@ -1,5 +1,6 @@
 //! Which records count as given by the owner, and which checks ask.
 
+use board_ops::signed_rounds::SignedRounds;
 use serde_json::{Map, Value};
 
 use super::{DECISION_TYPE, Observed, Status, objects};
@@ -57,6 +58,9 @@ pub(super) fn stated(
     if status != Status::Missing || !owner_check(each) || agents {
         return (detail, said);
     }
+    if observed.rounds_ask_nothing && super::kinds::answers_count(each) {
+        return (detail, only_approve(observed, reading));
+    }
     let state = if reading.on { "on" } else { "off" };
     let detail = format!(
         "{detail}; signed rounds are {state} in this board: {}",
@@ -74,6 +78,23 @@ pub(super) fn stated(
          signed-rounds` shows why."
     );
     (detail, said)
+}
+
+/// The remedy of a missing check that counts the owner's approval of the
+/// plan when `changes round` asks nothing for this board's records but the
+/// sending effect `reading` was taken in reads it on: only the owner's
+/// Touch ID approval through `changes.approve` can count.
+fn only_approve(observed: &Observed, reading: &SignedRounds) -> String {
+    let sending = reading.sending.as_deref().unwrap_or("github merge");
+    format!(
+        "Only the owner can provide this. The owner's signed-rounds file lists another board \
+         and not this one, so `board changes round` asks the owner nothing for this board's \
+         records, while `board {sending}` reads every board on and counts only what the owner \
+         signed. Only the owner's Touch ID approval of the current plan counts here: run \
+         `board call changes.approve --path {}` and approve the effect it names; `board changes \
+         signed-rounds` shows why.",
+        observed.path
+    )
 }
 
 /// What a missing owner check's detail adds when Board could not read the

@@ -16,7 +16,7 @@
 //! count, so no check's code changes; on a board that is on, nothing
 //! differs from signed rounds alone.
 
-use board_ops::signed_rounds::{Entry, SignedRounds};
+use board_ops::signed_rounds::{Entry, SignedRounds, SignedRoundsFile};
 use board_ops::{Host, PluginError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -196,11 +196,40 @@ pub(crate) fn on_at(host: &dyn Host, own: bool, own_root: &str, place_root: &str
 /// The setting of the board `host` runs in, read from the root the host
 /// reads it through; on when the host names no root.
 pub(crate) fn own(host: &dyn Host) -> SignedRounds {
-    let file = host.signed_rounds_file();
+    own_in(host, &host.signed_rounds_file())
+}
+
+/// [`own`], read through `file`.
+fn own_in(host: &dyn Host, file: &SignedRoundsFile) -> SignedRounds {
     match host.board_root() {
-        Some(root) => SignedRounds::read(&file, root),
-        None => SignedRounds::rootless(&file),
+        Some(root) => SignedRounds::read(file, root),
+        None => SignedRounds::rootless(file),
     }
+}
+
+/// Whether `changes round`, which runs in no sending effect, asks the owner
+/// nothing for the records of the change at `path`, although `reading`,
+/// taken in a sending effect, reads on: the owner's file lists another
+/// board and not this one, and only the effect reads every board on. The
+/// owner's Touch ID approval through `changes.approve` is then the only
+/// approval that can count.
+pub(crate) fn rounds_ask_nothing(
+    host: &dyn Host,
+    path: &str,
+    reading: &SignedRounds,
+) -> Result<bool, PluginError> {
+    if !reading.on || reading.sending.is_none() {
+        return Ok(false);
+    }
+    let file = SignedRoundsFile {
+        sending: None,
+        ..host.signed_rounds_file()
+    };
+    let outside = match holder(host, path)? {
+        Some(holder) => SignedRounds::through_mount(&file, &holder),
+        None => own_in(host, &file),
+    };
+    Ok(!outside.on)
 }
 
 /// The setting of a change reached through a mount and held by the board

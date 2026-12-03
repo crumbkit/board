@@ -9,7 +9,10 @@ GitHub reports it merged, so land it with `board github merge --change
 /changes/<name>`. While the owner's signed-rounds file lists any board, the
 merge also needs the `signed-approval` check: the owner's signed approval of
 the current plan, through a round or `changes approve`, whatever the flow
-declares. To send a change back to build for a fix round, such as
+declares. When the file lists some other board but not the change's board,
+a round asks nothing for the change's records, so only `changes approve`
+with the owner's Touch ID clears `owner-approval` and `signed-approval`;
+the remedy then names only that. To send a change back to build for a fix round, such as
 after a review asks for fixes, run `changes reopen` with the reason and
 your name. To end a change, run `changes drop` with the reason.
 

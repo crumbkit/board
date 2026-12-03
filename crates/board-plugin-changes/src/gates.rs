@@ -164,6 +164,9 @@ pub(crate) struct Observed {
     pub(crate) untyped: BTreeSet<String>,
     /// Whether the board's signed rounds are on, read with the rounds.
     pub(crate) signed_rounds: Option<board_ops::signed_rounds::SignedRounds>,
+    /// Whether `changes round` asks nothing for this board's records while
+    /// a sending effect reads it on (`signed_rounds::rounds_ask_nothing`).
+    pub(crate) rounds_ask_nothing: bool,
     /// Whether reports cover each commit of the change, or why its commits
     /// cannot be read, which a `covered` check reads.
     pub(crate) review_covered: Option<Result<crate::covered::Coverage, String>>,
@@ -233,6 +236,7 @@ impl Observed {
             covered_unread: None,
             untyped: BTreeSet::new(),
             signed_rounds: None,
+            rounds_ask_nothing: false,
             review_covered: None,
         }
     }
