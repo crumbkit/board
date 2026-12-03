@@ -6,10 +6,10 @@ use serde_json::Value;
 use starlark::any::HostState;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
-use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
+use starlark::values::memory_limit::{MemoryLimitExceeded, set_depth_limit, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
 
-use crate::budget::{Budget, Over};
+use crate::budget::{Budget, MAX_DEPTH, Over};
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
 
@@ -60,6 +60,8 @@ pub enum RunError {
     HostData { bytes: usize, limit: usize },
     #[error("the plugin code queued more than its limit of {limit} writes")]
     Writes { limit: usize },
+    #[error("the plugin code wrote a value that nests more than {limit} levels deep")]
+    Depth { limit: usize, line: Option<usize> },
 }
 
 impl RunError {
@@ -73,6 +75,7 @@ impl RunError {
             Self::Tier { code, .. } => code,
             Self::HostData { .. } => "board::plugin::run_host_data",
             Self::Writes { .. } => "board::plugin::run_writes",
+            Self::Depth { .. } => "board::plugin::run_depth",
         }
     }
 
@@ -83,7 +86,8 @@ impl RunError {
             Self::Memory { line, .. }
             | Self::Deadline { line, .. }
             | Self::Failed { line, .. }
-            | Self::Tier { line, .. } => *line,
+            | Self::Tier { line, .. }
+            | Self::Depth { line, .. } => *line,
             Self::Output { .. } | Self::HostData { .. } | Self::Writes { .. } => None,
         }
     }
@@ -145,6 +149,7 @@ impl Runtime {
         let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
+        set_depth_limit(Some(MAX_DEPTH));
         let result = Module::with_temp_heap(|module| {
             let mut eval = Evaluator::new(&module);
             eval.extra = Some(host);
@@ -156,17 +161,18 @@ impl Runtime {
                     line: None,
                 })?;
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &budget))?;
+                .map_err(|error| refused(&error, &eval, limits, &budget))?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                 function: function.to_owned(),
             })?;
             let argument = charged(limits, || module.heap().alloc(input))?;
             let returned = eval
                 .eval_function(callable, &[argument], &[])
-                .map_err(|error| refused(&error, limits, &budget))?;
+                .map_err(|error| refused(&error, &eval, limits, &budget))?;
             output(returned, limits, &budget)
         });
         set_memory_limit(None);
+        set_depth_limit(None);
         Ok(Returned {
             output: result?,
             printed: printed.0.into_inner(),
@@ -189,6 +195,7 @@ impl Runtime {
         let _installed = budget.install();
         set_max_repeat_bytes(limits.heap_bytes);
         set_memory_limit(Some(limits.heap_bytes));
+        set_depth_limit(Some(MAX_DEPTH));
         let host = HostState(());
         let printed = Printed::default();
         let result = Module::with_temp_heap(|module| {
@@ -197,7 +204,7 @@ impl Runtime {
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
             eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &budget))?;
+                .map_err(|error| refused(&error, &eval, limits, &budget))?;
             Ok(functions
                 .iter()
                 .filter(|function| {
@@ -209,6 +216,7 @@ impl Runtime {
                 .collect())
         });
         set_memory_limit(None);
+        set_depth_limit(None);
         result
     }
 }
@@ -291,11 +299,18 @@ fn over_error(over: Over, limits: &Limits, budget: &Budget, line: Option<usize>)
             deadline: budget.deadline(),
             line,
         },
+        Over::Depth { limit } => RunError::Depth { limit, line },
     }
 }
 
-/// The refusal a Starlark error stands for.
-fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunError {
+/// The refusal a Starlark error stands for. `eval` is the evaluator that
+/// stopped.
+fn refused(
+    error: &starlark::Error,
+    eval: &Evaluator,
+    limits: &Limits,
+    budget: &Budget,
+) -> RunError {
     let line = line(error);
     let message = error.without_diagnostic().to_string();
     if let Some(over) = budget.over() {
@@ -304,6 +319,13 @@ fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunErro
         RunError::Deadline {
             deadline: budget.deadline(),
             line,
+        }
+    // The depth patch's memory_limit::catch turns the unwind of `repr` or
+    // `str` past the depth limit into an untyped error with this text.
+    } else if message.starts_with("depth limit of ") {
+        RunError::Depth {
+            limit: MAX_DEPTH,
+            line: line.or_else(|| top_line(eval)),
         }
     // The cap patch's memory_limit::catch turns the unwind into an untyped
     // error with this text, so the text is the only sign of it.
@@ -317,6 +339,13 @@ fn refused(error: &starlark::Error, limits: &Limits, budget: &Budget) -> RunErro
     } else {
         RunError::Failed { message, line }
     }
+}
+
+/// The 1-based line of the builtin call an unwind left, for an error that
+/// carries no span; the evaluator's call stack still points at it.
+fn top_line(eval: &Evaluator) -> Option<usize> {
+    eval.call_stack_top_location()
+        .map(|span| span.resolve_span().begin.line + 1)
 }
 
 /// The 1-based line `error` points at, when it points at one.

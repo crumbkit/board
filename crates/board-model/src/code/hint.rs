@@ -692,6 +692,7 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginRunOutput
         | Code::PluginRunHostData
         | Code::PluginRunWrites
+        | Code::PluginRunDepth
         | Code::PluginRunCustomised
         | Code::PluginProtected
         | Code::PluginUndeclaredWrite

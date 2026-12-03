@@ -427,3 +427,137 @@ def f(input):
     let ended = serve_slowly(looping, &limits, 100).expect_err("the loop is stopped");
     assert_eq!(ended.code(), "board::plugin::run_deadline");
 }
+
+/// Plugin code that nests a list `levels` deep in `x`, then runs `then` on
+/// line 5.
+fn nested(levels: usize, then: &str) -> String {
+    format!(
+        "def f(input):\n    x = []\n    for i in range({levels}):\n        x = [x]\n    {then}\n    return {{}}\n"
+    )
+}
+
+/// `then` on a value nested 100,000 levels deep is refused as too deep on
+/// line `line`, with nothing queued or called, and the process lives.
+fn assert_too_deep(then: &str, line: Option<usize>) {
+    let (ended, asked) = serve(&nested(100_000, then), Tier::Owner, &Limits::default());
+    let ended = ended.expect_err("refused");
+    assert_eq!(ended.code(), "board::plugin::run_depth", "{then}: {ended}");
+    assert_eq!(ended.line(), line, "{then}: {ended}");
+    assert!(
+        !asked.iter().any(|ask| matches!(ask, Ask::Call { .. })),
+        "{asked:?}"
+    );
+}
+
+/// `then` on a value nested 50 levels deep, which runs.
+fn shallow(then: &str) -> (Result<Finished, Ended>, Vec<Ask>) {
+    serve(&nested(50, then), Tier::Owner, &Limits::default())
+}
+
+/// `levels` nested empty lists as JSON.
+fn lists(levels: usize) -> Value {
+    (0..levels).fold(json!([]), |inner, _| json!([inner]))
+}
+
+#[test]
+fn output_nested_100000_levels_deep_is_refused_as_too_deep_and_output_50_deep_returns() {
+    assert_too_deep("return {'x': x}", None);
+    let finished = shallow("return {'x': x}").0.expect("returns");
+    assert_eq!(finished.output, json!({"x": lists(50)}));
+}
+
+#[test]
+fn a_put_record_nested_100000_levels_deep_is_refused_and_one_50_deep_queues() {
+    let put = "board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'x': x})";
+    assert_too_deep(put, Some(5));
+    let finished = shallow(put).0.expect("queues");
+    assert_eq!(
+        finished.writes,
+        vec![
+            json!({"path": "/schedules/a", "record": {"$type": "schedules/schedule/v1", "x": lists(50)}})
+        ]
+    );
+}
+
+#[test]
+fn a_call_input_nested_100000_levels_deep_is_refused_and_one_50_deep_is_sent() {
+    let call = "out, err = board.call('tasks.available', {'x': x})";
+    assert_too_deep(call, Some(5));
+    let (_, asked) = shallow(call);
+    assert!(
+        asked
+            .iter()
+            .any(|ask| matches!(ask, Ask::Call { input, .. } if *input == json!({"x": lists(50)}))),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn refuse_fields_nested_100000_levels_deep_are_refused_as_too_deep_and_fields_50_deep_refuse() {
+    let refusing = "refuse('a::b::c', 'no', None, fields = {'x': x})";
+    assert_too_deep(refusing, Some(5));
+    let ended = shallow(refusing).0.expect_err("the code's own refusal");
+    assert_eq!(ended.code(), "a::b::c");
+}
+
+#[test]
+fn json_encode_of_a_value_100000_levels_deep_is_refused_and_one_50_deep_encodes() {
+    assert_too_deep("n = len(json.encode(x))", Some(5));
+    let finished = shallow("return {'n': len(json.encode(x))}")
+        .0
+        .expect("encodes");
+    assert_eq!(finished.output, json!({"n": 102}));
+}
+
+#[test]
+fn str_repr_and_print_of_a_value_100000_levels_deep_are_refused_and_50_deep_run() {
+    for then in ["n = len(str(x))", "n = len(repr(x))", "print(x)"] {
+        assert_too_deep(then, Some(5));
+    }
+    let finished = shallow("return {'s': len(str(x)), 'r': len(repr(x))}")
+        .0
+        .expect("runs");
+    assert_eq!(finished.output, json!({"s": 102, "r": 102}));
+    let printed = shallow("print(x)").0.expect("prints").printed;
+    assert_eq!(
+        printed,
+        vec![format!("{}[]{}", "[".repeat(50), "]".repeat(50))]
+    );
+}
+
+#[test]
+fn a_put_record_128_levels_deep_queues_from_inside_190_nested_calls() {
+    let source = "\
+def down(n, x):
+    if n == 0:
+        board.put('/schedules/a', {'$type': 'schedules/schedule/v1', 'x': x})
+        return 0
+    return down(n - 1, x)
+
+def f(input):
+    x = []
+    for i in range(126):
+        x = [x]
+    down(190, x)
+    return {}
+";
+    let finished = serve(source, Tier::Owner, &Limits::default())
+        .0
+        .expect("queues");
+    assert_eq!(finished.writes.len(), 1);
+}
+
+#[test]
+fn output_129_levels_deep_is_refused_as_too_deep_and_output_128_deep_returns() {
+    // `x` holds `wraps + 1` lists, and the output's dict adds a level.
+    let source = |wraps: usize| nested(wraps, "return {'x': x}");
+    let ended = serve(&source(127), Tier::Owner, &Limits::default()).0;
+    assert_eq!(
+        ended.map_err(|e| e.code().to_owned()).err().as_deref(),
+        Some("board::plugin::run_depth")
+    );
+    let finished = serve(&source(126), Tier::Owner, &Limits::default())
+        .0
+        .expect("128 levels return");
+    assert_eq!(finished.output, json!({"x": lists(126)}));
+}

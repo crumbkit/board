@@ -57,6 +57,9 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginRunWrites => {
             "the plugin's starlark code queued more than 1,000 writes; write fewer records in one call"
         }
+        Code::PluginRunDepth => {
+            "the plugin's starlark code wrote or printed a value nested more than 128 levels deep; flatten it, such as into a list of rows"
+        }
         Code::PluginRunCustomised => {
             "board plugin run runs only a board's own plugin, and this one customises a built-in plugin; run the built-in plugin's capability with board call, which runs the board's copy"
         }

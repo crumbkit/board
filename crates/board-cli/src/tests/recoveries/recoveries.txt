@@ -1034,6 +1034,10 @@ board plugin run --name writing --capability go
   fails with board::plugin::run_writes
   hint
 
+board plugin run --name deep --capability go
+  fails with board::plugin::run_depth
+  hint
+
 board plugin copy --name schedules
   fails with board::plugin::code_exists
   run board get /plugins/schedules/plugin

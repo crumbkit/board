@@ -26,7 +26,7 @@
   The new refusal and warning codes are `board::plugin::code_invalid`,
   `code_missing`, `code_exists`, `run_memory`, `run_deadline`,
   `run_failed`, `run_output`, `run_host_data`, `run_writes`,
-  `run_customised`, `protected`, `undeclared_write`, `write_call`,
+  `run_depth`, `run_customised`, `protected`, `undeclared_write`, `write_call`,
   `printed` and `customised`.
 - The first command after the upgrade builds a new index, since
   `board/plugin/v1` is a known record type; nothing needs running by hand.

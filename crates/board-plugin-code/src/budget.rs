@@ -9,7 +9,10 @@
 //! a counter that refuses once the bytes pass a limit, the bytes and the
 //! heap together pass the heap cap, or the deadline passes, so a value that
 //! is small on the heap but huge as JSON, such as nested references to one
-//! list, is refused before its JSON is built.
+//! list, is refused before its JSON is built. The counter also refuses a
+//! value nested more than [`MAX_DEPTH`] levels before it goes deeper, so
+//! neither the measure nor the conversion that follows it can overflow the
+//! stack.
 
 use std::cell::{Cell, RefCell};
 use std::io;
@@ -20,6 +23,10 @@ use starlark::values::Value;
 use starlark::values::memory_limit::memory_used;
 
 use crate::limits::Limits;
+
+/// The most levels of lists and dicts a value Board writes as JSON may nest,
+/// the limit `serde_json` applies when it reads JSON, as `json.decode` does.
+pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Bytes written between two looks at the clock.
 const CLOCK_EVERY: usize = 64 << 10;
@@ -33,6 +40,8 @@ pub(crate) enum Over {
     Memory,
     /// The deadline passed.
     Deadline,
+    /// The value nests more than `limit` levels.
+    Depth { limit: usize },
 }
 
 /// The run's deadline clock, its caps, and the bytes of JSON it holds
@@ -202,9 +211,51 @@ impl io::Write for Counter<'_> {
     }
 }
 
+/// Compact JSON that refuses to open a list or dict more than [`MAX_DEPTH`]
+/// levels deep, so the serializer never recurses past it.
+struct Depth<'a> {
+    levels: usize,
+    deep: &'a Cell<bool>,
+}
+
+impl Depth<'_> {
+    fn open<W: ?Sized + io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> io::Result<()> {
+        self.levels += 1;
+        if self.levels > MAX_DEPTH {
+            self.deep.set(true);
+            return Err(io::Error::other("the value nests too deep"));
+        }
+        writer.write_all(bracket)
+    }
+
+    fn close<W: ?Sized + io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> io::Result<()> {
+        self.levels -= 1;
+        writer.write_all(bracket)
+    }
+}
+
+impl serde_json::ser::Formatter for Depth<'_> {
+    fn begin_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.open(writer, b"[")
+    }
+
+    fn end_array<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.close(writer, b"]")
+    }
+
+    fn begin_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.open(writer, b"{")
+    }
+
+    fn end_object<W: ?Sized + io::Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.close(writer, b"}")
+    }
+}
+
 /// How many bytes `value` takes as compact JSON, or the limit it passed
 /// first: `limit` bytes, the heap cap counting the heap, the JSON the run
-/// holds and these bytes, or the deadline. A refusal is remembered in the
+/// holds and these bytes, the deadline, or [`MAX_DEPTH`] levels of nesting,
+/// which is checked before each level is entered. A refusal is remembered in the
 /// thread's budget. A value JSON cannot hold, such as a function, gives
 /// `Ok(None)`; the caller's conversion then says why.
 pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over> {
@@ -221,7 +272,18 @@ pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over>
         clock_at: 0,
         over: None,
     };
-    let written = serde_json::to_writer(&mut counter, &value);
+    let deep = Cell::new(false);
+    let written = {
+        let formatter = Depth {
+            levels: 0,
+            deep: &deep,
+        };
+        let mut serializer = serde_json::Serializer::with_formatter(&mut counter, formatter);
+        serde::Serialize::serialize(&value, &mut serializer)
+    };
+    if deep.get() {
+        counter.over = Some(Over::Depth { limit: MAX_DEPTH });
+    }
     match (counter.over, written) {
         (Some(over), _) => {
             if let Some(budget) = &budget {
@@ -261,5 +323,6 @@ fn over_text(over: Over) -> String {
         }
         Over::Memory => "the value's JSON would pass the plugin code's memory limit".to_owned(),
         Over::Deadline => "the plugin code ran past its deadline".to_owned(),
+        Over::Depth { limit } => format!("the value nests more than {limit} levels deep"),
     }
 }

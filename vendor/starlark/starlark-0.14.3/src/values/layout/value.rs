@@ -1398,6 +1398,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
 
     fn collect_repr(self, collector: &mut String) {
         crate::values::memory_limit::check(collector.len());
+        let _nested = crate::values::memory_limit::nest();
         match repr_stack_push(self) {
             Ok(_guard) => {
                 self.get_ref().collect_repr(collector);
@@ -1415,6 +1416,7 @@ impl<'v> ValueLike<'v> for Value<'v> {
             collector.push_str(s.as_str());
             return;
         }
+        let _nested = crate::values::memory_limit::nest();
         match repr_stack_push(self) {
             Ok(_guard) => {
                 self.get_ref().collect_str(collector);

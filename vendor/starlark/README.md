@@ -21,6 +21,11 @@ Board changed these copies. Each changed file is one that a patch in
 - `patches/cap.diff` adds `starlark::values::memory_limit`, a byte budget
   for the thread that evaluates, and charges it at each allocation and
   insert site.
+- `patches/depth.diff`, applied after `cap.diff`, adds
+  `starlark::values::memory_limit::set_depth_limit`: `repr` and `str`
+  count the levels they descend into a value and unwind past the limit,
+  which `memory_limit::catch` turns into an error, so a deeply nested value
+  cannot overflow the stack.
 
 docs/plugins/starlark/upkeep.md says how the copies are made from the
 crates.io sources and how to port the patches to a new release.

@@ -63,6 +63,7 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | host data handed in, input included | 32 MiB | `run_host_data` |
 | queued writes | 1,000 | `run_writes` |
 | output, as compact JSON | 16 MiB | `run_output` |
+| nesting of a value Board writes as JSON, or `str`, `repr` or `print` writes as text | 128 levels of lists and dicts | `run_depth` |
 | call stack | 200 frames | `run_failed` |
 | nested calls | 8, as for every plugin | `board::plugin::too_deep` |
 
@@ -73,7 +74,11 @@ queued and the JSON so far) and at the deadline. A value that is small on
 the heap but huge as JSON, such as nested references to one list, is
 refused before its JSON is built: as `run_output` for the output and as
 `run_memory` elsewhere. An input too large for the heap cap is
-`run_memory`.
+`run_memory`. The counter refuses a value nested past 128 levels before it
+goes deeper, the limit serde_json applies when `json.decode` reads JSON, so
+a deep value cannot overflow the stack; `depth.diff` gives `str`, `repr`
+and `print` the same limit. `run_depth` names the line of the builtin that
+wrote the value, except for the output, which has no line.
 
 A Starlark error is `run_failed` and a syntax error `code_invalid`, each with
 the line in `fields.line`. A refused run writes nothing it queued; a

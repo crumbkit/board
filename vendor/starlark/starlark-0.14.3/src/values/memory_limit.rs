@@ -9,6 +9,11 @@
 //! heap must be dropped after that error, not reused. This misses Rust
 //! allocations made elsewhere, such as the bytecode compiler's own buffers,
 //! which a source-size limit bounds instead. It needs `panic = "unwind"`.
+//!
+//! `repr` and `str` also count the levels they descend into a value, and
+//! past the limit [`set_depth_limit`] sets they unwind with
+//! [`DepthLimitExceeded`], which the same two methods turn into an error,
+//! so a deeply nested value cannot overflow the stack.
 
 use std::cell::Cell;
 use std::panic;
@@ -29,18 +34,71 @@ thread_local! {
 /// Bytes a dict or set entry is charged, including the index and growth slack.
 pub(crate) const ENTRY_BYTES: usize = 48;
 
-/// Sets the limit for evaluations on this thread and resets the count.
-/// `None` removes the limit.
-pub fn set_memory_limit(limit: Option<usize>) {
+/// The payload of the unwind that `repr` or `str` of a value nested past
+/// the depth limit starts.
+#[derive(Debug, Clone, Copy)]
+pub struct DepthLimitExceeded {
+    /// The most levels `repr` and `str` may descend.
+    pub limit: usize,
+}
+
+thread_local! {
+    static DEPTH_LIMIT: Cell<usize> = const { Cell::new(usize::MAX) };
+    static DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Keeps the default panic hook quiet for the unwinds this module starts.
+fn quiet_hook() {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
         let previous = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
-            if !info.payload().is::<MemoryLimitExceeded>() {
+            let payload = info.payload();
+            if !payload.is::<MemoryLimitExceeded>() && !payload.is::<DepthLimitExceeded>() {
                 previous(info);
             }
         }));
     });
+}
+
+/// Sets how many levels `repr` and `str` may descend into a value on this
+/// thread, so a deeply nested value unwinds before it overflows the stack.
+/// `None` removes the limit.
+pub fn set_depth_limit(limit: Option<usize>) {
+    quiet_hook();
+    DEPTH_LIMIT.with(|l| l.set(limit.unwrap_or(usize::MAX)));
+    DEPTH.with(|d| d.set(0));
+}
+
+/// One level of `repr` or `str`, left when dropped.
+pub(crate) struct Nested;
+
+impl Drop for Nested {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// Enters one level of `repr` or `str`, unwinding past the depth limit.
+#[inline]
+pub(crate) fn nest() -> Nested {
+    let depth = DEPTH.with(|d| {
+        let depth = d.get().saturating_add(1);
+        d.set(depth);
+        depth
+    });
+    let nested = Nested;
+    let limit = DEPTH_LIMIT.with(|l| l.get());
+    if depth > limit {
+        panic::panic_any(DepthLimitExceeded { limit });
+    }
+    nested
+}
+
+/// Sets the limit for evaluations on this thread and resets the count.
+/// `None` removes the limit.
+pub fn set_memory_limit(limit: Option<usize>) {
+    quiet_hook();
     LIMIT.with(|l| l.set(limit.unwrap_or(usize::MAX)));
     USED.with(|u| u.set(0));
 }
@@ -81,7 +139,13 @@ pub(crate) fn catch<R>(f: impl FnOnce() -> crate::Result<R>) -> crate::Result<R>
                 "memory limit of {} bytes exceeded",
                 e.limit
             ))),
-            Err(payload) => panic::resume_unwind(payload),
+            Err(payload) => match payload.downcast::<DepthLimitExceeded>() {
+                Ok(e) => Err(crate::Error::new_other(anyhow::anyhow!(
+                    "depth limit of {} levels exceeded",
+                    e.limit
+                ))),
+                Err(payload) => panic::resume_unwind(payload),
+            },
         },
     }
 }

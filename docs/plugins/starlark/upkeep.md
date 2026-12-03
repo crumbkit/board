@@ -2,8 +2,8 @@
 
 This file holds detail for docs/plugins/starlark.md. Board carries a trimmed
 copy of starlark 0.14.3 and starlark_syntax 0.14.2 in `vendor/starlark/`,
-wired in through `[patch.crates-io]` in the root Cargo.toml. Two patches
-make it from the crates.io sources, and both are kept in
+wired in through `[patch.crates-io]` in the root Cargo.toml. Three patches
+make it from the crates.io sources, and all are kept in
 `vendor/starlark/patches/`:
 
 - `trim.diff` removes what plugin code must not reach and caps repetition.
@@ -18,12 +18,16 @@ make it from the crates.io sources, and both are kept in
   insert sites; and `join`, `replace`, `repr`, `str` and `*` check the buffer
   they are about to build. Its 43 lines in 13 existing files are the charge
   sites.
+- `depth.diff`, applied after `cap.diff`, makes `repr` and `str` count the
+  levels they descend and unwind past the limit `set_depth_limit` sets, in
+  `memory_limit.rs` and the two `collect_` methods of `Value`, so a value
+  nested 100,000 levels deep cannot overflow the stack.
 
 `vendor/starlark/README.md` names the crates' origin and licence and says
 which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
 License 2.0 text, as the licence asks of a modified copy.
 `crates/board-plugin-code/tests/vendored.rs` pins the vendored versions and
-the SHA-256 of both patches, so a change to either changes its digest there
+the SHA-256 of each patch, so a change to one changes its digest there
 in the same commit.
 
 ## For each new upstream release
@@ -32,7 +36,7 @@ in the same commit.
    `git apply --3way`, then redo by hand the two Cargo.toml edits, because
    upstream's manifests use workspace form and the crates.io copies are
    normalised.
-2. Port `cap.diff`. Check each new allocation or insert site upstream added
+2. Port `cap.diff`, then `depth.diff`. Check each new allocation or insert site upstream added
    against the charge sites: an uncharged site is a gap in the cap.
 3. Run starlark's own tests. 918 pass and 1 fails, the json 128-bit test
    the trim breaks; any other change needs a reason.
@@ -42,7 +46,7 @@ in the same commit.
    probes build a value that is small on the heap but huge as JSON; they
    check that Board's JSON writer (`src/budget.rs`), which sits outside the
    patch, still refuses it quickly.
-5. Regenerate both patches, update their digests and the version in
+5. Regenerate the patches, update their digests and the version in
    `tests/vendored.rs`, and check `cargo deny check` for the crates the
    release brings.
 
