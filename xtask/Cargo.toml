@@ -12,7 +12,7 @@ board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
 board-plugin-tasks.workspace = true
-board-plugins = { workspace = true, features = ["changes", "orders", "plans", "rules", "runs", "tasks"] }
+board-plugins = { workspace = true, features = ["changes", "orders", "plans", "preferences", "rules", "runs", "tasks"] }
 board-tree.workspace = true
 board-validate.workspace = true
 jiff.workspace = true
