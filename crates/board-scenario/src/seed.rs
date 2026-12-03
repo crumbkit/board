@@ -182,7 +182,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 109] = [
+pub const NOT_CHECKED: [(Code, &str); 110] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -287,6 +287,7 @@ pub const NOT_CHECKED: [(Code, &str); 109] = [
     (Code::PutStale, PUT),
     (Code::PutCredential, PUT),
     (Code::PutUnscanned, PUT),
+    (Code::PutWrittenOnce, PUT),
     (Code::PutLocked, PUT),
     (Code::PutThroughMount, PUT),
     (Code::MountNotAncestor, PUT),

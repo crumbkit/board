@@ -990,6 +990,10 @@ board uri --by-id /projects/p
   run board id show --apply
     exits 0
 
+board rm /bypasses/g
+  fails with board::put::written_once
+  hint
+
 codes that no start provokes:
   board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one

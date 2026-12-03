@@ -1154,7 +1154,25 @@ fn starts(twins: bool) -> Starts {
     adding_repositories(&mut starts);
     ids(&mut starts);
     board_ids(&mut starts);
+    written_once(&mut starts);
     starts
+}
+
+/// A record under `/bypasses/`, which a put never overwrites or removes, on
+/// a board of its own because the admitted twin removes a record.
+fn written_once(starts: &mut Starts) {
+    let board = starts.seed_board();
+    let project = r#"{"$type": "lr/project/v1"}"#;
+    board.write("bypasses/g.json", Item::File(project));
+    board.write("projects/g.json", Item::File(project));
+    let kept = starts.keep(board);
+    starts.add(&kept, Code::PutWrittenOnce, "rm /bypasses/g");
+    starts.pair(
+        &kept,
+        Code::PutWrittenOnce,
+        "rm /bypasses/g",
+        "rm /projects/g",
+    );
 }
 
 /// An id a put refuses to change or give a second path, and a record with

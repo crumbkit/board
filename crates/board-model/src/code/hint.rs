@@ -576,6 +576,9 @@ fn generic(code: Code) -> &'static str {
         Code::PutUnscanned => {
             "when the message says gitleaks is missing, too old or did not run, install gitleaks 8.27.0 or later with Homebrew (`brew install gitleaks`), which puts it where Board looks; when it says Board could not make a scratch folder, make the folder it names writable or set XDG_CACHE_HOME to one that is; when it says gitleaks skipped the input, change the first lines of the written file or the commit message so they no longer look like a file type, such as an archive or a disk image; when it says gitleaks ran past its deadline, which already grows with the input's size, run the put again once the machine is less busy; nothing was written"
         }
+        Code::PutWrittenOnce => {
+            "leave the record as it is: a new bypass is a new grant at a new path, and git history keeps what each record held"
+        }
         Code::PutBulkReason => {
             "give --bulk one line of 1 to 80 characters that says why the commit touches many files, such as `--bulk 'migrate flows'`"
         }

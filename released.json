@@ -25427,6 +25427,7 @@
     "board::put::through_mount",
     "board::put::unscanned",
     "board::put::var_unused",
+    "board::put::written_once",
     "board::query::invalid",
     "board::query::timeout",
     "board::record::bad_type",

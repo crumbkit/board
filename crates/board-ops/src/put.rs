@@ -339,8 +339,7 @@ impl Board {
                 .collect();
             return Err(Failure::Lines(stale));
         }
-        self.keep_board_id(prepared, removed)
-            .map_err(Failure::Lines)?;
+        kept::refused(self, prepared, &previous, removed).map_err(Failure::Lines)?;
         let written = self.identified(prepared, removed)?;
         let scan = self
             .scan_credentials(prepared, &written, &self.marked(message))
@@ -781,6 +780,7 @@ pub(crate) fn checked(bytes: &[u8]) -> Result<Classified, Refused> {
 mod batch;
 mod file;
 mod folder;
+mod kept;
 mod new;
 mod refused;
 mod remove;

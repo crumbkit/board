@@ -111,6 +111,7 @@ codes! {
     PutBulkReason => "board::put::bulk_reason",
     PutCredential => "board::put::credential",
     PutUnscanned => "board::put::unscanned",
+    PutWrittenOnce => "board::put::written_once",
     RmDirectory => "board::rm::directory",
     RmReferenced => "board::rm::referenced",
     RmReferencedSoftly => "board::rm::referenced_softly",
