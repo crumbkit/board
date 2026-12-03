@@ -330,10 +330,15 @@ fn the_brief_warns_when_the_board_holds_no_lifecycle_paths_rule_and_is_silent_wh
     board.call_stdin("plan", &planned(&[], &PATHS));
     let found = brief(&board);
     assert_eq!(found["warnings"][0]["code"], "changes::brief::no_rule");
+    // Two missing rules the typed answers guard take one warning.
     assert_eq!(
-        found["warnings"][0]["detail"],
-        "no rule /rules/x/lifecycle-paths exists, so only the plan's typed answers guard \
-         what it would list; write the rule to name those paths"
+        found["warnings"],
+        json!([{
+            "code": "changes::brief::no_rule",
+            "detail": "no rules /rules/x/lifecycle-paths or /rules/x/gate-paths exist, so only \
+                       the plan's typed answers guard what they would list; write the rules to \
+                       name those paths",
+        }])
     );
     assert!(spent(&found) <= BRIEF_WORDS, "{}: {found}", spent(&found));
     board.write(
@@ -341,6 +346,21 @@ fn the_brief_warns_when_the_board_holds_no_lifecycle_paths_rule_and_is_silent_wh
         &control(
             "This code changes state.",
             &["repos/x/src/sync.rs"],
+            &json!({}),
+        ),
+    );
+    let found = brief(&board);
+    assert_eq!(
+        found["warnings"][0]["detail"],
+        "no rule /rules/x/gate-paths exists, so only the plan's typed answers guard what it \
+         would list; write the rule to name those paths"
+    );
+    assert_eq!(found["warnings"].as_array().unwrap().len(), 1);
+    board.write(
+        "controls/x/gate-paths.json",
+        &control(
+            "This code is a gate.",
+            &["repos/x/src/gates.rs"],
             &json!({}),
         ),
     );
@@ -631,7 +651,8 @@ fn the_rules_command_needs_no_shell_quoting_for_a_path_holding_a_quote() {
 fn a_rule_too_long_to_fit_leaves_room_for_the_shorter_rules_after_it() {
     let board = with_source();
     let count = 120;
-    let long = format!("{}end.", "word ".repeat(22));
+    // Longer than the room the plan phase's brief leaves for rules.
+    let long = format!("{}end.", "word ".repeat(80));
     for number in 0..count {
         let requirement = if number % 6 == 0 {
             long.as_str()
@@ -665,7 +686,12 @@ fn a_rule_too_long_to_fit_leaves_room_for_the_shorter_rules_after_it() {
 #[test]
 fn every_rule_gets_its_summary_before_any_rule_gets_its_matched_paths() {
     let board = with_source();
-    let count = 100;
+    // 80 rules, down from 100: the plan phase's instruction grew when plans
+    // gained the `gates` answer, which leaves room for fewer summaries in the
+    // brief's 600 words. The test needs every summary to fit and too little
+    // room left for every rule's matched paths, so do not lower it further
+    // without checking that the last rule still goes without its paths.
+    let count = 80;
     for number in 0..count {
         board.write(
             &format!("controls/c{number:03}.json"),

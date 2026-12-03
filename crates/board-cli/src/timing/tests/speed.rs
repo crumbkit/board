@@ -318,9 +318,16 @@ fn shown(ms: u64) -> String {
 #[test]
 fn the_budgets_hold_the_owners_figures_and_budgets_md_shows_the_same_table() {
     let of = |command: &str| *BUDGETS.iter().find(|b| b.command == command).unwrap();
-    for command in ["query", "plans.waiting", "orders.pinned", "rules.check"] {
+    for command in [
+        "query",
+        "plans.waiting",
+        "orders.pinned",
+        "rules.check",
+        "preferences.load",
+    ] {
         assert_eq!(of(command).ms, 100, "{command}");
     }
+    assert!(of("preferences.load").session_start);
     let halved = [
         ("get", 25),
         ("put", 150),

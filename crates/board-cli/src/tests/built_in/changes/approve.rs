@@ -588,6 +588,46 @@ fn planned(personal: &Personal, number: u32) {
         .write("changes/t.json", &change.to_string());
 }
 
+/// The section of a plan that loosens a gate.
+const LOOSENING: &str = "## Gate changes\n\nThe build gate warns where it refused.\n";
+
+/// A plan that loosens a gate tells the owner so: the question quotes its
+/// Gate changes section and the approving option names it. The twin plan
+/// that changes no gate asks as before.
+#[test]
+fn ask_tells_the_owner_that_a_plan_loosens_a_gate_and_names_its_gate_changes_section() {
+    let personal = Personal::enabling(&["plans", "changes"]);
+    planned(&personal, 1);
+    let mut answers = stores();
+    answers["gates"] = json!("loosens");
+    let plan = json!({
+        "$type": "changes/plan/v1", "text": "/changes/t/plans/1.md", "uses": [],
+        "answers": answers,
+    });
+    personal
+        .write("changes/t/plans/1.json", &plan.to_string())
+        .write("changes/t/plans/1.md", &format!("{PLAN}\n{LOOSENING}"));
+    let loosening = ask(&personal);
+    let question = loosening["question"].as_str().unwrap();
+    assert!(
+        question.contains("It loosens a gate: The build gate warns where it refused."),
+        "{question}"
+    );
+    let approve = loosening["approve"].as_str().unwrap();
+    assert!(
+        approve.contains("including the gate loosening its Gate changes section describes"),
+        "{approve}"
+    );
+    // The twin: the same plan answering none asks with neither line.
+    let unchanged = Personal::enabling(&["plans", "changes"]);
+    planned(&unchanged, 1);
+    let asked = ask(&unchanged);
+    for field in ["question", "approve"] {
+        let text = asked[field].as_str().unwrap();
+        assert!(!text.contains("loosen"), "{field}: {text}");
+    }
+}
+
 #[test]
 fn ask_files_one_question_per_plan_so_a_revised_plan_is_asked_again() {
     let personal = Personal::enabling(&["plans", "changes"]);

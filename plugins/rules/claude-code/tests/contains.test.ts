@@ -30,28 +30,28 @@ const lines = (output: object) => {
 
 test('a contains rule whose files hold every expression says so and names the files it read', () => {
   expect(lines({ contains: [GATE] })).toEqual([
-    '- /rules/deadband/one-signaller: Only the throttle module sends a signal. (now every expression found in 3 files)',
+    '- /rules/deadband/one-signaller (now every expression found in 3 files)',
   ])
 })
 
 test('a contains rule names how many expressions its files lack, those left out included', () => {
   const lacking = { ...GATE, lacking: [{ line: 1, files: [], repositories: [], omitted: null }], omitted: 2 }
   expect(lines({ contains: [lacking] })).toEqual([
-    '- /rules/deadband/one-signaller: Only the throttle module sends a signal. (now 3 expressions lacking in 3 files)',
+    '- /rules/deadband/one-signaller (now 3 expressions lacking in 3 files)',
   ])
 })
 
 test('a contains rule that reached no file in a repository names how many repositories', () => {
   const missing = { ...GATE, files: 0, missing: ['/repos/deadband'] }
   expect(lines({ contains: [missing] })).toEqual([
-    '- /rules/deadband/one-signaller: Only the throttle module sends a signal. (now missing in 1 repository)',
+    '- /rules/deadband/one-signaller (now missing in 1 repository)',
   ])
 })
 
 test('a contains rule that could not read a file counts it', () => {
   const unread = { ...GATE, unreadable: [{ file: '/work/crumbkit/a.rs', code: 'board::path::shadowed' }] }
   expect(lines({ contains: [unread] })).toEqual([
-    '- /rules/deadband/one-signaller: Only the throttle module sends a signal. (now every expression found in 3 files, 1 unreadable)',
+    '- /rules/deadband/one-signaller (now every expression found in 3 files, 1 unreadable)',
   ])
 })
 

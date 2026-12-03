@@ -806,6 +806,7 @@ fn review_statuses(review: &'static str) -> BTreeMap<String, &'static str> {
         ("data-paths", "pass"),
         ("lifecycle-paths", "pass"),
         ("lifecycle-none-paths", "pass"),
+        ("gate-paths", "pass"),
         ("obligations-settled", "pass"),
     ])
 }
@@ -899,6 +900,7 @@ fn the_land_gate_needs_the_test_sections_and_a_pull_request_record_and_done_has_
             ("review-covered", "missing"),
             ("lifecycle-paths-at-land", "pass"),
             ("lifecycle-none-paths-at-land", "pass"),
+            ("gate-paths-at-land", "pass"),
         ])
     );
     let tested = format!("{PLAN}{TESTS}");
@@ -919,6 +921,7 @@ fn the_land_gate_needs_the_test_sections_and_a_pull_request_record_and_done_has_
             ("review-covered", "missing"),
             ("lifecycle-paths-at-land", "pass"),
             ("lifecycle-none-paths-at-land", "pass"),
+            ("gate-paths-at-land", "pass"),
         ])
     );
     assert!(gate(&given("done").observed()).is_empty());

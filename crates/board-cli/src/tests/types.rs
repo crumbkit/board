@@ -6,8 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_types::{
-    Content, Degraded, Dropped, Excerpt, Failure, FieldValue, File, Filled, Label, Location,
-    Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning, Write,
+    Content, Degraded, Dropped, Excerpt, Failure, FailureSchema, FieldValue, File, Filled, Label,
+    Location, Pointer, Printed, PutReport, Recovery, Related, Removed, Report, Severity, Warning,
+    Write,
 };
 
 use super::*;

@@ -23,6 +23,7 @@ orders = ["dep:board-plugin-orders"]
 params = ["dep:board-plugin-params"]
 places = ["dep:board-plugin-places"]
 plans = ["dep:board-plugin-plans"]
+preferences = ["dep:board-plugin-preferences"]
 priorities = ["dep:board-plugin-priorities"]
 projects = ["dep:board-plugin-projects"]
 prompts = ["dep:board-plugin-prompts"]
@@ -53,6 +54,7 @@ board-plugin-orders = { workspace = true, optional = true }
 board-plugin-params = { workspace = true, optional = true }
 board-plugin-places = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
+board-plugin-preferences = { workspace = true, optional = true }
 board-plugin-priorities = { workspace = true, optional = true }
 board-plugin-projects = { workspace = true, optional = true }
 board-plugin-prompts = { workspace = true, optional = true }
