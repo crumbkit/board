@@ -14,7 +14,15 @@ every gate with its class and the file that holds it, and `bypass grant`
 refuses any other code as `bypass::grant::not_a_gate`.
 
 An unmet flow check refuses as `changes::gate::unmet`, so its scope names
-the check: `/changes/<name>#<check id>`. `github::merge::gate` refuses for
+the check: `/changes/<name>#<check id>`. `changes advance` refuses some
+checks with a code of their own: `changes::ux::not_agreed`,
+`changes::ux::no_version`, `changes::ux::not_conformed` and
+`changes::ux::no_neighbours` for the design checks,
+`changes::data::not_signed` for data-signed, and
+`changes::paths::outside_plan` for a check of the paths kind.
+`board_model::BYPASS_CHECK_CODES` lists them, and each is read as
+`changes::gate::unmet` is: its scope names the check, and the grant takes
+that check's class. `github::merge::gate` refuses for
 the land checks it finds missing, so its scope names one of them the same
 way and the grant takes that check's class. A check id the registry does
 not list, such as one a board's own flow adds, is class owner, since Board
@@ -31,14 +39,16 @@ default branch, which the release workflow ships
 (`github::tag::target_not_merged`), are class signing, because each
 reaches code no land check judged. `github::send::unrouted` is class leak,
 because the hook it names keeps a send on `board github`, where the
-boundary check runs. `changes::guard::board_record` is class owner when its
-scope is the board config, `/.board/board.json` under a board's root or a
-mount's path, since the config lists the plugins whose gates apply, and
-class process for a change or mount record.
+boundary check runs. The changes hook refuses an edit of the board config,
+the known-boards file at `$XDG_CONFIG_HOME/board/config.json` or
+`~/.config/board/config.json`, as `changes::guard::config`, which is class
+owner because that file names the boards the guard protects and the
+personal board. It refuses an edit of a change or mount record as
+`changes::guard::board_record`, which is class process.
 
 ## Pins
 
-A gate that judged a plan revision, a head or a finding needs that pin at
+A gate that judged a plan revision, a head, a blob or a finding needs that pin at
 the end of its scope, after `@`, so a grant covers only what it was shown:
 
 - owner-approval, data-signed, mockups, mockup-versions, design-conformance,
@@ -53,7 +63,16 @@ the end of its scope, after `@`, so a grant covers only what it was shown:
   digest of the content when the gate has no finding, and a leak grant's
   `finding` equals that pin;
 - `board::settings::unsigned` and `autosync::board::unsigned`: the digest
-  of the settings written.
+  of the settings written;
+- `board::rm::referenced` and `board::put::written_once`: the blob of the
+  record the write would remove or replace;
+- `board::sync::edited` and `board::sync::rewound`: the remote commit the
+  sync would merge.
+
+`changes::guard::config` and `changes::guard::unknown` judge no content
+they could pin: the hook sees the path of an edit, not the file it would
+leave. Their scope is the file's path alone, so a signed grant for either
+covers every edit of that path until its `until`.
 
 A flow check's or the merge gate's pin is everything after the first `@`
 that follows the check id, so it may hold `/`, as a plan revision's path
@@ -63,8 +82,8 @@ digest.
 
 | Class | Who approves | Gates |
 | --- | --- | --- |
-| process | nobody; it counts at once | flow checks plan-sections, considered, task, route, lifecycle-declared, lifecycle-record, head, suite-run, tasks, lifecycle-recorded, review, paths, lifecycle-paths, lifecycle-none-paths, obligations-settled, test-sections, pull-request, lifecycle-paths-at-land, lifecycle-none-paths-at-land, gate-sections, review-covered; `changes::wip::full`, `changes::amend::paths_added`, `changes::amend::section_held`, `changes::plan::too_long`, `changes::land::tasks_open`; `github::ci::failed`, `github::ci::pending`, `github::ci::none`, `github::push::too_large`; `review::head::uncovered`; `board::put::stale`, `board::put::head_moved`, `board::put::through_mount`, `board::put::bulk_reason`, `board::ref::dangling`, `board::ref::wrong_type`, `board::output::over_budget`, `board::config::board_id_changed`; `board::record::invalid`, `board::record::unknown_type`, `board::record::bad_type`, `board::schema::differs`; `changes::guard::board_record` for a change or mount record |
-| owner | the owner's signature | flow checks owner-approval, mockups, mockup-versions, data-signed, design-conformance, loosening-decision, not-small, ui-paths, data-paths, gates-declared, gate-paths, and any check the registry does not list; `board::settings::unsigned`, `autosync::board::unsigned`; `board::rm::referenced`, `board::put::written_once`, `board::sync::edited`, `board::sync::rewound`, which can erase the record of a bypass; `changes::guard::board_record` for the board config; `changes::guard::unknown` |
+| process | nobody; it counts at once | flow checks plan-sections, considered, task, route, lifecycle-declared, lifecycle-record, head, suite-run, tasks, lifecycle-recorded, review, paths, lifecycle-paths, lifecycle-none-paths, obligations-settled, test-sections, pull-request, lifecycle-paths-at-land, lifecycle-none-paths-at-land, gate-sections, review-covered; `changes::wip::full`, `changes::amend::paths_added`, `changes::amend::section_held`, `changes::plan::too_long`, `changes::land::tasks_open`; `github::ci::failed`, `github::ci::pending`, `github::ci::none`, `github::push::too_large`; `review::head::uncovered`; `board::put::stale`, `board::put::head_moved`, `board::put::through_mount`, `board::put::bulk_reason`, `board::ref::dangling`, `board::ref::wrong_type`, `board::output::over_budget`, `board::config::board_id_changed`; `board::record::invalid`, `board::record::unknown_type`, `board::record::bad_type`, `board::schema::differs`; `changes::guard::board_record` |
+| owner | the owner's signature | flow checks owner-approval, mockups, mockup-versions, data-signed, design-conformance, loosening-decision, not-small, ui-paths, data-paths, gates-declared, gate-paths, and any check the registry does not list; `board::settings::unsigned`, `autosync::board::unsigned`; `board::rm::referenced`, `board::put::written_once`, `board::sync::edited`, `board::sync::rewound`, which can erase the record of a bypass; `changes::guard::config`; `changes::guard::unknown` |
 | signing | the owner's signature | flow checks signing-approval, signing-review; `github::merge::head`, `github::tag::target_not_merged` |
 | leak | the owner's signature | `github::boundary::refused`, `boundary::check::failed`, `board::put::credential`, `board::put::unscanned`, `autosync::scan::found`, `autosync::scan::scanner_missing`, `autosync::origin::not_allowed`, `github::send::unrouted` |
 

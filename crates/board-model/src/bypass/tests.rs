@@ -40,8 +40,9 @@ fn an_unmet_flow_check_whose_scope_names_no_check_id_is_no_gate() {
 }
 
 #[test]
-fn the_registry_lists_the_74_gates_of_the_inventory_and_the_written_once_guard_each_once() {
-    assert_eq!(GATES.len(), 75);
+fn the_registry_lists_the_74_gates_of_the_inventory_the_written_once_guard_and_the_config_guard_each_once()
+ {
+    assert_eq!(GATES.len(), 76);
     for (at, gate) in GATES.iter().enumerate() {
         assert!(
             !GATES[..at].iter().any(|each| each.name == gate.name),
@@ -77,7 +78,11 @@ fn the_sync_guards_and_the_removal_of_a_referenced_record_are_class_owner_and_pu
         "board::sync::rewound",
         "board::put::written_once",
     ] {
-        assert_eq!(class(code, "/bypasses/a"), Some(Class::Owner), "{code}");
+        assert_eq!(
+            class(code, "/bypasses/a@0a1b"),
+            Some(Class::Owner),
+            "{code}"
+        );
     }
     assert_eq!(class("board::put::stale", "/x"), Some(Class::Process));
 }
@@ -197,18 +202,114 @@ fn a_send_past_the_github_route_is_class_leak_and_pinned_like_the_boundary_check
 }
 
 #[test]
-fn an_edit_of_the_board_config_is_class_owner_and_an_edit_of_a_change_record_stays_process() {
+fn the_guard_s_refusal_of_the_known_boards_file_is_class_owner_and_its_refusal_of_a_change_record_stays_process()
+ {
+    // The scopes the changes hook names: configRecord's file, the
+    // known-boards file at $XDG_CONFIG_HOME/board/config.json or
+    // ~/.config/board/config.json, and changeRecord's and mountRecord's.
+    for config in [
+        "/home/me/.config/board/config.json",
+        "~/.config/board/config.json",
+        "/home/me/xdg/board/config.json",
+    ] {
+        assert_eq!(
+            classify("changes::guard::config", config),
+            Ok(Class::Owner),
+            "{config}"
+        );
+        assert_eq!(pin("changes::guard::config", config), None, "{config}");
+    }
     let guard = "changes::guard::board_record";
-    assert_eq!(class(guard, "/.board/board.json"), Some(Class::Owner));
     assert_eq!(
-        class(guard, "/repos/x/.board/board.json"),
-        Some(Class::Owner)
+        classify(guard, "/home/me/board/changes/fix-it.json"),
+        Ok(Class::Process)
     );
-    assert_eq!(class(guard, "/changes/a"), Some(Class::Process));
-    assert_eq!(class(guard, "/repos/x"), Some(Class::Process));
     assert_eq!(
-        class("changes::guard::unknown", "/changes/a"),
-        Some(Class::Owner)
+        classify(guard, "/home/me/board/repos/widgets.json"),
+        Ok(Class::Process)
+    );
+    assert_eq!(
+        classify(
+            "changes::guard::unknown",
+            "/home/me/board/changes/fix-it.json"
+        ),
+        Ok(Class::Owner)
+    );
+}
+
+#[test]
+fn the_removal_overwrite_and_sync_guards_need_the_blob_or_commit_they_judged_and_admit_one_with_it()
+{
+    for code in [
+        "board::rm::referenced",
+        "board::put::written_once",
+        "board::sync::edited",
+        "board::sync::rewound",
+    ] {
+        assert_eq!(
+            classify(code, "/bypasses/a"),
+            Err(Unbypassable::NoPin),
+            "{code}"
+        );
+        assert_eq!(
+            classify(code, "/bypasses/a@0123abcd"),
+            Ok(Class::Owner),
+            "{code}"
+        );
+        assert_eq!(
+            pin(code, "/bypasses/a@0123abcd"),
+            Some("0123abcd"),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn a_flow_check_s_own_refusal_code_takes_the_class_of_the_check_its_scope_names() {
+    for code in [
+        "changes::ux::not_agreed",
+        "changes::ux::no_version",
+        "changes::ux::not_conformed",
+        "changes::ux::no_neighbours",
+        "changes::data::not_signed",
+        "changes::paths::outside_plan",
+    ] {
+        assert!(CHECK_CODES.contains(&code), "{code}");
+        assert_eq!(
+            classify(code, "/changes/a"),
+            Err(Unbypassable::NoCheck),
+            "{code}"
+        );
+        assert_eq!(
+            classify(code, "/changes/a#mockups"),
+            Err(Unbypassable::NoPin),
+            "{code}"
+        );
+        for check in [
+            "mockups@r1",
+            "data-signed@r1",
+            "ui-paths@r1",
+            "a-board-s-own-check@none",
+        ] {
+            let scope = format!("/changes/a#{check}");
+            assert_eq!(classify(code, &scope), Ok(Class::Owner), "{code} {scope}");
+        }
+        assert_eq!(
+            classify(code, "/changes/a#paths"),
+            Ok(Class::Process),
+            "{code}"
+        );
+    }
+    assert_eq!(
+        pin(
+            "changes::ux::not_agreed",
+            "/changes/a#mockups@/changes/a/plans/r1"
+        ),
+        Some("/changes/a/plans/r1")
+    );
+    assert_eq!(
+        classify("changes::ux::not_a_check_code", "/changes/a#mockups@r1"),
+        Err(Unbypassable::NotAGate)
     );
 }
 

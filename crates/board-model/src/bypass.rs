@@ -4,7 +4,9 @@
 //! such as unparseable JSON or a held lock, is no gate and has no bypass.
 //!
 //! A flow check is a gate under one code, [`FLOW_CHECK`], and its scope
-//! names the check: `/changes/<name>#<check id>`. The merge gate,
+//! names the check: `/changes/<name>#<check id>`. `changes advance` refuses
+//! some checks with a code of their own, [`CHECK_CODES`], which is read the
+//! same way. The merge gate,
 //! [`MERGE_GATE`], refuses for the land checks it reports missing, so its
 //! scope names one of them the same way and takes that check's class. Every
 //! other gate is its own code. A gate bound to a plan revision, a head or
@@ -17,6 +19,21 @@
 /// The code a flow check that is not met refuses with.
 pub const FLOW_CHECK: &str = "changes::gate::unmet";
 
+/// The codes `changes advance` refuses a missing flow check with when its
+/// kind has a code of its own (crates/board-plugin-changes/src/gates.rs,
+/// `code_of`). Each is read as [`FLOW_CHECK`] is: its scope names the check
+/// id after `#`, and the grant takes that check's class, since one code can
+/// come from checks of different classes, such as the paths check and a
+/// board's own check of the paths kind.
+pub const CHECK_CODES: [&str; 6] = [
+    "changes::ux::not_agreed",
+    "changes::ux::no_version",
+    "changes::ux::not_conformed",
+    "changes::ux::no_neighbours",
+    "changes::data::not_signed",
+    "changes::paths::outside_plan",
+];
+
 /// The code `github merge` refuses with when the change's land checks are
 /// not all met.
 pub const MERGE_GATE: &str = "github::merge::gate";
@@ -28,7 +45,9 @@ pub enum Class {
     /// A process gate, such as a flow check or the WIP limit.
     Process,
     /// A gate that stands for the owner's own choice, such as the
-    /// owner's approval of a plan. An answer lets the change go on until merge.
+    /// owner's approval of a plan. Only the owner's signature of the grant's
+    /// pending effect admits a bypass of it, at any phase; an answer to the
+    /// grant's question admits nothing.
     Owner,
     /// A gate on a change to signing. It needs a signature every time.
     Signing,
@@ -48,8 +67,8 @@ impl Class {
         }
     }
 
-    /// Whether a bypass needs the owner's signature, or the owner's
-    /// break-glass answer.
+    /// Whether a bypass needs the owner's signature of the grant's pending
+    /// effect, which alone admits it; an answer admits nothing.
     pub const fn signed(self) -> bool {
         !matches!(self, Self::Process)
     }
@@ -62,14 +81,14 @@ pub enum Kind {
     Check,
 }
 
-/// Whether a gate's scope must end with the plan revision or the head it
-/// judged, after `@`.
+/// Whether a gate's scope must end with the plan revision, commit, blob,
+/// finding or digest it judged, after `@`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pin {
     /// The scope names no pin.
     Unpinned,
-    /// The scope ends `@<pin>`: the plan revision or the commit the gate
-    /// judged.
+    /// The scope ends `@<pin>`: the plan revision, commit, blob, finding or
+    /// digest the gate judged.
     Pinned,
 }
 
@@ -163,8 +182,10 @@ gates! {
     ];
     // A removal, an edit of a bypass record and a sync that rewrites
     // history can each erase the record of a bypass, so the owner signs
-    // their bypass.
-    Code Owner Unpinned "board-ops/src/put/remove.rs, put/kept.rs, board-tree/src/write/sync/guard.rs": [
+    // their bypass. Each is pinned to what it judged: the removal and
+    // overwrite codes to the blob of the record they would remove or
+    // replace, and the sync guards to the remote commit they would merge.
+    Code Owner Pinned "board-ops/src/put/remove.rs, put/kept.rs, board-tree/src/write/sync/guard.rs": [
         "board::rm::referenced", "board::put::written_once", "board::sync::edited",
         "board::sync::rewound",
     ];
@@ -189,36 +210,34 @@ gates! {
     // The hook keeps a push, pull request or comment on `board github`,
     // where the boundary check runs, so passing it skips a leak gate.
     Code Leak Pinned "plugins/github Claude Code hook": ["github::send::unrouted"];
-    // An edit of the board config, which lists the plugins whose gates
-    // apply, takes the owner's class; see [`classify`].
+    // An edit of a change or mount record, which a board command writes.
     Code Process Unpinned "plugins/changes Claude Code hook": ["changes::guard::board_record"];
-    Code Owner Unpinned "plugins/changes Claude Code hook": ["changes::guard::unknown"];
+    // An edit of the board config, the known-boards file at
+    // $XDG_CONFIG_HOME/board/config.json, which names the boards the guard
+    // protects and the personal board, and an edit the guard could not
+    // check. Neither judged content it could pin, so a signed grant covers
+    // its scope for its whole window.
+    Code Owner Unpinned "plugins/changes Claude Code hook": [
+        "changes::guard::config", "changes::guard::unknown",
+    ];
 }
-
-/// The guard code whose scope decides its class: an edit of the board
-/// config, [`BOARD_CONFIG`], is class owner and an edit of a change or
-/// mount record class process.
-const GUARD: &str = "changes::guard::board_record";
-
-/// The board config's path, which the guard names as the scope, under a
-/// board's root or a mount's path.
-const BOARD_CONFIG: &str = "/.board/board.json";
 
 /// Why a code and scope name no gate a bypass may cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unbypassable {
     /// Board gives the code when it cannot act, or no gate gives it.
     NotAGate,
-    /// The flow check or merge gate's scope names no check id after `#`.
+    /// The scope of a flow check, a [`CHECK_CODES`] code or the merge gate
+    /// names no check id after `#`.
     NoCheck,
-    /// The gate judged a plan revision or a head, and the scope names none
-    /// after `@`.
+    /// The gate judged a plan revision, a commit, a blob, a finding or a
+    /// digest, and the scope names none after `@`.
     NoPin,
 }
 
 /// The class of the gate that refused with `code` for `scope`, or why that
-/// refusal has no bypass. An unmet flow check or the merge gate is a gate
-/// only when `scope` names a check id after `#`, and takes that check's
+/// refusal has no bypass. An unmet flow check, a code of
+/// [`CHECK_CODES`] or the merge gate is a gate only when `scope` names a check id after `#`, and takes that check's
 /// class; a check id the registry does not list, such as one a board's own
 /// flow adds, is class owner and pinned, since Board cannot tell who it
 /// waits for or what it judged. A gate bound to a plan revision, a head or
@@ -229,10 +248,10 @@ pub fn classify(code: &str, scope: &str) -> Result<Class, Unbypassable> {
 }
 
 /// The pin at the end of `scope`, when the gate that refused with `code`
-/// is pinned and `scope` names one. A flow check's or the merge gate's pin
-/// is everything after the first `@` that follows the check id, since a
-/// change's name and a check id hold no `@`; it may hold `/`, such as a
-/// plan revision's path. Any other gate's pin is everything after the last
+/// is pinned and `scope` names one. A flow check's, a [`CHECK_CODES`]
+/// code's or the merge gate's pin is everything after the first `@` that
+/// follows the check id, since a change's name and a check id hold no `@`;
+/// it may hold `/`, such as a plan revision's path. Any other gate's pin is everything after the last
 /// `@`, since its scope's path may hold `@`; a gate whose finding holds
 /// `@` pins the finding's digest instead.
 pub fn pin<'a>(code: &str, scope: &'a str) -> Option<&'a str> {
@@ -243,30 +262,26 @@ pub fn pin<'a>(code: &str, scope: &'a str) -> Option<&'a str> {
 fn classified<'a>(code: &str, scope: &'a str) -> Result<(Class, Option<&'a str>), Unbypassable> {
     let listed =
         |kind: Kind, name: &str| (GATES.iter()).find(|gate| gate.kind == kind && gate.name == name);
-    let (class, needs, pin) = if code == FLOW_CHECK || code == MERGE_GATE {
-        let (check, pin) = match scope.split_once('#') {
-            Some((_, named)) => match named.split_once('@') {
-                Some((check, pin)) => (check, Some(pin)),
-                None => (named, None),
-            },
-            None => ("", None),
-        };
-        if check.is_empty() {
-            return Err(Unbypassable::NoCheck);
-        }
-        let (class, needs) = listed(Kind::Check, check)
-            .map_or((Class::Owner, Pin::Pinned), |gate| (gate.class, gate.pin));
-        (class, needs, pin)
-    } else {
-        let gate = listed(Kind::Code, code).ok_or(Unbypassable::NotAGate)?;
-        let pin = scope.rsplit_once('@').map(|(_, pin)| pin);
-        let class = if code == GUARD && (scope == BOARD_CONFIG || scope.ends_with(BOARD_CONFIG)) {
-            Class::Owner
+    let (class, needs, pin) =
+        if code == FLOW_CHECK || code == MERGE_GATE || CHECK_CODES.contains(&code) {
+            let (check, pin) = match scope.split_once('#') {
+                Some((_, named)) => match named.split_once('@') {
+                    Some((check, pin)) => (check, Some(pin)),
+                    None => (named, None),
+                },
+                None => ("", None),
+            };
+            if check.is_empty() {
+                return Err(Unbypassable::NoCheck);
+            }
+            let (class, needs) = listed(Kind::Check, check)
+                .map_or((Class::Owner, Pin::Pinned), |gate| (gate.class, gate.pin));
+            (class, needs, pin)
         } else {
-            gate.class
+            let gate = listed(Kind::Code, code).ok_or(Unbypassable::NotAGate)?;
+            let pin = scope.rsplit_once('@').map(|(_, pin)| pin);
+            (gate.class, gate.pin, pin)
         };
-        (class, gate.pin, pin)
-    };
     match (needs, pin.filter(|pin| !pin.is_empty())) {
         (Pin::Unpinned, _) => Ok((class, None)),
         (Pin::Pinned, None) => Err(Unbypassable::NoPin),

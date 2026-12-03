@@ -14,19 +14,23 @@
   `board bypass grant --gate <code> --scope <scope> --reason <at least 20
   words> --confirm 'I bypass <code> for <scope>'` writes a
   `bypass/grant/v1` at `/bypasses/<id>` that counts for 60 minutes, or
-  `--for` up to 1440. Board sets its class from a registry of 75 gates.
+  `--for` up to 1440. Board sets its class from a registry of 76 gates.
   A process grant counts at once. An owner, signing or leak grant files a
   question for the owner and a pending effect, and counts only once the
   owner signs it with Touch ID. `bypass check` says whether a grant admits
   a gate's retried action. It reads only committed records at
   `/bypasses/<id>` in the gate's own board and the class from the
   registry, so an uncommitted, mounted or forged record and an edited
-  signed grant admit nothing. A gate that judged a plan revision, a head
-  or a finding names it in the scope, so a grant covers only that.
+  signed grant admit nothing. A gate that judged a plan revision, a head,
+  a blob or a finding names it in the scope, so a grant covers only that.
   `bypass list` shows recent grants, and every invalid one first. No gate
   calls `bypass check` yet.
 - `board put` and `board rm` refuse to overwrite or remove a file under
   `/bypasses/`, as `board::put::written_once`.
+- The changes mod refuses an agent's edit of the board config, the
+  known-boards file at `$XDG_CONFIG_HOME/board/config.json`, as
+  `changes::guard::config`. It refused it as `changes::guard::board_record`,
+  which now refuses only an edit of a change or mount record.
 
 - `changes pr` writes pr.md also for a change that already records a pull
   request. Before, it returned the path of pr.md and the pull request's URL

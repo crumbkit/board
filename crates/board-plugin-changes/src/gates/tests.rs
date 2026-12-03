@@ -1772,3 +1772,29 @@ fn the_land_test_sections_remedy_names_plan_amend_and_the_plan_sections_remedy_n
         "{instruction}"
     );
 }
+
+#[test]
+fn every_code_a_shipped_flow_check_refuses_with_takes_the_class_of_the_check_a_bypass_scope_names()
+{
+    let observed = given("plan").observed();
+    let plan = BTreeMap::new();
+    let mut own = BTreeSet::new();
+    for name in ["development", "small", "flow-authoring"] {
+        let flow = crate::flow::shipped(name).unwrap();
+        for each in (flow.phases.iter()).flat_map(|phase| phase.checks.iter()) {
+            let code = super::code_of(&observed, &plan, each);
+            let scope = format!("/changes/t#{}@r1", each.id);
+            assert_eq!(
+                board_model::bypass_classify(code, &scope),
+                board_model::bypass_classify(board_model::FLOW_CHECK, &scope),
+                "{name} {} refuses with {code}",
+                each.id
+            );
+            if code != board_model::FLOW_CHECK {
+                own.insert(code);
+            }
+        }
+    }
+    assert!(own.contains("changes::paths::outside_plan"), "{own:?}");
+    assert!(own.contains("changes::data::not_signed"), "{own:?}");
+}

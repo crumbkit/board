@@ -28,9 +28,9 @@ mod ui;
 pub use crate::app::{BINARY_NAME, DISPLAY_NAME};
 pub use crate::attachment::{ATTACHMENT_TYPE, Attachment, Digest, media_type};
 pub use crate::bypass::{
-    Class as BypassClass, FLOW_CHECK, GATES as BYPASS_GATES, Gate as BypassGate,
-    Kind as BypassKind, MERGE_GATE, Pin as BypassPin, Unbypassable, class as bypass_class,
-    classify as bypass_classify, pin as bypass_pin,
+    CHECK_CODES as BYPASS_CHECK_CODES, Class as BypassClass, FLOW_CHECK, GATES as BYPASS_GATES,
+    Gate as BypassGate, Kind as BypassKind, MERGE_GATE, Pin as BypassPin, Unbypassable,
+    class as bypass_class, classify as bypass_classify, pin as bypass_pin,
 };
 pub use crate::code::Code;
 pub use crate::conflict::{
