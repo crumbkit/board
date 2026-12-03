@@ -93,8 +93,8 @@ priorities.set disabled Add an entry or replace one by its id, at a rank or in i
 priorities.move disabled Move an entry to another rank in its horizon.
 priorities.drop disabled Remove an entry.
 priorities.confirm disabled Record that the owner confirmed an entry, or every entry, today.
-projects.list disabled Each project in this board and the boards it mounts, with its board, status, parent, realm, counts and last activity.
-projects.show disabled One project with its ancestors, children, repositories, task trees, waiting questions, decisions and other records; a section Board cannot fill is {unavailable: <code>}.
-prompts.get disabled Read one prompt at its pin and render its body and runs_in with the input values given on stdin.
-prompts.list disabled List the prompts in the board's own tree and the marked repos the caller's remote chooses, at their pins, by repo then title.
-requests.thread disabled Every version of the effect's request, oldest first, with its answer, and the owner's replies to them, oldest first.
+projects.list disabled Each project in this board and the boards it mounts, with its board, status and reason, parent, realm, repositories, counts and last activity.
+projects.show disabled One project with its ancestors, children, repositories and their mounts, task trees, waiting questions, decisions, answers, workspaces and other records; a section Board cannot fill is {unavailable: <code>}.
+projects.new disabled Write a project at /projects/<name>.md with a one-line README.md in its tasks, decisions, questions, evals and skills folders, in one commit.
+projects.edit disabled Set a project's title, status and reason, parent, repositories or root tasks, keeping its body as it is.
+projects.check disabled List folders under /projects/ with no project record, v2 project tasks, listed tasks that have a parent, tasks two projects list and parent cycles; exits 1 when it lists any.

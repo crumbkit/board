@@ -28,7 +28,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`changes/fix/v1`: the commits a builder made after a review to answer\nits findings, each with the findings it answers.\n\nIt lives at `/changes/<name>/fixes/<n>`, attached to the change. A\nreview check whose `where` names `unchanged_by` accepts each commit it\nlists after the report it names, when that report has no high finding,\nevery finding number it gives is one of the report's, and it records no\n`deviation`.",
+  "description": "`changes/fix/v1`: the commits a builder made after a review to answer\nits findings, each with the findings it answers.\n\nIt lives at `/changes/<name>/fixes/<n>`, attached to the change. A\nreview check whose `where` names `unchanged_by` accepts each commit it\nlists after the report it names, when that report has no critical, high\nor medium finding, every finding number it gives is one of the report's,\nand it records no `deviation`.",
   "properties": {
     "$type": {
       "const": "changes/fix/v1",

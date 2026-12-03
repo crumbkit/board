@@ -121,14 +121,23 @@ fn sources<'a>(
     host: &dyn Host,
     rules: &[(&'a String, &Control, &'a Pattern)],
 ) -> Result<BTreeMap<&'a str, Result<Vec<u8>, String>>, PluginError> {
-    let mut named: BTreeMap<&str, LogicalPath> = BTreeMap::new();
-    for (_, _, rule) in rules {
-        if !named.contains_key(rule.file.as_str()) {
-            named.insert(&rule.file, logical(&rule.file)?);
+    files(host, rules.iter().map(|(_, _, rule)| rule.file.as_str()))
+}
+
+/// The bytes of each of `named`, read once through one `get_each`, by the
+/// path a rule gives, or Board's code for why it cannot be read.
+pub(super) fn files<'a>(
+    host: &dyn Host,
+    named: impl Iterator<Item = &'a str>,
+) -> Result<BTreeMap<&'a str, Result<Vec<u8>, String>>, PluginError> {
+    let mut paths: BTreeMap<&str, LogicalPath> = BTreeMap::new();
+    for file in named {
+        if !paths.contains_key(file) {
+            paths.insert(file, logical(file)?);
         }
     }
-    let mut answers = read(host, named.values().collect())?;
-    Ok((named.into_iter())
+    let mut answers = read(host, paths.values().collect())?;
+    Ok((paths.into_iter())
         .map(|(file, path)| {
             let answer = answers.remove(&path);
             (file, answer.expect("read answers each path it is asked"))

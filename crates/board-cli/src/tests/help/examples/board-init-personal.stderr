@@ -1,1 +1,1 @@
-next: run `board --personal tasks add --kind project --title '<title>'`, or ask Claude Code to add a project with the tasks skill
+next: run `board --personal plugin enable projects`, then `board --personal projects new --name <name> --title '<title>'`, or ask Claude Code to add a project with the projects skill

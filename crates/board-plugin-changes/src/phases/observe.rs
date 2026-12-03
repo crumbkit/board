@@ -182,6 +182,9 @@ pub(crate) fn observe_known(
     if let Some(reading) = reading.filter(|_| wanted.contains(&Read::Covered)) {
         covered(host, &mut found, reading)?;
     }
+    if wanted.contains(&Read::ReviewCovered) {
+        found.review_covered = Some(crate::covered::observe(host, &found)?);
+    }
     Ok(found)
 }
 
@@ -397,9 +400,10 @@ pub(crate) fn after_review<'a>(
 /// The commits the attached `changes/fix/v1` records name that answer an
 /// attached report of one of `kinds` covering `commit`, each with the path
 /// of the fix record that names it, and why each other such fix record
-/// does not count. A fix record counts when its report has no high
-/// finding, each finding number it gives is one of the report's, and it
-/// records no deviation from the plan.
+/// does not count. A fix record counts when its report has no critical,
+/// high or medium finding (decision 4230: a medium one needs a recheck of
+/// the fix range), each finding number it gives is one of the report's, and
+/// it records no deviation from the plan.
 pub(crate) fn fixes(
     found: &Observed,
     kinds: &[&str],
@@ -421,7 +425,8 @@ pub(crate) fn fixes(
         };
         let count = objects(report, "findings").count();
         let high = objects(report, "findings")
-            .any(|finding| finding.get("severity").and_then(Value::as_str) == Some("high"));
+            .filter_map(|finding| finding.get("severity").and_then(Value::as_str))
+            .find(|severity| matches!(*severity, "critical" | "high" | "medium"));
         let unknown = (objects(fix, "commits"))
             .flat_map(|each| {
                 each.get("findings")
@@ -431,8 +436,10 @@ pub(crate) fn fixes(
             })
             .filter_map(Value::as_u64)
             .find(|number| *number > count as u64);
-        let why = if high {
-            Some(format!("{path} answers {named}, which has a high finding"))
+        let why = if let Some(severity) = high {
+            Some(format!(
+                "{path} answers {named}, which has a {severity} finding"
+            ))
         } else if fix.contains_key("deviation") {
             Some(format!("{path} records a deviation from the plan"))
         } else {
@@ -477,7 +484,7 @@ fn with_absent(why: String, absent: &[String]) -> String {
 /// The files of `steps` the `rules` list, and the rules
 /// neither the board nor the repository mounted at `mount` holds, each
 /// named at every place it may be held.
-fn allowed(
+pub(crate) fn allowed(
     host: &dyn Host,
     rules: &[String],
     mount: &str,
@@ -501,7 +508,7 @@ fn allowed(
 }
 
 /// The `doc` of the change's lifecycle record, when it has one Board reads.
-fn lifecycle_doc(host: &dyn Host, path: &str) -> Result<Option<String>, PluginError> {
+pub(crate) fn lifecycle_doc(host: &dyn Host, path: &str) -> Result<Option<String>, PluginError> {
     let record = format!("{path}/lifecycle");
     let found = referenced(host, std::slice::from_ref(&record))?;
     Ok((found.of_type(LifecycleRecord::TYPE))

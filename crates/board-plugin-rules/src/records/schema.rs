@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::{Value, json};
 
-use super::{Budget, Check, Checker, Exists, Judged, Pattern, Tree, Version, Zero};
+use super::{Budget, Check, Checker, Contains, Exists, Judged, Pattern, Tree, Version, Zero};
 
 /// A rule's schema: `check` names its kind, and each kind's `$defs` entry
 /// holds that kind's fields, which it requires when `check` names the kind
@@ -16,7 +16,9 @@ use super::{Budget, Check, Checker, Exists, Judged, Pattern, Tree, Version, Zero
 /// searches none under `oneOf` or `then`. `unevaluatedProperties` refuses a
 /// field no kind names. A field two kinds name, such as `unit`, is refused
 /// by neither kind's `else`; one more `allOf` entry refuses it when `check`
-/// names neither.
+/// names neither. Both kinds' `properties` apply to such a field whatever
+/// `check` names, so the kinds give it one schema: a tree rule's `unit`
+/// admits `lines` as a budget's does.
 impl JsonSchema for Checker {
     fn schema_name() -> Cow<'static, str> {
         "Checker".into()
@@ -31,6 +33,7 @@ impl JsonSchema for Checker {
             fields_of::<Zero>(generator, Check::Zero),
             fields_of::<Tree>(generator, Check::Tree),
             fields_of::<Exists>(generator, Check::Exists),
+            fields_of::<Contains>(generator, Check::Contains),
         ];
         let kinds = all_of(generator, &kinds);
         let mut check = generator.subschema_for::<Check>();
@@ -40,7 +43,7 @@ impl JsonSchema for Checker {
         );
         json_schema!({
             "type": "object",
-            "description": "What a program checks: a budget, a pattern file, a judged rubric, a version floor, measures a suite's latest run must report as 0, a budget for each level of a docs tree, or a file that must exist, named by `check`.",
+            "description": "What a program checks: a budget, a pattern file, a judged rubric, a version floor, measures a suite's latest run must report as 0, a budget for each level of a docs tree, a file that must exist, or expressions the files must contain, named by `check`.",
             "properties": {"check": check},
             "required": ["check"],
             "allOf": kinds,

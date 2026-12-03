@@ -11,6 +11,7 @@ mod ask;
 mod board;
 mod brief;
 mod change;
+pub mod covered;
 mod diff;
 mod fill;
 mod flow;

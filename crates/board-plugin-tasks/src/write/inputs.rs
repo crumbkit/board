@@ -157,8 +157,8 @@ pub(crate) struct AddInput {
     #[serde(default)]
     #[schemars(
         schema_with = "kind",
-        description = "task, as when left out, or project, which writes a tasks/task/v2 project \
-                       task until projects move to their own records."
+        description = "task, as when left out. project is refused: a project is a \
+                       projects/project/v1 record, which board projects new writes."
     )]
     pub(crate) kind: Option<String>,
     #[schemars(

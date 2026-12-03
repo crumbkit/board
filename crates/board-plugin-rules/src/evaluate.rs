@@ -1,6 +1,6 @@
 //! `evaluate`: check named parts of text against controls' budget, pattern,
-//! version and judged rules. A zero rule reads a suite's runs, not text, so
-//! `evaluate` states it.
+//! contains, version and judged rules. A zero rule reads a suite's runs, not
+//! text, so `evaluate` states it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,7 @@ use crate::index;
 use crate::judged::Judge;
 use crate::logical;
 use crate::pattern::{self, Expressions, SHOWN, unreadable};
-use crate::records::{Check, Checker, Measure, Pattern, Version};
+use crate::records::{Check, Checker, Contains, Pattern, Unit, Version};
 use crate::version;
 
 // judged and version split text into lines as a pattern match numbers them.
@@ -149,10 +149,7 @@ pub(crate) fn evaluate(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
     let sources = sources(host, &rules)?;
     let mut results: BTreeMap<(&str, &str), Evaluated> = BTreeMap::new();
     for (control, rule) in &rules {
-        let expressions = match rule {
-            Some(Checker::Pattern(rule)) => expressions(control, rule, &sources)?,
-            _ => Vec::new(),
-        };
+        let (expressions, wanted) = compiled(control, rule.as_ref(), &sources)?;
         let floor = match rule {
             Some(Checker::Version(rule)) => Some((version::compile(control, rule)?, rule)),
             _ => None,
@@ -177,6 +174,9 @@ pub(crate) fn evaluate(host: &dyn Host, input: &Value) -> Result<Value, PluginEr
                         found,
                         total,
                     ))
+                }
+                Some(Checker::Contains(rule)) => {
+                    Some(contained(control, part, text, rule, &wanted))
                 }
                 Some(Checker::Version(_)) => floor
                     .as_ref()
@@ -234,6 +234,7 @@ fn sources(
     for (control, rule) in rules {
         let file = match rule {
             Some(Checker::Pattern(pattern)) => &pattern.file,
+            Some(Checker::Contains(contains)) => &contains.file,
             Some(Checker::Judged(judged)) => &judged.rubric,
             _ => continue,
         };
@@ -297,12 +298,9 @@ fn stated(control: &str, part: &str, checker: Option<Check>) -> Evaluated {
 }
 
 /// The verdict of a budget on `text`, with what it used.
-fn budgeted(control: &str, part: &str, text: &str, budget: Measure, max: u64) -> Evaluated {
+fn budgeted(control: &str, part: &str, text: &str, budget: Unit, max: u64) -> Evaluated {
     let used = measure(text.as_bytes(), budget);
-    let unit = match budget {
-        Measure::Words => "words",
-        Measure::Bytes => "bytes",
-    };
+    let unit = budget.name();
     let over: Vec<Finding> = (used > max)
         .then(|| Finding {
             text: format!("{used} {unit}, more than the {max} allowed"),
@@ -347,6 +345,58 @@ fn floored(control: &str, part: &str, text: &str, expression: &Regex, rule: &Ver
         findings,
         total,
     )
+}
+
+/// The verdict of a contains rule on `text`, a part read as one file
+/// whatever the rule's `each`: a finding for each expression no line
+/// matches, naming its line in the pattern file and never quoting it.
+fn contained(
+    control: &str,
+    part: &str,
+    text: &str,
+    rule: &Contains,
+    wanted: &[(usize, String, Regex)],
+) -> Evaluated {
+    let findings: Vec<Finding> = (wanted.iter())
+        .filter(|(_, _, expression)| !expression.is_match(text))
+        .map(|(line, _, _)| Finding {
+            text: format!("no line matches line {line} of {}", rule.file),
+            line: None,
+            pattern: None,
+            rewrite: None,
+        })
+        .collect();
+    let total = findings.len();
+    result(
+        control,
+        part,
+        Some(Check::Contains),
+        failed_if(total > 0),
+        findings,
+        total,
+    )
+}
+
+/// A pattern rule's expressions, and a contains rule's with their line
+/// numbers.
+type Compiled = (Expressions, Vec<(usize, String, Regex)>);
+
+/// The expressions of a pattern rule's file, and those of a contains
+/// rule's file with their line numbers, read from `sources`; none for any
+/// other rule.
+fn compiled(
+    control: &str,
+    rule: Option<&Checker>,
+    sources: &BTreeMap<String, Vec<u8>>,
+) -> Result<Compiled, PluginError> {
+    Ok(match rule {
+        Some(Checker::Pattern(rule)) => (expressions(control, rule, sources)?, Vec::new()),
+        Some(Checker::Contains(rule)) => (
+            Vec::new(),
+            pattern::numbered(control, &rule.file, false, &sources[&rule.file])?,
+        ),
+        _ => (Vec::new(), Vec::new()),
+    })
 }
 
 /// The expressions of the pattern file `rule` names, read from `sources`.

@@ -823,6 +823,41 @@ impl Changes {
         (base, self.commit(files, None))
     }
 
+    /// Writes the version of the development flow without its
+    /// `review-covered` check, as a change started before that check follows
+    /// it, and returns its path; for tests of what that check does not
+    /// decide, whose heads are no commits of a mounted repository.
+    fn uncovered_flow(&self) -> &'static str {
+        const VERSION: &str = "/flows/development/3e2c000000000001";
+        let mut flow: Value = serde_json::from_str(include_str!(
+            "../../../../board-plugin-changes/flows/development.json"
+        ))
+        .unwrap();
+        for phase in flow["phases"].as_array_mut().unwrap() {
+            let checks = phase["checks"].as_array_mut().unwrap();
+            checks.retain(|check| check["id"] != "review-covered");
+        }
+        let file = format!("{}.json", VERSION.trim_start_matches('/'));
+        self.write(&file, &flow.to_string());
+        VERSION
+    }
+
+    /// A head the land gate's `review-covered` check passes: a commit on a
+    /// branch of the repository mounted at /repos/x, as [`Self::edited`]
+    /// makes it, and an approving report of it at /reviews/landed, which
+    /// the change's plan must attach. Returns the head and the report.
+    fn reviewed_head(&self) -> (String, &'static str) {
+        let (base, head) = self.edited(&[("src/landed.rs", "landed\n")]);
+        // The repository's working tree goes back to main, so a test that
+        // commits to it next starts from there.
+        git(&self.repo_root("repos/x"), &["checkout", "-q", "main"]);
+        self.write(
+            "reviews/landed.json",
+            &report(&head, "approve", &base, &json!({})),
+        );
+        (head, "/reviews/landed")
+    }
+
     /// Commits `files` to the repository /repos/x mounts, on `branch` or
     /// the branch checked out: the commit id.
     fn commit(&self, files: &[(&str, &str)], branch: Option<&str>) -> String {

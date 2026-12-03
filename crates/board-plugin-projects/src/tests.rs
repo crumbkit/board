@@ -28,23 +28,75 @@ fn the_manifest_parses_names_the_type_and_capabilities_and_has_the_skills_descri
     let manifest = Projects.manifest();
     assert_eq!(manifest.name.as_str(), "projects");
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
-    assert_eq!(types, ["projects/project/v1"]);
+    assert_eq!(types, ["projects/project/v1", "projects/proposal/v1"]);
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
         .collect();
-    assert_eq!(names, ["list", "show"]);
+    assert_eq!(names, ["list", "show", "new", "edit", "check", "migrate"]);
     assert_eq!(manifest.description, skill_description());
 }
 
-/// The committed schema file is the schema the struct generates.
+/// Each committed schema file is the schema its struct generates.
 #[test]
-fn the_committed_schema_is_what_its_struct_generates() {
-    let committed = include_str!("../types/projects/project/v1.schema.json");
-    let generated = canonical_json(&schema());
-    assert!(
-        committed.as_bytes() == generated.as_bytes(),
-        "types/projects/project/v1.schema.json differs from what its struct generates:\n{}",
-        String::from_utf8_lossy(generated.as_bytes())
+fn each_committed_schema_is_what_its_struct_generates() {
+    let committed = [
+        include_str!("../types/projects/project/v1.schema.json"),
+        include_str!("../types/projects/proposal/v1.schema.json"),
+    ];
+    for ((name, schema), committed) in Projects.schemas().into_iter().zip(committed) {
+        let generated = canonical_json(&schema);
+        assert!(
+            committed.as_bytes() == generated.as_bytes(),
+            "types/{}.schema.json differs from what its struct generates:\n{}",
+            name.as_str(),
+            String::from_utf8_lossy(generated.as_bytes())
+        );
+    }
+}
+
+/// A proposal is admitted with its entries and pointers, and refused with
+/// an unknown field, an evidence kind it does not name or a name that is
+/// not a slug.
+#[test]
+fn a_proposal_with_a_malformed_field_is_refused_and_its_twin_is_admitted() {
+    let compiled = board_validate::Schema::compile(Projects.schemas().remove(1).1).unwrap();
+    let full = json!({
+        "$type": "projects/proposal/v1",
+        "made": "2026-12-02T09:00:00Z",
+        "projects": [{
+            "name": "maps", "title": "Maps", "status": "active", "task": "/tasks/maps.md",
+            "blob": "0123456789abcdef0123456789abcdef01234567",
+            "folder": "/projects/maps",
+            "evidence": [{"kind": "decision-refs", "record": "/projects/maps/decisions/d"}],
+        }],
+        "pointers": [{"path": "/projects/crew", "target": "/repos/notes/projects/crew",
+            "refs": [], "delete": true}],
+    });
+    compiled.validate(&full).unwrap();
+    for (pointer, value) in [
+        ("/projects/0/colour", json!("red")),
+        ("/projects/0/evidence/0/kind", json!("title")),
+        ("/projects/0/name", json!("Maps")),
+    ] {
+        let mut refused = full.clone();
+        let (parent, key) = pointer.rsplit_once('/').unwrap();
+        refused.pointer_mut(parent).unwrap()[key] = value;
+        assert!(compiled.validate(&refused).is_err(), "{pointer}");
+    }
+}
+
+/// `plans.open` that left questions out at its limit leaves them
+/// unavailable, so a count never reads a part as the whole; its whole twin
+/// gives every question.
+#[test]
+fn a_truncated_plans_open_answer_is_unavailable_and_its_whole_twin_is_read() {
+    let question = json!({"path": "/projects/a/questions/q"});
+    let whole = json!({"questions": [question.clone()], "truncated": false});
+    assert_eq!(crate::read::questions(&whole), Ok(vec![question.clone()]));
+    let cut = json!({"questions": [question.clone()], "truncated": true});
+    assert_eq!(
+        crate::read::questions(&cut),
+        Err("projects::questions::truncated".to_owned())
     );
 }
 

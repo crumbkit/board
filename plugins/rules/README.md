@@ -2,9 +2,10 @@
 
 A plugin built into Board for requirements on a board's files. Each requirement is a
 `rules/rule/v2` record stored in the board, so it is versioned with the
-files it governs. `rules/rule/v2` is `rules/rule/v1` with the tree and
-exists checkers; Board reads both, and a rule that needs neither checker
-may stay v1, which a Board older than v2 also reads. `rules.evaluate` applies a rule's checker to given text,
+files it governs. `rules/rule/v2` is `rules/rule/v1` with the tree,
+exists and contains checkers, a pattern checker's `except`, a budget's
+`lines` unit and its `per` of `directory`; Board reads both, and a rule
+that needs none of these may stay v1, which a Board older than v2 also reads. `rules.evaluate` applies a rule's checker to given text,
 such as a pull request body, instead of files.
 
 ## The rule record
@@ -50,13 +51,19 @@ such as a pull request body, instead of files.
   that board's own `board check` reports it.
 - `checker` is optional. Without it, the rule is a written requirement,
   and `check` reports it as described. A checker's `check` names its kind,
-  which decides its other fields. There are five kinds of checker:
+  which decides its other fields. There are eight kinds of checker:
   - A budget, `check` `budget`, limits the `unit` of the files the rule
-    applies to: `words` (separated by any whitespace) or `bytes`, at most
-    `max`. Its optional `per` says how: `total`, the default, limits the
-    sum over every file, and `file` limits each file on its own, such as
+    applies to: `words` (separated by any whitespace), `bytes` or, in
+    `rules/rule/v2` only, `lines` (each newline, and one more for text
+    after the last), at most `max`. Its optional `per` says how: `total`,
+    the default, limits the sum over every file, `file` limits each file
+    on its own, such as
     `{"check": "budget", "unit": "words", "max": 500, "per": "file"}` on
-    `changes/*/plan.md`.
+    `changes/*/plan.md`, and `directory`, in v2 only, limits each
+    directory that holds a file the rule reaches, counting the files
+    directly inside it, such as
+    `{"check": "budget", "unit": "words", "max": 5500, "per": "directory"}`
+    on `docs/*.md`.
   - A pattern, such as
     `{"check": "pattern", "file": "/private/names.txt", "quote": "match-only"}`,
     names a file of regular expressions, one per line, that text must not match. The
@@ -66,7 +73,11 @@ such as a pull request body, instead of files.
     Blank lines are skipped, and a match of no characters, such as `\b`
     finds, is never a finding. With `quote` `match-only`, a finding quotes
     what matched and never the expression, so the file can stay private;
-    with `pattern`, it names the expression too.
+    with `pattern`, it names the expression too. In `rules/rule/v2` its
+    optional `except` lists GLOB patterns, from the board's root like
+    `paths`, for files the pattern does not apply to, such as
+    `"except": ["crates/board-tree/*"]` for the one crate allowed to read
+    git objects. `for-path` still lists the rule for those files.
   - A judged checker, such as `{"check": "judged", "rubric": "/rubrics/plain.md"}`,
     names a rubric that a clean-context model reads text against.
   - A version checker, such as
@@ -118,18 +129,34 @@ such as a pull request body, instead of files.
     that for each repository the rule's `paths` name, at least one of them
     matches a file there. A pattern names the deepest mount its literal
     prefix lies beneath, or the board's own tree.
+  - A contains checker, `rules/rule/v2` only, such as
+    `{"check": "contains", "file": "/patterns/gates.txt", "each": true}`,
+    names a file of regular expressions, one per line, in the pattern
+    checker's syntax, that the files the rule reaches must match. Each
+    repository is judged on its own, as an exists rule judges it. With
+    `each` true, every file must match every expression; with `each`
+    false, the default, some file in each repository must match each one.
+    A rule is missing in each repository it names where its `paths` reach
+    no file, as an exists rule is, and applies under any path that holds
+    a repository it names. A binary file, one with a NUL byte in its first
+    8 KB, is left out and counted. A finding names the expression by its
+    line in the file and never quotes it or the files' text.
 
   A checker holds `check` and the fields of its kind alone, and is never null.
-  A pattern checker's `file` and a judged checker's `rubric` are references, so
+  A pattern or contains checker's `file` and a judged checker's `rubric` are references, so
   `board check` marks the rule
   `board::ref::dangling` when one is missing, and `rules.check` then
   fails with `rules::rule::degraded`. `check` measures budgets over
   files, version rules over the versions files pin, pattern rules with
   `paths` over their files, tree rules over the docs they reach, exists
-  rules over the repositories they name, and zero rules against their
-  suite's latest run; it lists a judged rule as stated, and only
-  `evaluate` applies it. `evaluate` states a tree or exists rule, which
-  reads files and never a part.
+  rules over the repositories they name, contains rules with `paths` over
+  their files, and zero rules against their suite's latest run; it lists
+  a judged rule as stated, and only `evaluate` applies it. `evaluate`
+  states a tree or exists rule, which reads files and never a part. It
+  reads each part as one file for a contains rule, whatever its `each`,
+  and fails the part with a finding for each expression it lacks; a
+  pattern rule's `except` names files, so `evaluate` applies the pattern
+  to every part.
   It also lists as stated, unmeasured, a rule whose `check`, budget
   `unit`, `per` or pattern `quote` holds a value this Board does not know,
   such as one an edited copy of the schema admits, and `evaluate` gives
@@ -381,7 +408,9 @@ field.
   rule's `used` is the sum over its files. A `file` rule also carries `per: "file"`,
   `largest`, the file with the most usage (`null` when it has no files),
   `used`, that file's usage, and `over`, each file over `max` with its
-  usage. `versions` holds the
+  usage. A `directory` rule carries the same fields with `per:
+  "directory"`, a directory's display path in `largest` and in each
+  `over` entry's `file`, and what the files directly inside it use. `versions` holds the
   version rules, with `at_least`, `files`, and `behind`: each `file`,
   `line` and version `found` that is older than `at_least`. Each measured
   and version rule carries `unreadable`: each `file` it reaches that is
@@ -422,20 +451,33 @@ field.
   `unreached` is listed only for a repository whose root lies under the
   path checked. An exists rule applies under any path that holds a
   repository it names, so its row is present even when no file matches.
+  `contains` holds each contains rule that names `paths`, with `each`,
+  `files`, the number of its text files that were read, `binary`, the
+  number left out because a NUL byte lies in their first 8 KB, `missing`,
+  each repository under the path that the rule names and reaches no file
+  in, and `lacking`, each expression the files lack, at most 20 with
+  `omitted` counting the rest: its `line` in the pattern file and, for an
+  `each` rule, the first 20 `files` that lack it, or otherwise the first
+  20 `repositories` in which no file matches it, with `omitted` counting
+  the rest. A check of a path inside a repository, below its root, judges
+  a contains rule that reaches a file there by every file the rule
+  reaches in that repository, so a matching file in another folder of
+  the repository counts.
   `stated` holds the rest,
   with their `paths` patterns and `files`, the number of their files under
   the path, so the output stays short; `board get <rule>` shows its
   `applies_to`, `paths` and `sources`. Every item carries `kind` and the
   effective `show`, and every obligation, in `measured`, `versions`,
-  `zeros`, `patterns`, `trees` or `stated`, carries `close`, as `for-path`
+  `zeros`, `patterns`, `trees`, `contains` or `stated`, carries `close`, as `for-path`
   gives it. `passed` is false when a budget is over its max, a pin is
   behind, a pattern matches a file, a tree or exists rule finds anything, a
-  file is unreadable or a zero rule's `state` is not `zero`.
+  contains rule lacks an expression or is missing, a file is unreadable or
+  a zero rule's `state` is not `zero`.
   These are answers, so the call still exits 0, and a reader sees the
   whole report. It fails with
   `rules::capture::invalid` when a version checker's `capture` does not
   compile or has no group, with `rules::checker::unreadable` when a
-  pattern rule's file cannot be read, with `rules::pattern::invalid` when
+  pattern or contains rule's file cannot be read, with `rules::pattern::invalid` when
   a line of it is not a valid expression, as `evaluate` gives them, and with
   `rules::rule::degraded` when Board marks any rule degraded, under
   any path. A rule degraded only by `board::ref::unreadable` is the
@@ -619,17 +661,25 @@ field.
     `matched`, a tree rule `over` when a doc is over its level's budget or
     too deep, `unlinked` when its only findings are unreached docs or
     broken links, and `within` otherwise, an exists rule `missing` when the
-    repository holds none of its files and `within` otherwise, a zero rule
+    repository holds none of its files and `within` otherwise, a contains
+    rule `missing` when the repository holds none of its files, `lacking`
+    when the repository's files lack an expression and `within` otherwise,
+    a zero rule
     takes its state, a rule this command does not measure is `written`, and
     a degraded rule, an invalid capture or pattern, an unreadable pattern
     file or an unreadable file is `unreadable` with its `code`. An exists
-    rule that names the repository reaches it even when no file matches.
+    or contains rule that names the repository reaches it even when no
+    file matches.
     File paths are from the repository's root, and `files`, `over`,
-    `behind`, `pins`, `findings`, `over_level`, `too_deep`, `unreached` and
-    `broken_links` list at most 20, with the rest counted in `omitted`.
+    `behind`, `pins`, `findings`, `over_level`, `too_deep`, `unreached`,
+    `broken_links` and `lacking` list at most 20, with the rest counted in
+    `omitted`. `lacking` gives each expression's `line` in the pattern
+    file and, for an `each` rule, at most 20 `files` that lack it with
+    the rest counted in its own `omitted`.
     `findings` gives each match's `file`, `line` and `text`, and never the
     expression; `missing` holds the repository's name when an exists rule
-    finds none of its files there. Board 0.1.9 printed `rules/report/v2`,
+    or contains rule finds none of its files there, and `over` holds each
+    directory over a per-directory budget. Board 0.1.9 printed `rules/report/v2`,
     which gives a pattern rule `written` and has none of these lists;
     Board still ships its schema. A rule also reaches the repository when a
     `boundary/boundary/v1` in the rules board checks it and reaches the

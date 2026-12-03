@@ -2,6 +2,105 @@
 
 ## Unreleased
 
+- The development and small flows' land gate has a `review-covered` check,
+  so `board github merge --change` refuses a head that has a commit no
+  attached review report covers. The check counts commits as `board review
+  covered --change` does, and both now use one implementation. Its detail
+  names the range still to review and up to 20 uncovered commits. A commit
+  the review gate's rules admit, such as a counted fix commit, a clean merge
+  of the followed branch or a record-paths edit, still passes, and `review
+  covered` lists each one in a new `allowed` output. A change keeps the
+  flow version it stored when it started, so a change started before this
+  release has no `review-covered` check and lands and merges without it.
+  Such a change takes the check once it moves to the current flow, with
+  `board changes reflow --path <change> --flow development`, or `--flow
+  small` for a small change; a change started after this release has it
+  from the start.
+- A fix commit that a `changes/fix/v1` names counts in the land check only
+  on the first-parent chain after the head of the report the record
+  answers, and only before the first commit that a report with a critical,
+  high or medium finding reviews. A report of that kind at the same head
+  as the answered report ends the fix round before it starts.
+- A chain of review reports linked by `follows` covers every range in the
+  chain when its last report approves the head with no critical or high
+  finding.
+- A review finding with no severity now blocks coverage in `board review
+  covered`, as a critical or high finding does.
+- A `changes/fix/v1` now counts only when its report has no critical, high
+  or medium finding, so a fix of a medium finding needs a review of the fix
+  range.
+- `board review covered --change` no longer needs `--base`; it defaults to
+  the branch the change's mount follows.
+- `board projects new --name <slug> --title <title>` writes a project at
+  `/projects/<name>.md` and a one-line README.md in each of its `tasks`,
+  `decisions`, `questions`, `evals` and `skills` folders, in one commit,
+  with optional `--parent`, `--repositories`, `--tasks` and `--brief`.
+  `board projects edit --path <project>` changes a project's fields and
+  keeps its brief. Both refuse, writing nothing, a taken name, a parent
+  outside this board or one that makes a cycle, a repository that is not a
+  `board/repo/v2` record, a root task that is not a local v3 task with no
+  parent and no other project, and `paused` or `dropped` without a reason.
+  `board projects check` lists folders with no project record, v2 project
+  tasks, root tasks with a parent, tasks two projects list and parent
+  cycles, and exits 1 when it lists any.
+- `board projects migrate` proposes a project record for each v2 project
+  task in this board and the notes repositories it mounts directly, as a
+  `projects/proposal/v1` that `--out` stores for editing, and `--plan
+  <path> --yes` applies the edited proposal. A folder pairs with a task
+  only through a typed reference, such as a decision's `refs`, and never
+  by title; when two tasks claim one folder, neither pairs and both list
+  it as a candidate. A task in a notes repository gets a local stand-in. An
+  entry whose task changed since the proposal is refused alone, and a run
+  that stopped before a notes repository's commit finishes on the next
+  run. References through a `/projects/<name>` pointer are rewritten to
+  its target, and the output names the `board rm` that removes the
+  pointer.
+- `board tasks add --kind project` is refused with
+  `tasks::add::project_kind`, whose hint names `board projects new`, and
+  `board tasks migrate`'s refusal of project tasks names `board projects
+  migrate`. On a board that enables projects, `plans.ask` and
+  `plans.decide` warn `plans::project::no_record` when the project they
+  name has no record, and still write.
+- `board projects list` gives each project's `reason`, its
+  `repositories`, and in `counts` its open and done tasks, read through
+  `tasks.tree` as `show` reads them, and its answers. `board projects
+  show` gives an `answers` section, newest first with each question's
+  text, which `records` no longer holds; each child's open tasks and
+  waiting questions; who made each decision; each task's holder, due day
+  and first body line; the mounts of this board that read each
+  repository; and a `workspaces` section from `places.list --project`.
+- `board projects list` gives a null question count, and `show` an
+  unavailable `questions` section, when `plans.open` stops at its limit
+  and leaves questions out.
+- `board init --personal` suggests `board projects new` for a first
+  project.
+- A rule can require that files contain a pattern, can leave named files
+  out of a pattern rule, and can budget lines or each directory. These
+  are additions to `rules/rule/v2`. A `contains` checker names a file of
+  regular expressions, one per line, that the files the rule reaches must
+  match, judged in each repository on its own as an exists rule is: with
+  `each` true every file must match every expression, and with `each`
+  false, the default, some file in each repository must match each one.
+  A contains rule is missing in each repository it names where its paths
+  reach no file, and leaves out and counts binary files. `board rules
+  check` lists contains rules in a new `contains` list, with each lacking
+  expression's line in the pattern file and the files (for `each`) or the
+  repositories that lack it, at most 20 of each with a count of the rest,
+  and never quotes the expression. A check of a folder inside a
+  repository judges a contains rule by every file it reaches in that
+  repository. A pattern checker's optional `except`
+  holds GLOB patterns, from the board's root like `paths`, for files the
+  pattern does not apply to. A budget's `unit` can be `lines`, counting
+  each newline and a last line with none, which a tree rule's `unit` also
+  admits, and its `per` can be `directory`, which holds each directory
+  that holds a reached file to `max` by the files directly inside it and
+  lists each directory over in `over`. `board rules evaluate` applies a
+  contains rule to each part and a lines budget to its text. In
+  `rules/report/v3` a contains rule's result is `within`, `missing` or
+  the new `lacking`, with each row's new `lacking` list and a `lacking`
+  count in each group. The rules Claude Code mod lists contains rules in
+  session context, with every expression found, the number lacking, or
+  the repositories missing.
 - A workspace joins a project through places. `board places attach-project
   --project <name>` writes a `places/workspace-project/v1` record at
   `/places/<machine>/<workspace>/projects/<name>`, finding the workspace as

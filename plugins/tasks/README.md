@@ -213,7 +213,9 @@ given; `--after none` alone writes an empty list. They may also come as JSON
 on stdin, when no flag is given. `--repo` names the
 repo. Otherwise it is the one repo whose record covers the remote, from
 `--remote` or the caller's `origin`, else the personal repo, else `/`.
-`--parent <path>`, `--kind project` and `--brief <path>` write those fields.
+`--parent <path>` and `--brief <path>` write those fields. `--kind project`
+is refused with `tasks::add::project_kind`, whose hint names `board projects
+new`, because a project is a `projects/project/v1` record.
 `--parent`, `--brief` and each `--after` take paths in the board, as `tree`
 lists them, and are written as paths in the task's own repo. A path in another repo is refused
 with `tasks::add::cross_repo`, and a parent that holds no task with

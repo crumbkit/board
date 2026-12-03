@@ -77,7 +77,7 @@ git config --global user.email
 - Board refuses a write with `board::put::no_identity` when git has no name
   or email.
 
-Make the board in `~/board` and enable the six plugins it needs:
+Make the board in `~/board` and enable the seven plugins it needs:
 
 ```sh
 mkdir -p ~/board
@@ -90,9 +90,11 @@ board plugin enable evals
 board plugin enable rules
 board plugin enable plans
 board plugin enable share
+board plugin enable projects
 ```
 
-- `tasks` keeps projects and tasks.
+- `projects` keeps projects.
+- `tasks` keeps tasks.
 - `plans` keeps decisions, questions and answers.
 - `runs` and `evals` keep tests and their results.
 - `rules` keeps requirements on files.
@@ -125,26 +127,30 @@ board --personal check
 
 ## Write a first record
 
-A project is a task with `kind: project`. Add a project and a task under it:
+A project is a record at `/projects/<name>.md` that lists its root tasks.
+Add a task and a project that lists it:
 
 ```sh
 cd ~/board
-project=$(board --personal --json tasks add --kind project --title 'My first project' | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
-board --personal tasks add --parent "$project" --title 'My first task'
-board --personal tasks tree --path "$project"
+board --personal tasks add --title 'My first task'
+board --personal projects new --name my-first-project --title 'My first project' --tasks /tasks/my-first-task.md
+board --personal projects show --path /projects/my-first-project.md
 ```
 
-- The second `tasks add` prints the task it wrote, with its path
+- `tasks add` prints the task it wrote, with its path
   `/tasks/my-first-task.md`.
-- `tasks tree` lists the project with the task under it.
-- In Claude Code, the tasks skill does the same. Type: "Add a project called
-  My first project to my board, with a task called My first task under it."
+- `projects new` writes `/projects/my-first-project.md` and a README in
+  each folder under `/projects/my-first-project/`.
+- `projects show` lists the project with the task under it.
+- In Claude Code, the projects skill does the same. Type: "Add a project
+  called My first project to my board, with a task called My first task
+  under it."
 
 ## Plan a project
 
 - The project's plan goes in the body of its record.
 - To write it, type in Claude Code: "Write this plan in the body of
-  /tasks/my-first-project.md: ..."
+  /projects/my-first-project.md: ..."
 - A decision is a `plans/decision/v1` under `/projects/<project>/decisions/`.
 - A question waiting on a person is a `plans/question/v1` under
   `/projects/<project>/questions/`.
@@ -156,7 +162,7 @@ Record a decision, ask a question and answer it:
 cd ~/board
 me=$(git config --global user.email)
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-echo '{"$type": "plans/decision/v1", "decision": "The project keeps one list.", "why": "One list is easier to review.", "refs": ["/tasks/my-first-project.md"], "by": {"person": "'"$me"'"}, "decided": "'"$now"'"}' | board --personal put --new --var project=my-first-project
+echo '{"$type": "plans/decision/v1", "decision": "The project keeps one list.", "why": "One list is easier to review.", "refs": ["/projects/my-first-project.md"], "by": {"person": "'"$me"'"}, "decided": "'"$now"'"}' | board --personal put --new --var project=my-first-project
 question=$(echo '{"project": "my-first-project", "question": {"question": "Who reviews the list each month?", "options": [{"id": "a", "text": "Me"}, {"id": "b", "text": "The team"}], "by": {"person": "'"$me"'"}}}' | board --personal --json call plans.ask | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
 board --personal plans open --path /projects/my-first-project
 board --personal plans answer --path "$question" --option a --words 'Me, on the first Monday.'
@@ -214,7 +220,7 @@ board --personal evals about --subject /topics/wc
 ## What does not work yet
 
 - Running Board.app again after `config.json` names your board enables every
-  built-in plugin in it, not only the six.
+  built-in plugin in it, not only the seven.
 - Each of those enables is a commit that adds the plugin's schemas.
 - Nothing else needs doing about them.
 - The tasks commands do not push your board.

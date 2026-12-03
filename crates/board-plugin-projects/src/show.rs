@@ -2,22 +2,28 @@
 //! section that another plugin fills is `{unavailable: <code>}` when that
 //! plugin's call is refused, and the other sections still return.
 
-mod tasks;
+mod answers;
+mod mounts;
+pub(crate) mod tasks;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use board_model::LogicalPath;
 use board_ops::{Absent, Host, PluginError};
-use board_plugin::shape::{BoardPath, Prose, Ref, Timestamp};
+use board_plugin::shape::{Actor, BoardPath, Prose, Ref, Timestamp};
 use board_tree::Status as Resolved;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::read::{Held, Member, find, last_activity, members, projects, question_paths, waiting};
+use crate::list::Counts;
+use crate::members::{Member, last_activity, members};
+use crate::read::{Found, Held, find, projects, question_paths, waiting};
 use crate::records::{Project, Status};
 use crate::refused;
-use tasks::{TaskRow, trees};
+use answers::AnswerRow;
+use mounts::Mount;
+use tasks::{TaskRow, details, listed_roots, tally, trees};
 
 /// The project to show.
 #[derive(Deserialize, JsonSchema)]
@@ -52,7 +58,9 @@ impl<T> Section<T> {
 }
 
 /// The project and each section. `changes` and `evals` are unavailable
-/// until changes and evals name their project.
+/// until changes and evals name their project. `workspaces` holds the
+/// project joins `places.list` gives, and none for a mounted board's
+/// project, which places joins no workspace to.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ShowOutput")]
@@ -64,7 +72,10 @@ pub(crate) struct Output {
     /// Each waiting question as `plans.open` gives it.
     questions: Section<Value>,
     decisions: Vec<DecisionRow>,
+    answers: Vec<AnswerRow>,
     records: Vec<Other>,
+    /// Each project join as `places.list` gives it.
+    workspaces: Section<Value>,
     changes: Section<Value>,
     evals: Section<Value>,
     counts: Counts,
@@ -113,7 +124,8 @@ struct Ancestor {
     title: String,
 }
 
-/// A child project.
+/// A child project, with its open tasks and its waiting questions, each
+/// null when the call that counts it is refused.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Named {
@@ -123,10 +135,13 @@ struct Named {
     #[schemars(with = "Prose")]
     title: String,
     status: Status,
+    tasks_open: Option<usize>,
+    questions: Option<usize>,
 }
 
 /// A repository the project changes: its record and the remote it holds,
-/// or null with the reference's code when the record cannot be read.
+/// or null with the reference's code when the record cannot be read, and
+/// this board's mounts whose clone follows it.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Repository {
@@ -134,9 +149,10 @@ struct Repository {
     path: String,
     remote: Option<String>,
     code: Option<String>,
+    mounts: Vec<Mount>,
 }
 
-/// A decision in the project's folder.
+/// A decision in the project's folder, and who decided.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct DecisionRow {
@@ -145,6 +161,7 @@ struct DecisionRow {
     #[schemars(with = "Option<Prose>")]
     decision: Option<String>,
     decided: Option<String>,
+    by: Option<Actor>,
 }
 
 /// Another record or Markdown file in the project's folder, with its type,
@@ -156,20 +173,6 @@ struct Other {
     path: String,
     #[serde(rename = "type")]
     kind: Option<String>,
-}
-
-/// What the sections hold: `list`'s counts, and the open and done tasks in
-/// the trees, null when the tasks are unavailable.
-#[derive(Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Counts {
-    children: usize,
-    tasks: usize,
-    tasks_open: Option<usize>,
-    tasks_done: Option<usize>,
-    questions: Option<usize>,
-    decisions: usize,
-    records: usize,
 }
 
 /// Where each reference the project makes resolved, by its JSON pointer:
@@ -189,15 +192,13 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
             title: each.record.title.clone(),
         })
         .collect();
-    let children: Vec<Named> = (found.children(&held.path).into_iter())
-        .map(|child| Named {
-            path: child.path.clone(),
-            name: child.name.clone(),
-            title: child.record.title.clone(),
-            status: child.record.status,
-        })
-        .collect();
+    let children = named(host, &found, held);
     let (targets, body, remotes) = resolved(host, held)?;
+    let mounted = if held.record.repositories.is_empty() {
+        Vec::new()
+    } else {
+        mounts::mounts(host)?
+    };
     let at = |field: &str, index: usize, stored: &str| {
         (targets.get(&format!("/{field}/{index}")).cloned())
             .unwrap_or_else(|| (held.logical(stored), None))
@@ -206,28 +207,39 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         .map(|(index, stored)| {
             let (path, code) = at("repositories", index, stored);
             let remote = remotes.get(&format!("/repositories/{index}")).cloned();
-            Repository { path, remote, code }
+            let mounts = mounts::of(&mounted, remote.as_deref());
+            Repository {
+                path,
+                remote,
+                code,
+                mounts,
+            }
         })
         .collect();
     let roots: Vec<(String, Option<String>)> = (held.record.tasks.iter().enumerate())
         .map(|(index, stored)| at("tasks", index, stored))
         .collect();
-    let tasks = Section::from(trees(host, &roots));
+    let tasks = Section::from(trees(host, &roots).map(|mut rows| {
+        details(host, &mut rows);
+        rows
+    }));
     let questions = Section::from(waiting(host, held.folder()));
     let waiting_paths = questions.items().map_or_default(question_paths);
     let Folder {
         decisions,
+        answers,
         records,
         activity,
     } = folder(host, held, &waiting_paths)?;
-    let task_rows = tasks.items();
+    let tallied = tasks.items().map(tally);
     let counts = Counts {
         children: children.len(),
         tasks: roots.len(),
-        tasks_open: task_rows.map(|rows| rows.iter().filter(|row| row.open()).count()),
-        tasks_done: task_rows.map(|rows| rows.iter().filter(|row| row.done()).count()),
+        tasks_open: tallied.map(|(open, _)| open),
+        tasks_done: tallied.map(|(_, done)| done),
         questions: questions.items().map(<[Value]>::len),
         decisions: decisions.len(),
+        answers: answers.len(),
         records: records.len(),
     };
     let record = &held.record;
@@ -251,7 +263,9 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         tasks,
         questions,
         decisions,
+        answers,
         records,
+        workspaces: workspaces(host, held),
         changes: Section::Unavailable {
             unavailable: "projects::changes::unlinked".to_owned(),
         },
@@ -264,8 +278,41 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     Ok(serde_json::to_value(output).expect("a shown project is strings, numbers and values"))
 }
 
-/// The decisions in the project's folder, newest first; its other records
-/// but the waiting questions, which `waiting` names; and its last activity.
+/// The projects whose parent is `held`, each with its counts.
+fn named(host: &dyn Host, found: &Found, held: &Held) -> Vec<Named> {
+    (found.children(&held.path).into_iter())
+        .map(|child| Named {
+            path: child.path.clone(),
+            name: child.name.clone(),
+            title: child.record.title.clone(),
+            status: child.record.status,
+            tasks_open: (trees(host, &listed_roots(child)).ok()).map(|rows| tally(&rows).0),
+            questions: waiting(host, child.folder()).ok().map(|each| each.len()),
+        })
+        .collect()
+}
+
+/// The project joins of `held` that `places.list` gives, or the code it
+/// was refused with. A mounted board's project has none, since places
+/// joins a workspace only to a project of this board.
+fn workspaces(host: &dyn Host, held: &Held) -> Section<Value> {
+    if held.board != "/" {
+        return Section::Items(Vec::new());
+    }
+    let target: board_plugin::Target = "places.list"
+        .parse()
+        .expect("places.list is <plugin>.<capability>");
+    let listed = host.call(&target, &json!({"project": held.name, "all": true}));
+    Section::from(
+        listed
+            .map(|report| (report.output["projects"].as_array().cloned()).unwrap_or_default())
+            .map_err(|refusal| refusal.code.as_str().to_owned()),
+    )
+}
+
+/// The decisions in the project's folder, newest first; its answers,
+/// newest first; its other records but the waiting questions, which
+/// `waiting` names; and its last activity.
 fn folder(host: &dyn Host, held: &Held, waiting: &BTreeSet<String>) -> Result<Folder, PluginError> {
     let mut held_members = members(host, &[held.folder()])?
         .remove(held.folder())
@@ -280,8 +327,10 @@ fn folder(host: &dyn Host, held: &Held, waiting: &BTreeSet<String>) -> Result<Fo
             path: member.path,
             decision: member.decision,
             decided: member.stamp,
+            by: member.by,
         })
         .collect();
+    let (answers, others) = answers::answers(host, held, others)?;
     let records = (others.into_iter())
         .map(|member| Other {
             path: member.path,
@@ -290,6 +339,7 @@ fn folder(host: &dyn Host, held: &Held, waiting: &BTreeSet<String>) -> Result<Fo
         .collect();
     Ok(Folder {
         decisions,
+        answers,
         records,
         activity,
     })
@@ -298,6 +348,7 @@ fn folder(host: &dyn Host, held: &Held, waiting: &BTreeSet<String>) -> Result<Fo
 /// What `show` reads of a project's folder.
 struct Folder {
     decisions: Vec<DecisionRow>,
+    answers: Vec<AnswerRow>,
     records: Vec<Other>,
     activity: Option<String>,
 }
@@ -338,27 +389,8 @@ fn resolved(
     let read = (host.get_each(std::slice::from_ref(&path)))
         .map_err(|error| refused("get", &error.refusal("get")))?;
     let body = match read.into_iter().next() {
-        Some(Ok(report)) => brief(&String::from_utf8_lossy(&report.bytes)),
+        Some(Ok(report)) => crate::frontmatter::body(&String::from_utf8_lossy(&report.bytes)),
         _ => String::new(),
     };
     Ok((targets, body, remotes))
-}
-
-/// The Markdown after a record's frontmatter, or the whole text when it
-/// has none. It reads the block as Board's frontmatter reader does: a
-/// first line `---` and the next line `---` or `...`.
-fn brief(text: &str) -> String {
-    let unmarked = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let Some(rest) = (unmarked.strip_prefix("---\n")).or_else(|| unmarked.strip_prefix("---\r\n"))
-    else {
-        return text.to_owned();
-    };
-    let mut at = 0;
-    for line in rest.split_inclusive('\n') {
-        at += line.len();
-        if matches!(line.trim_end_matches(['\r', '\n']), "---" | "...") {
-            return rest[at..].to_owned();
-        }
-    }
-    String::new()
 }

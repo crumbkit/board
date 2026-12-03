@@ -164,6 +164,9 @@ pub(crate) struct Observed {
     pub(crate) untyped: BTreeSet<String>,
     /// Whether the board's signed rounds are on, read with the rounds.
     pub(crate) signed_rounds: Option<board_ops::signed_rounds::SignedRounds>,
+    /// Whether reports cover each commit of the change, or why its commits
+    /// cannot be read, which a `covered` check reads.
+    pub(crate) review_covered: Option<Result<crate::covered::Coverage, String>>,
 }
 
 /// What `Host::decided` found of the owner's approval of `changes.approve`
@@ -230,6 +233,7 @@ impl Observed {
             covered_unread: None,
             untyped: BTreeSet::new(),
             signed_rounds: None,
+            review_covered: None,
         }
     }
 
@@ -332,6 +336,8 @@ pub(crate) enum Read {
     Accepted,
     /// The owner's signed rounds, which every owner check reads.
     Covered,
+    /// Whether reports cover each commit of the change, for a `covered` check.
+    ReviewCovered,
 }
 
 /// What `checks` read, by their kinds. A waivable check reads the
@@ -389,6 +395,7 @@ pub(crate) fn reads(checks: &[flow::Check]) -> BTreeSet<Read> {
             CheckKind::Obligations => &[Read::Plan, Read::Diff, Read::Obligations],
             CheckKind::RulePaths => &[Read::Diff, Read::Controlled],
             CheckKind::PlannedRulePaths => &[Read::PlannedRules],
+            CheckKind::Covered => &[Read::References, Read::ReviewCovered],
             CheckKind::Field if each.field == Some(Field::Pulls) => &[Read::Pull],
             CheckKind::Field if each.field == Some(Field::Tickets) && each.types.is_some() => {
                 &[Read::Tickets]
@@ -470,10 +477,16 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                 {
                     (Status::Pass, design::passed(observed, &plan))
                 }
+                (None, _) if each.kind.known() == Some(&CheckKind::Covered) => {
+                    (Status::Pass, covered::passed(observed))
+                }
                 (None, _) => (Status::Pass, kinds::passed(observed, each, &values)),
             };
             let (code, actor, said) = if left_out.is_empty() {
-                let (code, said) = (code_of(observed, &plan, each), remedy::of(each, &values));
+                let (code, said) = (
+                    code_of(observed, &plan, each),
+                    covered::remedy(observed, each, &values),
+                );
                 (code, each.actor.unwrap_or(Actor::Agent), said)
             } else {
                 let said = remedy::fill(remedy::ANSWER, &values);
@@ -626,6 +639,7 @@ fn evaluate(
         CheckKind::PlannedRulePaths => kinds::planned_controlled_missing(observed, each),
         CheckKind::FlowValid => kinds::flow_valid_missing(observed),
         CheckKind::Exists => kinds::exists_missing(observed, each),
+        CheckKind::Covered => covered::missing(observed),
     }
 }
 
@@ -724,15 +738,6 @@ pub(crate) fn same_commit(one: Option<&Value>, other: &str) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
 
-/// Whether any of a run's `versions` names `head`.
-pub(crate) fn ran_on(run: &Map<String, Value>, head: &str) -> bool {
-    (run.get("versions")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten())
-    .any(|(_, version)| same_commit(Some(version), head))
-}
-
 /// The objects of the list at `key`.
 pub(crate) fn objects<'a>(
     body: &'a Map<String, Value>,
@@ -746,35 +751,6 @@ pub(crate) fn objects<'a>(
     .filter_map(Value::as_object)
 }
 
-fn run_missing(observed: &Observed, scope: Scope) -> Option<String> {
-    let Some(suite) = &observed.suite else {
-        if !observed.change.v1 {
-            return Some("the change names no check suite".to_owned());
-        }
-        return Some(format!(
-            "no contributing doc in {} names a runs/suite/v1 path as its check suite",
-            observed.change.mount
-        ));
-    };
-    let Some(head) = &observed.change.head else {
-        return Some(NO_HEAD.to_owned());
-    };
-    let runs = format!("{suite}/runs/");
-    let passed = (observed.records.of_type(RUN_TYPE)).any(|(path, body)| {
-        path.starts_with(&runs)
-            && body.get("scope").and_then(Value::as_str) == Some(scope.as_str())
-            && body.get("dirty") == Some(&Value::Bool(false))
-            && ran_on(body, head)
-            && !objects(body, "results").any(|result| {
-                matches!(
-                    result.get("outcome").and_then(Value::as_str),
-                    Some("fail" | "error")
-                )
-            })
-    });
-    (!passed).then(|| format!("no attached run of {suite} on {head} is full, clean and passing"))
-}
-
 /// The head commit a report covers: the right side of its `base..head` range.
 pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
     let covered = report.get("range")?.as_str()?;
@@ -782,6 +758,7 @@ pub(crate) fn reviewed_head(report: &Map<String, Value>) -> Option<Value> {
     Some(Value::from(head.trim_start_matches('.')))
 }
 
+mod covered;
 pub(crate) mod design;
 pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
@@ -791,6 +768,9 @@ pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread, si
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;
+mod run;
+pub(crate) use run::ran_on;
+use run::run_missing;
 pub(crate) mod typed;
 mod when;
 pub(crate) use when::fails_unread;
