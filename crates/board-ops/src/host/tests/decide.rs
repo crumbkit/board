@@ -237,3 +237,131 @@ fn a_decide_through_the_personal_board_asks_as_the_plugin_for_that_board_and_one
     assert_eq!(there["board"], root(&owner.personal));
     assert_eq!(here["board"], root(&scenario));
 }
+
+/// Asks the owner for `op` at `/pulls/7`, showing the body, as `board
+/// decide` under `BOARD_PLUGIN=<plugin>` does in `scenario`, and returns the
+/// pending effect's id.
+fn asked_as(scenario: &Scenario, owner: &Owner, plugin: &str, op: &str) -> String {
+    let mut direct = Board::open(scenario.workdir(), None).unwrap();
+    direct.ask_as(Asker {
+        plugin: Some(plugin.parse().unwrap()),
+        personal: Some(owner.personal.workdir().to_path_buf()),
+        signing: owner.signing(true),
+        ..Asker::default()
+    });
+    let shown = Shown::Text(b"the body".to_vec());
+    let asked = direct
+        .decide_capability(op, &"/pulls/7".parse().unwrap(), Some(&shown))
+        .unwrap_err();
+    asked.fields().effect.clone().unwrap()
+}
+
+/// The built-in `inner` reading the owner's answer to `op` at `/pulls/7`
+/// with `Host::decided`, inside a call of the plugin `outer`, as the
+/// `changes.next` that `github merge` runs reads a round: the effect it
+/// found, none, or the code of the refusal.
+fn read_inside_outer(
+    scenario: &Scenario,
+    owner: &Owner,
+    op: &'static str,
+) -> Result<Option<String>, String> {
+    let mut board = open(scenario);
+    board.build_in(built(vec![answering(
+        "inner",
+        Box::new(move |host| {
+            let path = "/pulls/7".parse().unwrap();
+            let shown = Shown::Text(b"the body".to_vec());
+            match host.decided(op, &path, Some(&shown)) {
+                Ok(found) => {
+                    Ok(json!({"count": 0, "effect": found.and_then(|report| report.effect)}))
+                }
+                Err(refusal) => Err(PluginError::board_refused("inner", "decided", &refusal)),
+            }
+        }),
+    )]));
+    let known = owner.known();
+    let plugins = Plugins {
+        known: Some(&known),
+        signing: owner.signing(true),
+        environment: Environment {
+            plugin: Some(OsString::from("outer")),
+            ..Environment::default()
+        },
+        ..Plugins::default()
+    };
+    match board.call(&target("inner.due"), br#"{"n": 1}"#, &plugins) {
+        Ok(report) => Ok(report.output["effect"].as_str().map(str::to_owned)),
+        Err(error) => {
+            let refusal = error.refusal();
+            assert_eq!(
+                refusal.code.as_str(),
+                "inner::board::refused",
+                "{refusal:?}"
+            );
+            Err(refusal.fields["code"].as_str().unwrap().to_owned())
+        }
+    }
+}
+
+fn inner_scenario() -> Scenario {
+    board(&[("inner", true)], &["inner"], Holds::Same)
+}
+
+/// Reviewers A6 and B6: `Host::decided` fell back to the plugin the
+/// capability names, so a built-in that read another plugin's capability
+/// would read that plugin's answer. It now falls back only to the running
+/// built-in's own name: an approval asked as `third` is not found, and the
+/// twins, an approval asked as the calling plugin or as the running
+/// built-in, are.
+#[test]
+fn a_built_ins_decided_falls_back_only_to_its_own_name_and_not_to_the_plugin_its_capability_names()
+{
+    let (scenario, owner) = (inner_scenario(), Owner::new());
+    let third = asked_as(&scenario, &owner, "third", "third.override");
+    owner.answer(&third, Answer::Approve);
+    assert_eq!(
+        read_inside_outer(&scenario, &owner, "third.override"),
+        Ok(None)
+    );
+    let running = asked_as(&scenario, &owner, "inner", "third.override");
+    owner.answer(&running, Answer::Approve);
+    assert_eq!(
+        read_inside_outer(&scenario, &owner, "third.override"),
+        Ok(Some(running))
+    );
+    let calling = asked_as(&scenario, &owner, "outer", "inner.round");
+    owner.answer(&calling, Answer::Approve);
+    assert_eq!(
+        read_inside_outer(&scenario, &owner, "inner.round"),
+        Ok(Some(calling))
+    );
+}
+
+/// Reviewers A6 and B6: an approval under the calling plugin won over the
+/// owner's refusal of the same content under the running built-in. A
+/// refusal under either now wins, in either order. The twin: an approval
+/// under the running built-in alone is found.
+#[test]
+fn a_built_ins_decided_is_refused_when_the_owner_refused_under_either_plugin() {
+    let (scenario, owner) = (inner_scenario(), Owner::new());
+    for (op, approver, refuser) in [
+        ("inner.round", "outer", "inner"),
+        ("inner.other", "inner", "outer"),
+    ] {
+        let approved = asked_as(&scenario, &owner, approver, op);
+        owner.answer(&approved, Answer::Approve);
+        let refused = asked_as(&scenario, &owner, refuser, op);
+        owner.answer(&refused, Answer::Refuse);
+        assert_eq!(
+            read_inside_outer(&scenario, &owner, op),
+            Err("board::settings::refused".to_owned()),
+            "{op}"
+        );
+    }
+    let alone = asked_as(&scenario, &owner, "inner", "inner.third");
+    owner.answer(&alone, Answer::Approve);
+    assert_eq!(
+        read_inside_outer(&scenario, &owner, "inner.third"),
+        Ok(Some(alone))
+    );
+}

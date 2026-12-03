@@ -195,6 +195,7 @@ impl Board {
                 }
                 None => Ok(chosen.manifest.name.clone()),
             },
+            running: chosen.manifest.name.clone(),
             // What the plugin's own `board` would read.
             plugins: Plugins {
                 environment: environment.nested(chosen, root)?,

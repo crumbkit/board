@@ -54,9 +54,10 @@ pub enum Named {
 
 /// The effects that send a board's work to GitHub, which every checkout of
 /// the repository trusts. While the owner's file lists any board, a call of
-/// one, and every call it makes, reads every board on, so a copy or clone of
-/// a listed board cannot push, open or merge its pull requests on labelled
-/// answers.
+/// one, and every call it makes, reads every board on. Only `github merge`
+/// judges owner approval, so a copy or clone of a listed board cannot merge
+/// a pull request on labelled answers; `push` and `pr-create` are listed so
+/// that the calls they make read on.
 pub const SENDS: [(&str, &str); 3] = [
     ("github", "push"),
     ("github", "pr-create"),

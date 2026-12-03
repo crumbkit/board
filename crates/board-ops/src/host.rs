@@ -152,10 +152,11 @@ pub trait Host {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>>;
     /// As [`Host::decide`], but with no answer it writes no pending effect and
-    /// returns `None`. With no answer to the effect the calling plugin
-    /// asked, it reads the answer to the effect the plugin `capability`
-    /// names asked, such as a round `changes.next` reads inside `github
-    /// merge`. The default says no answer, for a host with no owner.
+    /// returns `None`. It reads the answer to the effect the calling plugin
+    /// asked and to the effect the built-in whose code runs asked, such as a
+    /// round `changes.next` reads inside `github merge`: a refusal of either
+    /// refuses, and else either approval is found. The default says no
+    /// answer, for a host with no owner.
     fn decided(
         &self,
         _capability: &str,
@@ -388,6 +389,9 @@ pub(crate) struct Hosted<'a> {
     /// The plugin a put is checked as, or the `BOARD_PLUGIN` that names
     /// none.
     pub(crate) plugin: Result<PluginName, OsString>,
+    /// The built-in whose code runs, which [`Host::decided`] reads as
+    /// after `plugin`.
+    pub(crate) running: PluginName,
     /// What the plugin's own `board` reads: the caller's plugins directory,
     /// cache, known boards and signing, and the environment
     /// `Environment::nested` gives it.
@@ -607,6 +611,7 @@ impl Host for Hosted<'_> {
             board: HostBoard::Opened(Box::new(board)),
             settings: self.settings.clone(),
             plugin: self.plugin.clone(),
+            running: self.running.clone(),
             plugins,
             root: self.root,
             warnings: self.warnings,
@@ -622,7 +627,7 @@ impl Host for Hosted<'_> {
     ) -> Result<DecideReport, Box<Refusal>> {
         self.memo.forget();
         let asked = self
-            .asking(capability, false)?
+            .asking(capability, None)?
             .decide_capability(capability, path, shown);
         asked.map_err(|error| Box::new(error.refusal()))
     }
@@ -633,15 +638,7 @@ impl Host for Hosted<'_> {
         path: &LogicalPath,
         shown: Option<&Shown>,
     ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        let answer = |named| {
-            let asked = self.asking(capability, named)?;
-            let found = asked.decided_capability(capability, path, shown);
-            found.map_err(|error| Box::new(error.refusal()))
-        };
-        match answer(false)? {
-            Some(report) => Ok(Some(report)),
-            None => answer(true),
-        }
+        self.answered(capability, path, shown)
     }
 
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {

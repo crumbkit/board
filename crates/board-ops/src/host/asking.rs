@@ -3,19 +3,23 @@
 
 use std::path::Path;
 
-use board_model::{Code, Fields, Refusal};
+use board_model::{Code, Fields, LogicalPath, PluginName, Refusal};
 use board_plugin::Target;
 
 use super::{Hosted, opened};
 use crate::Board;
+use crate::effects::{DecideReport, Shown};
 use crate::known::{self, KnownBoards};
 
 impl Hosted<'_> {
-    /// Opens the board again asking as the plugin, or with `named` as the
-    /// plugin `capability` names, with the personal board and signing
-    /// `board decide` reads.
-    pub(super) fn asking(&self, capability: &str, named: bool) -> Result<Board, Box<Refusal>> {
-        let Ok(Target::Named { plugin: owner, .. }) = capability.parse() else {
+    /// Opens the board again asking as `plugin`, else as the calling
+    /// plugin, with the personal board and signing `board decide` reads.
+    pub(super) fn asking(
+        &self,
+        capability: &str,
+        plugin: Option<&PluginName>,
+    ) -> Result<Board, Box<Refusal>> {
+        if !matches!(capability.parse(), Ok(Target::Named { .. })) {
             let message = format!(
                 "the capability {capability:?} to decide must be `<plugin>.<capability>`, such as review.comment"
             );
@@ -23,9 +27,11 @@ impl Hosted<'_> {
             return Err(Box::new(refusal.with_hint(
                 "name the capability as the plugin's name, a dot and the capability, as `board decide --capability` takes it",
             )));
+        }
+        let plugin = match plugin {
+            Some(plugin) => plugin.clone(),
+            None => self.plugin().map_err(|error| Box::new(error.refusal()))?,
         };
-        let plugin = if named { Ok(owner) } else { self.plugin() };
-        let plugin = plugin.map_err(|error| Box::new(error.refusal()))?;
         let default = KnownBoards::default();
         let known = self.plugins.known.unwrap_or(&default);
         let home = self.board.repositories().home().map(Path::to_path_buf);
@@ -38,5 +44,31 @@ impl Hosted<'_> {
         let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
         board.ask_as(asker);
         Ok(board)
+    }
+
+    /// [`crate::Host::decided`]: the owner's answer to the effect the
+    /// calling plugin asked and to the one the running built-in asked, when
+    /// that is another plugin, as inside a call another plugin's call
+    /// makes. Both are read before either counts, so a refusal of either
+    /// refuses, and else the calling plugin's approval, then the running
+    /// built-in's, is found. No other plugin's answer is read, whatever
+    /// plugin `capability` names.
+    pub(super) fn answered(
+        &self,
+        capability: &str,
+        path: &LogicalPath,
+        shown: Option<&Shown>,
+    ) -> Result<Option<DecideReport>, Box<Refusal>> {
+        let answer = |plugin: Option<&PluginName>| {
+            let asked = self.asking(capability, plugin)?;
+            let found = asked.decided_capability(capability, path, shown);
+            found.map_err(|error| Box::new(error.refusal()))
+        };
+        let calling = answer(None)?;
+        let running = match &self.plugin {
+            Ok(plugin) if *plugin == self.running => None,
+            _ => answer(Some(&self.running))?,
+        };
+        Ok(calling.or(running))
     }
 }
