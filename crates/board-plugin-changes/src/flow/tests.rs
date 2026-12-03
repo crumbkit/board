@@ -717,6 +717,17 @@ fn the_small_flow_passes_a_lifecycle_diff_with_a_record_and_refuses_one_without(
 /// /repos/x/src/gates.rs, with the gate-paths rule listing `listed` of the
 /// diff, or with no gate-paths rule when `listed` is none.
 fn small_over_gate_code(flow: Flow, listed: Option<&[&str]>) -> Vec<crate::gates::Check> {
+    let held: Vec<(&str, &[&str])> = listed
+        .map(|listed| ("/rules/x/gate-paths", listed))
+        .into_iter()
+        .collect();
+    small_with_rules(flow, &held)
+}
+
+/// The gate of a small change in build over `flow`, whose diff edits
+/// /repos/x/src/gates.rs, with each rule of `held` listing its paths of the
+/// diff, and no other rule.
+fn small_with_rules(flow: Flow, held: &[(&str, &[&str])]) -> Vec<crate::gates::Check> {
     use crate::change::Referenced;
     use crate::gates::{Observed, gate};
     let change = crate::change::from_value(json!({
@@ -732,9 +743,9 @@ fn small_over_gate_code(flow: Flow, listed: Option<&[&str]>) -> Vec<crate::gates
     );
     observed.flow = Some(flow);
     observed.edited = vec!["/repos/x/src/gates.rs".to_owned()];
-    if let Some(listed) = listed {
+    for (rule, listed) in held {
         observed.controlled.insert(
-            "/rules/x/gate-paths".to_owned(),
+            (*rule).to_owned(),
             Some(listed.iter().map(|each| (*each).to_owned()).collect()),
         );
     }
@@ -784,6 +795,32 @@ fn the_small_flow_passes_not_small_with_no_gate_paths_rule_and_names_the_missing
         "{}",
         check.detail
     );
+}
+
+/// With the UI and data rules held but no gate-paths rule, `not-small`
+/// passes and its detail names the missing gate-paths rule and the rules
+/// it read; with all three held it passes with an empty detail.
+#[test]
+fn the_small_flow_passes_not_small_with_only_the_gate_paths_rule_missing_and_names_it() {
+    use crate::gates::Status;
+    let held: [(&str, &[&str]); 2] = [("/rules/x/ui-paths", &[]), ("/rules/x/data-paths", &[])];
+    let gated = small_with_rules(shipped("small").unwrap(), &held);
+    let check = not_small(&gated);
+    assert_eq!(check.status, Status::Pass);
+    assert_eq!(
+        check.detail,
+        "no rule /rules/x/gate-paths or /repos/x/rules/gate-paths exists, so the check reads \
+         paths only from /rules/x/ui-paths and /rules/x/data-paths"
+    );
+    let all: [(&str, &[&str]); 3] = [
+        ("/rules/x/ui-paths", &[]),
+        ("/rules/x/data-paths", &[]),
+        ("/rules/x/gate-paths", &[]),
+    ];
+    let gated = small_with_rules(shipped("small").unwrap(), &all);
+    let check = not_small(&gated);
+    assert_eq!(check.status, Status::Pass);
+    assert_eq!(check.detail, "");
 }
 
 /// The stored small version changes started before `not-small` read the
