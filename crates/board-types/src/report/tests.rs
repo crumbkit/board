@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::{File, PutReport};
+use crate::{File, PutReport, Recovery};
 
 /// The failure `board get /zz --json` prints in a get report's `failures`.
 fn not_found() -> Value {
@@ -21,54 +21,6 @@ fn not_found() -> Value {
 /// A put report with no write, as `board put --batch` prints for empty input.
 fn empty_put() -> Value {
     json!({"schema": "board/put-report/v2", "data": {"commit": null, "writes": []}})
-}
-
-#[test]
-fn a_failure_reads_every_field_and_writes_back_the_same_json() {
-    let mut every = not_found();
-    every["cause"] = json!("a: b");
-    every["fields"]["nested"] = json!({"list": [1, -2, true, null, "x"], "big": u64::MAX});
-    every["labels"] = json!([{"offset": 3, "length": 2, "line": 1, "column": 4, "name": "a.json", "text": "here", "excerpt": {"line": 1, "text": "{\"a\"}"}}]);
-    every["related"] = json!([{"message": "m", "severity": "warning", "code": "c", "related": [{"message": "n", "severity": "advice"}]}]);
-    every["alternatives"] = json!([{"kind": "run", "call": "board ls <ID>...", "all": "path"}, {"kind": "retry"}, {"kind": "none", "reason": "r"}]);
-    every["url"] = json!("https://example.com/");
-    for value in [not_found(), every] {
-        let failure: Failure = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&failure).unwrap(), value);
-    }
-}
-
-#[test]
-fn a_terminal_recovery_reads_as_terminal_and_writes_back_the_same_json() {
-    let value = json!({"kind": "terminal", "call": "board login"});
-    let recovery: Recovery = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(
-        recovery,
-        Recovery::Terminal {
-            call: "board login".to_owned()
-        }
-    );
-    assert_eq!(serde_json::to_value(&recovery).unwrap(), value);
-}
-
-#[test]
-fn a_recovery_kind_or_severity_this_crate_does_not_know_reads_as_other_and_writes_back() {
-    let value = json!({"kind": "wait", "seconds": 5, "until": "ready"});
-    let recovery: Recovery = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(
-        recovery,
-        Recovery::Other {
-            kind: "wait".to_owned(),
-            fields: BTreeMap::from([
-                ("seconds".to_owned(), FieldValue::Integer(5)),
-                ("until".to_owned(), FieldValue::Text("ready".to_owned())),
-            ]),
-        }
-    );
-    assert_eq!(serde_json::to_value(&recovery).unwrap(), value);
-    let severity: Severity = serde_json::from_value(json!("note")).unwrap();
-    assert_eq!(severity, Severity::Other("note".to_owned()));
-    assert_eq!(serde_json::to_value(&severity).unwrap(), json!("note"));
 }
 
 #[test]
@@ -168,4 +120,79 @@ fn an_empty_failures_list_writes_back_as_printed_and_an_absent_one_stays_absent(
         let read: Report<PutReport> = serde_json::from_value(printed.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), printed);
     }
+}
+
+/// `not_found` as a failure document, with a label, an `after` recovery and
+/// an alternative of a kind this crate does not know that holds a decimal.
+fn labelled_failure() -> Value {
+    let mut document = not_found();
+    document["schema"] = json!("board/failure/v1");
+    document["labels"] = json!([{"offset": 3, "length": 2, "line": 1, "column": 4, "excerpt": {"line": 1, "text": "{\"a\"}"}}]);
+    document["recovery"] =
+        json!({"kind": "after", "repair": "r", "then": {"kind": "run", "call": "board ls"}});
+    document["alternatives"] = json!([{"kind": "wait", "seconds": 1.5}]);
+    document
+}
+
+#[test]
+fn printed_reads_labels_and_recoveries_through_its_flattened_failure_and_writes_back() {
+    let document = labelled_failure();
+    let printed: Printed<PutReport> = serde_json::from_value(document.clone()).unwrap();
+    let Printed::Failure(failure) = &printed else {
+        panic!("a failure document is a failure: {printed:?}")
+    };
+    assert_eq!(failure.labels[0].line, Some(1));
+    assert_eq!(
+        failure.recovery,
+        Recovery::After {
+            repair: "r".to_owned(),
+            then: Box::new(Recovery::Run {
+                call: "board ls".to_owned(),
+                all: None
+            }),
+        }
+    );
+    assert_eq!(serde_json::to_value(&printed).unwrap(), document);
+}
+
+#[test]
+fn printed_refuses_a_failure_document_the_failure_schema_forbids_and_admits_its_twin() {
+    let refused = |document: Value| {
+        serde_json::from_value::<Printed<PutReport>>(document)
+            .unwrap_err()
+            .to_string()
+    };
+    let mut line_0 = labelled_failure();
+    line_0["labels"][0]["line"] = json!(0);
+    let mut then_hint = labelled_failure();
+    then_hint["recovery"]["then"] = json!({"kind": "hint", "text": "t"});
+    let mut null_cause = labelled_failure();
+    null_cause["cause"] = Value::Null;
+    for document in [line_0, then_hint, null_cause] {
+        assert_eq!(
+            refused(document),
+            "the failure document lacks code, message or recovery"
+        );
+    }
+    assert!(serde_json::from_value::<Printed<PutReport>>(labelled_failure()).is_ok());
+}
+
+#[test]
+fn a_report_refuses_a_failure_whose_known_recovery_lacks_a_field_and_admits_its_twin() {
+    let mut report = empty_put();
+    report["failures"] = json!([not_found()]);
+    assert!(serde_json::from_value::<Printed<PutReport>>(report.clone()).is_ok());
+    report["failures"][0]["recovery"] = json!({"kind": "hint"});
+    let refused = serde_json::from_value::<Printed<PutReport>>(report).unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("a `hint` recovery has no `text`"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_failure_document_id_is_board_failure_v1() {
+    assert_eq!(<Failure as FailureSchema>::SCHEMA, "board/failure/v1");
 }
