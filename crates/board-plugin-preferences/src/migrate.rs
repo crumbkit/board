@@ -1,9 +1,10 @@
 //! `migrate`: turns each untyped preference file of the board the call
 //! opened into a `preferences/preference/v1` record, rewritten in the
 //! layout `write` renders for the same preference on the file's own date.
-//! The legacy `scope` becomes `when` or nothing, and the body keeps its
-//! text. A file holding a line that layout has no place for, such as a
-//! comment, is refused with that line. Without `yes` it only lists what it
+//! The legacy `scope` becomes `when` or nothing, and the body keeps every
+//! byte. A file holding a line that layout has no place for, such as a
+//! comment, is refused with that line, and so is a body the layout would
+//! change. Without `yes` it only lists what it
 //! would write; with it, it writes every file in one bulk commit, or
 //! nothing when any file is refused.
 
@@ -70,12 +71,11 @@ pub(crate) struct Output {
 
 /// Why `line` of a legacy frontmatter has no place in the standard
 /// layout, or `None` when the layout carries it: a `key: value` line of a
-/// legacy key whose value fits on the line.
+/// legacy key whose value fits on the line and holds no comment.
 ///
-/// This reads lines, not YAML: it knows only the shapes the home script
-/// wrote, a key at the start of a line and a plain, quoted or flow value.
-/// The YAML parse that follows reads the values; this pass only makes sure
-/// no line holds text that the parse would drop, such as a comment.
+/// The shape checks read lines, not YAML: they know only the shapes the
+/// home script wrote, a key at the start of a line and a value on the same
+/// line. The comment check asks Board's own reader: see [`commented`].
 fn uncarried(line: &str) -> Option<String> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -97,20 +97,36 @@ fn uncarried(line: &str) -> Option<String> {
     if value.is_empty() || value.starts_with(['|', '>']) {
         return Some("starts a value that spans more than one line".to_owned());
     }
-    // The text after a quoted or flow value's closing mark, or the whole of
-    // a plain value, where YAML reads ` #` as the start of a comment.
-    let close = match value.chars().next() {
-        Some('"') => value.rfind('"'),
-        Some('\'') => value.rfind('\''),
-        Some('[') => value.rfind(']'),
-        _ => None,
+    commented(key, value).then(|| "ends in a comment".to_owned())
+}
+
+/// What Board's frontmatter reader reads `key: value` as, or `None` when
+/// it does not parse.
+fn reading(key: &str, value: &str) -> Option<Value> {
+    let yaml = format!(
+        "---\n$type: {}\n{key}: {value}\n---\n",
+        PreferenceRecord::TYPE
+    );
+    let read = board_model::frontmatter(yaml.as_bytes()).ok()??;
+    read.get(key).cloned()
+}
+
+/// Whether Board's reader drops text from `value` as a comment. YAML
+/// starts a comment only at a `#` that opens the value or follows a space
+/// or tab, so for each such `#` this reads the value cut just before it:
+/// when the cut reads the same as the whole, the text from that `#` on
+/// was dropped. A `#` inside a quoted or flow value leaves the cut
+/// unparsable or reading differently, so it is kept.
+fn commented(key: &str, value: &str) -> bool {
+    let Some(whole) = reading(key, value) else {
+        // A value that does not parse is refused by the parse that follows.
+        return false;
     };
-    let rest = close.map_or(value, |at| &value[at + 1..]);
-    let comment = match close {
-        Some(_) => rest.trim_start().starts_with('#'),
-        None => rest.contains(" #"),
-    };
-    comment.then(|| "ends in a comment".to_owned())
+    value.char_indices().any(|(at, mark)| {
+        mark == '#'
+            && (at == 0 || value[..at].ends_with([' ', '\t']))
+            && reading(key, &value[..at]).is_some_and(|cut| cut == whole)
+    })
 }
 
 /// The file `text`, at `/preferences/<stem>.md` in the board named
@@ -188,6 +204,16 @@ pub(crate) fn migrated(
     fields.remove("scope");
     if let Some(when) = when {
         fields.insert("when".to_owned(), when);
+    }
+    // `render` writes a blank line, the body's trimmed text and a newline,
+    // so a body held otherwise would change; refuse it, so every file
+    // written keeps its body byte for byte.
+    if body != format!("\n{}\n", body.trim()) {
+        return Err(
+            "its body is not a blank line, its text and a final newline, so the standard \
+             layout would change it"
+                .to_owned(),
+        );
     }
     let mut record = PreferenceRecord::deserialize(&Value::Object(fields))
         .map_err(|error| format!("it is no preference once rewritten: {error}"))?;

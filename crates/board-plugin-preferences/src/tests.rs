@@ -591,6 +591,38 @@ fn migration_refuses_a_line_the_layout_cannot_carry_naming_it_and_admits_the_fil
             "line 6",
             "more than one line",
         ),
+        // Comments Board's reader drops that no ` #` inside the value marks.
+        ("priority: high\n", "priority: #high\n", "line 5", "comment"),
+        (
+            "description: \"Ask: one question.\"\n",
+            "description: \"Ask: one question.\" # note \"b\"\n",
+            "line 3",
+            "comment",
+        ),
+        (
+            "roles: [lead]\n",
+            "roles: [lead] # until [x]\n",
+            "line 6",
+            "comment",
+        ),
+        (
+            "scope: all\n",
+            "scope: all\t# everywhere\n",
+            "line 4",
+            "comment",
+        ),
+        (
+            "description: \"Ask: one question.\"\n",
+            "description: \"Ask: one question.\"\n  more words\n",
+            "line 4",
+            "continues a value",
+        ),
+        (
+            "scope: all\n",
+            "scope: all\njust words\n",
+            "line 5",
+            "is not a key",
+        ),
     ];
     for (line, replaced, number, why) in cases {
         let text = LEGACY.replace(line, replaced);
@@ -610,6 +642,73 @@ fn migration_refuses_a_line_the_layout_cannot_carry_naming_it_and_admits_the_fil
             "{replaced:?}"
         );
     }
+}
+
+/// A `#` that is part of a value, inside quotes or a word, is no comment,
+/// so the file migrates and the value keeps it.
+#[test]
+fn migration_keeps_a_hash_that_is_part_of_a_value() {
+    for (line, description) in [
+        (
+            "description: \"Ask: one # question.\"\n",
+            "Ask: one # question.",
+        ),
+        (
+            "description: 'Ask: one # question.'\n",
+            "Ask: one # question.",
+        ),
+        ("description: Ask in C# once.\n", "Ask in C# once."),
+    ] {
+        let text = LEGACY.replace("description: \"Ask: one question.\"\n", line);
+        let (written, _, _) = migrated(&text, "ask-once", "personal", Some(HOME)).unwrap();
+        let read = board_model::frontmatter(written.as_bytes())
+            .unwrap()
+            .unwrap();
+        assert_eq!(read["description"], description, "{line:?}");
+    }
+}
+
+/// The description checks: over 500 characters, more than one line through
+/// an escaped newline, or missing, each refuses; 500 characters on one line
+/// migrates.
+#[test]
+fn migration_refuses_a_description_a_preference_cannot_hold_and_admits_its_twin() {
+    let with = |description: &str| {
+        LEGACY.replace(
+            "description: \"Ask: one question.\"\n",
+            &format!("description: {description}\n"),
+        )
+    };
+    let refused = |text: &str| migrated(text, "ask-once", "personal", Some(HOME)).unwrap_err();
+    let admitted = |text: &str| migrated(text, "ask-once", "personal", Some(HOME)).is_ok();
+    assert!(refused(&with(&"a".repeat(501))).contains("over 500 characters"));
+    assert!(admitted(&with(&"a".repeat(500))));
+    assert!(refused(&with("\"Ask:\\nnext.\"")).contains("more than one line"));
+    assert!(admitted(&with("\"Ask: next.\"")));
+    let missing = LEGACY.replace("description: \"Ask: one question.\"\n", "");
+    assert!(refused(&missing).contains("no description"));
+}
+
+/// A body that the standard layout would change, one not held as a blank
+/// line, its text and a final newline, refuses the file, so every file the
+/// migration writes keeps its body byte for byte. LEGACY's body migrates.
+#[test]
+fn migration_refuses_a_body_the_layout_would_change_and_admits_one_it_keeps() {
+    let body = "\nBody with --- inside.\n";
+    for changed in [
+        "\n    indented code\n",
+        "\n\nBody with --- inside.\n",
+        "\nBody with --- inside.\n\n",
+        "\nBody with --- inside.",
+        "Body with --- inside.\n",
+        "",
+    ] {
+        let text = LEGACY.replace(body, changed);
+        let refused = migrated(&text, "ask-once", "personal", Some(HOME)).unwrap_err();
+        assert!(refused.contains("its body"), "{changed:?}: {refused}");
+    }
+    let (written, _, _) = migrated(LEGACY, "ask-once", "personal", Some(HOME)).unwrap();
+    assert!(written.ends_with(&format!("---\n{body}")), "{written}");
 }
 
 #[test]
