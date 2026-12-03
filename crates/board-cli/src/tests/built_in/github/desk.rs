@@ -149,8 +149,14 @@ impl Desk {
             .collect();
         let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
         self.signer
-            .write("signed-rounds.json", Item::File(&file.to_string()));
+            .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
         self.rounds.set(true);
+    }
+
+    /// The owner's signed-rounds file the desk's runs read once
+    /// [`Desk::list_boards`] has written it.
+    pub(super) fn signed_rounds(&self) -> PathBuf {
+        signed_rounds_file(&self.signer)
     }
 
     pub(super) fn home(&self) -> PathBuf {
@@ -317,8 +323,7 @@ impl Desk {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
-            signed_rounds: (self.rounds.get())
-                .then(|| self.signer.allowed().with_file_name("signed-rounds.json")),
+            signed_rounds: (self.rounds.get()).then(|| self.signed_rounds()),
             environment: board_plugin::Environment {
                 path: Some(self.path().into()),
                 home: Some(home.clone().into_os_string()),

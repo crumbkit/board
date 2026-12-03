@@ -1,6 +1,11 @@
 //! The owner's file, opened once with `O_NOFOLLOW` through a descriptor of
 //! its folder and read through the file's own descriptor, so a rename or a
-//! link made after the open changes nothing read.
+//! link made after the open changes nothing read. Board walks to it from
+//! the folder above the owner's home, through the home, `.config` and
+//! `.config/board`, and a folder on another device than the one above it,
+//! as a disk image attached over it makes it, reads every board on.
+
+use std::path::Path;
 
 use board_plugin::descriptor::{self, Unread};
 use serde::Deserialize;
@@ -17,8 +22,19 @@ struct Listing {
     boards: Vec<Entry>,
 }
 
+/// The folders between the folder Board's walk to the file starts from and
+/// the file: the owner's home, `.config` and `.config/board`.
+const LEVELS: usize = 3;
+
 /// What `file` says.
 pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
+    listed_as(file, &|_, device| device)
+}
+
+/// [`listed`], taking each folder's device as `device` reports it from its
+/// path and its `st_dev`, as `descriptor::read_below_as` does; tests stub a
+/// mount with it.
+pub(super) fn listed_as(file: &SignedRoundsFile, device: &dyn Fn(&Path, u64) -> u64) -> Listed {
     let path = match &file.named {
         Named::At(path) => path,
         Named::Unnamed => {
@@ -41,11 +57,7 @@ pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
             );
         }
     };
-    let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
-    else {
-        return Listed::Doubtful(format!("{} names no file in a folder", path.display()));
-    };
-    match descriptor::read_in(folder, name, MOST_BYTES) {
+    match descriptor::read_below_as(path, LEVELS, MOST_BYTES, device) {
         Ok(bytes) => parsed(&bytes),
         Err(Unread::Missing) => Listed::Missing(format!(
             "there is no file at {}, so no board's owner checks need signed rounds",
@@ -53,6 +65,13 @@ pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
         )),
         Err(Unread::TooLarge(bytes)) => Listed::Doubtful(format!(
             "holds {bytes} bytes, more than the {MOST_BYTES} it may"
+        )),
+        Err(Unread::Mounted(point)) => Listed::Doubtful(format!(
+            "cannot be trusted: {} is on another device than the folder above it, as a disk \
+             image or another file system mounted there makes it, and a mount can hide the \
+             file; detach what is mounted at {}",
+            point.display(),
+            point.display()
         )),
         Err(unread) => Listed::Doubtful(format!("cannot be read: {unread}")),
     }

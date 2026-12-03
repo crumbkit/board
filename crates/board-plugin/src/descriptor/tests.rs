@@ -5,7 +5,7 @@
 
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
-use super::{Opened, Unread, identity, read_in, walked};
+use super::{Opened, Unread, identity, read_below, read_below_as, read_in, walked};
 
 fn write(path: &std::path::Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
@@ -164,4 +164,86 @@ fn the_walk_refuses_a_relative_path_or_one_naming_a_parent_and_opens_the_absolut
     assert!(walked(std::path::Path::new("board")).is_err());
     assert!(walked(&home.join("board/..").join("board")).is_err());
     assert!(walked(&home.join("board")).is_ok());
+}
+
+/// An owner's home under a fresh folder, with `.config/board/list.json`
+/// holding `[]`, and the file's path.
+fn owners_file() -> (tempfile::TempDir, std::path::PathBuf) {
+    let top = tempfile::tempdir().unwrap();
+    let file = top.path().join("owner/.config/board/list.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    write(&file, b"[]");
+    (top, file)
+}
+
+/// A device report that puts the folder or file whose path ends in
+/// `mounted` on device 7 and leaves every other where it is.
+fn mounted_at(mounted: &'static str) -> impl Fn(&std::path::Path, u64) -> u64 {
+    move |path, device| if path.ends_with(mounted) { 7 } else { device }
+}
+
+/// Reviewer B5's probe: a disk image mounted over the owner's home,
+/// `.config` or `.config/board` hides the owner's file without touching
+/// it. Each of those, and the file itself, on another device than the
+/// folder above it is refused, naming it. The twin: with every component
+/// on one device the file is read.
+#[test]
+fn a_component_on_another_device_than_the_folder_above_it_is_mounted_and_on_one_device_the_file_is_read()
+ {
+    let (_top, file) = owners_file();
+    for mounted in ["owner", ".config", "board", "list.json"] {
+        match read_below_as(&file, 3, 10, &mounted_at(mounted)) {
+            Err(Unread::Mounted(point)) => assert!(point.ends_with(mounted), "{point:?}"),
+            other => panic!("{mounted}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        read_below_as(&file, 3, 10, &|_, device| device).unwrap(),
+        b"[]"
+    );
+    assert_eq!(read_below(&file, 3, 10).unwrap(), b"[]");
+}
+
+/// A missing component is missing only when every component above it lies
+/// on its parent's device; below a mount it names the mount. The twin: the
+/// same missing folder with nothing mounted above it is missing.
+#[test]
+fn a_missing_folder_below_a_mount_names_the_mount_and_below_one_device_is_missing() {
+    let (_top, file) = owners_file();
+    std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    match read_below_as(&file, 3, 10, &mounted_at(".config")) {
+        Err(Unread::Mounted(point)) => assert!(point.ends_with(".config"), "{point:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        read_below_as(&file, 3, 10, &|_, device| device),
+        Err(Unread::Missing)
+    ));
+}
+
+/// A link at the home, `.config` or `.config/board` is refused, since the
+/// walk opens each without following one. The twin: the plain folders
+/// read.
+#[test]
+fn a_linked_component_below_the_top_is_refused_and_plain_components_are_read() {
+    let (top, file) = owners_file();
+    let config = top.path().join("owner/.config");
+    std::fs::rename(&config, top.path().join("dotfiles")).unwrap();
+    symlink(top.path().join("dotfiles"), &config).unwrap();
+    assert!(matches!(read_below(&file, 3, 10), Err(Unread::Linked)));
+    std::fs::remove_file(&config).unwrap();
+    std::fs::rename(top.path().join("dotfiles"), &config).unwrap();
+    assert_eq!(read_below(&file, 3, 10).unwrap(), b"[]");
+}
+
+/// A path with fewer folders above its file than the walk needs is
+/// refused. The twin: the same file read with fewer levels.
+#[test]
+fn a_path_too_short_for_its_levels_is_refused_and_a_shorter_walk_reads_it() {
+    assert!(matches!(
+        read_below(std::path::Path::new("/list.json"), 3, 10),
+        Err(Unread::Io(_))
+    ));
+    let (_top, file) = owners_file();
+    assert_eq!(read_below(&file, 1, 10).unwrap(), b"[]");
 }

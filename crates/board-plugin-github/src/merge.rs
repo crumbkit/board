@@ -111,6 +111,9 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     {
         return Err(not_a_change(change));
     }
+    if change.is_none() {
+        crate::signed_rounds::merge_names_a_change(host)?;
+    }
     let place = origin(host)?;
     let changed = match change.as_deref() {
         Some(path) => Some((path, own(host)?)),

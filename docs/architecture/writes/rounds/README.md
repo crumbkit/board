@@ -232,7 +232,9 @@ no approval to carry, so the carried check is missing and the change waits
 on the owner as in plan. While `board github push`, `pr-create` or `merge`
 runs and the owner's signed-rounds file lists any board, the carried check
 judges only approvals the owner signed, so a change with no signed
-approval waits on the owner there.
+approval waits on the owner there. In those calls the gate also holds a
+`signed-approval` check, whatever checks the change's flow declares
+([signed rounds](../signed-rounds/README.md)).
 
 ## Differences the owner accepts
 

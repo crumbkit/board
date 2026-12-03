@@ -1,14 +1,16 @@
 //! Reads that go through one open descriptor, so that a rename or a link
 //! made after the open changes nothing read: a small file in a folder,
-//! opened without following a link at the folder or at the file, and a
-//! folder's device, inode and file system, opened without following a
-//! link at any component of its path. board-ops's signed rounds
-//! module reads the owner's file and the board's root through these.
+//! opened without following a link at the folder or at the file; a small
+//! file reached by a walk down from a folder above it that refuses a link
+//! or a mount point on the way; and a folder's device, inode and file
+//! system, opened without following a link at any component of its path.
+//! board-ops's signed rounds module reads the owner's file and the board's
+//! root through these.
 
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::os::fd::OwnedFd;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::{FileType, Mode, OFlags};
 use rustix::io::Errno;
@@ -25,6 +27,10 @@ pub enum Unread {
     NotFile,
     /// The file holds more bytes than the limit: how many it holds.
     TooLarge(u64),
+    /// This folder or file, below the folder a walk starts from, is on
+    /// another device than the folder above it: a mount point, such as a
+    /// disk image attached over it, which can hide what is below it.
+    Mounted(PathBuf),
     /// Any other failure to open or read.
     Io(io::Error),
 }
@@ -38,6 +44,11 @@ impl std::fmt::Display for Unread {
             }
             Self::NotFile => formatter.write_str("it is not a regular file"),
             Self::TooLarge(bytes) => write!(formatter, "it holds {bytes} bytes"),
+            Self::Mounted(point) => write!(
+                formatter,
+                "{} is on another device than the folder above it, so something is mounted there",
+                point.display()
+            ),
             Self::Io(error) => write!(formatter, "it cannot be read: {error}"),
         }
     }
@@ -90,6 +101,74 @@ impl Opened {
 /// [`Opened::open`] then [`Opened::read`].
 pub fn read_in(folder: &Path, name: &str, most: u64) -> Result<Vec<u8>, Unread> {
     Opened::open(folder, name)?.read(most)
+}
+
+/// The file at `path`, read as [`Opened::read`] reads it, after a walk
+/// from the folder `levels` folders above the file's own folder down to
+/// the file: each folder below that one, and then the file, is opened
+/// without following a symbolic link through the descriptor of the folder
+/// above it, and each must be on the same device as the folder above it.
+/// One that is not is [`Unread::Mounted`], so a disk image attached over a
+/// folder on the way cannot hide the file. A missing folder or file is
+/// [`Unread::Missing`] only when every one above it is on its parent's
+/// device. The walk's first folder is opened as its path leads, links and
+/// all.
+pub fn read_below(path: &Path, levels: usize, most: u64) -> Result<Vec<u8>, Unread> {
+    read_below_as(path, levels, most, &|_, device| device)
+}
+
+/// [`read_below`], taking each folder's and the file's device as `device`
+/// reports it from its path and its `st_dev`; tests stub a mount with it.
+pub fn read_below_as(
+    path: &Path,
+    levels: usize,
+    most: u64,
+    device: &dyn Fn(&Path, u64) -> u64,
+) -> Result<Vec<u8>, Unread> {
+    let too_short = || {
+        Unread::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("the path has fewer than {levels} folders above its file's folder"),
+        ))
+    };
+    let top = path.ancestors().nth(levels + 1).ok_or_else(too_short)?;
+    let below = path.strip_prefix(top).map_err(|_| too_short())?;
+    let mut names = Vec::new();
+    for component in below.components() {
+        let Component::Normal(name) = component else {
+            return Err(too_short());
+        };
+        names.push(name);
+    }
+    let Some((file, folders)) = names.split_last() else {
+        return Err(too_short());
+    };
+    let stat_of = |at: &OwnedFd, path: &Path| -> Result<u64, Unread> {
+        let stat = rustix::fs::fstat(at).map_err(|errno| Unread::Io(errno.into()))?;
+        Ok(device(path, self::device(stat.st_dev)))
+    };
+    let mut at =
+        rustix::fs::open(top, FOLDER, Mode::empty()).map_err(|errno| unread(errno, true))?;
+    let mut walked = top.to_path_buf();
+    let mut above = stat_of(&at, &walked)?;
+    for name in folders {
+        walked.push(name);
+        at = rustix::fs::openat(&at, *name, FOLDER | OFlags::NOFOLLOW, Mode::empty())
+            .map_err(|errno| unread(errno, true))?;
+        let here = stat_of(&at, &walked)?;
+        if here != above {
+            return Err(Unread::Mounted(walked));
+        }
+        above = here;
+    }
+    walked.push(file);
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let opened = rustix::fs::openat(&at, *file, flags, Mode::empty())
+        .map_err(|errno| unread(errno, false))?;
+    if stat_of(&opened, &walked)? != above {
+        return Err(Unread::Mounted(walked));
+    }
+    Opened(opened).read(most)
 }
 
 /// A folder's device and inode, and the name of the file system it is on,
@@ -148,7 +227,6 @@ fn unlinked(folder: &Path) -> io::Result<OwnedFd> {
 /// relative or names `.` or `..` is refused too.
 #[cfg(any(not(target_vendor = "apple"), test))]
 fn walked(folder: &Path) -> io::Result<OwnedFd> {
-    use std::path::Component;
     let mut components = folder.components();
     if components.next() != Some(Component::RootDir) {
         return Err(io::Error::new(

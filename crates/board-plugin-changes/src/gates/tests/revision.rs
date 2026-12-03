@@ -1090,3 +1090,88 @@ fn a_later_phase_waits_on_the_owner_when_a_revision_turns_gates_to_tightens() {
         rewritten.statuses()
     );
 }
+
+/// The shipped small flow, which has no owner check.
+const SMALL: &str = include_str!("../../flow/flows-md/small.json");
+
+/// The status and detail of the `signed-approval` check in `observed`'s
+/// gate, none when the gate holds none.
+fn signed_approval(observed: &crate::gates::Observed) -> Option<(Status, String)> {
+    (gate(observed).into_iter())
+        .find(|each| each.check == "signed-approval")
+        .map(|each| (each.status, each.detail))
+}
+
+/// `given` observed on the shipped small flow.
+fn on_small(given: &Given) -> crate::gates::Observed {
+    let mut observed = given.observed();
+    observed.flow = Some(serde_json::from_str(SMALL).unwrap());
+    observed
+}
+
+/// Reviewer B5's high: a change on a flow with no owner check, such as the
+/// shipped small flow, a reflow to it, or a stored flow version without
+/// owner-approval, merged with no owner approval at all while a board was
+/// listed. In a sending effect that reads on, the gate holds a
+/// `signed-approval` check whatever its flow declares, missing while no
+/// signed approval of the current plan exists. The twins: with the owner's
+/// Touch ID approval of the current revision, or a round covering his
+/// answer, it passes; outside a sending effect, or in one with no board
+/// listed, the gate holds no such check.
+#[test]
+fn in_a_sending_effect_with_boards_listed_a_change_on_a_flow_without_an_owner_check_needs_a_signed_approval()
+ {
+    let merging = || reading(true, Some("github merge"));
+    for observed in [
+        on_small(&landing(true).reading(merging())),
+        landing(true).reading(merging()).observed(),
+    ] {
+        let (status, detail) = signed_approval(&observed).expect("the signed-approval check");
+        assert_eq!(status, Status::Missing, "{detail}");
+        assert!(
+            detail.starts_with("no plans/decision/v1 whose refs name"),
+            "{detail}"
+        );
+    }
+    let mut touched = on_small(&landing(true).reading(merging()));
+    touched.approval = Approval::Signed {
+        revision: CURRENT.to_owned(),
+    };
+    assert_eq!(
+        signed_approval(&touched).map(|(status, _)| status),
+        Some(Status::Pass)
+    );
+    let covered = on_small(&landing(false).reading(merging()));
+    assert_eq!(
+        signed_approval(&covered).map(|(status, _)| status),
+        Some(Status::Pass)
+    );
+    for outside in [
+        on_small(&landing(true)),
+        on_small(&landing(true).reading(reading(true, None))),
+        on_small(&landing(true).reading(reading(false, Some("github merge")))),
+    ] {
+        assert_eq!(signed_approval(&outside), None);
+    }
+}
+
+/// A signed approval of an earlier revision counts only while the plan
+/// phase's lapse rules keep it: a later revision that rewrites the Outcome
+/// lapses it, and one that only adds a test section keeps it.
+#[test]
+fn a_signed_approval_of_a_revision_whose_outcome_changed_since_is_refused_and_one_with_only_tests_added_passes()
+ {
+    let merging = || reading(true, Some("github merge"));
+    let outcome = PLAN.replace("A suite stops.", "A suite stops and retries.");
+    let tests = format!("{PLAN}\n## What the tests prove\n\nThat suites stop.\n");
+    let earlier = |text: &str| {
+        let mut given = approved_before(&stores(), PLAN, &stores(), text).reading(merging());
+        given.phase = "land";
+        on_small(&given)
+    };
+    let (status, detail) = signed_approval(&earlier(&outcome)).unwrap();
+    assert_eq!(status, Status::Missing, "{detail}");
+    assert!(detail.contains("changes its Outcome section"), "{detail}");
+    let (status, detail) = signed_approval(&earlier(&tests)).unwrap();
+    assert_eq!(status, Status::Pass, "{detail}");
+}

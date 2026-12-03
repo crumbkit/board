@@ -962,10 +962,14 @@ impl Personal {
     }
 }
 
-/// The owner's signed-rounds file a test with `signer` reads: beside its
-/// allowed signers file, as in the passwd home.
+/// Where a test's owner's signed-rounds file sits in its signer's folder:
+/// in an owner's home there, three folders down as in the passwd home, so
+/// Board's walk from the folder above the home stays on one device.
+const SIGNED_ROUNDS: &str = "owner/.config/board/signed-rounds.json";
+
+/// The owner's signed-rounds file a test with `signer` reads.
 fn signed_rounds_file(signer: &Signer) -> std::path::PathBuf {
-    signer.allowed().with_file_name("signed-rounds.json")
+    signer.directory().join(SIGNED_ROUNDS)
 }
 
 /// Writes the owner's signed-rounds file beside `signer`'s allowed signers
@@ -980,7 +984,7 @@ fn list_boards(signer: &Signer, roots: &[&Path]) {
         })
         .collect();
     let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
-    signer.write("signed-rounds.json", Item::File(&file.to_string()));
+    signer.write(SIGNED_ROUNDS, Item::File(&file.to_string()));
 }
 
 /// A board that does not commit.

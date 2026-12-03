@@ -102,6 +102,6 @@ pub(crate) fn owners_judged(
 /// the call runs in a sending effect, `github push`, `pr-create` or `merge`,
 /// and the board's signed rounds read on, which in such an effect they do
 /// whenever the owner's file lists any board or cannot be trusted.
-fn signed_only(observed: &Observed) -> bool {
+pub(crate) fn signed_only(observed: &Observed) -> bool {
     (observed.signed_rounds.as_ref()).is_some_and(|reading| reading.on && reading.sending.is_some())
 }

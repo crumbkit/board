@@ -163,3 +163,234 @@ fn while_any_board_is_listed_merge_refuses_a_change_in_land_whose_carried_approv
     );
     assert!(twin.gh_calls() > 0, "{document}");
 }
+
+/// Asks the owner to sign a round covering the desk's attached decision
+/// /decisions/plan, and approves it with the test signer in place of Touch
+/// ID, so the owner signed his approval of the current plan. Both run from
+/// the checkout with `--personal`, as merge does, so the round names the
+/// personal board by the path the known boards file gives it.
+fn sign_the_approval(desk: &Desk) {
+    let at = desk.checkout();
+    let asked = desk.run_in(
+        &at,
+        &[
+            "--personal",
+            "--json",
+            "call",
+            "changes.round",
+            "--records=/decisions/plan",
+        ],
+        &[],
+    );
+    let document = json(&asked);
+    assert_eq!(asked.code, 0, "{document}");
+    let effect = document["data"]["output"]["effect"]
+        .as_str()
+        .unwrap_or_else(|| panic!("a round to sign: {document}"))
+        .to_owned();
+    let answered = desk.run_in(&at, &["--personal", "answer", &effect, "approve"], &[]);
+    assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
+}
+
+/// The ways reviewer B5 merged a listed board's change with no owner check:
+/// a change reflowed to the shipped small flow, which has none, and a
+/// change on a stored version of the development flow with owner-approval
+/// taken out.
+const NO_OWNER_CHECK: [&str; 2] = [
+    "reflowed to small",
+    "on a stored flow without owner-approval",
+];
+
+/// [`labelled_in`] land, moved onto a flow with no owner check as `how`
+/// says.
+fn without_owner_check(how: &str) -> Desk {
+    let desk = labelled_in("land");
+    if how == NO_OWNER_CHECK[0] {
+        let reflowed = desk.run_in(
+            desk.personal.workdir(),
+            &[
+                "call",
+                "changes.reflow",
+                "--path",
+                CHANGE,
+                "--flow",
+                "small",
+            ],
+            &[],
+        );
+        assert_eq!(reflowed.code, 0, "{}", text(&reflowed.stderr));
+    } else {
+        let mut flow = desk.record("/flows/development/3e2c000000000000").unwrap();
+        for phase in flow["phases"].as_array_mut().unwrap() {
+            let checks = phase["checks"].as_array_mut().unwrap();
+            checks.retain(|check| check["id"] != "owner-approval");
+        }
+        desk.write("flows/development/aaaa000000000000.json", &flow.to_string());
+        let mut record = desk.record(CHANGE).unwrap();
+        record["flow"] = json!("/flows/development/aaaa000000000000");
+        desk.write("changes/lever.json", &record.to_string());
+    }
+    super::merge::pulls(&desk, true);
+    desk
+}
+
+/// What a `github merge` of the change misses: nothing once it sent the
+/// merge, or the checks its land gate names.
+fn merge_misses(desk: &Desk) -> Vec<Value> {
+    let (ran, document) = desk.call(
+        "merge",
+        &merging("Add a lever", "Levers lift.", &["--change", CHANGE]),
+    );
+    if ran.code == 0 {
+        assert!(desk.gh_calls() > 0, "{document}");
+        return Vec::new();
+    }
+    assert_eq!(document["code"], "github::merge::gate", "{document}");
+    document["fields"]["missing"].as_array().unwrap().clone()
+}
+
+/// Reviewer B5's high: with a board listed, a change on a flow with no
+/// owner check merged with no approval at all. Merge now refuses it with
+/// `signed-approval` missing and runs no gh. The twins: once the owner
+/// signs a round covering his approval of the current plan, and with no
+/// board listed, signed-approval is not missing. The shipped small flow's
+/// land phase also asks for review-covered, which the fixture's head, no
+/// commit of the checkout, never meets, so the reflowed change still
+/// misses only that; the stored version without it merges.
+#[test]
+fn with_a_board_listed_merge_refuses_a_change_on_a_flow_without_an_owner_check_until_the_owner_signs_its_approval()
+ {
+    let signed = json!("signed-approval");
+    for how in NO_OWNER_CHECK {
+        let desk = without_owner_check(how);
+        desk.list_boards(&[desk.personal.workdir()]);
+        let missing = merge_misses(&desk);
+        assert!(missing.contains(&signed), "{how}: {missing:?}");
+        assert_eq!(desk.gh_calls(), 0, "{how}");
+        sign_the_approval(&desk);
+        let missing = merge_misses(&desk);
+        assert!(!missing.contains(&signed), "{how}: {missing:?}");
+        let unlisted = without_owner_check(how);
+        unlisted.list_boards(&[]);
+        let missing = merge_misses(&unlisted);
+        assert!(!missing.contains(&signed), "{how}: {missing:?}");
+        if how == NO_OWNER_CHECK[1] {
+            assert_eq!(missing, Vec::<Value>::new(), "{how}");
+        }
+    }
+}
+
+/// Reviewer A5's and B5's medium: `github merge` without `--change` read no
+/// gate at all. While any board is listed, or the owner's file cannot be
+/// trusted, it refuses with `github::merge::no_change` before gh runs. The
+/// twin: with no board listed it sends the merge as before.
+#[test]
+fn while_any_board_is_listed_merge_without_a_change_refuses_before_gh_and_with_none_listed_it_sends()
+ {
+    for listing in ["listed", "untrusted"] {
+        let desk = Desk::new();
+        super::merge::pulls(&desk, true);
+        desk.list_boards(&[&desk.checkout()]);
+        if listing == "untrusted" {
+            super::desk::put_file(&desk.signed_rounds(), "{\"$type\": ");
+        }
+        let (ran, document) = desk.call(
+            "merge",
+            &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+        );
+        assert_eq!(ran.code, 1, "{listing}: {document}");
+        assert_eq!(document["code"], "github::merge::no_change", "{document}");
+        assert_eq!(desk.gh_calls(), 0, "{listing}");
+    }
+    let twin = Desk::new();
+    super::merge::pulls(&twin, true);
+    twin.list_boards(&[]);
+    let (ran, document) = twin.call(
+        "merge",
+        &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+    );
+    assert_eq!(ran.code, 0, "{document}");
+    assert!(twin.gh_calls() > 0, "{document}");
+}
+
+/// Makes the stub gh answer `gh api repos/octo/widgets` with `default` as
+/// the repository's default branch, or fail it when none is given.
+fn default_branch(desk: &Desk, default: Option<&str>) {
+    let answer = default.map_or_else(
+        || "if [ \"$1\" = api ]; then echo 'HTTP 500' >&2; exit 1; fi".to_owned(),
+        |branch| {
+            format!(
+                "if [ \"$1\" = api ]; then printf '%s' '{{\"default_branch\":\"{branch}\"}}'; \
+                 exit 0; fi"
+            )
+        },
+    );
+    desk.gh_also(&answer);
+}
+
+/// Reviewer B5's medium: `github push` from a checkout on the default branch
+/// pushed it with only the boundary check. While any board is listed, push
+/// and pr-create refuse with `github::push::default_branch` before git
+/// pushes, when the branch is GitHub's default or gh cannot name the
+/// default. The twins: a change branch pushes while a board is listed, and
+/// with no board listed the default branch pushes as before.
+#[test]
+fn while_any_board_is_listed_push_and_pr_create_refuse_the_default_branch_and_a_change_branch_pushes()
+ {
+    let desk = Desk::new();
+    desk.list_boards(&[&desk.checkout()]);
+    default_branch(&desk, Some("main"));
+    let before = desk.remote_head("main");
+    desk.commit("Add a lever");
+    let pr = ["--title", "Add a lever", "--body", "Levers lift."];
+    for (capability, flags) in [("push", &[][..]), ("pr-create", &pr[..])] {
+        let (ran, document) = desk.call(capability, flags);
+        assert_eq!(ran.code, 1, "{capability}: {document}");
+        assert_eq!(
+            document["code"], "github::push::default_branch",
+            "{document}"
+        );
+        assert_eq!(desk.remote_head("main"), before, "{capability}");
+    }
+    desk.git(&desk.checkout(), &["switch", "-q", "-c", "feature"]);
+    let sha = desk.commit("Add a handle");
+    default_branch(&desk, None);
+    let (ran, document) = desk.call("push", &[]);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        document["code"], "github::push::default_branch",
+        "{document}"
+    );
+    assert_eq!(desk.remote_head("feature"), None);
+    default_branch(&desk, Some("main"));
+    let (ran, document) = desk.call("push", &[]);
+    assert_eq!(ran.code, 0, "{document}");
+    assert_eq!(desk.remote_head("feature"), Some(sha));
+    let twin = Desk::new();
+    twin.list_boards(&[]);
+    let head = twin.commit("Add a lever");
+    let (ran, document) = twin.call("push", &[]);
+    assert_eq!(ran.code, 0, "{document}");
+    assert_eq!(twin.remote_head("main"), Some(head));
+    assert_eq!(twin.gh_calls(), 0);
+}
+
+/// `changes.next` runs inside `github merge`, as the github plugin's call,
+/// and read the owner's rounds as that plugin's effects, so a round the
+/// owner signed of the changes plugin never counted there and no change in
+/// a listed board could merge. With the board listed, a change in land on
+/// the development flow whose approval the owner signed in a round merges,
+/// beside its twin in
+/// [`while_any_board_is_listed_merge_refuses_a_change_in_land_whose_carried_approval_is_unsigned`],
+/// whose approval no round covers.
+#[test]
+fn with_a_board_listed_merge_counts_a_round_the_owner_signed_for_the_carried_approval() {
+    let desk = labelled_in("land");
+    super::merge::pulls(&desk, true);
+    desk.list_boards(&[desk.personal.workdir()]);
+    let missing = merge_misses(&desk);
+    assert!(missing.contains(&json!("owner-approval")), "{missing:?}");
+    sign_the_approval(&desk);
+    assert_eq!(merge_misses(&desk), Vec::<Value>::new());
+    assert_eq!(desk.record(CHANGE).unwrap()["phase"], "done");
+}

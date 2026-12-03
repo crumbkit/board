@@ -64,18 +64,25 @@ lookup service under `sandbox-exec`, so a failed lookup reads on, naming
 `changes::signed_rounds::unreadable`. Such a run has no signer either, so
 its owner checks stay unmet.
 
-1. Board opens `.config/board` with `O_NOFOLLOW`, then the file in it with
-   `O_NOFOLLOW` through that folder's descriptor, and reads the file's size
-   and bytes through the file's own descriptor
-   (`board_plugin::descriptor`). A rename or a link made after the open
-   changes nothing read.
+1. Board opens the folder above the owner's home, then the home, `.config`,
+   `.config/board` and the file, each with `O_NOFOLLOW` through the
+   descriptor of the folder above it, and reads the file's size and bytes
+   through the file's own descriptor (`board_plugin::descriptor::read_below`).
+   A rename or a link made after the open changes nothing read. Board
+   compares each one's `st_dev` with the folder above it, so a disk image
+   or another file system mounted over the home, `.config` or
+   `.config/board`, which an unprivileged user can attach with `hdiutil`
+   or in a user namespace, cannot hide the file.
 2. A missing file or folder reads every board off, and so does a file that
-   lists no board.
+   lists no board. A missing folder or file reads off only when every
+   folder above it lies on its parent's device.
 3. Any doubt about the file reads every board on, naming
-   `changes::signed_rounds::unreadable`: a link at the folder or the file,
-   a file that is not a regular file, is over 64 KiB, cannot be read, does
-   not parse, has another `$type` or an unknown field, lists more than
-   1,000 boards or a path that is not absolute and normalised.
+   `changes::signed_rounds::unreadable`: a link at the home, `.config`,
+   `.config/board` or the file, one of them on another device than the
+   folder above it (the detail names that mount point), a file that is not
+   a regular file, is over 64 KiB, cannot be read, does not parse, has
+   another `$type` or an unknown field, lists more than 1,000 boards or a
+   path that is not absolute and normalised.
 4. When Board makes the host for a plugin call, before the plugin reads
    any record, it takes the identity of the root path the host reads the
    board through, which `Board::open` canonicalised, and the identity of
@@ -92,17 +99,34 @@ its owner checks stay unmet.
    directory's path and opens it the same way.
 5. The board reads on when an entry's `device` and `inode` equal its root's,
    or an entry's `path` equals its canonical root.
-6. Otherwise, while the file lists any board, every board reads on in a
-   call of `board github push`, `github pr-create` or `github merge`, and
-   in every call such a call makes, such as the `changes.next` that merge
-   runs (`signed_rounds::SENDS`, `SignedRoundsFile::called`). These effects
-   send work to GitHub, which every checkout of the repository trusts, so
-   a copy or clone of a listed board, or a scratch board, cannot push, open
-   or merge its pull requests on labelled answers. In these calls the
-   owner-approval check that a later phase carries from plan also counts
-   only approvals the owner signed (`gates::revision::carried`), so a
-   change advanced to land on labelled answers cannot be sent either. With
-   no board listed they read as every other call does.
+6. Otherwise, while the file lists any board or Board cannot trust it,
+   every board reads on in a call of `board github push`, `github
+   pr-create` or `github merge`, and in every call such a call makes, such
+   as the `changes.next` that merge runs (`signed_rounds::SENDS`,
+   `SignedRoundsFile::called`). These sending effects send work to GitHub,
+   which every checkout of the repository trusts. Only `github merge`
+   judges owner approval; `push` and `pr-create` are sending effects so
+   that the calls they make read on. In a sending effect that reads on:
+   - the owner-approval check that a later phase carries from plan counts
+     only approvals the owner signed (`gates::revision::carried`);
+   - the change's gate also holds a `signed-approval` check, whatever
+     checks its flow declares (`gates::revision::signed`). It passes only
+     when the owner signed an approval of the change's current plan
+     revision, through a round that covers his approving answer or decision
+     or his Touch ID `changes.approve`, or of an earlier revision that the
+     plan phase's lapse rules keep: a change to the answers, Outcome, Out
+     of scope, UX or Data, or an added path that is not a test, doc or
+     CHANGELOG path, lapses it. So a change on the `small` flow, one
+     reflowed to it, or one on a stored flow version without an owner
+     check cannot merge without his signature;
+   - `github merge` without `--change` refuses with
+     `github::merge::no_change` before gh runs, since it reads no gate;
+   - `github push` and `pr-create` refuse with
+     `github::push::default_branch` before git pushes when the branch is
+     GitHub's default branch, or when gh cannot say which branch that is.
+
+   With no board listed, the sending effects read as every other call
+   does, and all three behave as before.
 7. Otherwise the board reads on when its repository's common git directory
    is a listed board's: a linked worktree of a listed board, and a folder
    whose `.git` file names a listed board's git directory, read and write
@@ -148,7 +172,9 @@ directory, read on while Board finds that git directory from the entry's
 path as git does, or it lies directly in the board's folder, or its
 `refs`, `refs/heads`, `packed-refs` or `objects` are the run's. While the
 file lists any board, every board reads on in `board github push`,
-`pr-create` and `merge`. A leftover `/settings/signed-rounds` record from
+`pr-create` and `merge`, Board merges a pull request only for a named
+change whose current plan the owner signed, and it pushes no default
+branch. A leftover `/settings/signed-rounds` record from
 an earlier design is ignored.
 
 ## The root checked twice
@@ -195,6 +221,7 @@ checks. A mount written and removed again between the reading and
 | --- | --- | --- | --- | --- |
 | signed-rounds.json | the owner (signing-files) | all off | all on, `changes::signed_rounds::unreadable` | the owner's file |
 | `.config/board` folder | the owner | all off | all on | the owner's file |
+| a mount on the home, `.config` or `.config/board` | any user (`hdiutil`, a user namespace) | n/a | all on, `changes::signed_rounds::unreadable`, names the mount point | all on |
 | passwd entry | root; any process can make its own lookup fail | all on; no signer either | all on | not by agents |
 | `DYLD_` variables, `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH` | the caller | file read | all on, `changes::signed_rounds::unreadable` | all on |
 | `HOME`, XDG variables, index cache, records in boards | the caller | not read | not read | no effect |
@@ -203,10 +230,26 @@ checks. A mount written and removed again between the reading and
 | run's `refs`, `refs/heads`, `packed-refs`, `objects` | the caller | not compared | on while any board is listed | on when one leads to a listed board's, or is a symbolic link |
 | a listed board's `.git` and `commondir` | board writers | every other board on | every other board on | git directory still matched by device and inode; one moved out of the board's folder is another repository |
 | the effect run: `github push`, `pr-create`, `merge` | the caller | n/a | n/a | every board on while any board is listed |
+| change's flow or stored flow version | board writers | n/a | n/a | `signed-approval` judged in a sending effect |
+| `github merge` input without `--change` | the caller | refused, `github::merge::no_change`, before gh | n/a | n/a |
+| default branch from GitHub | GitHub | push refused, before git | push refused | push of that branch refused, before git |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
 | another passwd home | a container | its own file | its own file | stated limit |
+
+## Owner answers read inside another plugin's call
+
+A plugin call that another plugin's call makes runs as the outer plugin,
+as `board call` sets `BOARD_PLUGIN` for a child, so the `changes.next`
+that `github merge` runs asks as the github plugin. The owner's answer to
+an effect names the plugin that asked it, so `Host::decided`, which only
+reads an answer and asks nothing, reads the answer to the effect of the
+plugin its capability names, such as `changes.round`, whichever plugin's
+call reads it. Without this, no round and no `changes.approve` the owner
+signed counted inside `github merge`, and no change in a listed board
+could merge. `Host::decide`, which writes a pending effect, still asks as
+the calling plugin.
 
 ## On a board that is off
 
@@ -251,4 +294,16 @@ check's detail and remedy name the board's state.
   keeps in `~/.local/share/board/releases` and as `board.prev`: they
   predate signed rounds and count labelled answers for every gate,
   `github merge` included, unless the board's `min_board` refuses them.
+- A link two levels down in a run's git directory, such as
+  `refs/heads/x` leading to a listed board's `refs/heads`, or each
+  `objects/<xx>` leading to a listed board's, is not compared: Board
+  compares only `refs`, `refs/heads`, `packed-refs` and `objects`
+  themselves. Such a run reads off outside the sending effects, and its
+  advances cannot be merged by Board on unsigned answers.
+- A mount above the folder that holds the owner's home is not seen; the
+  tests stub device numbers and attach no disk image.
+- `gh` and `git` run directly, outside Board, are logged in as the owner
+  and can push to the default branch or merge a pull request whatever
+  signed rounds say. Only a GitHub ruleset on the default branch closes
+  that.
 - The tests do not prove that agents leave the file alone.

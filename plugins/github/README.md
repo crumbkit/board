@@ -372,6 +372,14 @@ Refusals:
 - `github::merge::change`: `merge` named a `--change` path that is not
   under `/changes/`, such as a change under a mount. The hint names the
   `-C <that board's directory>` form. gh does not run.
+- `github::merge::no_change`: `merge` got no `--change` while the owner's
+  signed-rounds file lists any board or cannot be trusted, so no gate would
+  read the owner's approval
+  (docs/architecture/writes/signed-rounds/README.md). gh does not run.
+- `github::push::default_branch`: `push` or `pr-create` would push GitHub's
+  default branch, or gh cannot name the default, while the owner's
+  signed-rounds file lists any board or cannot be trusted. git does not
+  push. Push a change branch and land it with `merge --change`.
 - `github::merge::gate`: `merge` named a change that is not in its land
   phase, whose land gate misses a blocking check, or whose run has a stop
   set. `fields.phase` names its phase, `fields.missing` the checks and

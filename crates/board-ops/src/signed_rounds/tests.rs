@@ -832,3 +832,64 @@ fn a_reading_in_a_sending_effect_names_the_effect_and_one_outside_it_names_none(
         assert!(read.sending.is_none(), "{read:?}");
     }
 }
+
+/// What the owner's file of `fixture` says when each folder or file whose
+/// path ends in `mounted` reports device 7, as a mount there would.
+fn read_mounted(fixture: &Fixture, mounted: &str, root: &Path) -> SignedRounds {
+    let device = |path: &Path, device: u64| if path.ends_with(mounted) { 7 } else { device };
+    let file = fixture.file();
+    let listed = super::file::listed_as(&file, &device);
+    SignedRounds::judge(&file, listed, &Root::open(root))
+}
+
+/// Reviewer B5's medium: a disk image attached over the owner's home,
+/// `.config` or `.config/board` hides the file, which read every board off.
+/// A home, `.config` or `.config/board` whose device differs from its
+/// parent's reads every board on as unreadable, naming the mount point,
+/// whether the file is missing or lists no board. The twin: on one device,
+/// a missing file reads off and an empty list reads off.
+#[test]
+fn a_home_or_config_folder_on_another_device_reads_every_board_on_and_on_one_device_a_missing_file_reads_off()
+ {
+    let fixture = Fixture::new();
+    let home = fixture.home.path().file_name().unwrap().to_str().unwrap();
+    std::fs::create_dir_all(fixture.folder()).unwrap();
+    for listing in [false, true] {
+        if listing {
+            fixture.list(&[]);
+        }
+        for mounted in [home, ".config", "board"] {
+            let read = read_mounted(&fixture, mounted, &fixture.other);
+            assert!(read.on && read.unreadable, "{mounted}: {read:?}");
+            let doubt = read.doubt.clone().unwrap_or_default();
+            assert!(doubt.contains("on another device"), "{doubt}");
+            assert!(doubt.contains(mounted), "{doubt}");
+        }
+        let plain = read_mounted(&fixture, "nothing-mounted", &fixture.other);
+        assert!(!plain.on && plain.doubt.is_none(), "{plain:?}");
+    }
+    std::fs::remove_dir_all(fixture.home.path().join(".config")).unwrap();
+    let below = read_mounted(&fixture, home, &fixture.other);
+    assert!(below.on && below.unreadable, "{below:?}");
+    let missing = read_mounted(&fixture, "nothing-mounted", &fixture.other);
+    assert!(!missing.on && !missing.listed, "{missing:?}");
+}
+
+/// The github plugin's merge and push checks bind while the file lists a
+/// board or cannot be trusted. The twins: with no file, or a file that
+/// lists no board, they do not.
+#[test]
+fn the_file_binds_the_sending_effects_while_it_lists_a_board_or_cannot_be_trusted_and_not_otherwise()
+ {
+    let fixture = Fixture::new();
+    assert_eq!(fixture.file().binding(), None);
+    fixture.list(&[]);
+    assert_eq!(fixture.file().binding(), None);
+    fixture.list(&[json!({"path": "/b", "device": 1, "inode": 2})]);
+    let listed = fixture.file().binding().unwrap();
+    assert!(listed.contains("lists 1 board"), "{listed}");
+    fixture.write_file(b"{\"$type\": ");
+    let doubtful = fixture.file().binding().unwrap();
+    assert!(doubtful.contains("does not parse"), "{doubtful}");
+    assert!(SignedRoundsFile::at(None).binding().is_some());
+}

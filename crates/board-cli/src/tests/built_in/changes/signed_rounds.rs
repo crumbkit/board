@@ -122,7 +122,7 @@ fn signed_rounds_prints_this_boards_line_and_the_board_reads_on_once_the_owner_a
     let file = json!({"$type": "changes/signed-rounds/v1", "boards": [entry, gone]});
     personal
         .signer
-        .write("signed-rounds.json", Item::File(&file.to_string()));
+        .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
     let on = said(&personal);
     assert_eq!(on["state"], "on", "{on}");
     assert_eq!(on["stale"], json!([gone]), "{on}");
@@ -195,7 +195,7 @@ fn a_run_from_another_spelling_of_the_root_reads_on_by_path_and_by_identity_and_
         let file = json!({"$type": "changes/signed-rounds/v1", "boards": [entry]});
         personal
             .signer
-            .write("signed-rounds.json", Item::File(&file.to_string()));
+            .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
     };
     list(json!({"path": canonical, "device": 0, "inode": 0}));
     assert_eq!(approval_in(&personal, &spelled)["status"], "missing");
@@ -221,7 +221,7 @@ fn a_run_through_the_data_firmlink_reads_on_by_identity_and_an_unlisted_board_re
     let file = json!({"$type": "changes/signed-rounds/v1", "boards": []});
     personal
         .signer
-        .write("signed-rounds.json", Item::File(&file.to_string()));
+        .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
     assert_eq!(approval_in(&personal, &firmlink)["status"], "pass");
 }
 
@@ -576,7 +576,7 @@ fn a_linked_worktree_of_a_listed_board_reads_on_and_with_another_board_listed_re
                       "boards": [{"path": "/nowhere", "device": 0, "inode": 0}]});
     personal
         .signer
-        .write("signed-rounds.json", Item::File(&file.to_string()));
+        .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
     assert_eq!(outcome_in(&personal, &linked), "pass");
 }
 
@@ -604,7 +604,7 @@ fn a_folder_whose_git_file_names_the_listed_boards_git_directory_reads_on_and_wi
                       "boards": [{"path": "/nowhere", "device": 0, "inode": 0}]});
     personal
         .signer
-        .write("signed-rounds.json", Item::File(&file.to_string()));
+        .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
     assert_eq!(outcome_in(&personal, &alias), "pass");
 }
 

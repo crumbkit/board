@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Named, Root, SENDS, SignedRoundsFile};
+use super::{Listed, Named, Root, SENDS, SignedRoundsFile};
 use crate::Plugins;
 
 impl Plugins<'_> {
@@ -81,6 +81,25 @@ impl SignedRoundsFile {
                 ..self
             },
             None => self,
+        }
+    }
+
+    /// Why every board reads on in a sending effect: the file lists a
+    /// board, or Board cannot trust it. None when there is no file or it
+    /// lists no board, so the sending effects behave as every other call.
+    #[must_use]
+    pub fn binding(&self) -> Option<String> {
+        let shown = self.shown();
+        match super::file::listed(self) {
+            Listed::Missing(_) => None,
+            Listed::Boards(boards) if boards.is_empty() => None,
+            Listed::Boards(boards) => Some(format!(
+                "the owner's file {shown} lists {}",
+                super::counted(boards.len())
+            )),
+            Listed::Doubtful(why) => Some(format!(
+                "Board reads every board on because the owner's file {shown} {why}"
+            )),
         }
     }
 

@@ -9,8 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Code, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal,
-    Source,
+    CapabilityName, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal, Source,
 };
 use board_plugin::child::{Exited, ProcessError};
 use board_plugin::{CallReport, Manifest, Signers, Target};
@@ -31,6 +30,7 @@ use crate::signed_rounds::SignedRoundsFile;
 use crate::sync::{Guard, SyncError, Synced};
 use crate::{Board, Located, OpenError};
 
+mod asking;
 mod built_in;
 mod error;
 mod limit;
@@ -152,7 +152,10 @@ pub trait Host {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>>;
     /// As [`Host::decide`], but with no answer it writes no pending effect and
-    /// returns `None`. The default says no answer, for a host with no owner.
+    /// returns `None`, and it reads the answer to the effect of the plugin
+    /// `capability` names whichever plugin's call asks, such as a round
+    /// `changes.next` reads inside `github merge`. The default says no
+    /// answer, for a host with no owner.
     fn decided(
         &self,
         _capability: &str,
@@ -496,35 +499,6 @@ fn opened(error: &OpenError) -> Refusal {
     Refusal::new(error.code(), error, &error.fields())
 }
 
-impl Hosted<'_> {
-    /// Opens the board again asking as the plugin, with the personal
-    /// board and signing `board decide` reads.
-    fn asking(&self, capability: &str) -> Result<Board, Box<Refusal>> {
-        if !matches!(capability.parse(), Ok(Target::Named { .. })) {
-            let message = format!(
-                "the capability {capability:?} to decide must be `<plugin>.<capability>`, such as review.comment"
-            );
-            let refusal = Refusal::new(Code::CliUsage, message, &Fields::default());
-            return Err(Box::new(refusal.with_hint(
-                "name the capability as the plugin's name, a dot and the capability, as `board decide --capability` takes it",
-            )));
-        }
-        let plugin = self.plugin().map_err(|error| Box::new(error.refusal()))?;
-        let default = KnownBoards::default();
-        let known = self.plugins.known.unwrap_or(&default);
-        let home = self.board.repositories().home().map(Path::to_path_buf);
-        let asker = known::asker(
-            Some(plugin),
-            Some(known),
-            home,
-            self.plugins.signing.clone(),
-        )?;
-        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        board.ask_as(asker);
-        Ok(board)
-    }
-}
-
 impl Host for Hosted<'_> {
     fn query(&self, sql: &str, limit: Limit) -> Result<QueryReport, QueryError> {
         (self.memo).query(&self.board, self.plugins.cache, sql, limit.0)
@@ -647,10 +621,10 @@ impl Host for Hosted<'_> {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>> {
         self.memo.forget();
-        (self
-            .asking(capability)?
-            .decide_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
+        let asked = self
+            .asking(capability, false)?
+            .decide_capability(capability, path, shown);
+        asked.map_err(|error| Box::new(error.refusal()))
     }
 
     fn decided(
@@ -659,10 +633,10 @@ impl Host for Hosted<'_> {
         path: &LogicalPath,
         shown: Option<&Shown>,
     ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        (self
-            .asking(capability)?
-            .decided_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
+        let asked = self
+            .asking(capability, true)?
+            .decided_capability(capability, path, shown);
+        asked.map_err(|error| Box::new(error.refusal()))
     }
 
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {

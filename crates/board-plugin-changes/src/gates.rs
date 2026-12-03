@@ -423,7 +423,9 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    revision::carried::after(observed, interpret(observed, observed.checks()))
+    let mut checks = revision::carried::after(observed, interpret(observed, observed.checks()));
+    checks.extend(revision::signed::checks(observed));
+    checks
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.

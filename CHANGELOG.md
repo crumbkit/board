@@ -318,15 +318,29 @@
   those four as a symbolic link. A run whose environment sets a `DYLD_`
   variable, `LD_PRELOAD`, `LD_AUDIT` or `LD_LIBRARY_PATH` reads every board
   on with `changes::signed_rounds::unreadable`, because a loaded library
-  could answer the passwd lookup with another home. While the file lists
-  any board, `board github push`, `github pr-create` and `github merge`
-  read every board on, and so does every call they make, so a copy or
-  clone of a listed board, or a scratch board, cannot merge its pull
-  requests on a labelled approval. In those calls the owner-approval check
-  that a later phase carries from plan counts only signed approvals too,
-  so a change a copy advanced to land on labelled answers cannot merge. A
-  copy's other commands read off. The entries below describe a board that
-  is on.
+  could answer the passwd lookup with another home. Board walks to the file
+  from the folder above the owner's home, and a home, `.config` or
+  `.config/board` on another device than the folder above it, as a disk
+  image attached there makes it, reads every board on with
+  `changes::signed_rounds::unreadable`, naming the mount point. While the
+  file lists any board or cannot be trusted, `board github push`, `github
+  pr-create` and `github merge` read every board on, and so does every call
+  they make. Only merge judges owner approval: in those calls the
+  owner-approval check that a later phase carries from plan counts only
+  signed approvals, and the gate also holds a `signed-approval` check,
+  whatever the change's flow declares, which passes only when the owner
+  signed an approval of the current plan revision or of an earlier one its
+  lapse rules keep. So a change on the `small` flow, or on a stored flow
+  version without an owner check, cannot merge without his signature.
+  `github merge` without `--change` then refuses with
+  `github::merge::no_change`, and `github push` and `pr-create` refuse with
+  `github::push::default_branch` when they would push GitHub's default
+  branch or gh cannot name it; with no board listed all three behave as
+  before. The owner's answers to the changes plugin's rounds and
+  `changes.approve` now count in the `changes.next` that `github merge`
+  runs, where they did not, because that call asks as the github plugin.
+  `gh` and `git` run directly are outside these checks. A copy's other
+  commands read off. The entries below describe a board that is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

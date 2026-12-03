@@ -20,6 +20,7 @@ use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
 use crate::gates::remedy::{fill, unfilled, values};
 use crate::gates::revision::carried::carried;
+use crate::gates::revision::signed;
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
@@ -101,6 +102,11 @@ pub(crate) fn observe_known(
     // caller that passes `known` judges through `interpret`, never `gate`.
     if known.is_none() {
         wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
+    }
+    // In a sending effect the gate may hold the signed-approval check,
+    // whatever the flow declares, so it reads what that check needs.
+    if known.is_none() && host.signed_rounds_file().sending.is_some() {
+        wanted.extend(reads(std::slice::from_ref(signed::check())));
     }
     // The setting judges the root's identity taken when the host was made,
     // before any record was read, so the check after the gates' reads sees
