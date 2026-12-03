@@ -97,8 +97,8 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # A fresh machine installs the release from its archive and runs init,
-  # plugin enable, put and call.
+  # A fresh machine installs the release from its archive, with gitleaks
+  # where board trusts it, and runs init, plugin enable, put and call.
   install:
     needs: [version, build]
     strategy:
@@ -128,6 +128,9 @@ jobs:
         with:
           name: board-${{ matrix.target }}
           path: dist
+      # board put runs gitleaks from Homebrew's fixed prefix
+      # (board_ops::gitleaks::TRUSTED), and the install check runs put.
+      - run: bin/install-gitleaks
       - run: bin/install-check "dist/board-$VERSION-$TARGET.tar.gz" "$VERSION"
 
   # The release gets the archives, SHA256SUMS and an attestation of each
