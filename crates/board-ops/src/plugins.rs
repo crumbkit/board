@@ -89,57 +89,14 @@ pub struct PluginListReport {
 impl PluginListReport {
     /// The plugins built into Board and those in `plugins`, a plugins
     /// directory, as `plugin list` lists them where no board opens: each
-    /// with `enabled` false, in name order, and each shipped plugin's
-    /// starlark code, as a fresh board lists it.
+    /// with `enabled` false and its shipped starlark code, in name order.
     pub fn unopened(built_in: BuiltIn, plugins: Option<&Path>) -> Result<Self, DiscoveryError> {
         let listed = (offered(built_in, plugins)?.into_iter())
             .map(|installed| entry(installed, false, Vec::new()))
             .collect();
         let mut report = Self { plugins: listed };
-        let shipped = (built_in.0.iter())
-            .filter_map(|plugin| plugin.starlark())
-            .map(|shipped| crate::starlark::Coded {
-                name: shipped.plugin.to_owned(),
-                origin: crate::starlark::CodeOrigin::Shipped,
-                blob: Some(board_tree::default_blob_id(shipped.source.as_bytes()).to_string()),
-                customises: Some(shipped.plugin.to_owned()),
-                problem: None,
-            })
-            .collect();
-        report.coded(shipped);
+        report.coded(crate::starlark::shipped_codes(built_in));
         Ok(report)
-    }
-
-    /// Adds what `codes` says of each plugin's starlark code: its blob on
-    /// the plugin it belongs to, and an entry for each plugin the
-    /// board holds that Board does not ship, in name order.
-    pub fn coded(&mut self, codes: Vec<crate::starlark::Coded>) {
-        for coded in codes {
-            let problem = (coded.problem.as_ref()).and_then(|refusal| match refusal.code {
-                board_model::RefusalCode::Board(code) => Some(code),
-                board_model::RefusalCode::Plugin(_) => None,
-            });
-            let starlark = Starlark {
-                blob: coded.blob,
-                problem,
-            };
-            match self
-                .plugins
-                .iter_mut()
-                .find(|plugin| plugin.name == coded.name)
-            {
-                Some(plugin) => plugin.starlark = Some(starlark),
-                None => self.plugins.push(PluginEntry {
-                    name: coded.name,
-                    shadows: None,
-                    enabled: false,
-                    state: PluginState::Starlark,
-                    schemas: Vec::new(),
-                    starlark: Some(starlark),
-                }),
-            }
-        }
-        self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
     }
 
     /// Whether any plugin is broken or missing.
@@ -161,16 +118,7 @@ pub struct PluginEntry {
     /// differently or cannot read, in the manifest's order.
     pub schemas: Vec<SchemaProblem>,
     /// Its starlark code, when it has any.
-    pub starlark: Option<Starlark>,
-}
-
-/// A plugin's starlark code as `plugin list` shows it.
-#[derive(Debug)]
-pub struct Starlark {
-    /// The blob of its source: the board's copy, else the shipped source.
-    pub blob: Option<String>,
-    /// Why it cannot be read.
-    pub problem: Option<Code>,
+    pub starlark: Option<crate::starlark::Starlark>,
 }
 
 /// A schema the board should hold for an enabled plugin.

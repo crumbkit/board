@@ -75,7 +75,7 @@ pub use crate::mount::{MountError, MountUpdateReport, quoted};
 pub use crate::placing::{Placed, WhereError, WhereReport};
 pub use crate::plugins::{
     CallFailed, Found, PluginEntry, PluginFindReport, PluginListReport, PluginState, Plugins,
-    SchemaProblem, Starlark,
+    SchemaProblem,
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
@@ -89,7 +89,7 @@ pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, R
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
-pub use crate::starlark::{Offered, Shipped, run_shipped};
+pub use crate::starlark::{Offered, Shipped, Starlark, run_shipped};
 pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;

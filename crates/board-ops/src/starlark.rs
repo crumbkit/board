@@ -6,6 +6,7 @@
 
 mod commands;
 mod hosting;
+mod listed;
 mod load;
 mod record;
 mod run;
@@ -13,6 +14,8 @@ mod served;
 
 pub use commands::{CodeChecked, CodeRan, Coded, Copied};
 pub use hosting::Hosting;
+pub use listed::Starlark;
+pub(crate) use listed::shipped_codes;
 pub use load::{
     Loaded, Origin as CodeOrigin, Shipped, in_board, record_path, shipped_code, source_path, writes,
 };
