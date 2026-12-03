@@ -24,6 +24,7 @@ mod tier;
 mod time;
 
 pub use limits::{Limits, MAX_DEADLINE};
+pub use nesting::PARSE_STACK;
 pub use program::{CodeError, Program};
 pub use run::{Returned, RunError, Runtime, host};
 pub use serve::{Ask, Ended, Finished, Refusal, Serve, Setup};

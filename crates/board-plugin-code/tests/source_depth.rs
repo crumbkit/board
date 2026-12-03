@@ -1,32 +1,40 @@
 //! Source that nests too deep for starlark's parser and compiler is refused
-//! before it is parsed. In a debug build, which needs several times the
-//! stack of a release build, source that nests as deep as the limit allows
-//! parses and checks within half the stack of a 2 MiB test thread, and
-//! runs within a quarter of the worker's 8 MiB, so the limit leaves ample
-//! stack on the caller's thread and on the worker.
+//! before it is lowered, compiled or run. Every shape is refused at 100,000
+//! levels, or as many as fit the source limit, and admitted 10 levels deep.
+//! Source as deep as the limit allows parses and checks within half the
+//! stack of a 2 MiB test thread, and runs within a quarter of the worker's
+//! 8 MiB, in a debug or a release build. Source that the first gate passes
+//! parses at the size limit within a quarter of the parse thread's stack.
 
-use board_plugin_code::{HostState, Limits, Program, Runtime};
+use board_plugin_code::{HostState, Limits, PARSE_STACK, Program, Runtime};
 use serde_json::json;
+use starlark::syntax::{AstModule, Dialect};
 
 /// The function body that nests a shape `n` times.
 type Shape = fn(usize) -> String;
 
+/// `open` `n` times, then `middle`, then `close` `n` times, returned.
+fn nested(open: &str, middle: &str, close: &str, n: usize) -> String {
+    format!("    return {}{middle}{}\n", open.repeat(n), close.repeat(n))
+}
+
 /// Each shape that nests, by name.
-const SHAPES: [(&str, Shape); 13] = [
+const SHAPES: [(&str, Shape); 28] = [
     ("brackets", |n| {
         format!("    return {{'x': {}{}}}\n", "[".repeat(n), "]".repeat(n))
     }),
-    ("parentheses", |n| {
-        format!("    return {}1{}\n", "(".repeat(n), ")".repeat(n))
-    }),
+    ("parentheses", |n| nested("(", "1", ")", n)),
+    ("dicts", |n| nested("{1: ", "1", "}", n)),
+    ("tuples", |n| nested("(1, ", "1", ")", n)),
+    ("call arguments", |n| nested("str(", "1", ")", n)),
     ("sum", |n| format!("    return 1{}\n", "+1".repeat(n))),
-    ("unary minus", |n| {
-        format!("    return {}1\n", "-".repeat(n))
-    }),
-    ("not", |n| format!("    return {}True\n", "not ".repeat(n))),
-    ("and", |n| {
-        format!("    return {}True\n", "True and ".repeat(n))
-    }),
+    ("unary minus", |n| nested("-", "1", "", n)),
+    ("unary minus spaced", |n| nested("- ", "1", "", n)),
+    ("unary plus", |n| nested("+", "1", "", n)),
+    ("bitwise not", |n| nested("~", "1", "", n)),
+    ("not", |n| nested("not ", "True", "", n)),
+    ("not parentheses", |n| nested("not (", "True", ")", n)),
+    ("and", |n| nested("True and ", "True", "", n)),
     ("attributes", |n| {
         format!("    return input{}\n", ".a".repeat(n))
     }),
@@ -34,11 +42,36 @@ const SHAPES: [(&str, Shape); 13] = [
     ("subscripts", |n| {
         format!("    return input{}\n", "[0]".repeat(n))
     }),
-    ("conditionals", |n| {
-        format!("    return {}1\n", "1 if input else ".repeat(n))
+    ("conditionals", |n| nested("1 if input else ", "1", "", n)),
+    ("conditions", |n| nested("1 if (", "input", ") else 1", n)),
+    ("lambdas", |n| nested("lambda: ", "1", "", n)),
+    ("lambdas with parameters", |n| {
+        nested("lambda a,b: ", "1", "", n)
     }),
-    ("lambdas", |n| {
-        format!("    return {}1\n", "lambda: ".repeat(n))
+    ("lambdas with default values", |n| {
+        nested("lambda a=1, b=1: ", "1", "", n)
+    }),
+    ("lambdas in default values", |n| {
+        nested("lambda a=", "1", ": 1", n)
+    }),
+    ("lambdas returned by a def", |n| {
+        format!(
+            "    def g(a, b):\n        return {}1\n    return g\n",
+            "lambda a, b: ".repeat(n)
+        )
+    }),
+    ("comprehensions over comprehensions", |n| {
+        nested("[x for x in ", "[]", "]", n)
+    }),
+    ("comprehensions of comprehensions", |n| {
+        nested("[", "1", " for x in []]", n)
+    }),
+    ("assignment targets", |n| {
+        format!(
+            "    {}a{} = [1]\n    return a\n",
+            "[".repeat(n),
+            "]".repeat(n)
+        )
     }),
     ("elifs", |n| {
         let elifs: String = (1..=n)
@@ -78,10 +111,8 @@ fn source_nested_100000_levels_deep_is_refused_as_too_deep_with_its_line_and_sha
             "{name}: {error}"
         );
         assert!(error.to_string().contains("levels deep"), "{name}: {error}");
-        assert!(
-            Program::parse("shallow.star", &source(shape, 10), &Limits::default()).is_ok(),
-            "{name}"
-        );
+        let shallow = Program::parse("shallow.star", &source(shape, 10), &Limits::default());
+        assert!(shallow.is_ok(), "{name}: {shallow:?}");
     }
 }
 
@@ -159,5 +190,65 @@ fn source_as_deep_as_the_limit_allows_checks_on_half_a_test_thread_and_runs_on_a
             let _ = Runtime::new().run(&program, "f", &json!(1), &HostState(()), &limits);
         });
         assert!(ran, "{name} at {n} runs");
+    }
+}
+
+/// Shapes the first gate passes at any length, which the parser then reads
+/// in full: each, at the size limit, parses within a quarter of
+/// [`PARSE_STACK`].
+const UNGATED: [&str; 12] = [
+    "sum",
+    "and",
+    "attributes",
+    "calls",
+    "subscripts",
+    "conditionals",
+    "lambdas",
+    "lambdas with parameters",
+    "lambdas with default values",
+    "lambdas in default values",
+    "lambdas returned by a def",
+    "elifs",
+];
+
+#[test]
+fn source_the_first_gate_passes_parses_at_the_size_limit_on_a_quarter_of_the_parse_stack() {
+    for (name, shape) in SHAPES {
+        if !UNGATED.contains(&name) {
+            continue;
+        }
+        let at_limit = source(shape, deepest_fitting(shape));
+        let parsed = on_stack(name, PARSE_STACK / 4, move || {
+            let dialect = Dialect {
+                enable_load: false,
+                ..Dialect::Standard
+            };
+            let ast = AstModule::parse("limit.star", at_limit, &dialect);
+            assert!(ast.is_ok(), "parses");
+        });
+        assert!(parsed, "{name} parses at the size limit");
+    }
+}
+
+#[test]
+fn source_at_the_size_limit_that_does_not_nest_parses_and_checks() {
+    let limit = Limits::default().source_bytes;
+    let clause = " for a, b in []";
+    let clauses = clause.repeat((limit - 100) / clause.len());
+    let item = "-1, ";
+    let items = item.repeat((limit - 100) / item.len());
+    for (name, body) in [
+        (
+            "comprehension clauses",
+            format!("    return [1{clauses}]\n"),
+        ),
+        ("list items", format!("    return [{items}]\n")),
+    ] {
+        let flat = format!("def f(input):\n{body}");
+        assert!(flat.len() <= limit, "{name}");
+        let program = Program::parse("flat.star", &flat, &Limits::default());
+        let program = program.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let missing = Runtime::new().missing(&program, &["f"], &Limits::default());
+        assert_eq!(missing, Ok(Vec::new()), "{name}");
     }
 }

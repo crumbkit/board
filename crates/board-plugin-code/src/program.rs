@@ -1,10 +1,12 @@
+use std::panic::resume_unwind;
+
 use starlark::syntax::{AstModule, Dialect};
 
 use crate::limits::Limits;
-use crate::nesting::MAX_NESTING;
+use crate::nesting::{MAX_NESTING, PARSE_STACK};
 
-/// Plugin code that parsed: no `load`, within the source limit and the
-/// nesting limit.
+/// Plugin code that parsed: no `load`, within the source limit, and with a
+/// syntax tree no deeper than the nesting limit.
 #[derive(Clone, Debug)]
 pub struct Program {
     ast: AstModule,
@@ -70,28 +72,58 @@ impl Program {
             });
         }
         // The parser, the compiler and the syntax tree's drop recurse once
-        // for each level, so deep source is refused before it is parsed.
-        if let Some((line, _)) = crate::nesting::deepest(source, MAX_NESTING) {
-            return Err(CodeError::TooDeep {
-                name: name.to_owned(),
-                line,
-                limit: MAX_NESTING,
-            });
+        // for each level, so source nested too deep is refused in the
+        // three steps crate::nesting describes.
+        if let Some(line) = crate::nesting::gate(source, MAX_NESTING) {
+            return Err(too_deep(name, line));
         }
-        let dialect = Dialect {
-            enable_load: false,
-            ..Dialect::Standard
-        };
-        AstModule::parse(name, source.to_owned(), &dialect)
-            .map(|ast| Self { ast })
-            .map_err(|error| CodeError::Syntax {
+        let parsed = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("board-plugin-parse".to_owned())
+                .stack_size(PARSE_STACK)
+                .spawn_scoped(scope, || parsed(name, source))
+                .map(std::thread::ScopedJoinHandle::join)
+        });
+        match parsed {
+            Ok(Ok(parsed)) => parsed,
+            Ok(Err(panic)) => resume_unwind(panic),
+            Err(error) => Err(CodeError::Syntax {
                 name: name.to_owned(),
-                line: crate::run::line(&error),
-                message: error.without_diagnostic().to_string(),
-            })
+                line: None,
+                message: format!("the parser's thread did not start: {error}"),
+            }),
+        }
     }
 
     pub(crate) fn ast(&self) -> AstModule {
         self.ast.clone()
+    }
+}
+
+/// `source` parsed, on the parse thread, and refused when its tree nests
+/// deeper than [`MAX_NESTING`]. A refused tree is dropped here, because its
+/// drop recurses as deep as it nests.
+fn parsed(name: &str, source: &str) -> Result<Program, CodeError> {
+    let dialect = Dialect {
+        enable_load: false,
+        ..Dialect::Standard
+    };
+    let ast =
+        AstModule::parse(name, source.to_owned(), &dialect).map_err(|error| CodeError::Syntax {
+            name: name.to_owned(),
+            line: crate::run::line(&error),
+            message: error.without_diagnostic().to_string(),
+        })?;
+    match crate::nesting::deepest(&ast, MAX_NESTING) {
+        Some(line) => Err(too_deep(name, line)),
+        None => Ok(Program { ast }),
+    }
+}
+
+fn too_deep(name: &str, line: usize) -> CodeError {
+    CodeError::TooDeep {
+        name: name.to_owned(),
+        line,
+        limit: MAX_NESTING,
     }
 }
