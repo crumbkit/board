@@ -25,12 +25,10 @@ such as bad JSON or a held lock, is no gate: fix its cause.
 3. Run the refused command again before `until`. It needs no flag.
 
 A process grant counts at once. An owner, signing or leak grant waits for
-the owner: `grant` gives the pending effect, which the owner signs with
-`board answer <effect> approve` and Touch ID, and a question. When the
-owner cannot sign, an answer choosing `break-glass` lets it through, and
-the use is shown until the owner signs or refuses the effect. An owner
-grant whose question was answered `signed` lets the change go on until
-merge.
+the owner: `grant` gives the pending effect, which only the owner can sign,
+with `board answer <effect> approve` and Touch ID, and a question that asks
+him in /ask. An answer to the question admits nothing. A grant you write by
+hand, or edit, admits nothing either.
 
 `board bypass list` shows the grants of the last 7 days with their state;
 `--days` reaches further back.
@@ -40,7 +38,7 @@ merge.
 - `bypass::grant::unconfirmed`: pass `--confirm` exactly as the hint gives it.
 - `bypass::grant::reason_short`: write at least 20 words.
 - `bypass::grant::no_asker`: an owner, signing or leak grant files a
-  question that names who asks; set `BOARD_SESSION`, or pass the input as
-  JSON on stdin with `"by": {"session": "<id>"}`.
-- `bypass::grant::not_a_gate`: the code is no gate, or an unmet flow check's
-  scope names no check id (`/changes/<name>#<check id>`).
+  question that names who asks; set `BOARD_SESSION` to your session's id.
+- `bypass::grant::not_a_gate`: the code is no gate, a flow check's scope
+  names no check id (`/changes/<name>#<check id>`), or the scope lacks the
+  `@<pin>` the gate printed.

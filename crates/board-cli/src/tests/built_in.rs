@@ -845,6 +845,19 @@ impl Personal {
         arguments: &[&str],
         stdin: &str,
     ) -> Output {
+        self.run_inheriting(plugin, directory, arguments, stdin, &[])
+    }
+
+    /// [`Personal::run_as`] with `inherited` among the variables Board
+    /// inherited, which a capability's `env` may pass on.
+    fn run_inheriting(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+        inherited: &[(&str, &str)],
+    ) -> Output {
         let context = Context {
             start: directory.to_path_buf(),
             home: None,
@@ -857,6 +870,9 @@ impl Personal {
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 plugin: plugin.map(OsString::from),
+                inherited: (inherited.iter())
+                    .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+                    .collect(),
                 ..board_plugin::Environment::default()
             },
             complete: None,

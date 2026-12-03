@@ -4,9 +4,11 @@
 //! [`REASON_WORDS`] words, or the code is no gate. An owner, signing or
 //! leak grant first files the owner's question, then writes the grant
 //! naming it, then asks for the owner's signature through a pending effect.
+//! Only that signature admits it; the question tells the owner in /ask.
 
 use std::time::Duration;
 
+use board_model::Unbypassable;
 use board_model::{Code, LogicalPath, utc_seconds};
 use board_ops::{Host, PluginError, Shown};
 use board_plugin::Target;
@@ -24,17 +26,20 @@ pub(crate) const REASON_WORDS: usize = 20;
 /// How long a grant counts when `for` is left out, in minutes.
 const DEFAULT_MINUTES: u16 = 60;
 
+/// The longest a grant counts, in minutes: 24 hours.
+pub(crate) const MOST_MINUTES: u16 = 1440;
+
 /// The variables that name the granting session.
 pub(crate) const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
 
 /// The project a grant's question is filed under when none is given.
 const PROJECT: &str = "bypass";
 
-/// The option of a grant's question that admits it without a signature.
-pub(crate) const BREAK_GLASS: &str = "break-glass";
-
 /// The option of a grant's question that says the owner will sign.
-pub(crate) const SIGNED: &str = "signed";
+const SIGNED: &str = "signed";
+
+/// The option of a grant's question that says the owner will refuse.
+const REFUSED: &str = "refused";
 
 /// The bypass to grant.
 #[derive(Deserialize, JsonSchema)]
@@ -53,7 +58,8 @@ pub(crate) struct Input {
     reason: String,
     /// `I bypass <gate> for <scope>`, exactly.
     confirm: String,
-    /// How many minutes the grant counts, from 1 to 1440; left out, 60.
+    /// How many minutes the grant counts, from 1 to 1440 (24 hours); left
+    /// out, 60.
     #[serde(rename = "for", default, deserialize_with = "optional_whole")]
     #[schemars(rename = "for", range(min = 1, max = 1440))]
     minutes: Option<u16>,
@@ -67,8 +73,6 @@ pub(crate) struct Input {
     /// The project the owner's question is filed under; left out, bypass.
     #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9._-]*$"))]
     project: Option<String>,
-    /// Who grants it; left out, the session the environment names.
-    by: Option<Actor>,
 }
 
 /// The grant written: its path, class and window, whether it already
@@ -104,7 +108,7 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let now = host.settings().now;
     let minutes = input.minutes.unwrap_or(DEFAULT_MINUTES);
     let until = now + Duration::from_secs(u64::from(minutes) * 60);
-    let by = input.by.clone().or_else(|| session(host));
+    let by = session(host);
     let mut record = GrantRecord {
         tag: Tag::default(),
         gate: input.gate.clone(),
@@ -134,8 +138,8 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let next = match &effect {
         None => "run the refused command again before `until`".to_owned(),
         Some(effect) => format!(
-            "the owner signs with `board answer {effect} approve`, which asks for Touch ID, or \
-             answers the question {} with break-glass; then run the refused command again",
+            "the owner signs with `board answer {effect} approve`, which asks for Touch ID; the \
+             question {} asks him in /ask; then run the refused command again",
             record.question.as_deref().unwrap_or_default()
         ),
     };
@@ -179,20 +183,24 @@ fn checked(input: &Input) -> Result<(), PluginError> {
         );
         return Err(short);
     }
-    if board_model::bypass_class(&input.gate, &input.scope).is_none() {
-        let flow = input.gate == board_model::FLOW_CHECK;
+    if let Err(why) = board_model::bypass_classify(&input.gate, &input.scope) {
         let mut gate = refusal(
             "bypass::grant::not_a_gate",
-            if flow {
-                format!(
-                    "{} names no check; an unmet flow check is bypassed for /changes/<name>#<check id>",
+            match why {
+                Unbypassable::NoCheck => format!(
+                    "{} names no check; an unmet flow check or the merge gate is bypassed for \
+                     /changes/<name>#<check id>",
                     input.scope
-                )
-            } else {
-                format!(
+                ),
+                Unbypassable::NoPin => format!(
+                    "{} names no plan revision or head; {} judged one, so its scope ends \
+                     @<plan revision or head>, as the gate printed it",
+                    input.scope, input.gate
+                ),
+                Unbypassable::NotAGate => format!(
                     "{} is no gate: Board gives it when it cannot act, so fix the cause instead",
                     input.gate
-                )
+                ),
             },
             &[("gate", &input.gate), ("scope", &input.scope)],
         );
@@ -216,29 +224,30 @@ fn session(host: &dyn Host) -> Option<Actor> {
 }
 
 /// Files the owner's question about `record` through `plans.ask`: its path.
-/// The question names who asks, so a grant that names no session or person
-/// is refused before anything is written.
+/// The question names who asks, so a grant whose environment names no
+/// session is refused before anything is written. The question names the
+/// grant's gate, scope and until; an answer to it admits nothing.
 fn ask(host: &dyn Host, input: &Input, record: &GrantRecord) -> Result<String, PluginError> {
     let Some(by) = (record.by.as_ref()).filter(|by| by.session.is_some() || by.person.is_some())
     else {
         let mut unnamed = refusal(
             "bypass::grant::no_asker",
             format!(
-                "a {} grant asks the owner, and the question names who asks; no session or \
-                 person was given",
+                "a {} grant asks the owner, and the question names who asks; the environment \
+                 names no session",
                 record.class.as_str()
             ),
             &[],
         );
         unnamed.hint = Some(format!(
-            "set {} to your session's id, or pass the input as JSON on stdin with \
-             \"by\": {{\"session\": \"<id>\"}}",
+            "set {} to your session's id, such as local_0a1b",
             SESSION_VARIABLES[0]
         ));
         return Err(unnamed);
     };
     let text = format!(
-        "May the {} gate {} be bypassed for {} until {}? The reason given: {}",
+        "May the {} gate {} be bypassed for {} until {}? Only your Touch ID signature of the \
+         grant's pending effect admits it; an answer here admits nothing. The reason given: {}",
         record.class.as_str(),
         record.gate,
         record.scope,
@@ -248,9 +257,10 @@ fn ask(host: &dyn Host, input: &Input, record: &GrantRecord) -> Result<String, P
     let mut question = json!({
         "question": text,
         "options": [
-            {"id": SIGNED, "text": "Yes: I approve the pending effect with Touch ID."},
-            {"id": BREAK_GLASS, "text": "Break-glass: let it through now without my \
-                signature; the use is shown in every /ask until I sign or refuse its effect."},
+            {"id": SIGNED, "text": "Yes: I sign the pending effect with `board answer <effect> \
+                approve`, which asks for Touch ID."},
+            {"id": REFUSED, "text": "No: I refuse the pending effect with `board answer \
+                <effect> refuse`."},
         ],
         "recommendation": SIGNED,
         "by": by,
@@ -276,16 +286,24 @@ pub(crate) fn pending(
 ) -> Result<String, PluginError> {
     let at: LogicalPath = path.parse().expect("a written path is a logical path");
     let shown = Shown::Record(serde_json::to_vec(record).expect("a grant serializes"));
-    match host.decide(GRANT, &at, Some(&shown)) {
-        Ok(report) => Ok(report.effect.unwrap_or_default()),
+    let effect = match host.decide(GRANT, &at, Some(&shown)) {
+        Ok(report) => report.effect,
         Err(refusal)
             if [Code::SettingsAsked.as_str(), Code::SettingsRefused.as_str()]
                 .contains(&refusal.code.as_str()) =>
         {
-            Ok((refusal.fields.get("effect").and_then(Value::as_str))
-                .unwrap_or_default()
-                .to_owned())
+            (refusal.fields.get("effect").and_then(Value::as_str)).map(str::to_owned)
         }
-        Err(refusal) => Err(refused("decide", &refusal)),
-    }
+        Err(refusal) => return Err(refused("decide", &refusal)),
+    };
+    effect.filter(|effect| !effect.is_empty()).ok_or_else(|| {
+        refusal(
+            "bypass::grant::no_effect",
+            format!(
+                "Board named no pending effect for the grant at {path}, so the owner has \
+                 nothing to sign; run the command as a plugin call, `board call bypass.<capability>`"
+            ),
+            &[("grant", path)],
+        )
+    })
 }

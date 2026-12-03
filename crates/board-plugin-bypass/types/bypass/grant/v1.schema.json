@@ -30,7 +30,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`bypass/grant/v1`: one bypass of one gate for one scope, at\n`/bypasses/<id>`, written once. Whether it is pending, active or expired\nis derived each time a gate reads it.",
+  "description": "`bypass/grant/v1`: one bypass of one gate for one scope, at\n`/bypasses/<id>` in the board the gate runs in, written once. Whether it\nis pending, active, refused, expired or invalid is derived each time a\ngate reads it.",
   "properties": {
     "$type": {
       "const": "bypass/grant/v1",
@@ -45,7 +45,7 @@
     },
     "by": {
       "$ref": "#/$defs/Actor",
-      "description": "Who granted it."
+      "description": "The session the environment named when it was granted. Board does\nnot verify it; no gate reads it."
     },
     "change": {
       "description": "The change the bypass serves.",
@@ -77,7 +77,7 @@
       "type": "string"
     },
     "question": {
-      "description": "The question that asks the owner to approve an owner, signing or\nleak bypass.",
+      "description": "The question that asks the owner to sign an owner, signing or leak\nbypass. An answer to it admits nothing; only the owner's signature\nof the grant's pending effect does.",
       "format": "board-ref",
       "type": "string",
       "x-board-type": [

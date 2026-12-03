@@ -24,7 +24,7 @@ fn the_manifest_parses_names_the_types_and_capabilities_and_has_the_skills_descr
     let manifest = Bypass.manifest();
     assert_eq!(manifest.name.as_str(), "bypass");
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
-    assert_eq!(types, ["bypass/grant/v1", "bypass/break-glass/v1"]);
+    assert_eq!(types, ["bypass/grant/v1"]);
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
         .collect();

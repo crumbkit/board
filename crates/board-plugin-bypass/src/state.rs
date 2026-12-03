@@ -1,17 +1,24 @@
-//! A grant's state, derived each time it is read and never stored: expired
-//! at `until`; active for a process grant, a signed one, or one the owner
-//! answered with break-glass; refused when the owner refused its effect; pending
-//! otherwise (the lifecycle record of the change that added the plugin).
+//! A grant's state, derived each time it is read and never stored: invalid
+//! when its fields are not what `grant` would write; expired at `until`;
+//! active for a process grant or one whose effect the owner signed; refused
+//! when the owner refused its effect; pending otherwise (the lifecycle record
+//! of the change that added the plugin).
+//!
+//! Only a grant at `/bypasses/<id>` in the board the gate runs in counts.
+//! A record elsewhere, deeper under `/bypasses/`, or in a mounted
+//! repository is never read, so a file committed to a mounted repository,
+//! such as a test fixture, is never a grant.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use board_model::{Code, LogicalPath, moment};
+use board_model::{Code, LogicalPath, bypass_classify, moment};
 use board_ops::{Host, Limit, PluginError, Shown, literal};
+use board_plugin::shape::Record;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::grant::{BREAK_GLASS, SIGNED};
-use crate::records::{BreakGlassRecord, Class, GrantRecord};
+use crate::grant::{MOST_MINUTES, REASON_WORDS};
+use crate::records::{Class, GrantRecord};
 use crate::{GRANT, refused};
 
 /// A grant as a query read it.
@@ -20,27 +27,21 @@ pub(crate) struct Held {
     pub(crate) record: GrantRecord,
 }
 
-/// Each grant whose fields `condition`, SQL over `body`, admits, newest
-/// first. A row that does not read as a grant is left out.
+/// Each grant at `/bypasses/<id>` in this board whose fields `condition`,
+/// SQL over `body`, admits, newest first. A row that does not read as a
+/// grant is left out. A record of this board is the one whose working-tree
+/// path is its logical path; a mounted repository's record is under the
+/// mount's path, which its own path does not name.
 pub(crate) fn grants(host: &dyn Host, condition: &str) -> Result<Vec<Held>, PluginError> {
     let sql = format!(
-        "SELECT logical, body FROM records WHERE type = {} AND {condition} \
+        "SELECT logical, body FROM records WHERE type = {} \
+         AND logical GLOB '/bypasses/*' AND logical NOT GLOB '/bypasses/*/*' \
+         AND '/' || path = logical || '.json' AND {condition} \
          ORDER BY json_extract(body, '$.at') DESC, logical DESC",
-        literal(<GrantRecord as board_plugin::shape::Record>::TYPE)
+        literal(GrantRecord::TYPE)
     );
-    let rows = rows(host, &sql)?;
-    Ok((rows.into_iter())
-        .filter_map(|(path, body)| {
-            let record = serde_json::from_value(body).ok()?;
-            Some(Held { path, record })
-        })
-        .collect())
-}
-
-/// The path and body of each row `sql` gives.
-pub(crate) fn rows(host: &dyn Host, sql: &str) -> Result<Vec<(String, Value)>, PluginError> {
     let report =
-        (host.query(sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
+        (host.query(&sql, Limit::ALL)).map_err(|error| refused("query", &error.refusal()))?;
     Ok((report.rows.into_iter())
         .filter_map(|row| {
             let path = row.first()?.as_str()?.to_owned();
@@ -48,7 +49,8 @@ pub(crate) fn rows(host: &dyn Host, sql: &str) -> Result<Vec<(String, Value)>, P
                 Value::String(text) => serde_json::from_str(text).ok()?,
                 other => other.clone(),
             };
-            Some((path, body))
+            let record = serde_json::from_value(body).ok()?;
+            Some(Held { path, record })
         })
         .collect())
 }
@@ -61,6 +63,8 @@ pub(crate) enum State {
     Pending,
     Refused,
     Expired,
+    /// Its fields are not what `grant` writes, so it never admits.
+    Invalid,
 }
 
 /// How an active grant was approved.
@@ -69,37 +73,77 @@ pub(crate) enum State {
 pub(crate) enum How {
     /// A process grant, which needs no one's approval.
     Granted,
-    /// The owner signed its effect.
+    /// The owner signed its effect with Touch ID.
     Signed,
-    /// The owner answered its question with break-glass.
-    BreakGlass,
-    /// The owner answered an owner grant's question, which lets the change
-    /// go on until merge.
-    Answered,
 }
 
-/// A grant's state and how it came to it.
+/// A grant's state, how it came to it, and for an invalid one why.
 pub(crate) struct Derived {
     pub(crate) state: State,
     pub(crate) how: Option<How>,
-    /// The answer that chose break-glass, when one did.
-    pub(crate) break_glass: Option<String>,
+    pub(crate) why: Option<String>,
 }
 
-/// The state of `held` at `now`. `at_merge` is whether the gate is one that
-/// an answered owner grant does not admit: merge, the settings write and
-/// the board signature. It reads the owner's signature without asking.
+/// Why `record` is not a grant `grant` would write at `now`, if it is not:
+/// its class is not the one the registry gives its gate and scope, its
+/// `at` is after `now` or not before `until`, its window is longer than
+/// [`MOST_MINUTES`], or its reason is shorter than [`REASON_WORDS`].
+pub(crate) fn invalid(record: &GrantRecord, now: SystemTime) -> Option<String> {
+    let class = match bypass_classify(&record.gate, &record.scope) {
+        Ok(class) => Class::from(class),
+        Err(_) => return Some(format!("{} for {} is no gate", record.gate, record.scope)),
+    };
+    if class != record.class {
+        return Some(format!(
+            "it holds class {}, and the registry classes {} for {} as {}",
+            record.class.as_str(),
+            record.gate,
+            record.scope,
+            class.as_str()
+        ));
+    }
+    let (Some(at), Some(until)) = (moment(&record.at), moment(&record.until)) else {
+        return Some("its at or until is not a time".to_owned());
+    };
+    if at > now {
+        return Some(format!("its at {} is after now", record.at));
+    }
+    if until <= at || until.duration_since(at).unwrap_or_default() > window() {
+        return Some(format!(
+            "it counts from {} to {}, where a grant counts for 1 to {MOST_MINUTES} minutes",
+            record.at, record.until
+        ));
+    }
+    let words = record.reason.split_whitespace().count();
+    (words < REASON_WORDS)
+        .then(|| format!("its reason has {words} words, fewer than {REASON_WORDS}"))
+}
+
+/// The longest a grant counts.
+fn window() -> Duration {
+    Duration::from_secs(u64::from(MOST_MINUTES) * 60)
+}
+
+/// The state of `held` at `now`. It reads the owner's signature without
+/// asking. An answer to the grant's question counts for nothing, since any
+/// writer of the board can write one under any name.
 pub(crate) fn derive(
     host: &dyn Host,
     held: &Held,
     now: SystemTime,
-    at_merge: bool,
 ) -> Result<Derived, PluginError> {
     let derived = |state, how| Derived {
         state,
         how,
-        break_glass: None,
+        why: None,
     };
+    if let Some(why) = invalid(&held.record, now) {
+        return Ok(Derived {
+            state: State::Invalid,
+            how: None,
+            why: Some(why),
+        });
+    }
     if moment(&held.record.until).is_none_or(|until| until <= now) {
         return Ok(derived(State::Expired, None));
     }
@@ -109,60 +153,15 @@ pub(crate) fn derive(
     let at: LogicalPath = (held.path.parse()).expect("a queried path is a logical path");
     let shown = Shown::Record(serde_json::to_vec(&held.record).expect("a grant serializes"));
     match host.decided(GRANT, &at, Some(&shown)) {
-        Ok(Some(_)) => return Ok(derived(State::Active, Some(How::Signed))),
-        Ok(None) => {}
-        Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {
-            return Ok(derived(State::Refused, None));
+        // An approval that names no effect is the owner's own capability,
+        // which no plugin asks; it is no signature.
+        Ok(Some(report)) if report.effect.is_some() => {
+            Ok(derived(State::Active, Some(How::Signed)))
         }
-        Err(refusal) => return Err(refused("decide", &refusal)),
+        Ok(_) => Ok(derived(State::Pending, None)),
+        Err(refusal) if refusal.code.as_str() == Code::SettingsRefused.as_str() => {
+            Ok(derived(State::Refused, None))
+        }
+        Err(refusal) => Err(refused("decide", &refusal)),
     }
-    let chosen = chosen(host, held.record.question.as_deref())?;
-    if let Some((answer, _)) = chosen.iter().find(|(_, choice)| choice == BREAK_GLASS) {
-        return Ok(Derived {
-            state: State::Active,
-            how: Some(How::BreakGlass),
-            break_glass: Some(answer.clone()),
-        });
-    }
-    let answered = chosen.iter().any(|(_, choice)| choice == SIGNED);
-    if held.record.class == Class::Owner && answered && !at_merge {
-        return Ok(derived(State::Active, Some(How::Answered)));
-    }
-    Ok(derived(State::Pending, None))
-}
-
-/// Each answer to `question` by a person, with the option it chose. An
-/// answer that names no person, such as one only a session wrote, chooses
-/// nothing here. Board cannot tell the owner's answer from another
-/// person's, so a break-glass use is recorded and shown until the owner signs.
-/// The query matches `question` as the answer holds it, which is right for
-/// answers in this board; an answer in a mounted board names its question
-/// by its own path, and is not found (a soft limit, until a gate runs in a
-/// mounted board).
-fn chosen(host: &dyn Host, question: Option<&str>) -> Result<Vec<(String, String)>, PluginError> {
-    let Some(question) = question else {
-        return Ok(Vec::new());
-    };
-    let sql = format!(
-        "SELECT logical, body FROM records WHERE type IN ('plans/answer/v1', 'plans/answer/v2') \
-         AND json_extract(body, '$.question') = {} ORDER BY logical",
-        literal(question)
-    );
-    Ok((rows(host, &sql)?.into_iter())
-        .filter(|(_, body)| body.pointer("/by/person").and_then(Value::as_str).is_some())
-        .filter_map(|(path, body)| {
-            let choice = body.get("choice")?.as_str()?.to_owned();
-            Some((path, choice))
-        })
-        .collect())
-}
-
-/// The break-glass record of the grant at `grant`, if one was written.
-pub(crate) fn break_glass(host: &dyn Host, grant: &str) -> Result<Option<String>, PluginError> {
-    let sql = format!(
-        "SELECT logical, body FROM records WHERE type = {} AND json_extract(body, '$.grant') = {}",
-        literal(<BreakGlassRecord as board_plugin::shape::Record>::TYPE),
-        literal(grant)
-    );
-    Ok(rows(host, &sql)?.into_iter().next().map(|(path, _)| path))
 }

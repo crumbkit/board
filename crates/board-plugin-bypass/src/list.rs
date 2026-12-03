@@ -1,10 +1,13 @@
-//! `list`: each grant written in the last days, newest first, with its
-//! state, read without asking the owner or writing anything.
+//! `list`: each grant that counted, or could have counted, in the last
+//! days, with its state, read without asking the owner or writing anything.
+//! It selects by `until`, which a grant cannot set more than 24 hours after
+//! its `at`, and lists every invalid grant whatever its dates, first, so a
+//! backdated record is never hidden.
 
 use std::time::Duration;
 
-use board_model::utc_seconds;
-use board_ops::{Host, PluginError, literal};
+use board_model::moment;
+use board_ops::{Host, PluginError};
 use board_plugin::shape::whole;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,7 +27,7 @@ pub(crate) struct Input {
     days: Option<u16>,
 }
 
-/// Each grant, newest first.
+/// Each invalid grant, then each other grant, newest first.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ListOutput")]
@@ -41,8 +44,9 @@ pub(crate) struct Row {
     record: GrantRecord,
     state: State,
     how: Option<How>,
-    /// The break-glass record, once a gate admitted through one.
-    break_glass: Option<String>,
+    /// For an invalid grant, why it never admits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
 }
 
 fn optional_whole<'de, D: serde::Deserializer<'de>>(
@@ -56,20 +60,21 @@ pub(crate) fn list(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let now = host.settings().now;
     let days = u64::from(input.days.unwrap_or(7));
     let since = now - Duration::from_secs(days * 24 * 60 * 60);
-    let condition = format!(
-        "json_extract(body, '$.at') >= {}",
-        literal(&utc_seconds(since))
-    );
     let mut grants = Vec::new();
-    for held in state::grants(host, &condition)? {
-        let derived = derive(host, &held, now, false)?;
+    for held in state::grants(host, "1")? {
+        let derived = derive(host, &held, now)?;
+        let recent = moment(&held.record.until).is_some_and(|until| until >= since);
+        if derived.state != State::Invalid && !recent {
+            continue;
+        }
         grants.push(Row {
-            break_glass: state::break_glass(host, &held.path)?,
             path: held.path,
             record: held.record,
             state: derived.state,
             how: derived.how,
+            why: derived.why,
         });
     }
+    grants.sort_by_key(|row| row.state != State::Invalid);
     Ok(serde_json::to_value(Output { grants }).expect("the output serializes"))
 }

@@ -6,13 +6,16 @@
   `board bypass grant --gate <code> --scope <scope> --reason <at least 20
   words> --confirm 'I bypass <code> for <scope>'` writes a
   `bypass/grant/v1` at `/bypasses/<id>` that counts for 60 minutes, or
-  `--for` up to 1440. Board sets its class from a registry of 74 gates.
+  `--for` up to 1440. Board sets its class from a registry of 75 gates.
   A process grant counts at once. An owner, signing or leak grant files a
-  question for the owner and a pending effect the owner signs with Touch ID;
-  the owner's `break-glass` answer lets it through unsigned and `bypass check` records
-  the use as a `bypass/break-glass/v1`. `bypass check` says whether a grant
-  admits a gate's retried action, and `bypass list` shows recent grants.
-  No gate calls `bypass check` yet.
+  question for the owner and a pending effect, and counts only once the
+  owner signs it with Touch ID. `bypass check` says whether a grant admits
+  a gate's retried action. It reads only `/bypasses/<id>` in the gate's own
+  board and the class from the registry, so a hand-written, edited or
+  mounted record admits nothing. `bypass list` shows recent grants, and
+  every invalid one first. No gate calls `bypass check` yet.
+- `board put` and `board rm` refuse to overwrite or remove a file under
+  `/bypasses/`, as `board::put::written_once`.
 
 - `changes pr` writes pr.md also for a change that already records a pull
   request. Before, it returned the path of pr.md and the pull request's URL

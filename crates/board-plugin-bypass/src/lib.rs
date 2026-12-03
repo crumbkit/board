@@ -3,9 +3,10 @@
 //! `/bypasses/<id>` for one gate code and one scope, with a reason and a
 //! window; `check` says whether a grant admits a gate's retried action; and
 //! `list` shows recent grants. Board sets a grant's class from its registry
-//! of gates (`board_model::BYPASS_GATES`). An owner, signing or leak grant
-//! asks the owner, through a pending effect the owner signs with Touch ID and a
-//! question whose break-glass option admits it unsigned.
+//! of gates (`board_model::BYPASS_GATES`), and `check` reads it again from
+//! the registry, so a hand-written class counts for nothing. An owner,
+//! signing or leak grant admits only once the owner signs its pending effect
+//! with Touch ID, which no agent can do; its question tells him so in /ask.
 
 mod check;
 mod grant;
@@ -20,14 +21,14 @@ use board_plugin::shape::{Record, schema_of};
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use records::{BreakGlassRecord, GrantRecord};
+use records::GrantRecord;
 
 const PLUGIN: &str = "bypass";
 
 /// The capability whose effect the owner signs for a grant.
 const GRANT: &str = "bypass.grant";
 
-/// Where grants are written.
+/// Where grants are written, and the only folder `check` reads them from.
 const FOLDER: &str = "/bypasses/";
 
 #[derive(Clone, Copy, Debug)]
@@ -46,16 +47,10 @@ impl Plugin for Bypass {
             name.parse()
                 .expect("each TYPE is a record type; a test parses it")
         };
-        vec![
-            (
-                typed(GrantRecord::TYPE),
-                schema_of::<GrantRecord>(settings()),
-            ),
-            (
-                typed(BreakGlassRecord::TYPE),
-                schema_of::<BreakGlassRecord>(settings()),
-            ),
-        ]
+        vec![(
+            typed(GrantRecord::TYPE),
+            schema_of::<GrantRecord>(settings()),
+        )]
     }
 
     fn call(
@@ -106,7 +101,7 @@ fn manifest() -> Value {
             the owner. Use it when a gate refuses and fixing the cause or waiting is worse than \
             going on.",
         "metadata": {"area": "planning"},
-        "types": [GrantRecord::TYPE, BreakGlassRecord::TYPE],
+        "types": [GrantRecord::TYPE],
         "capabilities": [
             capability(
                 "grant",

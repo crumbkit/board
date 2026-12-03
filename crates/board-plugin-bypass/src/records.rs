@@ -2,14 +2,15 @@
 //! these structs; the files under `types/` are those schemas, committed.
 
 use board_plugin::shape::{
-    Accepts, Actor, CodeName, Digest, PathKey, Prose, Record, Ref, Summary, Tag, Timestamp,
+    Accepts, Actor, CodeName, PathKey, Prose, Record, Ref, Summary, Tag, Timestamp,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// `bypass/grant/v1`: one bypass of one gate for one scope, at
-/// `/bypasses/<id>`, written once. Whether it is pending, active or expired
-/// is derived each time a gate reads it.
+/// `/bypasses/<id>` in the board the gate runs in, written once. Whether it
+/// is pending, active, refused, expired or invalid is derived each time a
+/// gate reads it.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrantRecord {
@@ -30,7 +31,8 @@ pub struct GrantRecord {
     /// worse, and what puts it right.
     #[schemars(with = "Prose")]
     pub reason: String,
-    /// Who granted it.
+    /// The session the environment named when it was granted. Board does
+    /// not verify it; no gate reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<Actor>,
     /// When it was granted.
@@ -43,8 +45,9 @@ pub struct GrantRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref<Change>>")]
     pub change: Option<String>,
-    /// The question that asks the owner to approve an owner, signing or
-    /// leak bypass.
+    /// The question that asks the owner to sign an owner, signing or leak
+    /// bypass. An answer to it admits nothing; only the owner's signature
+    /// of the grant's pending effect does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref<Question>>")]
     pub question: Option<String>,
@@ -57,34 +60,6 @@ pub struct GrantRecord {
 
 impl Record for GrantRecord {
     const TYPE: &'static str = "bypass/grant/v1";
-}
-
-/// `bypass/break-glass/v1`: the owner's answer let a grant through without
-/// a signature, at `/bypasses/<id>/break-glass`, written once when a gate
-/// first admits through it. The use is ratified once the owner signs the
-/// effect, and refused once the owner refuses it.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct BreakGlassRecord {
-    /// The record's type.
-    #[serde(rename = "$type")]
-    pub tag: Tag<Self>,
-    /// The grant the answer approved.
-    #[schemars(with = "Ref<GrantRecord>")]
-    pub grant: String,
-    /// The answer that chose the break-glass option.
-    #[schemars(with = "Ref<Answer>")]
-    pub answer: String,
-    /// The pending effect whose signature ratifies the use.
-    #[schemars(with = "Digest")]
-    pub effect: String,
-    /// When a gate first admitted through it.
-    #[schemars(with = "Timestamp")]
-    pub at: String,
-}
-
-impl Record for BreakGlassRecord {
-    const TYPE: &'static str = "bypass/break-glass/v1";
 }
 
 /// Who must approve a bypass, as `board_model::BypassClass` names it.
@@ -120,7 +95,7 @@ impl Class {
         }
     }
 
-    /// Whether a bypass needs the owner's signature or break-glass answer.
+    /// Whether a bypass needs the owner's signature.
     pub const fn signed(self) -> bool {
         !matches!(self, Self::Process)
     }
@@ -140,12 +115,4 @@ pub enum Question {}
 
 impl Accepts for Question {
     const TYPES: &'static [&'static str] = &["plans/question/v1", "plans/question/v2"];
-}
-
-/// An answer of the plans plugin.
-#[derive(Debug)]
-pub enum Answer {}
-
-impl Accepts for Answer {
-    const TYPES: &'static [&'static str] = &["plans/answer/v1", "plans/answer/v2"];
 }
