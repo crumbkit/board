@@ -799,7 +799,10 @@ impl InstrNoFlowImpl for InstrFormatOneImpl {
         (before, arg, after, target): &(FrozenStringValue, BcSlotIn, FrozenStringValue, BcSlotOut),
     ) -> crate::Result<()> {
         let arg = frame.get_bc_slot(*arg);
-        let r = format_one(before.as_str(), arg, after.as_str(), eval.heap());
+        // As `Value::percent`: the error keeps the span of the instruction.
+        let r = crate::values::memory_limit::catch(|| {
+            Ok(format_one(before.as_str(), arg, after.as_str(), eval.heap()))
+        })?;
         frame.set_bc_slot(*target, r.to_value());
         Ok(())
     }

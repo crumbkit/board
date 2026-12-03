@@ -31,9 +31,10 @@ make it from the crates.io sources, and all are kept in
 `vendor/starlark/README.md` names the crates' origin and licence and says
 which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
 License 2.0 text, as the licence asks of a modified copy.
-`crates/board-plugin-code/tests/vendored.rs` pins the vendored versions and
-the SHA-256 of each patch, so a change to one changes its digest there
-in the same commit.
+`crates/board-plugin-code/tests/vendored.rs` pins the vendored versions, the
+SHA-256 of each patch and the SHA-256 of each file a patch changes, so a
+change to a patch or to a patched file changes its digest there in the same
+commit, and a patched file cannot drift from its patch.
 
 ## For each new upstream release
 
@@ -52,11 +53,11 @@ in the same commit.
    `tests/limits.rs` and `tests/probes.star` each must be refused at the cap
    and the next run must pass, so an uncharged site fails the gate. Two more
    probes build a value that is small on the heap but huge as JSON; they
-   check that Board's JSON writer (`src/budget.rs`), which sits outside the
+   check that Board's JSON writer (`src/budget/json.rs`), which sits outside the
    patch, still refuses it quickly.
-5. Regenerate the patches, update their digests and the version in
-   `tests/vendored.rs`, and check `cargo deny check` for the crates the
-   release brings.
+5. Regenerate the patches, update their digests, the patched files'
+   digests and the version in `tests/vendored.rs`, and check
+   `cargo deny check` for the crates the release brings.
 
 The first release after 0.14.3 also raises the owner's question of offering
 the cap upstream, which upstream's new `Evaluator::set_max_heap_size` may make

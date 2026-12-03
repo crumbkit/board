@@ -626,7 +626,9 @@ impl<'v> Value<'v> {
 
     /// `x % other`.
     pub fn percent(self, other: Value<'v>, heap: Heap<'v>) -> crate::Result<Value<'v>> {
-        self.get_ref().percent(other, heap)
+        // `%` writes its operands as text, which can pass the depth or the
+        // memory limit; the error keeps the span of the instruction.
+        crate::values::memory_limit::catch(|| self.get_ref().percent(other, heap))
     }
 
     /// `x / other`.

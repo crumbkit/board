@@ -6,8 +6,13 @@
 //! worker thread, and again through `Runtime::missing` on the caller's
 //! thread, which `board plugin check` uses for the module's top level.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use board_plugin_code::{Ask, Ended, Limits, Program, Reach, Refusal, Runtime, Serve, Setup, Tier};
 use serde_json::{Value, json};
+use starlark::environment::Module;
+use starlark::values::Value as StarlarkValue;
+use starlark::values::memory_limit::{DepthLimitExceeded, set_depth_limit};
 
 /// A host that answers every ask from nothing and echoes a call's input.
 struct Echo;
@@ -157,8 +162,49 @@ fn a_value_100000_levels_deep_is_refused_as_too_deep_by_each_operation_that_writ
                 "board::plugin::run_depth",
                 "{kind} / {name}: {ended}"
             );
+            // The output is written once the function has returned, so its
+            // refusal has no line; every other names line 7.
+            let line = (*name != "output").then_some(7);
+            assert_eq!(ended.line(), line, "{kind} / {name}: {ended}");
         }
     }
+}
+
+#[test]
+fn debug_formatting_a_value_100000_levels_deep_unwinds_at_the_depth_limit_and_50_deep_formats() {
+    // Debug runs on an 8 MiB thread, as on the worker, where 100,000
+    // levels without the depth limit overflow the stack and abort.
+    let formatted = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            Module::with_temp_heap(|module| {
+                let heap = module.heap();
+                let mut deep = StarlarkValue::new_none();
+                let mut shallow = StarlarkValue::new_none();
+                for level in 0..100_000 {
+                    deep = heap.alloc(vec![deep]);
+                    if level < 50 {
+                        shallow = heap.alloc(vec![shallow]);
+                    }
+                }
+                set_depth_limit(Some(128));
+                let unwound = catch_unwind(AssertUnwindSafe(|| format!("{deep:?}")));
+                let formatted = format!("{shallow:?}");
+                set_depth_limit(None);
+                let payload = unwound.expect_err("the depth limit unwinds");
+                (
+                    payload
+                        .downcast_ref::<DepthLimitExceeded>()
+                        .map(|e| e.limit),
+                    formatted,
+                )
+            })
+        })
+        .expect("the thread starts")
+        .join()
+        .expect("the thread ends without a panic");
+    assert_eq!(formatted.0, Some(128));
+    assert_eq!(formatted.1.matches("None").count(), 1, "{}", formatted.1);
 }
 
 #[test]

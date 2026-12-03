@@ -14,7 +14,8 @@
 //! descend into a value. Past the limit [`set_depth_limit`] sets, hashing
 //! returns an error and the others unwind with [`DepthLimitExceeded`],
 //! which the same two methods turn into an error, so a deeply nested value
-//! cannot overflow the stack.
+//! cannot overflow the stack. `%` and the `'{}'.format` instruction catch
+//! the unwind themselves, so their error keeps the span of the instruction.
 
 use std::cell::Cell;
 use std::panic;
@@ -63,8 +64,8 @@ fn quiet_hook() {
 }
 
 /// Sets how many levels `repr`, `str`, `Display`, `Debug` and hashing may
-/// descend into a value on this thread, so a deeply nested value unwinds before it overflows the stack.
-/// `None` removes the limit.
+/// descend into a value on this thread, so a deeply nested value unwinds
+/// before it overflows the stack. `None` removes the limit.
 pub fn set_depth_limit(limit: Option<usize>) {
     quiet_hook();
     DEPTH_LIMIT.with(|l| l.set(limit.unwrap_or(usize::MAX)));
