@@ -390,16 +390,6 @@ pub(crate) fn percent_s_one<'v>(
     after: &str,
     heap: Heap<'v>,
 ) -> crate::Result<StringValue<'v>> {
-    // As `Value::percent`: the error keeps the span of the instruction.
-    crate::values::memory_limit::catch(|| percent_s_one_unlimited(before, arg, after, heap))
-}
-
-fn percent_s_one_unlimited<'v>(
-    before: &str,
-    arg: Value<'v>,
-    after: &str,
-    heap: Heap<'v>,
-) -> crate::Result<StringValue<'v>> {
     Ok(match StringValue::new(arg) {
         Some(arg) => heap.alloc_str_concat3(before, &arg, after),
         None => {

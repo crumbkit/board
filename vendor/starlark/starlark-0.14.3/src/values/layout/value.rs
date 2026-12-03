@@ -167,7 +167,6 @@ impl Default for FrozenValue {
 
 impl Display for Value<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _nested = crate::values::memory_limit::nest();
         match repr_stack_push(*self) {
             Ok(_guard) => {
                 // We want to reuse Display for `repr`, so that means that
@@ -198,7 +197,6 @@ fn debug_value(typ: &str, v: Value, f: &mut fmt::Formatter) -> fmt::Result {
             return f.debug_tuple(typ).field(&fwd).finish();
         }
     }
-    let _nested = crate::values::memory_limit::nest();
     f.debug_tuple(typ).field(v.get_ref().as_debug()).finish()
 }
 
@@ -626,9 +624,7 @@ impl<'v> Value<'v> {
 
     /// `x % other`.
     pub fn percent(self, other: Value<'v>, heap: Heap<'v>) -> crate::Result<Value<'v>> {
-        // `%` writes its operands as text, which can pass the depth or the
-        // memory limit; the error keeps the span of the instruction.
-        crate::values::memory_limit::catch(|| self.get_ref().percent(other, heap))
+        self.get_ref().percent(other, heap)
     }
 
     /// `x / other`.
@@ -1402,7 +1398,6 @@ impl<'v> ValueLike<'v> for Value<'v> {
 
     fn collect_repr(self, collector: &mut String) {
         crate::values::memory_limit::check(collector.len());
-        let _nested = crate::values::memory_limit::nest();
         match repr_stack_push(self) {
             Ok(_guard) => {
                 self.get_ref().collect_repr(collector);
@@ -1420,7 +1415,6 @@ impl<'v> ValueLike<'v> for Value<'v> {
             collector.push_str(s.as_str());
             return;
         }
-        let _nested = crate::values::memory_limit::nest();
         match repr_stack_push(self) {
             Ok(_guard) => {
                 self.get_ref().collect_str(collector);
@@ -1432,7 +1426,6 @@ impl<'v> ValueLike<'v> for Value<'v> {
     }
 
     fn write_hash(self, hasher: &mut StarlarkHasher) -> crate::Result<()> {
-        let _nested = crate::values::memory_limit::try_nest()?;
         self.get_ref().write_hash(hasher)
     }
 

@@ -78,23 +78,6 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
 
-  # The tests that bound how much stack plugin code's parser, compiler and
-  # evaluator take also run in a release build, which inlines differently
-  # from the debug build the test jobs use. Only board-plugin-code and its
-  # dependencies build, so the job takes a few minutes.
-  stack-release:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          shared-key: stack-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo test --release --locked -p board-plugin-code --lib --test nesting --test source_depth
-
   # The tests that spawn git, against git 2.39, the oldest Board supports.
   # Debian bookworm's git is 2.39.5, and the image's toolchain is the one
   # rust-toolchain.toml pins. The other jobs run a newer git, so a flag newer

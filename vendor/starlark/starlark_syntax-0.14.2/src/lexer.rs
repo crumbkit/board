@@ -59,9 +59,6 @@ pub enum LexemeError {
     CannotParse(String, u32),
     #[error("Parse error: f-string expression is missing closing `}}`")]
     UnfinishedFStringExpression,
-    /// Added in the trimmed copy for Board's edges.
-    #[error("Parse error: your Starlark dialect must enable f-strings to use them")]
-    FStringsDisabled,
 }
 
 impl From<LexemeError> for crate::error::Error {
@@ -105,17 +102,10 @@ pub struct Lexer<'a> {
     done: bool,
     /// Stack of f-string states (for nested f-strings).
     fstring_stack: Vec<FStringState>,
-    /// Whether the dialect enables f-strings. When it does not, the opening
-    /// quote of an f-string is an error, so the parser never reads the
-    /// expressions in its braces. Added in the trimmed copy for Board's
-    /// edges: the parser reads those expressions recursively before the
-    /// dialect check refuses the f-string, and a source gate that skips
-    /// strings as text cannot count their brackets.
-    f_strings: bool,
 }
 
 impl<'a> Lexer<'a> {
-    pub fn new(input: &'a str, dialect: &Dialect, codemap: CodeMap) -> Self {
+    pub fn new(input: &'a str, _dialect: &Dialect, codemap: CodeMap) -> Self {
         let lexer = Token::lexer(input);
         let mut lexer2 = Self {
             codemap,
@@ -126,7 +116,6 @@ impl<'a> Lexer<'a> {
             parens: 0,
             done: false,
             fstring_stack: Vec::new(),
-            f_strings: dialect.enable_f_strings,
         };
         if let Err(e) = lexer2.calculate_indent() {
             lexer2.buffer.push_back(Err(e));
@@ -768,11 +757,6 @@ impl<'a> Lexer<'a> {
                                 }
                                 Token::String(_) => {
                                     unreachable!("The lexer does not produce String")
-                                }
-                                Token::RawFStringDoubleQuote | Token::RawFStringSingleQuote
-                                    if !self.f_strings =>
-                                {
-                                    Some(self.err_now(|_| LexemeError::FStringsDisabled))
                                 }
                                 Token::RawFStringDoubleQuote => {
                                     let span_len = self.lexer.span().len();
