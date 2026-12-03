@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `changes pr` writes pr.md also for a change that already records a pull
+  request. Before, it returned the path of pr.md and the pull request's URL
+  but wrote nothing, so the path could hold no file or an older body. It
+  still returns no `gh pr create` command in that case; send the body with
+  `board github pr-edit --number <n> --body "$(cat <file>)"`. Such a change
+  whose tickets include a `github/issue/v1` record now refuses with
+  `changes::pr::not_migrated`, as a change without a pull request already
+  did.
+
 ## 0.1.10 (2026-12-03)
 
 - A release installs gitleaks on each runner before its install check, which
