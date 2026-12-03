@@ -63,6 +63,9 @@ pub(super) fn starlark(code: Code) -> &'static str {
         Code::PluginCodeDeep => {
             "the plugin's starlark code nests more than 100 levels of brackets, operators and indented blocks; split the deepest expression at the line the message gives into named steps, then check it with board plugin check"
         }
+        Code::PluginParserUnavailable => {
+            "the machine could not start the thread that parses a plugin's starlark code, which reserves 256 MiB of address space; the code is not at fault, so run the command again once fewer board processes run, or raise the process's address-space limit"
+        }
         Code::PluginRunDepth => {
             "the plugin's starlark code wrote or printed a value nested more than 128 levels deep; flatten it, such as into a list of rows"
         }

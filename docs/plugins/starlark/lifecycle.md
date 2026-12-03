@@ -11,7 +11,7 @@ One run is one capability call that a plugin's starlark code serves.
 | State | Meaning | Owner | Enters on | Leaves on |
 | --- | --- | --- | --- | --- |
 | chosen | Board picked the board's copy at `/plugins/<name>/plugin` or the shipped source, and its tier | board-ops `starlark` | a call of the capability | load |
-| loaded | The source (at most 256 KiB) is parsed and the globals frozen; the thread's heap budget and deadline clock are reset | board-plugin-code | parse succeeds | evaluation starts, or `board::plugin::code_invalid`, or `board::plugin::code_deep` before compiling |
+| loaded | The source (at most 256 KiB) is parsed and the globals frozen; the thread's heap budget and deadline clock are reset | board-plugin-code | parse succeeds | evaluation starts, or `board::plugin::code_invalid`, or `board::plugin::code_deep` before compiling, or `board::plugin::parser_unavailable` when the parse thread cannot start |
 | evaluating | The function runs; builtins read through the call's snapshot and queue writes after the tier check; the deadline clock stops while the host answers, and a 30 s ceiling counts the whole call | board-plugin-code | evaluation starts | return, error, memory refusal or deadline |
 | refused | A Starlark error, a limit, a tier refusal or the code's own `refuse` | board-plugin-code | any failure while evaluating, or while Board writes a value's JSON | the queued writes and the heap are dropped and the call reports the code |
 | returned | The function returned; its JSON is written within the 16 MiB output limit | board-plugin-code | return | the output schema check |

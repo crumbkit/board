@@ -643,6 +643,7 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginRunWrites
         | Code::PluginRunDepth
         | Code::PluginCodeDeep
+        | Code::PluginParserUnavailable
         | Code::PluginRunCustomised
         | Code::PluginProtected
         | Code::PluginUndeclaredWrite
