@@ -775,3 +775,44 @@ fn next_passes_considered_for_a_surfaced_record_since_deleted_and_misses_one_tha
     board.delete("notes/there.md");
     assert_eq!(status(), "pass");
 }
+
+/// The gate of /changes/a after a plan with `gates`, written through
+/// `changes.plan`, whose text holds a Gate changes section.
+fn gated(gates: &str) -> Vec<(String, Value, Value)> {
+    let board = mounted();
+    started(&board, "A", &json!({}));
+    board.call("attach", &json!({"path": "/changes/a", "route": "owner"}));
+    let mut answers = answers();
+    answers["gates"] = json!(gates);
+    let text = format!("{PLAN}\n## Gate changes\n\nThe build gate warns where it refused.\n");
+    board.call_stdin(
+        "plan",
+        &json!({"path": "/changes/a", "text": text, "uses": [], "paths": PATHS, "answers": answers}),
+    );
+    let output = board.call("next", &json!({"path": "/changes/a"}));
+    (output["gate"].as_array().unwrap().iter())
+        .map(|each| {
+            let id = each["check"].as_str().unwrap().to_owned();
+            (id, each["status"].clone(), each["actor"].clone())
+        })
+        .collect()
+}
+
+#[test]
+fn a_plan_that_loosens_a_gate_waits_on_the_owner_and_one_that_tightens_does_not() {
+    let loosens = gated("loosens");
+    let decision = loosens.iter().find(|(id, ..)| id == "loosening-decision");
+    assert_eq!(
+        decision.map(|(_, status, actor)| (status, actor)),
+        Some((&json!("missing"), &json!("owner"))),
+        "{loosens:?}"
+    );
+    let said = loosens.iter().find(|(id, ..)| id == "gate-sections");
+    assert_eq!(said.map(|(_, status, _)| status), Some(&json!("pass")));
+    let tightens = gated("tightens");
+    assert!(
+        !tightens.iter().any(|(id, ..)| id == "loosening-decision"),
+        "{tightens:?}"
+    );
+    assert!(tightens.iter().any(|(id, ..)| id == "gate-sections"));
+}

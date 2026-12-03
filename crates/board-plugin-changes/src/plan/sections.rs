@@ -4,23 +4,35 @@
 //! that holds them, so a plan without the land phase's test sections was
 //! found only at land. `changes plan` reads every phase's `sections` checks
 //! when it writes the plan, and names each heading the text lacks. It
-//! reads no check's `when`, so a check that would not apply to the change
-//! may still be named.
+//! leaves out a check whose `when` fails on the change's route or the
+//! plan's answers, such as the Gate changes section of a plan that changes
+//! no gate; a `when` that reads the plan's text or the records held is left
+//! to the gate, so such a check may still be named.
 
 use crate::Warning;
 use crate::flow::{Flow, Kind};
-use crate::gates::sections;
+use crate::gates::{fails_unread, sections};
+use crate::plan::Answers;
+use crate::records::Route;
 
 /// `changes::plan::sections_missing` naming each heading a `sections` check
 /// of `flow` requires and `text` holds no text under, once, in the order the
-/// flow lists them; none when the text has each.
-pub(super) fn missing(flow: &Flow, text: &str) -> Option<Warning> {
+/// flow lists them; none when the text has each. A check whose `when`
+/// fails on `route` or `answers` is left out.
+pub(super) fn missing(
+    flow: &Flow,
+    text: &str,
+    route: Option<Route>,
+    answers: Answers,
+) -> Option<Warning> {
     let found = sections(text);
     let mut wanted: Vec<&str> = Vec::new();
     let mut checks: Vec<String> = Vec::new();
     for phase in &flow.phases {
         for check in &phase.checks {
-            if check.kind.known() != Some(&Kind::Sections) {
+            if check.kind.known() != Some(&Kind::Sections)
+                || fails_unread(check, route, Some(answers))
+            {
                 continue;
             }
             let lacked: Vec<&str> = (check.sections.iter().flatten().map(String::as_str))
