@@ -1,0 +1,263 @@
+//! The pull-request lane runs the tests in a matrix of shards, and three
+//! gate jobs named `test (1/3)` to `test (3/3)` report the whole matrix's
+//! result. The repository's ruleset requires those three names, so they stay
+//! the same whatever the shard count. A gate that a failed shard skips would
+//! count as passed, so each gate runs under `if: always()` and fails unless
+//! the shard matrix succeeded. Each shard's `--partition` count equals the
+//! matrix's length, so the shards run every test exactly once.
+
+use std::path::{Path, PathBuf};
+
+/// The job whose names the ruleset requires.
+const GATE: &str = "test";
+
+/// The names the ruleset requires, in order.
+const REQUIRED: &[&str] = &["test (1/3)", "test (2/3)", "test (3/3)"];
+
+fn ci() -> std::io::Result<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");
+    std::fs::read_to_string(Path::new(&path))
+}
+
+/// The jobs of `workflow`, each with the lines below its key, comment lines
+/// left out. A job starts at a line indented by two spaces under `jobs:`.
+///
+/// This reads the workflow's lines and does not parse YAML: it handles the
+/// block style ci.yml uses, with a job's own keys indented by four spaces
+/// and a matrix written as one flow list such as `partition: [1, 2, 3]`. A
+/// job written another way reads as lacking what it holds, so the test
+/// refuses it rather than admitting it.
+fn jobs(workflow: &str) -> Vec<(String, Vec<String>)> {
+    let mut found: Vec<(String, Vec<String>)> = Vec::new();
+    let mut in_jobs = false;
+    for line in workflow.lines() {
+        if line.trim_start().starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') {
+            in_jobs = line.trim_end() == "jobs:";
+            continue;
+        }
+        if !in_jobs {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 2 && line.trim_end().ends_with(':') {
+            found.push((line.trim().trim_end_matches(':').to_owned(), Vec::new()));
+        } else if let Some((_, lines)) = found.last_mut() {
+            lines.push(line.to_owned());
+        }
+    }
+    found
+}
+
+/// The value of the job's own key `key`, read from a line indented by four
+/// spaces.
+fn key<'a>(lines: &'a [String], key: &str) -> Option<&'a str> {
+    lines.iter().find_map(|line| {
+        let indent = line.len() - line.trim_start().len();
+        (indent == 4)
+            .then(|| line.trim().strip_prefix(&format!("{key}:")))
+            .flatten()
+            .map(str::trim)
+    })
+}
+
+/// The job's matrix: the name of its one variable and the values it lists.
+fn matrix(lines: &[String]) -> Option<(String, Vec<String>)> {
+    let start = lines.iter().position(|line| line.trim() == "matrix:")?;
+    let line = lines.get(start + 1)?.trim();
+    let (name, list) = line.split_once(':')?;
+    let list = list.trim().strip_prefix('[')?.strip_suffix(']')?;
+    let values = list
+        .split(',')
+        .map(|value| value.trim().to_owned())
+        .collect();
+    Some((name.trim().to_owned(), values))
+}
+
+/// The names the job's runs report: its `name` with the matrix variable
+/// replaced by each value.
+fn names(lines: &[String]) -> Vec<String> {
+    let Some(name) = key(lines, "name") else {
+        return Vec::new();
+    };
+    match matrix(lines) {
+        Some((variable, values)) => values
+            .iter()
+            .map(|value| name.replace(&format!("${{{{ matrix.{variable} }}}}"), value))
+            .collect(),
+        None => vec![name.to_owned()],
+    }
+}
+
+/// What is wrong with `workflow`'s gate and shard jobs, one line each. An
+/// empty list admits the workflow.
+fn lane_problems(workflow: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let job = |id: &str| {
+        jobs.iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, lines)| lines)
+    };
+    let mut problems = Vec::new();
+    let Some(gate) = job(GATE) else {
+        return vec![format!("there is no `{GATE}` job")];
+    };
+    if names(gate) != REQUIRED {
+        problems.push(format!(
+            "the `{GATE}` job reports {:?}, not the required {REQUIRED:?}",
+            names(gate)
+        ));
+    }
+    if key(gate, "if") != Some("always()") {
+        problems.push(format!(
+            "the `{GATE}` job does not run under `if: always()`, so a failed shard skips it and the ruleset counts it as passed"
+        ));
+    }
+    let Some(shard) = key(gate, "needs") else {
+        problems.push(format!("the `{GATE}` job needs no shard job"));
+        return problems;
+    };
+    let result = format!("RESULT: ${{{{ needs.{shard}.result }}}}");
+    let fails = gate.iter().any(|line| line.trim() == result)
+        && gate
+            .iter()
+            .any(|line| line.trim() == "run: test \"$RESULT\" = success");
+    if !fails {
+        problems.push(format!(
+            "the `{GATE}` job does not fail unless `needs.{shard}.result` is `success`"
+        ));
+    }
+    let Some(lines) = job(shard) else {
+        problems.push(format!(
+            "the `{GATE}` job needs `{shard}`, which is not a job"
+        ));
+        return problems;
+    };
+    let Some((variable, values)) = matrix(lines) else {
+        problems.push(format!("the `{shard}` job has no matrix"));
+        return problems;
+    };
+    let count = values.len();
+    let expected: Vec<String> = (1..=count).map(|leg| leg.to_string()).collect();
+    if values != expected {
+        problems.push(format!(
+            "the `{shard}` matrix lists {values:?}, not 1 to {count}"
+        ));
+    }
+    let partition = format!("--partition \"hash:${{PARTITION}}/{count}\"");
+    if !lines
+        .iter()
+        .any(|line| line.trim().starts_with("- run: bin/test rust") && line.contains(&partition))
+    {
+        problems.push(format!(
+            "the `{shard}` job does not run `bin/test rust {partition}`, so its {count} legs skip or repeat tests"
+        ));
+    }
+    if !lines
+        .iter()
+        .any(|line| line.trim() == format!("PARTITION: ${{{{ matrix.{variable} }}}}"))
+    {
+        problems.push(format!(
+            "the `{shard}` job does not set PARTITION from `matrix.{variable}`"
+        ));
+    }
+    let shard_names: Vec<String> = (1..=count)
+        .map(|leg| format!("test shard ({leg}/{count})"))
+        .collect();
+    if names(lines) != shard_names {
+        problems.push(format!(
+            "the `{shard}` job reports {:?}, not {shard_names:?}",
+            names(lines)
+        ));
+    }
+    problems
+}
+
+/// `workflow` with the first line whose trimmed text is `line` replaced by
+/// `with`, or removed when `with` is empty.
+fn edited(workflow: &str, line: &str, with: &str) -> String {
+    let mut done = false;
+    let mut out = String::new();
+    for each in workflow.lines() {
+        if !done && each.trim() == line {
+            done = true;
+            if !with.is_empty() {
+                let indent = &each[..each.len() - each.trim_start().len()];
+                out.push_str(indent);
+                out.push_str(with);
+                out.push('\n');
+            }
+            continue;
+        }
+        out.push_str(each);
+        out.push('\n');
+    }
+    assert!(done, "the workflow has no line `{line}`");
+    out
+}
+
+fn refused(workflow: &str, problem: &str) -> bool {
+    lane_problems(workflow)
+        .iter()
+        .any(|each| each.contains(problem))
+}
+
+#[test]
+fn ci_yml_as_written_has_three_gates_over_a_shard_matrix_that_covers_every_test_once() {
+    assert_eq!(lane_problems(&ci().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn a_gate_without_if_always_is_refused_and_ci_yml_with_it_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "if: always()", "");
+    assert!(refused(&workflow, "does not run under `if: always()`"));
+    assert!(!refused(
+        &ci().unwrap(),
+        "does not run under `if: always()`"
+    ));
+}
+
+#[test]
+fn a_gate_without_the_result_check_is_refused_and_ci_yml_with_it_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "run: test \"$RESULT\" = success", "");
+    assert!(refused(&workflow, "does not fail unless"));
+    assert!(!refused(&ci().unwrap(), "does not fail unless"));
+}
+
+#[test]
+fn a_gate_that_needs_no_shard_job_is_refused_and_ci_yml_with_needs_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "needs: test-shard", "");
+    assert!(refused(&workflow, "needs no shard job"));
+    assert!(!refused(&ci().unwrap(), "needs no shard job"));
+}
+
+#[test]
+fn a_gate_reporting_other_names_than_the_required_three_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "gate: [1, 2, 3]", "gate: [1, 2]");
+    assert!(refused(&workflow, "not the required"));
+    assert!(!refused(&ci().unwrap(), "not the required"));
+}
+
+#[test]
+fn a_partition_count_other_than_the_matrix_length_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "partition: [1, 2, 3, 4, 5, 6]",
+        "partition: [1, 2, 3, 4, 5]",
+    );
+    assert!(refused(&workflow, "skip or repeat tests"));
+    assert!(!refused(&ci().unwrap(), "skip or repeat tests"));
+}
+
+#[test]
+fn a_shard_matrix_that_skips_a_leg_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "partition: [1, 2, 3, 4, 5, 6]",
+        "partition: [1, 2, 3, 4, 5, 7]",
+    );
+    assert!(refused(&workflow, "not 1 to 6"));
+    assert!(!refused(&ci().unwrap(), "not 1 to 6"));
+}
