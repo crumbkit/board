@@ -293,11 +293,10 @@ fn write(
         .map_err(|error| PluginError::board_refused("github", "put --batch", &error.refusal()))
 }
 
-/// A refusal of this action with `code`'s reason, `message`, `fields` and
-/// `hint`.
-fn refusal(reason: &str, message: String, fields: Map<String, Value>, hint: &str) -> PluginError {
+/// A refusal of this action with `code`, `message`, `fields` and `hint`.
+fn refusal(code: &str, message: String, fields: Map<String, Value>, hint: &str) -> PluginError {
     PluginError {
-        code: format!("github::review::{reason}"),
+        code: code.to_owned(),
         message,
         fields,
         hint: Some(hint.to_owned()),
@@ -311,7 +310,7 @@ fn head_moved(head: &str, pull_head: &str) -> PluginError {
     fields.insert("head".to_owned(), json!(head));
     fields.insert("pull_head".to_owned(), json!(pull_head));
     refusal(
-        "head_moved",
+        "github::review::head_moved",
         format!(
             "the pull request's head is {pull_head}, not --head {head}, so the approval would \
              not cover what would merge; nothing was sent or written"
@@ -327,7 +326,7 @@ fn own_pull(login: &str, number: u64) -> PluginError {
     let mut fields = Map::new();
     fields.insert("login".to_owned(), json!(login));
     refusal(
-        "own_pull",
+        "github::review::own_pull",
         format!(
             "{login}, the account gh sends as, opened pull request {number}, and GitHub lets no \
              one approve or request changes on their own pull request; nothing was sent, so post it \
@@ -346,7 +345,7 @@ fn unchecked(passed: &Passed) -> PluginError {
     fields.insert("boundaries".to_owned(), json!(passed.boundaries));
     fields.insert("digest".to_owned(), json!(passed.digest));
     refusal(
-        "unchecked",
+        "github::review::unchecked",
         format!(
             "{} cover this review, but no check of theirs names {}, so that text was not \
              checked; nothing was sent",
@@ -364,7 +363,7 @@ fn rejected(message: &str) -> PluginError {
     let mut fields = Map::new();
     fields.insert("github".to_owned(), json!(message));
     refusal(
-        "rejected",
+        "github::review::rejected",
         format!("GitHub rejected the review: {message}; nothing was posted"),
         fields,
         "fix what GitHub names, such as a comment on a line outside the pull request's diff, \
