@@ -12,7 +12,8 @@ use board_scenario::signer::Signer;
 use super::*;
 
 /// Shipped code that counts the plugin records it can read, stamps a
-/// record in its own data folder, relays to `note` and then refuses when
+/// record in its own data folder (returning output its schema refuses when
+/// asked), relays to `note` and then refuses when
 /// asked, and spins until its deadline, which `linger`'s manifest timeout
 /// raises.
 const SWEEP_SOURCE: &str = "\
@@ -21,6 +22,8 @@ def sweep(input):
 
 def stamp(input):
     board.put('/plugins/sweep/data/stamp', {'$type': 'board/plugin/v1', 'summary': 'Stamped.', 'customises': 'sweep'})
+    if input.get('bad', False):
+        return {'total': 1}
     return {'count': 1}
 
 def relay(input):
@@ -61,10 +64,15 @@ impl Plugin for Sweep {
                 "name": name,
                 "description": format!("{name} the board."),
                 "inputSchema": {"type": "object"},
-                "outputSchema": {"type": "object"},
+                "outputSchema": {"type": "object", "required": ["count"]},
                 "annotations": {"readOnlyHint": read_only},
             })
         };
+        let mut stamp = capability("stamp", false);
+        stamp["inputSchema"] =
+            json!({"type": "object", "properties": {"bad": {"type": "boolean"}}});
+        let mut note = capability("note", false);
+        note["outputSchema"] = json!({"type": "object"});
         let mut relay = capability("relay", false);
         relay["inputSchema"] =
             json!({"type": "object", "properties": {"fail": {"type": "boolean"}}});
@@ -77,9 +85,9 @@ impl Plugin for Sweep {
             "description": "Sweeps the board.",
             "capabilities": [
                 capability("sweep", true),
-                capability("stamp", false),
+                stamp,
                 relay,
-                capability("note", false),
+                note,
                 capability("spin", true),
                 linger,
             ],
@@ -107,12 +115,10 @@ impl Plugin for Sweep {
                 .map_err(|error| PluginError::board_refused("sweep", "put", &error.refusal()));
         }
         let manifest = self.manifest();
-        let timeout = (manifest.capabilities.iter())
-            .find(|offered| offered.name == *capability)
-            .and_then(|offered| offered.timeout);
+        let found = (manifest.capabilities.iter()).find(|offered| offered.name == *capability);
         let offered = Offered {
-            timeout,
-            output: None,
+            timeout: found.and_then(|offered| offered.timeout),
+            output: found.map(|offered| offered.output.document()),
         };
         run_shipped(host, &SWEEP, (capability.as_str(), &input), offered)
     }
@@ -592,6 +598,24 @@ def count(input):
     assert_eq!(code.message(), before, "nothing was committed");
     code.count_run(&json!({"n": 1})).unwrap();
     assert!(code.exists("plugins/count/data/a.json"));
+}
+
+#[test]
+fn shipped_code_whose_output_its_schema_refuses_commits_nothing_and_output_it_admits_commits() {
+    let code = Code::new();
+    let before = code.message();
+    let refused = code.run(&["--json", "call", "sweep.stamp", "--bad", "true"]);
+    let failure = json(&refused);
+    assert_eq!(failure["code"], "sweep::board::refused", "{failure}");
+    assert_eq!(
+        failure["fields"]["code"], "board::plugin::bad_output",
+        "{failure}"
+    );
+    assert!(!code.exists("plugins/sweep/data/stamp.json"));
+    assert_eq!(code.message(), before, "nothing was committed");
+    let stamped = code.run(&["--json", "call", "sweep.stamp"]);
+    assert_eq!(stamped.code, 0, "{}", text(&stamped.stderr));
+    assert!(code.exists("plugins/sweep/data/stamp.json"));
 }
 
 #[test]
