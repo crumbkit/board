@@ -33,7 +33,7 @@ pub(crate) use tree::deepest;
 
 /// The most levels plugin code's syntax tree may nest, as [`deepest`]
 /// counts them, and the most open brackets or prefix operators in a row
-/// [`gate`] passes. The schedules plugin's main.star reaches 17 levels. At
+/// [`gate`] passes. The schedules plugin's main.star reaches 14 levels. At
 /// this limit, in every shape `tests/source_depth.rs` builds, parsing and
 /// `board plugin check` fit in 1 MiB of stack and a call in 2 MiB, in a
 /// debug or a release build, so the caller's thread and the 8 MiB worker

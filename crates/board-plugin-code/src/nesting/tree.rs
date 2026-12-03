@@ -8,20 +8,18 @@ use starlark::syntax::ast::{
     ClauseP, ExprP, ForClause, ParameterP, StmtP,
 };
 
-/// The levels a `lambda` or a `def` counts. Compiling one nests a whole
-/// function scope, which takes several times the stack of an expression.
-const FUNCTION_LEVELS: usize = 4;
-
 /// The first line, 1-based, of a node of `ast` that nests more than
 /// `limit` levels deep. Each statement, expression and assignment target
-/// counts one level, and each `lambda` and `def` [`FUNCTION_LEVELS`]; a
-/// parameter's default value and a type sit one level inside their
-/// function.
+/// counts one level, `lambda` and `def` included; a parameter's default
+/// value and a type sit one level inside their function. Compiling a
+/// function nests a whole function scope, but `tests/source_depth.rs`
+/// measures 100 nested lambdas and defs of every shape it builds within
+/// the same stack as other shapes, so a function needs no extra weight.
 pub(crate) fn deepest(ast: &AstModule, limit: usize) -> Option<usize> {
     let mut stack = vec![(Node::Stmt(ast.statement()), 0)];
     let mut children = Vec::new();
     while let Some((node, above)) = stack.pop() {
-        let depth = above + node.levels();
+        let depth = above + 1;
         if depth > limit {
             return Some(ast.file_span(node.span()).resolve_span().begin.line + 1);
         }
@@ -46,14 +44,6 @@ impl<'a> Node<'a> {
             Self::Stmt(stmt) => stmt.span,
             Self::Expr(expr) => expr.span,
             Self::Target(target) => target.span,
-        }
-    }
-
-    fn levels(self) -> usize {
-        match self {
-            Self::Stmt(stmt) if matches!(stmt.node, StmtP::Def(_)) => FUNCTION_LEVELS,
-            Self::Expr(expr) if matches!(expr.node, ExprP::Lambda(_)) => FUNCTION_LEVELS,
-            Self::Stmt(_) | Self::Expr(_) | Self::Target(_) => 1,
         }
     }
 

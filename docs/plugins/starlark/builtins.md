@@ -77,7 +77,7 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
 | the whole call, the host's answers included, checked as each answer returns; a starlark call that `board.call` reaches shares what is left of it | 30 s | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
-| nesting of the source: open brackets and prefix operators in a row (`-`, `+`, `~`, `not`), counted before it is parsed; then each level of the parsed syntax tree, `lambda` and `def` 4 each, counted before it is compiled | 100 levels | `code_deep` |
+| nesting of the source: open brackets and prefix operators in a row (`-`, `+`, `~`, `not`), counted before it is parsed; then each level of the parsed syntax tree, `lambda` and `def` included, counted before it is compiled | 100 levels | `code_deep` |
 | host data handed in, input included | 32 MiB | `run_host_data` |
 | queued writes | 1,000 | `run_writes` |
 | output, as compact JSON | 16 MiB | `run_output` |

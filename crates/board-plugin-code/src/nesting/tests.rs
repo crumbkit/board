@@ -67,7 +67,7 @@ fn depth(source: &str) -> usize {
 }
 
 #[test]
-fn each_statement_expression_and_target_counts_one_level_and_a_function_four() {
+fn each_statement_expression_target_and_function_counts_one_level() {
     // A module or a body of one statement is that statement alone.
     assert_eq!(depth("x = 1\n"), 2);
     assert_eq!(depth("x = 1\ny = 2\n"), 3);
@@ -77,9 +77,9 @@ fn each_statement_expression_and_target_counts_one_level_and_a_function_four() {
     assert_eq!(depth("x = 1 + 1 + 1\n"), 4);
     assert_eq!(depth("x = - - -y\n"), 5);
     assert_eq!(depth("x = a.b.c\n"), 4);
-    assert_eq!(depth("x = lambda: lambda: 1\n"), 1 + 4 + 4 + 1);
-    assert_eq!(depth("x = lambda a = lambda: 1: 1\n"), 1 + 4 + 4 + 1);
-    assert_eq!(depth("def f():\n    pass\n"), 4 + 1);
+    assert_eq!(depth("x = lambda: lambda: 1\n"), 4);
+    assert_eq!(depth("x = lambda a = lambda: 1: 1\n"), 4);
+    assert_eq!(depth("def f():\n    pass\n"), 2);
 }
 
 #[test]
@@ -101,10 +101,10 @@ fn the_line_reported_is_that_of_the_first_node_past_the_limit() {
 }
 
 #[test]
-fn the_schedules_plugin_passes_the_gate_and_reaches_a_sixth_of_the_limit() {
+fn the_schedules_plugin_passes_the_gate_and_reaches_a_seventh_of_the_limit() {
     let schedules = include_str!("../../../board-plugin-schedules/main.star");
     assert_eq!(gate(schedules, MAX_NESTING), None);
-    assert_eq!(depth(schedules), 17);
+    assert_eq!(depth(schedules), 14);
 }
 
 #[test]
