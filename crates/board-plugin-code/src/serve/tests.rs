@@ -480,6 +480,11 @@ fn one_host_answer_longer_than_the_ceiling_is_refused_when_it_returns_and_a_shor
     let started = std::time::Instant::now();
     let ended = serve_slowly(source, &limits, 600).expect_err("past the ceiling");
     assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
+    assert_eq!(
+        ended.line(),
+        None,
+        "a refusal at a host answer names no line"
+    );
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
     let within = serve_slowly(source, &limits, 50).expect("within the ceiling");
     assert_eq!(within.output, json!({}));
