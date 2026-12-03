@@ -186,12 +186,12 @@ impl io::Write for Counter<'_> {
         if self.bytes > self.room {
             return Err(self.refuse(Over::Memory));
         }
-        if let Some(budget) = self.budget {
-            if self.bytes >= self.clock_at {
-                self.clock_at = self.bytes.saturating_add(CLOCK_EVERY);
-                if budget.passed() {
-                    return Err(self.refuse(Over::Deadline));
-                }
+        if let Some(budget) = self.budget
+            && self.bytes >= self.clock_at
+        {
+            self.clock_at = self.bytes.saturating_add(CLOCK_EVERY);
+            if budget.passed() {
+                return Err(self.refuse(Over::Deadline));
             }
         }
         Ok(buf.len())
