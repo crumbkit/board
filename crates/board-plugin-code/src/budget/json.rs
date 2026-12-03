@@ -84,6 +84,23 @@ pub(crate) fn parsable(bytes: usize) -> starlark::Result<()> {
     Err(starlark::Error::new_other(Refused(Over::Memory)))
 }
 
+/// Counts `bytes` that this thread's run now holds outside the heap, such
+/// as a printed line, against its heap cap. When the heap and what the run
+/// already holds leave too little room, it holds nothing and refuses as
+/// [`measure`] refuses for the heap cap.
+pub(crate) fn hold_within(bytes: usize) -> starlark::Result<()> {
+    let Some(budget) = CURRENT.with(|current| current.borrow().clone()) else {
+        return Ok(());
+    };
+    if bytes <= room(Some(&budget)) {
+        budget.held.set(budget.held.get().saturating_add(bytes));
+        return Ok(());
+    }
+    budget.over.set(Some(Over::Memory));
+    budget.refused.set(true);
+    Err(starlark::Error::new_other(Refused(Over::Memory)))
+}
+
 /// Compact JSON that refuses to open a list or dict more than [`MAX_DEPTH`]
 /// levels deep, so the serializer never recurses past it.
 struct Depth<'a> {

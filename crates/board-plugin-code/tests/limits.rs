@@ -269,6 +269,29 @@ fn print_goes_to_the_returned_lines_and_not_to_stderr() {
     assert_eq!(returned.printed, vec!["hello 1".to_owned()]);
 }
 
+/// Prints `line` 500 times, the line built once on the heap.
+fn print_500(line: &str) -> String {
+    format!(
+        "def f(input):\n    s = {line}\n    for i in range(500):\n        print(s)\n    return 1\n"
+    )
+}
+
+#[test]
+fn printing_a_1_mib_string_500_times_is_refused_for_memory_and_500_short_lines_return() {
+    let error = run(&print_500("'a' * (1 << 20)"), &Limits::default())
+        .expect_err("the printed text passes the heap cap");
+    assert_eq!(error.code(), "board::plugin::run_memory", "{error}");
+    assert_eq!(error.line(), Some(4), "{error}");
+    assert_next_run_passes();
+    let limits = Limits::default();
+    let program = Program::parse("p.star", &print_500("'a' * 100"), &limits).expect("parses");
+    let returned = Runtime::new()
+        .run(&program, "f", &json!({}), &HostState(()), &limits)
+        .expect("500 short lines fit");
+    assert_eq!(returned.printed.len(), 500);
+    assert_eq!(returned.output, json!(1));
+}
+
 #[test]
 fn a_value_json_cannot_hold_is_failed_and_a_dict_of_json_values_returns() {
     let error = run("def f(input):\n    return {'f': f}\n", &Limits::default())

@@ -260,12 +260,14 @@ struct NoHost {
     wanted: &'static str,
 }
 
-/// Each line `print` writes during a run.
+/// Each line `print` writes during a run. The lines count against the heap
+/// cap, as queued writes do, so printing cannot grow memory past it.
 #[derive(Debug, Default)]
 struct Printed(RefCell<Vec<String>>);
 
 impl starlark::PrintHandler for Printed {
     fn println(&self, text: &str) -> starlark::Result<()> {
+        crate::budget::hold_within(text.len())?;
         self.0.borrow_mut().push(text.to_owned());
         Ok(())
     }

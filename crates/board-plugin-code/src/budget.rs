@@ -223,4 +223,4 @@ pub(crate) fn paused() -> Paused {
 
 mod json;
 
-pub(crate) use json::{converted, encode, json_value, parsable};
+pub(crate) use json::{converted, encode, hold_within, json_value, parsable};
