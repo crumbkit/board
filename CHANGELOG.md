@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.10 (2026-12-03)
+
+- A release installs gitleaks on each runner before its install check, which
+  runs `board put`, so a tag publishes again. `bin/install-gitleaks` pins
+  gitleaks' Intel macOS archive and installs it to `/usr/local/bin`, where
+  board on an Intel Mac looks for it.
 - A plan may answer `gates` none, tightens or loosens, and leaving it out
   answers none. In the development flow, a plan whose paths reach the
   repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan
@@ -157,9 +163,10 @@
   not enabled, is `{unavailable: <code>}`, and `changes` and `evals` are
   unavailable until changes and evals name their project. The type changes
   in place until a project view reads a real build; the capabilities and
-  codes are frozen, except `projects::changes::unlinked` and
-  `projects::evals::unlinked`, which are temporary and go once changes
-  and evals name their project.
+  codes are frozen. The codes `projects::changes::unlinked` and
+  `projects::evals::unlinked` are frozen too, because the released list
+  takes every code Board ships, so they stay listed after changes and
+  evals name their project and `show` stops returning them.
 - Code marks each owed shortcut with a comment that names the obligation
   and the next step, written in docs as `owed: <rule path> - <next step>`.
   `board rules check` gains an `owed` section and fails with
@@ -486,7 +493,14 @@
   build when check names it, and its block gives one line saying what apply
   did, each other step, and each note another machine left that this machine
   has not shown.
-- No manual step is needed for this release.
+- Upgrading: this release needs no step by hand. The first `board upgrade
+  apply`, which the rules mod's session-start hook runs, enables each plugin
+  whose stored schemas are older and raises the board's `min_board` to
+  0.1.10. The first run of this build rebuilds the index once for its new
+  format. Board now needs gitleaks 8.27.0 or later at Homebrew's path,
+  because `board put` scans every write. The crumbkit tap's `board` formula
+  depends on gitleaks, so installing or upgrading Board with `brew` installs
+  it too.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
@@ -661,6 +675,45 @@
   schedule is unchanged.
 - Record schemas gain the shared shapes `Cron`, `Duration`, `TimeZone` and
   `CallName`.
+- A difference in a `changes/conformance/v1` can carry an optional
+  `accepted`, the path of the owner's answer that accepted it, in the
+  change's folder or its repository's project folder. The
+  `design-conformance` check reads that answer and its question itself, so
+  neither needs to be attached, and a record whose differences are all
+  settled passes whatever its `verdict` says. When `accepted` names
+  something else, the check's detail names the difference with a
+  `changes::ux::acceptance_*` code, such as `acceptance_dangling` or
+  `acceptance_elsewhere`.
+- `board put` sends every write to gitleaks before it commits: each file
+  whose text differs from HEAD, each new path, and the commit message. This
+  covers `put` and its batch and file forms, `rm`, `mount add`, `type
+  add`, `plugin enable`, puts through a mount, built-in plugins' writes and
+  the personal board's pending effects and answers. A credential refuses
+  the whole write with `board::put::credential`, which names the path, the
+  gitleaks rule, the line and the JSON pointer, and never prints the
+  value; a finding on lines HEAD already held is ignored. Put runs only
+  the gitleaks at Homebrew's path for the platform, 8.27.0 or later, and
+  never searches `PATH`. When that gitleaks is missing, too old, fails or
+  passes its deadline, the write is refused with `board::put::unscanned`
+  and nothing is written. Autosync's push scan also reads each pushed
+  commit's message and the paths it changes.
+- `board call rules.check` asks `runs.latest` once for each suite that zero
+  rules name, and the runs plugin selects a suite's runs by a range of
+  paths, so a board with many runs answers faster. The output is unchanged.
+- `rules.for-paths` reads the rules and the files once, whatever the number
+  of paths, so `changes next`, `changes brief` and `changes advance` answer
+  faster on a plan with many paths. The output is unchanged.
+- The rules Claude Code mod's session-start block lists one line per rule:
+  its name with up to five of its path globs, or its current usage, and
+  whether it is an obligation. A rule with neither globs nor usage, and a
+  rule whose paths all lie in the board's own record folders, keeps its
+  full requirement. The first edit of a file under any other rule appends
+  that rule's full requirement, and an edit through NotebookEdit does so as
+  Edit and Write do.
+- board-types re-exports the failure document types from crumbkit-client,
+  so reading a failure through board-types refuses what the failure schema
+  forbids, such as a `null` optional field or a label line of 0. Board
+  prints none of these.
 
 ## 0.1.9 (2026-11-29)
 
