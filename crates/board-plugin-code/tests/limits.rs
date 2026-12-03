@@ -142,6 +142,30 @@ def f(input):
 }
 
 #[test]
+fn a_loop_past_a_deadline_equal_to_the_ceiling_is_refused_for_the_deadline_and_a_short_one_returns()
+{
+    let limits = Limits {
+        deadline: Duration::from_millis(300),
+        wall: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let looping = "\
+def f(input):
+    n = 0
+    for i in range(2000000000):
+        n = i % 7
+    return {'n': n}
+";
+    let error = run(looping, &limits).expect_err("the loop is stopped");
+    assert!(
+        matches!(error, RunError::Deadline { .. }),
+        "evaluation alone used the time, so the deadline refuses it: {error}"
+    );
+    let short = "def f(input):\n    return {'n': 1}\n";
+    assert_eq!(run(short, &limits), Ok(json!({"n": 1})));
+}
+
+#[test]
 fn a_capability_timeout_raises_the_deadline_up_to_30_s() {
     let limits = Limits::default();
     assert_eq!(limits.deadline, Duration::from_secs(2));

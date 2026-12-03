@@ -89,16 +89,19 @@ impl Budget {
     }
 
     /// Whether the evaluation time has reached the deadline or the whole
-    /// call the ceiling, remembering the first that did.
+    /// call the ceiling, remembering the first that did. The deadline is
+    /// checked first: the ceiling's clock never pauses, so when a timeout
+    /// makes the deadline equal the ceiling, a run that only evaluated
+    /// reaches both at once and is reported for its evaluation.
     pub(crate) fn passed(&self) -> bool {
         if self.late.get().is_some() {
             return true;
         }
         let running = (self.since.get()).map_or(Duration::ZERO, |since| since.elapsed());
-        let late = if self.started.elapsed() >= self.wall {
-            Some(Late::Wall)
-        } else if self.spent.get() + running >= self.deadline {
+        let late = if self.spent.get() + running >= self.deadline {
             Some(Late::Deadline)
+        } else if self.started.elapsed() >= self.wall {
+            Some(Late::Wall)
         } else {
             None
         };

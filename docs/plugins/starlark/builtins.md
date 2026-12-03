@@ -91,7 +91,9 @@ once the answer that passes it returns. A starlark capability that
 earlier of its own ceiling and its caller's, so nested calls share one
 30 s. A process plugin that `board.call` reaches has its own time limit, so
 one such answer can still carry a call past 30 s. A nested call that
-committed keeps its commit when the ceiling then passes.
+committed keeps its commit when the ceiling then passes. When a `timeout`
+makes the deadline equal the ceiling, a run that passes both while
+evaluating is refused with the deadline's message.
 
 A Starlark error is `run_failed` and a syntax error `code_invalid`, each with
 the line in `fields.line` when starlark gives one. A refused run writes
