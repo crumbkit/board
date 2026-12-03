@@ -162,6 +162,14 @@
         ]
       }
     },
+    "crates/board-plugin-preferences/types/preferences/preference/v1.schema.json": {
+      "shape": "94560a0f9025345a3ce4b532726a42d3d879a31f",
+      "enums": {
+        "/$defs/Priority/enum": [
+          "high"
+        ]
+      }
+    },
     "crates/board-plugin-priorities/types/priorities/list/v1.schema.json": {
       "shape": "1ae102f490a44d51ad0629693648205e55c4bc05"
     },
@@ -14116,6 +14124,612 @@
         ]
       }
     },
+    "preferences.find": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "words"
+          ]
+        ]
+      },
+      "input.words": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "found"
+          ]
+        ]
+      },
+      "output.found": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.found[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "description",
+            "name",
+            "path",
+            "score"
+          ]
+        ]
+      },
+      "output.found[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.found[].description": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.found[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.found[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.found[].score": {
+        "type": [
+          "number"
+        ]
+      }
+    },
+    "preferences.load": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.max_bytes": {
+        "type": [
+          "integer"
+        ]
+      },
+      "input.max_count": {
+        "type": [
+          "integer"
+        ]
+      },
+      "input.role": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "facets",
+            "left_out",
+            "role",
+            "shown",
+            "skipped",
+            "text",
+            "unread"
+          ]
+        ]
+      },
+      "output.facets": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "name",
+            "org",
+            "paths",
+            "repo"
+          ]
+        ]
+      },
+      "output.facets.board": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.facets.name": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.facets.org": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.facets.paths": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.facets.paths[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.facets.repo": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.left_out": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.left_out[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "conflicts",
+            "description",
+            "name",
+            "path"
+          ]
+        ]
+      },
+      "output.left_out[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left_out[].conflicts": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.left_out[].conflicts[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left_out[].description": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left_out[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left_out[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.role": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.shown": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shown[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "conflicts",
+            "description",
+            "name",
+            "path"
+          ]
+        ]
+      },
+      "output.shown[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shown[].conflicts": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.shown[].conflicts[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shown[].description": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shown[].name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.shown[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skipped": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.skipped[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "code",
+            "path"
+          ]
+        ]
+      },
+      "output.skipped[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skipped[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.skipped[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.text": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.unread[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "code",
+            "message"
+          ]
+        ]
+      },
+      "output.unread[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.unread[].message": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "preferences.migrate": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.yes": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "applied",
+            "board",
+            "files",
+            "left",
+            "refused",
+            "typed"
+          ]
+        ]
+      },
+      "output.applied": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "output.board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.files[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "becomes",
+            "path",
+            "scope"
+          ]
+        ]
+      },
+      "output.files[].becomes": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.files[].scope": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.left[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "board",
+            "code",
+            "path"
+          ]
+        ]
+      },
+      "output.left[].board": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.left[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.refused": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.refused[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "path",
+            "why"
+          ]
+        ]
+      },
+      "output.refused[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.refused[].why": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.typed": {
+        "type": [
+          "integer"
+        ]
+      }
+    },
+    "preferences.write": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "description",
+            "name",
+            "text"
+          ]
+        ]
+      },
+      "input.description": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.everywhere": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.new": {
+        "type": [
+          "boolean"
+        ]
+      },
+      "input.priority": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "high"
+        ]
+      },
+      "input.refines": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.replaces": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.roles": {
+        "type": [
+          "array"
+        ]
+      },
+      "input.roles[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.text": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.when": {
+        "type": [
+          "object"
+        ]
+      },
+      "input.when.board": {
+        "type": [
+          "array",
+          "string"
+        ]
+      },
+      "input.when.board[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.when.org": {
+        "type": [
+          "array",
+          "string"
+        ]
+      },
+      "input.when.org[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.when.path": {
+        "type": [
+          "array",
+          "string"
+        ]
+      },
+      "input.when.path[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "input.when.repo": {
+        "type": [
+          "array",
+          "string"
+        ]
+      },
+      "input.when.repo[]": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "name",
+            "path",
+            "replaced"
+          ]
+        ]
+      },
+      "output.name": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.replaced": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
     "priorities.confirm": {
       "input": {
         "type": [
@@ -25215,6 +25829,23 @@
     "plans::withdraw::no_question",
     "plans::withdraw::not_a_question_path",
     "plans::withdraw::not_open",
+    "preferences::board::refused",
+    "preferences::call::bad_input",
+    "preferences::call::unknown_capability",
+    "preferences::migrate::refused",
+    "preferences::record::other_type",
+    "preferences::record::untyped",
+    "preferences::refines::not_found",
+    "preferences::replaces::not_found",
+    "preferences::repo::invalid_record",
+    "preferences::repo::not_found",
+    "preferences::write::multiline",
+    "preferences::write::near_duplicate",
+    "preferences::write::not_narrower",
+    "preferences::write::replaces_and_new",
+    "preferences::write::secret",
+    "preferences::write::when_and_everywhere",
+    "preferences::write::where_unset",
     "priorities::board::refused",
     "priorities::call::bad_input",
     "priorities::call::unknown_capability",

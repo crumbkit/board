@@ -493,7 +493,14 @@
   build when check names it, and its block gives one line saying what apply
   did, each other step, and each note another machine left that this machine
   has not shown.
-- No manual step is needed for this release.
+- Upgrading: this release needs no step by hand. The first `board upgrade
+  apply`, which the rules mod's session-start hook runs, enables each plugin
+  whose stored schemas are older and raises the board's `min_board` to
+  0.1.10. The first run of this build rebuilds the index once for its new
+  format. Board now needs gitleaks 8.27.0 or later at Homebrew's path,
+  because `board put` scans every write. The crumbkit tap's `board` formula
+  depends on gitleaks, so installing or upgrading Board with `brew` installs
+  it too.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
