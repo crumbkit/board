@@ -243,7 +243,8 @@ const CAPABILITIES: [Capability; 26] = [
         name: "pr",
         description: "Write pr.md in the change's directory, a pull request body that says what \
             changes, why, what the tests prove and do not prove, and the evidence, and return the \
-            gh command that would use it.",
+            gh command that would use it, or the URL of the pull request the change already \
+            records.",
         run: pr::pr,
         input: input::<phases::PathInput>,
         output: output::<pr::Output>,
