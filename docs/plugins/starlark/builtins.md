@@ -2,7 +2,9 @@
 
 This file holds detail for docs/plugins/starlark.md. Besides the Starlark
 standard library, plugin code sees `print`, `json`, `set`, `struct` and the
-builtins below. `crates/board-plugin-code` is the only crate that depends on
+builtins below. `json` is Board's own: `json.encode` refuses a value whose
+JSON would pass the heap cap as it writes it, and `json.decode` is
+starlark's. `crates/board-plugin-code` is the only crate that depends on
 starlark; `board.rs` and `time.rs` there define these.
 
 ## board
@@ -10,10 +12,10 @@ starlark; `board.rs` and `time.rs` there define these.
 | Builtin | Gives |
 | --- | --- |
 | `board.records(type = None, under = None, glob = None)` | each record of `type`, under the folder `under`, whose path matches the SQLite GLOB `glob`, in path order, with `path`, `type`, `repo`, `degraded` (Board's code for a degraded record, else None), a frozen `body` and its `blob` |
-| `board.get(path)` | one record as `records` gives it, or None |
+| `board.get(path)` | one record as `records` gives it, or None when no record is there, such as at a folder |
 | `board.refs(path)` | the record's references, resolved with Board's mount rules, as `board refs` reports them; it also takes a record from `get` |
 | `board.put(path, record, expect = None)` | queues a write; `expect` is a blob, `none` or `any`, as `board put --expect` takes it |
-| `board.call(target, input)` | `(output, None)`, or `(None, error)` with the refusal's `code`, `message` and `hint` |
+| `board.call(target, input)` | `(output, None)`, or `(None, error)` with the refusal's `code`, `message` and `hint`; a capability that writes commits at once (see below) |
 | `board.clock()` | `now`, `utc_offset`, `day_start` and `today`, pinned when the call started |
 | `board.context()` | `machine`, `session` (a valid `local_` id from `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`), `remote` (the caller's `origin`), `tier` and `name`; the machine is found only when the code asks |
 | `refuse(code, message, hint = None, fields = None)` | ends the call with the plugin's own refusal, naming `fields`; nothing queued is written |
@@ -24,6 +26,15 @@ code is not under the plugin's own name is `board::plugin::bad_output`. Inside
 a built-in plugin's call, Board's refusal reaches the caller as
 `<plugin>::board::refused` with Board's code in `fields.code`. Each line
 `print` writes is a `board::plugin::printed` warning.
+
+A capability that `board.call` reaches runs and commits at once, before the
+code goes on. Its commits carry the calling plugin's
+`Board-Plugin: <name>@<blob>` trailer, unless the called plugin's own
+starlark code traces them as its own. A process plugin that writes with its
+own `board put` commits without the trailer. Such a commit stays when the
+calling run is refused later, so code that calls a writing capability and
+then refuses leaves that write in the board. Only the owner tier can call a
+capability that writes.
 
 ## time
 
@@ -47,14 +58,25 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | Limit | Value | Refusal |
 | --- | --- | --- |
 | heap, through the cap patch | 64 MiB | `board::plugin::run_memory` |
-| evaluation | 2 s, raised by the capability's `timeout` to at most 30 s | `run_deadline` |
+| evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
 | host data handed in, input included | 32 MiB | `run_host_data` |
 | queued writes | 1,000 | `run_writes` |
-| output | 16 MiB | `run_output` |
+| output, as compact JSON | 16 MiB | `run_output` |
 | call stack | 200 frames | `run_failed` |
 | nested calls | 8, as for every plugin | `board::plugin::too_deep` |
 
+Board writes the JSON of the output, of `json.encode`, and of what
+`board.put`, `board.call` and `refuse` take through a counter that stops at
+the output limit, at the heap cap (counting the heap, the writes already
+queued and the JSON so far) and at the deadline. A value that is small on
+the heap but huge as JSON, such as nested references to one list, is
+refused before its JSON is built: as `run_output` for the output and as
+`run_memory` elsewhere. An input too large for the heap cap is
+`run_memory`.
+
 A Starlark error is `run_failed` and a syntax error `code_invalid`, each with
-the line in `fields.line`. A refused run writes nothing, and the next run in
-the same process starts clean.
+the line in `fields.line`. A refused run writes nothing it queued; a
+writing capability it called keeps its commit. The output schema is checked
+before the queued writes are committed, so `board::plugin::bad_output`
+leaves them unwritten. The next run in the same process starts clean.

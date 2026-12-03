@@ -25,10 +25,13 @@ The code runs in the owner tier when it ships in the binary, equals the
 shipped source, or the owner approved its exact record and source with
 `board plugin review`; otherwise in the lower tier, which calls only
 read-only capabilities. Writes are queued and committed once, as one put
-whose commit ends `Board-Plugin: <name>@<blob>`.
+whose commit ends `Board-Plugin: <name>@<blob>`; a writing capability the
+code calls commits at once with the same trailer.
 
 [starlark/builtins.md](starlark/builtins.md) lists the builtins and the
 limits of a call, [starlark/tiers.md](starlark/tiers.md) what each tier
 reaches and how a review lifts a plugin, and
+[starlark/lifecycle.md](starlark/lifecycle.md) the states of a run and of
+a review with their crash points, and
 [starlark/upkeep.md](starlark/upkeep.md) how the vendored interpreter is kept
 current.

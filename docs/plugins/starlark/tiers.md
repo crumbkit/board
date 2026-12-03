@@ -7,8 +7,9 @@ are committed.
 ## What each tier reaches
 
 Both tiers never sign, see no credential, and never read or write a path
-with a `.board` segment or under `/effects/` or `/orders/`
-(`board::plugin::protected`). Segments compare without case, and a `.` or
+with a `.board` segment, under `/effects/` or `/orders/`, or under the
+`effects/` or `orders/` folder at the root of a mount, such as
+`/repos/team/effects/` (`board::plugin::protected`). Segments compare without case, and a `.` or
 `..` segment is refused too. Both write only the plugin's own types (those of
 the built-in plugin a copy customises, and the types its record lists in
 `writes`) and anything under `/plugins/<name>/data/`; any other type is
@@ -39,8 +40,14 @@ The queued writes commit once the function returns, as one `board put
 one commit or nothing. The commit message ends with the trailer
 `Board-Plugin: <name>@<blob>`, the blob of the source that made the writes,
 so every write traces to the plugin version that made it. A plugin's writes
-keep the call's snapshot expects. A run that ends any other way writes
-nothing.
+keep the call's snapshot expects. The output schema is checked before this
+commit. A run that ends any other way writes nothing it queued.
+
+A capability the code calls with `board.call` is not part of that commit.
+It runs and commits at once, and its commits carry the calling plugin's
+trailer unless the called plugin's own starlark code traces them. A process
+plugin's own `board put` commits without the trailer. When the run is
+refused after the call, the called capability's commit stays.
 
 ## Commands
 

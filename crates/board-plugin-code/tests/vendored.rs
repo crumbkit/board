@@ -1,5 +1,5 @@
 //! The vendored starlark is the release the patches were written for, with
-//! exactly the patches docs/plugins/plugin-code/upkeep.md describes. A change
+//! exactly the patches docs/plugins/starlark/upkeep.md describes. A change
 //! to either patch must change the digest here in the same commit.
 
 use std::path::{Path, PathBuf};

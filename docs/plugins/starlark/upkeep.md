@@ -7,6 +7,11 @@ make it from the crates.io sources, and both are kept in
 `vendor/starlark/patches/`:
 
 - `trim.diff` removes what plugin code must not reach and caps repetition.
+  It also adds `starlark::any::HostState`, the host state a run hands its
+  builtins, with Board's one `unsafe` line:
+  `unsafe impl ProvidesStaticType for HostState<T>`. It is sound because
+  `T: 'static`, so `HostState<T>` is its own static type; a port must
+  check that this still holds.
 - `cap.diff` adds `starlark::values::memory_limit`, a byte budget for the
   thread that evaluates. The arena charges each value and raw block before it
   allocates it; dicts and sets charge 48 bytes for each entry inserted, at 18
@@ -14,6 +19,9 @@ make it from the crates.io sources, and both are kept in
   they are about to build. Its 43 lines in 13 existing files are the charge
   sites.
 
+`vendor/starlark/README.md` names the crates' origin and licence and says
+which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
+License 2.0 text, as the licence asks of a modified copy.
 `crates/board-plugin-code/tests/vendored.rs` pins the vendored versions and
 the SHA-256 of both patches, so a change to either changes its digest there
 in the same commit.
@@ -30,7 +38,10 @@ in the same commit.
    the trim breaks; any other change needs a reason.
 4. Run `crates/board-plugin-code`'s tests. The 13 memory probes in
    `tests/limits.rs` and `tests/probes.star` each must be refused at the cap
-   and the next run must pass, so an uncharged site fails the gate.
+   and the next run must pass, so an uncharged site fails the gate. Two more
+   probes build a value that is small on the heap but huge as JSON; they
+   check that Board's JSON writer (`src/budget.rs`), which sits outside the
+   patch, still refuses it quickly.
 5. Regenerate both patches, update their digests and the version in
    `tests/vendored.rs`, and check `cargo deny check` for the crates the
    release brings.
