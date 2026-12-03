@@ -176,6 +176,20 @@ pub trait Host {
     /// refusal, or the called plugin's, is returned as `board call` prints
     /// it.
     fn call(&self, target: &Target, input: &Value) -> Result<CallReport, Box<Refusal>>;
+    /// Calls `target` as [`Host::call`] does, for the starlark code of the
+    /// plugin `name` whose source is `source`: each commit the call causes
+    /// carries the trailer `Board-Plugin: <name>@<blob>`, unless a plugin it
+    /// reaches traces its own. A host that makes no commit, as a test's
+    /// does, calls as [`Host::call`] does.
+    fn call_traced(
+        &self,
+        target: &Target,
+        input: &Value,
+        _name: &PluginName,
+        _source: &[u8],
+    ) -> Result<CallReport, Box<Refusal>> {
+        self.call(target, input)
+    }
     /// The board that `board --personal` or `board -C <directory>` opens
     /// when the plugin runs it, as the same plugin at the same depth. It
     /// reads each of its mounts at its pin and may write, even when this
@@ -513,23 +527,23 @@ impl Host for Hosted<'_> {
     /// drops them before any other.
     fn call(&self, target: &Target, input: &Value) -> Result<CallReport, Box<Refusal>> {
         let board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        // As bytes, so the input passes the size limit and parse a process
-        // plugin's `board call` reads it through.
-        let called = board.call_sharing(
-            target,
-            input.to_string().as_bytes(),
-            &self.plugins,
-            &self.memo,
-        );
-        // The processes it started, and the snapshots it took, count in
-        // this call's trace.
-        self.board.trace.borrow_mut().fold(board.take_trace());
-        let report = called.map_err(|error| Box::new(error.refusal()))?;
-        report
-            .warnings
-            .iter()
-            .for_each(|line| self.add_warning(line.clone()));
-        Ok(report)
+        self.call_on(&board, target, input)
+    }
+
+    fn call_traced(
+        &self,
+        target: &Target,
+        input: &Value,
+        name: &PluginName,
+        source: &[u8],
+    ) -> Result<CallReport, Box<Refusal>> {
+        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
+        let blob = board.repository().blob_id(source);
+        board.mark_traced(crate::PluginTrailer {
+            name: name.clone(),
+            blob,
+        });
+        self.call_on(&board, target, input)
     }
 
     fn warn(&self, refusal: &Refusal) {

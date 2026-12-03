@@ -8,7 +8,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use board_model::{Code, Fields, LogicalPath, PluginName, Refusal};
-use board_plugin::Target;
+use board_plugin::{CallReport, Target};
 use serde_json::Value;
 
 use super::Settings;
@@ -89,6 +89,9 @@ impl Hosted<'_> {
         if let Some(checkout) = self.board.repositories().checkout() {
             board.read_checkout(checkout.clone());
         }
+        // A call traced for a plugin's starlark code keeps its trailer on
+        // every write the called plugin makes through this host.
+        board.traced.clone_from(&self.board.traced);
         Ok(board)
     }
 
@@ -144,6 +147,32 @@ impl Hosted<'_> {
             .collect::<Vec<_>>()
             .join("\n");
         Ok((board, text))
+    }
+
+    /// Calls `target` with `input` on `board`, opened again from this one.
+    pub(super) fn call_on(
+        &self,
+        board: &Board,
+        target: &Target,
+        input: &Value,
+    ) -> Result<CallReport, Box<Refusal>> {
+        // As bytes, so the input passes the size limit and parse a process
+        // plugin's `board call` reads it through.
+        let called = board.call_sharing(
+            target,
+            input.to_string().as_bytes(),
+            &self.plugins,
+            &self.memo,
+        );
+        // The processes it started, and the snapshots it took, count in
+        // this call's trace.
+        self.board.trace.borrow_mut().fold(board.take_trace());
+        let report = called.map_err(|error| Box::new(error.refusal()))?;
+        report
+            .warnings
+            .iter()
+            .for_each(|line| self.add_warning(line.clone()));
+        Ok(report)
     }
 
     pub(super) fn plugin(&self) -> Result<PluginName, PutError> {

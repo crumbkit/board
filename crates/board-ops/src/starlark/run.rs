@@ -159,7 +159,10 @@ pub fn run(
         },
         clock: clock(host),
     };
-    let mut served = Served { host };
+    let mut served = Served {
+        host,
+        traced: (code.name.parse().ok()).map(|name| (name, code.source.as_bytes())),
+    };
     let function = function.replace('-', "_");
     let finished =
         (Runtime::board().serve(&program, &function, input, setup, &limits, &mut served))

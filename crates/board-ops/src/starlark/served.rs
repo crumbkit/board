@@ -4,16 +4,19 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, LogicalPath, Object, Refusal as BoardRefusal, parse_json};
+use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
 use board_plugin::Target;
 use board_plugin_code::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
 
 use crate::{Absent, Host, Limit, literal};
 
-/// Answers a plugin's asks through `host`.
+/// Answers a plugin's asks through `host`. A call the code makes is
+/// traced as `traced`'s plugin and source, when its name is a plugin name,
+/// so each commit the call causes carries the code's trailer.
 pub(crate) struct Served<'a> {
     pub(crate) host: &'a dyn Host,
+    pub(crate) traced: Option<(PluginName, &'a [u8])>,
 }
 
 /// Board's refusal as the plugin's code sees it.
@@ -197,7 +200,11 @@ impl Serve for Served<'_> {
                     hint: Some("name the capability as <plugin>.<capability>".to_owned()),
                     ..Refusal::default()
                 })?;
-                (self.host.call(&target, &input))
+                let called = match &self.traced {
+                    Some((name, source)) => self.host.call_traced(&target, &input, name, source),
+                    None => self.host.call(&target, &input),
+                };
+                called
                     .map(|report| report.output)
                     .map_err(|refused| refusal(&refused))
             }
