@@ -1,7 +1,11 @@
 //! `grant`: writes one `bypass/grant/v1` for one gate code and one scope.
 //! It refuses before writing anything when the confirmation does not
 //! repeat the code and scope exactly, the reason is shorter than
-//! [`REASON_WORDS`] words, or the code is no gate. An owner, signing or
+//! [`REASON_WORDS`] words, the code is no gate, `change` is not the change
+//! the scope names, a leak grant's `finding` is not the scope's pin, or
+//! `BOARD_SESSION` is not the host's session. A grant counts only once the
+//! board's git history holds it, so on a board that does not commit each
+//! put it says to commit it. An owner, signing or
 //! leak grant first files the owner's question, then writes the grant
 //! naming it, then asks for the owner's signature through a pending effect.
 //! Only that signature admits it; the question tells the owner in /ask.
@@ -18,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::records::{Class, GrantRecord};
+use crate::state::scope_change;
 use crate::{FOLDER, GRANT, refusal, refused};
 
 /// The fewest words a reason holds.
@@ -29,7 +34,8 @@ const DEFAULT_MINUTES: u16 = 60;
 /// The longest a grant counts, in minutes: 24 hours.
 pub(crate) const MOST_MINUTES: u16 = 1440;
 
-/// The variables that name the granting session.
+/// The variables that name the granting session: the one a caller sets,
+/// and the one the host sets.
 pub(crate) const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
 
 /// The project a grant's question is filed under when none is given.
@@ -63,11 +69,13 @@ pub(crate) struct Input {
     #[serde(rename = "for", default, deserialize_with = "optional_whole")]
     #[schemars(rename = "for", range(min = 1, max = 1440))]
     minutes: Option<u16>,
-    /// The change the bypass serves, such as /changes/x.
+    /// The change the bypass serves, such as /changes/x; left out, the
+    /// change the scope names, which it must equal when given.
     #[schemars(regex(pattern = "^/"), extend("format" = "board-path"))]
     change: Option<String>,
     /// For a leak gate, the gitleaks fingerprint or boundary finding id it
-    /// lets through; never the matched text.
+    /// lets through, never the matched text; left out, the pin at the end
+    /// of the scope, which it must equal when given.
     #[schemars(with = "Option<Summary>")]
     finding: Option<String>,
     /// The project the owner's question is filed under; left out, bypass.
@@ -105,10 +113,22 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let class: Class = board_model::bypass_class(&input.gate, &input.scope)
         .expect("checked refuses a code that is no gate")
         .into();
+    let change = given(
+        "change",
+        input.change.as_deref(),
+        scope_change(&input.scope),
+        &input.scope,
+    )?;
+    let finding = if class == Class::Leak {
+        let pin = board_model::bypass_pin(&input.gate, &input.scope);
+        given("finding", input.finding.as_deref(), pin, &input.scope)?
+    } else {
+        input.finding.clone()
+    };
+    let (by, claimed) = session(host)?;
     let now = host.settings().now;
     let minutes = input.minutes.unwrap_or(DEFAULT_MINUTES);
     let until = now + Duration::from_secs(u64::from(minutes) * 60);
-    let by = session(host);
     let mut record = GrantRecord {
         tag: Tag::default(),
         gate: input.gate.clone(),
@@ -116,11 +136,12 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         class,
         reason: input.reason.clone(),
         by,
+        claimed,
         at: utc_seconds(now),
         until: utc_seconds(until),
-        change: input.change.clone(),
+        change,
         question: None,
-        finding: input.finding.clone(),
+        finding,
     };
     if class.signed() {
         record.question = Some(ask(host, &input, &record)?);
@@ -130,16 +151,22 @@ pub(crate) fn grant(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let path = (put.writes.first())
         .map(|written| written.display.to_string())
         .expect("a put of one line writes one path");
-    let (state, effect) = if class.signed() {
-        ("pending", Some(pending(host, &path, &record)?))
+    let (state, effect) = match (class.signed(), put.commit.is_some()) {
+        (true, _) => ("pending", Some(pending(host, &path, &record)?)),
+        (false, true) => ("active", None),
+        (false, false) => ("uncommitted", None),
+    };
+    let commit = if put.commit.is_some() {
+        ""
     } else {
-        ("active", None)
+        "commit the grant first, since this board does not commit each put and a grant counts \
+         only once the board's git history holds it; "
     };
     let next = match &effect {
-        None => "run the refused command again before `until`".to_owned(),
+        None => format!("{commit}run the refused command again before `until`"),
         Some(effect) => format!(
-            "the owner signs with `board answer {effect} approve`, which asks for Touch ID; the \
-             question {} asks him in /ask; then run the refused command again",
+            "{commit}the owner signs with `board answer {effect} approve`, which asks for Touch \
+             ID; the question {} asks him in /ask; then run the refused command again",
             record.question.as_deref().unwrap_or_default()
         ),
     };
@@ -214,13 +241,59 @@ fn checked(input: &Input) -> Result<(), PluginError> {
     Ok(())
 }
 
-/// The session the environment names, as an actor.
-fn session(host: &dyn Host) -> Option<Actor> {
+/// `given` when it equals `named`, `named` when `given` is left out, or
+/// `bypass::grant::<field>_differs` when the two differ.
+fn given(
+    field: &str,
+    given: Option<&str>,
+    named: Option<&str>,
+    scope: &str,
+) -> Result<Option<String>, PluginError> {
+    match (given, named) {
+        (Some(given), Some(named)) if given != named => {
+            let mut differs = refusal(
+                &format!("bypass::grant::{field}_differs"),
+                format!("--{field} is {given}, and the scope {scope} names {named}"),
+                &[(field, given), ("scope", scope)],
+            );
+            differs.hint = Some(format!("leave --{field} out, or pass --{field} {named}"));
+            Err(differs)
+        }
+        (given, named) => Ok(given.or(named).map(str::to_owned)),
+    }
+}
+
+/// The session that grants, as an actor, and whether only the caller's
+/// `BOARD_SESSION` named it. The host's `CLAUDE_CODE_HOST_SESSION_ID`
+/// names it when set, and `BOARD_SESSION` must then equal it.
+fn session(host: &dyn Host) -> Result<(Option<Actor>, bool), PluginError> {
     let environment = &host.settings().environment;
-    let session = (SESSION_VARIABLES.iter())
-        .filter_map(|name| environment.get(name).and_then(|value| value.to_str()))
-        .find(|id| board_plugin::shape::session_id(id))?;
-    Actor::of(Some(session.to_owned()), None, None, None)
+    let named = |name: &str| {
+        (environment.get(name).and_then(|value| value.to_str()))
+            .filter(|id| board_plugin::shape::session_id(id))
+    };
+    let actor = |id: &str| Actor::of(Some(id.to_owned()), None, None, None);
+    match (named(SESSION_VARIABLES[0]), named(SESSION_VARIABLES[1])) {
+        (Some(claimed), Some(host)) if claimed != host => {
+            let mut differs = refusal(
+                "bypass::grant::session_differs",
+                format!(
+                    "{} is {claimed}, and the host names this session {host}; a grant names \
+                     the session that wrote it",
+                    SESSION_VARIABLES[0]
+                ),
+                &[("session", claimed), ("host", host)],
+            );
+            differs.hint = Some(format!(
+                "unset {} or set it to {host}",
+                SESSION_VARIABLES[0]
+            ));
+            Err(differs)
+        }
+        (_, Some(host)) => Ok((actor(host), false)),
+        (Some(claimed), None) => Ok((actor(claimed), true)),
+        (None, None) => Ok((None, false)),
+    }
 }
 
 /// Files the owner's question about `record` through `plans.ask`: its path.

@@ -31,17 +31,24 @@ pub struct GrantRecord {
     /// worse, and what puts it right.
     #[schemars(with = "Prose")]
     pub reason: String,
-    /// The session the environment named when it was granted. Board does
-    /// not verify it; no gate reads it.
+    /// The session that wrote it: `CLAUDE_CODE_HOST_SESSION_ID` when the
+    /// host set it, which `BOARD_SESSION` must then equal, else
+    /// `BOARD_SESSION`. Nothing else, such as a person, is a grant's
+    /// author. Board cannot prove a session id; no gate reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<Actor>,
+    /// True when only `BOARD_SESSION` named `by`, so no host session id
+    /// checked it and it is the caller's claim.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub claimed: bool,
     /// When it was granted.
     #[schemars(with = "Timestamp")]
     pub at: String,
     /// When it stops counting.
     #[schemars(with = "Timestamp")]
     pub until: String,
-    /// The change the bypass serves.
+    /// The change the bypass serves, which is the change the scope names
+    /// when it names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Ref<Change>>")]
     pub change: Option<String>,
@@ -52,7 +59,8 @@ pub struct GrantRecord {
     #[schemars(with = "Option<Ref<Question>>")]
     pub question: Option<String>,
     /// The gitleaks fingerprint or the boundary finding id a leak bypass
-    /// lets through; never the matched text.
+    /// lets through, never the matched text; it equals the pin at the end of
+    /// the scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Summary>")]
     pub finding: Option<String>,

@@ -45,16 +45,20 @@
     },
     "by": {
       "$ref": "#/$defs/Actor",
-      "description": "The session the environment named when it was granted. Board does\nnot verify it; no gate reads it."
+      "description": "The session that wrote it: `CLAUDE_CODE_HOST_SESSION_ID` when the\nhost set it, which `BOARD_SESSION` must then equal, else\n`BOARD_SESSION`. Nothing else, such as a person, is a grant's\nauthor. Board cannot prove a session id; no gate reads it."
     },
     "change": {
-      "description": "The change the bypass serves.",
+      "description": "The change the bypass serves, which is the change the scope names\nwhen it names one.",
       "format": "board-ref",
       "type": "string",
       "x-board-type": [
         "changes/change/v1",
         "changes/change/v2"
       ]
+    },
+    "claimed": {
+      "description": "True when only `BOARD_SESSION` named `by`, so no host session id\nchecked it and it is the caller's claim.",
+      "type": "boolean"
     },
     "class": {
       "description": "Who must approve the bypass, which Board sets from its registry of\ngates.",
@@ -67,7 +71,7 @@
       "type": "string"
     },
     "finding": {
-      "description": "The gitleaks fingerprint or the boundary finding id a leak bypass\nlets through; never the matched text.",
+      "description": "The gitleaks fingerprint or the boundary finding id a leak bypass\nlets through, never the matched text; it equals the pin at the end of\nthe scope.",
       "pattern": "^\\S+( \\S+){0,24}$",
       "type": "string"
     },
