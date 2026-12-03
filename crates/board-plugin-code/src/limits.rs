@@ -12,6 +12,9 @@ pub struct Limits {
     pub heap_bytes: usize,
     /// How long evaluation may run, the module and the function together.
     pub deadline: Duration,
+    /// How long the whole call may take, the host's answers to the
+    /// builtins included, so code that asks the host many times still ends.
+    pub wall: Duration,
     /// Bytes of source.
     pub source_bytes: usize,
     /// Bytes of host data, such as records, handed to the code. The host
@@ -30,6 +33,7 @@ impl Default for Limits {
         Self {
             heap_bytes: 64 << 20,
             deadline: Duration::from_secs(2),
+            wall: MAX_DEADLINE,
             source_bytes: 256 << 10,
             host_data_bytes: 32 << 20,
             queued_writes: 1_000,

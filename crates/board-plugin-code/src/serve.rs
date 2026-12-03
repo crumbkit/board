@@ -146,6 +146,12 @@ pub(crate) struct Bridge {
 #[error("the plugin code's call ended: {0}")]
 pub(crate) struct Stop(String);
 
+/// The run passed its deadline or its ceiling while the host answered; the
+/// run's budget says which.
+#[derive(Debug, thiserror::Error)]
+#[error("the plugin code ran past its deadline or its ceiling")]
+struct Late;
+
 impl Bridge {
     /// Ends the run with `ended`, returning the error that stops the
     /// evaluator.
@@ -195,6 +201,11 @@ impl Bridge {
             self.asks.send(ask).map_err(|_| gone())?;
             self.answers.recv().map_err(|_| gone())?
         };
+        // The ceiling counts the host's time, so a run that asks many
+        // times ends here once it passes.
+        if crate::budget::passed() {
+            return Err(starlark::Error::new_other(Late));
+        }
         let bytes = match &answer {
             Ok(value) => serde_json::to_vec(value).map_or(usize::MAX, |json| json.len()),
             Err(refusal) => refusal.message.len() + refusal.code.len(),

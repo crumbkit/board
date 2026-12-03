@@ -9,7 +9,7 @@ use starlark::eval::Evaluator;
 use starlark::values::memory_limit::{MemoryLimitExceeded, set_depth_limit, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
 
-use crate::budget::{Budget, MAX_DEPTH, Over};
+use crate::budget::{Budget, Late, MAX_DEPTH, Over};
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
 
@@ -36,6 +36,15 @@ pub enum RunError {
     #[error("the plugin code ran past its deadline of {} ms", .deadline.as_millis())]
     Deadline {
         deadline: Duration,
+        line: Option<usize>,
+    },
+    /// The whole call, the host's answers included, passed its ceiling.
+    #[error(
+        "the plugin code's call ran past its ceiling of {} ms, counting the time the host took to answer",
+        .ceiling.as_millis()
+    )]
+    Wall {
+        ceiling: Duration,
         line: Option<usize>,
     },
     #[error("the plugin code failed: {message}")]
@@ -69,7 +78,7 @@ impl RunError {
         match self {
             Self::Code(error) => error.code(),
             Self::Memory { .. } => "board::plugin::run_memory",
-            Self::Deadline { .. } => "board::plugin::run_deadline",
+            Self::Deadline { .. } | Self::Wall { .. } => "board::plugin::run_deadline",
             Self::Failed { .. } => "board::plugin::run_failed",
             Self::Output { .. } => "board::plugin::run_output",
             Self::Tier { code, .. } => code,
@@ -85,6 +94,7 @@ impl RunError {
             Self::Code(error) => error.line(),
             Self::Memory { line, .. }
             | Self::Deadline { line, .. }
+            | Self::Wall { line, .. }
             | Self::Failed { line, .. }
             | Self::Tier { line, .. }
             | Self::Depth { line, .. } => *line,
@@ -295,11 +305,23 @@ fn over_error(over: Over, limits: &Limits, budget: &Budget, line: Option<usize>)
             limit: limits.heap_bytes,
             line,
         },
-        Over::Deadline => RunError::Deadline {
+        Over::Deadline => late_error(budget, line),
+        Over::Depth { limit } => RunError::Depth { limit, line },
+    }
+}
+
+/// The refusal for the clock that ran out, the deadline unless the ceiling
+/// did.
+fn late_error(budget: &Budget, line: Option<usize>) -> RunError {
+    match budget.late() {
+        Some(Late::Wall) => RunError::Wall {
+            ceiling: budget.wall(),
+            line,
+        },
+        Some(Late::Deadline) | None => RunError::Deadline {
             deadline: budget.deadline(),
             line,
         },
-        Over::Depth { limit } => RunError::Depth { limit, line },
     }
 }
 
@@ -315,11 +337,8 @@ fn refused(
     let message = error.without_diagnostic().to_string();
     if let Some(over) = budget.over() {
         over_error(over, limits, budget, line)
-    } else if budget.has_passed() {
-        RunError::Deadline {
-            deadline: budget.deadline(),
-            line,
-        }
+    } else if budget.late().is_some() {
+        late_error(budget, line)
     // The depth patch's memory_limit::catch turns the unwind of `repr` or
     // `str` past the depth limit into an untyped error with this text.
     } else if message.starts_with("depth limit of ") {

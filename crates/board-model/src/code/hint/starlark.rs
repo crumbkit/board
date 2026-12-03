@@ -43,7 +43,7 @@ pub(super) fn starlark(code: Code) -> &'static str {
             "the plugin's starlark code used more than its 64 MiB heap; narrow its input or read fewer records"
         }
         Code::PluginRunDeadline => {
-            "the plugin's starlark code ran past its deadline; narrow its input, or raise its capability's timeout up to 30 seconds"
+            "the plugin's starlark code ran past its deadline, or its whole call past 30 seconds counting the host's answers; narrow its input or ask the host fewer times, or raise its capability's timeout up to 30 seconds"
         }
         Code::PluginRunFailed => {
             "fix the plugin's starlark code at the line the message gives, then check it with board plugin check"

@@ -1,11 +1,14 @@
 //! What one run may spend beyond the heap the cap patch charges: the
-//! evaluation deadline, and the JSON Board writes from the run's values.
+//! evaluation deadline, the wall-clock ceiling on the whole call, and the
+//! JSON Board writes from the run's values.
 //!
 //! [`Runtime::run`](crate::Runtime::run) installs a [`Budget`] on the thread
 //! that evaluates, as the cap patch keeps its byte count per thread. The
 //! deadline counts only time spent evaluating: [`paused`] stops the clock
 //! while the host answers an ask, since a nested call that commits can take
-//! longer than the whole evaluation. [`measure`] writes a value's JSON into
+//! longer than the whole evaluation. The ceiling counts the host's answers
+//! too, so code that asks the host many cheap times still ends.
+//! [`measure`] writes a value's JSON into
 //! a counter that refuses once the bytes pass a limit, the bytes and the
 //! heap together pass the heap cap, or the deadline passes, so a value that
 //! is small on the heap but huge as JSON, such as nested references to one
@@ -44,17 +47,28 @@ pub(crate) enum Over {
     Depth { limit: usize },
 }
 
+/// Which of the run's clocks ran out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Late {
+    /// Evaluation passed the deadline.
+    Deadline,
+    /// The whole call, the host's answers included, passed the ceiling.
+    Wall,
+}
+
 /// The run's deadline clock, its caps, and the bytes of JSON it holds
 /// outside the heap, such as queued writes.
 #[derive(Debug)]
 pub(crate) struct Budget {
     deadline: Duration,
+    wall: Duration,
+    started: Instant,
     heap_bytes: usize,
     /// Evaluation time before the clock last started.
     spent: Cell<Duration>,
     /// When the clock last started, or none while it is paused.
     since: Cell<Option<Instant>>,
-    passed: Cell<bool>,
+    late: Cell<Option<Late>>,
     held: Cell<usize>,
     /// The limit [`measure`] last refused for, which the run reports in
     /// place of the error that stopped the evaluator.
@@ -69,10 +83,12 @@ impl Budget {
     pub(crate) fn new(limits: &Limits) -> Rc<Self> {
         Rc::new(Self {
             deadline: limits.deadline,
+            wall: limits.wall,
+            started: Instant::now(),
             heap_bytes: limits.heap_bytes,
             spent: Cell::new(Duration::ZERO),
             since: Cell::new(Some(Instant::now())),
-            passed: Cell::new(false),
+            late: Cell::new(None),
             held: Cell::new(0),
             over: Cell::new(None),
         })
@@ -89,20 +105,31 @@ impl Budget {
         self.deadline
     }
 
-    /// Whether the evaluation time has reached the deadline, remembering
-    /// that it has.
-    pub(crate) fn passed(&self) -> bool {
-        let running = (self.since.get()).map_or(Duration::ZERO, |since| since.elapsed());
-        let passed = self.spent.get() + running >= self.deadline;
-        if passed {
-            self.passed.set(true);
-        }
-        passed
+    pub(crate) fn wall(&self) -> Duration {
+        self.wall
     }
 
-    /// Whether [`Budget::passed`] ever said so.
-    pub(crate) fn has_passed(&self) -> bool {
-        self.passed.get()
+    /// Whether the evaluation time has reached the deadline or the whole
+    /// call the ceiling, remembering the first that did.
+    pub(crate) fn passed(&self) -> bool {
+        if self.late.get().is_some() {
+            return true;
+        }
+        let running = (self.since.get()).map_or(Duration::ZERO, |since| since.elapsed());
+        let late = if self.started.elapsed() >= self.wall {
+            Some(Late::Wall)
+        } else if self.spent.get() + running >= self.deadline {
+            Some(Late::Deadline)
+        } else {
+            None
+        };
+        self.late.set(late);
+        late.is_some()
+    }
+
+    /// Which clock [`Budget::passed`] found run out, when one did.
+    pub(crate) fn late(&self) -> Option<Late> {
+        self.late.get()
     }
 
     /// The limit [`measure`] refused for, when it refused.
@@ -155,6 +182,16 @@ pub(crate) fn hold(bytes: usize) {
             budget.held.set(budget.held.get().saturating_add(bytes));
         }
     });
+}
+
+/// Whether this thread's run has passed its deadline or its ceiling.
+pub(crate) fn passed() -> bool {
+    CURRENT.with(|current| {
+        current
+            .borrow()
+            .as_ref()
+            .is_some_and(|budget| budget.passed())
+    })
 }
 
 /// Stops the deadline clock of this thread's run until the guard drops.
@@ -322,7 +359,7 @@ fn over_text(over: Over) -> String {
             format!("the value's JSON passed {bytes} bytes, over its limit of {limit} bytes")
         }
         Over::Memory => "the value's JSON would pass the plugin code's memory limit".to_owned(),
-        Over::Deadline => "the plugin code ran past its deadline".to_owned(),
+        Over::Deadline => "the plugin code ran past its deadline or its ceiling".to_owned(),
         Over::Depth { limit } => format!("the value nests more than {limit} levels deep"),
     }
 }

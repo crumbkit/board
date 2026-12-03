@@ -561,3 +561,28 @@ fn output_129_levels_deep_is_refused_as_too_deep_and_output_128_deep_returns() {
         .expect("128 levels return");
     assert_eq!(finished.output, json!({"x": lists(126)}));
 }
+
+#[test]
+fn a_call_whose_host_answers_pass_the_wall_clock_ceiling_is_refused_and_one_within_it_returns() {
+    let limits = Limits {
+        deadline: std::time::Duration::from_millis(200),
+        wall: std::time::Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let asking = |times: usize| {
+        format!(
+            "def f(input):\n    for i in range({times}):\n        board.get('/schedules/a')\n    return {{'ok': True}}\n"
+        )
+    };
+    let started = std::time::Instant::now();
+    let ended = serve_slowly(&asking(100), &limits, 100).expect_err("the ceiling stops it");
+    let took = started.elapsed();
+    assert_eq!(ended.code(), "board::plugin::run_deadline", "{ended}");
+    assert!(ended.to_string().contains("500 ms"), "{ended}");
+    assert!(
+        took < std::time::Duration::from_secs(2),
+        "stopped after {took:?}"
+    );
+    let finished = serve_slowly(&asking(3), &limits, 100).expect("300 ms is within the ceiling");
+    assert_eq!(finished.output, json!({"ok": true}));
+}
