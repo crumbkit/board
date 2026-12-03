@@ -1,7 +1,7 @@
 {
   "$type": "changes/flow/v1",
   "name": "small",
-  "summary": "Build and review a small change that touches no UI or data path, and a lifecycle path only with a lifecycle record, with no plan gate.",
+  "summary": "Build and review a small change that touches no UI, data or gate path, and a lifecycle path only with a lifecycle record, with no plan gate.",
   "stop": {"through": "review"},
   "phases": [
     {
@@ -13,8 +13,8 @@
         {"id": "head", "kind": "field", "field": "head"},
         {"id": "suite-run", "kind": "run", "scope": "full", "waivable": true},
         {"id": "not-small", "kind": "rule-paths",
-         "rules": ["/rules/{repo}/ui-paths", "/rules/{repo}/data-paths"],
-         "remedy": "This change touches a UI or data path, so it needs the development flow: run `board changes reflow --path {change} --flow development`."},
+         "rules": ["/rules/{repo}/ui-paths", "/rules/{repo}/data-paths", "/rules/{repo}/gate-paths"],
+         "remedy": "This change touches a UI, data or gate path, so it needs the development flow: run `board changes reflow --path {change} --flow development`."},
         {"id": "lifecycle-recorded", "kind": "rule-paths",
          "rules": ["/rules/{repo}/lifecycle-paths"],
          "when": {"absent": {"path": "/changes/{name}/lifecycle", "type": "changes/lifecycle/v1"}},
