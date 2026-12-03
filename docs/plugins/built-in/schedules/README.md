@@ -51,6 +51,4 @@ in the board's own `/tasks/` or a mounted repository's, files one with
 `tasks.add` when none is open, and closes it with `tasks.done --push false`
 once the latest slot has a run, as autosync keeps a failing board's task.
 A refused write leaves runs untouched and is listed in `failures`, so a
-later apply files the rest. A board's copy in the lower tier cannot call
-`tasks.add`, so its apply is refused with `board::plugin::write_call` in
-`fields.code`.
+later apply files the rest.
