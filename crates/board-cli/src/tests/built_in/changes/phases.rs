@@ -142,6 +142,7 @@ fn next_reads_the_gate_from_the_plan_file_and_says_what_to_do() {
             ("task", "pass"),
             ("route", "pass"),
             ("lifecycle-declared", "pass"),
+            ("gates-declared", "pass"),
             ("obligations", "pass"),
         ])
     );

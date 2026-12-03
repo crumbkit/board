@@ -105,6 +105,10 @@ clap_complete = { version = "=4.6.11", features = ["unstable-dynamic"] }
 # checks run against the built binary.
 crumbkit = { version = "0.6.0", default-features = false }
 crumbkit-test = { version = "0.6.0", default-features = false }
+# crumbkit-client holds the failure document types that board-types
+# re-exports. Its default build depends on serde alone, so board-types stays
+# buildable with serde and this crate.
+crumbkit-client = { version = "0.6.4", default-features = false }
 # crumbkit-process runs every child that Board's plugins and sync start, and
 # its `forward` feature, which board-plugin enables, forwards stop signals to
 # their groups.
