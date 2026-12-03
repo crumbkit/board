@@ -69,10 +69,13 @@ its owner checks stay unmet.
    descriptor of the folder above it, and reads the file's size and bytes
    through the file's own descriptor (`board_plugin::descriptor::read_below`).
    A rename or a link made after the open changes nothing read. Board
-   compares each one's `st_dev` with the folder above it, so a disk image
-   or another file system mounted over the home, `.config` or
-   `.config/board`, which an unprivileged user can attach with `hdiutil`
-   or in a user namespace, cannot hide the file.
+   compares each one's `st_dev`, and on Linux its mount id from `statx`,
+   with the folder above it, so a disk image, another file system or a
+   bind mount over the home, `.config` or `.config/board`, which an
+   unprivileged user can attach with `hdiutil` or in a user namespace,
+   cannot hide the file. On Linux, a run whose `/proc/self/uid_map` is not
+   the first user namespace's map, or cannot be read from procfs, reads
+   every board on, since that namespace's own mounts could hide the file.
 2. A missing file or folder reads every board off, and so does a file that
    lists no board. A missing folder or file reads off only when every
    folder above it lies on its parent's device.
@@ -221,7 +224,8 @@ checks. A mount written and removed again between the reading and
 | --- | --- | --- | --- | --- |
 | signed-rounds.json | the owner (signing-files) | all off | all on, `changes::signed_rounds::unreadable` | the owner's file |
 | `.config/board` folder | the owner | all off | all on | the owner's file |
-| a mount on the home, `.config` or `.config/board` | any user (`hdiutil`, a user namespace) | n/a | all on, `changes::signed_rounds::unreadable`, names the mount point | all on |
+| a mount on the home, `.config` or `.config/board`, a bind mount included | any user (`hdiutil`, a user namespace) | n/a | all on, `changes::signed_rounds::unreadable`, names the mount point | all on |
+| a Linux user namespace other than the first | any user (`unshare -U`) | n/a | all on, `changes::signed_rounds::unreadable` | all on |
 | passwd entry | root; any process can make its own lookup fail | all on; no signer either | all on | not by agents |
 | `DYLD_` variables, `LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH` | the caller | file read | all on, `changes::signed_rounds::unreadable` | all on |
 | `HOME`, XDG variables, index cache, records in boards | the caller | not read | not read | no effect |
@@ -305,7 +309,10 @@ check's detail and remedy name the board's state.
   themselves. Such a run reads off outside the sending effects, and its
   advances cannot be merged by Board on unsigned answers.
 - A mount above the folder that holds the owner's home is not seen; the
-  tests stub device numbers and attach no disk image.
+  tests stub device numbers and mount ids and attach no disk image or
+  bind mount. On Linux, a forged procfs mounted over `/proc` could show
+  the first namespace's uid map; the mount id check still sees a bind
+  mount on the way to the file.
 - `gh` and `git` run directly, outside Board, are logged in as the owner
   and can push to the default branch or merge a pull request whatever
   signed rounds say. Only a GitHub ruleset on the default branch closes

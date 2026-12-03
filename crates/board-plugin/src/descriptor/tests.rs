@@ -5,7 +5,7 @@
 
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 
-use super::{Opened, Unread, identity, read_below, read_below_as, read_in, walked};
+use super::{Opened, Place, Unread, identity, read_below, read_below_as, read_in, walked};
 
 fn write(path: &std::path::Path, bytes: &[u8]) {
     std::fs::write(path, bytes).unwrap();
@@ -176,10 +176,77 @@ fn owners_file() -> (tempfile::TempDir, std::path::PathBuf) {
     (top, file)
 }
 
-/// A device report that puts the folder or file whose path ends in
+/// A place report that puts the folder or file whose path ends in
 /// `mounted` on device 7 and leaves every other where it is.
-fn mounted_at(mounted: &'static str) -> impl Fn(&std::path::Path, u64) -> u64 {
-    move |path, device| if path.ends_with(mounted) { 7 } else { device }
+fn mounted_at(mounted: &'static str) -> impl Fn(&std::path::Path, Place) -> Place {
+    move |path, place| {
+        if path.ends_with(mounted) {
+            Place { device: 7, ..place }
+        } else {
+            place
+        }
+    }
+}
+
+/// A place report that puts the folder or file whose path ends in `bound`
+/// on mount 7 of the same device, as a Linux bind mount of a folder on the
+/// same file system leaves it, and every other where it is.
+fn bound_at(bound: &'static str) -> impl Fn(&std::path::Path, Place) -> Place {
+    move |path, place| {
+        if path.ends_with(bound) {
+            Place { mount: 7, ..place }
+        } else {
+            place
+        }
+    }
+}
+
+/// Reviewers A6 and B6: on Linux, a bind mount made in an unprivileged user
+/// and mount namespace keeps the file system's device, so the device
+/// check missed it. Each of the home, `.config`, `.config/board` and the
+/// file on another mount than the folder above it is refused, naming it,
+/// and a missing folder below one names it too. The twin: with every
+/// component on one mount the file is read.
+#[test]
+fn a_component_on_another_mount_of_the_same_device_is_mounted_and_on_one_mount_the_file_is_read() {
+    let (_top, file) = owners_file();
+    for bound in ["owner", ".config", "board", "list.json"] {
+        match read_below_as(&file, 3, 10, &bound_at(bound)) {
+            Err(Unread::Mounted(point)) => assert!(point.ends_with(bound), "{point:?}"),
+            other => panic!("{bound}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        read_below_as(&file, 3, 10, &|_, place| place).unwrap(),
+        b"[]"
+    );
+    std::fs::remove_file(&file).unwrap();
+    match read_below_as(&file, 3, 10, &bound_at("board")) {
+        Err(Unread::Mounted(point)) => assert!(point.ends_with("board"), "{point:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        read_below_as(&file, 3, 10, &|_, place| place),
+        Err(Unread::Missing)
+    ));
+}
+
+/// On Linux each folder's mount id comes from statx, so the walk can tell
+/// a bind mount from its parent: `/proc` is on another mount than `/`, and
+/// two folders made in one temporary folder share its mount.
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_folder_reports_its_mount_and_folders_on_one_mount_report_the_same() {
+    let at = |path: &std::path::Path| {
+        let opened = rustix::fs::open(path, super::FOLDER, rustix::fs::Mode::empty()).unwrap();
+        super::place_of(&opened).unwrap()
+    };
+    assert_ne!(at("/".as_ref()).mount, at("/proc".as_ref()).mount);
+    let top = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(top.path().join("a/b")).unwrap();
+    let (a, b) = (at(&top.path().join("a")), at(&top.path().join("a/b")));
+    assert_eq!(a, b);
+    assert_ne!(a.mount, 0);
 }
 
 /// Reviewer B5's probe: a disk image mounted over the owner's home,
@@ -198,7 +265,7 @@ fn a_component_on_another_device_than_the_folder_above_it_is_mounted_and_on_one_
         }
     }
     assert_eq!(
-        read_below_as(&file, 3, 10, &|_, device| device).unwrap(),
+        read_below_as(&file, 3, 10, &|_, place| place).unwrap(),
         b"[]"
     );
     assert_eq!(read_below(&file, 3, 10).unwrap(), b"[]");
@@ -216,7 +283,7 @@ fn a_missing_folder_below_a_mount_names_the_mount_and_below_one_device_is_missin
         other => panic!("{other:?}"),
     }
     assert!(matches!(
-        read_below_as(&file, 3, 10, &|_, device| device),
+        read_below_as(&file, 3, 10, &|_, place| place),
         Err(Unread::Missing)
     ));
 }

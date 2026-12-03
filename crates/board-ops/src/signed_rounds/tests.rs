@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use board_plugin::descriptor::Place;
 use serde_json::{Value, json};
 
 use super::git::{Sharing, sharing_within};
@@ -836,7 +837,13 @@ fn a_reading_in_a_sending_effect_names_the_effect_and_one_outside_it_names_none(
 /// What the owner's file of `fixture` says when each folder or file whose
 /// path ends in `mounted` reports device 7, as a mount there would.
 fn read_mounted(fixture: &Fixture, mounted: &str, root: &Path) -> SignedRounds {
-    let device = |path: &Path, device: u64| if path.ends_with(mounted) { 7 } else { device };
+    let device = |path: &Path, place: Place| {
+        if path.ends_with(mounted) {
+            Place { device: 7, ..place }
+        } else {
+            place
+        }
+    };
     let file = fixture.file();
     let listed = super::file::listed_as(&file, &device);
     SignedRounds::judge(&file, listed, &Root::open(root))
@@ -892,4 +899,51 @@ fn the_file_binds_the_sending_effects_while_it_lists_a_board_or_cannot_be_truste
     let doubtful = fixture.file().binding().unwrap();
     assert!(doubtful.contains("does not parse"), "{doubtful}");
     assert!(SignedRoundsFile::at(None).binding().is_some());
+}
+
+/// Reviewer B6's medium: on Linux a bind mount over the owner's home,
+/// `.config` or `.config/board` keeps the device, so only its mount id
+/// shows it. A folder on another mount of the same device reads every
+/// board on as unreadable, naming it. The twin: on one mount a missing
+/// file reads off.
+#[test]
+fn a_config_folder_on_another_mount_of_the_same_device_reads_every_board_on_and_on_one_mount_a_missing_file_reads_off()
+ {
+    let fixture = Fixture::new();
+    std::fs::create_dir_all(fixture.folder()).unwrap();
+    let file = fixture.file();
+    for bound in [".config", "board"] {
+        let place = |path: &Path, place: Place| {
+            if path.ends_with(bound) {
+                Place { mount: 7, ..place }
+            } else {
+                place
+            }
+        };
+        let listed = super::file::listed_as(&file, &place);
+        let read = SignedRounds::judge(&file, listed, &Root::open(&fixture.other));
+        assert!(read.on && read.unreadable, "{bound}: {read:?}");
+        assert!(read.doubt.unwrap_or_default().contains(bound), "{bound}");
+    }
+    let listed = super::file::listed_as(&file, &|_, place| place);
+    let read = SignedRounds::judge(&file, listed, &Root::open(&fixture.other));
+    assert!(!read.on && read.doubt.is_none(), "{read:?}");
+}
+
+/// Reviewers A6 and B6: in a user namespace other than the first, which an
+/// unprivileged process can enter on Linux, its own mounts can hide the
+/// file, so a uid map other than the first namespace's, or one Board cannot
+/// read, reads every board on. The twin: the first namespace's map trusts
+/// the walk.
+#[test]
+fn a_uid_map_other_than_the_first_namespaces_reads_every_board_on_and_the_first_namespaces_does_not()
+ {
+    let first = "         0          0 4294967295\n";
+    assert_eq!(super::file::namespaced(Ok(first.to_owned())), None);
+    let inner = super::file::namespaced(Ok("         0       1000          1\n".to_owned()));
+    assert!(inner.unwrap().contains("user namespace"));
+    let two = format!("{first}{first}");
+    assert!(super::file::namespaced(Ok(two)).is_some());
+    let unread = super::file::namespaced(Err("it is not on procfs".to_owned()));
+    assert!(unread.unwrap().contains("it is not on procfs"));
 }

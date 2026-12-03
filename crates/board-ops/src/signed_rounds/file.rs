@@ -2,12 +2,14 @@
 //! its folder and read through the file's own descriptor, so a rename or a
 //! link made after the open changes nothing read. Board walks to it from
 //! the folder above the owner's home, through the home, `.config` and
-//! `.config/board`, and a folder on another device than the one above it,
-//! as a disk image attached over it makes it, reads every board on.
+//! `.config/board`, and a folder on another device or, on Linux, another
+//! mount than the one above it, as a disk image or a bind mount over it
+//! makes it, reads every board on. On Linux, so does a run in a user
+//! namespace other than the first, whose own mounts could hide the file.
 
 use std::path::Path;
 
-use board_plugin::descriptor::{self, Unread};
+use board_plugin::descriptor::{self, Place, Unread};
 use serde::Deserialize;
 
 use super::{Entry, FILE_TYPE, Listed, MOST_BOARDS, MOST_BYTES, Named, SignedRoundsFile};
@@ -28,13 +30,13 @@ const LEVELS: usize = 3;
 
 /// What `file` says.
 pub(super) fn listed(file: &SignedRoundsFile) -> Listed {
-    listed_as(file, &|_, device| device)
+    listed_as(file, &|_, place| place)
 }
 
-/// [`listed`], taking each folder's device as `device` reports it from its
-/// path and its `st_dev`, as `descriptor::read_below_as` does; tests stub a
-/// mount with it.
-pub(super) fn listed_as(file: &SignedRoundsFile, device: &dyn Fn(&Path, u64) -> u64) -> Listed {
+/// [`listed`], taking each folder's place as `place` reports it from its
+/// path and its device and mount, as `descriptor::read_below_as` does;
+/// tests stub a mount with it.
+pub(super) fn listed_as(file: &SignedRoundsFile, place: &dyn Fn(&Path, Place) -> Place) -> Listed {
     let path = match &file.named {
         Named::At(path) => path,
         Named::Unnamed => {
@@ -57,7 +59,10 @@ pub(super) fn listed_as(file: &SignedRoundsFile, device: &dyn Fn(&Path, u64) -> 
             );
         }
     };
-    match descriptor::read_below_as(path, LEVELS, MOST_BYTES, device) {
+    if let Some(why) = confined() {
+        return Listed::Doubtful(why);
+    }
+    match descriptor::read_below_as(path, LEVELS, MOST_BYTES, place) {
         Ok(bytes) => parsed(&bytes),
         Err(Unread::Missing) => Listed::Missing(format!(
             "there is no file at {}, so no board's owner checks need signed rounds",
@@ -67,14 +72,49 @@ pub(super) fn listed_as(file: &SignedRoundsFile, device: &dyn Fn(&Path, u64) -> 
             "holds {bytes} bytes, more than the {MOST_BYTES} it may"
         )),
         Err(Unread::Mounted(point)) => Listed::Doubtful(format!(
-            "cannot be trusted: {} is on another device than the folder above it, as a disk \
-             image or another file system mounted there makes it, and a mount can hide the \
-             file; detach what is mounted at {}",
+            "cannot be trusted: {} is on another device or mount than the folder above it, as \
+             a disk image, another file system or a bind mount there makes it, and a mount can \
+             hide the file; detach what is mounted at {}",
             point.display(),
             point.display()
         )),
         Err(unread) => Listed::Doubtful(format!("cannot be read: {unread}")),
     }
+}
+
+/// Why Board cannot trust the walk to the file because it runs in a user
+/// namespace other than the first, given its uid map as read; none in the
+/// first namespace.
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    expect(dead_code, reason = "only Linux has user namespaces")
+)]
+pub(super) fn namespaced(map: Result<String, String>) -> Option<String> {
+    match map {
+        Ok(text) if text.split_whitespace().eq(["0", "0", "4294967295"]) => None,
+        Ok(text) => Some(format!(
+            "cannot be trusted: Board runs in a user namespace other than the first (its uid \
+             map is {:?}), whose own mounts can hide the file; run Board outside that namespace",
+            text.trim()
+        )),
+        Err(why) => Some(format!(
+            "cannot be trusted: Board cannot read its uid map ({why}), so it cannot tell whether \
+             it runs in a user namespace whose own mounts can hide the file"
+        )),
+    }
+}
+
+/// On Linux, why a run in a user namespace other than the first cannot
+/// trust the walk ([`namespaced`]).
+#[cfg(target_os = "linux")]
+fn confined() -> Option<String> {
+    namespaced(descriptor::uid_map().map_err(|unread| unread.to_string()))
+}
+
+/// Elsewhere none: a mount there gives a new device, which the walk sees.
+#[cfg(not(target_os = "linux"))]
+fn confined() -> Option<String> {
+    None
 }
 
 /// What the file's `bytes` say.

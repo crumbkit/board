@@ -28,8 +28,9 @@ pub enum Unread {
     /// The file holds more bytes than the limit: how many it holds.
     TooLarge(u64),
     /// This folder or file, below the folder a walk starts from, is on
-    /// another device than the folder above it: a mount point, such as a
-    /// disk image attached over it, which can hide what is below it.
+    /// another device or, on Linux, another mount than the folder above
+    /// it: a mount point, such as a disk image attached over it or a bind
+    /// mount, which can hide what is below it.
     Mounted(PathBuf),
     /// Any other failure to open or read.
     Io(io::Error),
@@ -46,7 +47,7 @@ impl std::fmt::Display for Unread {
             Self::TooLarge(bytes) => write!(formatter, "it holds {bytes} bytes"),
             Self::Mounted(point) => write!(
                 formatter,
-                "{} is on another device than the folder above it, so something is mounted there",
+                "{} is on another device or mount than the folder above it, so something is mounted there",
                 point.display()
             ),
             Self::Io(error) => write!(formatter, "it cannot be read: {error}"),
@@ -107,23 +108,34 @@ pub fn read_in(folder: &Path, name: &str, most: u64) -> Result<Vec<u8>, Unread> 
 /// from the folder `levels` folders above the file's own folder down to
 /// the file: each folder below that one, and then the file, is opened
 /// without following a symbolic link through the descriptor of the folder
-/// above it, and each must be on the same device as the folder above it.
-/// One that is not is [`Unread::Mounted`], so a disk image attached over a
-/// folder on the way cannot hide the file. A missing folder or file is
-/// [`Unread::Missing`] only when every one above it is on its parent's
-/// device. The walk's first folder is opened as its path leads, links and
+/// above it, and each must be in the same [`Place`] as the folder above it:
+/// on the same device and, on Linux, reached through the same mount. One
+/// that is not is [`Unread::Mounted`], so neither a disk image attached
+/// over a folder on the way nor a Linux bind mount can hide the file. A
+/// missing folder or file is [`Unread::Missing`] only when every one above
+/// it is in its parent's place. The walk's first folder is opened as its path leads, links and
 /// all.
 pub fn read_below(path: &Path, levels: usize, most: u64) -> Result<Vec<u8>, Unread> {
-    read_below_as(path, levels, most, &|_, device| device)
+    read_below_as(path, levels, most, &|_, place| place)
 }
 
-/// [`read_below`], taking each folder's and the file's device as `device`
-/// reports it from its path and its `st_dev`; tests stub a mount with it.
+/// Where a folder or file lies: its file system's device, and on Linux
+/// the id of the mount it is reached through, which a bind mount of a
+/// folder on the same file system changes while the device stays. Other
+/// systems report mount 0, since a mount there gives a new device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub device: u64,
+    pub mount: u64,
+}
+
+/// [`read_below`], taking each folder's and the file's place as `place`
+/// reports it from its path and its [`Place`]; tests stub a mount with it.
 pub fn read_below_as(
     path: &Path,
     levels: usize,
     most: u64,
-    device: &dyn Fn(&Path, u64) -> u64,
+    place: &dyn Fn(&Path, Place) -> Place,
 ) -> Result<Vec<u8>, Unread> {
     let too_short = || {
         Unread::Io(io::Error::new(
@@ -143,10 +155,8 @@ pub fn read_below_as(
     let Some((file, folders)) = names.split_last() else {
         return Err(too_short());
     };
-    let stat_of = |at: &OwnedFd, path: &Path| -> Result<u64, Unread> {
-        let stat = rustix::fs::fstat(at).map_err(|errno| Unread::Io(errno.into()))?;
-        Ok(device(path, self::device(stat.st_dev)))
-    };
+    let stat_of =
+        |at: &OwnedFd, path: &Path| -> Result<Place, Unread> { Ok(place(path, place_of(at)?)) };
     let mut at =
         rustix::fs::open(top, FOLDER, Mode::empty()).map_err(|errno| unread(errno, true))?;
     let mut walked = top.to_path_buf();
@@ -169,6 +179,60 @@ pub fn read_below_as(
         return Err(Unread::Mounted(walked));
     }
     Opened(opened).read(most)
+}
+
+/// The place of the folder or file `at` is open on. On Linux the mount id
+/// comes from `statx` with `STATX_MNT_ID` (Linux 5.8); a kernel that does
+/// not report it is an [`Unread::Io`], so the file reads as unreadable.
+#[cfg(target_os = "linux")]
+fn place_of(at: &OwnedFd) -> Result<Place, Unread> {
+    use rustix::fs::{AtFlags, StatxFlags};
+    let io = |errno: Errno| Unread::Io(errno.into());
+    let flags = AtFlags::EMPTY_PATH | AtFlags::SYMLINK_NOFOLLOW;
+    let mask = StatxFlags::MNT_ID;
+    let stat = rustix::fs::statx(at, "", flags, mask).map_err(io)?;
+    if stat.stx_mask & StatxFlags::MNT_ID.bits() == 0 {
+        return Err(Unread::Io(io::Error::other(
+            "the kernel reports no mount id, so a bind mount on the way cannot be seen",
+        )));
+    }
+    let raw = rustix::fs::fstat(at).map_err(io)?.st_dev;
+    Ok(Place {
+        device: device(raw),
+        mount: stat.stx_mnt_id,
+    })
+}
+
+/// The place of the folder or file `at` is open on: its device, and mount
+/// 0, since a mount on these systems gives a new device.
+#[cfg(not(target_os = "linux"))]
+fn place_of(at: &OwnedFd) -> Result<Place, Unread> {
+    let stat = rustix::fs::fstat(at).map_err(|errno| Unread::Io(errno.into()))?;
+    Ok(Place {
+        device: device(stat.st_dev),
+        mount: 0,
+    })
+}
+
+/// This process's uid map, `/proc/self/uid_map`, read through one
+/// descriptor that must be on procfs, so a plain file mounted in its place
+/// is refused. The first user namespace's map is `0 0 4294967295`.
+#[cfg(target_os = "linux")]
+pub fn uid_map() -> Result<String, Unread> {
+    /// procfs's magic number, `PROC_SUPER_MAGIC`.
+    const PROC: u64 = 0x9fa0;
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let opened = rustix::fs::open("/proc/self/uid_map", flags, Mode::empty())
+        .map_err(|errno| unread(errno, false))?;
+    let system = rustix::fs::fstatfs(&opened).map_err(|errno| Unread::Io(errno.into()))?;
+    let magic = u64::try_from(i128::from(system.f_type) & 0xffff_ffff).unwrap_or(0);
+    if magic != PROC {
+        return Err(Unread::Io(io::Error::other(
+            "/proc/self/uid_map is not on procfs",
+        )));
+    }
+    let bytes = Opened(opened).read(4096)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// A folder's device and inode, and the name of the file system it is on,
