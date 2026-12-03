@@ -65,8 +65,8 @@ Examples:
     /// Check that a plugin's starlark code parses and defines each capability.
     #[command(after_help = "\
 Examples:
-  board plugin check --name tally
-  board plugin check --name tally --json")]
+  board plugin check --name count
+  board plugin check --name count --json")]
     Check {
         /// The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships.
         #[arg(long)]
@@ -75,8 +75,8 @@ Examples:
     /// Ask the owner to approve a board's plugin, lifting it to the owner tier.
     #[command(after_help = "\
 Examples:
-  board plugin review --name tally
-  board plugin review --name tally --json")]
+  board plugin review --name count
+  board plugin review --name count --json")]
     Review {
         /// The board's plugin at `/plugins/<name>/`.
         #[arg(long)]
@@ -85,8 +85,8 @@ Examples:
     /// Run a capability of a board's own plugin.
     #[command(after_help = "\
 Examples:
-  board plugin run --name tally --capability tally
-  board plugin run --name tally --capability tally --input '{\"n\": 2}' --json")]
+  board plugin run --name count --capability count
+  board plugin run --name count --capability count --input '{\"n\": 2}' --json")]
     Run {
         /// The board's plugin at `/plugins/<name>/`.
         #[arg(long)]

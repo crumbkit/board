@@ -148,8 +148,8 @@ const ALLOW: &[Allow] = &[
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
     ),
-    Allow::example("plugin review", &["--name", "tally"], NO_REVIEW),
-    Allow::example("plugin review", &["--name", "tally", "--json"], NO_REVIEW),
+    Allow::example("plugin review", &["--name", "count"], NO_REVIEW),
+    Allow::example("plugin review", &["--name", "count", "--json"], NO_REVIEW),
     Allow::example("serve", &[], SERVES),
     Allow::example("serve", &["--idle", "2m"], SERVES),
     Allow::example("ui open", &["/bindings/review"], SERVES),
@@ -220,8 +220,8 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
         )
         // A board's own plugin, so `plugin check` and `plugin run` have
         // starlark code to read.
-        .write("plugins/tally/plugin.json", Item::File(TALLY))
-        .write("plugins/tally/main.star", Item::File(TALLY_SOURCE))
+        .write("plugins/count/plugin.json", Item::File(COUNT))
+        .write("plugins/count/main.star", Item::File(COUNT_SOURCE))
         .identified();
     // The board follows a remote that holds its files in one commit, which
     // `sync` checks out; the mount pointer names a directory of this run,
@@ -258,13 +258,13 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
     Suite::new(build).examples(examples).run(Check::Examples);
 }
 
-/// The record of the fixture board's own plugin `tally`, which counts the
+/// The record of the fixture board's own plugin `count`, which counts the
 /// board's tasks.
-const TALLY: &str = r#"{"$type": "board/plugin/v1", "summary": "Count the board's tasks.", "capabilities": [{"name": "tally", "description": "Count the tasks, plus n.", "input": {"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": false}, "output": {"type": "object", "required": ["count"]}, "read_only": true}]}"#;
+const COUNT: &str = r#"{"$type": "board/plugin/v1", "summary": "Count the board's tasks.", "capabilities": [{"name": "count", "description": "Count the tasks, plus n.", "input": {"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": false}, "output": {"type": "object", "required": ["count"]}, "read_only": true}]}"#;
 
-/// The starlark source of `tally`.
-const TALLY_SOURCE: &str = "\
-def tally(input):
+/// The starlark source of `count`.
+const COUNT_SOURCE: &str = "\
+def count(input):
     return {'count': len(board.records(type = 'lr/task/v1')) + input.get('n', 0)}
 ";
 

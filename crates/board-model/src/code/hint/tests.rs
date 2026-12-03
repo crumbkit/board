@@ -151,25 +151,25 @@ fn each_starlark_code_reads_back_from_its_spelling_and_its_hint_names_the_plugin
 fn a_starlark_hint_given_the_plugin_names_a_command_that_parses_and_the_generic_hint_names_no_placeholder_command()
  {
     let fields = Fields {
-        plugin: Some("tally".parse().unwrap()),
+        plugin: Some("count".parse().unwrap()),
         ..Fields::default()
     };
     for (spelling, command) in [
         (
             "board::plugin::code_invalid",
-            "`board plugin check --name tally`",
+            "`board plugin check --name count`",
         ),
         (
             "board::plugin::run_failed",
-            "`board plugin check --name tally`",
+            "`board plugin check --name count`",
         ),
         (
             "board::plugin::code_exists",
-            "`board get /plugins/tally/plugin`",
+            "`board get /plugins/count/plugin`",
         ),
         (
             "board::plugin::undeclared_write",
-            "`board get /plugins/tally/plugin`",
+            "`board get /plugins/count/plugin`",
         ),
     ] {
         let text = Code::parse(spelling).unwrap().hint(&fields);

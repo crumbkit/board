@@ -34,10 +34,10 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("plugin enable", &[], &["tasks"]),
     ("plugin copy", &["--name", "schedules"], &[]),
     ("plugin check", &["--name", "schedules"], &[]),
-    ("plugin review", &["--name", "tally"], &[]),
+    ("plugin review", &["--name", "count"], &[]),
     (
         "plugin run",
-        &["--name", "tally", "--capability", "tally"],
+        &["--name", "count", "--capability", "count"],
         &[],
     ),
     ("type add", &[], &["notes/note/v1"]),

@@ -1257,14 +1257,14 @@ fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
     };
     let ran = Hosting {
         returned: CodeRan {
-            name: "tally".to_owned(),
-            capability: "tally".to_owned(),
+            name: "count".to_owned(),
+            capability: "count".to_owned(),
             tier: Tier::Lower,
             output: serde_json::json!({"count": 1}),
         },
         warnings: Vec::new(),
     };
-    let name = "tally".parse().unwrap();
+    let name = "count".parse().unwrap();
     let words = |verb| vec!["plugin", verb];
     vec![
         (
