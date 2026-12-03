@@ -24,8 +24,8 @@ bound record is edited.
 ## When an approval lapses
 
 An approval lapses when a later revision changes the plan's `answers` or
-its Outcome, Out of scope, UX or Data section; ask again with `changes
-ask`. As a reviewer, flag a routine rewrite that alters what the owner
+its Outcome, Out of scope, UX, Data or Gate changes section; ask again
+with `changes ask`. As a reviewer, flag a routine rewrite that alters what the owner
 approved.
 
 Owner checks read an option's typed fields, never its words: `approves`

@@ -30,7 +30,51 @@
   `printed` and `customised`.
 - The first command after the upgrade builds a new index, since
   `board/plugin/v1` is a known record type; nothing needs running by hand.
+- Enabling a renamed plugin by its current name, on a board whose
+  `.board/board.json` lists only a former name (such as `attention` for
+  `orders`, or `controls` for `rules`), now writes the current name in
+  place of the former entry, so the `board::plugin::former_name` warning
+  stops. `upgrade apply` does the same when it enables such a plugin. The
+  warning now says that enabling the plugin writes its name in place of
+  the former one.
+- `changes pr` writes pr.md also for a change that already records a pull
+  request. Before, it returned the path of pr.md and the pull request's URL
+  but wrote nothing, so the path could hold no file or an older body. It
+  still returns no `gh pr create` command in that case; send the body with
+  `board github pr-edit --number <n> --body "$(cat <file>)"`. Such a change
+  whose tickets include a `github/issue/v1` record now refuses with
+  `changes::pr::not_migrated`, as a change without a pull request already
+  did.
 
+## 0.1.10 (2026-12-03)
+
+- A release installs gitleaks on each runner before its install check, which
+  runs `board put`, so a tag publishes again. `bin/install-gitleaks` pins
+  gitleaks' Intel macOS archive and installs it to `/usr/local/bin`, where
+  board on an Intel Mac looks for it.
+- A plan may answer `gates` none, tightens or loosens, and leaving it out
+  answers none. In the development flow, a plan whose paths reach the
+  repository's `/rules/<repo>/gate-paths` rule cannot answer none; a plan
+  that tightens or loosens a gate says how under Gate changes; and a plan
+  that loosens one waits for the owner's decision or answer, which a
+  decision an agent wrote does not replace. At review and land, a diff that
+  edits gate code fails while the plan answers none. A repository with no
+  gate-paths rule passes those checks, and `changes brief` warns
+  `changes::brief::no_rule`. A change already in flight keeps its stored
+  flow until `changes reflow`. A Board release before this one cannot read
+  a plan record or a stored flow that gives `gates` and reports it as a
+  parse failure, so a plan should give `gates` only once every machine
+  that reads the board runs this release.
+- An owner approval lapses when a later revision of the plan changes its
+  `gates` answer or its Gate changes section; a `gates` answer left out
+  compares equal to none. Such a revision written in build, review or land
+  also brings the change back to the owner, as an added source path does.
+  `changes ask` on a plan that loosens a gate
+  quotes its Gate changes section in the question, and the approving
+  option names that section.
+- `changes plan` no longer warns about a section that a check asks for
+  only under answers the plan does not give, and `changes brief` names
+  several missing rules in one `changes::brief::no_rule` warning.
 - The development and small flows' land gate has a `review-covered` check,
   so `board github merge --change` refuses a head that has a commit no
   attached review report covers. The check counts commits as `board review
@@ -163,9 +207,10 @@
   not enabled, is `{unavailable: <code>}`, and `changes` and `evals` are
   unavailable until changes and evals name their project. The type changes
   in place until a project view reads a real build; the capabilities and
-  codes are frozen, except `projects::changes::unlinked` and
-  `projects::evals::unlinked`, which are temporary and go once changes
-  and evals name their project.
+  codes are frozen. The codes `projects::changes::unlinked` and
+  `projects::evals::unlinked` are frozen too, because the released list
+  takes every code Board ships, so they stay listed after changes and
+  evals name their project and `show` stops returning them.
 - Code marks each owed shortcut with a comment that names the obligation
   and the next step, written in docs as `owed: <rule path> - <next step>`.
   `board rules check` gains an `owed` section and fails with
@@ -492,7 +537,14 @@
   build when check names it, and its block gives one line saying what apply
   did, each other step, and each note another machine left that this machine
   has not shown.
-- No manual step is needed for this release.
+- Upgrading: this release needs no step by hand. The first `board upgrade
+  apply`, which the rules mod's session-start hook runs, enables each plugin
+  whose stored schemas are older and raises the board's `min_board` to
+  0.1.10. The first run of this build rebuilds the index once for its new
+  format. Board now needs gitleaks 8.27.0 or later at Homebrew's path,
+  because `board put` scans every write. The crumbkit tap's `board` formula
+  depends on gitleaks, so installing or upgrading Board with `brew` installs
+  it too.
 - A board's record ids turn on only when its `min_board` is an object that
   holds `"ids": true`, such as `{"built": "2026-12-02T00:00:00Z", "ids":
   true}`, which `board id backfill --apply` will write. A `min_board` that
@@ -513,6 +565,31 @@
   `board::repo::duplicate_remote` for repo and repository records that
   hold an `$id`, which it skipped before, and a clone finds its board
   through a repo record that holds one.
+- Board has a built-in `preferences` plugin. It keeps the owner's
+  preferences as `preferences/preference/v1` Markdown records at
+  `/preferences/<name>.md` in any board, each with optional `when`
+  conditions on the session's board, repository, owner and path, and an
+  optional `refines` naming the preference it narrows. `preferences load`
+  gives the preferences that apply to the calling session from its board
+  and the personal board, shows only the most specific member of a
+  `refines` chain, marks two refinements of one preference that both apply
+  as conflicting, and writes them as one block of at most 45 lines and
+  9,000 bytes. `preferences find` ranks preferences by shared words,
+  `preferences write` adds or replaces one, requires `when` or
+  `everywhere` so the writer says where it applies, and refuses a
+  credential, a refinement that does not narrow its parent and a near
+  subject without `replaces` or `new`, and `preferences migrate` lists the
+  untyped preference files of a board, refuses in the dry run each file
+  Board's check would refuse or that holds a line the standard layout has
+  no place for, naming the line, and, with `--yes`, rewrites them all in
+  the layout `write` renders, on each file's own date, in one
+  commit. `when.board` names a board by its id, so two boards whose
+  folders share a name stay apart. A session in a directory that no board
+  holds, or in a board that holds no id, gets no board facet, so only the
+  preferences that name no board apply there. The `board-preferences` Claude Code mod adds the
+  block at session start. A board that does not enable the plugin reads
+  its preferences as before. `preferences.load` has a 100 ms session-start
+  budget in `board timing check`.
 - Sync reads conflict records and records of a type whose schema both
   sides changed when they hold an `$id`. When two clones merge each
   other's conflict, sync now corrects the `kept` of a conflict record
@@ -642,6 +719,45 @@
   schedule is unchanged.
 - Record schemas gain the shared shapes `Cron`, `Duration`, `TimeZone` and
   `CallName`.
+- A difference in a `changes/conformance/v1` can carry an optional
+  `accepted`, the path of the owner's answer that accepted it, in the
+  change's folder or its repository's project folder. The
+  `design-conformance` check reads that answer and its question itself, so
+  neither needs to be attached, and a record whose differences are all
+  settled passes whatever its `verdict` says. When `accepted` names
+  something else, the check's detail names the difference with a
+  `changes::ux::acceptance_*` code, such as `acceptance_dangling` or
+  `acceptance_elsewhere`.
+- `board put` sends every write to gitleaks before it commits: each file
+  whose text differs from HEAD, each new path, and the commit message. This
+  covers `put` and its batch and file forms, `rm`, `mount add`, `type
+  add`, `plugin enable`, puts through a mount, built-in plugins' writes and
+  the personal board's pending effects and answers. A credential refuses
+  the whole write with `board::put::credential`, which names the path, the
+  gitleaks rule, the line and the JSON pointer, and never prints the
+  value; a finding on lines HEAD already held is ignored. Put runs only
+  the gitleaks at Homebrew's path for the platform, 8.27.0 or later, and
+  never searches `PATH`. When that gitleaks is missing, too old, fails or
+  passes its deadline, the write is refused with `board::put::unscanned`
+  and nothing is written. Autosync's push scan also reads each pushed
+  commit's message and the paths it changes.
+- `board call rules.check` asks `runs.latest` once for each suite that zero
+  rules name, and the runs plugin selects a suite's runs by a range of
+  paths, so a board with many runs answers faster. The output is unchanged.
+- `rules.for-paths` reads the rules and the files once, whatever the number
+  of paths, so `changes next`, `changes brief` and `changes advance` answer
+  faster on a plan with many paths. The output is unchanged.
+- The rules Claude Code mod's session-start block lists one line per rule:
+  its name with up to five of its path globs, or its current usage, and
+  whether it is an obligation. A rule with neither globs nor usage, and a
+  rule whose paths all lie in the board's own record folders, keeps its
+  full requirement. The first edit of a file under any other rule appends
+  that rule's full requirement, and an edit through NotebookEdit does so as
+  Edit and Write do.
+- board-types re-exports the failure document types from crumbkit-client,
+  so reading a failure through board-types refuses what the failure schema
+  forbids, such as a `null` optional field or a label line of 0. Board
+  prints none of these.
 
 ## 0.1.9 (2026-11-29)
 

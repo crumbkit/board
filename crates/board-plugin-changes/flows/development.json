@@ -8,7 +8,7 @@
       "name": "plan",
       "agent": "lead",
       "skills": ["understanding-check"],
-      "instruction": "Read each record the change surfaced; cite those you build on in the plan's uses and list the rest in the plan's considered field with a line on why they do not apply. Interview the owner and fill in Problem, Outcome, Out of scope, UX, Data, Failure paths, Consumers and Lifecycle. Give the plan's `answers` beside its text: `ux` is none or mockups, `data` is none or stored, and `lifecycle` is none or record; each section holds the reason. UX says why there is no UI, or lists each mockup under ### Mockups with a ### Neighbours list; attach the owner's decision naming each mockup. Data says why nothing is stored, or run the understanding-check skill and attach its record and the owner's decision that references it. Failure paths has one row per step that can fail: what fails, the state it leaves, the recovery, and the order of the check against the destructive step it guards. Consumers lists every caller and reader of what the change produces or alters, and names the files searched. Lifecycle says why nothing changes state, or names the record `board changes lifecycle` writes and summarises its states in one line. Write the plan with `board changes plan`. Unless `ux` and `data` are none, run `board changes ask`.",
+      "instruction": "Read each record the change surfaced; cite those you build on in the plan's uses and list the rest in the plan's considered field with a line on why they do not apply. Interview the owner and fill in Problem, Outcome, Out of scope, UX, Data, Failure paths, Consumers and Lifecycle. Give the plan's `answers` beside its text: `ux` is none or mockups, `data` is none or stored, and `lifecycle` is none or record; each section holds the reason. Answer `gates` none, tightens or loosens; a loosening needs the owner's decision. UX says why there is no UI, or lists each mockup under ### Mockups with a ### Neighbours list; attach the owner's decision naming each mockup. Data says why nothing is stored, or run the understanding-check skill and attach its record and the owner's decision that references it. Failure paths has one row per step that can fail: what fails, the state it leaves, the recovery, and the order of the check against the destructive step it guards. Consumers lists every caller and reader of what the change produces or alters, and names the files searched. Lifecycle says why nothing changes state, or names the record `board changes lifecycle` writes and summarises its states in one line. Write the plan with `board changes plan`. Unless `ux` and `data` are none, run `board changes ask`.",
       "checks": [
         {"id": "plan-sections", "kind": "sections",
          "sections": ["Problem", "Outcome", "Out of scope", "UX", "Data", "Failure paths", "Consumers", "Lifecycle"]},
@@ -33,6 +33,16 @@
         {"id": "lifecycle-record", "kind": "exists", "path": "/changes/{name}/lifecycle",
          "when": {"answers": {"lifecycle": "record"}},
          "remedy": "Write the record the Lifecycle section names by piping JSON with `path`, `text`, `doc` and `external` to `board changes lifecycle`, or answer `lifecycle` none in the plan and give the reason under Lifecycle."},
+        {"id": "gates-declared", "kind": "planned-rule-paths", "rules": ["/rules/{repo}/gate-paths"],
+         "when": {"answers": {"gates": "none"}},
+         "remedy": "The plan's paths reach what this repository names as gate code, so the plan cannot answer `gates` none or leave it out. Say under ## Gate changes which gates the change tightens or loosens and how, and answer `gates` tightens or loosens with `board changes plan --path {change}`."},
+        {"id": "gate-sections", "kind": "sections", "sections": ["Gate changes"],
+         "when": {"answers_not": {"gates": "none"}},
+         "remedy": "Name each gate the change tightens or loosens, and how, under ## Gate changes with `board changes plan --path {change}`, or answer `gates` none when it changes no gate."},
+        {"id": "loosening-decision", "kind": "records", "actor": "owner",
+         "type": "plans/decision/v1", "where": {"owner_signed": true, "refs": ["change"]},
+         "when": {"answers": {"gates": "loosens"}},
+         "remedy": "Only the owner can provide this: the plan loosens a gate, so ask the owner with `board changes ask --path {change}` and attach the question and the owner's answer, or ask for the Touch ID approval with `board call changes.approve --path {change}`. A decision an agent wrote does not count. Answer `gates` tightens or none only when that is true."},
         {"id": "obligations", "kind": "obligations", "blocks": false}
       ]
     },
@@ -81,6 +91,9 @@
           },
           "remedy": "The plan answers `lifecycle` none and the change's diff edits what this repository names as lifecycle code. Answer `lifecycle` record and name the lifecycle record under Lifecycle with `board changes plan --path {change}`, writing it first by piping JSON with `path`, `text`, `doc` and `external` to `board changes lifecycle` if it does not exist, or revert the edit."
         },
+        {"id": "gate-paths", "kind": "rule-paths", "rules": ["/rules/{repo}/gate-paths"],
+         "when": {"answers": {"gates": "none"}},
+         "remedy": "The plan answers `gates` none, or leaves it out, and the change's diff edits what this repository names as gate code. Say under ## Gate changes which gates the change tightens or loosens and answer `gates` tightens or loosens with `board changes plan --path {change}`, or revert the edit."},
         {"id": "obligations-settled", "kind": "obligations"}
       ]
     },
@@ -115,7 +128,10 @@
             }
           },
           "remedy": "The plan answers `lifecycle` none and the change's diff edits what this repository names as lifecycle code. Answer `lifecycle` record and name the lifecycle record under Lifecycle with `board changes plan --path {change}`, writing it first by piping JSON with `path`, `text`, `doc` and `external` to `board changes lifecycle` if it does not exist, or revert the edit."
-        }
+        },
+        {"id": "gate-paths-at-land", "kind": "rule-paths", "rules": ["/rules/{repo}/gate-paths"],
+         "when": {"answers": {"gates": "none"}},
+         "remedy": "The plan answers `gates` none, or leaves it out, and the change's diff edits what this repository names as gate code. Say under ## Gate changes which gates the change tightens or loosens and answer `gates` tightens or loosens with `board changes plan --path {change}`, or revert the edit."}
       ]
     }
   ]

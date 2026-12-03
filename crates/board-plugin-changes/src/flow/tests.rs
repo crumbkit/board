@@ -925,3 +925,37 @@ fn every_board_command_in_a_shipped_flow_names_a_command_that_exists() {
     }
     assert_eq!(unknown, Vec::<String>::new());
 }
+
+/// The stored version changes started before plans answered `gates`
+/// follow: it has no gate checks, and the shipped flow has them and a new
+/// version.
+#[test]
+fn the_stored_flow_before_the_gates_answer_keeps_its_version_path_and_the_shipped_flow_has_gate_checks()
+ {
+    let text = include_str!("flows-md/development-ae129d9b8c2523d7.json");
+    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+    schema().validate(&value).unwrap();
+    let flow: Flow = serde_json::from_str(text).unwrap();
+    assert_eq!(problems(&flow, false), []);
+    let stored = board_model::flow_version("development", &value);
+    assert_eq!(stored, "/flows/development/ae129d9b8c2523d7");
+    assert_ne!(version_path(&development()), stored);
+    let ids = [
+        "gates-declared",
+        "gate-sections",
+        "loosening-decision",
+        "gate-paths",
+        "gate-paths-at-land",
+    ];
+    let has = |flow: &Flow, id: &str| {
+        (flow.phases.iter().flat_map(|phase| &phase.checks)).any(|each| each.id == id)
+    };
+    assert!(ids.iter().all(|id| !has(&flow, id)));
+    let shipped = development();
+    assert!(ids.iter().all(|id| has(&shipped, id)), "{ids:?}");
+    assert_eq!(problems(&shipped, false), []);
+    assert_eq!(
+        serde_json::to_value(named(&shipped, "loosening-decision")).unwrap(),
+        json!({"answers": {"gates": "loosens"}})
+    );
+}

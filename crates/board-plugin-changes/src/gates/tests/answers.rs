@@ -252,3 +252,116 @@ fn owner_approval_without_the_answers_it_reads_is_refused_with_no_answers() {
     );
     assert!(!typed.statuses().contains_key("owner-approval"));
 }
+
+const GATE_RULE: &str = "/rules/x/gate-paths";
+
+const GATE_CHANGES: &str = "\n## Gate changes\n\nThe build gate warns where it refused.\n";
+
+/// A change in `phase` whose plan gives `gates`, or leaves it out, and
+/// whose planned paths reach the gate-paths rule.
+fn gated(phase: &'static str, gates: Option<&str>) -> Given {
+    let mut answers = json!({"ux": "none", "data": "none", "lifecycle": "none"});
+    if let Some(gates) = gates {
+        answers["gates"] = json!(gates);
+    }
+    let mut change = owned(phase, answers);
+    change.on_planned = vec![GATE_RULE];
+    change.held = vec![GATE_RULE];
+    change
+}
+
+#[test]
+fn gates_declared_misses_none_or_no_answer_when_the_planned_paths_reach_gate_code() {
+    let reached = ("missing", format!("the plan's paths reach {GATE_RULE}"));
+    for gates in [Some("none"), None] {
+        let change = gated("plan", gates);
+        assert_eq!(change.check("gates-declared"), reached, "{gates:?}");
+        assert_ne!(change.code("gates-declared"), "changes::plan::no_answers");
+        let remedy = change.remedy("gates-declared");
+        assert!(remedy.contains("answer `gates`"), "{remedy}");
+    }
+    // The twins: paths that reach no gate code, and a plan that says it
+    // changes a gate.
+    let elsewhere = owned(
+        "plan",
+        json!({"ux": "none", "data": "none", "lifecycle": "none"}),
+    );
+    assert_eq!(elsewhere.check("gates-declared").0, "pass");
+    for gates in ["tightens", "loosens"] {
+        let checks = gated("plan", Some(gates)).statuses();
+        assert!(!checks.contains_key("gates-declared"), "{gates}");
+    }
+}
+
+#[test]
+fn a_plan_that_changes_a_gate_needs_a_gate_changes_section_and_one_that_changes_none_does_not() {
+    for gates in ["tightens", "loosens"] {
+        let unsaid = gated("plan", Some(gates));
+        let (status, detail) = unsaid.check("gate-sections");
+        assert_eq!(status, "missing", "{gates}");
+        assert!(detail.contains("Gate changes"), "{detail}");
+        let said = gated("plan", Some(gates)).plan(Some(&format!("{PLAN}{GATE_CHANGES}")));
+        assert_eq!(said.check("gate-sections").0, "pass", "{gates}");
+    }
+    for gates in [Some("none"), None] {
+        let checks = gated("plan", gates).statuses();
+        assert!(!checks.contains_key("gate-sections"), "{gates:?}");
+    }
+}
+
+/// An owner's decision that decides the plan's revision and names the
+/// change, with `fields` over it.
+fn decided(fields: &serde_json::Value) -> super::Records {
+    let body = json!({"refs": [super::PATH], "decides": "/changes/t/plans/1"});
+    vec![("/d/loosen", ("plans/decision/v1", super::by(body, fields)))]
+}
+
+#[test]
+fn a_loosening_needs_the_owners_decision_or_answer_and_an_agents_decision_does_not_count() {
+    let loosens = || gated("plan", Some("loosens")).plan(Some(&format!("{PLAN}{GATE_CHANGES}")));
+    let (status, _) = loosens().check("loosening-decision");
+    assert_eq!(status, "missing");
+    let found = gate(&loosens().observed());
+    let check = found.iter().find(|each| each.check == "loosening-decision");
+    assert_eq!(check.unwrap().actor, Actor::Owner);
+    let [got, wanted] = super::judged(|fields| {
+        loosens().records(decided(fields)).statuses()["loosening-decision"] == "pass"
+    });
+    assert_eq!(got, wanted);
+    let [got, wanted] = super::answered(|fields| {
+        let answered = super::answer(super::PATH, "approve", fields);
+        loosens().records(answered).statuses()["loosening-decision"] == "pass"
+    });
+    assert_eq!(got, wanted);
+    // A decision about another change does not count.
+    let owners = json!({"by": {"person": super::PERSON}});
+    let mut other = decided(&owners);
+    other[0].1.1["refs"] = json!(["/changes/other"]);
+    assert_eq!(
+        loosens().records(other).statuses()["loosening-decision"],
+        "missing"
+    );
+    // A tightening, no gate change and no answer need no decision.
+    for gates in [Some("tightens"), Some("none"), None] {
+        let checks = gated("plan", gates).statuses();
+        assert!(!checks.contains_key("loosening-decision"), "{gates:?}");
+    }
+}
+
+#[test]
+fn the_review_and_land_gates_miss_a_diff_that_reaches_gate_code_while_the_plan_says_none() {
+    for (phase, id) in [("review", "gate-paths"), ("land", "gate-paths-at-land")] {
+        for gates in [Some("none"), None] {
+            let mut edited = gated(phase, gates);
+            edited.controlled = vec![(GATE_RULE, vec!["/repos/x/src/gates.rs"])];
+            assert_eq!(edited.statuses()[id], "missing", "{phase} {gates:?}");
+            // The twin whose diff reaches no gate code passes.
+            assert_eq!(gated(phase, gates).statuses()[id], "pass", "{phase}");
+        }
+        for gates in ["tightens", "loosens"] {
+            let mut edited = gated(phase, Some(gates));
+            edited.controlled = vec![(GATE_RULE, vec!["/repos/x/src/gates.rs"])];
+            assert!(!edited.statuses().contains_key(id), "{phase} {gates}");
+        }
+    }
+}
