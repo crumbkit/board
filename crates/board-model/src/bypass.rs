@@ -7,10 +7,12 @@
 //! names the check: `/changes/<name>#<check id>`. The merge gate,
 //! [`MERGE_GATE`], refuses for the land checks it reports missing, so its
 //! scope names one of them the same way and takes that check's class. Every
-//! other gate is its own code. A gate bound to a plan revision or a head
-//! needs that pin after `@` at the end of its scope, such as
-//! `/changes/x#owner-approval@<plan revision>`, so a grant covers only what
-//! it was shown.
+//! other gate is its own code. A gate bound to a plan revision, a head or
+//! a finding needs that pin after `@` at the end of its scope, such as
+//! `/changes/x#owner-approval@<plan revision>` or
+//! `/notes/today@<gitleaks fingerprint>`, so a grant covers only what it was
+//! shown. A check the registry does not list is pinned too, and its gate
+//! prints `@none` when it judged nothing.
 
 /// The code a flow check that is not met refuses with.
 pub const FLOW_CHECK: &str = "changes::gate::unmet";
@@ -104,25 +106,34 @@ gates! {
     Check Owner Pinned "board-plugin-changes/src/gates/owner.rs, gates/design.rs": [
         "owner-approval", "data-signed",
     ];
-    Check Owner Unpinned "board-plugin-changes/src/gates/design.rs": ["mockups", "mockup-versions"];
+    Check Owner Pinned "board-plugin-changes/src/gates/design.rs": ["mockups", "mockup-versions"];
     Check Process Pinned "board-plugin-changes/flows/*.json, gates/kinds.rs": ["head", "suite-run"];
     Check Process Unpinned "board-plugin-changes/flows/*.json, gates/kinds.rs": [
-        "tasks", "not-small", "lifecycle-recorded",
+        "tasks", "lifecycle-recorded",
+    ];
+    // A paths check that catches a false `none` answer, or a small change
+    // that is not small, decides whether an owner check applies, so it
+    // takes the owner's class: ui-paths and data-paths police ux and data
+    // none, which switch owner-approval, mockups and data-signed off;
+    // gates-declared and gate-paths police gates none, which switches
+    // loosening-decision off; and not-small keeps a UI or data change off
+    // the small flow, which has no owner check.
+    Check Owner Pinned "board-plugin-changes/flows/*.json, gates/paths.rs": [
+        "not-small", "ui-paths", "data-paths", "gates-declared", "gate-paths",
     ];
     Check Process Pinned "board-plugin-changes/src/gates/kinds.rs": ["review"];
     Check Process Unpinned "board-plugin-changes/src/gates/kinds.rs, gates/paths.rs": [
-        "paths", "ui-paths", "data-paths", "lifecycle-paths", "lifecycle-none-paths",
-        "obligations-settled",
+        "paths", "lifecycle-paths", "lifecycle-none-paths", "obligations-settled",
     ];
-    Check Owner Unpinned "board-plugin-changes/src/gates/design/conformed.rs": ["design-conformance"];
+    Check Owner Pinned "board-plugin-changes/src/gates/design/conformed.rs": ["design-conformance"];
     Check Process Unpinned "board-plugin-changes/src/gates/kinds.rs": [
         "test-sections", "pull-request", "lifecycle-paths-at-land",
         "lifecycle-none-paths-at-land",
     ];
     Check Process Unpinned "board-plugin-changes/src/gates/kinds.rs (planned)": [
-        "gates-declared", "gate-sections", "gate-paths", "review-covered",
+        "gate-sections", "review-covered",
     ];
-    Check Owner Unpinned "board-plugin-changes/src/gates/kinds.rs (planned)": ["loosening-decision"];
+    Check Owner Pinned "board-plugin-changes/src/gates/kinds.rs (planned)": ["loosening-decision"];
     Check Signing Pinned "board-plugin-changes/src/gates/kinds.rs (planned)": [
         "signing-approval", "signing-review",
     ];
@@ -133,13 +144,16 @@ gates! {
     // The merge gate names a land check in its scope and takes its class;
     // this row's class and pin are never read.
     Code Process Unpinned "board-plugin-github/src/merge.rs": ["github::merge::gate"];
-    Code Process Pinned "board-plugin-github/src/merge.rs": ["github::merge::head"];
+    // A merge of a head other than the one the change records, and a tag
+    // of a commit that is not on the default branch, which the release
+    // workflow ships, each reach code that no land check judged, signing
+    // checks included.
+    Code Signing Pinned "board-plugin-github/src/merge.rs, tag.rs": [
+        "github::merge::head", "github::tag::target_not_merged",
+    ];
     Code Process Unpinned "board-plugin-github/src/ci.rs, send.rs": [
         "github::ci::failed", "github::ci::pending", "github::ci::none",
-        "github::push::too_large", "github::tag::target_not_merged",
-    ];
-    Code Leak Unpinned "board-plugin-github/src/crossing.rs, board-plugin-boundary/src/check.rs": [
-        "github::boundary::refused", "boundary::check::failed",
+        "github::push::too_large",
     ];
     Code Process Pinned "board-plugin-review/src/covered.rs": ["review::head::uncovered"];
     Code Process Unpinned "board-ops/src/put.rs, put/remove.rs": [
@@ -158,17 +172,37 @@ gates! {
         "board::record::invalid", "board::record::unknown_type", "board::record::bad_type",
         "board::schema::differs",
     ];
-    Code Owner Unpinned "board-ops/src/effects, board-plugin-autosync": [
+    // Pinned to the digest of the settings the write would sign.
+    Code Owner Pinned "board-ops/src/effects, board-plugin-autosync": [
         "board::settings::unsigned", "autosync::board::unsigned",
     ];
-    Code Leak Unpinned "board-ops/src/put/credential.rs, board-plugin-autosync": [
+    // Each leak gate is pinned to the finding it judged: the gitleaks
+    // fingerprint or boundary finding id, or the digest of the content when
+    // the gate has no finding. A leak grant's `finding` equals that pin.
+    Code Leak Pinned "board-plugin-github/src/crossing.rs, board-plugin-boundary/src/check.rs": [
+        "github::boundary::refused", "boundary::check::failed",
+    ];
+    Code Leak Pinned "board-ops/src/put/credential.rs, board-plugin-autosync": [
         "board::put::credential", "board::put::unscanned", "autosync::scan::found",
         "autosync::scan::scanner_missing", "autosync::origin::not_allowed",
     ];
-    Code Process Unpinned "plugins/github and plugins/changes Claude Code hooks": [
-        "github::send::unrouted", "changes::guard::board_record", "changes::guard::unknown",
-    ];
+    // The hook keeps a push, pull request or comment on `board github`,
+    // where the boundary check runs, so passing it skips a leak gate.
+    Code Leak Pinned "plugins/github Claude Code hook": ["github::send::unrouted"];
+    // An edit of the board config, which lists the plugins whose gates
+    // apply, takes the owner's class; see [`classify`].
+    Code Process Unpinned "plugins/changes Claude Code hook": ["changes::guard::board_record"];
+    Code Owner Unpinned "plugins/changes Claude Code hook": ["changes::guard::unknown"];
 }
+
+/// The guard code whose scope decides its class: an edit of the board
+/// config, [`BOARD_CONFIG`], is class owner and an edit of a change or
+/// mount record class process.
+const GUARD: &str = "changes::guard::board_record";
+
+/// The board config's path, which the guard names as the scope, under a
+/// board's root or a mount's path.
+const BOARD_CONFIG: &str = "/.board/board.json";
 
 /// Why a code and scope name no gate a bypass may cover.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,29 +220,58 @@ pub enum Unbypassable {
 /// refusal has no bypass. An unmet flow check or the merge gate is a gate
 /// only when `scope` names a check id after `#`, and takes that check's
 /// class; a check id the registry does not list, such as one a board's own
-/// flow adds, is class owner, since Board cannot tell who it waits for. A
-/// gate bound to a plan revision or a head needs the pin after `@`.
+/// flow adds, is class owner and pinned, since Board cannot tell who it
+/// waits for or what it judged. A gate bound to a plan revision, a head or
+/// a finding needs the pin after `@`; [`pin`] says how it is read.
 pub fn classify(code: &str, scope: &str) -> Result<Class, Unbypassable> {
+    let (class, _) = classified(code, scope)?;
+    Ok(class)
+}
+
+/// The pin at the end of `scope`, when the gate that refused with `code`
+/// is pinned and `scope` names one. A flow check's or the merge gate's pin
+/// is everything after the first `@` that follows the check id, since a
+/// change's name and a check id hold no `@`; it may hold `/`, such as a
+/// plan revision's path. Any other gate's pin is everything after the last
+/// `@`, since its scope's path may hold `@`; a gate whose finding holds
+/// `@` pins the finding's digest instead.
+pub fn pin<'a>(code: &str, scope: &'a str) -> Option<&'a str> {
+    classified(code, scope).ok()?.1
+}
+
+/// The class and the pin of the gate that refused with `code` for `scope`.
+fn classified<'a>(code: &str, scope: &'a str) -> Result<(Class, Option<&'a str>), Unbypassable> {
     let listed =
         |kind: Kind, name: &str| (GATES.iter()).find(|gate| gate.kind == kind && gate.name == name);
-    let (named, pin) = match scope.rsplit_once('@') {
-        Some((named, pin)) if !pin.contains(['/', '#']) => (named, !pin.is_empty()),
-        _ => (scope, false),
-    };
-    let (class, needs) = if code == FLOW_CHECK || code == MERGE_GATE {
-        let check = (named.split_once('#').map(|(_, check)| check))
-            .filter(|check| !check.is_empty())
-            .ok_or(Unbypassable::NoCheck)?;
-        listed(Kind::Check, check)
-            .map_or((Class::Owner, Pin::Unpinned), |gate| (gate.class, gate.pin))
+    let (class, needs, pin) = if code == FLOW_CHECK || code == MERGE_GATE {
+        let (check, pin) = match scope.split_once('#') {
+            Some((_, named)) => match named.split_once('@') {
+                Some((check, pin)) => (check, Some(pin)),
+                None => (named, None),
+            },
+            None => ("", None),
+        };
+        if check.is_empty() {
+            return Err(Unbypassable::NoCheck);
+        }
+        let (class, needs) = listed(Kind::Check, check)
+            .map_or((Class::Owner, Pin::Pinned), |gate| (gate.class, gate.pin));
+        (class, needs, pin)
     } else {
         let gate = listed(Kind::Code, code).ok_or(Unbypassable::NotAGate)?;
-        (gate.class, gate.pin)
+        let pin = scope.rsplit_once('@').map(|(_, pin)| pin);
+        let class = if code == GUARD && (scope == BOARD_CONFIG || scope.ends_with(BOARD_CONFIG)) {
+            Class::Owner
+        } else {
+            gate.class
+        };
+        (class, gate.pin, pin)
     };
-    if needs == Pin::Pinned && !pin {
-        return Err(Unbypassable::NoPin);
+    match (needs, pin.filter(|pin| !pin.is_empty())) {
+        (Pin::Unpinned, _) => Ok((class, None)),
+        (Pin::Pinned, None) => Err(Unbypassable::NoPin),
+        (Pin::Pinned, Some(pin)) => Ok((class, Some(pin))),
     }
-    Ok(class)
 }
 
 /// The class of the gate that refused with `code` for `scope`, or none

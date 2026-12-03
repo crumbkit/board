@@ -14,10 +14,10 @@ fn a_process_gate_code_is_class_process_and_a_code_board_gives_when_it_cannot_ac
 #[test]
 fn credential_and_boundary_codes_are_class_leak_and_the_board_signature_codes_class_owner() {
     for code in ["board::put::credential", "boundary::check::failed"] {
-        assert_eq!(class(code, "/x"), Some(Class::Leak), "{code}");
+        assert_eq!(class(code, "/x@0a1b"), Some(Class::Leak), "{code}");
     }
     for code in ["board::settings::unsigned", "autosync::board::unsigned"] {
-        assert_eq!(class(code, "/x"), Some(Class::Owner), "{code}");
+        assert_eq!(class(code, "/x@sha256:0a1b"), Some(Class::Owner), "{code}");
     }
 }
 
@@ -97,7 +97,7 @@ fn the_merge_gate_takes_the_class_of_the_land_check_its_scope_names_and_names_no
 #[test]
 fn a_check_the_registry_does_not_list_is_class_owner_and_a_listed_process_check_stays_process() {
     assert_eq!(
-        class(FLOW_CHECK, "/changes/a#a-board-s-own-check"),
+        class(FLOW_CHECK, "/changes/a#a-board-s-own-check@none"),
         Some(Class::Owner)
     );
     assert_eq!(
@@ -133,5 +133,145 @@ fn a_gate_bound_to_a_plan_revision_or_head_needs_a_pin_in_its_scope_and_admits_o
     assert_eq!(
         classify("board::json::parse", "/a"),
         Err(Unbypassable::NotAGate)
+    );
+}
+
+#[test]
+fn a_paths_check_that_keeps_an_owner_check_on_is_class_owner_and_the_plan_paths_check_stays_process()
+ {
+    for check in [
+        "ui-paths",
+        "data-paths",
+        "gates-declared",
+        "gate-paths",
+        "not-small",
+    ] {
+        let pinned = format!("/changes/x#{check}@0123abcd");
+        assert_eq!(classify(FLOW_CHECK, &pinned), Ok(Class::Owner), "{check}");
+        assert_eq!(classify(MERGE_GATE, &pinned), Ok(Class::Owner), "{check}");
+        let bare = format!("/changes/x#{check}");
+        assert_eq!(
+            classify(FLOW_CHECK, &bare),
+            Err(Unbypassable::NoPin),
+            "{check}"
+        );
+    }
+    assert_eq!(class(FLOW_CHECK, "/changes/x#paths"), Some(Class::Process));
+    assert_eq!(
+        class(FLOW_CHECK, "/changes/x#lifecycle-paths"),
+        Some(Class::Process)
+    );
+}
+
+#[test]
+fn a_tag_of_an_unmerged_commit_and_a_merge_of_an_unrecorded_head_are_class_signing_and_ci_stays_process()
+ {
+    assert_eq!(
+        classify("github::tag::target_not_merged", "/repos/board@0123abcd"),
+        Ok(Class::Signing)
+    );
+    assert_eq!(
+        classify("github::tag::target_not_merged", "/repos/board"),
+        Err(Unbypassable::NoPin)
+    );
+    assert_eq!(
+        classify("github::merge::head", "/changes/a@0123abcd"),
+        Ok(Class::Signing)
+    );
+    assert_eq!(
+        classify("github::ci::failed", "/changes/a"),
+        Ok(Class::Process)
+    );
+}
+
+#[test]
+fn a_send_past_the_github_route_is_class_leak_and_pinned_like_the_boundary_check() {
+    assert_eq!(
+        classify("github::send::unrouted", "/repos/board@sha256:0a1b"),
+        Ok(Class::Leak)
+    );
+    assert_eq!(
+        classify("github::send::unrouted", "/repos/board"),
+        Err(Unbypassable::NoPin)
+    );
+}
+
+#[test]
+fn an_edit_of_the_board_config_is_class_owner_and_an_edit_of_a_change_record_stays_process() {
+    let guard = "changes::guard::board_record";
+    assert_eq!(class(guard, "/.board/board.json"), Some(Class::Owner));
+    assert_eq!(
+        class(guard, "/repos/x/.board/board.json"),
+        Some(Class::Owner)
+    );
+    assert_eq!(class(guard, "/changes/a"), Some(Class::Process));
+    assert_eq!(class(guard, "/repos/x"), Some(Class::Process));
+    assert_eq!(
+        class("changes::guard::unknown", "/changes/a"),
+        Some(Class::Owner)
+    );
+}
+
+#[test]
+fn every_leak_gate_and_the_signature_gates_need_a_pin_and_admit_one_with_it() {
+    for code in [
+        "github::boundary::refused",
+        "boundary::check::failed",
+        "board::put::credential",
+        "board::put::unscanned",
+        "autosync::scan::found",
+        "autosync::scan::scanner_missing",
+        "autosync::origin::not_allowed",
+        "github::send::unrouted",
+        "board::settings::unsigned",
+        "autosync::board::unsigned",
+    ] {
+        assert_eq!(
+            classify(code, "/notes/today"),
+            Err(Unbypassable::NoPin),
+            "{code}"
+        );
+        assert!(classify(code, "/notes/today@0a1b").is_ok(), "{code}");
+    }
+}
+
+#[test]
+fn the_owner_design_and_loosening_checks_and_an_unlisted_check_need_a_pin() {
+    for check in [
+        "mockups",
+        "mockup-versions",
+        "design-conformance",
+        "loosening-decision",
+        "a-board-s-own-check",
+    ] {
+        let bare = format!("/changes/a#{check}");
+        assert_eq!(
+            classify(FLOW_CHECK, &bare),
+            Err(Unbypassable::NoPin),
+            "{check}"
+        );
+        let none = format!("/changes/a#{check}@none");
+        assert_eq!(classify(FLOW_CHECK, &none), Ok(Class::Owner), "{check}");
+    }
+}
+
+#[test]
+fn a_pin_may_hold_a_slash_and_is_read_whole() {
+    let revision = "/changes/x#owner-approval@/changes/x/plans/r1";
+    assert_eq!(classify(FLOW_CHECK, revision), Ok(Class::Owner));
+    assert_eq!(pin(FLOW_CHECK, revision), Some("/changes/x/plans/r1"));
+    let run = "/changes/x#suite-run@/suites/s/runs/r";
+    assert_eq!(classify(FLOW_CHECK, run), Ok(Class::Process));
+    assert_eq!(pin(FLOW_CHECK, run), Some("/suites/s/runs/r"));
+    let finding = "/notes/today@0a1b:notes/today.json:generic-api-key:3";
+    assert_eq!(classify("board::put::credential", finding), Ok(Class::Leak));
+    assert_eq!(
+        pin("board::put::credential", finding),
+        Some("0a1b:notes/today.json:generic-api-key:3")
+    );
+    assert_eq!(pin("changes::wip::full", "/changes/a@b"), None);
+    assert_eq!(
+        class("changes::wip::full", "/notes/a@b"),
+        Some(Class::Process)
     );
 }
