@@ -248,6 +248,34 @@ impl io::Write for Counter<'_> {
     }
 }
 
+/// Bytes `json.decode` may build in Rust for each byte of text before the
+/// heap is charged: a short element such as `0,` becomes a 32-byte
+/// `serde_json::Value`, then a Starlark value.
+const PARSE_BYTES: usize = 16;
+
+/// The bytes the heap cap leaves this thread's run once the heap and the
+/// JSON the run holds are counted, or no limit outside a run.
+fn room(budget: Option<&Budget>) -> usize {
+    budget.map_or(usize::MAX, |budget| {
+        let used = memory_used().saturating_add(budget.held.get());
+        budget.heap_bytes.saturating_sub(used)
+    })
+}
+
+/// Refuses, as [`measure`] refuses for the heap cap, JSON text of `bytes`
+/// whose parse could pass the room the heap cap leaves, before it is
+/// parsed, so the buffers parsing builds stay near the cap.
+pub(crate) fn parsable(bytes: usize) -> starlark::Result<()> {
+    let budget = CURRENT.with(|current| current.borrow().clone());
+    if bytes.saturating_mul(PARSE_BYTES) <= room(budget.as_deref()) {
+        return Ok(());
+    }
+    if let Some(budget) = &budget {
+        budget.over.set(Some(Over::Memory));
+    }
+    Err(starlark::Error::new_other(Refused(Over::Memory)))
+}
+
 /// Compact JSON that refuses to open a list or dict more than [`MAX_DEPTH`]
 /// levels deep, so the serializer never recurses past it.
 struct Depth<'a> {
@@ -297,10 +325,7 @@ impl serde_json::ser::Formatter for Depth<'_> {
 /// `Ok(None)`; the caller's conversion then says why.
 pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over> {
     let budget = CURRENT.with(|current| current.borrow().clone());
-    let room = budget.as_deref().map_or(usize::MAX, |budget| {
-        let used = memory_used().saturating_add(budget.held.get());
-        budget.heap_bytes.saturating_sub(used)
-    });
+    let room = room(budget.as_deref());
     let mut counter = Counter {
         budget: budget.as_deref(),
         limit,

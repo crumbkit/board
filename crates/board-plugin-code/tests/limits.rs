@@ -356,3 +356,21 @@ fn an_input_over_the_heap_cap_is_refused_for_memory_and_one_within_it_runs() {
     let within = runtime.run(&program, "f", &small, &HostState(()), &limits);
     assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100})));
 }
+
+#[test]
+fn json_decode_of_text_too_long_for_the_heap_left_is_refused_before_it_parses_and_shorter_text_decodes()
+ {
+    let decoding = |elements: usize| {
+        format!(
+            "def f(input):\n    text = '[' + '0,' * {elements} + '0]'\n    return {{'n': len(json.decode(text))}}\n"
+        )
+    };
+    let error = run(&decoding(3_000_000), &Limits::default()).expect_err("refused");
+    assert_eq!(error.code(), "board::plugin::run_memory", "{error}");
+    assert_eq!(error.line(), Some(3), "{error}");
+    assert_eq!(
+        run(&decoding(100_000), &Limits::default()),
+        Ok(json!({"n": 100_001}))
+    );
+    assert_next_run_passes();
+}

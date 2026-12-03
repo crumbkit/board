@@ -1,6 +1,7 @@
-//! The `json` namespace plugin code sees: starlark's own `encode` and
-//! `decode`, with `encode` writing through the run's budget so a value that
-//! is huge as JSON is refused before its text is built.
+//! The `json` namespace plugin code sees, Board's own in place of
+//! starlark's: `encode` writes through the run's budget so a value that is
+//! huge as JSON is refused before its text is built, and `decode` refuses
+//! text whose parse could pass the heap cap before it parses it.
 
 use starlark::environment::GlobalsBuilder;
 use starlark::starlark_module;
@@ -23,6 +24,7 @@ fn json(builder: &mut GlobalsBuilder) {
         #[starlark(require = pos)] x: &str,
         heap: Heap<'v>,
     ) -> starlark::Result<Value<'v>> {
+        crate::budget::parsable(x.len())?;
         let value: serde_json::Value = serde_json::from_str(x)
             .map_err(|error| starlark::Error::new_other(Undecodable(error.to_string())))?;
         Ok(heap.alloc(value))

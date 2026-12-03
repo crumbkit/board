@@ -2,9 +2,13 @@
 
 This file holds detail for docs/plugins/starlark.md. Besides the Starlark
 standard library, plugin code sees `print`, `json`, `set`, `struct` and the
-builtins below. `json` is Board's own: `json.encode` refuses a value whose
-JSON would pass the heap cap as it writes it, and `json.decode` is
-starlark's. `crates/board-plugin-code` is the only crate that depends on
+builtins below. `json` is Board's own, with serde_json under both words:
+`json.encode` refuses a value whose JSON would pass the heap cap as it
+writes it, and `json.decode` refuses text longer than a sixteenth of the
+heap the run has left before it parses it, since parsing builds up to 16
+bytes in Rust for each byte of text before the heap counts them. The cap
+bounds the Starlark heap and the buffers it checks, not every Rust buffer,
+so a call can briefly hold a few times the cap. `crates/board-plugin-code` is the only crate that depends on
 starlark; `board.rs` and `time.rs` there define these.
 
 ## board
