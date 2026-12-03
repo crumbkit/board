@@ -824,10 +824,13 @@ skills to install it:
 
 ### The Claude Code mod
 
-`claude-code/` holds a Claude Code mod. It adds the repository's rules to
-each session's context when the session starts, and names a rule on a file
-before an edit of that file runs. Wherever it lists an obligation, it prints
-the obligation's `close` line beneath it. Load it with
+`claude-code/` holds a Claude Code mod. When a session starts, it adds one
+line per rule on the repository to the session's context, naming the rule
+and its path patterns or usage. A rule with neither, and a rule on the
+board's own record folders, which agents write with `board put`, keep their
+requirement there in full. Before an edit of a file runs, it gives the
+requirement of each rule on that file, with an obligation's `close` line
+beneath it. Load it with
 `claude --plugin-dir "$PWD/claude-code"`, or name that directory in
 `CLAUDE_CODE_PLUGIN_DIRS`. It runs `board` from `PATH`, `~/.local/bin`,
 `/opt/homebrew/bin` or `/usr/local/bin`. It needs Claude Code 2.1.325 or

@@ -51,34 +51,34 @@ const lines = (output: object) => {
 
 test('a tree rule names its docs over budget, too deep and unreached in how many repositories', () => {
   expect(lines({ trees: [TREE] })).toEqual([
-    '- /rules/imposed/trial/docs-node-ceiling: Each doc holds at most its level’s budget. (now 3 docs over budget, 23 too deep, 7 unreached in 14 repositories)',
+    '- /rules/imposed/trial/docs-node-ceiling (now 3 docs over budget, 23 too deep, 7 unreached in 14 repositories)',
   ])
 })
 
 test('a tree rule with broken links counts them, and a clean one names its one repository', () => {
   const broken = { ...CLEAN, broken_links: [{ file: '/DOCS.md', line: 3, target: 'docs/gone.md' }] }
   expect(lines({ trees: [broken, CLEAN] })).toEqual([
-    '- /rules/example/tree: Each doc holds at most its level’s budget. (now 0 docs over budget, 0 too deep, 0 unreached, 1 broken link in 1 repository)',
-    '- /rules/example/tree: Each doc holds at most its level’s budget. (now 0 docs over budget, 0 too deep, 0 unreached in 1 repository)',
+    '- /rules/example/tree (now 0 docs over budget, 0 too deep, 0 unreached, 1 broken link in 1 repository)',
+    '- /rules/example/tree (now 0 docs over budget, 0 too deep, 0 unreached in 1 repository)',
   ])
 })
 
 test('an exists rule that finds every file says every required doc exists', () => {
   expect(lines({ trees: [{ ...EXISTS, missing: [] }] })).toEqual([
-    '- /rules/imposed/trial/docs-architecture: Each repository has docs/architecture.md. (now every required doc exists)',
+    '- /rules/imposed/trial/docs-architecture (now every required doc exists)',
   ])
 })
 
 test('an exists rule with repositories missing the file counts them', () => {
   expect(lines({ trees: [EXISTS] })).toEqual([
-    '- /rules/imposed/trial/docs-architecture: Each repository has docs/architecture.md. (now missing in 2 of 14 repositories)',
+    '- /rules/imposed/trial/docs-architecture (now missing in 2 of 14 repositories)',
   ])
 })
 
 test('a tree rule that could not read a doc counts it', () => {
   const unread = { ...CLEAN, unreadable: [{ file: '/repos/board/docs/b.md', code: 'board::path::shadowed' }] }
   expect(lines({ trees: [unread] })).toEqual([
-    '- /rules/example/tree: Each doc holds at most its level’s budget. (now 0 docs over budget, 0 too deep, 0 unreached in 1 repository, 1 unreadable)',
+    '- /rules/example/tree (now 0 docs over budget, 0 too deep, 0 unreached in 1 repository, 1 unreadable)',
   ])
 })
 

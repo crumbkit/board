@@ -19,8 +19,10 @@ block, which the engine sends in the first request and again after a
 compaction. A repository that no board holds gives `board::config::not_found`,
 and the mod then adds nothing. Any other failure is said in the block, with
 the command to run by hand. A budget over its max, a pin behind, a nonzero measure or an
-unreadable file is data in a passing answer, and the block says so beside
-the rule, such as "now 300 of 200 words, over budget".
+unreadable file is data in a passing answer, which the block gives as usage.
+A rule with path patterns or usage gets one line, its path, up to five
+patterns and the usage, and leaves its requirement to `rules.for-path`.
+Others print in full ([claude-code/rules.md](claude-code/rules.md)).
 
 A later start uses the last good answer ([claude-code/rules.md](claude-code/rules.md)).
 
@@ -29,19 +31,18 @@ The mod's badges in the band above the prompt are described in
 
 ## Before an edit
 
-A hook on `Edit` and `Write` runs `rules.for-path` at the repository root,
+A hook on `Edit`, `Write` and `NotebookEdit` runs `rules.for-path` at the repository root,
 with the file's path relative to it, before the edit runs. A file outside the
-repository, or one in a repository no board holds, runs nothing. When the answer names a rule the conversation was not told
-about, the hook appends a hidden row that names it, so the model reads it
-before its next step. Rules from the session-start check count as told.
-Each agent, the main conversation and every subagent, has its own list. A
-compaction or `/clear` drops the hidden rows, so the main conversation's list
-goes back to the rules in the block.
+repository, or one in a repository no board holds, runs nothing. For each rule whose requirement the
+conversation lacks, the hook appends a hidden row giving it, so the model
+reads it before its next step. Each agent has its own list. A compaction or
+`/clear` drops the rows and resets the list. A file a Bash command writes
+gets no row.
 
 The answer is cached per file for the session. A cache per directory was
 rejected because a pattern such as `*.rs` can match one file in a directory
-and not another. Each lookup stops after 5 seconds. A lookup that fails or
-stops lets the edit run as it would without the mod.
+and not another. A lookup that fails or runs past 5 seconds lets the edit
+run as it would without the mod.
 
 ## Testing
 
