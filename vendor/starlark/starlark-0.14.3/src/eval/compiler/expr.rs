@@ -673,6 +673,18 @@ impl ExprCompiled {
         ctx: &mut OptCtx,
     ) -> ExprCompiled {
         if let Some(arg) = arg.as_value() {
+            // Added in the trimmed copy for Board's edges: `percent_s_one`
+            // catches a memory or depth unwind as an error, which this fold
+            // discards, compiling the expression to run later instead.
+            // Compiling may go on with the same heap, because the unwind
+            // leaves it as it was before the failed step: a charge unwinds
+            // before it counts or allocates, `check` counts nothing, a
+            // `Held` returns its bytes and each `nest` guard its level as
+            // they drop, and the values allocated before it stay valid. The
+            // run then meets the same limit at the expression's line. A
+            // depth unwind cannot happen here, since a constant nests no
+            // deeper than Board's 100-level limit on the syntax tree and the
+            // depth limit is 128.
             if let Ok(value) =
                 percent_s_one(before.as_str(), arg.to_value(), after.as_str(), ctx.heap())
             {
@@ -716,6 +728,9 @@ impl ExprCompiled {
         // Binary operators should have no side effects,
         // but to avoid possible problems, we only fold binary operators on builtin types.
         if let (Some(l), Some(r)) = (l.as_builtin_value(), r.as_builtin_value()) {
+            // Added in the trimmed copy for Board's edges: `%` catches a
+            // memory or depth unwind as an error, which this fold discards;
+            // compiling may go on, as `percent_s_one` above says.
             if let Ok(v) = bin_op.eval(l.to_value(), r.to_value(), ctx.heap()) {
                 if let Some(v) = ExprCompiled::try_value(span, v, ctx.frozen_heap()) {
                     return v;

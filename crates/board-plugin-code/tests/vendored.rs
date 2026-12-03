@@ -8,14 +8,14 @@ use sha2::{Digest, Sha256};
 
 const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
 const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
-const DEPTH_SHA256: &str = "ca7330c50adebe28d338a02fe1a358a2ccc36978ec7d7ab307af084406c8b2cd";
+const DEPTH_SHA256: &str = "d66467383b365add42f6f7993dadcbf9f63965bc07d4d91c3dd78eeefc7a3ed5";
 const BUFFERS_SHA256: &str = "385b87131d5f514e33b322f920969d4b5d42f7cb8bf9514f4369126a11db53fa";
 const SYNTAX_SHA256: &str = "6c048b637002e96b35643d6eca3a84942c1269ee0eb3450764a67dc7a737d61c";
 
 /// Each vendored file a patch changes or adds, with its SHA-256, so a file
 /// cannot drift from the patches that record it. Regenerate a patch from
 /// the files after changing one, then update both digests.
-const PATCHED: [(&str, &str); 30] = [
+const PATCHED: [(&str, &str); 31] = [
     (
         "starlark-0.14.3/Cargo.toml",
         "2b938411973689aff4453f9c00fdf63aaae364fbaaed458a5c055378ebebc075",
@@ -35,6 +35,10 @@ const PATCHED: [(&str, &str); 30] = [
     (
         "starlark-0.14.3/src/eval/bc/instr_impl.rs",
         "9727e2f221ba4c9eef1300f1971af582b60d82dba999868c9e7bca9a8d5638a1",
+    ),
+    (
+        "starlark-0.14.3/src/eval/compiler/expr.rs",
+        "d081964553ab7f7ca19e91695f35937d44a696ac6eb8436e76d5cc3cd8964a87",
     ),
     (
         "starlark-0.14.3/src/lib.rs",

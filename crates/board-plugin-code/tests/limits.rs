@@ -497,3 +497,24 @@ fn a_split_of_30_mib_of_commas_is_refused_for_memory_and_the_string_alone_return
     let alone = run_body("    s = ',' * (30 << 20)\n    return len(s)\n");
     assert_eq!(alone.ok(), Some(json!(30 << 20)));
 }
+
+/// Constant folding may compute `"%s!" % "..."` while it compiles. When the
+/// result would pass the cap, the fold's error is discarded and the
+/// expression is compiled to run later; at run time it is refused for
+/// memory at its line, and the next run passes. With room, it folds and
+/// returns.
+#[test]
+fn a_percent_too_large_to_fold_under_the_heap_cap_is_refused_for_memory_when_it_runs() {
+    let literal = "x".repeat(100 << 10);
+    let source = format!("def f(input):\n    return len(\"%s!\" % \"{literal}\")\n");
+    let small = Limits {
+        heap_bytes: 150 << 10,
+        ..Limits::default()
+    };
+    let error = run(&source, &small).expect_err("refused");
+    assert_eq!(error.code(), "board::plugin::run_memory", "{error}");
+    assert_eq!(error.line(), Some(2), "{error}");
+    assert_next_run_passes();
+    let output = run(&source, &Limits::default()).expect("runs");
+    assert_eq!(output, json!((100 << 10) + 1));
+}

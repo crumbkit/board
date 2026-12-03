@@ -26,7 +26,10 @@ make it from the crates.io sources, and all are kept in
   where the others unwind. So a value nested 100,000 levels deep cannot
   overflow the stack. Equality and comparison keep starlark's own
   recursion limit (`values/stack_guard.rs`), and Board turns the garbage
-  collector off, because it copies values recursively.
+  collector off, because it copies values recursively. `%` catches the
+  unwind itself, and so does its constant folding in
+  `eval/compiler/expr.rs`, which discards the error and compiles the
+  expression to run later; a comment there says why compiling may go on.
 - `buffers.diff`, applied after `depth.diff`, adds `memory_limit::Held`,
   which counts a temporary Rust buffer against the budget while it lives
   and returns the bytes when it is dropped. `split`, `rsplit`,
