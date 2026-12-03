@@ -8,13 +8,14 @@
 //! while the host answers an ask, since a nested call that commits can take
 //! longer than the whole evaluation. The ceiling counts the host's answers
 //! too, so code that asks the host many cheap times still ends.
-//! `json::measure` writes a value's JSON into a counter that refuses once the bytes pass a limit, the bytes and the
-//! heap together pass the heap cap, or the deadline passes, so a value that
-//! is small on the heap but huge as JSON, such as nested references to one
-//! list, is refused before its JSON is built. The counter also refuses a
-//! value nested more than [`MAX_DEPTH`] levels before it goes deeper, so
-//! neither the measure nor the conversion that follows it can overflow the
-//! stack.
+//!
+//! `json::measure` writes a value's JSON into a counter that refuses once
+//! the bytes pass a limit, the bytes and the heap together pass the heap
+//! cap, or the deadline passes, so a value that is small on the heap but
+//! huge as JSON, such as nested references to one list, is refused before
+//! its JSON is built. The counter also refuses a value nested more than
+//! [`MAX_DEPTH`] levels before it goes deeper, so neither the measure nor
+//! the conversion that follows it can overflow the stack.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -23,8 +24,8 @@ use std::time::{Duration, Instant};
 use crate::limits::Limits;
 
 /// The most levels of lists, dicts, tuples and structs a value Board writes
-/// as JSON may nest,
-/// the limit `serde_json` applies when it reads JSON, as `json.decode` does.
+/// as JSON may nest, the limit `serde_json` applies when it reads JSON, as
+/// `json.decode` does.
 pub(crate) const MAX_DEPTH: usize = 128;
 
 /// Bytes written between two looks at the clock.

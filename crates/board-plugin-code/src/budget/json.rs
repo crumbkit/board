@@ -145,8 +145,8 @@ impl serde_json::ser::Formatter for Depth<'_> {
 /// How many bytes `value` takes as compact JSON, or the limit it passed
 /// first: `limit` bytes, the heap cap counting the heap, the JSON the run
 /// holds and these bytes, the deadline, or [`MAX_DEPTH`] levels of nesting,
-/// which is checked before each level is entered. A refusal is remembered in the
-/// thread's budget. A value JSON cannot hold, such as a function, gives
+/// which is checked before each level is entered. A refusal is remembered
+/// in the thread's budget. A value JSON cannot hold, such as a function, gives
 /// `Ok(None)`; the caller's conversion then says why.
 pub(crate) fn measure(value: Value, limit: usize) -> Result<Option<usize>, Over> {
     let budget = CURRENT.with(|current| current.borrow().clone());
