@@ -127,7 +127,7 @@ Built-in plugins generate schemas from structs with schemars, through
   `T`, to a marker that lists several types, or to any entry when `T` is left
   out. Both are always inlined.
 - `Prose`, `Date`, `Timestamp`, `Url`, `Digest`, `Glob`, `LogicalGlob`, `Summary`,
-  `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `Subject`, `TypeName`,
+  `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `RepoFile`, `Subject`, `TypeName`,
   `PathKey`, `PathTemplate`, `Pattern`, `WorkspaceId`, `Cron`, `Duration`,
   `TimeZone` and `CallName` are shared string
   shapes, and `Actor` and `Pinned` are shared object shapes. A `String` field takes one with

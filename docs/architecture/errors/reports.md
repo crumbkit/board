@@ -47,7 +47,9 @@ keep the code
 
 Text prints the same failure as `error: <message>`, then a `key:` line when it
 has one, a `help:` line holding the call or the hint text, a `help:` line for
-each alternative, and a `code:` line.
+each alternative, and a `code:` line. After the `code:` line it prints one
+`line <n>: <code>: <message>` line for each of a batch's `refusals`, then the
+plugin's stderr.
 A `get` or `refs` run past its byte budget gives one failure, without a `key`,
 whose `fields` hold `left_out` (each path not answered), `left_out_from` and
 `budget`. Its recovery is `run` with `all` `left_out` and a `call` that

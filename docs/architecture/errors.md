@@ -33,6 +33,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`, `unbound`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
 | `changes::approve` | `too_long`, `hidden_character`: the answer the approval follows cannot be read whole; `unshown`: its option sets `clears`, or `refs` naming a record the statement does not list; each refuses before the owner is asked (cannot write); see docs/architecture/writes/rounds/README.md |
 | `share::to` | `other_board` (cannot write); see plugins/share/README.md |
+| `github::review` | `signing_owner` (harmful); `head_moved`, `own_pull`, `unchecked`, `rejected` (cannot write); see plugins/github/README.md |
 | `plans::ask` | `unread_reference`, `wrong_reference`, `unknown_difference`, `repeated_difference`: an option's `approves`, `clears` or `refs` names no record, a record of another type, a difference id its conformance record does not list, or one it gives to two differences; refuses before writing (cannot write); see plugins/plans/README.md |
 | `settings` | `asked`, `refused`, `from_plugin`, `no_personal`, `not_found`, `unsigned`; see docs/architecture/writes/effects.md |
 | `ui`, `serve` | see docs/architecture/ui/views.md and serve.md |
@@ -76,9 +77,7 @@ plugin's own code carries.
 | `refusals` | array of objects | `put::invalid` and `put::stale` for a batch | each refused line, in order, with its `line` (from 1), `code`, `message` and, when it names any, its own `fields` |
 
 A stale put's hint gives the `--expect` that matches. When `columns` is `{}`,
-the hint points at `sqlite_master`. Text output prints, after the `code:` line,
-one `line <n>: <code>: <message>` line for each of a batch's `refusals`, then
-the plugin's stderr.
+the hint points at `sqlite_master`.
 
 [errors/reports.md](errors/reports.md) says what check and put report about a
 degraded entry.

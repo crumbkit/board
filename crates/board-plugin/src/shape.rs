@@ -649,6 +649,8 @@ mod difference;
 pub use difference::{Conformance, DifferenceRef};
 mod ids;
 pub use ids::{BoardId, RecordId};
+mod files;
+pub use files::{RepoFile, repo_file};
 
 /// Each shared shape's schema by its name. `crates/board-plugin/shapes.json`
 /// is this map, committed, and the shapes lint admits a string field whose
@@ -677,6 +679,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Prose>(&mut generator),
         entry::<RecordId>(&mut generator),
         entry::<Remote>(&mut generator),
+        entry::<RepoFile>(&mut generator),
         entry::<Repository>(&mut generator),
         entry::<SessionId>(&mut generator),
         entry::<Digest>(&mut generator),

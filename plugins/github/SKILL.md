@@ -1,6 +1,6 @@
 ---
 name: github
-description: 'Records GitHub pull requests and issues, and sends pushes, pull requests, comments, issues, tags, releases and merges once their gates pass. Use it in place of git push and gh for sending.'
+description: 'Records GitHub pull requests and issues, and sends pushes, pull requests, comments, reviews, issues, tags, releases and merges once their gates pass. Use it in place of git push and gh for sending.'
 ---
 
 # github
@@ -35,6 +35,14 @@ add `--personal` after `board`.
   run the command the note gives.
 - Change a pull request, comment or open an issue: `pr-edit`, `comment`,
   `issue-create`.
+- Review a pull request with comments on lines: `board github review
+  --number <n> --head <sha> --verdict comment|request-changes|approve
+  --comments '<json>'`. `--head` is the full commit you read, and the review
+  is pinned to it. `--comments` is a JSON array such as `[{"path":
+  "src/main.rs", "line": 4, "body": "Name this."}]`, with `start_line` for
+  a range and `"side": "LEFT"` for a removed line; pass `[]` for none. A
+  comment or request-changes on an older head still posts, and the output
+  names both commits.
 - Tag a release once it is approved and merged: `board github tag`. It
   never moves or deletes a tag, so a tag that exists means releasing the
   next version under a new name. Then run `git fetch origin tag <name>`.
@@ -83,3 +91,11 @@ command and run it only with their approval.
   move. Do not merge again.
 - `github::hook::exists`: ask the owner before you move the checkout's own
   `pre-push` hook aside.
+- `github::review::head_moved`, `github::review::own_pull`: an approval of
+  an old head, or of the gh account's own pull request. Review the new
+  head, or post a `comment`.
+- `github::review::signing_owner`: the pull request changes a file only the
+  owner may approve, or Board cannot tell. Never route around it; post a
+  `comment` or `request-changes`, and the owner approves by hand.
+- `github::review::unchecked`: a boundary covers the review but no check
+  names its parts. Ask the owner to add `review.*` to the boundary.

@@ -202,7 +202,6 @@ const API_SWITCHES = new Set(['-i', '--include', '--paginate', '--silent', '--sl
  * no text by flag are not read (see README.md).
  */
 const TEXT: Record<string, string[]> = {
-  'pr review': ['-b', '--body', '-F', '--body-file'],
   'pr merge': ['-b', '--body', '-t', '--subject', '-F', '--body-file'],
   'pr close': ['-c', '--comment'],
   'pr reopen': ['-c', '--comment'],
@@ -270,6 +269,17 @@ function number(w: Word | undefined): string {
   return found ? (found[1] as string) : '<number>'
 }
 
+/** The `board` command that posts a review of pull request `n`, at a head the reviewer fills in. */
+const review = (n: string, verdict: string, text: Word | string | undefined, comments: string) =>
+  command('review', [['number', n], ['head', '<40-hex sha>'], ['verdict', verdict], ['body', text], ['comments', comments]])
+
+/** The verdict a `gh pr review` switch names, or a placeholder. */
+function verdictOf(named: Map<string, Word>): string {
+  if (pick(named, '-a', '--approve') !== undefined) return 'approve'
+  if (pick(named, '-r', '--request-changes') !== undefined) return 'request-changes'
+  return pick(named, '-c', '--comment') === undefined ? '<verdict>' : 'comment'
+}
+
 /** The `owner/repo` that `--repo` names as `[host/]owner/repo`; null for a host other than github.com. */
 function repoOf(w: Word | undefined): string | null | undefined {
   if (w === undefined || w.dynamic) return undefined
@@ -301,6 +311,9 @@ function ghWrite(words: Word[], cd: Place): Write | null {
   }
   if ((group === 'pr' || group === 'issue') && verb === 'comment') {
     return { action: 'comment', ...at, next: command('comment', [['number', number(positional[0])], ['body', body(named) ?? '<body>']]) }
+  }
+  if (group === 'pr' && verb === 'review' && ['-b', '--body', '-F', '--body-file'].some(flag => named.has(flag))) {
+    return { action: 'review', ...at, next: review(number(positional[0]), verdictOf(named), body(named), "'[]'") }
   }
   if (group === 'issue' && verb === 'create') {
     return { action: 'issue-create', ...at, next: command('issue-create', [['title', title ?? '<title>'], ['body', body(named) ?? '<body>']]) }
@@ -343,6 +356,11 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   if (verb === 'POST' && rest === '/issues') return { action: 'issue-create', ...at, next: command('issue-create', [['title', '<title>'], ['body', '<body>']]) }
   if (verb === 'PATCH' && numbered?.[1] === 'pulls' && !numbered[3]) {
     return { action: 'pr-edit', ...at, next: command('pr-edit', [['number', numbered[2]], ['title', '<title>']]) }
+  }
+  const reviewed = /^\/pulls\/(\d+)\/(reviews|comments)$/.exec(rest)
+  if (verb === 'POST' && reviewed !== null) {
+    const verdict = reviewed[2] === 'comments' ? 'comment' : '<verdict>'
+    return { action: 'review', ...at, next: review(reviewed[1] as string, verdict, undefined, '<comments>') }
   }
   if (verb === 'POST' && numbered?.[1] === 'issues' && numbered[3]) {
     return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['body', '<body>']]) }
@@ -407,7 +425,7 @@ const move = (from: Place, word: Word | undefined): Place =>
 
 /**
  * Every write to GitHub `source` makes, in order: `git push`, `gh pr
- * create|edit|comment`, `gh issue create|comment`, `gh release create`, the gh commands in TEXT
+ * create|edit|comment`, `gh pr review` with a body, `gh issue create|comment`, `gh release create`, the gh commands in TEXT
  * with text to send, and `gh api` calls that write to a repository. `cd
  * <dir>` moves the commands after it, until the end of a subshell it is in. `null` when
  * the text cannot be read as a command, such as an unclosed quote.
@@ -478,7 +496,7 @@ export function refusal(write: Write, to: string): string {
   if (write.action === 'api') {
     return (
       `${head} Board has no action for this write. Next: send it with one of \`${BOARD_COMMAND}push\`, ` +
-      '`pr-create`, `pr-edit`, `comment`, `issue-create`, `tag` or `release-create` if one fits, or ask the owner how to send it.'
+      '`pr-create`, `pr-edit`, `comment`, `review`, `issue-create`, `tag` or `release-create` if one fits, or ask the owner how to send it.'
     )
   }
   const scope = SCOPE[write.action] ?? ''

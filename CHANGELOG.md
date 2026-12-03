@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `board github review` posts one pull-request review with a verdict
+  (`comment`, `request-changes` or `approve`), a body and comments on single
+  lines or ranges, pinned to the commit the reviewer read, once the boundary
+  passes the body and every comment as one check. It writes a
+  `github/review/v1` record at `/gh/<owner>/<repo>/reviews/<id>`. An
+  approval of an old head, of the gh account's own pull request, or of a
+  pull request that changes a file a `signing-owner` rule names is refused.
+  A boundary that covers the review but names none of its `review.*` parts
+  refuses it until the boundary names them. The board-github mod names
+  `board github review` for `gh pr review` with a body and for a `gh api`
+  POST of a pull-request review or line comment.
 - Enabling a renamed plugin by its current name, on a board whose
   `.board/board.json` lists only a former name (such as `attention` for
   `orders`, or `controls` for `rules`), now writes the current name in

@@ -41,6 +41,45 @@ the boundary plugin passes it. SKILL.md holds the procedure.
   check` does not give these codes; the github plugin gives them when it
   reads the record.
 
+`github/review/v1` at `/gh/<owner>/<repo>/reviews/<review_id>.json` is one
+review `review` posted:
+
+```json
+{
+  "$type": "github/review/v1",
+  "pull": "/gh/octo/widgets/pulls/12",
+  "review_id": 80,
+  "url": "https://github.com/octo/widgets/pull/12#pullrequestreview-80",
+  "head": "<40-hex commit the reviewer read>",
+  "pull_head": "<40-hex head of the pull request when Board read it>",
+  "stale": false,
+  "verdict": "comment",
+  "body": "Two notes.",
+  "comments": [{"path": "src/lever.rs", "line": 4, "side": "RIGHT", "body": "Name this."}],
+  "crossing": "/crossings/<digest>",
+  "digest": "sha256:<64 hex>",
+  "by": {"agent": "gh account octo-bot"},
+  "sent": "2026-12-03T10:00:00Z"
+}
+```
+
+- `pull` references the pull request's record, which `review` writes with
+  the repository's record when the board lacks it. `head` is the commit sent
+  as `commit_id`, and `pull_head` the pull request's head read just before
+  the post. `stale` is true when a comment or request-changes review was
+  posted on an older commit; it is always false for an approval.
+- `verdict` is `comment`, `request-changes` or `approve`. `body` is left out
+  when the review had none.
+- Each comment has `path`, a `RepoFile`: a file from the repository's root,
+  `/`-separated, with no empty, `.` or `..` segment. `line`, and
+  `start_line` for a range, count from 1. `side` is `LEFT`, the file before
+  the change, or `RIGHT`, the file after it.
+- `crossing` and `digest` name the boundary crossing that passed it. `by`
+  holds the gh account as `agent`, and the session when `BOARD_SESSION` or
+  `CLAUDE_CODE_HOST_SESSION_ID` names one. `sent` is GitHub's
+  `submitted_at`, or the time Board read GitHub's answer when that is
+  missing.
+
 `github/pull/v1` and `github/issue/v1` held `owner`, `repo` and `url` in
 place of `repository`. Their schemas stay, so a board that holds them still
 checks them, but the plugins read only v2. `ref` refuses a v1 record at the
@@ -148,7 +187,7 @@ github migrate --apply`.
 
 ### Sending actions
 
-`push`, `pr-create`, `pr-edit`, `comment`, `issue-create`, `tag`, `release-create` and `merge` send content
+`push`, `pr-create`, `pr-edit`, `comment`, `review`, `issue-create`, `tag`, `release-create` and `merge` send content
 from the checkout Board was started in, which Board names in
 `BOARD_CALLER_DIR`. Each action works out where the content goes, collects
 it as named parts, and calls `boundary.check` in the personal board on them
@@ -187,6 +226,48 @@ result it recorded.
   body or both through `gh api`. Board refuses a call with neither as
   `board::plugin::bad_input`.
 - `comment --number <n> --body <b>` comments on a pull request or issue.
+- `review --number <n> --head <sha> --verdict comment|request-changes|approve [--body <b>] --comments <json>`
+  posts one pull-request review through `gh api` POST
+  `repos/<o>/<r>/pulls/<n>/reviews`. `--head` is the full commit the reviewer
+  read, sent as `commit_id`, so GitHub pins the review to it. `--comments`
+  is JSON text: an array of `{"path", "line", "start_line"?, "side"?,
+  "body"}`, `side` `RIGHT` when left out, and `[]` for none. Comments that
+  do not read so are refused by Board as `board::plugin::bad_input`. A range
+  sends `start_side` equal to `side`.
+  - Before the check, it reads the pull request's author, head and file
+    count with `gh api repos/<o>/<r>/pulls/<n>`, the gh account's login with
+    `gh api user`, and any pull or issue record the board holds for the
+    number, which refuses as `ref` does.
+  - An `approve` whose `--head` is not the pull request's head refuses with
+    `github::review::head_moved`; nothing is sent or written. A `comment` or
+    `request-changes` on an older head still posts on that commit, the
+    record has `stale` true, and the output names both commits as `head`
+    and `pull_head`.
+  - `approve` and `request-changes` on a pull request the gh account opened
+    refuse with `github::review::own_pull`, which says to use `comment`.
+  - An `approve` reads every changed file with `gh api --paginate`, and
+    calls `rules.for-paths` in the personal board on each, under the
+    checkout's mount. A rule whose path ends in `/signing-owner` that names
+    one refuses it with `github::review::signing_owner`, naming `files` and
+    `rules`. So does a checkout the personal board mounts at no one place, a
+    file list shorter than the pull request's file count (GitHub lists at
+    most 3,000), or rules that cannot be read.
+  - One check covers the parts below. When a boundary covers the review
+    but no check of it names a part, it refuses with
+    `github::review::unchecked`, naming `unchecked` and `boundaries`, until
+    the boundary names `review.*` beside `comment.body`. With no covering
+    boundary, it posts with a `note`, as every action does.
+  - GitHub's 422, such as a line outside the diff, refuses with
+    `github::review::rejected`, carrying GitHub's message and errors.
+    GitHub takes a review whole, so nothing was posted.
+  - It writes the `github/review/v1` record, and the pull request's record
+    when the board lacks it, in one batch, then records the review's URL on
+    the crossing. It returns `path` and `review_id`, and `sent` is the
+    review's URL.
+  - GitHub's create-review call takes no condition on the head, so a push
+    between Board's read and GitHub taking an approval leaves the approval
+    pinned to the commit read, with `stale` false. Branch protection that
+    dismisses stale approvals catches it.
 - `issue-create --title <t> --body <b>` opens an issue, writes its
   `github/issue/v2` record, and the repository's record when the board
   lacks it, and returns `number` and `path`.
@@ -321,6 +402,8 @@ The parts, which a boundary's `checks` name by glob:
 | `commit.<sha>.skipped` | `push`, `pr-create` | The binary font and image files left out of the diff, one per line; empty when there are none. These files are not scanned: no rule checks their bytes, so text inside one goes unchecked. A rule can refuse one by path here. |
 | `pr.title`, `pr.body` | `pr-create`, `pr-edit` | The pull request's title and body. `pr-edit` sends only those given. |
 | `comment.body` | `comment` | The comment. |
+| `review.body` | `review` | The review's body, when given. |
+| `review.comment.<i>.path`, `review.comment.<i>.body` | `review` | Each line comment's file and text, `<i>` its place in `--comments` from 0. |
 | `issue.title`, `issue.body` | `issue-create` | The issue's title and body. |
 | `pr.merge.subject`, `pr.merge.body` | `merge` | The squash commit's subject and body. |
 | `tag.name`, `tag.message` | `tag` | The tag's name and message. |
@@ -343,7 +426,7 @@ Refusals:
   other fields are the boundary's own, unchanged: `failures`, `digest`,
   `crossing` and, when the call passed `--ask_owner true`, `effect`; without
   it no request is filed. `push`, `pr-create`, `pr-edit`, `comment`,
-  `issue-create`, `tag` and `release-create` take `ask_owner`; `merge` and the hook never ask. A code the
+  `review`, `issue-create`, `tag` and `release-create` take `ask_owner`; `merge` and the hook never ask. A code the
   boundary's refusal carried, such as `rules::rule::not_found` inside
   `boundary::board::refused`, is in `cause`. Nothing is sent.
 - Any other refusal of the check, such as boundary not being enabled in the
@@ -413,8 +496,8 @@ Refusals:
 - A refusal after GitHub took the content, such as a record that cannot be
   written or a crossing that cannot take its result, keeps its own code but
   starts its message by saying the content was already sent and must not be
-  sent again. `fields.sent` names the pull request's, issue's or comment's
-  URL, or git's line for a push. When `pr-create` fails after its push but
+  sent again. `fields.sent` names the pull request's, issue's, comment's
+  or review's URL, or git's line for a push. When `pr-create` fails after its push but
   before gh runs, the message says the commits were pushed but the pull
   request was not opened, and that running `pr-create` again opens it.
 - `github::remote::unknown`: a URL could reach GitHub, but the plugin cannot
@@ -581,8 +664,11 @@ The mod in `claude-code/`, `board-github`, adds a hook on Bash calls. It
 refuses `git push`, `gh pr create`, `gh release create`, `gh pr edit`, `gh pr comment`,
 `gh issue create`, `gh issue comment` and `gh api` calls that write to a
 repository, when a boundary in the personal board covers the destination.
+It refuses `gh pr review` with a body by flag, and a `gh api` POST to
+`repos/<o>/<r>/pulls/<n>/reviews` or `pulls/<n>/comments`, naming `review`
+with `--head <40-hex sha>` for the reviewer to fill in.
 It also refuses these commands when they carry text by flag, with no
-matching action: `gh pr review`, `gh pr merge`, `gh pr close`,
+matching action: `gh pr merge`, `gh pr close`,
 `gh pr reopen`, `gh issue close`, `gh issue reopen`, `gh issue edit`,
 `gh release edit` and `gh repo edit`. It does not read
 other gh commands, such as `gh repo create --push`, `gh gist create` or
@@ -649,7 +735,7 @@ advice to the builder's prompt and adds it to the lead's tool result. When
 
 `covers --action <action> [--remote <remote>] [--repo <owner>/<repo>]`
 returns `covered`, each destination a boundary covers, with `to` and
-`boundaries`. The action is `push`, `pr-create`, `pr-edit`, `comment`,
+`boundaries`. The action is `push`, `pr-create`, `pr-edit`, `comment`, `review`,
 `issue-create`, `tag`, `release-create`, or `api` for a gh write Board has no action for, which a
 boundary matches as `github.api`; any other is refused as bad input. It
 checks nothing and writes nothing.

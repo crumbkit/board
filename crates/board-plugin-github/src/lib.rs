@@ -6,6 +6,7 @@
 mod attach;
 mod ci;
 mod crossing;
+mod effect;
 mod gh;
 mod git;
 mod hook;
@@ -18,18 +19,20 @@ mod reference;
 mod release;
 mod remote;
 mod repin;
+mod review;
 mod send;
 mod tag;
 
 use board_model::{CapabilityName, RecordType};
-use board_ops::{Host, Plugin, PluginError};
+use board_ops::{Host, Plugin, PluginError, Reshaped};
 use board_plugin::Manifest;
 use board_plugin::shape::{Record, schema_of};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
-use records::{IssueRecord, IssueRecordV1, PullRecord, PullRecordV1};
+use effect::Effect;
+use records::{IssueRecord, IssueRecordV1, PullRecord, PullRecordV1, ReviewRecord};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Github;
@@ -53,7 +56,15 @@ impl Plugin for Github {
             typed(IssueRecord::TYPE, schema_of::<IssueRecord>(settings())),
             typed(PullRecordV1::TYPE, schema_of::<PullRecordV1>(settings())),
             typed(IssueRecordV1::TYPE, schema_of::<IssueRecordV1>(settings())),
+            typed(ReviewRecord::TYPE, schema_of::<ReviewRecord>(settings())),
         ]
+    }
+
+    fn reshape(&self, capability: &CapabilityName, input: Value) -> Result<Reshaped, String> {
+        match capability.as_str() {
+            "review" => review::reshape(input),
+            _ => Ok(Reshaped::given(input)),
+        }
     }
 
     fn call(
@@ -89,6 +100,19 @@ const SEND_ENV: [&str; 7] = [
     "ANTHROPIC_API_KEY",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "SSH_AUTH_SOCK",
+];
+/// What `review` passes on: a sending action's variables, and those that
+/// name the session its record's `by` holds.
+const REVIEW_ENV: [&str; 9] = [
+    SEND_ENV[0],
+    SEND_ENV[1],
+    SEND_ENV[2],
+    SEND_ENV[3],
+    SEND_ENV[4],
+    SEND_ENV[5],
+    SEND_ENV[6],
+    review::SESSION_VARIABLES[0],
+    review::SESSION_VARIABLES[1],
 ];
 /// The variables the pre-push capability is given. They are a sending
 /// action's variables without gh's tokens, which git never sees, and four
@@ -130,38 +154,6 @@ struct Capability {
     timeout: Option<u64>,
 }
 
-/// What a capability does to what is there, as MCP's read-only,
-/// destructive and idempotent hints say it.
-#[derive(Clone, Copy)]
-enum Effect {
-    /// It writes nothing.
-    Reads,
-    /// It only adds, and a repeat adds nothing more.
-    AddsOnce,
-    /// It may overwrite what is there, and a repeat may change it again.
-    /// Each sending action and the pre-push hook run the boundary check,
-    /// which rewrites the content's crossing and clears its result when the
-    /// check fails.
-    OverwritesEachTime,
-}
-
-impl Effect {
-    /// The MCP annotations it stands for, with `openWorldHint`.
-    fn annotations(self, open_world: bool) -> Value {
-        let [read_only, destructive, idempotent] = match self {
-            Self::Reads => [true, false, true],
-            Self::AddsOnce => [false, false, true],
-            Self::OverwritesEachTime => [false, true, false],
-        };
-        json!({
-            "readOnlyHint": read_only,
-            "destructiveHint": destructive,
-            "idempotentHint": idempotent,
-            "openWorldHint": open_world,
-        })
-    }
-}
-
 fn input<T: JsonSchema>() -> Value {
     schema_of::<T>(SchemaSettings::draft2020_12())
 }
@@ -171,7 +163,7 @@ fn output<T: JsonSchema>() -> Value {
 }
 
 /// Every capability, in the order the manifest lists them.
-const CAPABILITIES: [Capability; 14] = [
+const CAPABILITIES: [Capability; 15] = [
     Capability {
         name: "ref",
         description: "Write the record of a pull request or issue, asking gh which it is and its \
@@ -283,6 +275,20 @@ const CAPABILITIES: [Capability; 14] = [
         timeout: Some(SEND_TIMEOUT),
     },
     Capability {
+        name: "review",
+        description: "Post one review of a pull request, with a verdict and comments on lines, \
+            pinned to the commit the reviewer read, once the boundary passes its body and every \
+            comment, and write its record; refuse an approval of an old head, of the gh \
+            account's own pull request or of a file a signing-owner rule names.",
+        run: review::review,
+        input: input::<review::ReviewInput>,
+        output: output::<review::Reviewed>,
+        effect: Effect::OverwritesEachTime,
+        open_world: true,
+        env: &REVIEW_ENV,
+        timeout: Some(SEND_TIMEOUT),
+    },
+    Capability {
         name: "ci",
         description: "Read the check runs, check suites and commit statuses GitHub reports for a \
             change's head and, when every one passed, write a run of the change's suite and \
@@ -374,10 +380,16 @@ fn manifest() -> Value {
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
         "description": "Records GitHub pull requests and issues, and sends pushes, pull requests, \
-            comments, issues, tags, releases and merges once their gates pass. Use it in place of \
-            git push and gh for sending.",
+            comments, reviews, issues, tags, releases and merges once their gates pass. Use it in \
+            place of git push and gh for sending.",
         "metadata": {"area": "delivery"},
-        "types": [PullRecord::TYPE, IssueRecord::TYPE, PullRecordV1::TYPE, IssueRecordV1::TYPE],
+        "types": [
+            PullRecord::TYPE,
+            IssueRecord::TYPE,
+            PullRecordV1::TYPE,
+            IssueRecordV1::TYPE,
+            ReviewRecord::TYPE,
+        ],
         "capabilities": capabilities,
     })
 }

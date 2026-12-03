@@ -262,6 +262,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Prose",
             "RecordId",
             "Remote",
+            "RepoFile",
             "Repository",
             "SessionId",
             "Slug",
@@ -784,6 +785,36 @@ fn a_workspace_id_of_32_lowercase_hex_digits_is_admitted_and_a_shorter_or_upper_
             "{refused:?}"
         );
         schema.validate(&id(admitted)).unwrap();
+    }
+}
+
+#[test]
+fn a_repo_file_with_an_empty_dot_or_dot_dot_segment_or_a_leading_slash_is_refused_and_its_twin_is_admitted()
+ {
+    let schema = json!({
+        "type": "object",
+        "properties": {"path": registry()["RepoFile"].clone()},
+    });
+    let schema = board_validate::Schema::compile(schema).unwrap();
+    let path = |text: &str| json!({ "path": text });
+    for (refused, admitted) in [
+        ("", "a"),
+        ("/src/main.rs", "src/main.rs"),
+        ("src/", "src/a"),
+        ("src//main.rs", "src/main.rs"),
+        ("./main.rs", ".github/main.rs"),
+        ("src/../main.rs", "src/.../main.rs"),
+        ("..", "..a"),
+        (".", ".a"),
+    ] {
+        assert_eq!(
+            schema.validate(&path(refused)).unwrap_err().code(),
+            board_model::Code::RecordInvalid,
+            "{refused:?}"
+        );
+        assert!(!repo_file(refused), "{refused:?}");
+        schema.validate(&path(admitted)).unwrap();
+        assert!(repo_file(admitted), "{admitted:?}");
     }
 }
 

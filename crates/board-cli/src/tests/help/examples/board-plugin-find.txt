@@ -53,6 +53,7 @@ github.issue-create disabled Open an issue, once the boundary passes its title a
 github.tag disabled Create a new annotated tag on GitHub at a commit on the default branch, once the boundary passes its name, message, tagger and target; refuse a tag that exists, which it never moves or deletes.
 github.release-create disabled Publish a GitHub release of a tag GitHub has, with every file in a directory as an asset, once the boundary passes its tag, title, notes and asset names; it drafts the release, uploads the files, then publishes it, and a rerun resumes the draft.
 github.merge disabled Squash-merge a pull request at its head commit, once the change it lands passes its land gate and the boundary passes the commit's subject and body, then move the change to its next phase and its repository's mount to the merged commit.
+github.review disabled Post one review of a pull request, with a verdict and comments on lines, pinned to the commit the reviewer read, once the boundary passes its body and every comment, and write its record; refuse an approval of an old head, of the gh account's own pull request or of a file a signing-owner rule names.
 github.ci disabled Read the check runs, check suites and commit statuses GitHub reports for a change's head and, when every one passed, write a run of the change's suite and attach the run to the change; refuse and write nothing while one is pending, after one failed, or when no check run succeeded.
 github.install-hook disabled Print the command that installs a git pre-push hook in the checkout, which has the boundary check what each push sends; refuse when a different pre-push hook is there. It writes nothing.
 github.pre-push disabled Run by the pre-push hook: check the refs git pushes as github.push checks a push, and refuse when the boundary refuses or the check cannot run.
@@ -97,4 +98,3 @@ priorities.move disabled Move an entry to another rank in its horizon.
 priorities.drop disabled Remove an entry.
 priorities.confirm disabled Record that the owner confirmed an entry, or every entry, today.
 projects.list disabled Each project in this board and the boards it mounts, with its board, status and reason, parent, realm, repositories, counts and last activity.
-projects.show disabled One project with its ancestors, children, repositories and their mounts, task trees, waiting questions, decisions, answers, workspaces and other records; a section Board cannot fill is {unavailable: <code>}.

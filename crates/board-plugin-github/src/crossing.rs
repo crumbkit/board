@@ -23,12 +23,18 @@ pub(crate) fn personal(host: &dyn Host) -> Result<Box<dyn Host + '_>, PluginErro
         .map_err(|refusal| PluginError::board_refused("github", "--personal", &refusal))
 }
 
-/// What a passing check returned that every action reports.
+/// What a passing check returned that every action reports, and the
+/// boundaries that matched and the parts none of their checks names, which
+/// `review` reads.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Passed {
     pub(crate) digest: String,
     pub(crate) crossing: String,
     pub(crate) note: Option<String>,
+    #[serde(default)]
+    pub(crate) boundaries: Vec<String>,
+    #[serde(default)]
+    pub(crate) unchecked: Vec<String>,
 }
 
 /// Runs `boundary.<capability>` in the personal board with `input`.

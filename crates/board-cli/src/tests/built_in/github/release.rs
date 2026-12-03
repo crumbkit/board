@@ -18,7 +18,7 @@ use super::*;
 /// working directory in `gh-pwd-<n>.txt`. Then the
 /// first rule in `rules/` whose `pattern`, a shell glob, matches the
 /// arguments prints its `out` and `err` and exits with its `exit`.
-const GH: &str = r#"#!/bin/sh
+pub(super) const GH: &str = r#"#!/bin/sh
 here="$(dirname "$0")"
 printf '%s\n' "$*" >> "$here/gh-log.txt"
 n=$(wc -l < "$here/gh-log.txt" | tr -d ' ')
@@ -60,7 +60,7 @@ fn desk() -> Desk {
 
 /// Adds a rule: arguments matching `pattern` print `out` and `err` and
 /// exit with `code`.
-fn answer(desk: &Desk, pattern: &str, code: u8, out: &str, err: &str) {
+pub(super) fn answer(desk: &Desk, pattern: &str, code: u8, out: &str, err: &str) {
     let rules = desk.bin().join("rules");
     let count = std::fs::read_dir(&rules).map_or(0, Iterator::count);
     let rule = rules.join(format!("{count:03}"));
@@ -78,13 +78,13 @@ fn reset(desk: &Desk) {
 }
 
 /// Each run of the stub gh, its arguments joined by spaces.
-fn log(desk: &Desk) -> Vec<String> {
+pub(super) fn log(desk: &Desk) -> Vec<String> {
     std::fs::read_to_string(desk.bin().join("gh-log.txt"))
         .map_or_default(|log| log.lines().map(str::to_owned).collect())
 }
 
 /// The stdin of the stub gh's run numbered `n`, from 1.
-fn stdin(desk: &Desk, n: usize) -> String {
+pub(super) fn stdin(desk: &Desk, n: usize) -> String {
     desk.gh_file(&format!("gh-stdin-{n}.txt"))
 }
 

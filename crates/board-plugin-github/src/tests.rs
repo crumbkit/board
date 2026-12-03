@@ -171,7 +171,8 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             PullRecord::TYPE,
             IssueRecord::TYPE,
             PullRecordV1::TYPE,
-            IssueRecordV1::TYPE
+            IssueRecordV1::TYPE,
+            ReviewRecord::TYPE
         ]
     );
     let names: Vec<&str> = (manifest.capabilities.iter())
@@ -189,6 +190,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "tag",
             "release-create",
             "merge",
+            "review",
             "ci",
             "install-hook",
             "pre-push",
@@ -211,6 +213,11 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
         "CLAUDE_CODE_OAUTH_TOKEN",
         "SSH_AUTH_SOCK"
     ]);
+    let mut review = send.clone();
+    review
+        .as_array_mut()
+        .unwrap()
+        .extend([json!("BOARD_SESSION"), json!("CLAUDE_CODE_HOST_SESSION_ID")]);
     let pre_push = json!([
         "GH_CONFIG_DIR",
         "BOARD_RULES_AGENT",
@@ -231,7 +238,8 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
         ("issue-create", send.clone()),
         ("tag", send.clone()),
         ("release-create", send.clone()),
-        ("merge", send),
+        ("merge", send.clone()),
+        ("review", review),
         ("ci", gh),
         ("install-hook", Value::Null),
         ("pre-push", pre_push),
@@ -362,7 +370,8 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_ref_is_admitted() {
     assert_eq!(
         refused.message,
         "github offers no capability fetch; it offers ref, push, pr-create, pr-edit, comment, \
-         issue-create, tag, release-create, merge, ci, install-hook, pre-push, migrate, covers"
+         issue-create, tag, release-create, merge, review, ci, install-hook, pre-push, migrate, \
+         covers"
     );
     let held = json!({
         "$type": "github/issue/v2",
@@ -420,7 +429,9 @@ fn written(record_type: &str, fields: &Value) -> Value {
 
 #[test]
 fn each_shipped_schema_refuses_a_bad_record_and_admits_its_twin() {
-    for (record_type, schema) in Github.schemas() {
+    let pulls_and_issues = (Github.schemas().into_iter())
+        .filter(|(record_type, _)| record_type.as_str() != ReviewRecord::TYPE);
+    for (record_type, schema) in pulls_and_issues {
         let schema = board_validate::Schema::compile(schema).unwrap();
         let record_type = record_type.as_str();
         schema.validate(&written(record_type, &json!({}))).unwrap();
@@ -450,6 +461,93 @@ fn each_shipped_schema_refuses_a_bad_record_and_admits_its_twin() {
             let record = written(record_type, &bad);
             assert!(schema.validate(&record).is_err(), "{record_type} {bad}");
         }
+    }
+}
+
+/// A review record as `review` writes it, with `fields` over it.
+fn reviewed(fields: &Value) -> Value {
+    let mut record = json!({
+        "$type": ReviewRecord::TYPE,
+        "pull": "/gh/octo/widgets/pulls/12",
+        "review_id": 80,
+        "url": "https://github.com/octo/widgets/pull/12#pullrequestreview-80",
+        "head": "1111111111111111111111111111111111111111",
+        "pull_head": "1111111111111111111111111111111111111111",
+        "stale": false,
+        "verdict": "comment",
+        "body": "Two notes.",
+        "comments": [{"path": "src/lever.rs", "start_line": 3, "line": 4, "side": "RIGHT", "body": "Name this."}],
+        "crossing": "/crossings/0123",
+        "digest": format!("sha256:{}", "0".repeat(64)),
+        "by": {"agent": "gh account octo-bot"},
+        "sent": "2026-12-03T10:00:00Z",
+    });
+    for (name, value) in fields.as_object().unwrap() {
+        if value.is_null() {
+            record.as_object_mut().unwrap().remove(name);
+        } else {
+            record[name] = value.clone();
+        }
+    }
+    record
+}
+
+#[test]
+fn the_review_schema_refuses_each_bad_field_and_admits_its_twin() {
+    let (_, schema) = (Github.schemas().into_iter())
+        .find(|(record_type, _)| record_type.as_str() == ReviewRecord::TYPE)
+        .unwrap();
+    let schema = board_validate::Schema::compile(schema).unwrap();
+    let comment = |fields: &Value| {
+        let mut comment = json!({"path": "src/lever.rs", "line": 4, "side": "LEFT", "body": "b"});
+        for (name, value) in fields.as_object().unwrap() {
+            comment[name] = value.clone();
+        }
+        json!({"comments": [comment]})
+    };
+    for (bad, good) in [
+        (json!({"review_id": 0}), json!({"review_id": 1})),
+        (json!({"head": "abc1234"}), json!({"head": "a".repeat(40)})),
+        (
+            json!({"pull_head": "A".repeat(40)}),
+            json!({"pull_head": "b".repeat(40)}),
+        ),
+        (
+            json!({"verdict": "reject"}),
+            json!({"verdict": "request-changes"}),
+        ),
+        (json!({"body": ""}), json!({"body": null})),
+        (
+            json!({"url": "github.com/x"}),
+            json!({"url": "https://github.com/x"}),
+        ),
+        (
+            json!({"digest": "0".repeat(64)}),
+            json!({"digest": format!("sha256:{}", "1".repeat(64))}),
+        ),
+        (
+            json!({"sent": "2026-12-03"}),
+            json!({"sent": "2026-12-03T10:00:01Z"}),
+        ),
+        (json!({"by": {}}), json!({"by": {"agent": "a"}})),
+        (json!({"stale": null}), json!({"stale": true})),
+        (
+            comment(&json!({"path": "../lever.rs"})),
+            comment(&json!({"path": "src/.lever.rs"})),
+        ),
+        (comment(&json!({"line": 0})), comment(&json!({"line": 1}))),
+        (
+            comment(&json!({"side": "MIDDLE"})),
+            comment(&json!({"side": "RIGHT"})),
+        ),
+        (
+            comment(&json!({"body": ""})),
+            comment(&json!({"body": "x"})),
+        ),
+    ] {
+        let refused = reviewed(&bad);
+        assert!(schema.validate(&refused).is_err(), "{bad}");
+        schema.validate(&reviewed(&good)).unwrap();
     }
 }
 

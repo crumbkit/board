@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "Actor": {
+      "additionalProperties": false,
+      "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+      "minProperties": 1,
+      "properties": {
+        "agent": {
+          "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+          "type": "string",
+          "x-board-prose": true
+        },
+        "person": {
+          "description": "The person who acted, such as `ana`, or their email address.",
+          "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+          "type": "string"
+        },
+        "program": {
+          "description": "The program that acted, such as `claude-code` or `codex`.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "session": {
+          "description": "The Claude Code session's `local_` id.",
+          "pattern": "^local_[0-9a-f-]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "LineComment": {
+      "additionalProperties": false,
+      "description": "One comment of a review on a line, or on the lines `start_line` to\n`line`, of one file in the pull request's diff.",
+      "properties": {
+        "body": {
+          "description": "The comment, in Markdown.",
+          "minLength": 1,
+          "type": "string",
+          "x-board-prose": true
+        },
+        "line": {
+          "description": "The line, or the last line of the range.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The file, from the repository's root, such as src/main.rs.",
+          "pattern": "^(\\.\\.[^/]+|\\.[^./][^/]*|[^./][^/]*)(/(\\.\\.[^/]+|\\.[^./][^/]*|[^./][^/]*))*$",
+          "type": "string"
+        },
+        "side": {
+          "default": "RIGHT",
+          "description": "The side of the diff the lines are on: LEFT for the old file, RIGHT\nfor the new one.",
+          "enum": [
+            "LEFT",
+            "RIGHT"
+          ],
+          "type": "string"
+        },
+        "start_line": {
+          "description": "The first line of a range; left out for a comment on one line.",
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`github/review/v1`: one pull-request review Board posted, at\n`/gh/<owner>/<repo>/reviews/<review_id>`.",
+  "properties": {
+    "$type": {
+      "const": "github/review/v1",
+      "description": "The record's type.",
+      "type": "string"
+    },
+    "body": {
+      "description": "The review's body, in Markdown; left out when it had none.",
+      "minLength": 1,
+      "type": "string",
+      "x-board-prose": true
+    },
+    "by": {
+      "$ref": "#/$defs/Actor",
+      "description": "Who sent the review."
+    },
+    "comments": {
+      "description": "Each comment on a line or a range of lines, in the order sent.",
+      "items": {
+        "$ref": "#/$defs/LineComment"
+      },
+      "type": "array"
+    },
+    "crossing": {
+      "description": "The boundary crossing that passed the review, in the personal board.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "boundary/crossing/v1"
+    },
+    "digest": {
+      "description": "The digest of the content the boundary checked.",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "head": {
+      "description": "The commit the reviewer read, which GitHub pinned the review to.",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "type": "string"
+    },
+    "pull": {
+      "description": "The record of the pull request reviewed.",
+      "format": "board-ref",
+      "type": "string",
+      "x-board-type": "github/pull/v2"
+    },
+    "pull_head": {
+      "description": "The pull request's head when Board read it, just before the post.",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+      "type": "string"
+    },
+    "review_id": {
+      "description": "The id GitHub gave the review.",
+      "minimum": 1,
+      "type": "integer"
+    },
+    "sent": {
+      "description": "When GitHub took the review.",
+      "format": "date-time",
+      "pattern": "Z$",
+      "type": "string"
+    },
+    "stale": {
+      "description": "Whether a comment or request-changes review was posted on a commit\nolder than the pull request's head; always false for an approval.",
+      "type": "boolean"
+    },
+    "url": {
+      "description": "The review's page on GitHub.",
+      "format": "uri",
+      "pattern": "^https?://([^/?#@]*@)?[^/?#@:][^/?#@]*([/?#]|$)",
+      "type": "string"
+    },
+    "verdict": {
+      "description": "What the review asks of the pull request.",
+      "enum": [
+        "comment",
+        "request-changes",
+        "approve"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "pull",
+    "review_id",
+    "url",
+    "head",
+    "pull_head",
+    "stale",
+    "verdict",
+    "comments",
+    "crossing",
+    "digest",
+    "by",
+    "sent",
+    "$type"
+  ],
+  "title": "ReviewRecord",
+  "type": "object"
+}

@@ -54,6 +54,36 @@ pub(crate) fn api(
     }
 }
 
+/// How long a read of every page of a list may run.
+const PAGES_TIMEOUT: Duration = Duration::from_mins(1);
+
+/// Each line `gh api --paginate --jq <jq> <endpoint>` prints, reading every
+/// page of the list at `endpoint`. A failure, GitHub's 404 included, is
+/// `github::gh::failed`, whose message carries the end of gh's stderr.
+pub(crate) fn lines(host: &dyn Host, endpoint: &str, jq: &str) -> Result<Vec<String>, PluginError> {
+    let arguments = ["api", "--paginate", "--jq", jq, endpoint].map(str::to_owned);
+    let ran = host.run(&Run {
+        program: "gh",
+        arguments: &arguments,
+        directory: None,
+        input: b"",
+        deadline: PAGES_TIMEOUT,
+        added: &[],
+    });
+    let exited =
+        ran.map_err(|error| failed(endpoint, &unfinished(&error, PAGES_TIMEOUT), CHECK_GH))?;
+    if exited.code != Some(0) {
+        let stderr = String::from_utf8_lossy(&exited.stderr);
+        return Err(failed(
+            endpoint,
+            &exited_with(&exited, stderr.trim()),
+            CHECK_GH,
+        ));
+    }
+    let printed = String::from_utf8_lossy(&exited.stdout);
+    Ok(printed.lines().map(str::to_owned).collect())
+}
+
 /// How gh exited, and the end of `stderr`, as a phrase after its name.
 fn exited_with(exited: &Exited, stderr: &str) -> String {
     let code = exited
@@ -155,6 +185,52 @@ pub(crate) fn post(
     }
     match serde_json::from_slice(&exited.stdout) {
         Ok(Value::Object(answer)) => Ok(Some(answer)),
+        _ => Err(unsent(&named, "answered with no JSON object")),
+    }
+}
+
+/// What gh prints on stderr when GitHub refuses a request as invalid.
+const UNPROCESSABLE: &str = "(HTTP 422)";
+
+/// The object GitHub answers `gh api --method POST <endpoint>` with `body`,
+/// or GitHub's message, with each error it lists, when it answers 422, which
+/// means it took nothing. Any other failure is `github::gh::failed`.
+pub(crate) fn post_or_rejected(
+    host: &dyn Host,
+    endpoint: &str,
+    body: &Value,
+) -> Result<Result<Map<String, Value>, String>, PluginError> {
+    let named = format!("gh api --method POST {endpoint}");
+    let arguments = ["api", "--method", "POST", endpoint, "--input", "-"].map(str::to_owned);
+    let exited = exit(host, &arguments, &body.to_string(), &named, None, TIMEOUT)?;
+    let stderr = String::from_utf8_lossy(&exited.stderr);
+    let stderr = stderr.trim();
+    let answer = serde_json::from_slice::<Value>(&exited.stdout).ok();
+    if exited.code != Some(0) {
+        if !stderr.contains(UNPROCESSABLE) {
+            return Err(unsent(&named, &exited_with(&exited, stderr)));
+        }
+        let said = |key: &str| answer.as_ref().and_then(|answer| answer.get(key)).cloned();
+        let message = said("message")
+            .and_then(|message| message.as_str().map(str::to_owned))
+            .unwrap_or_else(|| tail(stderr));
+        let errors: Vec<String> = (said("errors").and_then(|errors| errors.as_array().cloned()))
+            .unwrap_or_default()
+            .iter()
+            .map(|error| {
+                error
+                    .as_str()
+                    .map_or_else(|| error.to_string(), str::to_owned)
+            })
+            .collect();
+        return Ok(Err(if errors.is_empty() {
+            message
+        } else {
+            format!("{message}: {}", errors.join("; "))
+        }));
+    }
+    match answer {
+        Some(Value::Object(answer)) => Ok(Ok(answer)),
         _ => Err(unsent(&named, "answered with no JSON object")),
     }
 }

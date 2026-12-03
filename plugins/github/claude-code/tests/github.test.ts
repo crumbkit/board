@@ -125,6 +125,24 @@ test('each gh write names its matching action, number and text', () => {
   expect(next('gh api repos/{owner}/{repo}/issues/4/comments -f body=hi')).toEqual(['board call github.comment --number 4 --body <body>'])
 })
 
+test('gh pr review with a body and a POST of a pull request review or line comment are refused with github.review', () => {
+  const next = (command: string) => writes(command)?.map(w => w.next)
+  const head = '--head <40-hex sha>'
+  expect(next('gh pr review 3 --comment -b x')).toEqual([`board call github.review --number 3 ${head} --verdict comment --body x --comments '[]'`])
+  expect(next('gh pr review 3 --approve -b ok')).toEqual([`board call github.review --number 3 ${head} --verdict approve --body ok --comments '[]'`])
+  expect(next('gh pr review https://github.com/octo/widgets/pull/5 -r --body-file notes.md')).toEqual([
+    `board call github.review --number 5 ${head} --verdict request-changes --body "$(cat notes.md)" --comments '[]'`,
+  ])
+  expect(next('gh api -X POST repos/octo/widgets/pulls/3/comments -f body=x')).toEqual([
+    `board call github.review --number 3 ${head} --verdict comment --comments <comments>`,
+  ])
+  expect(next('gh api repos/octo/widgets/pulls/3/reviews --input review.json')).toEqual([
+    `board call github.review --number 3 ${head} --verdict <verdict> --comments <comments>`,
+  ])
+  expect(next('gh pr review 3 --approve')).toEqual([])
+  expect(next('gh api repos/octo/widgets/pulls/3/reviews')).toEqual([])
+})
+
 test('gh api reads its own flags: -f takes a field, and -X and -f take a value joined to them', () => {
   const actions = (command: string) => writes(command)?.map(w => [w.action, w.repo])
   expect(actions('gh api -f title=x repos/octo/widgets/issues')).toEqual([['issue-create', 'octo/widgets']])
@@ -134,7 +152,7 @@ test('gh api reads its own flags: -f takes a field, and -X and -f take a value j
 
 test('gh commands with no matching action that send text are refused, and the same commands without text run', async ($, on) => {
   const { ran } = engine(on, { covers: always })
-  const sending = ['gh pr merge 3 --squash --body "Merged"', 'gh issue close 4 -c "Done"', 'gh release edit v1 --notes x', 'gh pr review 3 --approve -b ok']
+  const sending = ['gh pr merge 3 --squash --body "Merged"', 'gh issue close 4 -c "Done"', 'gh release edit v1 --notes x']
   for (const command of sending) expect(await bash($, command)).toContain('Board has no action for this write.')
   expect(await bash($, 'gh pr merge 3 --squash')).toBeNull()
   expect(await bash($, 'gh issue close 4')).toBeNull()
