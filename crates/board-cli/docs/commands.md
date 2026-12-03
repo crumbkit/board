@@ -414,7 +414,7 @@ Check that a plugin's starlark code parses and defines each capability
 
 ### Arguments
 
-- `--name <NAME>`: The plugin: the board's copy at /plugins/\<name\>/, else the code Board ships. Required.
+- `--name <NAME>`: The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships. Required.
 
 Effects: read-only, closed-world.
 
@@ -424,7 +424,7 @@ Ask the owner to approve a board's plugin, lifting it to the owner tier
 
 ### Arguments
 
-- `--name <NAME>`: The board's plugin at /plugins/\<name\>/. Required.
+- `--name <NAME>`: The board's plugin at `/plugins/<name>/`. Required.
 
 Effects: additive, idempotent, closed-world.
 
@@ -434,7 +434,7 @@ Run a capability of a board's own plugin
 
 ### Arguments
 
-- `--name <NAME>`: The board's plugin at /plugins/\<name\>/. Required.
+- `--name <NAME>`: The board's plugin at `/plugins/<name>/`. Required.
 - `--capability <CAPABILITY>`: The capability its record offers. Required.
 - `--input <INPUT>`: The capability's input as a JSON object; `{}` when left out. Default: `{}`.
 
