@@ -168,3 +168,155 @@ fn grant_refuses_a_window_over_24_hours_and_list_shows_each_grant_with_its_state
         (&granted["path"], &json!("active"), &json!(WIP))
     );
 }
+
+const CREDENTIAL: &str = "board::put::credential";
+const NOTE: &str = "/notes/today";
+
+impl Personal {
+    /// Writes the owner's answer to `question` choosing `choice`.
+    fn choose(&self, question: &str, choice: &str, file: &str) {
+        let answer = json!({
+            "$type": "plans/answer/v2",
+            "question": question,
+            "choice": choice,
+            "words": "As I chose.",
+            "answered": "2026-12-03T10:00:00Z",
+            "by": {"person": "owner"},
+        });
+        self.write(&format!("projects/bypass/answers/{file}.json"), &answer.to_string());
+    }
+}
+
+/// The `bypass.grant` input for `gate` and `scope` as JSON, with a
+/// 20-word reason, the exact confirmation and a session that asks.
+fn input(gate: &str, scope: &str) -> Value {
+    json!({
+        "gate": gate,
+        "scope": scope,
+        "reason": reason(20),
+        "confirm": format!("I bypass {gate} for {scope}"),
+        "by": {"session": "local_0a1b"},
+    })
+}
+
+impl Personal {
+    /// `bypass.grant` with `input` as JSON on stdin: its exit code and its
+    /// one document.
+    fn grant_json(&self, input: &Value) -> (u8, Value) {
+        let ran = self.run_in(
+            self.board.workdir(),
+            &["--json", "call", "bypass.grant"],
+            &input.to_string(),
+        );
+        (ran.code, json(&ran))
+    }
+
+    /// The output of a `bypass.grant` of `input` that must write.
+    fn granted(&self, input: &Value) -> Value {
+        let (code, document) = self.grant_json(input);
+        assert_eq!(code, 0, "{document}");
+        document["data"]["output"].clone()
+    }
+}
+
+/// A leak grant for a credential in `/notes/today`: its output.
+fn leak(personal: &Personal) -> Value {
+    let mut given = input(CREDENTIAL, NOTE);
+    given["finding"] = json!("fingerprint-1");
+    personal.granted(&given)
+}
+
+#[test]
+fn a_leak_grant_that_names_no_session_or_person_is_refused_and_one_that_names_a_session_asks() {
+    let personal = Personal::enabling(&["bypass", "plans"]);
+    let (code, refused) = personal.bypass("grant", &flags(CREDENTIAL, NOTE));
+    assert_ne!(code, 0);
+    assert_eq!(refused["code"], "bypass::grant::no_asker", "{refused}");
+    assert_eq!(personal.bypasses(), Vec::<String>::new());
+    assert_eq!(personal.pending(), Vec::<String>::new());
+    let granted = personal.granted(&input(CREDENTIAL, NOTE));
+    assert_eq!(granted["state"], "pending");
+}
+
+#[test]
+fn a_leak_grant_waits_for_the_owner_and_admits_once_he_signs_its_effect() {
+    let personal = Personal::enabling(&["bypass", "plans"]);
+    let granted = leak(&personal);
+    assert_eq!((&granted["class"], &granted["state"]), (&json!("leak"), &json!("pending")));
+    let effect = granted["effect"].as_str().unwrap();
+    assert_eq!(personal.pending(), [effect]);
+    let record = personal.record(granted["path"].as_str().unwrap()).unwrap();
+    assert_eq!((&record["finding"], &record["question"]), (&json!("fingerprint-1"), &granted["question"]));
+    let waiting = personal.check(CREDENTIAL, NOTE, &[]);
+    assert_eq!(waiting["admitted"], false, "{waiting}");
+    assert_eq!(
+        (&waiting["waiting"][0]["state"], &waiting["waiting"][0]["effect"]),
+        (&json!("pending"), &json!(effect))
+    );
+    personal.answer(effect, "approve");
+    let signed = personal.check(CREDENTIAL, NOTE, &[]);
+    assert_eq!(
+        (&signed["admitted"], &signed["how"], &signed["grant"]),
+        (&json!(true), &json!("signed"), &granted["path"])
+    );
+}
+
+#[test]
+fn a_leak_grant_whose_effect_the_owner_refuses_admits_nothing() {
+    let personal = Personal::enabling(&["bypass", "plans"]);
+    let granted = leak(&personal);
+    personal.answer(granted["effect"].as_str().unwrap(), "refuse");
+    let refused = personal.check(CREDENTIAL, NOTE, &[]);
+    assert_eq!(refused["admitted"], false, "{refused}");
+    assert_eq!(refused["waiting"][0]["state"], "refused");
+}
+
+#[test]
+fn a_signed_answer_without_a_signature_admits_no_leak_grant_and_a_break_glass_answer_does() {
+    let personal = Personal::enabling(&["bypass", "plans"]);
+    let granted = leak(&personal);
+    let question = granted["question"].as_str().unwrap();
+    personal.choose(question, "signed", "a");
+    assert_eq!(personal.check(CREDENTIAL, NOTE, &[])["admitted"], false);
+    personal.choose(question, "break-glass", "b");
+    let admitted = personal.check(CREDENTIAL, NOTE, &[]);
+    assert_eq!(
+        (&admitted["admitted"], &admitted["how"]),
+        (&json!(true), &json!("break-glass")),
+        "{admitted}"
+    );
+    let path = granted["path"].as_str().unwrap();
+    let glass = format!("{path}/break-glass");
+    assert_eq!(admitted["break_glass"], glass.as_str());
+    let record = personal.record(&glass).unwrap();
+    let effect = granted["effect"].as_str().unwrap();
+    assert_eq!(
+        (&record["$type"], &record["grant"], &record["answer"], &record["effect"]),
+        (
+            &json!("bypass/break-glass/v1"),
+            &json!(path),
+            &json!("/projects/bypass/answers/b"),
+            &json!(format!("sha256:{effect}"))
+        )
+    );
+    let (_, listed) = personal.bypass("list", &[]);
+    assert_eq!(listed["data"]["output"]["grants"][0]["break_glass"], glass.as_str());
+}
+
+#[test]
+fn an_answered_owner_grant_admits_until_merge_and_a_signed_one_admits_at_merge() {
+    let personal = Personal::enabling(&["bypass", "plans"]);
+    let unmet = "changes::gate::unmet";
+    let scope = "/changes/a#owner-approval";
+    let granted = personal.granted(&input(unmet, scope));
+    assert_eq!(granted["class"], "owner");
+    assert_eq!(personal.check(unmet, scope, &[])["admitted"], false);
+    personal.choose(granted["question"].as_str().unwrap(), "signed", "a");
+    let answered = personal.check(unmet, scope, &[]);
+    assert_eq!((&answered["admitted"], &answered["how"]), (&json!(true), &json!("answered")));
+    let merge = ["--at_merge", "true"];
+    assert_eq!(personal.check(unmet, scope, &merge)["admitted"], false);
+    personal.answer(granted["effect"].as_str().unwrap(), "approve");
+    let signed = personal.check(unmet, scope, &merge);
+    assert_eq!((&signed["admitted"], &signed["how"]), (&json!(true), &json!("signed")));
+}

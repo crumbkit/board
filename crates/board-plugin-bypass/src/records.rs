@@ -110,6 +110,16 @@ impl From<board_model::BypassClass> for Class {
 }
 
 impl Class {
+    /// The class as a grant records it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Process => "process",
+            Self::Owner => "owner",
+            Self::Signing => "signing",
+            Self::Leak => "leak",
+        }
+    }
+
     /// Whether a bypass needs the owner's signature or break-glass answer.
     pub const fn signed(self) -> bool {
         !matches!(self, Self::Process)

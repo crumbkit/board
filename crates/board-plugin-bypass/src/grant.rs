@@ -216,18 +216,35 @@ fn session(host: &dyn Host) -> Option<Actor> {
 }
 
 /// Files the owner's question about `record` through `plans.ask`: its path.
+/// The question names who asks, so a grant that names no session or person
+/// is refused before anything is written.
 fn ask(host: &dyn Host, input: &Input, record: &GrantRecord) -> Result<String, PluginError> {
-    let class = serde_json::to_value(record.class).expect("a class serializes");
+    let Some(by) = (record.by.as_ref()).filter(|by| by.session.is_some() || by.person.is_some())
+    else {
+        let mut unnamed = refusal(
+            "bypass::grant::no_asker",
+            format!(
+                "a {} grant asks the owner, and the question names who asks; no session or \
+                 person was given",
+                record.class.as_str()
+            ),
+            &[],
+        );
+        unnamed.hint = Some(format!(
+            "set {} to your session's id, or pass the input as JSON on stdin with \
+             \"by\": {{\"session\": \"<id>\"}}",
+            SESSION_VARIABLES[0]
+        ));
+        return Err(unnamed);
+    };
     let text = format!(
         "May the {} gate {} be bypassed for {} until {}? The reason given: {}",
-        class.as_str().unwrap_or_default(),
+        record.class.as_str(),
         record.gate,
         record.scope,
         record.until,
         record.reason
     );
-    let by = (record.by.as_ref())
-        .map_or_else(|| json!({"agent": "board bypass grant"}), |by| json!(by));
     let mut question = json!({
         "question": text,
         "options": [
@@ -245,15 +262,9 @@ fn ask(host: &dyn Host, input: &Input, record: &GrantRecord) -> Result<String, P
     let target: Target = "plans.ask".parse().expect("plans.ask is a target");
     let asked = (host.call(&target, &json!({"project": project, "question": question})))
         .map_err(|refusal| refused("call plans.ask", &refusal))?;
-    (asked.output.get("path").and_then(Value::as_str))
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            refusal(
-                "bypass::grant::unasked",
-                "plans.ask filed no question; the grant was not written".to_owned(),
-                &[],
-            )
-        })
+    Ok((asked.output.get("path").and_then(Value::as_str))
+        .expect("plans.ask names the question it filed or merged into")
+        .to_owned())
 }
 
 /// The id of the pending effect that asks the owner to sign the grant at

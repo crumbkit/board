@@ -38,5 +38,8 @@ answered `signed` lets the change go on until merge.
 
 - `bypass::grant::unconfirmed`: pass `--confirm` exactly as the hint gives it.
 - `bypass::grant::reason_short`: write at least 20 words.
+- `bypass::grant::no_asker`: an owner, signing or leak grant files a
+  question that names who asks; set `BOARD_SESSION`, or pass the input as
+  JSON on stdin with `"by": {"session": "<id>"}`.
 - `bypass::grant::not_a_gate`: the code is no gate, or an unmet flow check's
   scope names no check id (`/changes/<name>#<check id>`).
