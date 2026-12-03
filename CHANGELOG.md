@@ -36,6 +36,13 @@
   whose tickets include a `github/issue/v1` record now refuses with
   `changes::pr::not_migrated`, as a change without a pull request already
   did.
+- The small flow's `not-small` check at build also reads the repository's
+  `/rules/<repo>/gate-paths` rule, so a small change whose diff edits gate
+  code misses it and is told to reflow to the development flow, where a
+  plan says whether it tightens or loosens a gate. A repository with no
+  gate-paths rule passes that part of the check. A change already
+  following an older version of the small flow keeps it until
+  `changes reflow`.
 
 ## 0.1.10 (2026-12-03)
 
