@@ -152,10 +152,10 @@ pub trait Host {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>>;
     /// As [`Host::decide`], but with no answer it writes no pending effect and
-    /// returns `None`, and it reads the answer to the effect of the plugin
-    /// `capability` names whichever plugin's call asks, such as a round
-    /// `changes.next` reads inside `github merge`. The default says no
-    /// answer, for a host with no owner.
+    /// returns `None`. With no answer to the effect the calling plugin
+    /// asked, it reads the answer to the effect the plugin `capability`
+    /// names asked, such as a round `changes.next` reads inside `github
+    /// merge`. The default says no answer, for a host with no owner.
     fn decided(
         &self,
         _capability: &str,
@@ -633,10 +633,15 @@ impl Host for Hosted<'_> {
         path: &LogicalPath,
         shown: Option<&Shown>,
     ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        let asked = self
-            .asking(capability, true)?
-            .decided_capability(capability, path, shown);
-        asked.map_err(|error| Box::new(error.refusal()))
+        let answer = |named| {
+            let asked = self.asking(capability, named)?;
+            let found = asked.decided_capability(capability, path, shown);
+            found.map_err(|error| Box::new(error.refusal()))
+        };
+        match answer(false)? {
+            Some(report) => Ok(Some(report)),
+            None => answer(true),
+        }
     }
 
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {

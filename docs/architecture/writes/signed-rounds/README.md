@@ -243,13 +243,14 @@ checks. A mount written and removed again between the reading and
 A plugin call that another plugin's call makes runs as the outer plugin,
 as `board call` sets `BOARD_PLUGIN` for a child, so the `changes.next`
 that `github merge` runs asks as the github plugin. The owner's answer to
-an effect names the plugin that asked it, so `Host::decided`, which only
-reads an answer and asks nothing, reads the answer to the effect of the
-plugin its capability names, such as `changes.round`, whichever plugin's
-call reads it. Without this, no round and no `changes.approve` the owner
-signed counted inside `github merge`, and no change in a listed board
-could merge. `Host::decide`, which writes a pending effect, still asks as
-the calling plugin.
+an effect names the plugin that asked it. So `Host::decided`, which only
+reads an answer and asks nothing, reads the answer to the effect the
+calling plugin asked, and when there is none, the answer to the effect the
+plugin its capability names asked, such as `changes.round`. Without this,
+no round and no `changes.approve` the owner signed counted inside `github
+merge`, and no change in a listed board could merge. `Host::decide`, which
+writes a pending effect, still asks as the calling plugin, so a boundary
+override asked inside `github push` is still found there.
 
 ## On a board that is off
 
