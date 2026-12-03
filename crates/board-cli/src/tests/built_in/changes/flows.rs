@@ -903,3 +903,44 @@ fn a_small_change_on_the_stored_version_passes_gate_code_until_it_reflows_to_dev
     assert!(ahead.contains(&"gate-paths"), "{next}");
     assert!(ahead.contains(&"gate-paths-at-land"), "{next}");
 }
+
+/// `board` with /changes/a naming /suites/checks and attaching a passing
+/// run of it on the change's head, so `suite-run` passes.
+fn with_passing_run(board: Changes) -> Changes {
+    let head = board.read("changes/a.json")["head"].clone();
+    board.write("suites/checks.json", &typed("runs/suite/v1", &json!({})));
+    let run = json!({
+        "suite": "/suites/checks",
+        "scope": "full",
+        "dirty": false,
+        "versions": {"x": head},
+        "results": [],
+    });
+    board.write("suites/checks/runs/1.json", &typed("runs/run/v1", &run));
+    board.call(
+        "attach",
+        &json!({"path": "/changes/a", "suite": "/suites/checks"}),
+    );
+    board.call(
+        "attach",
+        &json!({"path": "/changes/a", "ref": "/suites/checks/runs/1"}),
+    );
+    board
+}
+
+/// `changes advance` refuses to move a small change out of build when its
+/// diff edits gate code, naming `not-small`, and moves the same change
+/// whose diff edits another file to review.
+#[test]
+fn advance_refuses_a_small_change_over_gate_code_out_of_build_and_admits_one_elsewhere() {
+    let path = json!({"path": "/changes/a"});
+    let touched = with_passing_run(small_over("small", "src/gates.rs"));
+    let refused = touched.refusal("advance", &path);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["missing"]),
+        (&json!("changes::gate::unmet"), &json!(["not-small"])),
+        "{refused}"
+    );
+    let elsewhere = with_passing_run(small_over("small", "src/a.rs"));
+    assert_eq!(elsewhere.call("advance", &path)["to"], "review");
+}
