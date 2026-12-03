@@ -1,3 +1,19 @@
+diff --git a/starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md b/starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md
+index 87fb1d2..9980446 100644
+--- a/starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md
++++ b/starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md
+@@ -4,9 +4,9 @@
+ # STARLARK_RUST_REGENERATE_GOLDEN_TESTS=1 cargo test -p starlark --lib
+ # ```
+ 
+-error: Your Starlark dialect must enable f-strings to use them
++error: Parse error: your Starlark dialect must enable f-strings to use them
+  --> assert.bzl:1:1
+   |
+ 1 | f'{foo}'
+-  | ^^^^^^^^
++  | ^^
+   |
 diff --git a/starlark_syntax-0.14.2/src/lexer.rs b/starlark_syntax-0.14.2/src/lexer.rs
 index c015286..ac9f8d2 100644
 --- a/starlark_syntax-0.14.2/src/lexer.rs

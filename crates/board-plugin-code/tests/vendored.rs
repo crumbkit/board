@@ -9,12 +9,12 @@ use sha2::{Digest, Sha256};
 const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
 const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
 const DEPTH_SHA256: &str = "ca7330c50adebe28d338a02fe1a358a2ccc36978ec7d7ab307af084406c8b2cd";
-const SYNTAX_SHA256: &str = "8f5eb91be8e448d9b551eea6df6b118c868098a3eb9550a11889035b76dc318c";
+const SYNTAX_SHA256: &str = "6c048b637002e96b35643d6eca3a84942c1269ee0eb3450764a67dc7a737d61c";
 
 /// Each vendored file a patch changes or adds, with its SHA-256, so a file
 /// cannot drift from the patches that record it. Regenerate a patch from
 /// the files after changing one, then update both digests.
-const PATCHED: [(&str, &str); 27] = [
+const PATCHED: [(&str, &str); 28] = [
     (
         "starlark-0.14.3/Cargo.toml",
         "2b938411973689aff4453f9c00fdf63aaae364fbaaed458a5c055378ebebc075",
@@ -42,6 +42,10 @@ const PATCHED: [(&str, &str); 27] = [
     (
         "starlark-0.14.3/src/stdlib/breakpoint.rs",
         "5b7b36331ad11d6198adc330f0b6ed9527ad324a76322a0943ab5f109d5195c0",
+    ),
+    (
+        "starlark-0.14.3/src/tests/fstring/golden/not_enabled.err.golden.md",
+        "15311ecef0efd3f454936f9e1a8e329a845ef417130a0ed3d5e05471b311b4bc",
     ),
     (
         "starlark-0.14.3/src/values.rs",
