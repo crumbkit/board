@@ -115,6 +115,11 @@ fn lane_problems(workflow: &str) -> Vec<String> {
             "the `{GATE}` job does not run under `if: always()`, so a failed shard skips it and the ruleset counts it as passed"
         ));
     }
+    if !gate.iter().any(|line| line.trim() == "fail-fast: false") {
+        problems.push(format!(
+            "the `{GATE}` matrix does not set `fail-fast: false`, so one failing gate cancels the others"
+        ));
+    }
     let Some(shard) = key(gate, "needs") else {
         problems.push(format!("the `{GATE}` job needs no shard job"));
         return problems;
@@ -260,4 +265,17 @@ fn a_shard_matrix_that_skips_a_leg_is_refused_and_ci_yml_is_admitted() {
     );
     assert!(refused(&workflow, "not 1 to 6"));
     assert!(!refused(&ci().unwrap(), "not 1 to 6"));
+}
+
+#[test]
+fn a_gate_matrix_that_cancels_the_other_gates_on_a_failure_is_refused_and_ci_yml_is_admitted() {
+    let written = ci().unwrap();
+    let workflow = written.replacen(
+        "  test:\n    strategy:\n      fail-fast: false\n",
+        "  test:\n    strategy:\n",
+        1,
+    );
+    assert_ne!(workflow, written);
+    assert!(refused(&workflow, "one failing gate cancels the others"));
+    assert!(!refused(&written, "one failing gate cancels the others"));
 }

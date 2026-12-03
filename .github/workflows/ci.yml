@@ -87,9 +87,11 @@ jobs:
   # these three gates keep those names whatever the shard count. Each reports
   # the result of every shard. A required check that is skipped counts as
   # passed, so the gates run under always() and fail unless every shard
-  # succeeded; a failed, cancelled or skipped shard fails all three.
+  # succeeded; a failed, cancelled or skipped shard fails all three, and
+  # fail-fast is off so one failing gate does not cancel the other two.
   test:
     strategy:
+      fail-fast: false
       matrix:
         gate: [1, 2, 3]
     name: test (${{ matrix.gate }}/3)
