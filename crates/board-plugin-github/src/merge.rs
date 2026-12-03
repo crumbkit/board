@@ -16,7 +16,7 @@ use crate::gh;
 use crate::parts::Parts;
 use crate::records::Named;
 use crate::repin::{Mount, Moved, Warning, repin};
-use crate::send::{Delivered, after_sent, origin, output};
+use crate::send::{Delivered, Origin, after_sent, origin, output};
 
 /// The phase a change must be in before its pull request merges.
 const LAND: &str = "land";
@@ -139,15 +139,8 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     };
     let repository = place.repository();
     let board = changed.as_ref().map_or(host, |(_, board)| &**board);
-    let number = match (number, &changed) {
-        (Some(number), Some((change, _))) => {
-            let named = || change_pulls(board, pulls.as_deref(), &place.owner, &place.repo);
-            crate::signed_rounds::merge_names_its_pull(host, change, number, named)?;
-            number
-        }
-        (Some(number), None) => number,
-        (None, _) => only_pull(board, pulls.as_deref(), &place.owner, &place.repo)?,
-    };
+    let change = changed.as_ref().map(|(change, _)| *change);
+    let number = chosen_pull(host, board, (change, pulls.as_deref()), number, &place)?;
     let (subject, body) = commit_text(host, &repository, number, subject, body)?;
     let parts = Parts::from([
         ("pr.merge.subject".to_owned(), subject.clone()),
@@ -420,6 +413,27 @@ fn gate(host: &dyn Host, personal: &dyn Host, path: &str) -> Result<(), PluginEr
         fields,
         hint: (!remedies.is_empty()).then(|| remedies.join("; ")),
     })
+}
+
+/// The pull request to merge: `number` when given, which while the owner's
+/// file binds must be one that `change`'s `pulls` names, else the change's
+/// one pull request of origin's repository ([`only_pull`]).
+fn chosen_pull(
+    host: &dyn Host,
+    board: &dyn Host,
+    (change, pulls): (Option<&str>, Option<&[String]>),
+    number: Option<u64>,
+    place: &Origin<'_>,
+) -> Result<u64, PluginError> {
+    match (number, change) {
+        (Some(number), Some(change)) => {
+            let named = || change_pulls(board, pulls, &place.owner, &place.repo);
+            crate::signed_rounds::merge_names_its_pull(host, change, number, named)?;
+            Ok(number)
+        }
+        (Some(number), None) => Ok(number),
+        (None, _) => only_pull(board, pulls, &place.owner, &place.repo),
+    }
 }
 
 /// The numbers, sorted and without repeats, of the pull requests of
