@@ -87,8 +87,8 @@ pub(crate) fn merge_names_its_pull(
 /// so origin is asked too, through the same rewrites; `remote::repository`
 /// already refuses a push URL that differs from the fetch URL. The lookup
 /// and the push are separate git sessions, so a customised transport can
-/// answer the lookup from another repository (README Limits, pending the
-/// security model).
+/// answer the lookup from another repository, a stated limit under Board's
+/// security model (README Limits).
 pub(crate) fn push_off_default(
     host: &dyn Host,
     top: &Path,

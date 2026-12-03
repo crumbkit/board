@@ -244,7 +244,7 @@ checks. A mount written and removed again between the reading and
 | change's flow or stored flow version | board writers | n/a | n/a | `signed-approval` judged in a sending effect |
 | `github merge` input without `--change` | the caller | refused, `github::merge::no_change`, before gh | n/a | n/a |
 | `github merge --number` of a pull request the change does not record | the caller | n/a | n/a | refused, `github::merge::other_pull`, before gh |
-| default branch from GitHub, and the `HEAD` that `git ls-remote --symref origin HEAD` reports after any `insteadOf` rewrite | GitHub; the caller writes the rewrite and git's transport | push refused, before git | push refused | push of that branch refused, before git; a customised transport can report another repository's `HEAD` (a stated limit, pending the security model) |
+| default branch from GitHub, and the `HEAD` that `git ls-remote --symref origin HEAD` reports after any `insteadOf` rewrite | GitHub; the caller writes the rewrite and git's transport | push refused, before git | push refused | push of that branch refused, before git; a customised transport can report another repository's `HEAD` (a stated limit under Board's security model, /projects/board/decisions/20261203T2223Z-b36a) |
 | mount reaching the change | board writers | unused | on | on |
 | root identity; a file system that is not local | the file system | on | on while any board is listed | path still matches |
 | path flipped mid-run | the caller | n/a | a link at the path reads on; checked when the host is made and after the reads; a change refuses with `moved` | another folder at the path between the checks, or when the call writes, is not caught |
@@ -283,7 +283,12 @@ still approves, clears and waives nothing. Signed rounds and a signed
 whose board is off under `not_required` and asks nothing for it, `changes
 round --unsigned true` lists nothing for such a board, and the plans mod
 drops those answers from its round without a message. A missing owner
-check's detail and remedy name the board's state.
+check's detail and remedy name the board's state. When the owner's file
+lists another board and not this one, `github push`, `pr-create` and
+`merge` still read this board on, but `changes round` asks nothing for its
+records, so only a signed `changes.approve` can clear owner-approval and
+signed-approval there. The remedy of each then names only `changes.approve`
+(`signed_rounds::rounds_ask_nothing`).
 
 ## Limits
 
@@ -324,9 +329,14 @@ check's detail and remedy name the board's state.
   because Board opens that folder, the walk's first, by its path and
   compares only the folders below it with their parents; the tests stub
   device numbers and mount ids and attach no disk image or bind mount. On
-  Linux, a forged procfs mounted over `/proc` could show the first
-  namespace's uid map; the mount id check still sees a bind mount over the
-  home, `.config` or `.config/board`.
+  Linux, the uid map check compares only the whitespace-separated fields
+  of the procfs file it reads, so another procfs file whose text a process
+  controls, such as another process's `comm`, bind-mounted over
+  `/proc/self/uid_map` inside a user and mount namespace, can show the
+  first namespace's map. That needs a deliberate namespace setup, and is a
+  stated limit under Board's security model
+  (/projects/board/decisions/20261203T2223Z-b36a). The mount id check
+  still sees a bind mount over the home, `.config` or `.config/board`.
 - `gh` and `git` run directly, outside Board, are logged in as the owner
   and can push to the default branch or merge a pull request whatever
   signed rounds say. Only a GitHub ruleset on the default branch closes
@@ -339,7 +349,8 @@ check's detail and remedy name the board's state.
   `<helper>::` or `ext::` URL, or a proxy or TLS override, can answer the
   default-branch lookup from one repository and take the push to another,
   so `github push` and `pr-create` can push the listed repository's
-  default branch. This is a stated limit, pending the security model.
+  default branch. This is a stated limit under Board's security model
+  (/projects/board/decisions/20261203T2223Z-b36a).
 - A process that confines Board, such as with `sandbox-exec` or a seccomp
   filter, can make the open of the owner's file fail as if it were
   missing, and so every board reads off. The owner accepted this limit
