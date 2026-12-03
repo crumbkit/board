@@ -36,6 +36,7 @@ service-map = ["dep:board-plugin-service-map"]
 share = ["dep:board-plugin-share"]
 tasks = ["dep:board-plugin-tasks"]
 topics = ["dep:board-plugin-topics"]
+workflow = ["dep:board-plugin-workflow"]
 
 [dependencies]
 board-ops.workspace = true
@@ -67,6 +68,7 @@ board-plugin-service-map = { workspace = true, optional = true }
 board-plugin-share = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
 board-plugin-topics = { workspace = true, optional = true }
+board-plugin-workflow = { workspace = true, optional = true }
 
 [lints]
 workspace = true

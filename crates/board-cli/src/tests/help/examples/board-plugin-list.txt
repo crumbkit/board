@@ -26,3 +26,4 @@ ok service-map 0.1.0 disabled offers publish, list
 ok share 0.1.0 disabled offers to
 ok tasks 0.5.0 disabled offers available, tree, add, claim, done, defer, drop, reviewed, move, ref, migrate
 ok topics 0.1.0 disabled
+ok workflow 0.1.0 disabled offers for-skill

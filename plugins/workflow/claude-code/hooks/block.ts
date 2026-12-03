@@ -1,0 +1,44 @@
+// What the mod makes of `board --personal --json call workflow.for-skill`:
+// the block Board wrote for the skill, or why there is none. Board writes
+// the block's text; the mod only caps it.
+
+/** The most words the block adds to a skill's result. */
+export const MAX_WORDS = 800
+
+/** A skill name the workflow plugin reads: a slug, so no plugin-namespaced name such as `codex:rescue`. */
+export const SKILL = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+/** What one run of the call gave: the block, no workflow for the skill, or a failure to log. */
+export type Answer = { kind: 'block'; text: string } | { kind: 'none' } | { kind: 'failed'; why: string }
+
+/** Reads one run of the call. */
+export function parseAnswer(exitCode: number, stdout: string, stderr: string): Answer {
+  if (exitCode === 0) {
+    try {
+      const output = (JSON.parse(stdout) as { data?: { output?: { text?: unknown } } }).data?.output
+      if (output !== undefined && typeof output.text === 'string') return { kind: 'block', text: output.text }
+      if (output !== undefined && output.text === null) return { kind: 'none' }
+    } catch {
+      // read as a failure below
+    }
+    return { kind: 'failed', why: 'board printed no workflow.for-skill output' }
+  }
+  try {
+    const failure = JSON.parse(stdout) as { code?: unknown; message?: unknown }
+    if (typeof failure.code === 'string') return { kind: 'failed', why: `${failure.code}: ${String(failure.message)}` }
+  } catch {
+    // read below
+  }
+  const said = (stderr.trim() || stdout.trim()).slice(0, 500)
+  return { kind: 'failed', why: said === '' ? `exit ${exitCode}` : said }
+}
+
+/** `text` cut to MAX_WORDS words, with a last line naming the command that prints the rest. */
+export function capped(skill: string, text: string): string {
+  const words = text.split(/\s+/).filter(word => word !== '')
+  if (words.length <= MAX_WORDS) return text.trimEnd()
+  return (
+    `${words.slice(0, MAX_WORDS).join(' ')} …\n\n` +
+    `The workflow was cut at ${MAX_WORDS} words; \`board workflow for-skill --skill ${skill}\` prints all of it.`
+  )
+}

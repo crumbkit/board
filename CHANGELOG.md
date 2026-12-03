@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- A new built-in plugin, `workflow`, gives a skill the steps that go with
+  it, keyed by the skill's name. `board workflow for-skill --skill <name>`
+  prints the workflow that applies and its source: the board's own
+  `changes/flow/v1` at `/flows/skills/<name>`, the default a Board skill
+  ships beside its SKILL.md as `workflow.json` (`shipped`), or `none`. A
+  board's copy replaces the default whole and works for any skill name;
+  a copy in a mounted repository is ignored. A copy that does not read, or
+  whose `name` is not the skill's, warns `workflow::flow::unreadable` and
+  the default applies. `board skills install` leaves `workflow.json` out
+  of the installed folder. `board init --personal` enables `workflow`
+  after its six plugins.
+- A new mod, `board-workflow`, adds a skill's workflow to the session when
+  the Skill tool loads the skill, as one block of at most 800 words that
+  names the skill and the source. A skill with no workflow gets nothing,
+  and a failed or slow call (over 2 seconds) leaves the skill unchanged.
+- Board's handoff skill is now `handoff`, in place of `handoff-records`.
+  It keeps its records section, and its workflow holds the steps of a
+  handoff: a worker pushes its work, records state in the board and sends
+  the lead one line, and the lead keeps one current-state record within
+  8,000 bytes. `board skills install` removes an installed
+  `handoff-records` folder that carries Board's marker. It refuses every
+  skill while a folder or symlink named `handoff` without Board's marker
+  is in the skills directory, as for any skill name, and `board upgrade
+  check` names that folder. The `board-handoff` mod's prompt, at 0.1.4,
+  names the `handoff` skill's workflow and `board workflow for-skill`.
 - Enabling a renamed plugin by its current name, on a board whose
   `.board/board.json` lists only a former name (such as `attention` for
   `orders`, or `controls` for `rules`), now writes the current name in
