@@ -354,6 +354,29 @@ fn check_refuses_code_that_does_not_parse_or_lacks_a_function_and_admits_code_de
 }
 
 #[test]
+fn check_and_run_refuse_source_nested_too_deep_before_parsing_it_and_admit_its_shallow_twin() {
+    let code = Code::new();
+    let deep = format!(
+        "def count(input):\n    return {{'x': {}{}}}\n",
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    code.count("count", &[], &deep);
+    let checked = code
+        .json(&["plugin", "check", "--name", "count"])
+        .unwrap_err();
+    assert_eq!(checked["code"], "board::plugin::code_deep");
+    assert_eq!(checked["fields"]["line"], 2);
+    let ran = code.refused(&["plugin", "run", "--name", "count", "--capability", "count"]);
+    assert_eq!(ran.0, "board::plugin::code_deep");
+    code.write(
+        "plugins/count/main.star",
+        "def count(input):\n    return {'count': len([[[[1]]]])}\n",
+    );
+    code.json(&["plugin", "check", "--name", "count"]).unwrap();
+}
+
+#[test]
 fn a_plugins_record_that_does_not_read_is_refused_and_its_twin_that_reads_is_checked() {
     let code = Code::new();
     code.count("count", &[], "def count(input):\n    return {'count': 1}\n");

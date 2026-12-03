@@ -262,17 +262,23 @@ impl Board {
             let code = found(&shipped, host, name.as_str())?;
             let wanted = functions(&shipped, &code)?;
             let limits = Limits::default();
-            let invalid = |message: String, line: Option<usize>| {
+            let refusal = |code: Code, message: String, line: Option<usize>| {
                 refused(
-                    Code::PluginCodeInvalid,
+                    code,
                     message,
                     &[("name", json!(name)), ("line", json!(line))],
                     None,
                 )
                 .into()
             };
+            let invalid = |message, line| refusal(Code::PluginCodeInvalid, message, line);
+            // Source that nests too deep keeps its own code, so its hint
+            // says to split the expression rather than to fix a typo.
             let program = Program::parse(&source_path(name.as_str()), &code.source, &limits)
-                .map_err(|error| invalid(error.to_string(), error.line()))?;
+                .map_err(|error| {
+                    let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
+                    refusal(code, error.to_string(), error.line())
+                })?;
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
             let missing = (Runtime::board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;

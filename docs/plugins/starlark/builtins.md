@@ -65,6 +65,7 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
 | the whole call, the host's answers included | 30 s | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
+| nesting of the source: brackets, operators, `lambda` (4 each), indented blocks and `elif`s, counted before it is parsed | 100 levels | `code_deep` |
 | host data handed in, input included | 32 MiB | `run_host_data` |
 | queued writes | 1,000 | `run_writes` |
 | output, as compact JSON | 16 MiB | `run_output` |

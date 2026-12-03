@@ -1000,6 +1000,11 @@ board plugin check --name broken
   run board plugin check --name broken
     not run, because the chain ran it already
 
+board plugin check --name nested
+  fails with board::plugin::code_deep
+  run board plugin check --name nested
+    not run, because the chain ran it already
+
 board plugin run --name failing --capability go
   fails with board::plugin::run_failed
   run board plugin check --name failing

@@ -161,6 +161,7 @@ codes! {
     PluginRunHostData => "board::plugin::run_host_data",
     PluginRunWrites => "board::plugin::run_writes",
     PluginRunDepth => "board::plugin::run_depth",
+    PluginCodeDeep => "board::plugin::code_deep",
     PluginRunCustomised => "board::plugin::run_customised",
     PluginProtected => "board::plugin::protected",
     PluginUndeclaredWrite => "board::plugin::undeclared_write",

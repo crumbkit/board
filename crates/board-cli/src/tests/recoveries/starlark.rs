@@ -5,9 +5,13 @@
 use super::*;
 
 /// Each plugin's name and the body of its one function `go`.
-const PLUGINS: [(&str, &str); 11] = [
+const PLUGINS: [(&str, &str); 12] = [
     ("fine", "    return {}"),
     ("broken", "    return {"),
+    (
+        "nested",
+        "    return -----------------------------------------------------------------------------------------------------1",
+    ),
     ("failing", "    fail('stopped')"),
     ("output", "    return {'s': 'x' * (17 << 20)}"),
     (
@@ -60,6 +64,7 @@ pub(super) fn starlark_plugins(starts: &mut Starts) {
     let lines = [
         (Code::PluginCodeMissing, check("absent"), check("fine")),
         (Code::PluginCodeInvalid, check("broken"), check("fine")),
+        (Code::PluginCodeDeep, check("nested"), check("fine")),
         (Code::PluginRunFailed, run("failing"), run("fine")),
         (Code::PluginRunOutput, run("output"), run("fine")),
         (Code::PluginProtected, run("protecting"), run("fine")),

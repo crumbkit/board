@@ -1,8 +1,10 @@
 use starlark::syntax::{AstModule, Dialect};
 
 use crate::limits::Limits;
+use crate::nesting::MAX_NESTING;
 
-/// Plugin code that parsed: no `load`, within the source limit.
+/// Plugin code that parsed: no `load`, within the source limit and the
+/// nesting limit.
 #[derive(Clone, Debug)]
 pub struct Program {
     ast: AstModule,
@@ -25,17 +27,33 @@ pub enum CodeError {
     },
     #[error("the plugin code defines no function {function}")]
     Missing { function: String },
+    /// `board::plugin::code_deep`: the source nests deeper than starlark
+    /// can parse and compile without overflowing the stack.
+    #[error(
+        "{name} nests more than {limit} levels deep at line {line}, counting brackets, operators and indented blocks"
+    )]
+    TooDeep {
+        name: String,
+        line: usize,
+        limit: usize,
+    },
 }
 
 impl CodeError {
     pub fn code(&self) -> &'static str {
-        "board::plugin::code_invalid"
+        match self {
+            Self::TooDeep { .. } => "board::plugin::code_deep",
+            Self::TooLarge { .. } | Self::Syntax { .. } | Self::Missing { .. } => {
+                "board::plugin::code_invalid"
+            }
+        }
     }
 
     /// The 1-based line the error is on, when it has one.
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::Syntax { line, .. } => *line,
+            Self::TooDeep { line, .. } => Some(*line),
             Self::TooLarge { .. } | Self::Missing { .. } => None,
         }
     }
@@ -49,6 +67,15 @@ impl Program {
                 name: name.to_owned(),
                 bytes: source.len(),
                 limit: limits.source_bytes,
+            });
+        }
+        // The parser, the compiler and the syntax tree's drop recurse once
+        // for each level, so deep source is refused before it is parsed.
+        if let Some((line, _)) = crate::nesting::deepest(source, MAX_NESTING) {
+            return Err(CodeError::TooDeep {
+                name: name.to_owned(),
+                line,
+                limit: MAX_NESTING,
             });
         }
         let dialect = Dialect {

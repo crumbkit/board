@@ -11,6 +11,9 @@ pub(super) fn filled(code: Code, fields: &Fields) -> Option<String> {
         Code::PluginCodeInvalid => format!(
             "fix the plugin's record or main.star at the line the message gives, then run `board plugin check --name {plugin}`"
         ),
+        Code::PluginCodeDeep => format!(
+            "split the deepest expression at the line the message gives into named steps, then run `board plugin check --name {plugin}`"
+        ),
         Code::PluginRunFailed => format!(
             "fix the plugin's starlark code at the line the message gives, then run `board plugin check --name {plugin}`"
         ),
@@ -56,6 +59,9 @@ pub(super) fn starlark(code: Code) -> &'static str {
         }
         Code::PluginRunWrites => {
             "the plugin's starlark code queued more than 1,000 writes; write fewer records in one call"
+        }
+        Code::PluginCodeDeep => {
+            "the plugin's starlark code nests more than 100 levels of brackets, operators and indented blocks; split the deepest expression at the line the message gives into named steps, then check it with board plugin check"
         }
         Code::PluginRunDepth => {
             "the plugin's starlark code wrote or printed a value nested more than 128 levels deep; flatten it, such as into a list of rows"
