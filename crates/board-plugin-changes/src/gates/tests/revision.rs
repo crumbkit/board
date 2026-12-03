@@ -812,3 +812,75 @@ fn an_added_source_path_lapses_the_approval_and_an_added_test_doc_or_changelog_p
         assert_eq!(owner_check(&given), None);
     }
 }
+
+/// A reading of the board's signed rounds: `on` or off, taken in the
+/// sending effect `sending` when one is named.
+fn reading(on: bool, sending: Option<&str>) -> board_ops::signed_rounds::SignedRounds {
+    let mut reading = board_ops::signed_rounds::SignedRounds::default();
+    reading.on = on;
+    reading.listed = on;
+    reading.why = "the fixture's reading".to_owned();
+    reading.sending = sending.map(str::to_owned);
+    reading
+}
+
+/// The fixture change in land with the owner's answer approving the
+/// current plan attached, covered by a signed round or `uncovered`.
+fn landing(uncovered: bool) -> Given {
+    let mut given = revised(
+        owners_answer(CURRENT),
+        &[],
+        PLAN,
+        PLAN,
+        &stores(),
+        &json!({}),
+    );
+    given.phase = "land";
+    if uncovered { given.uncovered() } else { given }
+}
+
+/// The owner's answer approve-and-close-carried: while `github push`,
+/// `pr-create` or `merge` runs and the owner's file lists any board, the
+/// carried owner-approval check counts only approvals the owner signed, so
+/// an attached answer no signed round covers leaves the change waiting on
+/// the owner.
+#[test]
+fn a_carried_check_in_a_sending_effect_with_boards_listed_refuses_an_unsigned_approval() {
+    for sending in ["github push", "github pr-create", "github merge"] {
+        let given = landing(true).reading(reading(true, Some(sending)));
+        let (status, detail) = owner_check(&given).expect("the carried check");
+        assert_eq!(status, Status::Missing, "{sending}");
+        assert!(
+            detail.starts_with("no plans/decision/v1 whose refs name"),
+            "{detail}"
+        );
+        assert!(
+            detail.contains("signed rounds are on in this board"),
+            "{detail}"
+        );
+    }
+}
+
+/// The admitted twins: in a sending effect with boards listed, a signed
+/// carried approval passes, whether a round covers the answer or the owner
+/// signed changes.approve; outside a sending effect, or in one while the
+/// file lists no board, an unsigned approval still carries as before.
+#[test]
+fn a_carried_check_passes_a_signed_approval_in_a_sending_effect_and_an_unsigned_one_outside_it() {
+    let merging = || reading(true, Some("github merge"));
+    assert_eq!(owner_check(&landing(false).reading(merging())), None);
+    let mut observed = landing(true).reading(merging()).observed();
+    observed.approval = Approval::Signed {
+        revision: CURRENT.to_owned(),
+    };
+    let carried = (gate(&observed).into_iter()).find(|each| each.check == "owner-approval");
+    assert!(carried.is_none(), "{carried:?}");
+    for unsigned in [
+        landing(true),
+        landing(true).reading(reading(true, None)),
+        landing(true).reading(reading(false, None)),
+        landing(true).reading(reading(false, Some("github merge"))),
+    ] {
+        assert_eq!(owner_check(&unsigned), None);
+    }
+}

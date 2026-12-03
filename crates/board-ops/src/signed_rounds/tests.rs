@@ -803,3 +803,32 @@ fn a_sending_github_effect_reads_every_board_on_while_any_board_is_listed_and_of
     let read = SignedRounds::read(&fixture.file().called("github", "merge"), &fixture.other);
     assert!(!read.on, "{read:?}");
 }
+
+/// The owner's answer approve-and-close-carried: a reading taken in a
+/// sending effect names that effect, as a nested call reads it and through
+/// a mount, so the changes plugin's carried owner checks count only what
+/// the owner signed; a reading taken outside one names none.
+#[test]
+fn a_reading_in_a_sending_effect_names_the_effect_and_one_outside_it_names_none() {
+    let fixture = Fixture::new();
+    fixture.list(&[entry_of(&fixture.listed)]);
+    let nested = (fixture.file().called("github", "merge"))
+        .opened_at(&fixture.other, &fixture.other.join(".git"))
+        .called("changes", "next");
+    for read in [
+        SignedRounds::read(&nested, &fixture.other),
+        SignedRounds::read(&nested, &fixture.listed),
+        SignedRounds::through_mount(&nested, "/elsewhere"),
+        SignedRounds::rootless(&nested),
+    ] {
+        assert_eq!(read.sending.as_deref(), Some("github merge"), "{read:?}");
+    }
+    let outside = fixture.file().called("changes", "next");
+    for read in [
+        SignedRounds::read(&outside, &fixture.listed),
+        SignedRounds::read(&outside, &fixture.other),
+        SignedRounds::through_mount(&outside, "/elsewhere"),
+    ] {
+        assert!(read.sending.is_none(), "{read:?}");
+    }
+}

@@ -77,6 +77,9 @@ struct Given {
     /// covered record, every path its typed fields name, as a round the
     /// owner signed in this board does.
     bound: Option<Vec<(&'static str, Vec<&'static str>)>>,
+    /// Whether the board's signed rounds are on, as observe read it; none
+    /// when observe read no state.
+    signed_rounds: Option<board_ops::signed_rounds::SignedRounds>,
 }
 
 /// The version of the development flow shipped before plans gave typed
@@ -116,6 +119,7 @@ fn given(phase: &'static str) -> Given {
         accepted: Vec::new(),
         covered: None,
         bound: None,
+        signed_rounds: None,
     }
 }
 
@@ -167,6 +171,12 @@ impl Given {
     /// listed with it.
     fn bound(mut self, bound: Vec<(&'static str, Vec<&'static str>)>) -> Self {
         self.bound = Some(bound);
+        self
+    }
+
+    /// Observe read the board's signed rounds as `reading` says.
+    fn reading(mut self, reading: board_ops::signed_rounds::SignedRounds) -> Self {
+        self.signed_rounds = Some(reading);
         self
     }
 
@@ -275,6 +285,7 @@ impl Given {
                 .collect(),
         };
         observed.bound = self.bound_of(&observed.covered);
+        observed.signed_rounds.clone_from(&self.signed_rounds);
         observed.revisions = self.revisions.clone().unwrap_or_else(|| {
             let attached: Vec<&str> = self.records.iter().map(|(path, _)| *path).collect();
             let record = json!({

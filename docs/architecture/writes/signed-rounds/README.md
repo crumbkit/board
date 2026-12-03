@@ -98,8 +98,11 @@ its owner checks stay unmet.
    runs (`signed_rounds::SENDS`, `SignedRoundsFile::called`). These effects
    send work to GitHub, which every checkout of the repository trusts, so
    a copy or clone of a listed board, or a scratch board, cannot push, open
-   or merge its pull requests on labelled answers. With no board listed
-   they read as every other call does.
+   or merge its pull requests on labelled answers. In these calls the
+   owner-approval check that a later phase carries from plan also counts
+   only approvals the owner signed (`gates::revision::carried`), so a
+   change advanced to land on labelled answers cannot be sent either. With
+   no board listed they read as every other call does.
 7. Otherwise the board reads on when its repository's common git directory
    is a listed board's: a linked worktree of a listed board, and a folder
    whose `.git` file names a listed board's git directory, read and write
@@ -232,12 +235,6 @@ check's detail and remedy name the board's state.
   reads on by its path. A board moved within its volume no longer matches
   its entry's path, so Board cannot find its git directory, and a linked
   worktree of it reads off until the owner lists it again.
-- `github merge` reads on in a copy, but a change the copy advanced to its
-  land phase on labelled answers can still merge. In land the development
-  flow carries the plan's owner-approval check, and a carried check passes
-  on any attached approving record, signed or not, unless a path the plan
-  added since lapsed it (`gates::revision::carried`). Reading on during
-  merge stops a change whose current phase's own owner checks are unmet.
 - An agent that moves a listed board's git directory out of the board's
   folder and points the board's `.git` file at another git directory makes
   the moved directory another repository as far as Board can tell: a

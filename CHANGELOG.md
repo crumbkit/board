@@ -177,11 +177,11 @@
   any board, `board github push`, `github pr-create` and `github merge`
   read every board on, and so does every call they make, so a copy or
   clone of a listed board, or a scratch board, cannot merge its pull
-  requests on a labelled approval that its current phase checks. A copy's
-  other commands read off, and a change it advanced to land on labelled
-  answers still merges, because land's carried owner-approval check passes
-  on any attached approving record unless an added path lapsed it. The
-  entries below describe a board that is on.
+  requests on a labelled approval. In those calls the owner-approval check
+  that a later phase carries from plan counts only signed approvals too,
+  so a change a copy advanced to land on labelled answers cannot merge. A
+  copy's other commands read off. The entries below describe a board that
+  is on.
 - The changes gates count an answer or a decision as the owner's only when
   the owner signed it: an approved `changes round` names it with its current
   content. A signed `changes.approve` counts only as the owner's approval

@@ -122,6 +122,11 @@ pub struct SignedRounds {
     /// The root of the board that holds the change, for a change reached
     /// through a mount ([`SignedRounds::through_mount`]).
     pub holder: Option<String>,
+    /// The effect, one of [`SENDS`], that the call taking this reading runs
+    /// in, as [`SignedRoundsFile::sending`] names it: while it reads on,
+    /// the changes plugin's carried owner checks count only what the owner
+    /// signed.
+    pub sending: Option<String>,
     /// The root the reading opened, and its device and inode then, and
     /// the repository's common git directory then.
     before: Option<Before>,
@@ -140,6 +145,14 @@ impl SignedRounds {
         Self::judge(file, file::listed(file), &root)
     }
 
+    /// This reading, marked with the sending effect `file` names.
+    fn sent(self, file: &SignedRoundsFile) -> Self {
+        Self {
+            sending: file.sending.clone(),
+            ..self
+        }
+    }
+
     /// The reading of a host that names no board root: on, since Board
     /// cannot tell which board the run is in.
     #[must_use]
@@ -149,14 +162,20 @@ impl SignedRounds {
              owner's file {}",
             file.shown()
         );
-        Self::doubtful(doubt, None, true, Vec::new(), None)
+        Self::doubtful(doubt, None, true, Vec::new(), None).sent(file)
     }
 
     /// The reading of a board whose file says `listed` and whose root is
-    /// `root`. Any doubt reads on; only a readable file that does not list
-    /// the board reads off.
+    /// `root`, marked with the sending effect the file names. Any doubt
+    /// reads on; only a readable file that does not list the board reads
+    /// off.
     #[must_use]
     pub fn judge(file: &SignedRoundsFile, listed: Listed, root: &Root) -> Self {
+        Self::judged(file, listed, root).sent(file)
+    }
+
+    /// [`SignedRounds::judge`], before it marks the sending effect.
+    fn judged(file: &SignedRoundsFile, listed: Listed, root: &Root) -> Self {
         let shown = file.shown();
         let entry = root.entry();
         let boards = match listed {
@@ -244,6 +263,7 @@ impl SignedRounds {
             listed: true,
             boards,
             holder: None,
+            sending: None,
             before,
         }
     }
@@ -274,7 +294,7 @@ impl SignedRounds {
         };
         Self {
             holder: Some(holder.to_owned()),
-            ..reading
+            ..reading.sent(file)
         }
     }
 
@@ -307,6 +327,7 @@ impl SignedRounds {
             listed: true,
             boards,
             holder: None,
+            sending: None,
             before,
         }
     }
@@ -339,6 +360,7 @@ impl SignedRounds {
             listed: true,
             boards,
             holder: None,
+            sending: None,
             before,
         }
     }

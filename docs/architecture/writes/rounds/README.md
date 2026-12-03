@@ -228,7 +228,10 @@ revision adds a path that lapses that approval: any added path that is
 not a test, doc or CHANGELOG path, as before rounds. A change past plan
 with no approving answer or decision attached at all, signed or not, has
 no approval to carry, so the carried check is missing and the change waits
-on the owner as in plan.
+on the owner as in plan. While `board github push`, `pr-create` or `merge`
+runs and the owner's signed-rounds file lists any board, the carried check
+judges only approvals the owner signed, so a change with no signed
+approval waits on the owner there.
 
 ## Differences the owner accepts
 
