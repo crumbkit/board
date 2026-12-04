@@ -54,6 +54,9 @@ Examples:
     },
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
+Note: no built-in plugin ships starlark code yet, so copy refuses every name with
+board::plugin::code_missing until one does.
+
 Examples:
   board plugin copy --name tasks
   board plugin copy --name tasks --json")]
