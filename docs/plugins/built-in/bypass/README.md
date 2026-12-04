@@ -80,10 +80,13 @@ the end of its scope, after `@`, so a grant covers only what it was shown:
 they could pin: the guard decides from the path of an edit alone, though a
 Write call carries the whole new content. Their scope is the file's path
 alone, so a signed grant for either covers every edit of that path until
-its `until`. The changes hook prints that path as the absolute real path it
-judged, which `bypass grant` takes as a scope; a path that holds a space
-has no grant, since a scope holds no whitespace, and such an edit stays
-refused.
+its `until`. The changes hook's `changes::guard::config` and
+`changes::guard::board_record` refusals print the absolute real path the
+hook judged, which `bypass grant` takes as a scope. A path that holds a
+space has no grant, since a scope holds no whitespace, and such an edit
+stays refused. A `changes::guard::unknown` refusal prints the file as the
+tool call gave it, since the hook may have failed to resolve it, so a
+relative or `~` path there has no grant either.
 
 A flow check's or the merge gate's pin is everything after the first `@`
 that follows the check id, so it may hold `/`, as a plan revision's path

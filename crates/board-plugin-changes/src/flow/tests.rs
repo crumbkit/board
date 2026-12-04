@@ -1130,7 +1130,11 @@ fn a_board_flow_that_reuses_a_shipped_check_exactly_or_with_another_when_is_admi
     let mut review = shipped_check("review");
     review["when"] = json!({"answers": {"ux": "none"}});
     for check in [shipped_check("paths"), shipped_check("review"), review] {
-        assert_eq!(problems(&one(&check, "done", "Do it."), false), [], "{check}");
+        assert_eq!(
+            problems(&one(&check, "done", "Do it."), false),
+            [],
+            "{check}"
+        );
     }
     let own = json!({"id": "my-paths", "kind": "paths", "actor": "owner"});
     assert_eq!(problems(&one(&own, "done", "Do it."), false), []);

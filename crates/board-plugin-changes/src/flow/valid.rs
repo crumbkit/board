@@ -245,9 +245,7 @@ fn check_problems<'a>(
 /// in it, so it is not compared.
 fn reused(each: &Check) -> Option<String> {
     let process = (board_model::BYPASS_GATES.iter()).any(|gate| {
-        gate.kind == BypassKind::Check
-            && gate.name == each.id
-            && gate.class == BypassClass::Process
+        gate.kind == BypassKind::Check && gate.name == each.id && gate.class == BypassClass::Process
     });
     if !process {
         return None;
