@@ -1,1 +1,1 @@
-{"schema":"board/check-report/v2","data":[],"total":0,"truncated":false,"summary":{"checked":13,"degraded":0}}
+{"schema":"board/check-report/v2","data":[],"total":0,"truncated":false,"summary":{"checked":15,"degraded":0}}

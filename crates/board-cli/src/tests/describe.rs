@@ -32,6 +32,13 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
+    ("plugin copy", &["--name", "schedules"], &[]),
+    ("plugin check", &["--name", "schedules"], &[]),
+    (
+        "plugin run",
+        &["--name", "count", "--capability", "count"],
+        &[],
+    ),
     ("type add", &[], &["notes/note/v1"]),
     ("call", &[], &["tasks.available"]),
     (
@@ -89,6 +96,9 @@ const WHOLE: &[&str] = &[
     "plugin list",
     "plugin find",
     "plugin enable",
+    "plugin copy",
+    "plugin check",
+    "plugin run",
     "type add",
     "call",
     "decide",
@@ -248,7 +258,10 @@ fn commands_list_of_a_path_lists_that_branch_and_a_path_that_names_nothing_is_re
             "board plugin",
             "board plugin list",
             "board plugin find",
-            "board plugin enable"
+            "board plugin enable",
+            "board plugin copy",
+            "board plugin check",
+            "board plugin run"
         ]
     );
     let refused = board_in(

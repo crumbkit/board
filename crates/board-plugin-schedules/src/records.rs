@@ -1,7 +1,6 @@
 //! The record types the plugin ships. Their schemas are generated from
 //! these structs; the files under `types/` are those schemas, committed.
-//! The plugin reads records through the reading structs in `stored`, and
-//! `Cadence`, `Action` and `Outcome` are shared by both.
+//! The shipped starlark code, main.star, reads and writes the records.
 
 use std::borrow::Cow;
 
@@ -11,10 +10,6 @@ use board_plugin::shape::{
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-
-/// Where the schedules live: `/schedules/<name>`, and each one's runs
-/// under `/schedules/<name>/runs/`.
-pub(crate) const SCHEDULES: &str = "/schedules/";
 
 /// `schedules/schedule/v1`: work meant to run on a cadence, at
 /// `/schedules/<name>`. Board stores it and says when it is due; whatever

@@ -2,19 +2,19 @@
 //! stores schedules and their runs, and says which schedules are due or
 //! missed when asked. It never starts work: whatever fires a schedule reads
 //! `due` and records each run with `ran`. Each capability is listed once
-//! in `CAPABILITIES`.
+//! in `CAPABILITIES`, with the schemas of its input and output; its code is
+//! the shipped starlark in main.star, which Board runs, or the board's copy
+//! of it when the board holds one (docs/plugins/starlark.md).
 
-mod add;
-mod apply;
-mod due;
-mod ran;
+pub mod add;
+pub mod due;
+pub mod ran;
 pub mod records;
-mod slots;
-mod state;
-mod stored;
+
+use std::time::Duration;
 
 use board_model::{CapabilityName, RecordType};
-use board_ops::{Host, Plugin, PluginError};
+use board_ops::{Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
 use board_plugin::shape::{Record, schema_of};
 use schemars::JsonSchema;
@@ -27,19 +27,26 @@ use records::{RunRecord, ScheduleRecord};
 pub struct Schedules;
 
 /// The plugin's name, the first part of each of its codes.
-pub(crate) const PLUGIN: &str = "schedules";
+const PLUGIN: &str = "schedules";
 
-/// The variables that name the calling session, which `add` and `ran`
-/// record in `by` when no flag names who acted.
-pub(crate) const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
-
-/// The variables each capability may read: the session's, and the one that
-/// names this machine, which `ran` records.
+/// The variables each capability may read: those that name the calling
+/// session, which `add` and `ran` record in `by` when no flag names who
+/// acted, and the one that names this machine, which `ran` records.
 const ENV: [&str; 3] = [
-    SESSION_VARIABLES[0],
-    SESSION_VARIABLES[1],
+    "BOARD_SESSION",
+    "CLAUDE_CODE_HOST_SESSION_ID",
     board_ops::MACHINE_VARIABLE,
 ];
+
+/// The plugin's shipped starlark code, which `board plugin copy --name
+/// schedules` copies into a board to customise.
+static SHIPPED: Shipped = Shipped {
+    plugin: PLUGIN,
+    source: include_str!("../main.star"),
+    summary: "Schedules stored in the board, with their runs, and which are due or missed now",
+    capabilities: &["add", "ran", "due"],
+    types: &[ScheduleRecord::TYPE, RunRecord::TYPE],
+};
 
 impl Plugin for Schedules {
     fn manifest(&self) -> Manifest {
@@ -79,38 +86,33 @@ impl Plugin for Schedules {
                 hint: None,
             });
         };
-        (offered.run)(host, &input)
+        let output = (offered.output)();
+        let checks = Offered {
+            timeout: offered
+                .timeout
+                .map(|seconds| Duration::from_secs(seconds.into())),
+            output: Some(&output),
+        };
+        run_shipped(host, &SHIPPED, (offered.name, &input), checks)
+    }
+
+    fn starlark(&self) -> Option<&'static Shipped> {
+        Some(&SHIPPED)
     }
 }
 
-/// A refusal of the plugin's own, with its fields and next step.
-pub(crate) fn refusal(
-    code: &str,
-    message: String,
-    fields: &[(&str, Value)],
-    hint: &str,
-) -> PluginError {
-    PluginError {
-        code: code.to_owned(),
-        message,
-        fields: (fields.iter())
-            .map(|(name, value)| ((*name).to_owned(), value.clone()))
-            .collect(),
-        hint: Some(hint.to_owned()),
-    }
-}
-
-/// One capability: its name, what it does, the function that runs it, its
-/// input and output schemas, its MCP hints, and the record type it writes.
+/// One capability: its name, what it does, its input and output schemas,
+/// its MCP hints, the record type it writes, and the `timeout` in seconds
+/// that raises its evaluation deadline past the default 2 s.
 struct Capability {
     name: &'static str,
     description: &'static str,
-    run: fn(&dyn Host, &Value) -> Result<Value, PluginError>,
     input: fn() -> Value,
     output: fn() -> Value,
     /// `readOnlyHint`, `destructiveHint` and `idempotentHint`.
     hints: [bool; 3],
     writes: Option<&'static str>,
+    timeout: Option<u16>,
 }
 
 fn input<T: JsonSchema>() -> Value {
@@ -129,22 +131,22 @@ const CAPABILITIES: [Capability; 3] = [
             --every with --from, or --at), a --grace after which a slot without a run is missed, \
             and one action (--prompt, --task-title or --call). An agent that must wait for a time \
             writes a one-shot with --at and ends its turn.",
-        run: add::add,
         input: input::<add::Input>,
         output: output::<add::Output>,
         hints: [false, false, false],
         writes: Some(ScheduleRecord::TYPE),
+        timeout: None,
     },
     Capability {
         name: "ran",
         description: "Record one run of a schedule under /schedules/<name>/runs/: its outcome, \
             ok, failed or skipped, and the slot it ran for, the latest slot at or before now \
             unless --due names one.",
-        run: ran::ran,
         input: input::<ran::Input>,
         output: output::<ran::Output>,
         hints: [false, false, false],
         writes: Some(RunRecord::TYPE),
+        timeout: None,
     },
     Capability {
         name: "due",
@@ -152,11 +154,11 @@ const CAPABILITIES: [Capability; 3] = [
             with its latest slot and its latest run. Missed rows come first, then due rows; \
             --all true adds the ok and done ones. --apply true keeps one open task for each \
             missed schedule and closes it once a later run is recorded.",
-        run: due::due,
         input: input::<due::Input>,
         output: output::<due::Output>,
         hints: [false, false, true],
         writes: None,
+        timeout: None,
     },
 ];
 
@@ -180,6 +182,9 @@ fn manifest() -> Value {
             });
             if let Some(writes) = offered.writes {
                 tool["_meta"][board_plugin::WRITES] = json!([writes]);
+            }
+            if let Some(timeout) = offered.timeout {
+                tool["timeout"] = json!(timeout);
             }
             tool
         })

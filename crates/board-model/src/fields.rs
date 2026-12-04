@@ -255,10 +255,10 @@ mod tests {
         );
     }
 
-    /// The keys whose rows open the table under `## What an error names`.
+    /// The keys whose rows open the table under `# What an error names`.
     fn documented(doc: &str) -> BTreeSet<String> {
         let table = doc
-            .split("## What an error names")
+            .split("# What an error names")
             .nth(1)
             .unwrap_or_default();
         let keys = table.lines().filter_map(|line| line.strip_prefix("| `"));
@@ -297,7 +297,7 @@ mod tests {
         keys(&tables).chain(keys(&columns)).chain(call).collect()
     }
 
-    const ERRORS_DOC: &str = include_str!("../../../docs/architecture/errors.md");
+    const ERRORS_DOC: &str = include_str!("../../../docs/architecture/errors/fields.md");
 
     #[test]
     fn the_errors_doc_names_every_key_an_error_can_carry_in_fields_and_no_other() {

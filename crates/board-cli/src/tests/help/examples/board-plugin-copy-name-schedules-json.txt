@@ -1,0 +1,1 @@
+{"schema":"board/plugin-copy-report/v2","data":{"name":"schedules","record":"/plugins/schedules/plugin","source":"/plugins/schedules/main.star"},"failures":[]}

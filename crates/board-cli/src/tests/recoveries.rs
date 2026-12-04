@@ -18,6 +18,8 @@ use super::help::{binary, build};
 use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
+mod starlark;
+
 /// Board's failures as crumbkit reads them: each error document, refused
 /// answer and entry with a code, with its string fields, and as steps the
 /// `board` commands its hint names in backticks. It records each `board
@@ -60,8 +62,13 @@ impl BoardReader {
         let call = recovery["call"].as_str().map(|call| format!("`{call}`"));
         let hint = (recovery["text"].as_str().or(value["hint"].as_str())).or(call.as_deref());
         let parts: Vec<&str> = hint.unwrap_or_default().split('`').collect();
+        // `board plugin check` is the check of a plugin's starlark code, as
+        // `board check` is of a file.
         let then_run = (1..parts.len()).step_by(2).filter(|&at| {
-            parts[at - 1].ends_with("then run ") && parts[at].starts_with("board check")
+            parts[at - 1].ends_with("then run ")
+                && ["board check", "board plugin check"]
+                    .iter()
+                    .any(|check| parts[at].starts_with(check))
         });
         let then_run = then_run.map(|at| parts[at].to_owned());
         self.then_run.borrow_mut().extend(then_run);
@@ -1154,6 +1161,8 @@ fn starts(twins: bool) -> Starts {
     adding_repositories(&mut starts);
     ids(&mut starts);
     board_ids(&mut starts);
+    starlark::starlark_plugins(&mut starts);
+    starlark::starlark_copies(&mut starts);
     starts
 }
 
