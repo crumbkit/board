@@ -23,6 +23,12 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, 
   - `call(host, capability, input)` returns the output, or a `PluginError`
     with `code`, `message`, `fields` and `hint`, as `board/error/v1` holds
     them. The hint becomes the refusal's `hint`, as a process plugin's does.
+  - `starlark()` gives the plugin's shipped starlark code as a `Shipped`:
+    its source, the summary `board plugin copy` writes, the function for
+    each capability and the plugin's own types. A plugin that gives one
+    calls `board_ops::run_shipped` from `call`, which runs the board's copy
+    when the board holds one, else the shipped code
+    (docs/plugins/starlark.md). No built-in plugin gives one yet.
 - `Host`, what Board offers during a call:
   - `query(sql, limit)` runs SQL as `board query` does, with the caller's
     index cache. `Limit::rows(n)` takes 1 to 10,000 rows; `Limit::ALL` every
@@ -38,7 +44,8 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, 
     the plugin `BOARD_PLUGIN` names, else the called one, so it is refused
     what only the owner writes (docs/architecture/writes/effects.md).
     `put_bulk(lines, bulk)` writes them as `board put --batch --bulk`
-    does, ending the commit's message in the `Board-Bulk:` trailer.
+    does, ending the commit's message in the `Board-Bulk:` trailer, and
+    `put_traced` ends it in the `Board-Plugin:` trailer of starlark code.
   - `call`, `board`, `decide`, `sync` and `mount_update` act as the
     plugin's own `board call`, `board --personal`, `board -C`, `board
     decide`, `board sync` and `board mount update` do

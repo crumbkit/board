@@ -425,13 +425,19 @@ impl Environment {
     /// that plugin, one call deeper, with `directory` as where it started.
     /// The known boards file it reads is this one's, so `day_start` stays.
     pub fn nested(&self, chosen: &Chosen, directory: &Path) -> Result<Self, CallError> {
+        self.nested_as(&chosen.capability().env, &chosen.manifest.name, directory)
+    }
+
+    /// [`Environment::nested`] for the plugin `plugin` passing `pass`, as
+    /// a plugin's starlark code, which has no manifest of its own, runs.
+    pub fn nested_as(
+        &self,
+        pass: &[VariableName],
+        plugin: &PluginName,
+        directory: &Path,
+    ) -> Result<Self, CallError> {
         let depth = self.depth()?;
-        let given = environment(
-            self,
-            &chosen.capability().env,
-            depth + 1,
-            &chosen.manifest.name,
-        );
+        let given = environment(self, pass, depth + 1, plugin);
         // The last of a name is the one a process sees.
         let get = |name: &str| {
             (given.iter().rev())
@@ -467,9 +473,17 @@ pub fn passed(
     chosen: &Chosen,
     inherited: &Environment,
 ) -> Result<Vec<(String, OsString)>, CallError> {
+    passed_as(&chosen.capability().env, &chosen.manifest.name, inherited)
+}
+
+/// [`passed`] for the plugin `plugin` passing `pass`, as a plugin's
+/// starlark code, which has no manifest of its own, runs.
+pub fn passed_as(
+    pass: &[VariableName],
+    plugin: &PluginName,
+    inherited: &Environment,
+) -> Result<Vec<(String, OsString)>, CallError> {
     let depth = inherited.depth()?;
-    let pass = &chosen.capability().env;
-    let plugin = &chosen.manifest.name;
     Ok(
         (environment(inherited, pass, depth + 1, plugin).into_iter())
             .map(|(name, value)| (name.to_owned(), value))

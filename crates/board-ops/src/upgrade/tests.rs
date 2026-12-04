@@ -94,8 +94,17 @@ fn behind(min_board: &str) -> (Scenario, Scenario, PathBuf) {
             "plugins/notes/types/notes/note/v1.schema.json",
             Item::File(SHIPPED),
         );
+    with_workflow(&data);
     let plugins = data.workdir().join("plugins");
     (board, data, plugins)
+}
+
+/// Writes a stand-in workflow plugin, which the 0.1.11 release row enables,
+/// into the plugins directory of `data`.
+fn with_workflow(data: &Scenario) {
+    let manifest = r#"{"$type": "board/plugin-manifest/v1", "name": "workflow", "version": "1.0.0",
+  "description": "Steps.", "run": ["./run"], "types": []}"#;
+    data.write("plugins/workflow/plugin.json", Item::File(manifest));
 }
 
 fn running(board: &Scenario, version: &str) -> Board {
@@ -465,7 +474,7 @@ fn at_min_board_0_1_10_a_note_naming_a_newer_release_never_stops_apply() {
     assert_eq!(checked.schemas, SchemaState::Older);
     assert!(names_apply(&checked), "{:?}", checked.steps);
     let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
-    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.enabled, ["notes", "workflow"]);
     assert_eq!(applied.refused, Vec::<String>::new());
     assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
     assert_eq!(required(&board), serde_json::json!(["title"]));
@@ -779,7 +788,7 @@ fn with_min_board_at_0_1_10_apply_raises_it_and_enables_with_a_stamp() {
     let (board, _data, plugins) = behind(r#""0.1.10""#);
     let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
     assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
-    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.enabled, ["notes", "workflow"]);
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
     assert_eq!(schema["x-board-release"], "0.1.11");
     let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
@@ -1054,4 +1063,62 @@ fn a_raise_over_a_date_written_as_a_string_keeps_the_date_beside_the_new_board_i
     assert_eq!(min_board["version"], "0.1.10");
     assert_eq!(min_board["built"], "2026-11-01T00:00:00Z");
     assert!(board_id(&board).is_some(), "{min_board}");
+}
+
+/// A board at `min_board` `min_board` that enables no plugin and where
+/// laptop has left its note for 0.1.11, with a plugins directory holding a
+/// stand-in workflow plugin.
+fn workflow_board(min_board: &str) -> (Scenario, Scenario, PathBuf) {
+    let board = Scenario::new();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "plugins": [], "min_board": "{min_board}"}}"#
+    );
+    board.write(".board/board.json", Item::File(&config)).write(
+        "notes/2026-11-28-board-0.1.11-on-laptop.md",
+        Item::File("# Board 0.1.11 is installed on laptop\n"),
+    );
+    let data = Scenario::new();
+    with_workflow(&data);
+    let plugins = data.workdir().join("plugins");
+    (board, data, plugins)
+}
+
+fn enables(board: &Scenario) -> Value {
+    config(board)["plugins"].clone()
+}
+
+#[test]
+fn apply_at_0_1_11_on_a_board_at_min_board_0_1_10_enables_workflow() {
+    let (board, _data, plugins) = workflow_board("0.1.10");
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["workflow"], "{applied:?}");
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    assert_eq!(enables(&board), serde_json::json!(["workflow"]));
+}
+
+#[test]
+fn apply_at_0_1_11_on_a_board_already_at_min_board_0_1_11_enables_nothing() {
+    let (board, _data, plugins) = workflow_board("0.1.11");
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, Vec::<String>::new(), "{applied:?}");
+    assert_eq!(enables(&board), serde_json::json!([]));
+}
+
+#[test]
+fn a_second_apply_after_the_0_1_11_row_enabled_workflow_changes_nothing() {
+    let (board, _data, plugins) = workflow_board("0.1.10");
+    let first = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(first.enabled, ["workflow"]);
+    let written = read(&board, ".board/board.json");
+    let again = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(again.enabled, Vec::<String>::new(), "{again:?}");
+    assert_eq!((again.note, again.raised), (None, None));
+    assert_eq!(read(&board, ".board/board.json"), written);
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
 }

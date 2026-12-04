@@ -21,6 +21,36 @@
   one task. It refuses a far task whose file name or title a project it
   did not write already has with the new code
   `projects::project::collides`, and the refused row gives a `hint`.
+- A plugin's capabilities can be starlark code that Board runs in its own
+  process, with no files, processes, network or credentials, within a 64
+  MiB heap, a 2 s deadline (up to 30 s by the capability's `timeout`), a
+  30 s ceiling on the whole call that its nested starlark calls share, 128
+  levels of nesting in a value Board writes, and limits on source, host
+  data, writes and output (docs/plugins/starlark.md). These limits catch
+  honest mistakes and are not a security boundary; a plugin is reviewed
+  before its code is written to a board. A built-in plugin can ship its
+  capabilities as starlark code, though no built-in plugin does yet; `board
+  plugin copy --name <plugin>` copies such code into the board to
+  customise, calls then run the copy and warn `board::plugin::customised`
+  with its blob, and removing `/plugins/<plugin>/` restores the shipped
+  code. `board plugin check` parses a plugin's code and checks each
+  capability is defined, and `board plugin run` runs a board's own plugin.
+  `board plugin list` shows each such plugin's blob.
+- A plugin's starlark code never reads or writes `.board/`, `/effects/` or
+  `/orders/`, or writes a type the plugin does not declare. Each commit a
+  plugin's code makes ends with a `Board-Plugin: <name>@<blob>` trailer.
+  The new refusal and warning codes are `board::plugin::code_invalid`,
+  `code_missing`, `code_exists`, `run_memory`, `run_deadline`,
+  `run_failed`, `run_output`, `run_host_data`, `run_writes`, `run_depth`,
+  `run_customised`, `protected`, `undeclared_write`, `printed` and
+  `customised`.
+- The first command after the upgrade builds a new index, since
+  `board/plugin/v1` is a known record type; nothing needs running by hand.
+- `board upgrade apply` enables the `workflow` plugin on a board whose
+  `min_board` is below 0.1.11, the first release that ships it, because
+  the handoff skill reads its steps from `workflow`. No board needs a
+  manual `board plugin enable workflow`. A board already at 0.1.11 gets
+  no enable, and a rerun enables nothing more.
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own

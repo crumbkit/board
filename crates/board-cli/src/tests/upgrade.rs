@@ -138,6 +138,42 @@ fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_w
     }
 }
 
+#[test]
+fn the_0_1_11_release_row_enables_the_built_in_workflow_plugin_on_a_board_at_0_1_10() {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.10"}"#,
+        ),
+    );
+    let mut opened = board_ops::Board::open(scenario.workdir(), None).unwrap();
+    opened.build_in(board_plugins::BUILT_IN.0);
+    opened.running("0.1.11", None);
+    let plugins = board_ops::Plugins::default();
+    let applied = opened
+        .upgrade_apply(&Applying {
+            plugins: &plugins,
+            cache: None,
+            commands: &[],
+            machine: Some("studio".to_owned()),
+            today: jiff::Zoned::now().date(),
+            rows: board_ops::RELEASE_ROWS,
+            newest: None,
+        })
+        .unwrap();
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.enabled, ["workflow"]);
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(
+        config["plugins"],
+        serde_json::json!(["workflow"]),
+        "{config}"
+    );
+}
+
 /// Runs `board` on the machine `studio`, with the cache in `cache` and the
 /// home directory `home`.
 fn at_home(home: &Path, cache: &Scenario, directory: &Path, arguments: &[&str]) -> Output {

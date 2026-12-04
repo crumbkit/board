@@ -232,6 +232,24 @@ fn a_board_type_board_does_not_define_is_unknown() {
 }
 
 #[test]
+fn a_plugins_record_is_a_known_board_type_and_a_later_version_is_unknown() {
+    assert_eq!(
+        classified(
+            "plugins/sweep/plugin.json",
+            r#"{"$type": "board/plugin/v1"}"#
+        ),
+        (Kind::Record, None)
+    );
+    assert_eq!(
+        classified(
+            "plugins/sweep/plugin.json",
+            r#"{"$type": "board/plugin/v9"}"#
+        ),
+        (Kind::Record, Some(Code::RecordUnknownType))
+    );
+}
+
+#[test]
 fn a_ui_type_board_does_not_define_is_unknown_and_one_it_defines_is_a_record() {
     assert_eq!(
         classified("x.json", r#"{"$type": "ui/chart/v1"}"#),

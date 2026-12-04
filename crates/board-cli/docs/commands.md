@@ -326,6 +326,9 @@ Work with plugins
 - [`board plugin list`](#board-plugin-list): List the installed plugins, their capabilities and whether this board enables them
 - [`board plugin find`](#board-plugin-find): List the installed plugins' capabilities, or those that match every filter
 - [`board plugin enable`](#board-plugin-enable): Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
+- [`board plugin copy`](#board-plugin-copy): Copy a built-in plugin's starlark code into the board to customise it
+- [`board plugin check`](#board-plugin-check): Check that a plugin's starlark code parses and defines each capability
+- [`board plugin run`](#board-plugin-run): Run a capability of a board's own plugin
 
 ## `board plugin list`
 
@@ -393,6 +396,38 @@ Enable an installed plugin: write the schemas it ships, then name it in .board/b
 - `<NAME>`: The installed plugin's name, as `board plugin list` shows it. Required.
 
 Effects: additive, idempotent, closed-world.
+
+## `board plugin copy`
+
+Copy a built-in plugin's starlark code into the board to customise it
+
+### Arguments
+
+- `--name <NAME>`: The built-in plugin whose shipped code to copy. Required.
+
+Effects: additive, not idempotent, closed-world.
+
+## `board plugin check`
+
+Check that a plugin's starlark code parses and defines each capability
+
+### Arguments
+
+- `--name <NAME>`: The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships. Required.
+
+Effects: read-only, closed-world.
+
+## `board plugin run`
+
+Run a capability of a board's own plugin
+
+### Arguments
+
+- `--name <NAME>`: The board's plugin at `/plugins/<name>/`. Required.
+- `--capability <CAPABILITY>`: The capability its record offers. Required.
+- `--input <INPUT>`: The capability's input as a JSON object; `{}` when left out. Default: `{}`.
+
+Effects: destructive, not idempotent, closed-world.
 
 ## `board type`
 

@@ -1,0 +1,208 @@
+//! The host's answers to a plugin's `board` builtins: records through one
+//! query, reads and references through one snapshot each, and calls as the
+//! plugin's own `board call` makes them.
+
+use std::fmt::Write as _;
+
+use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
+use board_plugin::Target;
+use board_plugin_code::{Ask, Refusal, Serve};
+use serde_json::{Value, json};
+
+use crate::{Absent, Host, Limit, literal};
+
+/// Answers a plugin's asks through `host`. A call the code makes is
+/// traced as `traced`'s plugin and source, when its name is a plugin name,
+/// so each commit the call causes carries the code's trailer.
+pub(crate) struct Served<'a> {
+    pub(crate) host: &'a dyn Host,
+    pub(crate) traced: Option<(PluginName, &'a [u8])>,
+}
+
+/// Board's refusal as the plugin's code sees it.
+fn refusal(refused: &BoardRefusal) -> Refusal {
+    Refusal {
+        code: refused.code.as_str().to_owned(),
+        message: refused.message.clone(),
+        hint: refused.hint.clone(),
+        ..Refusal::default()
+    }
+}
+
+/// A path the code named that is no logical path.
+fn malformed(path: &str) -> Refusal {
+    Refusal {
+        code: Code::PathMalformed.as_str().to_owned(),
+        message: format!("{path:?} is not a logical path, such as /tasks/a"),
+        hint: Some("name a path that starts with / and has no empty segment".to_owned()),
+        ..Refusal::default()
+    }
+}
+
+fn logical(path: &str) -> Result<LogicalPath, Refusal> {
+    path.parse().map_err(|_| malformed(path))
+}
+
+/// The SQL that selects the records `Records` asks for, in path order.
+pub(crate) fn records_sql(
+    record_type: Option<&str>,
+    under: Option<&str>,
+    glob: Option<&str>,
+) -> String {
+    let mut sql =
+        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL"
+            .to_owned();
+    if let Some(record_type) = record_type {
+        let _ = write!(sql, " AND type = {}", literal(record_type));
+    }
+    if let Some(under) = under {
+        let folder = under.trim_end_matches('/');
+        let _ = write!(sql, " AND logical GLOB {}", literal(&format!("{folder}/*")));
+    }
+    if let Some(glob) = glob {
+        let _ = write!(sql, " AND logical GLOB {}", literal(glob));
+    }
+    sql.push_str(" ORDER BY logical");
+    sql
+}
+
+/// One `records` row as the code sees it.
+fn row(row: &[Value]) -> Value {
+    let body = (row.get(4).and_then(Value::as_str))
+        .and_then(|text| parse_json(text.as_bytes()).ok())
+        .unwrap_or(Value::Null);
+    json!({
+        "path": row.first().cloned().unwrap_or(Value::Null),
+        "type": row.get(1).cloned().unwrap_or(Value::Null),
+        "repo": row.get(2).cloned().unwrap_or(Value::Null),
+        "degraded": row.get(3).cloned().unwrap_or(Value::Null),
+        "body": body,
+        "blob": row.get(5).cloned().unwrap_or(Value::Null),
+    })
+}
+
+impl Served<'_> {
+    fn get(&self, path: &str) -> Result<Value, Refusal> {
+        let at = logical(path)?;
+        let mut read = (self.host.get_each(std::slice::from_ref(&at)))
+            .map_err(|error| refusal(&error.refusal("get")))?;
+        match read.pop() {
+            Some(Ok(report)) => {
+                let (body, degraded) = match report.record {
+                    Ok(body) => (body, Value::Null),
+                    Err(refused) => (Value::Null, json!(refused.code.as_str())),
+                };
+                let blob = match &report.location.object {
+                    Object::Blob(blob) => Some(blob.to_string()),
+                    Object::Directory => None,
+                };
+                Ok(json!({
+                    "path": report.display.to_string(),
+                    "type": body.get("$type").cloned().unwrap_or(Value::Null),
+                    "repo": null,
+                    "degraded": degraded,
+                    "body": body,
+                    "blob": blob,
+                }))
+            }
+            // Nothing is there, or a folder is, which holds no record, such
+            // as a schedule whose record is gone but whose runs remain.
+            Some(Err(crate::ReadError::NotARecord { .. })) | None => Ok(Value::Null),
+            Some(Err(error)) if error.code() == Code::PathNotFound => Ok(Value::Null),
+            Some(Err(error)) => Err(refusal(&error.refusal("get"))),
+        }
+    }
+
+    fn refs(&self, path: &str) -> Result<Value, Refusal> {
+        let at = logical(path)?;
+        let mut answered = (self.host.refs(&[at], Absent::Refuse, &[]))
+            .map_err(|error| refusal(&error.refusal()))?;
+        let report = match answered.pop() {
+            Some(Ok(report)) => report,
+            Some(Err(error)) => return Err(refusal(&error.refusal())),
+            None => return Ok(Value::Null),
+        };
+        let from: Vec<Value> = (report.from.iter())
+            .map(|out| {
+                json!({
+                    "pointer": out.pointer,
+                    "link": out.link,
+                    "target": out.target.to_string(),
+                    "resolves": out.location.is_some(),
+                })
+            })
+            .collect();
+        let to: Vec<Value> = (report.to.iter())
+            .map(|incoming| {
+                json!({
+                    "path": incoming.logical.as_ref().map(ToString::to_string),
+                    "pointers": incoming.pointers,
+                })
+            })
+            .collect();
+        Ok(json!({"path": report.display.to_string(), "from": from, "to": to}))
+    }
+}
+
+/// Who runs the code: the machine, as `ran` records it (its variable, else
+/// the machine's own name), the session the environment names by a valid
+/// `local_` id, and the caller's remote.
+fn context(host: &dyn Host) -> Value {
+    let settings = host.settings();
+    let variable = |name: &str| {
+        (settings.environment.get(name)).map(|value| value.to_string_lossy().into_owned())
+    };
+    let printed = |program: &str, arguments: &[&str], succeeded: bool| {
+        crate::printed_by(&|run| host.run(run).ok(), program, arguments, succeeded)
+    };
+    let session = (SESSION_VARIABLES.iter())
+        .filter_map(|name| variable(name))
+        .find(|id| board_plugin::shape::session_id(id));
+    let remote = match host.caller_remote() {
+        crate::Origin::Url(url) => Some(url),
+        _ => None,
+    };
+    json!({
+        "machine": crate::machine(&variable, &printed),
+        "session": session,
+        "remote": remote,
+    })
+}
+
+/// The variables that may name the calling session, in the order read.
+const SESSION_VARIABLES: [&str; 2] = ["BOARD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID"];
+
+impl Serve for Served<'_> {
+    fn answer(&mut self, ask: Ask) -> Result<Value, Refusal> {
+        match ask {
+            Ask::Records {
+                record_type,
+                under,
+                glob,
+            } => {
+                let sql = records_sql(record_type.as_deref(), under.as_deref(), glob.as_deref());
+                let report = (self.host.query(&sql, Limit::ALL))
+                    .map_err(|error| refusal(&error.refusal()))?;
+                Ok(Value::Array(report.rows.iter().map(|r| row(r)).collect()))
+            }
+            Ask::Get { path } => self.get(&path),
+            Ask::Context => Ok(context(self.host)),
+            Ask::Refs { path } => self.refs(&path),
+            Ask::Call { target, input } => {
+                let target: Target = target.parse().map_err(|error| Refusal {
+                    code: Code::CliUsage.as_str().to_owned(),
+                    message: format!("{error}"),
+                    hint: Some("name the capability as <plugin>.<capability>".to_owned()),
+                    ..Refusal::default()
+                })?;
+                let called = match &self.traced {
+                    Some((name, source)) => self.host.call_traced(&target, &input, name, source),
+                    None => self.host.call(&target, &input),
+                };
+                called
+                    .map(|report| report.output)
+                    .map_err(|refused| refusal(&refused))
+            }
+        }
+    }
+}
