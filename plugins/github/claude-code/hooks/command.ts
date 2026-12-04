@@ -1,10 +1,6 @@
 // What a Bash command sends to GitHub, read from its text without running it,
 // and the words a refusal says. Pure functions, so the tests can pin every word.
 
-import { segments } from './segments'
-
-export { segments }
-
 /**
  * The command a refusal names, followed by the action's name. Hooks and
  * scripts keep the `board call` form.
@@ -32,16 +28,161 @@ export type Write = {
   remote?: string
   /** The `board` command that sends the same content. */
   next: string
-  /** true for a gh command the mod does not know, which no form makes readable in a checkout a boundary covers. */
-  unknown?: true
-  /** true for a command with a gh word that is not a plain chain of simple commands, or whose gh command holds an expansion, a brace or a redirection. */
-  shape?: true
-  /** true for such a command that runs git commit, whose message may hold the gh word. */
-  commit?: true
+}
+
+/**
+ * The words of each simple command in `source`, split at `;`, `&&`, `||`,
+ * `|`, `&`, parentheses and line ends. A word holding `$`, a backtick or a
+ * glob is `dynamic`: its text is not what the shell will see. The bodies of
+ * here-documents are skipped. `null` when a quote or `$(` is not closed.
+ */
+export function segments(source: string): Word[][] | null {
+  /** The here-document `<<` at `i` opens: its tag, whether tabs are stripped, and the index after the tag. */
+  const opened = (i: number): { tag: string; strip: boolean; end: number } | null => {
+    const strip = source[i + 2] === '-'
+    const found = /^\s*(['"]?)([^\s'"<>;&|()]+)\1/.exec(source.slice(i + (strip ? 3 : 2)))
+    return found === null ? null : { tag: found[2] as string, strip, end: i + (strip ? 3 : 2) + found[0].length }
+  }
+  /** The index after the bodies of `pending`, which start at line start `i`, each ending at its tag's line. */
+  const bodies = (i: number, pending: { tag: string; strip: boolean }[]): number => {
+    for (const { tag, strip } of pending.splice(0)) {
+      while (i < source.length) {
+        const end = source.indexOf('\n', i)
+        const line = source.slice(i, end < 0 ? source.length : end)
+        i = end < 0 ? source.length : end + 1
+        if ((strip ? line.replace(/^\t+/, '') : line) === tag) break
+      }
+    }
+    return i
+  }
+  const all: Word[][] = []
+  let words: Word[] = []
+  let word: Word | null = null
+  let skipNext = false
+  const heredocs: { tag: string; strip: boolean }[] = []
+  const endWord = () => {
+    if (word !== null && !skipNext) words.push(word)
+    else if (word !== null) skipNext = false
+    word = null
+  }
+  const endSegment = () => {
+    endWord()
+    skipNext = false
+    if (words.length > 0) all.push(words)
+    words = []
+  }
+  const add = (text: string, raw: string, dynamic = false) => {
+    word ??= { text: '', raw: '', dynamic: false }
+    word.text += text
+    word.raw += raw
+    word.dynamic ||= dynamic
+  }
+  /** The index just past the `)` that closes the `$(` before `i`, or -1. */
+  const closing = (i: number): number => {
+    let depth = 1
+    // A here-document's body is literal text, so a quote in it opens nothing.
+    const pending: { tag: string; strip: boolean }[] = []
+    for (let j = i; j < source.length; j++) {
+      const c = source[j]
+      if (c === '\n' && pending.length > 0) j = bodies(j + 1, pending) - 1
+      else if (c === '<' && source[j + 1] === '<' && source[j + 2] !== '<') {
+        const doc = opened(j)
+        if (doc === null) return -1
+        pending.push(doc)
+        j = doc.end - 1
+      } else if (c === '\\') j++
+      else if (c === "'") {
+        j = source.indexOf("'", j + 1)
+        if (j < 0) return -1
+      } else if (c === '"') {
+        const end = closingQuote(j + 1)
+        if (end < 0) return -1
+        j = end - 1
+      } else if (c === '(') depth++
+      else if (c === ')' && --depth === 0) return j + 1
+    }
+    return -1
+  }
+  /** The index just past the `"` that closes the one before `i`, or -1. */
+  const closingQuote = (i: number): number => {
+    for (let j = i; j < source.length; j++) {
+      const c = source[j]
+      if (c === '\\') j++
+      else if (c === '"') return j + 1
+      else if (c === '$' && source[j + 1] === '(') {
+        const end = closing(j + 2)
+        if (end < 0) return -1
+        j = end - 1
+      }
+    }
+    return -1
+  }
+  let i = 0
+  while (i < source.length) {
+    const c = source[i] as string
+    if (c === '\n') {
+      endSegment()
+      // The here-documents opened on that line end at their tag.
+      i = bodies(i + 1, heredocs)
+    } else if (c === ' ' || c === '\t') {
+      endWord()
+      i++
+    } else if (c === '#' && word === null) {
+      const end = source.indexOf('\n', i)
+      i = end < 0 ? source.length : end
+    } else if (';&|'.includes(c)) {
+      endSegment()
+      i++
+    } else if (c === '(' || c === ')') {
+      // A subshell's bounds are segments of their own, with no text, so `writes` can undo a `cd` inside one.
+      endSegment()
+      all.push([{ text: '', raw: c, dynamic: false }])
+      i++
+    } else if (c === '<' && source[i + 1] === '<' && source[i + 2] !== '<') {
+      endWord()
+      const doc = opened(i)
+      if (doc === null) return null
+      heredocs.push(doc)
+      i = doc.end
+    } else if (c === '<' || c === '>') {
+      // A redirection: its operator and its target are not words of the command.
+      // A file descriptor before it, such as the 2 of 2>&1, is not a word either.
+      if (/^\d+$/.test((word as Word | null)?.raw ?? '')) word = null
+      endWord()
+      i++
+      while (i < source.length && '<>&|'.includes(source[i] as string)) i++
+      if (source[i - 1] === '&' && /\d|-/.test(source[i] ?? '')) i++
+      else skipNext = true
+    } else if (c === "'") {
+      const end = source.indexOf("'", i + 1)
+      if (end < 0) return null
+      add(source.slice(i + 1, end), source.slice(i, end + 1))
+      i = end + 1
+    } else if (c === '"') {
+      const end = closingQuote(i + 1)
+      if (end < 0) return null
+      const inner = source.slice(i + 1, end - 1)
+      add(inner.replace(/\\(["\\$`])/g, '$1'), source.slice(i, end), /[$`]/.test(inner))
+      i = end
+    } else if (c === '\\') {
+      add(source[i + 1] ?? '', source.slice(i, i + 2))
+      i += 2
+    } else if (c === '$' && source[i + 1] === '(') {
+      const end = closing(i + 2)
+      if (end < 0) return null
+      add('', source.slice(i, end), true)
+      i = end
+    } else {
+      add(c, c, '$`*?['.includes(c))
+      i++
+    }
+  }
+  endSegment()
+  return all
 }
 
 /** Words a command may start with that run the rest as a command. */
-export const WRAPPERS = new Set(['env', 'command', 'exec', 'time', 'nohup'])
+const WRAPPERS = new Set(['env', 'command', 'exec', 'time', 'nohup'])
 /** `gh pr` and `gh issue` flags that take no value, so the word after one is not its value. */
 const GH_SWITCHES = [
   '-d', '--draft', '-f', '--fill', '--fill-first', '--fill-verbose', '-w', '--web', '-e', '--editor', '--edit-last',
@@ -60,7 +201,7 @@ const API_SWITCHES = new Set(['-i', '--include', '--paginate', '--silent', '--sl
  * a flag is refused as a write Board has no action for. `gh repo create --push` and other commands that send
  * no text by flag are not read (see README.md).
  */
-export const TEXT: Record<string, string[]> = {
+const TEXT: Record<string, string[]> = {
   'pr review': ['-b', '--body', '-F', '--body-file'],
   'pr merge': ['-b', '--body', '-t', '--subject', '-F', '--body-file'],
   'pr close': ['-c', '--comment'],
@@ -104,13 +245,6 @@ function flags(words: Word[], start: number, switches: Set<string>): { named: Ma
   return { named, positional }
 }
 
-/**
- * The placeholder for the repository of a pull request or issue that a gh
- * command does not name with -R. It stays in the suggested command for the
- * agent to fill in, since the board command needs it.
- */
-const REPO = '<owner>/<name>'
-
 const pick = (named: Map<string, Word>, ...names: string[]) => names.map(n => named.get(n)).find(w => w !== undefined)
 
 /** The `board` command for `action` with each given flag, and a placeholder for a missing required one. */
@@ -144,7 +278,7 @@ function repoOf(w: Word | undefined): string | null | undefined {
 }
 
 /** The write a `gh` command makes, or null when it makes none. */
-export function ghWrite(words: Word[], cd: Place): Write | null {
+function ghWrite(words: Word[], cd: Place): Write | null {
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
@@ -162,12 +296,11 @@ export function ghWrite(words: Word[], cd: Place): Write | null {
     return { action: 'pr-create', ...at, next, ...note }
   }
   if (group === 'pr' && verb === 'edit') {
-    const next = command('pr-edit', [['number', number(positional[0])], ['repo', repo ?? REPO], ['title', title], ['body', body(named)]])
+    const next = command('pr-edit', [['number', number(positional[0])], ['title', title], ['body', body(named)]])
     return { action: 'pr-edit', ...at, next }
   }
   if ((group === 'pr' || group === 'issue') && verb === 'comment') {
-    const next = command('comment', [['number', number(positional[0])], ['repo', repo ?? REPO], ['body', body(named) ?? '<body>']])
-    return { action: 'comment', ...at, next }
+    return { action: 'comment', ...at, next: command('comment', [['number', number(positional[0])], ['body', body(named) ?? '<body>']]) }
   }
   if (group === 'issue' && verb === 'create') {
     return { action: 'issue-create', ...at, next: command('issue-create', [['title', title ?? '<title>'], ['body', body(named) ?? '<body>']]) }
@@ -201,7 +334,6 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
   const placeholder = owner.startsWith('{') || owner.startsWith(':')
   const at = { ...cd, ...(placeholder ? {} : { repo: `${owner}/${name}` }) }
-  const repo = placeholder ? REPO : `${owner}/${name}`
   const verb = method || 'POST'
   const numbered = /^\/(pulls|issues)\/(\d+)(\/comments)?$/.exec(rest)
   if (verb === 'POST' && rest === '/pulls') return { action: 'pr-create', ...at, next: command('pr-create', [['title', '<title>'], ['body', '<body>']]) }
@@ -210,10 +342,10 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   }
   if (verb === 'POST' && rest === '/issues') return { action: 'issue-create', ...at, next: command('issue-create', [['title', '<title>'], ['body', '<body>']]) }
   if (verb === 'PATCH' && numbered?.[1] === 'pulls' && !numbered[3]) {
-    return { action: 'pr-edit', ...at, next: command('pr-edit', [['number', numbered[2]], ['repo', repo], ['title', '<title>']]) }
+    return { action: 'pr-edit', ...at, next: command('pr-edit', [['number', numbered[2]], ['title', '<title>']]) }
   }
   if (verb === 'POST' && numbered?.[1] === 'issues' && numbered[3]) {
-    return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['repo', repo], ['body', '<body>']]) }
+    return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['body', '<body>']]) }
   }
   return { action: 'api', label: 'gh api', ...at, next: '' }
 }
@@ -262,13 +394,13 @@ function gitWrite(words: Word[], cd: Place): Write | null {
 }
 
 /** Where a command runs: as typed, and as the shell sees it. */
-export type Place = { cd: string; dir: string | null }
+type Place = { cd: string; dir: string | null }
 
 /** `next` relative to `base`; an absolute `next` replaces it. */
 const join = (base: string, next: string) => (next.startsWith('/') || next.startsWith('~') || base === '' ? next : `${base}/${next}`)
 
 /** The place `cd <word>` or `git -C <word>` moves to from `from`. */
-export const move = (from: Place, word: Word | undefined): Place =>
+const move = (from: Place, word: Word | undefined): Place =>
   word === undefined
     ? from
     : { cd: join(from.cd, word.raw), dir: word.dynamic || from.dir === null ? null : join(from.dir, word.text) }
@@ -329,43 +461,6 @@ export function codeIn(text: string): string[] {
 const SCOPE: Record<string, string> = {
   push: ` It pushes the branch checked out to origin. It sends no tags, and \`${BOARD_COMMAND}tag\` sends a new one.`,
   tag: ' It creates a new tag at a commit on the default branch, and never moves or deletes one.',
-}
-
-/**
- * The reason the model reads for a gh write in a checkout a boundary covers
- * whose repository the mod cannot read. It suggests only the form both
- * checks read: `-R`, or a literal path for `gh api`. README.md lists the
- * other forms the allow-list reads, which the check of the checkout still
- * refuses here.
- */
-export function required(write: Write): string {
-  const where = write.cd === '' ? '' : `cd ${write.cd} && `
-  const what = write.action === 'api' ? `This ${write.label ?? 'gh'} call writes` : `This gh command sends content that github.${write.action} sends`
-  const api = write.label?.startsWith('gh api') === true
-  const form = api ? 'a literal `gh api repos/<owner>/<name>/...` path' : '`-R <owner>/<name>` or `--repo <owner>/<name>`'
-  const head =
-    `github::repo::required: ${what} to GitHub from a checkout a boundary covers, but the mod cannot read which repository, ` +
-    `so it cannot check whether a boundary covers it. It reads ${form}, in one place, with no GH_HOST before gh and only flags gh lists for the command.`
-  if (write.shape) {
-    const board = write.action === 'api' ? 'the `board call github.` action that fits' : `\`${BOARD_COMMAND}${write.action}\``
-    return (
-      `${head} Next: write it as one plain gh command, or a \`&&\`, \`;\` or \`|\` chain of plain commands, whose words are plain, ` +
-      "single-quoted or double-quoted with no `$`, and with no brace, glob, redirection, here-document, subshell or shell keyword, " +
-      `such as \`gh issue comment 5 -R <owner>/<name> -b 'text'\`, or send it with ${board}. ` +
-      (write.commit
-        ? 'If the gh word is in a commit message, write the message to a file and run `git commit -F <file>`.'
-        : 'Put text that holds `$`, a here-document or the word gh in a file and pass it with `--body-file <file>`.')
-    )
-  }
-  if (write.unknown) {
-    return `${head} Next: the mod does not read this gh command in a checkout a boundary covers, so run it from a checkout no boundary covers, or ask the owner.`
-  }
-  if (write.label === 'gh repo edit') {
-    return `${head} Next: gh repo edit takes no -R, so run it from a checkout of that repository that no boundary covers, or ask the owner.`
-  }
-  const again = api ? 'with a literal `repos/<owner>/<name>/...` path' : 'with `-R <owner>/<name>`'
-  const board = write.next === '' ? '' : `, or run \`${where}${write.next}\``
-  return `${head} Next: run it again ${again}${board}.${write.note ?? ''}`
 }
 
 /** The reason the model reads for a refused write: what it sends where, and the `Next:` step. */

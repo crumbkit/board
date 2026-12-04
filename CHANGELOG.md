@@ -16,46 +16,6 @@
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
   `github::repo::unchecked` and goes on.
-- The board-github Claude Code mod checks every write as before. In a
-  checkout a boundary covers, a Bash command that holds a gh word, found
-  after quotes, backslashes and braces are removed, so `'g'h`, `\gh` and
-  `{gh,}` count, may hold it only as the first word of plain gh commands
-  and in their arguments. A gh word in any other command, quoted or not,
-  as in `git commit -m "use gh"` or `echo 'gh ...' | sh`, is refused. The
-  command must also be one simple command, or simple commands joined by
-  `&&`, `;`, `|` or line ends, with every word plain, single-quoted or
-  double-quoted. A gh command may hold no `$`, brace, glob or redirection,
-  except that a gh read may end with `2>/dev/null` or `2>&1`, and no
-  command may use `||`, `&`, `|&`, a subshell, `$(...)`, a here-document
-  or a shell keyword. A gh write after a `cd` whose target the mod cannot
-  confirm, such as `cd ~/x`, `cd -`, `cd -P x` or a `cd` to a directory
-  that does not exist, is refused. The mod catches a wrong repository
-  named by mistake; gh spelled through quoting, escaping, globs, braces,
-  aliases, eval or variables, such as `g$'h'` or `g(h)`, is a stated
-  limit. The refusal of such a command says
-  to pass text with `--body-file <file>`, or, for a `git commit` whose
-  message mentions gh, to run `git commit -F <file>`. A gh write there must then name its repository in
-  one place on an allow-list: `-R <owner>/<name>` or
-  `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>`
-  or `/issues/<n>` URL, `GH_REPO=<owner>/<name>` as an assignment before
-  `gh`, a `gh api repos/<owner>/<name>/...` path, a quoted
-  `'repos/{owner}/{repo}/...'` with `GH_REPO=`, or
-  `gh repo edit <owner>/<name>`, with only flags gh lists for the
-  command, no `--` and no `GH_HOST=` before `gh`. It is then checked
-  against that repository. A command that writes only some content, such
-  as `gh repo edit`, counts as a write when any flag on it may carry free
-  text. An issue URL in a relationship flag of `gh issue edit`,
-  `gh issue create` or `gh issue close` is checked as its own repository.
-  Every other command with a gh word there is refused with
-  `github::repo::required`. That includes a write that names no
-  repository, a `gh api` write to another path or to a path with a `.`
-  or `..` segment or a `%`, a `gh api graphql` call whose query may hold a
-  mutation, `.` or `..` as a repository name, a relationship value with a
-  comma or with text after the number, several issues that are not all
-  numbers or all URLs of one repository, `gh --version` followed by
-  anything, a help call, a gh user alias or extension, and any gh command
-  the mod does not know to be a read. In a checkout no boundary covers,
-  and when board is missing or fails, the mod runs as before.
 - CI and the release's install check run a gitleaks built from the pinned
   8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
   gitleaks' release archive. The archive's build runs RE2 compiled to

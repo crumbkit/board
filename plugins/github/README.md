@@ -621,137 +621,12 @@ repository, when a boundary in the personal board covers the destination.
 It also refuses these commands when they carry text by flag, with no
 matching action: `gh pr review`, `gh pr merge`, `gh pr close`,
 `gh pr reopen`, `gh issue close`, `gh issue reopen`, `gh issue edit`,
-`gh release edit` and `gh repo edit`. The check of the checkout does not
-read other gh commands, such as `gh repo create --push`, `gh gist create`
-or `gh workflow run`; in a checkout a boundary covers, they are refused as
-below.
+`gh release edit` and `gh repo edit`. It does not read
+other gh commands, such as `gh repo create --push`, `gh gist create` or
+`gh workflow run`.
 The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
-The mod checks a gh write in two steps.
-
-- Everywhere, it checks each write as it did before this change: against
-  the repository `-R`, `--repo` or a `gh api repos/<owner>/<name>/...` path
-  names, else against the checkout. In a checkout no boundary covers, and
-  when board is missing or fails, this is the only check.
-- In a checkout a boundary covers, a gh write must also name its
-  repository in one place, in a form on this allow-list, and the mod
-  checks it against that repository:
-  - `-R <owner>/<name>` or `--repo <owner>/<name>`, including
-    `--repo=<owner>/<name>`;
-  - a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL,
-    with no userinfo, port, `www.` or other host, and nothing after the
-    number. A command that takes several issues or pull requests, such as
-    `gh issue edit 5 6`, names its repository only when every one is a
-    number, or every one is such a URL of one repository and no `-R` or
-    `GH_REPO=` is given, since gh uses the repository of a URL among them
-    in place of `-R`;
-  - `GH_REPO=<owner>/<name>` as an assignment before `gh`;
-  - for `gh api`, a literal `repos/<owner>/<name>/...` path, or a quoted
-    `'repos/{owner}/{repo}/...'` with `GH_REPO=` before it, and no
-    `--hostname`. Either path holds no `.` or `..` segment and no `%`;
-  - for `gh repo edit`, which takes no `-R`, `<owner>/<name>` as its
-    argument.
-
-  In a covered checkout, a Bash command that holds a gh word is read only
-  when gh appears in it only as the first word of plain gh commands and in
-  their arguments. A gh word is `gh` with no letter, digit, `_` or `-` on
-  either side, found after quotes, backslashes, braces and line
-  continuations are removed from each word, so `'g'h`, `g""h`, `\gh`,
-  `g\h`, `{gh,}`, `!gh` and a gh inside any quoted string count, and
-  `gh-pages` and `ghost` do not. The first word of a plain gh command is
-  typed as `gh` or as a plain path ending in `/gh`, such as
-  `/opt/homebrew/bin/gh`; a line continuation inside it, as in `g\`
-  followed by a new line and `h`, counts as plain. The whole command must
-  be one simple command, or simple commands joined by `&&`, `;`, `|` or
-  line ends, with every word plain, single-quoted or double-quoted. A pipe
-  does not change the words gh gets, so `gh pr view 5 | head` is read like
-  `gh pr view 5`, and `&&` or `|` may end a line. A gh command may hold no
-  `$`, in double quotes or outside them, no brace, no glob character (`*`,
-  `?` or `[`), no leading `~` or `=`, and no redirection, except that a
-  gh read may end with `2>/dev/null`, `2>&1` or both, and an assignment
-  before it may not mention gh. A gh write may have no redirection. No command in the text may use
-  `||`, `&`, `|&`, `&>`, a subshell, `$(...)`, a backtick, `$'...'` or
-  `$"..."` quoting, a here-document, process substitution, arithmetic, or
-  a shell keyword such as `if`, `then` or `{`. A command that is not gh
-  may hold `$NAME`, `${NAME}`, a glob, a leading `~` and a redirection to
-  a file, but no gh word, quoted or not: `git commit -m "use gh"`,
-  `echo 'gh ...' | sh`, `trap 'gh ...' EXIT` and
-  `git -c alias.p='!gh ...' p` are all refused. After a `cd` whose target
-  the mod cannot confirm, a gh write is refused in place of being checked
-  against the wrong checkout; a read still runs. That covers a `cd` whose
-  directory the mod cannot read, such as `cd ~/x` or `cd "$D"`, `cd -`,
-  `cd` with no directory, a `cd` with an option such as `cd -P`, and a
-  `cd` to a directory the covers check cannot enter, such as
-  `cd /nope; gh ...`, after which the shell stays where it was. A `cd` in
-  a pipeline moves nothing after it.
-
-  Every other command with a gh word is refused with
-  `github::repo::required`, and the refusal suggests a plain
-  `gh ... -R <owner>/<name>` command or the `board call github.` action.
-  So `gh issue comment 5 -R <owner>/<name> -b "$X"`, `echo gh` and a
-  `gh pr create` whose body comes from `$(cat <<'EOF' ...)` are refused in
-  a covered checkout, and the refusal says to put the text in a file and
-  pass it with `--body-file <file>`. A `git commit` whose message mentions
-  gh is refused too, and the refusal says to write the message to a file
-  and run `git commit -F <file>`.
-
-  The mod reads a repository only when every word of the command is one it
-  understands: each flag is one gh 2.103.0 lists for that command, no `--`
-  ends the options, no
-  `GH_HOST=` stands before `gh`, and `<owner>/<name>` is a plain owner and
-  name, whose name is not `.` or `..`. Any other gh write is refused there with `github::repo::required`
-  (decision /projects/board/decisions/20261204T1706Z-ce5d). That includes a
-  write that names no repository, such as `gh pr edit 12`, a `gh api` write
-  to any other path, such as `https://api.github.com/...` or
-  `repositories/<id>/...`, and a `gh api graphql` call whose query says
-  `mutation`, is read from a file with `@` or `--input`, or is expanded by
-  the shell, since a mutation names its repository by node id. A graphql
-  query with no mutation is a read.
-
-  The mod reads gh's aliases `new` for `create`, `-R` or `--repo` placed
-  before the verb, as in `gh pr -R <owner>/<name> comment 5`, and bundled
-  short flags, as in `-cb x`. A gh command it does not know is refused
-  there too: a first word outside gh's built-in commands, which is a user
-  alias or an extension that gh expands into a command the mod cannot see,
-  an unknown verb or built-in alias, an expanded group or verb, or another
-  flag before the verb. It knows the commands it reads above,
-  reads such as `gh pr view`, `gh pr checks` and `gh run list`, and
-  `gh run rerun`, `gh run cancel` and `gh pr ready`, which send no
-  content. A help call is not a read: `gh` alone, a built-in group with
-  no verb such as `gh pr`, and any command with `--help` or `-h`, such as
-  `gh workflow run --help`, are refused there like any other command the
-  allow-list does not read, since gh takes a help word after a flag that
-  wants a value as that value and then runs the command. Read help from a
-  checkout no boundary covers. A known read, such as `gh pr view --help`,
-  stays a read. `gh --version` is a read only alone: gh strips the root
-  flag `--version` before it finds the command, so `gh --version <alias>`
-  runs the alias, and is refused like it.
-
-  A command that writes only some content, such as `gh pr merge`,
-  `gh release edit` or `gh repo edit`, counts as a write when any flag on
-  it is outside its list of flags that carry no free text: switches,
-  enums, and names of things that must exist, such as a label. The
-  relationship flags that take an issue number or URL count as writes:
-  issue edit's, such as `--parent` and `--add-sub-issue`, issue create's
-  `--parent`, `--blocked-by` and `--blocking`, and issue close's
-  `--duplicate-of`. A flag naming an issue by URL names that issue's
-  repository too, which is checked as a second write; a URL off the
-  allow-list, a value the shell expands, or a value with a comma, which gh
-  splits into several issues, is refused as required. So
-  `gh repo edit --add-topic`, `gh release edit --tag` and
-  `gh pr merge -A <email>` must name their repository, and a flag gh adds
-  later counts as a write.
-
-  The refusal suggests `-R <owner>/<name>`, or for `gh api` a literal
-  `repos/<owner>/<name>/...` path, since the check of the checkout refuses
-  the other forms in a covered checkout, and names the board command. For
-  a gh command the mod does not know, it says to run it from a checkout no
-  boundary covers or to ask the owner.
-
-GH_REPO and GH_HOST are read only as assignments before `gh`. The words
-inside a quoted title or body mean nothing, and an `export GH_REPO=...`
-earlier in the command is not read, so such a write names no repository.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says
@@ -759,11 +634,9 @@ Board never deletes tags or branches. A `gh api` POST to
 `repos/<o>/<r>/releases` names `release-create`.
 The command name is the constant `BOARD_COMMAND` in `claude-code/hooks/command.ts`.
 
-Apart from a gh write it cannot read in a checkout a boundary covers, the
-mod refuses only when it is sure. It must
-be sure the command writes to GitHub, and sure a boundary covers that
-destination for that action. Whenever it cannot tell, the call runs and
-the mod says nothing. It cannot
+The mod refuses only when it is sure. It must be sure the command writes to
+GitHub, and sure a boundary covers that destination for that action.
+Whenever it cannot tell, the call runs and the mod says nothing. It cannot
 tell when board is missing or fails, when the personal board cannot be read,
 when the command does not parse, such as an unclosed quote, or when a
 directory or remote the command names is expanded by the shell, such as
@@ -793,61 +666,21 @@ How it reads a command:
   destinations by the URL rule above, else from the branch's push remote,
   else origin. A push goes to the remote's push URLs, else its URLs, and a gh
   write to the remote's URLs, since gh reads the fetch URL. It asks
-  `boundary.covers` with the checkout's mount, as the sending actions do. A
-  `--repo` on a host other than github.com is not read by this check. gh
-  may pick another repository, such as a fork's parent, and the mod does
-  not follow it. For a gh write it also asks `covers` about the checkout,
-  and in a covered checkout checks the write by the allow-list above.
+  `boundary.covers` with the checkout's mount, as the sending actions do. A `--repo` on a host other than github.com is not
+  read. gh may pick another repository, such as a fork's parent, and the mod
+  does not follow it.
+- `gh api graphql` is not refused, because a mutation names its repository
+  by node id, which the text does not show.
 - `covers` reads the git config and board mount of the directory the
   command names before the person approves the command. No git hook runs.
 - The run stops after 5 seconds, and the call then runs.
-
-In a checkout no boundary covers, and when board fails, the mod reads a
-command as it did before the allow-list, so a gh write in these runs
-unchecked or is checked against the wrong repository. In a covered
-checkout, each of them is refused as required by the shell rule above.
-
-- gh behind a shell keyword such as `if`, `then`, `while`, `!` or `{`,
-  behind a wrapper other than `env`, `command`, `exec`, `time` and `nohup`
-  (such as `xargs` or `sudo`), or called by an absolute path such as
-  `/usr/local/bin/gh`.
-- A gh alias, which gh expands after the mod has read the text.
-- A word in ANSI-C quoting (`$'...'`), or a quote in a comment inside
-  `$(...)`, which leave the command unparsed.
-- A here-document tag with a backslash or a quote inside it, such as
-  `<<\EOF` or `<<E"OF"`, and a `<<` inside `((...))`, which the reader
-  takes as a here-document that runs to the end of the text and hides
-  the lines after it.
-- Brace expansion, such as `-b {x,-Re/f}`, `"$@"` and `"${a[@]}"`, which
-  become several words, and `&>` and process substitution such as
-  `x<(true)`, after which the reader drops the words that follow. Each
-  can add a second `-R` that gh obeys.
-
-The mod catches an agent that names the wrong repository by mistake. It
-does not stop an agent that hides gh on purpose.
-In any checkout, gh spelled through a construct no agent writes by
-accident is a limit: quoting or escaping inside the name, such as
-`g$'h'` or `$'\x67h'`, a glob, such as `g(h)` or `g[h]`, braces, a
-name built from variables, such as `G=g; H=h; $G$H`, a command in
-`bash -c` or `eval` whose gh word is built from parts, a script, a shell
-function or a shell alias that calls gh, and a link to gh under another
-name. Some of these, such as `'g'h`, `{gh,}` or `/opt/homebrew/bin/g[h]`
-as the first word, happen to be refused, but the mod does not promise to
-catch any of them. Also not read in any checkout:
-
-- A default host set in gh's own config, or GH_HOST or GH_REPO set by
-  `export` or in the environment: the mod reads only assignments before
-  `gh`, so a write it reads as going to a repository on github.com may go
-  to another host, and a write that names no repository may go to the
-  repository GH_REPO names.
 
 The mod also reads each Agent call's prompt, so a lead learns before a
 builder starts that a command in its brief would be refused. It reads each
 fenced block and inline code span of the prompt as a command, by the rules
 above, and asks `covers` about each write. Prose outside code is not read.
 For each covered write it adds `github::brief::covered:` and the refusal
-the Bash hook would give, and the `github::repo::required` refusal for
-each gh write in a covered checkout that the allow-list does not read. It never refuses the Agent call: it appends the
+the Bash hook would give. It never refuses the Agent call: it appends the
 advice to the builder's prompt and adds it to the lead's tool result. When
 `covers` fails, the call runs untouched.
 
