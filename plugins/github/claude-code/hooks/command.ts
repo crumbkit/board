@@ -24,11 +24,13 @@ export type Write = {
   dir: string | null
   /** `owner/repo` when the command names it; otherwise the checkout's remote decides. */
   repo?: string
-  /**
-   * true for a gh write whose repository the mod cannot read: it names none,
-   * or names it in a form outside the allow-list that `ghTarget` reads.
-   */
+  /** true for a gh write that names its repository in a form outside the allow-list `ghTarget` reads. */
   unread?: true
+  /**
+   * true for a gh write that names no repository, which gh sends where the
+   * checkout, GH_REPO from the environment or GH_HOST decides.
+   */
+  unnamed?: true
   /** The remote a `git push` names, or the empty string for git's default. */
   remote?: string
   /** The `board` command that sends the same content. */
@@ -308,6 +310,10 @@ function number(w: Word | undefined): string {
 /** The plain owner/name a word holds, or undefined when the shell expands it or it holds anything else. */
 const fixed = (w: Word): string | undefined => (!w.dynamic && PLAIN.test(w.text) ? w.text : undefined)
 
+/** The fields of a gh write that say whether, and how, it names its repository. */
+const target = (repo: string | undefined, named: boolean) =>
+  repo !== undefined ? { repo } : named ? { unread: true as const } : { unnamed: true as const }
+
 /**
  * The repository a gh command names, or undefined when it does not name
  * exactly one in a form the mod reads. The allow-list is `-R <owner>/<name>`
@@ -340,7 +346,7 @@ function ghWrite(words: Word[], cd: Place, env: Word[], ghHost: boolean): Write 
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources = [...seen.filter(([name]) => name === '-R' || name === '--repo').map(([, w]) => w), ...(url ? [selector] : []), ...env]
   const repo = ghTarget(sources, w => (w === selector ? (w.dynamic ? undefined : URL.exec(w.text)?.[1]) : fixed(w)), ghHost)
-  const at = { ...cd, ...(repo === undefined ? { unread: true as const } : { repo }) }
+  const at = { ...cd, ...target(repo, sources.length > 0) }
   const title = pick(named, '-t', '--title')
   if (group === 'pr' && verb === 'create') {
     const base = pick(named, '-B', '--base')
@@ -397,7 +403,7 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   const sources = placeholders ? env : [endpoint, ...env]
   const literal = (w: Word) => (w === endpoint ? fixed({ ...w, text: `${owner}/${name}` }) : fixed(w))
   const repo = ghTarget(sources, literal, ghHost || named.has('--hostname'))
-  const at = { ...cd, ...(repo === undefined ? { unread: true as const } : { repo }) }
+  const at = { ...cd, ...target(repo, sources.length > 0) }
   const verb = method || 'POST'
   const numbered = /^\/(pulls|issues)\/(\d+)(\/comments)?$/.exec(rest)
   if (verb === 'POST' && rest === '/pulls') return { action: 'pr-create', ...at, next: command('pr-create', [['title', '<title>'], ['body', '<body>']]) }
@@ -518,6 +524,7 @@ export function writes(source: string): Write[] | null {
   if ((source.match(/\bGH_REPO\b/g) ?? []).length > assigned) {
     for (const write of gh) {
       delete write.repo
+      delete write.unnamed
       write.unread = true
     }
   }
@@ -552,8 +559,9 @@ const FORMS =
 
 /**
  * The reason the model reads for a gh write whose repository the mod cannot
- * read, which it refuses whatever the boundaries say: the forms it reads, and
- * the board command that sends the same content.
+ * read: one that names it off the allow-list, refused whatever the boundaries
+ * say, or one that names none in a checkout a boundary covers. It gives the
+ * forms the mod reads and the board command that sends the same content.
  */
 export function required(write: Write): string {
   const where = write.cd === '' ? '' : `cd ${write.cd} && `

@@ -16,16 +16,16 @@
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
   `github::repo::unchecked` and goes on. The board-github Claude
-  Code mod now refuses, with `github::repo::required`, every gh write that
-  does not name its repository in one place on its allow-list:
-  `-R <owner>/<name>` or `--repo <owner>/<name>`, a
+  Code mod reads the repository a gh write names only from one place on
+  its allow-list: `-R <owner>/<name>` or `--repo <owner>/<name>`, a
   `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a
   fixed `GH_REPO=<owner>/<name>` before `gh`, or a `gh api
-  repos/<owner>/<name>/...` path, with no GH_HOST. Before, a gh write that
-  named no repository was checked against the checkout's, which gh may not
-  use. A write on the list is checked against that repository's
-  boundaries as before. Scripts that run `gh pr create`, `gh pr edit` or
-  another gh write with no `-R` must add one.
+  repos/<owner>/<name>/...` path, with no GH_HOST, and checks that
+  repository's boundaries as before. A write that names its repository any
+  other way is refused with `github::repo::required`. A write that names
+  no repository is refused the same way only in a checkout a boundary
+  covers, since gh may send it elsewhere than the checkout; elsewhere it
+  runs as before.
 - `plugin run` of a board's copy that customises a plugin shipping no
   starlark code refuses with `board::plugin::code_invalid`, as `plugin
   check` does, in place of `board::plugin::run_customised`, whose hint

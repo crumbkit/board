@@ -47,7 +47,8 @@ async function decide($: EngineInterface, command: string): Promise<string | nul
     if (write.unread) return required(write)
     if (write.dir === null) continue
     const to = await covered($, write, write.dir)
-    if (to !== null) return refusal(write, to)
+    // A write that names no repository is refused only where a boundary covers the checkout gh may send it from.
+    if (to !== null) return write.unnamed ? required(write) : refusal(write, to)
   }
   return null
 }
@@ -69,7 +70,8 @@ async function briefAdvice($: EngineInterface, prompt: string): Promise<string |
     const found = await Promise.all(
       [...unique.values()].map(async ([write, dir]) => {
         const to = await covered($, write, dir)
-        return to === null ? null : `github::brief::covered: ${refusal(write, to)}`
+        if (to === null) return null
+        return write.unnamed ? required(write) : `github::brief::covered: ${refusal(write, to)}`
       }),
     )
     const advice = [...unread, ...new Set(found.filter(line => line !== null))]

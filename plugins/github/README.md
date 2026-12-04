@@ -627,26 +627,31 @@ other gh commands, such as `gh repo create --push`, `gh gist create` or
 The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
-A gh write must name its repository in one place, in a form on this
-allow-list, so the mod can ask whether a boundary covers it:
+A gh write that names its repository must name it in one place, in a form
+on this allow-list, so the mod can ask whether a boundary covers it:
 
-- `-R <owner>/<name>` or `--repo <owner>/<name>`;
+- `-R <owner>/<name>` or `--repo <owner>/<name>`, including `--repo=<owner>/<name>`;
 - a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL,
   with no userinfo, port, `www.` or other host;
 - a fixed `GH_REPO=<owner>/<name>` before `gh`;
 - for `gh api`, a `repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...`
   with a fixed `GH_REPO=` before it, and no `--hostname`.
 
-`<owner>/<name>` is a plain owner and name, as GitHub allows them. Any
-other gh write is refused with `github::repo::required`, whatever the
-boundaries say: a bare number or no selector, which gh may send to
-GH_REPO, a `gh repo set-default` repository or an `upstream` remote; a
-command that sets GH_HOST; a value the shell expands; two places that name
-a repository; and every other spelling gh accepts, such as `-R=a/b`,
-`git@github.com:a/b.git` or an `HTTPS://`, `www.`, `:443` or userinfo URL.
-The refusal lists the forms and names the board command, with
-`--repo <owner>/<name>` for `pr-edit` and `comment` when the command names
-no repository the mod reads.
+`<owner>/<name>` is a plain owner and name, as GitHub allows them. A gh
+write that names its repository any other way is refused with
+`github::repo::required`, whatever the boundaries say: with GH_HOST set, by
+a value the shell expands, in two places, or by another spelling gh
+accepts, such as `-R=a/b`, `git@github.com:a/b.git` or an `HTTPS://`,
+`www.`, `:443` or userinfo URL.
+
+A gh write that names no repository, such as `gh pr edit 12` or
+`gh pr create`, goes where the checkout, a GH_REPO from the environment or
+GH_HOST sends it. The mod refuses it with `github::repo::required` only
+where a boundary covers the checkout, and lets it run elsewhere and when
+board is missing or fails, as before (decision
+/projects/board/decisions/20261204T1706Z-ce5d). The refusal lists the
+forms and names the board command, with `--repo <owner>/<name>` for
+`pr-edit` and `comment` when the command names no repository the mod reads.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says
@@ -654,7 +659,8 @@ Board never deletes tags or branches. A `gh api` POST to
 `repos/<o>/<r>/releases` names `release-create`.
 The command name is the constant `BOARD_COMMAND` in `claude-code/hooks/command.ts`.
 
-Apart from the allow-list, the mod refuses only when it is sure. It must
+Apart from a repository named off the allow-list, the mod refuses only
+when it is sure. It must
 be sure the command writes to GitHub, and sure a boundary covers that
 destination for that action. Whenever it cannot tell, the call runs and
 the mod says nothing. It cannot
@@ -688,8 +694,8 @@ How it reads a command:
   else origin. A push goes to the remote's push URLs, else its URLs, and a gh
   write to the remote's URLs, since gh reads the fetch URL. It asks
   `boundary.covers` with the checkout's mount, as the sending actions do. A
-  gh write whose repository is not on the allow-list is refused without
-  asking.
+  gh write that names its repository off the allow-list is refused without
+  asking; one that names none is asked about the checkout.
 - `gh api graphql` is not refused, because a mutation names its repository
   by node id, which the text does not show.
 - `covers` reads the git config and board mount of the directory the
@@ -701,8 +707,9 @@ builder starts that a command in its brief would be refused. It reads each
 fenced block and inline code span of the prompt as a command, by the rules
 above, and asks `covers` about each write. Prose outside code is not read.
 For each covered write it adds `github::brief::covered:` and the refusal
-the Bash hook would give, and for each gh write off the allow-list the
-`github::repo::required` refusal. It never refuses the Agent call: it appends the
+the Bash hook would give, and the `github::repo::required` refusal for
+each gh write that names its repository off the allow-list or names none
+in a covered checkout. It never refuses the Agent call: it appends the
 advice to the builder's prompt and adds it to the lead's tool result. When
 `covers` fails, the call runs untouched.
 
