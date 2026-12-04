@@ -70,14 +70,8 @@ fn only_owner_signing_and_leak_grants_need_the_owner() {
 }
 
 #[test]
-fn the_sync_guards_and_the_removal_of_a_referenced_record_are_class_owner_and_put_stale_stays_process()
- {
-    for code in [
-        "board::rm::referenced",
-        "board::sync::edited",
-        "board::sync::rewound",
-        "board::put::written_once",
-    ] {
+fn the_overwrite_and_edited_sync_guards_are_class_owner_and_put_stale_stays_process() {
+    for code in ["board::sync::edited", "board::put::written_once"] {
         assert_eq!(
             class(code, "/bypasses/a@0a1b"),
             Some(Class::Owner),
@@ -85,6 +79,17 @@ fn the_sync_guards_and_the_removal_of_a_referenced_record_are_class_owner_and_pu
         );
     }
     assert_eq!(class("board::put::stale", "/x"), Some(Class::Process));
+}
+
+#[test]
+fn the_removal_and_rewound_sync_guards_whose_bypass_is_a_named_flag_are_class_process() {
+    for code in ["board::rm::referenced", "board::sync::rewound"] {
+        assert_eq!(
+            class(code, "/bypasses/a@0a1b"),
+            Some(Class::Process),
+            "{code}"
+        );
+    }
 }
 
 #[test]
@@ -251,11 +256,7 @@ fn the_removal_overwrite_and_sync_guards_need_the_blob_or_commit_they_judged_and
             Err(Unbypassable::NoPin),
             "{code}"
         );
-        assert_eq!(
-            classify(code, "/bypasses/a@0123abcd"),
-            Ok(Class::Owner),
-            "{code}"
-        );
+        assert!(classify(code, "/bypasses/a@0123abcd").is_ok(), "{code}");
         assert_eq!(
             pin(code, "/bypasses/a@0123abcd"),
             Some("0123abcd"),

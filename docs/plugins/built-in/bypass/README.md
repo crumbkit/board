@@ -82,10 +82,23 @@ digest.
 
 | Class | Who approves | Gates |
 | --- | --- | --- |
-| process | nobody; it counts at once | flow checks plan-sections, considered, task, route, lifecycle-declared, lifecycle-record, head, suite-run, tasks, lifecycle-recorded, review, paths, lifecycle-paths, lifecycle-none-paths, obligations-settled, test-sections, pull-request, lifecycle-paths-at-land, lifecycle-none-paths-at-land, gate-sections, review-covered; `changes::wip::full`, `changes::amend::paths_added`, `changes::amend::section_held`, `changes::plan::too_long`, `changes::land::tasks_open`; `github::ci::failed`, `github::ci::pending`, `github::ci::none`, `github::push::too_large`; `review::head::uncovered`; `board::put::stale`, `board::put::head_moved`, `board::put::through_mount`, `board::put::bulk_reason`, `board::ref::dangling`, `board::ref::wrong_type`, `board::output::over_budget`, `board::config::board_id_changed`; `board::record::invalid`, `board::record::unknown_type`, `board::record::bad_type`, `board::schema::differs`; `changes::guard::board_record` |
-| owner | the owner's signature | flow checks owner-approval, mockups, mockup-versions, data-signed, design-conformance, loosening-decision, not-small, ui-paths, data-paths, gates-declared, gate-paths, and any check the registry does not list; `board::settings::unsigned`, `autosync::board::unsigned`; `board::rm::referenced`, `board::put::written_once`, `board::sync::edited`, `board::sync::rewound`, which can erase the record of a bypass; `changes::guard::config`; `changes::guard::unknown` |
+| process | nobody; it counts at once | flow checks plan-sections, considered, task, route, lifecycle-declared, lifecycle-record, head, suite-run, tasks, lifecycle-recorded, review, paths, lifecycle-paths, lifecycle-none-paths, obligations-settled, test-sections, pull-request, lifecycle-paths-at-land, lifecycle-none-paths-at-land, gate-sections, review-covered; `changes::wip::full`, `changes::amend::paths_added`, `changes::amend::section_held`, `changes::plan::too_long`, `changes::land::tasks_open`; `github::ci::failed`, `github::ci::pending`, `github::ci::none`, `github::push::too_large`; `review::head::uncovered`; `board::put::stale`, `board::put::head_moved`, `board::put::through_mount`, `board::put::bulk_reason`, `board::ref::dangling`, `board::ref::wrong_type`, `board::output::over_budget`, `board::config::board_id_changed`; `board::record::invalid`, `board::record::unknown_type`, `board::record::bad_type`, `board::schema::differs`; `board::rm::referenced` and `board::sync::rewound`, whose bypass is a named flag; `changes::guard::board_record` |
+| owner | the owner's signature | flow checks owner-approval, mockups, mockup-versions, data-signed, design-conformance, loosening-decision, not-small, ui-paths, data-paths, gates-declared, gate-paths, and any check the registry does not list; `board::settings::unsigned`, `autosync::board::unsigned`; `board::put::written_once` and `board::sync::edited`, which can erase the record of a bypass; `changes::guard::config`; `changes::guard::unknown` |
 | signing | the owner's signature | flow checks signing-approval, signing-review; `github::merge::head`, `github::tag::target_not_merged` |
 | leak | the owner's signature | `github::boundary::refused`, `boundary::check::failed`, `board::put::credential`, `board::put::unscanned`, `autosync::scan::found`, `autosync::scan::scanner_missing`, `autosync::origin::not_allowed`, `github::send::unrouted` |
+
+`board::rm::referenced` and `board::sync::rewound` each have a named flag
+that is their bypass, and their refusals print it: `board rm
+--leave-dangling` removes a record that others name, and `board sync
+--accept-rewrite` merges a remote branch that was rewritten. Both are
+class process, and neither asks for a signature. A rewrite or a removal
+can lose records, but it cannot make a signed answer appear, so the
+guarantee that Touch ID acts are the owner's holds. An agent with a shell
+can already delete a file or reset the store's git history, so a
+signature on these two would guard nothing that a same-user workaround
+does not already pass (decision
+/projects/board/decisions/20261203T2223Z-b36a). A grant for either still
+classes process, and its pin is the blob or the remote commit above.
 
 `github::merge::gate` takes the class of the check its scope names. No gate
 calls `bypass check` yet; the gates read it in later changes.

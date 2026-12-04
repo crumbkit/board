@@ -180,14 +180,24 @@ gates! {
         "board::put::bulk_reason", "board::ref::dangling", "board::ref::wrong_type",
         "board::output::over_budget", "board::config::board_id_changed",
     ];
-    // A removal, an edit of a bypass record and a sync that rewrites
-    // history can each erase the record of a bypass, so the owner signs
-    // their bypass. Each is pinned to what it judged: the removal and
-    // overwrite codes to the blob of the record they would remove or
-    // replace, and the sync guards to the remote commit they would merge.
-    Code Owner Pinned "board-ops/src/put/remove.rs, put/kept.rs, board-tree/src/write/sync/guard.rs": [
-        "board::rm::referenced", "board::put::written_once", "board::sync::edited",
-        "board::sync::rewound",
+    // An overwrite of a bypass record and a sync over a local edit can
+    // each erase the record of a bypass, so the owner signs their bypass.
+    // The overwrite code is pinned to the blob of the record it would
+    // replace, and the sync guard to the remote commit it would merge.
+    Code Owner Pinned "board-ops/src/put/kept.rs, board-tree/src/write/sync/guard.rs": [
+        "board::put::written_once", "board::sync::edited",
+    ];
+    // A removal of a referenced record and a sync of a rewritten remote
+    // each have a named flag that is their bypass: `board rm
+    // --leave-dangling` and `board sync --accept-rewrite`, which their
+    // refusals print. Neither can make a signed answer appear, and an
+    // agent with a shell can already delete a file or reset the store's
+    // history, so a signature here would guard nothing a same-user side
+    // door does not already pass (decision 20261203T2223Z-b36a). The
+    // removal is pinned to the blob of the record it would remove, and
+    // the sync to the remote commit it would merge.
+    Code Process Pinned "board-ops/src/put/remove.rs, board-tree/src/write/sync/guard.rs": [
+        "board::rm::referenced", "board::sync::rewound",
     ];
     Code Process Unpinned "board-validate": [
         "board::record::invalid", "board::record::unknown_type", "board::record::bad_type",
