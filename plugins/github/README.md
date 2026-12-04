@@ -655,13 +655,14 @@ The mod checks a gh write in two steps.
 
   In a covered checkout, a Bash command that holds a gh word is read only
   when the whole command is one simple command, or simple commands joined
-  by `&&`, `;` or line ends, and every word is plain, single-quoted or
-  double-quoted. A gh word is `gh`, or a path that ends in `/gh`, such as
+  by `&&`, `;`, `|` or line ends, and every word is plain, single-quoted or
+  double-quoted. A pipe does not change the words gh gets, so
+  `gh pr view 5 | head` is read like `gh pr view 5`. A gh word is `gh`, or a path that ends in `/gh`, such as
   `/opt/homebrew/bin/gh`, which is read as gh. A line continuation is
   removed first, so `g\` followed by a new line and `h` is gh too. The
   command that runs gh may hold no `$`, in double quotes or outside them,
   no brace, no glob character (`*`, `?` or `[`), no leading `~` or `=`,
-  and no redirection. No command in the text may use a pipe, `||`, `&`,
+  and no redirection. No command in the text may use `||`, `&`, `|&`,
   `&>`, a subshell, `$(...)`, a backtick, `$'...'` or `$"..."` quoting, a
   here-document, process substitution, arithmetic, or a shell keyword such
   as `if`, `then` or `{`. Another command may hold `$NAME`, `${NAME}`, a
@@ -672,10 +673,12 @@ The mod checks a gh write in two steps.
   the word is exactly `gh`. Every other command with a gh word is refused
   with `github::repo::required`, and the refusal suggests a plain
   `gh ... -R <owner>/<name>` command or the `board call github.` action.
-  So `gh pr view 5 | head`, `gh issue comment 5 -R <owner>/<name> -b "$X"`
-  and a `gh pr create` whose body comes from `$(cat <<'EOF' ...)` are
-  refused in a covered checkout: give the text in single quotes or with
-  `--body-file`, or send it with `board call github.pr-create`.
+  So `gh issue comment 5 -R <owner>/<name> -b "$X"`, `echo gh` and a
+  `gh pr create` whose body comes from `$(cat <<'EOF' ...)` are refused in
+  a covered checkout, and the refusal says to put the text in a file and
+  pass it with `--body-file <file>`. A `git commit` whose message mentions
+  gh in a here-document is refused too, and the refusal says to write the
+  message to a file and run `git commit -F <file>`.
 
   The mod reads a repository only when every word of the command is one it
   understands: each flag is one gh 2.103.0 lists for that command, no `--`

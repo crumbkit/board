@@ -3,9 +3,9 @@ import type { Word } from './command'
 // The shell reader of rule 4, which only the covered path uses (named.ts).
 // In a checkout a boundary covers, a Bash command that holds a gh word passes
 // only when it is one simple command, or a chain of simple commands joined by
-// `&&`, `;` or line ends, and every word in it is plain, single-quoted or
-// double-quoted. This reader understands nothing else: a pipe, `||`, `&`, a
-// subshell, `$(`, a backtick, `$'` or `$"` quoting, a here-document, process
+// `&&`, `;`, `|` or line ends, and every word in it is plain, single-quoted or
+// double-quoted. A pipe does not change the words a command gets. This
+// reader understands nothing else: `||`, `&`, `|&`, a subshell, `$(`, a backtick, `$'` or `$"` quoting, a here-document, process
 // substitution, arithmetic, `&>`, `<>` and `>|` make it return null, and so
 // does a shell keyword at the start of a command. It marks, without failing,
 // what a command that runs gh may not hold but another command may: an
@@ -16,8 +16,8 @@ import type { Word } from './command'
 /** A word as the reader sees it: `dynamic` when the shell expands it, `braced` when it holds an unquoted brace. */
 export type Token = Word & { braced: boolean }
 
-/** One simple command: its words, apart from redirections, and whether it redirects. */
-export type Simple = { words: Token[]; redirected: boolean }
+/** One simple command: its words, apart from redirections, whether it redirects, and whether it is part of a pipeline, where it runs in a subshell. */
+export type Simple = { words: Token[]; redirected: boolean; piped: boolean }
 
 /** Words that start a compound command or change how the rest runs, in bash or zsh. */
 const KEYWORDS = new Set([
@@ -33,6 +33,8 @@ export function chain(source: string): Simple[] | null {
   const all: Simple[] = []
   let words: Token[] = []
   let redirected = false
+  // Whether the command being read follows a `|`.
+  let piped = false
   let word: Token | null = null
   // The word after a redirection operator is its target, not a word of the command.
   let target = false
@@ -41,12 +43,14 @@ export function chain(source: string): Simple[] | null {
     else if (word !== null) words.push(word)
     word = null
   }
-  const endCommand = (): boolean => {
+  const endCommand = (pipe = false): boolean => {
     endWord()
     if (target) return false
-    if (words.length > 0 || redirected) all.push({ words, redirected })
+    if (words.length > 0 || redirected) all.push({ words, redirected, piped: piped || pipe })
+    else if (pipe || piped) return false
     words = []
     redirected = false
+    piped = pipe
     return true
   }
   const add = (text: string, raw: string, dynamic = false, braced = false) => {
@@ -105,7 +109,10 @@ export function chain(source: string): Simple[] | null {
       if (source[i] === '&' && /[0-9-]/.test(source[i + 1] ?? '')) i += 2
       else if (source[i] === '&') return null
       else target = true
-    } else if ('|()`'.includes(c)) return null
+    } else if (c === '|') {
+      if (next === '|' || next === '&' || !endCommand(true)) return null
+      i++
+    } else if ('()`'.includes(c)) return null
     else {
       const start = word === null
       add(c, c, '*?['.includes(c) || (start && (c === '~' || c === '=')), c === '{' || c === '}')

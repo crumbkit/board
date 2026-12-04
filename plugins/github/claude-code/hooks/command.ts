@@ -32,6 +32,8 @@ export type Write = {
   unknown?: true
   /** true for a command with a gh word that is not a plain chain of simple commands, or whose gh command holds an expansion, a brace or a redirection. */
   shape?: true
+  /** true for such a command that runs git commit, whose message may hold the gh word. */
+  commit?: true
 }
 
 /**
@@ -496,7 +498,10 @@ export function required(write: Write): string {
     return (
       `${head} Next: write it as one plain gh command, or a \`&&\` or \`;\` chain of plain commands, whose words are plain, ` +
       "single-quoted or double-quoted with no `$`, and with no brace, glob, redirection, here-document, pipe, subshell or shell keyword, " +
-      `such as \`gh issue comment 5 -R <owner>/<name> -b 'text'\`, or send it with ${board}.`
+      `such as \`gh issue comment 5 -R <owner>/<name> -b 'text'\`, or send it with ${board}. ` +
+      (write.commit
+        ? 'If the gh word is in a commit message, write the message to a file and run `git commit -F <file>`.'
+        : 'Put text that holds `$`, a here-document or the word gh in a file and pass it with `--body-file <file>`.')
     )
   }
   if (write.unknown) {

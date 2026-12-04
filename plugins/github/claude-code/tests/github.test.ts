@@ -847,7 +847,8 @@ const R16_SHAPES = [
   'gh issue comment 5 -R c/d -b "$X"',
   'gh issue comment 5 -R c/d -b x 2>/dev/null',
   'gh issue comment 5 -R c/d -b x* ',
-  'gh pr view 5 | gh issue comment 5 -R c/d -b x',
+  'gh pr view 5 |& gh issue comment 5 -R c/d -b x',
+  'gh pr view 5 & gh issue comment 5 -R c/d -b x',
   'true || gh issue comment 5 -R c/d -b x',
   'xargs gh issue comment 5 -R c/d -b < list',
   'bash -c "gh issue comment 5 -R e/f -b x"',
@@ -908,4 +909,48 @@ test('a command with gh that the shell reader cannot parse is one unread write, 
     expect.objectContaining({ cd: '', dir: '', unknown: true, shape: true }),
   ])
   expect(named("echo $'it\\'s'")).toEqual([])
+})
+
+test('in a covered checkout, a pipe joins simple commands like && and ;, so a piped read runs and a piped write is checked as usual', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  expect(aim('gh pr view 5 -R c/d --json body | head -5')).toEqual([])
+  expect(aim("echo x | gh issue comment 5 -R e/f -F -")).toEqual(['e/f'])
+  expect(await bash($, 'gh pr view 5 -R c/d --json body | head -5')).toBeNull()
+  expect(await bash($, 'echo x | gh issue comment 5 -R e/f -F -')).toContain('to github:e/f, which a boundary')
+  expect(await bash($, 'echo x | gh issue comment 5 -R c/d -F -')).toBeNull()
+  expect(await bash($, 'gh pr view 5 || gh pr view 6')).toMatch(/^github::repo::required: /)
+  expect(ran).toEqual(['gh pr view 5 -R c/d --json body | head -5', 'echo x | gh issue comment 5 -R c/d -F -'])
+})
+
+test('a cd in a pipeline does not move the commands after it', () => {
+  expect(named('cd x | gh issue comment 5 -R c/d -b y')?.map(w => w.cd)).toEqual([''])
+  expect(named('cd x && gh issue comment 5 -R c/d -b y')?.map(w => w.cd)).toEqual(['x'])
+})
+
+test('a refused git commit whose message mentions gh is told to use git commit -F, and the same commit from a file runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true) }
+  const { ran } = engine(on, answer)
+  const heredoc = "git commit -m \"$(cat <<'EOF'\nThe mod reads gh commands.\nEOF\n)\""
+  const reason = await bash($, heredoc)
+  expect(reason).toMatch(/^github::repo::required: /)
+  expect(reason).toContain('write the message to a file and run `git commit -F <file>`')
+  expect(reason).toContain('`gh issue comment 5 -R <owner>/<name>')
+  for (const twin of ['git commit -F msg.txt', 'git commit -m "The mod reads gh commands."']) expect([twin, await bash($, twin)]).toEqual([twin, null])
+  expect(ran).toEqual(['git commit -F msg.txt', 'git commit -m "The mod reads gh commands."'])
+})
+
+test('a refused echo gh or a here-document body is told to use --body-file, and the same text from a file runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true) }
+  const { ran } = engine(on, answer)
+  const refused = ['echo gh', "gh pr create -R c/d -t x --body \"$(cat <<'EOF'\nBody\nEOF\n)\""]
+  for (const command of refused) {
+    const reason = await bash($, command)
+    expect([command, reason]).toEqual([command, expect.stringContaining('pass it with `--body-file <file>`')])
+    expect(reason).toContain('`gh issue comment 5 -R <owner>/<name>')
+    expect(reason).not.toContain('git commit -F')
+  }
+  const twins = ["echo 'use gh'", 'gh pr create -R c/d -t x --body-file body.md']
+  for (const twin of twins) expect([twin, await bash($, twin)]).toEqual([twin, null])
+  expect(ran).toEqual(twins)
 })
