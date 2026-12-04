@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::aimed;
 use crate::gh;
 use crate::parts::Parts;
 use crate::records::Named;
@@ -120,6 +121,7 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         Some((change, board)) => {
             gate(&**board, &*place.personal, change)?;
             let (recorded, pulls, mounted, _) = recorded_change(&**board, change)?;
+            aimed::same(host, &**board, change, &mounted, &place.owner, &place.repo)?;
             (change_head(change, recorded, head)?, Some(pulls), mounted)
         }
         None => (

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `github pr-edit` and `github comment` take an optional `--change`, as
+  `pr-create`, `merge` and `ci` do. When `pr-edit`, `comment`, `merge` or
+  `ci` is given a change whose mount checks out another GitHub repository
+  than the checkout the command runs in, it refuses with
+  `github::repository::differs`, naming both repositories, before anything
+  reaches GitHub. Before, these routes always used the checkout's
+  repository, so a call from the wrong directory could edit, comment on or
+  merge a pull request with the same number in another repository. When
+  the change's mount cannot be read, the call warns with
+  `github::repository::unchecked` and goes on as before.
+
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own

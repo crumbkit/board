@@ -482,7 +482,7 @@ fn pr_create_reads_path_as_change_with_a_note_and_both_given_are_refused() {
     assert_eq!(document["code"], "board::cli::usage");
     assert!(!String::from_utf8_lossy(&ran.stderr).contains("note:"));
     assert_eq!(desk.gh_calls(), 0);
-    // pr-edit offers no `change`, so `--path` stays refused there.
+    // Only pr-create reads `--path` as `--change`, so pr-edit refuses it.
     let (ran, document) = desk.call("pr-edit", &["--number", "12", "--path", CHANGE]);
     assert_eq!(ran.code, 2, "{document}");
     assert_eq!(document["code"], "board::cli::usage");
@@ -624,4 +624,120 @@ fn pr_create_names_the_binary_files_it_left_out_of_the_diff() {
         result["binary_skipped"],
         json!([{"commit": sha, "path": "font.woff2"}])
     );
+}
+
+/// A desk with the checkout of octo/gadgets mounted at /repos/gadgets and
+/// the change at [`CHANGE`] in build on `mount`.
+fn lever_mounted(mount: &str) -> Desk {
+    let desk = Desk::new();
+    desk.gadgets();
+    change(&desk, "build", HEAD, TESTED);
+    let mut record = desk.record(CHANGE).unwrap();
+    record["mount"] = json!(mount);
+    desk.write(&format!("{CHANGE}.json"), &record.to_string());
+    desk
+}
+
+/// The refusal of a route given a change on /repos/gadgets from the
+/// checkout of octo/widgets, which runs no gh.
+fn aimed_elsewhere(desk: &Desk, capability: &str, flags: &[&str]) {
+    let (ran, document) = desk.call(capability, flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        document["code"], "github::repository::differs",
+        "{document}"
+    );
+    let fields = &document["fields"];
+    assert_eq!(
+        (
+            &fields["change"],
+            &fields["mount"],
+            &fields["checkout"],
+            &fields["expected"]
+        ),
+        (
+            &json!(CHANGE),
+            &json!("/repos/gadgets"),
+            &json!("octo/widgets"),
+            &json!("octo/gadgets")
+        ),
+        "{document}"
+    );
+    let message = document["message"].as_str().unwrap();
+    assert!(
+        message.contains("octo/gadgets") && message.contains("octo/widgets"),
+        "{message}"
+    );
+    assert_eq!(desk.gh_calls(), 0);
+}
+
+#[test]
+fn pr_edit_given_a_change_of_another_repository_is_refused_and_one_of_this_repository_is_sent() {
+    let flags = [
+        "--number",
+        "12",
+        "--body",
+        "Levers lift.",
+        "--change",
+        CHANGE,
+    ];
+    let desk = lever_mounted("/repos/gadgets");
+    desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
+    aimed_elsewhere(&desk, "pr-edit", &flags);
+
+    let desk = lever_mounted("/repos/widgets");
+    desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
+    let (ran, document) = desk.call("pr-edit", &flags);
+    assert_eq!(
+        (ran.code, &document["code"]),
+        (0, &Value::Null),
+        "{document}"
+    );
+    assert_eq!(document["data"]["output"]["sent"], PULL_URL);
+    assert_eq!(desk.gh_argv()[3], "repos/octo/widgets/pulls/12");
+}
+
+#[test]
+fn a_comment_given_a_change_of_another_repository_is_refused_and_one_of_this_repository_is_posted()
+{
+    let flags = ["--number", "7", "--body", "Looks good.", "--change", CHANGE];
+    let url = format!("{ISSUE_URL}#issuecomment-1");
+    let desk = lever_mounted("/repos/gadgets");
+    desk.gh_answers(&json!({"html_url": url, "id": 1}), 0, "");
+    aimed_elsewhere(&desk, "comment", &flags);
+
+    let desk = lever_mounted("/repos/widgets");
+    desk.gh_answers(&json!({"html_url": url, "id": 1}), 0, "");
+    let (ran, document) = desk.call("comment", &flags);
+    assert_eq!(
+        (ran.code, &document["code"]),
+        (0, &Value::Null),
+        "{document}"
+    );
+    assert_eq!(document["data"]["output"]["sent"], url);
+}
+
+#[test]
+fn a_change_whose_mount_cannot_be_read_warns_unchecked_and_one_whose_mount_is_read_does_not() {
+    let flags = [
+        "--number",
+        "12",
+        "--body",
+        "Levers lift.",
+        "--change",
+        CHANGE,
+    ];
+    for (mount, warned) in [("/repos/missing", true), ("/repos/widgets", false)] {
+        let desk = lever_mounted(mount);
+        desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
+        let (ran, document) = desk.call("pr-edit", &flags);
+        assert_eq!(ran.code, 0, "{mount}: {document}");
+        let stderr = text(&ran.stderr);
+        assert_eq!(
+            stderr.contains("github::repository::unchecked: "),
+            warned,
+            "{mount}: {stderr}"
+        );
+        assert_eq!(desk.gh_calls(), 1, "{mount}");
+    }
 }
