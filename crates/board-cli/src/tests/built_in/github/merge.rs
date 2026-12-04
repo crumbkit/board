@@ -955,3 +955,30 @@ fn merge_of_a_change_of_another_repository_is_refused_and_runs_no_gh_and_one_of_
     assert_eq!(result["phase"], "done");
     assert_eq!(merges(&desk), 1);
 }
+
+#[test]
+fn merge_of_a_change_of_another_repository_whose_gate_would_refuse_is_refused_differs_first_and_one_of_this_repository_meets_the_gate()
+ {
+    let desk = Desk::new();
+    desk.gadgets();
+    change(&desk, "build", HEAD, TESTED);
+    let mut record = desk.record(CHANGE).unwrap();
+    record["mount"] = json!("/repos/gadgets");
+    desk.write("changes/lever.json", &record.to_string());
+    pulls(&desk, true);
+    let flags = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        document["code"], "github::repository::differs",
+        "{document}"
+    );
+    assert_eq!(desk.gh_calls(), 0);
+
+    record["mount"] = json!("/repos/widgets");
+    desk.write("changes/lever.json", &record.to_string());
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::gate", "{document}");
+    assert_eq!(desk.gh_calls(), 0);
+}

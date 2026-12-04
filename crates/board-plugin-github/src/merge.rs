@@ -17,7 +17,7 @@ use crate::gh;
 use crate::parts::Parts;
 use crate::records::Named;
 use crate::repin::{Mount, Moved, Warning, repin};
-use crate::send::{Delivered, after_sent, origin, output};
+use crate::send::{Delivered, Origin, after_sent, origin, output};
 
 /// The phase a change must be in before its pull request merges.
 const LAND: &str = "land";
@@ -127,9 +127,7 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     };
     let (head, pulls, mounted) = match &changed {
         Some((change, board)) => {
-            gate(&**board, &*place.personal, change)?;
-            let (recorded, pulls, mounted, _) = recorded_change(&**board, change)?;
-            aimed::of_change(host, &**board, "merge", aim, &mounted, &checkout)?;
+            let (recorded, pulls, mounted, _) = gated_change(host, &**board, &place, change, aim)?;
             (change_head(change, recorded, head)?, Some(pulls), mounted)
         }
         None => (
@@ -487,6 +485,29 @@ fn only_pull(
 /// What a change records that merge and ci read: its head commit, if any,
 /// its pull requests, its mount in the board that holds it, and its suite,
 /// if any.
+/// The change at `path` once the repository its mount checks out is the
+/// checkout's and its land gate passes. The repository check comes first,
+/// so a change of another repository is refused as such; a change `board`
+/// does not hold is left to the gate, whose refusal says where to look.
+fn gated_change(
+    host: &dyn Host,
+    board: &dyn Host,
+    place: &Origin<'_>,
+    path: &str,
+    aim: Aim<'_>,
+) -> Result<Recorded, PluginError> {
+    let recorded = match recorded_change(board, path) {
+        Ok(found) => found,
+        Err(error) => {
+            gate(board, &*place.personal, path)?;
+            return Err(error);
+        }
+    };
+    aimed::of_change(host, board, "merge", aim, &recorded.2, &place.repository())?;
+    gate(board, &*place.personal, path)?;
+    Ok(recorded)
+}
+
 type Recorded = (Option<String>, Vec<String>, Mount, Option<String>);
 
 /// What the change at `path` records.

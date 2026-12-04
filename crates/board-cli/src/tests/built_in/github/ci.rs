@@ -397,3 +397,19 @@ fn ci_for_a_change_of_another_repository_is_refused_and_reads_nothing_and_its_tw
     lever(&desk, &json!({"mount": "/repos/widgets"}));
     assert_eq!(desk.output("ci", &["--change", CHANGE])["run"], RUN);
 }
+
+#[test]
+fn ci_for_a_change_on_no_mount_or_the_root_mount_writes_its_run_as_one_on_the_checkouts_mount_does()
+{
+    for mount in [Value::Null, json!("/"), json!("/repos/widgets")] {
+        let desk = desk();
+        lever(&desk, &json!({"mount": mount}));
+        answers(&desk, &passing(), &suite("completed"), &[]);
+        assert_eq!(
+            desk.output("ci", &["--change", CHANGE])["run"],
+            RUN,
+            "{mount}"
+        );
+        assert!(wrote_a_run(&desk), "{mount}");
+    }
+}

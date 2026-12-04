@@ -275,3 +275,42 @@ fn a_change_whose_mount_cannot_be_read_warns_unchecked_and_one_whose_mount_is_re
         assert_eq!(desk.gh_calls(), 1, "{mount}");
     }
 }
+
+#[test]
+fn a_change_whose_mount_cannot_be_read_with_a_repo_of_another_repository_is_refused_differs_and_with_the_checkouts_is_sent()
+ {
+    let flags = [
+        "--number",
+        "12",
+        "--body",
+        "Levers lift.",
+        "--change",
+        CHANGE,
+    ];
+    let desk = lever_mounted(Some("/repos/missing"));
+    desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
+    let document = refused_as(
+        &desk,
+        "pr-edit",
+        &with(&flags, &["--repo", GADGETS]),
+        "github::repository::differs",
+    );
+    let fields = &document["fields"];
+    assert_eq!(
+        (
+            &fields["change"],
+            &fields["repo"],
+            &fields["checkout"],
+            &fields["expected"]
+        ),
+        (
+            &json!(CHANGE),
+            &json!(GADGETS),
+            &json!(REPO),
+            &json!(GADGETS)
+        ),
+        "{document}"
+    );
+
+    sends(&desk, "pr-edit", &with(&flags, &["--repo", REPO]));
+}

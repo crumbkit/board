@@ -283,13 +283,26 @@ function repoOf(w: Word | undefined): string | null | undefined {
   return parts.length > 2 && parts[0]?.toLowerCase() !== 'github.com' ? null : parts.slice(-2).join('/')
 }
 
+/**
+ * The `owner/repo` of a pull request or issue that `w` names by
+ * `https://github.com/<owner>/<repo>/pull|issues/<n>` URL, which gh sends to
+ * whatever `--repo` says; null for a URL on a host other than github.com.
+ */
+function urlRepo(w: Word | undefined): string | null | undefined {
+  if (w === undefined || w.dynamic) return undefined
+  const found = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(?:pull|issues)\/\d+/.exec(w.text)
+  if (found === null) return undefined
+  return found[1]?.toLowerCase() === 'github.com' ? `${found[2]}/${found[3]}` : null
+}
+
 /** The write a `gh` command makes, or null when it makes none. */
 function ghWrite(words: Word[], cd: Place): Write | null {
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
   const { named, positional } = flags(words, group === 'api' ? 2 : 3, switches)
-  const repo = repoOf(pick(named, '-R', '--repo'))
+  const byUrl = group === 'pr' || group === 'issue' ? urlRepo(positional[0]) : undefined
+  const repo = byUrl !== undefined ? byUrl : repoOf(pick(named, '-R', '--repo'))
   if (repo === null) return null
   const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
   const title = pick(named, '-t', '--title')

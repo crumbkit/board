@@ -119,7 +119,7 @@ test('each gh write names its matching action, number, repository and text', () 
   ])
   expect(next('gh pr edit 12 -R octo/gadgets --title New')).toEqual(['board call github.pr-edit --number 12 --repo octo/gadgets --title New'])
   expect(next('gh pr comment https://github.com/octo/widgets/pull/7 -b "Looks right"')).toEqual([
-    'board call github.comment --number 7 --repo <owner>/<name> --body "Looks right"',
+    'board call github.comment --number 7 --repo octo/widgets --body "Looks right"',
   ])
   expect(next('gh issue comment 3 --body-file notes.md')).toEqual([
     'board call github.comment --number 3 --repo <owner>/<name> --body "$(cat notes.md)"',
@@ -143,6 +143,37 @@ test('a refused pr edit or comment names the covered repository with --repo, and
   expect(await bash($, 'gh pr edit 12 -R octo/gadgets --title New')).toContain(
     'Next: run `board call github.pr-edit --number 12 --repo octo/gadgets --title New`.',
   )
+})
+
+test('a pull request or issue named by URL of another repository is checked and sent there, and one of origin too', async ($, on) => {
+  const { asked } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
+  expect(writes('gh pr edit https://github.com/octo/gadgets/pull/12 --title X')?.map(w => w.repo)).toEqual(['octo/gadgets'])
+  expect(await bash($, 'gh pr edit https://github.com/octo/gadgets/pull/12 --title X')).toContain(
+    'to github:octo/gadgets, which a boundary in the personal board covers. Content for it goes through Board, which has the ' +
+      'boundary check it first. Next: run `board call github.pr-edit --number 12 --repo octo/gadgets --title X`.',
+  )
+  expect(await bash($, 'gh issue comment https://github.com/octo/gadgets/issues/3/ -b hi')).toContain(
+    'Next: run `board call github.comment --number 3 --repo octo/gadgets --body hi`.',
+  )
+  expect(await bash($, 'gh pr comment https://github.com/octo/widgets/pull/7 -b hi')).toContain(
+    'Next: run `board call github.comment --number 7 --repo octo/widgets --body hi`.',
+  )
+  expect(asked).toEqual([
+    "covers in '' --action pr-edit --repo octo/gadgets",
+    "covers in '' --action comment --repo octo/gadgets",
+    "covers in '' --action comment --repo octo/widgets",
+  ])
+})
+
+test('gh api names the repository its path names, whether origin or another', async ($, on) => {
+  const { asked } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
+  expect(await bash($, 'gh api -X PATCH repos/octo/gadgets/pulls/3 -f title=x')).toContain(
+    'Next: run `board call github.pr-edit --number 3 --repo octo/gadgets --title <title>`.',
+  )
+  expect(await bash($, 'gh api repos/octo/widgets/issues/4/comments -f body=hi')).toContain(
+    'Next: run `board call github.comment --number 4 --repo octo/widgets --body <body>`.',
+  )
+  expect(asked).toEqual(["covers in '' --action pr-edit --repo octo/gadgets", "covers in '' --action comment --repo octo/widgets"])
 })
 
 test('gh api reads its own flags: -f takes a field, and -X and -f take a value joined to them', () => {
@@ -226,6 +257,8 @@ test('a cd inside a subshell moves only the commands inside it', () => {
 test('a repository on another GitHub host is not read, and one on github.com is', () => {
   expect(writes('gh pr create -R github.example.com/octo/widgets -t T -b B')).toEqual([])
   expect(writes('gh pr create -R github.com/octo/widgets -t T -b B')?.map(w => w.repo)).toEqual(['octo/widgets'])
+  expect(writes('gh pr edit https://github.example.com/octo/widgets/pull/3 -t T')).toEqual([])
+  expect(writes('gh pr edit https://github.com/octo/widgets/pull/3 -t T')?.map(w => w.repo)).toEqual(['octo/widgets'])
 })
 
 test('a pull request from another branch says the board command opens it from the branch checked out', async ($, on) => {
