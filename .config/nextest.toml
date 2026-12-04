@@ -11,6 +11,19 @@ fail-fast = false
 filter = 'binary_id(board-cli::kill)'
 slow-timeout = { period = "60s", terminate-after = 2 }
 
+# The hint-walk test starts first in its shard, as the override below says,
+# and runs each step under crumbkit-test's fixed 10-second limit. Beside three
+# other test threads for its whole run it took 445 seconds and missed that
+# limit once in December 2026, so it reserves two of the runner's four
+# threads. Its shard took 6.2 minutes of tests with it running beside three,
+# so the two threads left for the rest keep the shard well inside its limit;
+# reserving three would leave one. Nextest applies the first override that
+# sets a value, so this one also sets the test's priority.
+[[profile.default.overrides]]
+filter = 'binary_id(board-cli::bin/board) & test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)'
+priority = 50
+threads-required = 2
+
 # The tests that took over a minute in CI (47 to 261 seconds in December
 # 2026) start first in their shard, so one of them started late does not
 # extend the shard's end. A renamed test no longer matches and runs at the
