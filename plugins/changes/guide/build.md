@@ -41,9 +41,19 @@ another to replace one. A `filled` line that starts `head not filled:` only
 suggests the HEAD; attach it yourself when it is this change's work. The
 README's "Filling" entry gives the cases.
 
-Name the branch after the change. Run `board github pr-create --change
-/changes/<name>` from the checkout to open the pull request and attach it,
-and when its output has `change_note`, run the command the note gives.
+Name the branch after the change. To open the pull request, run
+`board -C <board> changes pr --path /changes/<name>`, which writes the body
+to `changes/<name>/pr.md` in the board, then run this from the checkout in
+place of the `gh pr create` that `changes pr` prints. `pr-create` refuses
+without `--title` and `--body`:
+
+```bash
+board -C <board> github pr-create --change /changes/<name> \
+  --title '<title>' --body "$(cat <board>/changes/<name>/pr.md)"
+```
+
+It pushes through the boundary check, opens the pull request and attaches
+it. When its output has `change_note`, run the command the note gives.
 Record any other GitHub issue or pull request with `board -C <board> github
 ref --ref <owner>/<repo>#<number>` and attach it with `--ticket` or
 `--pull`.
