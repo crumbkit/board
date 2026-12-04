@@ -4,11 +4,17 @@ name: ci
 # Pull requests and main run the checks that catch failures often, on Linux,
 # in parallel jobs. slow.yml runs mutants, fuzzing and Linux timing nightly,
 # and the jobs on macOS weekly. release.yml calls this workflow before a
-# release.
+# release. `compliance` uploads trew's report of standards.toml from every
+# run of this workflow on main that is not a pull request.
 on:
   pull_request:
   push:
     branches: [main]
+  # A run started by hand runs every job a push to main runs. Started on
+  # main, it also uploads a fresh `compliance` report, such as when the
+  # newest report has expired; started on another branch, it runs the lanes
+  # on that branch and skips `compliance`.
+  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -190,3 +196,28 @@ jobs:
         with:
           tool: zizmor@1.30.1
       - run: zizmor --offline .github/workflows
+
+  # trew's report of standards.toml, which compliance-site's
+  # `github-artifact` source reads as the artifact `compliance`. The reusable
+  # workflow judges the rule `language-version/rust-version`, that
+  # rust-toolchain.toml names an exact Rust release, runs `trew validate` and
+  # `trew report`, and uploads the report. It runs in every run of this
+  # workflow on main that is not a pull request: a push to main and a run
+  # started by hand on main. compliance-site's fetch reads the newest finished
+  # run of ci.yml on main, so a run on main that uploaded nothing would make
+  # the page mark Board's column Superseded and draw every cell no_report.
+  # Nothing waits for it, and no required check names it.
+  # When release.yml calls this workflow, github.workflow, github.event_name
+  # and github.ref are release.yml's, so the job skips a release's run
+  # through the workflow's name. A tag's ref is not main, but a release run
+  # started by hand on main would otherwise run the job, and its failure
+  # would fail release.yml's `ci` job.
+  # `trew report` exits with 0 whatever state the rule is in, so the job
+  # fails only when standards.toml or an input is invalid.
+  compliance:
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && github.workflow == 'ci'
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/trew/.github/workflows/compliance.yml@d245ad04fccd9bcf33fd961dc1d750b909dcdb4f # v0.1.0
+    with:
+      language-version: language-version/rust-version
