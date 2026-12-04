@@ -89,11 +89,12 @@ directly, and it commits and pushes only to `proto/<name>`.
 To run a change to a stop, such as on a "/flow" request, make one
 `board -C <board> changes run` call with `--inline true` and follow the
 returned brief's `steps` and `stopping`. Start new work with
-`--mount /repos/<name> --title '<title>'`, or resume a change with
-`--path /changes/<name>`. Read the request's words as flags:
+`--mount /repos/<name> --title '<title>'` (`board ls /repos` lists the
+mounts), or resume a change with `--path /changes/<name>`. Read the
+request's words as flags:
 
 - "plan this and stop" is `--through plan`.
-- "up to review" is `--until review`.
+- "up to review" or "until review" is `--until review`.
 - "small: <title>" is `--flow small`, with that flow's own stop.
 - "write a flow" is `--flow flow-authoring`, with `--mount /` or the mount
   of the repository the flow is for.

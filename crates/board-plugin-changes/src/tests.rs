@@ -453,11 +453,12 @@ fn the_skill_maps_a_flow_request_to_the_flags_of_changes_run() {
     let skill = flat(include_str!("../../../plugins/changes/SKILL.md"));
     for needed in [
         "\"plan this and stop\" is `--through plan`",
-        "\"up to review\" is `--until review`",
+        "\"up to review\" or \"until review\" is `--until review`",
         "\"small: <title>\" is `--flow small`",
         "\"write a flow\" is `--flow flow-authoring`",
         "`--inline true`",
         "`--mount /repos/<name> --title '<title>'`",
+        "`board ls /repos` lists the mounts",
         "`--path /changes/<name>`",
     ] {
         assert!(skill.contains(needed), "the changes skill lacks {needed}");
