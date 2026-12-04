@@ -17,13 +17,18 @@
   change's mount cannot be read, the call warns with
   `github::repo::unchecked` and goes on.
 - The board-github Claude Code mod checks every write as before. In a
-  checkout a boundary covers, a Bash command that holds a gh word must
-  also be one simple command, or simple commands joined by `&&`, `;`, `|`
-  or line ends, with every word plain, single-quoted or double-quoted. The
-  command that runs gh may hold no `$`, brace, glob or redirection, and
-  no command may use `||`, `&`, `|&`, a subshell, `$(...)`, a
-  here-document or a shell keyword. The refusal of such a command says to
-  pass text with `--body-file <file>`, or, for a `git commit` whose
+  checkout a boundary covers, a Bash command that holds a gh word, found
+  after quotes, backslashes and braces are removed, so `'g'h`, `\gh` and
+  `{gh,}` count, may hold it only as the first word of plain gh commands
+  and in their arguments. A gh word in any other command, quoted or not,
+  as in `git commit -m "use gh"` or `echo 'gh ...' | sh`, is refused. The
+  command must also be one simple command, or simple commands joined by
+  `&&`, `;`, `|` or line ends, with every word plain, single-quoted or
+  double-quoted. A gh command may hold no `$`, brace, glob or redirection,
+  and no command may use `||`, `&`, `|&`, a subshell, `$(...)`, a
+  here-document or a shell keyword. A gh write after a `cd` the mod cannot
+  read, such as `cd ~/x`, is refused. The refusal of such a command says
+  to pass text with `--body-file <file>`, or, for a `git commit` whose
   message mentions gh, to run `git commit -F <file>`. A gh write there must then name its repository in
   one place on an allow-list: `-R <owner>/<name>` or
   `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>`

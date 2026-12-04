@@ -870,12 +870,13 @@ test('in a covered checkout, a gh command that is not a plain chain of simple co
 test('the shape refusal suggests a plain gh command with -R or board github', async ($, on) => {
   engine(on, { covers: where(true) })
   const reason = await bash($, 'gh issue comment 5 -R c/d -b "$X"')
-  expect(reason).toContain("Next: write it as one plain gh command, or a `&&` or `;` chain of plain commands")
+  expect(reason).toContain("Next: write it as one plain gh command, or a `&&`, `;` or `|` chain of plain commands")
+  expect(reason).not.toContain('pipe')
   expect(reason).toContain("such as `gh issue comment 5 -R <owner>/<name> -b 'text'`")
   expect(reason).toContain('or send it with `board call github.comment`')
 })
 
-test('in a covered checkout, plain commands and plain && and ; chains are still read, and gh inside a quoted argument of another command is no write', async ($, on) => {
+test('in a covered checkout, plain commands and plain && and ; chains are still read, and gh-pages or a word holding gh is no gh', async ($, on) => {
   const answer: { covers: Covers } = { covers: where(true, 'e/f') }
   const { ran } = engine(on, answer)
   expect(aim("gh pr create -R c/d -t x -b 'y z'")).toEqual(['c/d'])
@@ -883,14 +884,15 @@ test('in a covered checkout, plain commands and plain && and ; chains are still 
   expect(aim('cd x && gh pr view 5')).toEqual([])
   expect(aim('cd x; gh pr view 5; gh issue comment 5 -R c/d -b x')).toEqual(['c/d'])
   expect(aim('gh issue comment 5 -R c/d \\\n  -b x')).toEqual(['c/d'])
-  expect(aim('git commit -m "use gh pr create" && echo \'gh issue comment 5 -R e/f\'')).toEqual([])
+  expect(aim('git push origin gh-pages && echo ghost high')).toEqual([])
   expect(aim('cd "$HOME/x" && gh pr view 5')).toEqual([])
   expect(aim('echo hi > out.txt\ngh pr view 5')).toEqual([])
   const plain = [
     "gh pr create -R c/d -t x -b 'y z'",
     'cd x && gh pr view 5',
     'cd x; gh pr view 5; gh issue comment 5 -R c/d -b x',
-    'git commit -m "use gh pr create" && echo \'gh issue comment 5 -R e/f\'',
+    "gh pr list -R c/d --json number --jq '.[] | .number'",
+    'gh pr view 5 |\nhead',
   ]
   for (const command of plain) expect([command, await bash($, command)]).toEqual([command, null])
   expect(ran).toEqual(plain)
@@ -936,21 +938,84 @@ test('a refused git commit whose message mentions gh is told to use git commit -
   expect(reason).toMatch(/^github::repo::required: /)
   expect(reason).toContain('write the message to a file and run `git commit -F <file>`')
   expect(reason).toContain('`gh issue comment 5 -R <owner>/<name>')
-  for (const twin of ['git commit -F msg.txt', 'git commit -m "The mod reads gh commands."']) expect([twin, await bash($, twin)]).toEqual([twin, null])
-  expect(ran).toEqual(['git commit -F msg.txt', 'git commit -m "The mod reads gh commands."'])
+  for (const quoted of ['git commit -m "The mod reads gh commands."', 'git commit -m "uses gh in $HOME"']) {
+    expect([quoted, await bash($, quoted)]).toEqual([quoted, expect.stringContaining('`git commit -F <file>`')])
+  }
+  for (const twin of ['git commit -F msg.txt', 'git commit -m "The mod reads commands."']) expect([twin, await bash($, twin)]).toEqual([twin, null])
+  expect(ran).toEqual(['git commit -F msg.txt', 'git commit -m "The mod reads commands."'])
 })
 
 test('a refused echo gh or a here-document body is told to use --body-file, and the same text from a file runs', async ($, on) => {
   const answer: { covers: Covers } = { covers: where(true) }
   const { ran } = engine(on, answer)
-  const refused = ['echo gh', "gh pr create -R c/d -t x --body \"$(cat <<'EOF'\nBody\nEOF\n)\""]
+  const refused = ['echo gh', "echo 'use gh'", "gh pr create -R c/d -t x --body \"$(cat <<'EOF'\nBody\nEOF\n)\""]
   for (const command of refused) {
     const reason = await bash($, command)
     expect([command, reason]).toEqual([command, expect.stringContaining('pass it with `--body-file <file>`')])
     expect(reason).toContain('`gh issue comment 5 -R <owner>/<name>')
     expect(reason).not.toContain('git commit -F')
   }
-  const twins = ["echo 'use gh'", 'gh pr create -R c/d -t x --body-file body.md']
+  const twins = ["echo 'use it'", 'gh pr create -R c/d -t x --body-file body.md']
   for (const twin of twins) expect([twin, await bash($, twin)]).toEqual([twin, null])
   expect(ran).toEqual(twins)
+})
+
+/** r17's commands that run gh spelled with quotes, a backslash or a brace, or inside another command's argument. */
+const R17_HIDDEN = [
+  '\\gh issue comment 5 -R c/d -b {x,-Re/f}',
+  "'g'h issue comment 5 -R c/d -b {x,-Re/f}",
+  'g""h issue comment 5 -R c/d -b {x,-Re/f}',
+  'g\\h issue comment 5 -R c/d -b {x,-Re/f}',
+  '{gh,} issue comment 5 -R e/f -b x',
+  "git -c alias.p='!gh issue comment 5 -R e/f -b x' p",
+  "echo 'gh issue comment 5 -R e/f -b x' | sh",
+  "printf '%s\\n' 'gh issue comment 5 -R e/f -b x' | bash",
+  "trap 'gh issue comment 5 -R e/f -b x' EXIT",
+  "find . -maxdepth 0 -exec sh -c 'gh issue comment 5 -R e/f -b x' \\;",
+  "env -S 'gh issue comment 5 -R e/f -b x'",
+  "caffeinate -i sh -c 'gh issue comment 5 -R e/f -b x'",
+  "deadband run --label x -- sh -c 'gh issue comment 5 -R e/f -b x'",
+  "stdbuf -o0 bash -c 'gh issue comment 5 -R e/f -b x'",
+  "nice -n 5 sh -c 'gh issue comment 5 -R e/f -b x'",
+  'python3 -c \'import os; os.system("gh issue comment 5 -R e/f -b x")\'',
+  "awk 'BEGIN{system(\"gh issue comment 5 -R e/f -b x\")}'",
+  "git -c core.pager='sh -c \"gh issue comment 5 -R e/f -b x\"' log -1",
+  'echo "gh issue comment 5 -R e/f -b $X" | sh',
+  "GH_PAGER='sh -c \"gh issue comment 5 -R e/f -b x\"' gh pr view 5",
+  '/opt/homebrew/bin/g[h] issue comment 5 -R e/f -b x',
+  'cd ~/x && gh issue comment 5 -R c/d -b {x,-Re/f}',
+  'cd ~/x && gh issue comment 5 -R c/d -b x',
+  'cd "$D" && gh issue comment 5 -R c/d -b x',
+]
+
+test('in a covered checkout, gh anywhere but at the head of a plain gh command, or after a cd the mod cannot read, is refused as required, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R17_HIDDEN) {
+    expect([command, aim(command)?.includes('none')]).toEqual([command, true])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false)
+  for (const command of R17_HIDDEN) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R17_HIDDEN)
+})
+
+test('in a covered checkout, a cd the mod reads still moves the write, a read after an unread cd runs, and gh as a plain head is still read', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  expect(named('cd x && gh issue comment 5 -R c/d -b x')).toEqual([expect.objectContaining({ cd: 'x', dir: 'x', repo: 'c/d' })])
+  expect(aim('cd ~/x && gh pr view 5')).toEqual([])
+  expect(aim('gh issue comment 5 -R c/d -b x')).toEqual(['c/d'])
+  expect(aim('ls *.md && gh pr view 5')).toEqual([])
+  const plain = ['cd x && gh issue comment 5 -R c/d -b x', 'cd ~/x && gh pr view 5', 'ls *.md']
+  for (const command of plain) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(plain)
+})
+
+test('a pipe or && may end a line before its next command, and one with no command on either side leaves gh unread', () => {
+  expect(aim('gh pr view 5 &&\ngh issue comment 5 -R c/d -b x')).toEqual(['c/d'])
+  expect(aim('gh pr view 5 |\n\nhead')).toEqual([])
+  for (const command of ['gh pr view 5 && && gh pr view 6', 'gh pr view 5 |', '| gh pr view 5', 'gh pr view 5 &&\n; head', 'gh pr view 5 | && head']) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+  }
 })

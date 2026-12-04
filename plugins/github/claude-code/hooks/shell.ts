@@ -33,8 +33,9 @@ export function chain(source: string): Simple[] | null {
   const all: Simple[] = []
   let words: Token[] = []
   let redirected = false
-  // Whether the command being read follows a `|`.
+  // Whether the command being read follows a `|`, and whether a `|` or `&&` waits for its next command, which may follow a line end.
   let piped = false
+  let open = false
   let word: Token | null = null
   // The word after a redirection operator is its target, not a word of the command.
   let target = false
@@ -53,7 +54,15 @@ export function chain(source: string): Simple[] | null {
     piped = pipe
     return true
   }
+  /** Ends the command at a `|` or `&&`, which waits for the next one. */
+  const join = (pipe: boolean): boolean => {
+    if (word === null && words.length === 0 && !redirected) return false
+    if (!endCommand(pipe)) return false
+    open = true
+    return true
+  }
   const add = (text: string, raw: string, dynamic = false, braced = false) => {
+    open = false
     word ??= { text: '', raw: '', dynamic: false, braced: false }
     word.text += text
     word.raw += raw
@@ -76,10 +85,15 @@ export function chain(source: string): Simple[] | null {
       i++
     } else if (c === '\n' || c === ';') {
       if (c === ';' && (next === ';' || next === '&')) return null
+      if (c === '\n' && open && word === null && words.length === 0) {
+        i++
+        continue
+      }
+      if (open && word === null && words.length === 0) return null
       if (!endCommand()) return null
       i++
     } else if (c === '&') {
-      if (next !== '&' || !endCommand() || all.length === 0) return null
+      if (next !== '&' || !join(false)) return null
       i += 2
     } else if (c === '#' && word === null) {
       const end = source.indexOf('\n', i)
@@ -110,7 +124,7 @@ export function chain(source: string): Simple[] | null {
       else if (source[i] === '&') return null
       else target = true
     } else if (c === '|') {
-      if (next === '|' || next === '&' || !endCommand(true)) return null
+      if (next === '|' || next === '&' || !join(true)) return null
       i++
     } else if ('()`'.includes(c)) return null
     else {
@@ -119,7 +133,7 @@ export function chain(source: string): Simple[] | null {
       i++
     }
   }
-  if (!endCommand()) return null
+  if (open || !endCommand()) return null
   return all.some(command => KEYWORDS.has(command.words[0]?.raw ?? '')) ? null : all
 
   /** The text of the double-quoted string from `j`, whether it expands, and the index past its closing quote; null when it is not closed or holds `$(` or a backtick. */

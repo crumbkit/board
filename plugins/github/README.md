@@ -654,31 +654,44 @@ The mod checks a gh write in two steps.
     argument.
 
   In a covered checkout, a Bash command that holds a gh word is read only
-  when the whole command is one simple command, or simple commands joined
-  by `&&`, `;`, `|` or line ends, and every word is plain, single-quoted or
-  double-quoted. A pipe does not change the words gh gets, so
-  `gh pr view 5 | head` is read like `gh pr view 5`. A gh word is `gh`, or a path that ends in `/gh`, such as
-  `/opt/homebrew/bin/gh`, which is read as gh. A line continuation is
-  removed first, so `g\` followed by a new line and `h` is gh too. The
-  command that runs gh may hold no `$`, in double quotes or outside them,
-  no brace, no glob character (`*`, `?` or `[`), no leading `~` or `=`,
-  and no redirection. No command in the text may use `||`, `&`, `|&`,
-  `&>`, a subshell, `$(...)`, a backtick, `$'...'` or `$"..."` quoting, a
-  here-document, process substitution, arithmetic, or a shell keyword such
-  as `if`, `then` or `{`. Another command may hold `$NAME`, `${NAME}`, a
-  glob, a leading `~` and a redirection to a file. A gh word inside a
-  quoted argument of another command, as in
-  `git commit -m "use gh pr create"`, makes no write, unless that command
-  runs its arguments, such as `bash`, `sh`, `eval`, `xargs` or `sudo`, or
-  the word is exactly `gh`. Every other command with a gh word is refused
-  with `github::repo::required`, and the refusal suggests a plain
+  when gh appears in it only as the first word of plain gh commands and in
+  their arguments. A gh word is `gh` with no letter, digit, `_` or `-` on
+  either side, found after quotes, backslashes, braces and line
+  continuations are removed from each word, so `'g'h`, `g""h`, `\gh`,
+  `g\h`, `{gh,}`, `!gh` and a gh inside any quoted string count, and
+  `gh-pages` and `ghost` do not. The first word of a plain gh command is
+  typed as `gh` or as a plain path ending in `/gh`, such as
+  `/opt/homebrew/bin/gh`; a line continuation inside it, as in `g\`
+  followed by a new line and `h`, counts as plain. The whole command must
+  be one simple command, or simple commands joined by `&&`, `;`, `|` or
+  line ends, with every word plain, single-quoted or double-quoted. A pipe
+  does not change the words gh gets, so `gh pr view 5 | head` is read like
+  `gh pr view 5`, and `&&` or `|` may end a line. A gh command may hold no
+  `$`, in double quotes or outside them, no brace, no glob character (`*`,
+  `?` or `[`), no leading `~` or `=`, and no redirection, and an
+  assignment before it may not mention gh. No command in the text may use
+  `||`, `&`, `|&`, `&>`, a subshell, `$(...)`, a backtick, `$'...'` or
+  `$"..."` quoting, a here-document, process substitution, arithmetic, or
+  a shell keyword such as `if`, `then` or `{`. A command that is not gh
+  may hold `$NAME`, `${NAME}`, a glob, a leading `~` and a redirection to
+  a file, but no gh word, quoted or not: `git commit -m "use gh"`,
+  `echo 'gh ...' | sh`, `trap 'gh ...' EXIT` and
+  `git -c alias.p='!gh ...' p` are all refused. A first word that is a
+  glob which may name gh, such as `/opt/homebrew/bin/g[h]`, is refused
+  too. After a `cd` whose directory the mod cannot read, such as
+  `cd ~/x` or `cd "$D"`, a gh write is refused in place of being checked
+  against the wrong checkout; a read still runs. A `cd` in a pipeline
+  moves nothing after it.
+
+  Every other command with a gh word is refused with
+  `github::repo::required`, and the refusal suggests a plain
   `gh ... -R <owner>/<name>` command or the `board call github.` action.
   So `gh issue comment 5 -R <owner>/<name> -b "$X"`, `echo gh` and a
   `gh pr create` whose body comes from `$(cat <<'EOF' ...)` are refused in
   a covered checkout, and the refusal says to put the text in a file and
   pass it with `--body-file <file>`. A `git commit` whose message mentions
-  gh in a here-document is refused too, and the refusal says to write the
-  message to a file and run `git commit -F <file>`.
+  gh is refused too, and the refusal says to write the message to a file
+  and run `git commit -F <file>`.
 
   The mod reads a repository only when every word of the command is one it
   understands: each flag is one gh 2.103.0 lists for that command, no `--`
@@ -810,7 +823,8 @@ checkout, each of them is refused as required by the shell rule above.
 In any checkout, gh run under another name is not read: a name built
 from variables, such as `G=g; H=h; $G$H`, a command in `bash -c` whose gh
 word is built from parts, a script, a shell function or a shell alias
-that calls gh, and a link to gh under another name. Also not read in any
+that calls gh, a link to gh under another name, and a glob in an argument
+of another command, such as `sh -c 'g[h] ...'`. Also not read in any
 checkout:
 
 - A default host set in gh's own config, or GH_HOST or GH_REPO set by

@@ -34,31 +34,50 @@ const whole = (w: Word) => !w.dynamic || /^"(?:[^"\\]|\\.)*"$/s.test(w.raw)
 const plain = (w: Word | undefined) => (w !== undefined && !w.dynamic && PLAIN.test(w.text) ? w.text : undefined)
 
 /**
- * A gh word in a command's text: `gh` or a path ending in `/gh`, standing
- * alone or after `=`, a quote or a shell operator, as the start of a command
- * or inside a quoted argument.
+ * A gh word: `gh` with no letter, digit, `_` or `-` on either side, so
+ * `/opt/homebrew/bin/gh`, `!gh` and `"gh issue ..."` hold one and
+ * `gh-pages` and `ghost` do not. It is tested on text with quotes,
+ * backslashes, braces and line continuations removed (`bare`), so `'g'h`,
+ * `g""h`, `\\gh`, `g\\h` and `{gh,}` hold one too.
  */
-const GH = /(?:^|[\s;&|()<>'"`={}/])gh(?=$|[\s;&|()<>'"`}])/
+const MENTION = /(?<![A-Za-z0-9_-])gh(?![A-Za-z0-9_-])/
 
-/** Commands that run their arguments as a command or a script, so a gh word among them may run. */
-const RUNNERS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'eval', 'source', '.', 'alias', 'xargs', 'sudo', 'doas', 'nice', 'timeout', 'watch', 'parallel', 'ssh'])
+/** `raw` with line continuations, quotes, backslashes and braces removed, the text `MENTION` is tested on. */
+const bare = (raw: string) => raw.replace(/\\\n/g, '').replace(/['"\\{}]/g, '')
+
+/** Whether `raw` holds a gh word once quotes, backslashes and braces are removed. */
+const mentions = (raw: string) => MENTION.test(bare(raw))
+
+/** A head word typed as plain gh: `gh`, or a plain path that ends in `/gh`. */
+const PLAIN_GH = /^(?:[A-Za-z0-9_.~-]*\/)*gh$/
 
 /** A git commit, whose message may be what holds the gh word, so the refusal names `git commit -F`. */
 const COMMIT = /(?:^|[\s;&|(])git\b[^\n;&|]*?\scommit(?=\s|$)/
 
-/** Whether a word is gh itself: `gh`, or a path that ends in `/gh`. */
-const isGh = (w: Word) => w.text === 'gh' || w.text.endsWith('/gh')
+/** Whether a glob word, such as `/opt/homebrew/bin/g[h]`, may name a file called gh. */
+function globGh(text: string): boolean {
+  const last = text.slice(text.lastIndexOf('/') + 1)
+  const pattern = last.replace(/[.+^$(){}|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')
+  try {
+    return new RegExp(`^${pattern}$`).test('gh')
+  } catch {
+    return true
+  }
+}
 
 /**
  * Each gh write in `source` in order, with `repo` only when the mod reads the
- * one repository it names. A command with no gh word has none. A command
- * with one that is not a plain chain of simple commands (shell.ts), or whose
- * gh command holds an expansion, a brace or a redirection, or that hides gh
- * in a command that runs another, is one write the mod cannot read, marked
- * `shape`.
+ * one repository it names. A command with no gh word has none. In a command
+ * with one, gh may appear only as the head word of a plain gh command, typed
+ * plainly, and its arguments; the command must be a plain chain of simple
+ * commands (shell.ts) whose gh commands hold no expansion, brace or
+ * redirection, and a cd before a gh write must be one the mod reads. Any
+ * other command with a gh word, or whose first word is a glob that may name
+ * gh, is one write the mod cannot read, marked `shape`.
  */
 export function named(source: string): Write[] {
-  if (!GH.test(source.replace(/\\\n/g, ''))) return []
+  const mentioned = mentions(source)
+  if (!mentioned && !/[*?[]/.test(source)) return []
   const all = chain(source)
   const commit = COMMIT.test(source)
   const shape = (at: Place, words: Word[] = []): Write => ({
@@ -70,7 +89,7 @@ export function named(source: string): Write[] {
     shape: true,
     ...(commit ? { commit: true as const } : {}),
   })
-  if (all === null) return [shape({ cd: '', dir: '' })]
+  if (all === null) return mentioned ? [shape({ cd: '', dir: '' })] : []
   const found: Write[] = []
   let cd: Place = { cd: '', dir: '' }
   for (const { words: tokens, redirected, piped } of all) {
@@ -85,15 +104,21 @@ export function named(source: string): Write[] {
       words = words.slice(1)
     }
     const head = words[0]
-    if (head !== undefined && !head.dynamic && isGh(head)) {
+    // After a cd the mod cannot read, a write is refused in the session's checkout rather than skipped.
+    const here: Place = cd.dir === null ? { cd: cd.cd, dir: '' } : cd
+    if (head !== undefined && PLAIN_GH.test(head.raw)) {
       const gh = [{ ...head, text: 'gh' }, ...words.slice(1)]
-      if (redirected || tokens.some(w => w.dynamic || w.braced)) found.push(shape(cd, gh))
-      else found.push(...read(gh, cd, env, host))
+      const before = tokens.slice(0, tokens.length - words.length)
+      if (redirected || tokens.some(w => w.dynamic || w.braced) || before.some(w => mentions(w.raw))) {
+        found.push(shape(here, gh))
+        continue
+      }
+      const made = read(gh, cd, env, host)
+      found.push(...(cd.dir === null && made.length > 0 ? [shape(here, gh)] : made))
       continue
     }
-    const hidden = tokens.some(w => GH.test(w.text))
-    if (tokens.some(isGh) || (hidden && (head === undefined || head.dynamic || RUNNERS.has(head.text)))) {
-      found.push(shape(cd))
+    if (tokens.some(w => mentions(w.raw)) || (head?.dynamic === true && globGh(head.text))) {
+      found.push(shape(here))
       continue
     }
     // A command in a pipeline runs in a subshell, so its cd moves nothing after it.
