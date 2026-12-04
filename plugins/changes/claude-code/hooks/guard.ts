@@ -189,7 +189,10 @@ export function parseHealth(stdout: string): { kind: 'ok' } | { kind: 'failed'; 
   return { kind: 'failed', why: 'it printed no check of the record' }
 }
 
-/** The refusal of an edit of the board config. */
+/**
+ * The refusal of an edit of the board config. Each board record refusal names `file` as the absolute real path the
+ * guard judged, which a bypass grant takes as its scope.
+ */
 export const configRecord = (file: string) =>
   `changes::guard::config: ${file} is the board config, which changes only outside an agent's Edit, ` +
   'Write and NotebookEdit. Ask the owner to change it.'

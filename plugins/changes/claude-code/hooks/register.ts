@@ -202,10 +202,10 @@ async function ownRecord(
     throw new Unknown(`${file} is not inside its checkout ${found.top} of the board at ${own.board}`)
   }
   const relative = lower.slice(top.length)
-  if (isChangeRecord(relative)) return changeRecord(file, own.board)
+  if (isChangeRecord(relative)) return changeRecord(real, own.board)
   const mounts = sameDirectory(checkout, own.real) ? own.mounts : await mountsIn($, found.top)
   const record = mounts.find(m => m.record.toLowerCase() === relative)
-  return record === undefined ? null : mountRecord(file, record)
+  return record === undefined ? null : mountRecord(real, record)
 }
 
 /**
@@ -228,7 +228,7 @@ type Held = { boards: string[]; worktree: Mount[]; byOrigin: () => Promise<Mount
  */
 async function held($: EngineInterface, file: string, state: { inBoard: boolean }): Promise<Held | string | null> {
   const placed = await place($, file)
-  if (placed.real === (await realOf($, await configPath($)))) return configRecord(file)
+  if (placed.real === (await realOf($, await configPath($)))) return configRecord(placed.real)
   // The change records need the config, the real paths and no git or `board`, so they are decided before any
   // lookup that can fail. Without the config the guard cannot name a board, so a path shaped like a record is refused.
   const names = await knownBoards($).catch(error => {
@@ -243,7 +243,7 @@ async function held($: EngineInterface, file: string, state: { inBoard: boolean 
     const under = lowered.startsWith(root.toLowerCase())
     if (under) {
       state.inBoard = true
-      if (isChangeRecord(lowered.slice(root.length))) return changeRecord(file, board)
+      if (isChangeRecord(lowered.slice(root.length))) return changeRecord(placed.real, board)
     }
     listed.push({ board, real, under })
   }
@@ -261,7 +261,7 @@ async function held($: EngineInterface, file: string, state: { inBoard: boolean 
     if (under) {
       const relative = lowered.slice(`${real.replace(/\/$/, '')}/`.length)
       const record = mounts.find(m => m.record.toLowerCase() === relative)
-      if (record !== undefined) return mountRecord(file, record)
+      if (record !== undefined) return mountRecord(placed.real, record)
     }
     all.push(...mounts)
   }

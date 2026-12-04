@@ -849,6 +849,25 @@ test('the board config is refused to every agent, and another file beside it is 
   expect(edits).toEqual(['Write'])
 })
 
+// The scope a bypass grant takes: the pattern of `scope` in
+// crates/board-plugin-bypass/types/bypass/grant/v1.schema.json.
+const GRANT_SCOPE = /^\/[^\s{}]*$/
+const printedScope = (deny: string | undefined) => /^changes::guard::\w+: (\S+) is /.exec(deny ?? '')?.[1]
+
+test('a refusal prints the absolute path it judged, which a bypass grant takes as its scope, for a path given with ~ or as written', async ($, on) => {
+  engine(on, { first: { a1: BRIEF } })
+  const write = (file: string) => $.tool.call({ tool: 'Write', file_path: file, content: '{}' })
+  for (const file of ['~/.config/board/config.json', CONFIG]) {
+    const scope = printedScope((await write(file)).deny)
+    expect(scope).toBe(CONFIG)
+    expect(GRANT_SCOPE.test(scope ?? '')).toBe(true)
+  }
+  const scope = printedScope((await edit($, `${BOARD}/changes/fix-it.json`)).deny)
+  expect(scope).toBe(`${BOARD}/changes/fix-it.json`)
+  expect(GRANT_SCOPE.test(scope ?? '')).toBe(true)
+  expect(GRANT_SCOPE.test('~/.config/board/config.json')).toBe(false)
+})
+
 test("a change's records are refused to every agent, and its plan's text is admitted", async ($, on) => {
   const { edits } = engine(on, { first: { a1: BRIEF } })
   for (const agent of [undefined, 'a1']) {
@@ -990,7 +1009,7 @@ test("a linked worktree of a known board still refuses its change and mount reco
   expect(edits).toEqual(['Edit'])
 })
 
-test('a known board listed through a symbolic link is exempt, and its records are still refused', async ($, on) => {
+test('a known board listed through a symbolic link is exempt, and its records are still refused at the real path judged', async ($, on) => {
   const link = '/home/me/board-link'
   const answers: Answers = {
     first: { '': 'Coordinate the work.' },
@@ -1001,7 +1020,7 @@ test('a known board listed through a symbolic link is exempt, and its records ar
   expect((await edit($, HANDOFF)).deny).toBeUndefined()
   expect((await edit($, `${link}/projects/handoff.md`)).deny).toBeUndefined()
   expect((await edit($, `${link}/changes/fix-it.json`)).deny).toBe(
-    `changes::guard::board_record: ${link}/changes/fix-it.json is a change record of the board at ${link}, ` +
+    `changes::guard::board_record: ${BOARD}/changes/fix-it.json is a change record of the board at ${link}, ` +
       `which changes only through board commands. Use \`board -C ${link} call changes.start\`, \`changes.attach\` ` +
       'or `changes.advance`, or `board put` to drop a change.',
   )
