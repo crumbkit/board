@@ -135,6 +135,18 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go, the
+      # version /rules/toolchains/go pins.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      # The build, by the script that makes it and the platform, so a warm
+      # job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
       # The ui part runs in a Docker container, and macOS runners have no
       # Docker, so this job skips it. ci.yml runs it on Linux.
@@ -199,6 +211,18 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go, the
+      # version /rules/toolchains/go pins.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      # The build, by the script that makes it and the platform, so a warm
+      # job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
       - id: diff
         run: |
@@ -297,6 +321,18 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-mutants@27.1.0,cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go, the
+      # version /rules/toolchains/go pins.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      # The build, by the script that makes it and the platform, so a warm
+      # job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

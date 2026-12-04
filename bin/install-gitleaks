@@ -1,37 +1,64 @@
 #!/usr/bin/env bash
-# Installs the pinned gitleaks into $RUNNER_TEMP/gitleaks, adds it to the
-# job's PATH, and copies it to Homebrew's fixed prefix, the only gitleaks the
+# Builds the pinned gitleaks from its source archive, adds it to the job's
+# PATH, and copies it to Homebrew's fixed prefix, the only gitleaks the
 # board binary runs (board_ops::gitleaks::TRUSTED); the binary never looks on
 # PATH. Each platform's directory is the one TRUSTED names for it:
 # /usr/local/bin on an Intel Mac. The autosync and put tests and the
-# release's install check run it. The archive's sha256 must match the one
-# written here, which is gitleaks' own published checksum for the archive;
-# xtask/tests/release.rs checks each platform has a pin and a directory.
+# release's install check run it.
+#
+# It builds as Homebrew does, with Go's own regexp. The release archives are
+# built with the gore2regex tag, which runs RE2 compiled to WebAssembly and
+# makes every gitleaks process spend 0.2 to 0.5 s starting, about 1 s for
+# each Board run that scans on CI; this build starts in milliseconds. The
+# source archive's sha256 must match the one written here, and go build
+# checks the module downloads against go.sum and the checksum database.
+# xtask/tests/release.rs checks the pin and each platform's directory.
+#
+# It needs Go on PATH, unless an earlier run left the build in
+# ~/.cache/install-gitleaks, which ci.yml and slow.yml cache by version and
+# platform.
 #
 #   bin/install-gitleaks
 set -euo pipefail
 
 version=8.30.1
+# The sha256 of https://github.com/gitleaks/gitleaks/archive/refs/tags/v8.30.1.tar.gz
+source_sha=e90fb266d75837e75894c778bf594ab8e2787f12dce5a62651f21b893eaf9abb
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64) platform=linux_x64 sha=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb trusted=/home/linuxbrew/.linuxbrew/bin ;;
-  Linux/aarch64) platform=linux_arm64 sha=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 trusted=/home/linuxbrew/.linuxbrew/bin ;;
-  Darwin/arm64) platform=darwin_arm64 sha=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5 trusted=/opt/homebrew/bin ;;
-  Darwin/x86_64) platform=darwin_x64 sha=dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709 trusted=/usr/local/bin ;;
-  *) echo "install-gitleaks: no pinned archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+  Linux/x86_64) trusted=/home/linuxbrew/.linuxbrew/bin ;;
+  Linux/aarch64) trusted=/home/linuxbrew/.linuxbrew/bin ;;
+  Darwin/arm64) trusted=/opt/homebrew/bin ;;
+  Darwin/x86_64) trusted=/usr/local/bin ;;
+  *) echo "install-gitleaks: no trusted directory for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
 esac
+
+built="$HOME/.cache/install-gitleaks/$version"
+if [ "$("$built/gitleaks" version 2>/dev/null)" != "$version" ]; then
+  source=$(mktemp -d)
+  archive="$source/gitleaks.tar.gz"
+  curl --fail --silent --show-error --location --output "$archive" \
+    "https://github.com/gitleaks/gitleaks/archive/refs/tags/v${version}.tar.gz"
+  echo "$source_sha  $archive" | shasum -a 256 --check --quiet
+  tar -C "$source" -xzf "$archive"
+  mkdir -p "$built"
+  (
+    cd "$source/gitleaks-$version"
+    GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS=-mod=readonly \
+      go build -trimpath \
+      -ldflags "-X github.com/zricethezav/gitleaks/v8/version.Version=$version" \
+      -o "$built/gitleaks" .
+  )
+  rm -rf "$source"
+fi
 
 directory=${RUNNER_TEMP:?install-gitleaks runs in a GitHub Actions job}/gitleaks
 mkdir -p "$directory"
-archive="$directory/gitleaks.tar.gz"
-curl --fail --silent --show-error --location --output "$archive" \
-  "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_${platform}.tar.gz"
-echo "$sha  $archive" | shasum -a 256 --check --quiet
-tar -C "$directory" -xzf "$archive" gitleaks
+install -m 0755 "$built/gitleaks" "$directory/gitleaks"
 "$directory/gitleaks" version
 echo "$directory" >> "${GITHUB_PATH:?}"
 
 sudo=()
 if [ "$(id -u)" != 0 ]; then sudo=(sudo); fi
 "${sudo[@]}" mkdir -p "$trusted"
-"${sudo[@]}" install -m 0755 "$directory/gitleaks" "$trusted/gitleaks"
+"${sudo[@]}" install -m 0755 "$built/gitleaks" "$trusted/gitleaks"
 "$trusted/gitleaks" version

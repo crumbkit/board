@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- CI and the release's install check run a gitleaks built from the pinned
+  8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
+  gitleaks' release archive. The archive's build runs RE2 compiled to
+  WebAssembly and spends 0.2 to 0.5 s starting each process, about 1 s for
+  each Board run that scans on CI; this build starts in milliseconds.
+  `bin/install-gitleaks` needs Go, and the workflows cache its build.
+
 ## 0.1.11 (2026-12-04)
 
 - Upgrading: this release needs no step by hand. The first `board upgrade
