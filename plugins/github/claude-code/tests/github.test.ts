@@ -726,3 +726,47 @@ test('in a covered checkout, a relationship flag URL of a covered repository is 
     'gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3',
   ])
 })
+
+/** r14's writes: several issues where one is a URL of another repository, --version before a word gh passes on, and relationship values with commas or text after the number. */
+const R14 = [
+  'gh issue edit 5 https://github.com/e/f/issues/6 -R c/d --title x',
+  'gh issue edit 5 https://github.com/e/f/issues/6 -R c/d --add-sub-issue 3',
+  'gh issue edit https://github.com/c/d/issues/5 https://github.com/e/f/issues/6 --title x',
+  'gh issue edit https://github.com/e/f/issues/5 https://github.com/e/f/issues/6 -R c/d --title x',
+  'gh issue edit 5 https://github.com/c/d/issues/6 --title x',
+  'gh --version leak',
+  'gh --version myext a b',
+  'gh --version copilot -p x',
+  'gh --version cfg --help',
+  'gh issue edit 5 -R c/d --add-sub-issue https://github.com/c/d/issues/3/,https://github.com/e/f/issues/4',
+  'gh issue edit 5 -R c/d --add-blocking=https://github.com/c/d/issues/3#,https://github.com/e/f/issues/4',
+  'gh issue edit 5 -R c/d --add-blocked-by "https://github.com/c/d/issues/3?,https://github.com/e/f/issues/4"',
+  'gh issue edit 5 -R c/d --add-sub-issue 3,4',
+  'gh issue edit 5 -R c/d --parent https://github.com/e/f/issues/3/',
+]
+
+test('in a covered checkout, r14 writes are refused as required, and in an uncovered one they run', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R14) {
+    expect([command, aim(command)?.includes('none')]).toEqual([command, true])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false, 'e/f')
+  for (const command of R14) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R14)
+})
+
+test('several issues are read when all are numbers, or all are URLs of one repository with no -R, and --version alone stays a read', async ($, on) => {
+  expect(aim('gh issue edit 5 6 -R c/d --title x')).toEqual(['c/d'])
+  expect(aim('gh issue edit https://github.com/e/f/issues/5 https://github.com/e/f/issues/6 --title x')).toEqual(['e/f'])
+  expect(aim('gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/4')).toEqual(['c/d', 'e/f'])
+  expect(aim('gh --version')).toEqual([])
+  const { asked, ran } = engine(on, { covers: where(true, 'e/f') })
+  expect(await bash($, 'gh --version')).toBeNull()
+  expect(await bash($, 'gh issue edit 5 6 -R c/d --title x')).toBeNull()
+  // The check of the checkout, unchanged from main, refuses this one as going to the checkout's repository.
+  expect(await bash($, 'gh issue edit https://github.com/e/f/issues/5 https://github.com/e/f/issues/6 --title x')).toEqual(expect.any(String))
+  expect(asked.filter(line => line.includes('--repo'))).toEqual(["covers in '' --action api --repo c/d"])
+  expect(ran).toEqual(['gh --version', 'gh issue edit 5 6 -R c/d --title x'])
+})

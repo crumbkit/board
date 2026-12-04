@@ -161,8 +161,14 @@ const READS = new Set([
   'ruleset list', 'ruleset view', 'ruleset check', 'org list', 'project list', 'project view',
 ])
 
-/** gh commands that read whatever follows them, by their first word. A help call is not among them: rule 2 refuses it in a covered checkout like any command the allow-list does not read. */
-const READ_GROUPS = new Set(['--version', 'version', 'status', 'browse', 'completion', 'search', 'licenses'])
+/**
+ * gh commands that read whatever follows them, by their first word, since
+ * gh finds these commands before it reads the words after them. A help call
+ * is not among them: rule 2 refuses it in a covered checkout like any
+ * command the allow-list does not read. `--version` is a root flag, which gh
+ * strips before it finds the command, so it is a read only alone.
+ */
+const READ_GROUPS = new Set(['version', 'status', 'browse', 'completion', 'search', 'licenses'])
 
 /**
  * gh 2.103.0's built-in command groups. With the leaf commands api and copilot and READ_GROUPS, they are
@@ -178,8 +184,8 @@ const GROUPS = new Set([
 /** A plain owner/name, the shape of board_plugin::shape::Repository. */
 const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
-/** A pull request or issue URL: https on github.com, with no userinfo, port or `www.`, and any path after the number. */
-const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/\d+(?:[/?#].*)?$/
+/** A pull request or issue URL: https on github.com, with no userinfo, port or `www.`, and nothing after the number. */
+const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/\d+$/
 
 /** gh issue edit's flags that link another issue, by number or by URL in any repository. */
 const RELATIONS = ['--parent', '--add-sub-issue', '--remove-sub-issue', '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking']
@@ -236,7 +242,7 @@ function read(words: Word[], at: Place, env: Word[], host: boolean): Write[] {
   const g = words[1]
   const unknown = (label: string): Write[] => [{ ...at, action: 'api', label, next: '', unknown: true }]
   if (g === undefined) return unknown('gh')
-  if (READ_GROUPS.has(g.text)) return []
+  if (READ_GROUPS.has(g.text) || (g.text === '--version' && words.length === 2)) return []
   if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
   if (!GROUPS.has(g.text) && g.text !== 'api') return unknown(`gh ${g.text}`)
   if (g.text === 'api') return gh(words, at, env, host, 'api')
@@ -357,15 +363,32 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources: Word[] = [...values('-R', '--repo'), ...(url || (key === 'repo edit' && selector) ? [selector as Word] : []), ...env]
   const only = sources.length === 1 ? sources[0] : undefined
-  const repo = only === undefined ? undefined : only === selector && url ? (only.dynamic ? undefined : URL.exec(only.text)?.[1]) : plain(only)
+  const read = only === undefined ? undefined : only === selector && url ? (only.dynamic ? undefined : URL.exec(only.text)?.[1]) : plain(only)
+  const repo = group === 'pr' || group === 'issue' ? many(positional, read) : read
   const label = action === undefined ? `gh ${key}` : undefined
   // A relationship flag names its issue by number in the same repository, or by URL in any repository, which is checked too.
+  // gh splits its value at commas into several issues, so a value with a comma is not read.
   const linked = flags
     .filter(([name]) => RELATIONS.includes(name))
     .map(([, w]) => w)
     .filter(w => w.dynamic || !/^#?\d+$/.test(w.text))
-    .map(w => write(action ?? 'api', label, w.dynamic ? undefined : URL.exec(w.text)?.[1]))
+    .map(w => write(action ?? 'api', label, w.dynamic || w.text.includes(',') ? undefined : URL.exec(w.text)?.[1]))
   return [write(action ?? 'api', label, repo), ...linked]
+}
+
+/**
+ * The repository a pr or issue command names, given its `positional` words
+ * and the repository `read` from its first word, -R or GH_REPO. gh takes
+ * several issues and uses the repository of a URL among them in place of
+ * -R, so with more than one word the repository is read only when every word
+ * is a number, or every word is a URL of one repository that `read` names
+ * from the first.
+ */
+function many(positional: Word[], read: string | undefined): string | undefined {
+  if (positional.length < 2) return read
+  if (positional.every(w => !w.dynamic && /^#?\d+$/.test(w.text))) return read
+  const repos = new Set(positional.map(w => (w.dynamic ? undefined : URL.exec(w.text)?.[1])))
+  return repos.size === 1 && repos.has(read) ? read : undefined
 }
 
 /**

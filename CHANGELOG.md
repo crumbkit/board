@@ -31,7 +31,10 @@
   command the mod does not know to be a read or one of those writes. A
   command that writes only some content, such as `gh repo edit`, counts as
   a write when any flag on it may carry free text, and an issue URL in
-  `gh issue edit --parent` or a like flag is checked as its repository.
+  `gh issue edit --parent` or a like flag is checked as its repository;
+  a value with a comma, a URL with text after the number, several issues
+  that are not all numbers or all URLs of one repository, and
+  `gh --version` followed by anything are refused.
   A help call, a gh user alias and an extension are refused there too. In a
   checkout no
   boundary covers, and when board is missing or fails, the mod runs as

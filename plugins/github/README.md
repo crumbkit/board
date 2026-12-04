@@ -640,7 +640,12 @@ The mod checks a gh write in two steps.
   - `-R <owner>/<name>` or `--repo <owner>/<name>`, including
     `--repo=<owner>/<name>`;
   - a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL,
-    with no userinfo, port, `www.` or other host;
+    with no userinfo, port, `www.` or other host, and nothing after the
+    number. A command that takes several issues or pull requests, such as
+    `gh issue edit 5 6`, names its repository only when every one is a
+    number, or every one is such a URL of one repository and no `-R` or
+    `GH_REPO=` is given, since gh uses the repository of a URL among them
+    in place of `-R`;
   - `GH_REPO=<owner>/<name>` as an assignment before `gh`;
   - for `gh api`, a literal `repos/<owner>/<name>/...` path, or
     `repos/{owner}/{repo}/...` with `GH_REPO=` before it, and no
@@ -676,7 +681,9 @@ The mod checks a gh write in two steps.
   allow-list does not read, since gh takes a help word after a flag that
   wants a value as that value and then runs the command. Read help from a
   checkout no boundary covers. A known read, such as `gh pr view --help`,
-  stays a read.
+  stays a read. `gh --version` is a read only alone: gh strips the root
+  flag `--version` before it finds the command, so `gh --version <alias>`
+  runs the alias, and is refused like it.
 
   A command that writes only some content, such as `gh pr merge`,
   `gh release edit` or `gh repo edit`, counts as a write when any flag on
@@ -685,7 +692,8 @@ The mod checks a gh write in two steps.
   edit's relationship flags, such as `--parent` and `--add-sub-issue`,
   count as writes. A flag naming an issue by URL names that issue's
   repository too, which is checked as a second write; a URL off the
-  allow-list or a value the shell expands is refused as required. So
+  allow-list, a value the shell expands, or a value with a comma, which gh
+  splits into several issues, is refused as required. So
   `gh repo edit --add-topic`, `gh release edit --tag` and
   `gh pr merge -A <email>` must name their repository, and a flag gh adds
   later counts as a write.
