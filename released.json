@@ -1609,6 +1609,153 @@
       "failures[].url",
       "schema"
     ],
+    "board/plugin-check-report/v2": [
+      "data",
+      "data.functions",
+      "data.name",
+      "dry_run",
+      "failures",
+      "failures[].alternatives",
+      "failures[].alternatives[].all",
+      "failures[].alternatives[].args",
+      "failures[].alternatives[].call",
+      "failures[].alternatives[].kind",
+      "failures[].alternatives[].program",
+      "failures[].alternatives[].reason",
+      "failures[].alternatives[].repair",
+      "failures[].alternatives[].run",
+      "failures[].alternatives[].text",
+      "failures[].alternatives[].then",
+      "failures[].alternatives[].then.all",
+      "failures[].alternatives[].then.call",
+      "failures[].alternatives[].then.kind",
+      "failures[].cause",
+      "failures[].causes",
+      "failures[].code",
+      "failures[].fields",
+      "failures[].index",
+      "failures[].key",
+      "failures[].labels",
+      "failures[].labels[].column",
+      "failures[].labels[].excerpt",
+      "failures[].labels[].excerpt.line",
+      "failures[].labels[].excerpt.text",
+      "failures[].labels[].length",
+      "failures[].labels[].line",
+      "failures[].labels[].name",
+      "failures[].labels[].offset",
+      "failures[].labels[].text",
+      "failures[].message",
+      "failures[].recovery",
+      "failures[].recovery.all",
+      "failures[].recovery.args",
+      "failures[].recovery.call",
+      "failures[].recovery.kind",
+      "failures[].recovery.program",
+      "failures[].recovery.reason",
+      "failures[].recovery.repair",
+      "failures[].recovery.run",
+      "failures[].recovery.text",
+      "failures[].recovery.then",
+      "failures[].recovery.then.all",
+      "failures[].recovery.then.call",
+      "failures[].recovery.then.kind",
+      "failures[].related",
+      "failures[].related[].cause",
+      "failures[].related[].code",
+      "failures[].related[].help",
+      "failures[].related[].labels",
+      "failures[].related[].labels[].column",
+      "failures[].related[].labels[].excerpt",
+      "failures[].related[].labels[].excerpt.line",
+      "failures[].related[].labels[].excerpt.text",
+      "failures[].related[].labels[].length",
+      "failures[].related[].labels[].line",
+      "failures[].related[].labels[].name",
+      "failures[].related[].labels[].offset",
+      "failures[].related[].labels[].text",
+      "failures[].related[].message",
+      "failures[].related[].related",
+      "failures[].related[].severity",
+      "failures[].related[].url",
+      "failures[].sentence",
+      "failures[].url",
+      "schema"
+    ],
+    "board/plugin-copy-report/v2": [
+      "data",
+      "data.name",
+      "data.record",
+      "data.source",
+      "dry_run",
+      "failures",
+      "failures[].alternatives",
+      "failures[].alternatives[].all",
+      "failures[].alternatives[].args",
+      "failures[].alternatives[].call",
+      "failures[].alternatives[].kind",
+      "failures[].alternatives[].program",
+      "failures[].alternatives[].reason",
+      "failures[].alternatives[].repair",
+      "failures[].alternatives[].run",
+      "failures[].alternatives[].text",
+      "failures[].alternatives[].then",
+      "failures[].alternatives[].then.all",
+      "failures[].alternatives[].then.call",
+      "failures[].alternatives[].then.kind",
+      "failures[].cause",
+      "failures[].causes",
+      "failures[].code",
+      "failures[].fields",
+      "failures[].index",
+      "failures[].key",
+      "failures[].labels",
+      "failures[].labels[].column",
+      "failures[].labels[].excerpt",
+      "failures[].labels[].excerpt.line",
+      "failures[].labels[].excerpt.text",
+      "failures[].labels[].length",
+      "failures[].labels[].line",
+      "failures[].labels[].name",
+      "failures[].labels[].offset",
+      "failures[].labels[].text",
+      "failures[].message",
+      "failures[].recovery",
+      "failures[].recovery.all",
+      "failures[].recovery.args",
+      "failures[].recovery.call",
+      "failures[].recovery.kind",
+      "failures[].recovery.program",
+      "failures[].recovery.reason",
+      "failures[].recovery.repair",
+      "failures[].recovery.run",
+      "failures[].recovery.text",
+      "failures[].recovery.then",
+      "failures[].recovery.then.all",
+      "failures[].recovery.then.call",
+      "failures[].recovery.then.kind",
+      "failures[].related",
+      "failures[].related[].cause",
+      "failures[].related[].code",
+      "failures[].related[].help",
+      "failures[].related[].labels",
+      "failures[].related[].labels[].column",
+      "failures[].related[].labels[].excerpt",
+      "failures[].related[].labels[].excerpt.line",
+      "failures[].related[].labels[].excerpt.text",
+      "failures[].related[].labels[].length",
+      "failures[].related[].labels[].line",
+      "failures[].related[].labels[].name",
+      "failures[].related[].labels[].offset",
+      "failures[].related[].labels[].text",
+      "failures[].related[].message",
+      "failures[].related[].related",
+      "failures[].related[].severity",
+      "failures[].related[].url",
+      "failures[].sentence",
+      "failures[].url",
+      "schema"
+    ],
     "board/plugin-enable-report/v2": [
       "data",
       "data.absent",
@@ -1754,6 +1901,7 @@
       "cut.budget",
       "cut.code",
       "data",
+      "data[].blob",
       "data[].capabilities",
       "data[].capabilities[]._meta",
       "data[].capabilities[].description",
@@ -1784,6 +1932,81 @@
       "schema",
       "total",
       "truncated"
+    ],
+    "board/plugin-run-report/v2": [
+      "data",
+      "data.capability",
+      "data.name",
+      "data.output",
+      "data.output.count",
+      "dry_run",
+      "failures",
+      "failures[].alternatives",
+      "failures[].alternatives[].all",
+      "failures[].alternatives[].args",
+      "failures[].alternatives[].call",
+      "failures[].alternatives[].kind",
+      "failures[].alternatives[].program",
+      "failures[].alternatives[].reason",
+      "failures[].alternatives[].repair",
+      "failures[].alternatives[].run",
+      "failures[].alternatives[].text",
+      "failures[].alternatives[].then",
+      "failures[].alternatives[].then.all",
+      "failures[].alternatives[].then.call",
+      "failures[].alternatives[].then.kind",
+      "failures[].cause",
+      "failures[].causes",
+      "failures[].code",
+      "failures[].fields",
+      "failures[].index",
+      "failures[].key",
+      "failures[].labels",
+      "failures[].labels[].column",
+      "failures[].labels[].excerpt",
+      "failures[].labels[].excerpt.line",
+      "failures[].labels[].excerpt.text",
+      "failures[].labels[].length",
+      "failures[].labels[].line",
+      "failures[].labels[].name",
+      "failures[].labels[].offset",
+      "failures[].labels[].text",
+      "failures[].message",
+      "failures[].recovery",
+      "failures[].recovery.all",
+      "failures[].recovery.args",
+      "failures[].recovery.call",
+      "failures[].recovery.kind",
+      "failures[].recovery.program",
+      "failures[].recovery.reason",
+      "failures[].recovery.repair",
+      "failures[].recovery.run",
+      "failures[].recovery.text",
+      "failures[].recovery.then",
+      "failures[].recovery.then.all",
+      "failures[].recovery.then.call",
+      "failures[].recovery.then.kind",
+      "failures[].related",
+      "failures[].related[].cause",
+      "failures[].related[].code",
+      "failures[].related[].help",
+      "failures[].related[].labels",
+      "failures[].related[].labels[].column",
+      "failures[].related[].labels[].excerpt",
+      "failures[].related[].labels[].excerpt.line",
+      "failures[].related[].labels[].excerpt.text",
+      "failures[].related[].labels[].length",
+      "failures[].related[].labels[].line",
+      "failures[].related[].labels[].name",
+      "failures[].related[].labels[].offset",
+      "failures[].related[].labels[].text",
+      "failures[].related[].message",
+      "failures[].related[].related",
+      "failures[].related[].severity",
+      "failures[].related[].url",
+      "failures[].sentence",
+      "failures[].url",
+      "schema"
     ],
     "board/put-report/v2": [
       "data",
@@ -14634,6 +14857,7 @@
         "requires": [
           [
             "code",
+            "hint",
             "message",
             "name",
             "state",
@@ -14642,6 +14866,12 @@
         ]
       },
       "output.entries[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].hint": {
         "type": [
           "null",
           "string"
@@ -23592,6 +23822,86 @@
           "string"
         ]
       }
+    },
+    "workflow.for-skill": {
+      "input": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "skill"
+          ]
+        ]
+      },
+      "input.skill": {
+        "type": [
+          "string"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "skill",
+            "source",
+            "text",
+            "words",
+            "workflow"
+          ]
+        ]
+      },
+      "output.skill": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.source": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.text": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.warnings": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.warnings[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "code",
+            "message"
+          ]
+        ]
+      },
+      "output.warnings[].code": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.warnings[].message": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.words": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "output.workflow": {}
     }
   },
   "codes": [
@@ -23671,15 +23981,30 @@
     "board::plugin::alias_conflict",
     "board::plugin::ambiguous",
     "board::plugin::bad_input",
+    "board::plugin::code_exists",
+    "board::plugin::code_invalid",
+    "board::plugin::code_missing",
+    "board::plugin::customised",
     "board::plugin::duplicate",
     "board::plugin::former_name",
     "board::plugin::no_capability",
     "board::plugin::not_enabled",
     "board::plugin::not_installed",
+    "board::plugin::printed",
+    "board::plugin::protected",
+    "board::plugin::run_customised",
+    "board::plugin::run_deadline",
+    "board::plugin::run_depth",
+    "board::plugin::run_failed",
+    "board::plugin::run_host_data",
+    "board::plugin::run_memory",
+    "board::plugin::run_output",
+    "board::plugin::run_writes",
     "board::plugin::schema_differs",
     "board::plugin::schema_missing",
     "board::plugin::schema_newer",
     "board::plugin::too_deep",
+    "board::plugin::undeclared_write",
     "board::put::bulk_reason",
     "board::put::credential",
     "board::put::failed",
@@ -24262,7 +24587,13 @@
     "tasks::task::not_plain",
     "tasks::task::not_task",
     "tasks::tree::path_or_root",
-    "topics::call::unknown_capability"
+    "topics::call::unknown_capability",
+    "workflow::block::near_limit",
+    "workflow::block::over_limit",
+    "workflow::board::refused",
+    "workflow::call::bad_input",
+    "workflow::call::unknown_capability",
+    "workflow::flow::unreadable"
   ],
   "vectors": {
     "vectors/signing/v1/allowed_signers": "96f74643bfcfaefb3f4f8dfc5d8cdee3332d84a2",
