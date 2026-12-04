@@ -480,3 +480,52 @@ fn a_shard_run_line_that_filters_out_every_test_is_refused_and_ci_yml_is_admitte
     assert!(refused(&workflow, RUNS_SHARD));
     assert!(!refused(&ci().unwrap(), RUNS_SHARD));
 }
+
+/// The workflow's own `name:`, the first top-level line that sets it.
+fn workflow_name(workflow: &str) -> Option<&str> {
+    workflow
+        .lines()
+        .find_map(|line| line.strip_prefix("name:"))
+        .map(str::trim)
+}
+
+/// What is wrong with the `compliance` job's condition, which skips the job
+/// when release.yml calls this workflow by testing `github.workflow`. A
+/// called workflow's `github.workflow` is its caller's name, so the test
+/// must name this workflow's own `name:`; a renamed workflow would
+/// otherwise skip the job in every run and leave the compliance page with
+/// no report, with nothing red to say why.
+fn compliance_problems(workflow: &str) -> Vec<String> {
+    let jobs = jobs(workflow);
+    let Some((_, lines)) = jobs.iter().find(|(name, _)| name == "compliance") else {
+        return vec!["there is no `compliance` job".to_owned()];
+    };
+    let Some(name) = workflow_name(workflow) else {
+        return vec!["the workflow has no `name:`".to_owned()];
+    };
+    let condition = key(lines, "if").unwrap_or_default();
+    let expected = format!("github.workflow == '{name}'");
+    if condition.contains(&expected) {
+        Vec::new()
+    } else {
+        vec![format!(
+            "the `compliance` job's `if:` does not test `{expected}`, the workflow's own name"
+        )]
+    }
+}
+
+#[test]
+fn ci_yml_as_written_has_a_compliance_job_whose_condition_names_the_workflow() {
+    assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
+}
+
+#[test]
+fn a_renamed_workflow_is_refused_and_ci_yml_with_its_own_name_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "name: ci", "name: checks");
+    assert!(
+        compliance_problems(&workflow)
+            .iter()
+            .any(|problem| problem.contains("github.workflow == 'checks'"))
+    );
+    assert_eq!(compliance_problems(&ci().unwrap()), Vec::<String>::new());
+}
