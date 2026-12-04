@@ -197,12 +197,10 @@ fn lane_problems(workflow: &str) -> Vec<String> {
         ));
     }
     let partition = format!("--partition \"hash:${{PARTITION}}/{count}\"");
-    if !lines
-        .iter()
-        .any(|line| line.trim().starts_with("- run: bin/test rust") && line.contains(&partition))
-    {
+    let run = format!("- run: bin/test rust {partition}");
+    if !lines.iter().any(|line| line.trim() == run) {
         problems.push(format!(
-            "the `{shard}` job does not run `bin/test rust {partition}`, so its {count} legs skip or repeat tests"
+            "the `{shard}` job does not run `bin/test rust {partition}` with nothing added, so its {count} legs skip or repeat tests, or pass past a failing one"
         ));
     }
     if !lines
@@ -464,4 +462,21 @@ fn a_shard_matrix_with_exclude_is_refused_and_ci_yml_is_admitted() {
     );
     assert!(refused(&workflow, INCLUDES));
     assert!(!refused(&ci().unwrap(), INCLUDES));
+}
+
+const RUN_LINE: &str = "- run: bin/test rust --partition \"hash:${PARTITION}/6\"";
+const RUNS_SHARD: &str = "does not run `bin/test rust --partition";
+
+#[test]
+fn a_shard_run_line_that_ignores_a_test_failure_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(&ci().unwrap(), RUN_LINE, &format!("{RUN_LINE} || true"));
+    assert!(refused(&workflow, RUNS_SHARD));
+    assert!(!refused(&ci().unwrap(), RUNS_SHARD));
+}
+
+#[test]
+fn a_shard_run_line_that_filters_out_every_test_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(&ci().unwrap(), RUN_LINE, &format!("{RUN_LINE} -E 'none()'"));
+    assert!(refused(&workflow, RUNS_SHARD));
+    assert!(!refused(&ci().unwrap(), RUNS_SHARD));
 }
