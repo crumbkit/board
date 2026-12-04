@@ -628,7 +628,13 @@ The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
 For `pr-edit` and `comment` it adds `--repo`: the repository the gh
-command names, or else the covered destination.
+command names by URL, `-R` or a `GH_REPO=` before `gh`. For a pull request
+or issue named by bare number, gh may choose another repository than
+origin: one that GH_REPO names, one that `gh repo set-default` marked, or
+an `upstream` remote, which gh prefers to origin. So the mod adds the
+covered destination, origin, only when GH_REPO is unset, origin is the
+checkout's only remote and no other remote is marked, and otherwise names
+`--repo <owner>/<name>` for the agent to fill in.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says

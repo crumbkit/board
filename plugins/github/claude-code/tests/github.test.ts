@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { BOARD_COMMAND, writes } from '../hooks/command'
+import { BOARD_COMMAND, GH_BASE, originIsBase, writes } from '../hooks/command'
 
 // These prove which Bash calls the mod refuses and what the refusal says,
 // with board stood in by a process.run hook. They do not run board: the
@@ -14,12 +14,24 @@ const TO = 'github:octo/widgets'
 /** What github.covers answers: the destination it names as covered, null for none, or 'fails'. */
 type Covers = (asked: { dir: string; flags: string[] }) => string | null | 'fails'
 
-/** Stands in for board and the Bash tool beneath the mod, and keeps what ran. */
-function engine(on: On, answer: { covers: Covers }) {
+/** What GH_BASE prints in a checkout whose one remote is origin, with no default set and GH_REPO unset. */
+const ORIGIN_ONLY = '\norigin\n--\n'
+
+/**
+ * Stands in for board, for GH_BASE (which prints `base`, ORIGIN_ONLY unless
+ * given) and for the Bash tool beneath the mod, and keeps what ran.
+ */
+function engine(on: On, answer: { covers: Covers; base?: string }) {
   const asked: string[] = []
   const ran: string[] = []
+  const probed: string[] = []
   on('process.run', (_, e) => {
     const [dir = '', ...flags] = e.argv.slice(4)
+    if (e.argv[2] === GH_BASE) {
+      probed.push(dir)
+      const stdout = answer.base ?? ORIGIN_ONLY
+      return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     asked.push(`covers in '${dir}' ${flags.join(' ')}`)
     const to = answer.covers({ dir, flags })
     const covered = to === null || to === 'fails' ? [] : [{ to, boundaries: ['/boundaries/octo'] }]
@@ -30,7 +42,7 @@ function engine(on: On, answer: { covers: Covers }) {
     ran.push(e.tool === 'Bash' ? e.command : e.tool === 'Agent' ? e.prompt : e.tool)
     return { result: { stdout: '', stderr: '', interrupted: false } } as never
   })
-  return { asked, ran }
+  return { asked, ran, probed }
 }
 
 /** The context an Agent call's result carries for the lead. */
@@ -313,4 +325,69 @@ test('cd and git -C move the push, and the refusal names the same directory', as
 
 test('the board command is named in one place', () => {
   expect(BOARD_COMMAND).toBe('board call github.')
+})
+
+test('a bare-number pr edit or comment names origin with --repo only when origin is gh\'s base repository', async ($, on) => {
+  const answer = { covers: always, base: '\norigin\nupstream\n--\n' }
+  const { probed } = engine(on, answer)
+  expect(await bash($, 'gh pr edit 12 --title New')).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title New`.',
+  )
+  expect(await bash($, 'gh issue comment 3 -b hi')).toContain('Next: run `board call github.comment --number 3 --repo <owner>/<name> --body hi`.')
+  answer.base = ORIGIN_ONLY
+  expect(await bash($, 'gh pr edit 12 --title New')).toContain('Next: run `board call github.pr-edit --number 12 --repo octo/widgets --title New`.')
+  // A command that names its repository needs no probe.
+  expect(await bash($, 'gh pr edit 12 -R octo/gadgets --title New')).toContain('--repo octo/gadgets')
+  expect(probed).toEqual(['', '', ''])
+})
+
+test('a builder prompt with a bare-number pr edit is advised with origin only when origin is gh\'s base repository', async ($, on) => {
+  const answer = { covers: always, base: '\norigin\nupstream\n--\n' }
+  engine(on, answer)
+  expect(await agent($, 'Then run `gh pr edit 12 --title New`.')).toEqual([
+    expect.stringContaining('`board call github.pr-edit --number 12 --repo <owner>/<name> --title New`'),
+  ])
+  answer.base = ORIGIN_ONLY
+  expect(await agent($, 'Then run `gh pr edit 12 --title New`.')).toEqual([
+    expect.stringContaining('`board call github.pr-edit --number 12 --repo octo/widgets --title New`'),
+  ])
+})
+
+test('GH_REPO before gh names the repository, and GH_REPO set elsewhere in the command leaves the placeholder', async ($, on) => {
+  const { asked, probed } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
+  expect(writes('GH_REPO=octo/gadgets gh pr edit 12 --title X')?.map(w => [w.repo, w.next])).toEqual([
+    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
+  ])
+  expect(writes('gh pr edit 12 -R octo/widgets --title X')?.map(w => w.repo)).toEqual(['octo/widgets'])
+  expect(await bash($, 'export GH_REPO=octo/gadgets && gh pr edit 12 --title X')).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title X`.',
+  )
+  expect(await bash($, 'GH_REPO="$OTHER" gh pr comment 3 -b hi')).toContain('Next: run `board call github.comment --number 3 --repo <owner>/<name> --body hi`.')
+  expect(await bash($, 'gh pr edit 12 --title X')).toContain('--repo octo/widgets')
+  expect(asked).toEqual([
+    "covers in '' --action pr-edit",
+    "covers in '' --action comment",
+    "covers in '' --action pr-edit",
+  ])
+  expect(probed).toEqual([''])
+})
+
+test('a pull request URL with a path after its number gives the number and the repository', () => {
+  expect(writes('gh pr edit https://github.com/octo/gadgets/pull/12/files --title X')?.map(w => [w.repo, w.next])).toEqual([
+    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
+  ])
+  expect(writes('gh pr edit https://github.com/octo/gadgets/pull/12 --title X')?.map(w => [w.repo, w.next])).toEqual([
+    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
+  ])
+})
+
+test('origin is gh\'s base repository only when it is the one remote, no other is set as default and GH_REPO is unset', () => {
+  expect(originIsBase(ORIGIN_ONLY)).toBe(true)
+  expect(originIsBase('\norigin\n--\nremote.origin.gh-resolved base\n')).toBe(true)
+  // gh prefers an upstream remote, and one set by `gh repo set-default`, to origin.
+  expect(originIsBase('\norigin\nupstream\n--\n')).toBe(false)
+  expect(originIsBase('\norigin\n--\nremote.origin.gh-resolved octo/upstream\n')).toBe(false)
+  expect(originIsBase('octo/upstream\norigin\n--\n')).toBe(false)
+  expect(originIsBase('\nfork\n--\n')).toBe(false)
+  expect(originIsBase('')).toBe(false)
 })

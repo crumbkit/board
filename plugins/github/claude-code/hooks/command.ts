@@ -24,6 +24,11 @@ export type Write = {
   dir: string | null
   /** `owner/repo` when the command names it; otherwise the checkout's remote decides. */
   repo?: string
+  /**
+   * true when the command names no repository and sets GH_REPO in a way the
+   * mod cannot read, so gh may send it to another repository than origin.
+   */
+  unsure?: true
   /** The remote a `git push` names, or the empty string for git's default. */
   remote?: string
   /** The `board` command that sends the same content. */
@@ -270,10 +275,17 @@ function text(named: Map<string, Word>, name: 'body' | 'notes'): Word | string |
 
 const body = (named: Map<string, Word>) => text(named, 'body')
 
+/**
+ * A pull request or issue URL as gh reads it: host, owner, repository and
+ * number, with any path after the number, such as `/files`.
+ */
+const URL = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#].*)?$/
+
 /** The number a gh command names by number or URL, or a placeholder. */
 function number(w: Word | undefined): string {
-  const found = /(?:^|\/(?:pull|issues)\/)#?(\d+)\/?$/.exec(w?.text ?? '')
-  return found ? (found[1] as string) : '<number>'
+  const text = w?.text ?? ''
+  const found = URL.exec(text) ?? /^#?(\d+)$/.exec(text)
+  return found ? (found[found.length - 1] as string) : '<number>'
 }
 
 /** The `owner/repo` that `--repo` names as `[host/]owner/repo`; null for a host other than github.com. */
@@ -290,21 +302,26 @@ function repoOf(w: Word | undefined): string | null | undefined {
  */
 function urlRepo(w: Word | undefined): string | null | undefined {
   if (w === undefined || w.dynamic) return undefined
-  const found = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(?:pull|issues)\/\d+/.exec(w.text)
+  const found = URL.exec(w.text)
   if (found === null) return undefined
   return found[1]?.toLowerCase() === 'github.com' ? `${found[2]}/${found[3]}` : null
 }
 
-/** The write a `gh` command makes, or null when it makes none. */
-function ghWrite(words: Word[], cd: Place): Write | null {
+/**
+ * The write a `gh` command makes, or null when it makes none. `env` is the
+ * value of a `GH_REPO=` before it, which gh reads when no `--repo` is given;
+ * `mentioned` says the command sets GH_REPO anywhere else.
+ */
+function ghWrite(words: Word[], cd: Place, env: Word | undefined, mentioned: boolean): Write | null {
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
   const { named, positional } = flags(words, group === 'api' ? 2 : 3, switches)
   const byUrl = group === 'pr' || group === 'issue' ? urlRepo(positional[0]) : undefined
-  const repo = byUrl !== undefined ? byUrl : repoOf(pick(named, '-R', '--repo'))
+  const repo = byUrl !== undefined ? byUrl : repoOf(pick(named, '-R', '--repo') ?? env)
   if (repo === null) return null
-  const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
+  const unsure = repo === undefined && (mentioned || env !== undefined)
+  const at = { ...cd, ...(repo === undefined ? {} : { repo }), ...(unsure ? { unsure: true as const } : {}) }
   const title = pick(named, '-t', '--title')
   if (group === 'pr' && verb === 'create') {
     const base = pick(named, '-B', '--base')
@@ -439,6 +456,8 @@ export function writes(source: string): Write[] | null {
   const all = segments(source)
   if (all === null) return null
   const found: Write[] = []
+  // GH_REPO set by `export` or an earlier command may send a bare number elsewhere.
+  const mentioned = /\bGH_REPO\b/.test(source)
   let cd: Place = { cd: '', dir: '' }
   // The place before each open subshell, which its end restores.
   const outer: Place[] = []
@@ -450,14 +469,17 @@ export function writes(source: string): Write[] | null {
     }
     let words = segment
     let here = cd
+    let env: Word | undefined
     while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].text))) {
-      if (/^GIT_(DIR|WORK_TREE)=/.test(words[0].text)) here = { ...here, dir: null }
+      const first = words[0]
+      if (/^GIT_(DIR|WORK_TREE)=/.test(first.text)) here = { ...here, dir: null }
+      if (first.text.startsWith('GH_REPO=')) env = { ...first, text: first.text.slice(8), raw: first.raw.slice(8) }
       words = words.slice(1)
     }
     const head = words[0]
     if (head === undefined || head.dynamic) continue
     if (head.text === 'cd') cd = move(cd, words[1])
-    const write = head.text === 'git' ? gitWrite(words, here) : head.text === 'gh' ? ghWrite(words, here) : null
+    const write = head.text === 'git' ? gitWrite(words, here) : head.text === 'gh' ? ghWrite(words, here, env, mentioned) : null
     if (write !== null) found.push(write)
   }
   return found
@@ -484,8 +506,44 @@ const SCOPE: Record<string, string> = {
   tag: ' It creates a new tag at a commit on the default branch, and never moves or deletes one.',
 }
 
-/** The reason the model reads for a refused write: what it sends where, and the `Next:` step. */
-export function refusal(write: Write, to: string): string {
+/**
+ * Prints what decides where gh sends a pull request named by bare number, run
+ * in the write's directory, $1: the GH_REPO it inherits, each git remote, a
+ * line `--`, then each remote that `gh repo set-default` marked. originIsBase
+ * reads it.
+ */
+export const GH_BASE = `d=$1; case $d in "~"*) d="$HOME\${d#"~"}" ;; esac
+[ -z "$d" ] || cd "$d" 2>/dev/null || exit 3
+printf '%s\\n' "\${GH_REPO-}"; git remote; echo --; git config --get-regexp '^remote\\..*\\.gh-resolved$'
+exit 0`
+
+/**
+ * Whether gh sends a bare number to origin, from what GH_BASE printed. gh
+ * prefers GH_REPO, then the remote `gh repo set-default` marked, then an
+ * `upstream` or `github` remote, to origin; so origin is gh's base repository
+ * for certain only when GH_REPO is unset, origin is the only remote and no
+ * remote but origin is marked. A checkout with other remotes may still send
+ * to origin, but the mod does not guess.
+ */
+export function originIsBase(printed: string): boolean {
+  const lines = printed.split('\n')
+  const split = lines.indexOf('--')
+  if (split < 1 || lines[0] !== '') return false
+  const remotes = lines.slice(1, split).filter(line => line !== '')
+  const marked = lines.slice(split + 1).filter(line => line !== '')
+  return remotes.length === 1 && remotes[0] === 'origin' && marked.every(line => line === 'remote.origin.gh-resolved base')
+}
+
+/** Whether the board command `write` names leaves `--repo` for origin to fill, which only a base origin may. */
+export const fillsRepo = (write: Write): boolean => write.unsure !== true && write.next.includes(`--repo ${REPO}`)
+
+/**
+ * The reason the model reads for a refused write: what it sends where, and
+ * the `Next:` step. `base` says origin is gh's base repository, which lets a
+ * pull request or issue named by bare number take the covered destination's
+ * repository.
+ */
+export function refusal(write: Write, to: string, base: boolean): string {
   const where = write.cd === '' ? '' : `cd ${write.cd} && `
   const what =
     write.action === 'push'
@@ -503,8 +561,10 @@ export function refusal(write: Write, to: string): string {
     )
   }
   const scope = SCOPE[write.action] ?? ''
-  // pr-edit and comment need the repository; a gh command that names none goes to the covered destination.
+  // pr-edit and comment need the repository. A gh command that names none goes to gh's base repository,
+  // which is the covered destination, origin, only when GH_BASE says so; otherwise the agent fills it in.
   const covered = /^github:([^/\s]+\/[^/\s]+)$/.exec(to)?.[1]
-  const next = covered === undefined ? write.next : write.next.replace(`--repo ${REPO}`, `--repo ${covered}`)
+  const fill = covered !== undefined && base && fillsRepo(write)
+  const next = fill ? write.next.replace(`--repo ${REPO}`, `--repo ${covered}`) : write.next
   return `${head} Next: run \`${where}${next}\`.${scope}${write.note ?? ''}`
 }
