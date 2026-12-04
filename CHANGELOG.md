@@ -9,7 +9,8 @@
 - The `plugin copy` help says no built-in plugin ships starlark code yet,
   so a copy is refused until one does.
 - The `projects::project::collides` hint says the project's name must be
-  the task's file-name slug before either title is changed to match.
+  the task's file-name slug, alone or with a `-<n>` suffix, before either
+  title is changed to match.
 
 ## 0.1.11 (2026-12-04)
 
