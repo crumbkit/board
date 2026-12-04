@@ -12,8 +12,7 @@ use jiff::civil::Date;
 
 use super::guard::{self, Guard, Named, PLANNED};
 use super::{
-    Applied, MACHINE_DAYS, NOTE_DAYS, NOTES, Note, PENDING, PLACES, Release, UpgradeError,
-    read_error,
+    Applied, MACHINE_DAYS, NOTE_DAYS, NOTES, Note, PENDING, Release, UpgradeError, read_error,
 };
 use crate::Board;
 use crate::put::Expect;
@@ -26,8 +25,6 @@ pub(super) struct Machines {
     pub(super) newest: BTreeMap<String, (Version, Date)>,
     /// Each note so named, oldest first.
     pub(super) notes: Vec<Named>,
-    /// Machines with a places join.
-    pub(super) joined: BTreeSet<String>,
 }
 
 /// This machine's note for the running release, as apply finds it.
@@ -40,7 +37,7 @@ pub(super) struct Own {
 
 impl Machines {
     /// Each machine, other than `this`, that left a note within 90 days of
-    /// `today` or has a join, and has no note for `release` or a newer one.
+    /// `today` and has no note for `release` or a newer one.
     pub(super) fn lacking(&self, this: &str, release: &Version, today: Date) -> Vec<String> {
         // A note dated after today still names a machine that exists, so it
         // counts here, though it holds no guard.
@@ -49,7 +46,7 @@ impl Machines {
                 days_between(*date, today).is_none_or(|days| days <= MACHINE_DAYS)
             })
             .map(|(machine, _)| machine.clone());
-        let machines: BTreeSet<String> = recent.chain(self.joined.iter().cloned()).collect();
+        let machines: BTreeSet<String> = recent.collect();
         (machines.into_iter())
             .filter(|machine| machine != this)
             .filter(|machine| {
@@ -233,8 +230,7 @@ impl Board {
         Ok(held)
     }
 
-    /// The machines and releases the notes' file names give, and the
-    /// machines with a places join.
+    /// The machines and releases the notes' file names give.
     pub(super) fn machines(&self) -> Result<Machines, UpgradeError> {
         let repository = self.repository();
         let mut machines = Machines::default();
@@ -250,11 +246,6 @@ impl Board {
                 version,
                 machine,
             });
-        }
-        for name in (repository.names(&Source::WorkingTree, PLACES)).map_err(read_error)? {
-            if name.directory {
-                machines.joined.insert(name.segment);
-            }
         }
         machines.notes.sort_by_key(|note| note.date);
         Ok(machines)

@@ -83,8 +83,8 @@ not checked.
 refuses before any write when the running Board is below `min_board`
 (`board::config::board_too_old`), when `min_board` is unreadable
 (`board::config::min_board_unreadable`), or when it cannot name this machine
-(`board::upgrade::machine_unnamed`). The machine label is read as places
-reads it (`crates/board-ops/src/machine.rs::machine_label`): `BOARD_MACHINE`,
+(`board::upgrade::machine_unnamed`). The machine label is read by
+`crates/board-ops/src/machine.rs::machine_label`: `BOARD_MACHINE`,
 then the first line of `~/.config/board/machine`, then `scutil --get LocalHostName`, then `hostname -s`.
 
 On a release build, apply then takes these steps in order:
@@ -113,11 +113,12 @@ On a release build, apply then takes these steps in order:
 
 Apply waits for no other machine (the owner's answer,
 /projects/board/answers/20261129T1732Z-1533). Apply names each machine that
-left a note within the last 90 days, or has a places join under
-`/places/<machine>/`, and has no note for the running release. Such a
+left a note within the last 90 days and has no note for the running
+release. Such a
 machine, and any machine the board does not know of, is refused every write
 and sync with `board::config::board_too_old` until it installs the release.
-Its reads keep working, and the refusal names the install step.
+Its reads keep working, and the refusal names the install step. A folder
+under `/places/`, which the removed places plugin kept, names no machine.
 
 `min_board` is raised last, so a rerun after an enable or a migration
 failed reads the old `min_board` and takes the same rows again.

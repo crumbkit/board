@@ -45,9 +45,6 @@ pub(crate) const PENDING: &str =
 /// The folder the notes are in.
 const NOTES: &str = "notes";
 
-/// The folder the places plugin keeps each machine's joins in.
-const PLACES: &str = "places";
-
 /// The step that installs the newest release built with Homebrew.
 pub const BREW_STEP: &str = crate::version::BREW_STEP;
 
@@ -717,7 +714,7 @@ pub enum UpgradeError {
     MachineUnnamed,
     #[error("the board's .board/board.json changed or could not be read; run apply again")]
     Changed,
-    #[error("Board could not read the notes or places: {reason}")]
+    #[error("Board could not read the notes: {reason}")]
     Read { reason: String },
     #[error(transparent)]
     Plugins(board_plugin::DiscoveryError),
