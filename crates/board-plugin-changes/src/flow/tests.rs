@@ -857,7 +857,10 @@ fn built_in_capabilities() -> Vec<(String, Vec<String>)> {
             .map(|each| each["name"].as_str().unwrap().to_owned())
             .collect()
     };
+    // A board's own plugin with only starlark code lists no capabilities,
+    // and no flow calls it, so only the built-in plugins are read.
     (listed["data"].as_array().unwrap().iter())
+        .filter(|plugin| plugin["capabilities"].is_array())
         .map(|plugin| {
             let name = plugin["name"].as_str().unwrap().to_owned();
             (name, names(&plugin["capabilities"]))

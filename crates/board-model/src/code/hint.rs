@@ -3,9 +3,12 @@
 
 use crate::{Code, Fields, Found, Known, LogicalPath, MAX_SYMLINKS};
 
+mod mounted;
 mod plugin;
 mod removing;
+mod starlark;
 mod upgrade;
+use mounted::mounted;
 use plugin::plugin;
 use removing::removing;
 
@@ -59,62 +62,12 @@ fn updating(code: Code, path: &LogicalPath) -> String {
     }
 }
 
-/// The hint for `code` with the values in `fields` when the file at fault
-/// is in the board mounted at `mount`, if it differs from the root board's.
-fn mounted(code: Code, fields: &Fields, mount: &LogicalPath) -> Option<String> {
-    let repository = format!("in the repository of the board mounted at {mount}");
-    let schema = fields.schema.as_ref();
-    Some(match code {
-        Code::MountCommitMissing => format!(
-            "the mount at {} is {repository}, which Board cannot write; fetch the commit \
-             into the repository the mount names, or update the mount there",
-            fields.path.as_ref()?
-        ),
-        Code::MountCycle => format!(
-            "the mount at {} is {repository}, which Board cannot write; remove the mount \
-             there, or mount a board that does not mount this one",
-            fields.path.as_ref()?
-        ),
-        Code::RecordUnknownType => format!(
-            "add the type's schema at `{}` {repository}, or fix `$type` there",
-            schema?
-        ),
-        Code::SchemaInvalid => format!(
-            "fix the schema at `{}` {repository}; `board check {mount}/.board/types` says what failed",
-            schema?
-        ),
-        Code::RefDangling => format!(
-            "{} is {repository}, which Board cannot write; there, {}, then run `board mount update {mount}`",
-            fields.path.as_ref()?,
-            match fields.pointer.as_ref() {
-                Some(pointer) => format!(
-                    "create what the reference at `{pointer}` names, or change the reference"
-                ),
-                None => "create the file the link names, or change the link's `path`".to_owned(),
-            }
-        ),
-        Code::JsonParse
-        | Code::JsonMergeConflict
-        | Code::JsonDuplicateKey
-        | Code::JsonNotUtf8
-        | Code::JsonLossyNumber
-        | Code::FrontmatterParse
-        | Code::FrontmatterUnsupported => format!(
-            "{} is {repository}, which Board cannot write; fix the file there as the message says, then run `board mount update {mount}`",
-            fields.path.as_ref()?
-        ),
-        Code::SymlinkOutside | Code::SymlinkLoop | Code::SymlinkDangling => format!(
-            "{} is {repository}, which Board cannot write; there, {}, then run `board mount update {mount}`",
-            fields.path.as_ref()?,
-            symlink(code, fields)?
-        ),
-        _ => return None,
-    })
-}
-
 /// The hint for `code` with the values in `fields`, when it names one and
 /// `fields` holds it. A command it names in backticks must parse as it is.
 fn filled(code: Code, fields: &Fields) -> Option<String> {
+    if let Some(hint) = starlark::filled(code, fields) {
+        return Some(hint);
+    }
     let path = fields.path.as_ref();
     let pointer = fields
         .pointer
@@ -679,6 +632,21 @@ fn generic(code: Code) -> &'static str {
         Code::PluginTimeout => {
             "the plugin ran past its time limit, 30 seconds unless its capability's `timeout` in plugin.json sets another; narrow its input or report it to the plugin's author"
         }
+        Code::PluginCodeInvalid
+        | Code::PluginCodeMissing
+        | Code::PluginCodeExists
+        | Code::PluginRunMemory
+        | Code::PluginRunDeadline
+        | Code::PluginRunFailed
+        | Code::PluginRunOutput
+        | Code::PluginRunHostData
+        | Code::PluginRunWrites
+        | Code::PluginRunDepth
+        | Code::PluginRunCustomised
+        | Code::PluginProtected
+        | Code::PluginUndeclaredWrite
+        | Code::PluginPrinted
+        | Code::PluginCustomised => starlark::starlark(code),
         Code::PluginTooLarge => {
             "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
         }

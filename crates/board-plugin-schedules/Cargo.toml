@@ -11,12 +11,12 @@ rust-version.workspace = true
 board-model.workspace = true
 board-ops.workspace = true
 board-plugin.workspace = true
-croner.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+board-plugin-code.workspace = true
 board-validate.workspace = true
 
 [lints]

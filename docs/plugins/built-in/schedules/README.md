@@ -5,7 +5,10 @@ plugin stores schedules and their runs as records, `schedules/schedule/v1`
 at `/schedules/<name>` and `schedules/run/v1` at
 `/schedules/<name>/runs/<yyyymmddThhmmssZ>`, and computes which schedules
 are due when asked. plugins/schedules/README.md lists their fields,
-capabilities and codes.
+capabilities and codes. Its capabilities run from shipped starlark code,
+`crates/board-plugin-schedules/main.star`, while its manifest, schemas and
+types stay in Rust; a board can copy and customise the code
+(docs/plugins/starlark.md).
 
 ## Board expresses, a harness fires
 
@@ -18,21 +21,20 @@ are only added.
 
 ## Slots
 
-`crates/board-plugin-schedules/src/slots.rs` reads a cadence. A cron
-expression's matches come from croner, built without a date library. The
-plugin gives croner wall times through `board_model::Zone`, which reads
-jiff's copy of the IANA zone database, so jiff stays a dependency of the
-crates deny.toml names alone. A daily `0 9 * * *` in `Europe/London` falls
-at 09:00 local time on both sides of a change of daylight saving. A wall
-time the clock skips falls at the jump, and one it repeats falls at its
+`slots_of` in `main.star` reads a cadence. A cron's slots come from
+`time.cron` and `time.latest`, which find its matches with croner, built
+without a date library, over wall times from `board_model::Zone`, which reads
+jiff's copy of the IANA zone database. A daily `0 9 * * *` in `Europe/London`
+falls at 09:00 local time on both sides of a change of daylight saving. A
+wall time the clock skips falls at the jump, and one it repeats falls at its
 first instant. An interval's slots are whole intervals from `from`, and a
-one-shot has one slot. A cron needs its `tz`, so every machine that reads
-the board finds the same slots, and the plugin reads no zone from the
-machine. A cron that matches no date, searched from 2000, is refused.
+one-shot has one slot. A cron needs its `tz`, so every machine that reads the
+board finds the same slots, and the plugin reads no zone from the machine. A
+cron that matches no date, searched from 2000, is refused.
 
 ## States and the latest run
 
-`crates/board-plugin-schedules/src/state.rs` judges a schedule at a moment.
+`judge` in `main.star` judges a schedule at a moment.
 A run counts only when it ran at or before the moment, and the latest slot
 counts as run when a counted run's `due` is that slot or later, whatever its
 outcome. A schedule before its first slot is ok. The latest run is the

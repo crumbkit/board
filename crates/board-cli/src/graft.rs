@@ -300,6 +300,9 @@ pub(crate) fn enabled(board: &Board, plugins: Option<&Path>) -> (Vec<Grafted>, V
                 Code::PluginNotInstalled,
                 entry.name
             )),
+            // A board's own plugin runs through `board plugin run`, and
+            // `plugin_list` lists none.
+            PluginState::Starlark => {}
         }
     }
     (grafted, notes)

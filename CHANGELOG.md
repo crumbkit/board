@@ -20,6 +20,31 @@
   which names the repository of a pull request or issue given by URL, and
   the mod checks the boundary of that repository.
 
+- A plugin's capabilities can be starlark code that Board runs in its own
+  process, with no files, processes, network or credentials, within a 64
+  MiB heap, a 2 s deadline (up to 30 s by the capability's `timeout`), a
+  30 s ceiling on the whole call that its nested starlark calls share, 128
+  levels of nesting in a value Board writes, and limits on source, host
+  data, writes and output (docs/plugins/starlark.md). These limits catch
+  honest mistakes and are not a security boundary; a plugin is reviewed
+  before its code is written to a board. The schedules plugin's `add`,
+  `ran` and `due` now run from shipped starlark code and answer as before.
+  `board plugin copy --name schedules` copies that code into the board to
+  customise; calls then run the copy and warn `board::plugin::customised`
+  with its blob, and removing `/plugins/schedules/` restores the shipped
+  code. `board plugin check` parses a plugin's code and checks each
+  capability is defined, and `board plugin run` runs a board's own plugin.
+  `board plugin list` shows each such plugin's blob.
+- A plugin's starlark code never reads or writes `.board/`, `/effects/` or
+  `/orders/`, or writes a type the plugin does not declare. Each commit a
+  plugin's code makes ends with a `Board-Plugin: <name>@<blob>` trailer.
+  The new refusal and warning codes are `board::plugin::code_invalid`,
+  `code_missing`, `code_exists`, `run_memory`, `run_deadline`,
+  `run_failed`, `run_output`, `run_host_data`, `run_writes`, `run_depth`,
+  `run_customised`, `protected`, `undeclared_write`, `printed` and
+  `customised`.
+- The first command after the upgrade builds a new index, since
+  `board/plugin/v1` is a known record type; nothing needs running by hand.
 - `board upgrade apply` enables the `workflow` plugin on a board whose
   `min_board` is below 0.1.11, the first release that ships it, because
   the handoff skill reads its steps from `workflow`. No board needs a

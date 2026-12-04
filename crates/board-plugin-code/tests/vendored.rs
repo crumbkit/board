@@ -1,0 +1,194 @@
+//! The vendored starlark is the release the patches were written for, with
+//! exactly the patches docs/plugins/starlark/upkeep.md describes. A change
+//! to either patch must change the digest here in the same commit.
+
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+const TRIM_SHA256: &str = "cec979678a3712570dfb91c75994a46aeed89abe3de50470e0b05d09817c0cc8";
+const CAP_SHA256: &str = "0dd8908301e50167f8031c7f65fac92a401b6a245e8f8375e28e6b228160be35";
+
+/// Each vendored file a patch changes or adds, with its SHA-256, so a file
+/// cannot drift from the patches that record it. Regenerate a patch from
+/// the files after changing one, then update both digests.
+const PATCHED: [(&str, &str); 25] = [
+    (
+        "starlark-0.14.3/Cargo.toml",
+        "2b938411973689aff4453f9c00fdf63aaae364fbaaed458a5c055378ebebc075",
+    ),
+    (
+        "starlark-0.14.3/src/any.rs",
+        "48b89d245400d6c75c193174a6499f738058090c1efaf722ccc77b569d53d22f",
+    ),
+    (
+        "starlark-0.14.3/src/debug.rs",
+        "212a773cb0158a15b5138b36a56190b147d2c4f59d5fb549ef7b4647b741f7c2",
+    ),
+    (
+        "starlark-0.14.3/src/eval.rs",
+        "d2bfa4a67d8aac1d0061c6fc76a897c14f0159a1fc0b3bcf8fb67710016c55e7",
+    ),
+    (
+        "starlark-0.14.3/src/eval/bc/instr_impl.rs",
+        "5497052756020e5090905c02b71476e004204425dde1c7d5044358de18fa8b94",
+    ),
+    (
+        "starlark-0.14.3/src/lib.rs",
+        "b3e8c6a667ae332bd8d38aff20170d836e2a40caad09c346797ce560cedd7871",
+    ),
+    (
+        "starlark-0.14.3/src/stdlib/breakpoint.rs",
+        "5b7b36331ad11d6198adc330f0b6ed9527ad324a76322a0943ab5f109d5195c0",
+    ),
+    (
+        "starlark-0.14.3/src/values.rs",
+        "c8fc9ee7adf1db4480e8cd463eb185aced9e6f870ccad3a411a43ac51bd46559",
+    ),
+    (
+        "starlark-0.14.3/src/values/layout/heap/arena.rs",
+        "250ad52adf9e742bd285c4fda510d141b4ab34d9b65dfb6f919ed133c98f214d",
+    ),
+    (
+        "starlark-0.14.3/src/values/layout/value.rs",
+        "c185568e58c2b6d37cbf3541e09473c662277e9c25b56e41eea5bba8db00ae99",
+    ),
+    (
+        "starlark-0.14.3/src/values/memory_limit.rs",
+        "0dc9ba9cd8d6452a77b4b72ae9eaa4ef7c0456696100836b027c134e304f0de0",
+    ),
+    (
+        "starlark-0.14.3/src/values/repeat_limit.rs",
+        "20bed692635f9294e3f879f5e74b33dfd672c28bd663c86bfa7ab37f11606e7b",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/bytes/value.rs",
+        "28f21497230164d69b4017102b2a49db712ee96d1b487bf46eb55b7650ad515e",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/dict/globals.rs",
+        "27b024f326fa75b54600631fe8f1c6ca17210e44ce0448eac115a60a58722f5d",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/dict/methods.rs",
+        "27f778dda68e252a1da2f3dce02add83378aef0172d361181398ef226bcf584a",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/dict/value.rs",
+        "785ac7f3a458433abf647ede5c30a99eb912fc1bb7c9b488030de161f3159e95",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/list/value.rs",
+        "65f2f161ad7228ae3458431dbbb1c8d0979b2c8224b7285a51ee52798db67f9c",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/set/methods.rs",
+        "bf8e00caadb4c2124d578684feecfbbeac7c1bbf00d3732131b844e82eec9142",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/set/set.rs",
+        "b697da31d6e39a5fc76f3ad8cdc5389b8678461e9d2bf92b0cf476d96341a925",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/set/value.rs",
+        "7a3bd3184672b23dfb4e4296dc8c39ce3067e28552595591e166db29f97880f3",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/string/methods.rs",
+        "272708eec372d213368875ba528b658c45aeb0b2523037093bcf5aad1fe242f3",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/string/str_type.rs",
+        "8cbb3d31023ff1044cb9774305695af4429a5d257d6b9c4844eca92fab2b2666",
+    ),
+    (
+        "starlark-0.14.3/src/values/types/tuple/value.rs",
+        "e0fb8d90c7b76ad54207623675ee97f845ea87b9a501ab0ad0ea8e50e128a426",
+    ),
+    (
+        "starlark_syntax-0.14.2/Cargo.toml",
+        "733fc99b3de90be3da91fd8da1164a99efad4065aa133c3538793a469bb3a3be",
+    ),
+    (
+        "starlark_syntax-0.14.2/src/codemap.rs",
+        "340e58f42990739b0347da943a94ffd8d0915971cb863fef26d03afeb2698fb5",
+    ),
+];
+
+const PATCHES: [&str; 2] = ["patches/trim.diff", "patches/cap.diff"];
+
+fn vendor() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/starlark")
+}
+
+fn digest(relative: &str) -> String {
+    let bytes = std::fs::read(vendor().join(relative)).expect("the file is vendored");
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |hex, byte| hex + &format!("{byte:02x}"))
+}
+
+fn package_version(relative: &str) -> String {
+    let manifest = std::fs::read_to_string(vendor().join(relative)).expect("vendored manifest");
+    let package = manifest
+        .split("[package]")
+        .nth(1)
+        .expect("the manifest has a [package] table");
+    package
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .expect("the package has a version")
+        .trim_matches('"')
+        .to_owned()
+}
+
+#[test]
+fn the_vendored_crates_are_starlark_0_14_3_and_starlark_syntax_0_14_2() {
+    assert_eq!(package_version("starlark-0.14.3/Cargo.toml"), "0.14.3");
+    assert_eq!(
+        package_version("starlark_syntax-0.14.2/Cargo.toml"),
+        "0.14.2"
+    );
+}
+
+#[test]
+fn each_patch_has_its_pinned_digest() {
+    assert_eq!(digest("patches/trim.diff"), TRIM_SHA256);
+    assert_eq!(digest("patches/cap.diff"), CAP_SHA256);
+}
+
+/// The files the patches name after `+++ `, and those they delete.
+fn named_by_patches() -> (Vec<String>, Vec<String>) {
+    let (mut changed, mut deleted) = (Vec::new(), Vec::new());
+    for patch in PATCHES {
+        let text = std::fs::read_to_string(vendor().join(patch)).expect("the patch is vendored");
+        let mut from = None;
+        for line in text.lines() {
+            if let Some(path) = line.strip_prefix("--- ") {
+                from = path.split_once('/').map(|(_, path)| path.to_owned());
+            } else if let Some(path) = line.strip_prefix("+++ ") {
+                match (path, from.take()) {
+                    ("/dev/null", Some(gone)) => deleted.push(gone),
+                    (path, _) => changed.extend(path.split_once('/').map(|(_, p)| p.to_owned())),
+                }
+            }
+        }
+    }
+    changed.sort();
+    changed.dedup();
+    (changed, deleted)
+}
+
+#[test]
+fn each_file_the_patches_change_has_its_pinned_digest_and_each_they_delete_is_gone() {
+    let (changed, deleted) = named_by_patches();
+    let pinned: Vec<String> = PATCHED.iter().map(|(path, _)| (*path).to_owned()).collect();
+    assert_eq!(changed, pinned);
+    for (path, sha256) in PATCHED {
+        assert_eq!(digest(path), sha256, "{path}");
+    }
+    assert_eq!(deleted.len(), 4, "trim.diff deletes four files");
+    for path in deleted {
+        assert!(!vendor().join(&path).exists(), "{path}");
+    }
+}

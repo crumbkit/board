@@ -32,6 +32,10 @@ pub(crate) fn plugin_list(printer: Printer, report: &PluginListReport, page: &Pa
 /// the JSON keeps the order it had when each row was a JSON object.
 #[derive(Serialize, JsonSchema)]
 struct Listed {
+    /// The git blob of the plugin's starlark source: the board's copy, else
+    /// the source Board ships; left out for a plugin without starlark code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blob: Option<String>,
     /// An installed plugin's capabilities, each as an MCP Tool object.
     #[serde(skip_serializing_if = "Option::is_none")]
     capabilities: Option<Vec<Value>>,
@@ -81,7 +85,7 @@ impl Listed {
         let status = Health(code.map_or(Status::Ok, Status::Degraded));
         let manifest = match &plugin.state {
             PluginState::Installed(manifest) => Some(manifest),
-            PluginState::BadManifest(_) | PluginState::NotInstalled => None,
+            PluginState::BadManifest(_) | PluginState::NotInstalled | PluginState::Starlark => None,
         };
         let offers: Vec<String> = (manifest.iter())
             .flat_map(|manifest| &manifest.capabilities)
@@ -103,6 +107,7 @@ impl Listed {
             },
         );
         Self {
+            blob: (plugin.starlark.as_ref()).and_then(|code| code.blob.clone()),
             capabilities: manifest.map(|manifest| {
                 (manifest.capabilities.iter())
                     .map(|offered| {
@@ -117,7 +122,9 @@ impl Listed {
             enabled: plugin.enabled,
             message: match &plugin.state {
                 PluginState::BadManifest(error) => Some(error.to_string()),
-                PluginState::Installed(_) | PluginState::NotInstalled => None,
+                PluginState::Installed(_) | PluginState::NotInstalled | PluginState::Starlark => {
+                    None
+                }
             },
             metadata: manifest.map(|manifest| json!(manifest.metadata)),
             name: plugin.name.clone(),

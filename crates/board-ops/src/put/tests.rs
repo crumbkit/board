@@ -26,6 +26,7 @@ mod new;
 mod parity;
 mod removing;
 mod through;
+mod trailer;
 mod waiting;
 
 /// The test board, set not to commit: committing is tested on its own,
