@@ -1,9 +1,19 @@
 ---
-name: handoff-records
-description: 'Typed handoff, research, retro and role-state records, each current or superseded. Use it only where `board plugin list` shows handoff enabled; elsewhere the home handoff skill applies.'
+name: handoff
+description: 'Hand work off so nothing lives only in a session, and keep typed handoff, research, retro and role-state records. Use it when a session finishes, stops, nears a limit or is asked to hand off.'
 ---
 
-# handoff-records
+# handoff
+
+## Steps
+
+The steps of a handoff are this skill's workflow, which a board may
+replace with its own at `/flows/skills/handoff`. The `board-workflow` mod
+adds them to the session when this skill loads, naming where they came
+from. Without the mod, `board workflow for-skill --skill handoff` prints
+them.
+
+## Records
 
 A handoff, a research report, a retro or a role's state is a Markdown file
 whose frontmatter is a `handoff/doc/v1` record. It lies beside its subject,
@@ -13,11 +23,11 @@ role is `current`; the ones it replaced are `superseded` and name it in
 
 The `board handoff` commands work only in a board whose `board plugin list`
 shows `handoff` enabled. Elsewhere they are refused with
-`board::plugin::not_enabled`; follow the home's own handoff skill there.
-Enabling the plugin is the owner's step, so never run `board plugin enable
-handoff` yourself.
+`board::plugin::not_enabled`; record state there as the workflow's steps
+say, without a handoff record. Enabling the plugin is the owner's step, so
+never run `board plugin enable handoff` yourself.
 
-## Read the current one
+### Read the current one
 
 - `board handoff show --subject /projects/lead --role lead` prints the
   current lead handoff with its body. Leave out `--role` to read the record
@@ -31,10 +41,10 @@ handoff` yourself.
 - A file an old resume line names, such as `/projects/lead/handoff.md`, may
   be superseded. Its frontmatter's `superseded_by` names the record to read.
 
-## Write one
+### Write one
 
 Write with `board handoff write` only where `board plugin list` shows
-`handoff` enabled; otherwise record state as the home's handoff skill says.
+`handoff` enabled; otherwise record state as the workflow's steps say.
 
 ```bash
 board handoff write --kind handoff --subject /projects/lead --role lead \
@@ -60,7 +70,7 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
   records in `/tasks/fix/`. The record names the subject as given, and
   `/tasks/fix.md` and `/tasks/fix` find the same records.
 
-## Adopt plain files
+### Adopt plain files
 
 `board handoff adopt --path <file> --dry-run` prints the frontmatter each
 file would gain and the records each commit would mark superseded, and
@@ -90,7 +100,7 @@ writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
 - A file that already has typed frontmatter is skipped, so running adopt
   again is safe.
 
-## Codes that need judgement
+### Codes that need judgement
 
 A refusal's or warning's message names its next step. These need more:
 

@@ -1,6 +1,6 @@
 ---
 name: changes
-description: 'Walks one change to a repository from its plan to its pull request and gathers every record it produces. Use it to start, resume or list work on a repository the board mounts.'
+description: 'Walks one change to a repository from its plan to its pull request and gathers its records. Use it to start, resume or list work on a repository the board mounts, or for a /flow request.'
 ---
 
 # changes
@@ -86,10 +86,24 @@ directly, and it commits and pushes only to `proto/<name>`.
 
 ## Runs
 
-To run a change to a stop, run `board -C <board> changes run --path
-/changes/<name>` with `--through` or `--until` a phase and `--inline true`,
-and follow the returned brief's `steps` and `stopping`. An agent never
-moves its own stop. The README's "Runs" section has the rest.
+To run a change to a stop, such as on a "/flow" request, make one
+`board -C <board> changes run` call with `--inline true` and follow the
+returned brief's `steps` and `stopping`. Start new work with
+`--mount /repos/<name> --title '<title>'` (`board ls /repos` lists the
+mounts), or resume a change with `--path /changes/<name>`. Read the
+request's words as flags:
+
+- "plan this and stop" is `--through plan`.
+- "up to review" or "until review" is `--until review`.
+- "small: <title>" is `--flow small`, with that flow's own stop.
+- "write a flow" is `--flow flow-authoring`, with `--mount /` or the mount
+  of the repository the flow is for.
+- A request that names no phase leaves the stop out, so the change's or
+  the flow's stop holds.
+
+When `stop.reached` is true, record `changes stop --reason reached` and
+report to the person. An agent never moves its own stop. The README's
+"Runs" section has the rest.
 
 ## Flows
 

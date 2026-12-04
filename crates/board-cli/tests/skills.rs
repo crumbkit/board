@@ -275,6 +275,26 @@ fn install_removes_a_board_folder_for_a_skill_it_does_not_ship_and_leaves_others
 }
 
 #[test]
+fn board_no_longer_ships_the_flow_skill_and_install_removes_an_installed_copy() {
+    let home = Scenario::new();
+    let (code, listed) = skills(&home, "list", &[]);
+    assert_eq!(code, 0);
+    let names: Vec<String> = states(&listed).into_iter().map(|(name, _)| name).collect();
+    assert!(!names.contains(&"flow".to_owned()), "{names:?}");
+
+    home.write(
+        "skills/flow/.board-skill",
+        Item::File("board 0.1.10 flow\n"),
+    )
+    .write("skills/flow/SKILL.md", Item::File("flow\n"));
+    let (code, installed) = skills(&home, "install", &[]);
+    assert_eq!(code, 0);
+    assert_eq!(state_of(&installed, "flow"), "removed");
+    assert!(!path(&home, "skills/flow").exists());
+    assert!(path(&home, "skills/changes/SKILL.md").is_file());
+}
+
+#[test]
 fn a_copy_of_a_skill_under_another_name_or_a_folder_with_an_unnamed_marker_is_listed_and_kept() {
     let home = Scenario::new();
     skills(&home, "install", &[]);

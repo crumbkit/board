@@ -61,4 +61,6 @@ pub const BUILT_IN: BuiltIn = BuiltIn(&[
     &board_plugin_tasks::Tasks,
     #[cfg(feature = "topics")]
     &board_plugin_topics::Topics,
+    #[cfg(feature = "workflow")]
+    &board_plugin_workflow::Workflow,
 ]);

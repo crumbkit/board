@@ -101,21 +101,75 @@ fn write_fills_what_it_knows_writes_beside_the_subject_and_prints_the_path() {
     assert_eq!(board.checked(path), codes(&[(path, None)]));
 }
 
+/// Runs `board skills install` into `skills` with `more` after it.
+fn install(board: &Fixture, skills: &Path, more: &[&str]) -> Output {
+    let arguments = [
+        &[
+            "--json",
+            "skills",
+            "install",
+            "--dir",
+            skills.to_str().unwrap(),
+        ],
+        more,
+    ]
+    .concat();
+    board.run(&arguments)
+}
+
 #[test]
-fn skills_install_beside_a_home_handoff_skill_that_is_not_boards_writes_handoff_records() {
+fn skills_install_writes_the_handoff_skill_without_its_workflow_and_removes_handoff_records() {
+    let board = board();
+    let home = Scenario::new();
+    home.write(
+        "skills/handoff-records/.board-skill",
+        Item::File("board 0.1.9 handoff-records\n"),
+    )
+    .write("skills/handoff-records/SKILL.md", Item::File("old\n"));
+    let skills = home.workdir().join("skills");
+    let installed = install(&board, &skills, &[]);
+    assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
+    let report = json(&installed);
+    let state = |name: &str| {
+        let rows = report["data"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["name"] == name).unwrap();
+        row["state"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(state("handoff-records"), "removed");
+    assert_eq!(state("handoff"), "written");
+    assert!(!skills.join("handoff-records").exists());
+    let ours = std::fs::read_to_string(skills.join("handoff/SKILL.md")).unwrap();
+    assert!(ours.starts_with("---\nname: handoff\n"), "{ours}");
+    assert!(skills.join("handoff/.board-skill").is_file());
+    assert!(!skills.join("handoff/workflow.json").exists());
+}
+
+#[test]
+fn skills_install_refuses_while_a_handoff_folder_lacks_boards_marker_and_admits_one_with_it() {
     let board = board();
     let home = Scenario::new();
     let theirs = "---\nname: handoff\ndescription: 'The home handoff skill.'\n---\n";
     home.write("skills/handoff/SKILL.md", Item::File(theirs));
     let skills = home.workdir().join("skills");
-    let installed = board.run(&["skills", "install", "--dir", skills.to_str().unwrap()]);
-    assert_eq!(installed.code, 0, "{}", text(&installed.stderr));
-    let ours = std::fs::read_to_string(skills.join("handoff-records/SKILL.md")).unwrap();
-    assert!(ours.starts_with("---\nname: handoff-records\n"), "{ours}");
+    let refused = install(&board, &skills, &[]);
+    assert_eq!(refused.code, 1, "{}", text(&refused.stdout));
+    let failure = json(&refused);
+    assert_eq!(failure["code"], "board::skills::not_board", "{failure}");
+    assert_eq!(failure["fields"]["folders"], json!(["handoff"]));
+    assert!(!skills.join("tasks").exists(), "install wrote nothing");
     assert_eq!(
         std::fs::read_to_string(skills.join("handoff/SKILL.md")).unwrap(),
         theirs
     );
+
+    home.write(
+        "skills/handoff/.board-skill",
+        Item::File("board 0.1.9 handoff\n"),
+    );
+    let admitted = install(&board, &skills, &[]);
+    assert_eq!(admitted.code, 0, "{}", text(&admitted.stdout));
+    let ours = std::fs::read_to_string(skills.join("handoff/SKILL.md")).unwrap();
+    assert!(ours.starts_with("---\nname: handoff\n"), "{ours}");
 }
 
 #[test]

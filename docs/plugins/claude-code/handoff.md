@@ -5,8 +5,8 @@ This file holds detail for docs/plugins/claude-code.md. It says when
 
 `board-handoff`, in `plugins/handoff/claude-code/`, tells a session to hand
 off before it runs out of context or account usage. The mod adds no
-capability. Its prompt tells the session to record state in the board as
-the handoff skill says, and to use `board handoff write`, which the
+capability. Its prompt tells the session to load the handoff skill and
+follow its workflow, and to use `board handoff write`, which the
 built-in handoff plugin offers (docs/plugins/built-in/handoff.md), only
 where `board plugin list` shows that plugin enabled. A board that has not
 enabled it refuses the command with `board::plugin::not_enabled`.
@@ -22,7 +22,7 @@ context check that turn, re-arms nothing, and still checks usage.
 
 When the count reaches the param `handoff-context-tokens`, the mod submits one
 prompt that names the count and the limit and tells the session to follow the
-handoff skill now. The session gets this prompt even when it was told about
+handoff workflow now. The session gets this prompt even when it was told about
 account usage earlier. A count back under the limit, as after `/compact`,
 re-arms the prompt. Without a value in the board the limit is 280,000 tokens.
 
