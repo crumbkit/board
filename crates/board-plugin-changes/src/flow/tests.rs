@@ -713,6 +713,137 @@ fn the_small_flow_passes_a_lifecycle_diff_with_a_record_and_refuses_one_without(
     assert_eq!(not_small.status, Status::Pass);
 }
 
+/// The gate of a small change in build over `flow`, whose diff edits
+/// /repos/x/src/gates.rs, with the gate-paths rule listing `listed` of the
+/// diff, or with no gate-paths rule when `listed` is none.
+fn small_over_gate_code(flow: Flow, listed: Option<&[&str]>) -> Vec<crate::gates::Check> {
+    let held: Vec<(&str, &[&str])> = listed
+        .map(|listed| ("/rules/x/gate-paths", listed))
+        .into_iter()
+        .collect();
+    small_with_rules(flow, &held)
+}
+
+/// The gate of a small change in build over `flow`, whose diff edits
+/// /repos/x/src/gates.rs, with each rule of `held` listing its paths of the
+/// diff, and no other rule.
+fn small_with_rules(flow: Flow, held: &[(&str, &[&str])]) -> Vec<crate::gates::Check> {
+    use crate::change::Referenced;
+    use crate::gates::{Observed, gate};
+    let change = crate::change::from_value(json!({
+        "$type": "changes/change/v1", "title": "T", "mount": "/repos/x",
+        "phase": "build", "head": "a3f9c0de1234567890abcdef1234567890abcdef",
+    }))
+    .unwrap();
+    let mut observed = Observed::new(
+        "/changes/t",
+        change,
+        crate::records::Kind::Build,
+        Referenced::default(),
+    );
+    observed.flow = Some(flow);
+    observed.edited = vec!["/repos/x/src/gates.rs".to_owned()];
+    for (rule, listed) in held {
+        observed.controlled.insert(
+            (*rule).to_owned(),
+            Some(listed.iter().map(|each| (*each).to_owned()).collect()),
+        );
+    }
+    gate(&observed)
+}
+
+/// The `not-small` check of `gated`.
+fn not_small(gated: &[crate::gates::Check]) -> &crate::gates::Check {
+    gated.iter().find(|each| each.check == "not-small").unwrap()
+}
+
+/// A small change whose diff edits a file the gate-paths rule lists misses
+/// `not-small` and is sent to the development flow; the same change whose
+/// diff edits no file the rule lists passes.
+#[test]
+fn the_small_flow_misses_not_small_on_a_diff_that_edits_gate_code_and_passes_one_elsewhere() {
+    use crate::gates::Status;
+    let small = || shipped("small").unwrap();
+    let touched = small_over_gate_code(small(), Some(&["/repos/x/src/gates.rs"]));
+    let check = not_small(&touched);
+    assert_eq!(check.status, Status::Missing);
+    assert_eq!(
+        check.detail,
+        "the change's diff edits files that /rules/x/ui-paths or /rules/x/data-paths or \
+         /rules/x/gate-paths list: /repos/x/src/gates.rs"
+    );
+    let remedy = check.remedy.as_deref().unwrap();
+    assert!(remedy.contains("UI, data or gate path"), "{remedy}");
+    assert!(
+        remedy.contains("board changes reflow --path /changes/t --flow development"),
+        "{remedy}"
+    );
+    let elsewhere = small_over_gate_code(small(), Some(&[]));
+    assert_eq!(not_small(&elsewhere).status, Status::Pass);
+}
+
+/// With no gate-paths rule, nor a UI or data rule, `not-small` passes and
+/// its detail names the gate-paths rule among those it could not find.
+#[test]
+fn the_small_flow_passes_not_small_with_no_gate_paths_rule_and_names_the_missing_rule() {
+    use crate::gates::Status;
+    let gated = small_over_gate_code(shipped("small").unwrap(), None);
+    let check = not_small(&gated);
+    assert_eq!(check.status, Status::Pass);
+    assert!(
+        check.detail.contains("/rules/x/gate-paths"),
+        "{}",
+        check.detail
+    );
+}
+
+/// With the UI and data rules held but no gate-paths rule, `not-small`
+/// passes and its detail names the missing gate-paths rule and the rules
+/// it read; with all three held it passes with an empty detail.
+#[test]
+fn the_small_flow_passes_not_small_with_only_the_gate_paths_rule_missing_and_names_it() {
+    use crate::gates::Status;
+    let held: [(&str, &[&str]); 2] = [("/rules/x/ui-paths", &[]), ("/rules/x/data-paths", &[])];
+    let gated = small_with_rules(shipped("small").unwrap(), &held);
+    let check = not_small(&gated);
+    assert_eq!(check.status, Status::Pass);
+    assert_eq!(
+        check.detail,
+        "no rule /rules/x/gate-paths or /repos/x/rules/gate-paths exists, so the check reads \
+         paths only from /rules/x/ui-paths and /rules/x/data-paths"
+    );
+    let all: [(&str, &[&str]); 3] = [
+        ("/rules/x/ui-paths", &[]),
+        ("/rules/x/data-paths", &[]),
+        ("/rules/x/gate-paths", &[]),
+    ];
+    let gated = small_with_rules(shipped("small").unwrap(), &all);
+    let check = not_small(&gated);
+    assert_eq!(check.status, Status::Pass);
+    assert_eq!(check.detail, "");
+}
+
+/// The stored small version changes started before `not-small` read the
+/// gate-paths rule follow: it keeps its version path and passes a diff
+/// that edits gate code, and the shipped small flow has a new version.
+#[test]
+fn the_stored_small_flow_before_gate_paths_keeps_its_version_and_passes_a_gate_code_diff() {
+    use crate::gates::Status;
+    let text = include_str!("flows-md/small-0b39c5bf5b539665.json");
+    let value: serde_json::Value = serde_json::from_str(text).unwrap();
+    schema().validate(&value).unwrap();
+    let stored: Flow = serde_json::from_str(text).unwrap();
+    assert_eq!(problems(&stored, false), []);
+    let path = board_model::flow_version("small", &value);
+    assert_eq!(path, "/flows/small/0b39c5bf5b539665");
+    assert_eq!(version_path(&stored), path);
+    let shipped = shipped("small").unwrap();
+    assert_ne!(version_path(&shipped), path);
+    assert_eq!(problems(&shipped, false), []);
+    let gated = small_over_gate_code(stored, Some(&["/repos/x/src/gates.rs"]));
+    assert_eq!(not_small(&gated).status, Status::Pass);
+}
+
 /// Each built-in plugin's name and its capabilities' names, read from the
 /// `board plugin list --json` golden that board-cli's help test checks
 /// against the built binary.
@@ -726,7 +857,10 @@ fn built_in_capabilities() -> Vec<(String, Vec<String>)> {
             .map(|each| each["name"].as_str().unwrap().to_owned())
             .collect()
     };
+    // A board's own plugin with only starlark code lists no capabilities,
+    // and no flow calls it, so only the built-in plugins are read.
     (listed["data"].as_array().unwrap().iter())
+        .filter(|plugin| plugin["capabilities"].is_array())
         .map(|plugin| {
             let name = plugin["name"].as_str().unwrap().to_owned();
             (name, names(&plugin["capabilities"]))

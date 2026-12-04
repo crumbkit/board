@@ -368,6 +368,13 @@ pub struct Staged {
 /// # Panics
 ///
 /// Never: hashing bytes in memory reads no stream.
+/// The id git gives a blob of `bytes` in a repository of git's default
+/// object format, SHA-1, which `board init` makes. `board plugin list`
+/// outside any board names shipped starlark code by it.
+pub fn default_blob_id(bytes: &[u8]) -> ObjectId {
+    blob_id(gix::hash::Kind::Sha1, bytes)
+}
+
 pub(crate) fn blob_id(kind: gix::hash::Kind, bytes: &[u8]) -> ObjectId {
     let id = gix::objs::compute_hash(kind, gix::objs::Kind::Blob, bytes)
         .expect("hashing bytes in memory reads no stream, so it cannot fail");

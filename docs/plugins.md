@@ -94,12 +94,12 @@ board's rules. Breaking any of these is `board::plugin::bad_manifest`.
 ## Finding plugins
 
 `board plugin list` prints every installed plugin, its capabilities, and
-whether the board enables it. It exits 1 when an install is broken, an
-enabled plugin is not installed, or an enabled plugin's schema is missing or
-differs. `board plugin find` lists the capabilities of
-working installs, filtered by capability name or by a `_meta` value.
-[plugins/finding.md](plugins/finding.md) gives their columns, filters and
-exit codes.
+whether the board enables it, and `board plugin find` lists the capabilities
+of working installs. [plugins/calling/finding.md](plugins/calling/finding.md)
+gives their columns, filters and exit codes. A plugin's capabilities can be
+starlark code Board runs itself: shipped by a built-in plugin, copied into a
+board to customise, or the board's own
+([plugins/starlark.md](plugins/starlark.md)).
 
 Only enabled plugins can be called: naming one that is installed but not
 enabled is `board::plugin::not_enabled`. `board call --capability <name>` calls
@@ -190,7 +190,7 @@ Board shows its last 64 KiB when the call fails. A call has 30 seconds, or its
 capability's `timeout`, and 16 MiB of stdout; past either, Board stops the
 plugin with `board::plugin::timeout` or `board::plugin::too_large`. A `run`
 command must `exec` its final program or forward SIGTERM.
-[plugins/processes.md](plugins/processes.md) has the detail.
+[plugins/calling/processes.md](plugins/calling/processes.md) has the detail.
 
 A plugin calls another plugin only through `board call`, and reads Board's
 `entries` only through `board query`, run as a child with its working directory

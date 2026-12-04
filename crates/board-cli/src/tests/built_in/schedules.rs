@@ -409,6 +409,39 @@ fn add_refuses_a_name_that_exists_and_replaces_it_when_asked() {
 }
 
 #[test]
+fn add_writes_a_schedule_whose_record_is_gone_but_whose_runs_remain_and_refuses_one_that_exists() {
+    let board = board();
+    let flags = [
+        "--name",
+        "sweep",
+        "--summary",
+        "Again.",
+        "--at",
+        "2026-12-01T09:00:00Z",
+        "--grace",
+        "1h",
+        "--prompt",
+        "Sweep.",
+    ];
+    board.write(
+        "schedules/sweep/runs/20261201T090100Z.json",
+        &run(
+            "sweep",
+            "2026-12-01T09:00:00Z",
+            "2026-12-01T09:01:00Z",
+            "ok",
+            &json!({}),
+        ),
+    );
+    let output = board.call("schedules.add", &flags);
+    assert_eq!(output["path"], "/schedules/sweep", "{output}");
+    let record: Value = serde_json::from_str(&board.read("schedules/sweep.json")).unwrap();
+    assert_eq!(record["summary"], "Again.");
+    let refused = board.refusal("schedules.add", &flags);
+    assert_eq!(refused["code"], "schedules::schedule::exists", "{refused}");
+}
+
+#[test]
 fn ran_refuses_a_schedule_that_is_missing_and_records_a_run_of_one_that_exists() {
     let board = board();
     let refused = board.refusal(
@@ -753,6 +786,27 @@ fn apply_files_one_task_for_a_missed_schedule_none_again_and_closes_it_after_a_r
 }
 
 #[test]
+fn apply_opens_a_task_for_each_of_three_missed_schedules_and_reports_success() {
+    // board-plugin-code's test
+    // time_the_host_spends_answering_does_not_count_against_the_deadline
+    // proves that the time tasks.add takes does not count against the
+    // deadline; this test shows that apply opens one task for each schedule.
+    let board = board();
+    for index in 0..3 {
+        board.write(
+            &format!("schedules/once{index}.json"),
+            &daily(&json!({"cadence": {"at": "2026-11-30T09:00:00Z"}})),
+        );
+    }
+    // Each task the apply opens is then a commit, as in a person's board.
+    board.committing();
+    let applied = board.due_at("2026-11-30T11:30:00Z", &["--apply", "true"]);
+    let opened = applied["applied"]["opened"].as_array().unwrap();
+    assert_eq!(opened.len(), 3, "{applied}");
+    assert_eq!(applied["applied"]["failures"], json!([]), "{applied}");
+}
+
+#[test]
 fn apply_reports_a_task_it_could_not_file_and_files_it_when_tasks_can_be_written() {
     let board = Fixture::enabling(&["schedules"]);
     board.write("schedules/late.json", &daily(&json!({})));
@@ -867,4 +921,81 @@ fn ran_refuses_a_schedule_that_cannot_be_read_and_records_a_run_once_it_is_fixed
             .starts_with("/schedules/sweep/runs/"),
         "{output}"
     );
+}
+
+#[test]
+fn each_write_the_shipped_code_makes_is_committed_with_a_trailer_naming_schedules() {
+    let board = board();
+    board.committing();
+    board.call(
+        "schedules.add",
+        &[
+            "--name",
+            "sweep",
+            "--summary",
+            "Sweep.",
+            "--at",
+            "2026-12-01T09:00:00Z",
+            "--grace",
+            "1h",
+            "--prompt",
+            "Sweep.",
+        ],
+    );
+    let message = board.message();
+    assert!(
+        message.contains("\n\nBoard-Plugin: schedules@"),
+        "{message}"
+    );
+    board.call(
+        "schedules.ran",
+        &[
+            "--schedule",
+            "/schedules/sweep",
+            "--outcome",
+            "ok",
+            "--due",
+            "2026-12-01T09:00:00Z",
+        ],
+    );
+    let message = board.message();
+    assert!(
+        message.contains("\n\nBoard-Plugin: schedules@"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_remixed_copy_files_a_task_from_due_apply_with_a_warning_naming_its_blob() {
+    let board = four();
+    let copied = board.run(&["--json", "plugin", "copy", "--name", "schedules"]);
+    assert_eq!(copied.code, 0, "{}", text(&copied.stdout));
+    let source = board.read("plugins/schedules/main.star");
+    let remix = format!("{source}\n# Remixed.\n");
+    board.write("plugins/schedules/main.star", &remix);
+    let at = "2026-11-30T11:30:00Z";
+    let applied = board.run(&[
+        "--json",
+        "call",
+        "schedules.due",
+        "--at",
+        at,
+        "--apply",
+        "true",
+    ]);
+    assert_eq!(applied.code, 0, "{}", text(&applied.stdout));
+    let filed = json(&applied);
+    assert_eq!(
+        filed["data"]["output"]["applied"]["opened"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "{filed}"
+    );
+    let warned = text(&applied.stderr);
+    assert!(warned.contains("board::plugin::customised"), "{warned}");
+    let blob = board.board.blob(&remix).to_string();
+    assert!(warned.contains(&format!("(blob {blob})")), "{warned}");
+    assert!(!warned.contains("tier"), "{warned}");
 }

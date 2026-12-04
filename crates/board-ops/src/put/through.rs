@@ -88,6 +88,7 @@ impl Board {
         // path the put lands in there.
         mounted.ask_as(self.asker.clone());
         mounted.bulk.clone_from(&self.bulk);
+        mounted.traced.clone_from(&self.traced);
         mounted.mend.clone_from(&self.mend);
         // Refuses a `follow` that names nothing, as `mount update` does.
         let pin = self.repositories().pin(mount)?;

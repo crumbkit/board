@@ -646,8 +646,8 @@ fn manifest() -> Value {
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
         "description": "Walks one change to a repository from its plan to its pull request and \
-            gathers every record it produces. Use it to start, resume or list work on a \
-            repository the board mounts.",
+            gathers its records. Use it to start, resume or list work on a repository the \
+            board mounts, or for a /flow request.",
         "metadata": {"area": "delivery"},
         "types": [
             amend::AmendmentRecord::TYPE,

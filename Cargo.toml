@@ -9,6 +9,7 @@ members = [
     "crates/board-plugin-autosync",
     "crates/board-plugin-boundary",
     "crates/board-plugin-changes",
+    "crates/board-plugin-code",
     "crates/board-plugin-evals",
     "crates/board-plugin-foreign",
     "crates/board-plugin-github",
@@ -33,6 +34,7 @@ members = [
     "crates/board-plugin-share",
     "crates/board-plugin-tasks",
     "crates/board-plugin-topics",
+    "crates/board-plugin-workflow",
     "crates/board-plugins",
     "crates/board-repos",
     "crates/board-scenario",
@@ -44,6 +46,9 @@ members = [
     "crates/board-validate",
     "xtask",
 ]
+# vendor/ holds third-party crates that [patch.crates-io] points at; they are
+# not workspace members, so the workspace lints and gates do not apply to them.
+exclude = ["vendor"]
 resolver = "3"
 
 [workspace.package]
@@ -67,6 +72,7 @@ board-plugin-artifacts = { path = "crates/board-plugin-artifacts", version = "0.
 board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.0" }
 board-plugin-boundary = { path = "crates/board-plugin-boundary", version = "0.0.0" }
 board-plugin-changes = { path = "crates/board-plugin-changes", version = "0.0.0" }
+board-plugin-code = { path = "crates/board-plugin-code", version = "0.0.0" }
 board-plugin-evals = { path = "crates/board-plugin-evals", version = "0.0.0" }
 board-plugin-foreign = { path = "crates/board-plugin-foreign", version = "0.0.0" }
 board-plugin-github = { path = "crates/board-plugin-github", version = "0.0.0" }
@@ -91,6 +97,7 @@ board-plugin-service-map = { path = "crates/board-plugin-service-map", version =
 board-plugin-share = { path = "crates/board-plugin-share", version = "0.0.0" }
 board-plugin-tasks = { path = "crates/board-plugin-tasks", version = "0.0.0" }
 board-plugin-topics = { path = "crates/board-plugin-topics", version = "0.0.0" }
+board-plugin-workflow = { path = "crates/board-plugin-workflow", version = "0.0.0" }
 board-plugins = { path = "crates/board-plugins", version = "0.0.0" }
 board-scenario = { path = "crates/board-scenario", version = "0.0.0" }
 board-serve = { path = "crates/board-serve", version = "0.0.0" }
@@ -118,9 +125,9 @@ crumbkit-durable = "0.6.0"
 clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # board serve compares the per-launch token in constant time.
 constant_time_eq = "0.6.1"
-# The schedules plugin reads cron expressions and finds their slots. Without
-# default features it brings no date library: the plugin gives it wall times
-# through board-model, which owns jiff.
+# board-plugin-code's `time.cron` reads cron expressions and finds their
+# slots. Without default features it brings no date library: it is given wall
+# times through board-model, which owns jiff.
 croner = { version = "5.0.1", default-features = false, features = ["std"] }
 # board serve's per-launch token. gix already brings this version in.
 getrandom = "0.3.4"
@@ -188,6 +195,11 @@ sysctl = "0.7.1"
 # `board ui` stops on a flag that SIGINT, SIGTERM and SIGHUP set, with no
 # async runtime and no unsafe code.
 signal-hook = { version = "0.4.4", default-features = false }
+# Plugin code is Starlark, run by the trimmed and memory-capped copy in
+# vendor/starlark that [patch.crates-io] below selects. The version is exact
+# because the patches in vendor/starlark/patches apply to this release only;
+# only board-plugin-code depends on it (deny.toml).
+starlark = "=0.14.3"
 # float_roundtrip parses floats exactly rounded, so a number Board reads back
 # from its own output keeps its value; the default parse is approximate.
 serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
@@ -225,6 +237,12 @@ mod_module_files = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
 
+# The trimmed starlark copy: vendor/starlark/patches/trim.diff and cap.diff
+# applied to the crates.io sources, trim first.
+[patch.crates-io]
+starlark = { path = "vendor/starlark/starlark-0.14.3" }
+starlark_syntax = { path = "vendor/starlark/starlark_syntax-0.14.2" }
+
 # `cargo xtask profile` builds board as release does, with line tables so
 # samply can name each frame's function and line.
 [profile.profiling]
@@ -251,4 +269,13 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.zlib-rs]
+opt-level = 3
+
+# Plugin code's limit tests run each memory probe until the heap cap stops
+# it. Unoptimised, the interpreter is too slow to reach 64 MiB before the 2 s
+# deadline, so the tests would prove the deadline instead of the cap.
+[profile.dev.package.starlark]
+opt-level = 3
+
+[profile.dev.package.starlark_syntax]
 opt-level = 3

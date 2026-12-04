@@ -93,12 +93,14 @@ pub struct PluginListReport {
 impl PluginListReport {
     /// The plugins built into Board and those in `plugins`, a plugins
     /// directory, as `plugin list` lists them where no board opens: each
-    /// with `enabled` false, in name order.
+    /// with `enabled` false and its shipped starlark code, in name order.
     pub fn unopened(built_in: BuiltIn, plugins: Option<&Path>) -> Result<Self, DiscoveryError> {
         let listed = (offered(built_in, plugins)?.into_iter())
             .map(|installed| entry(installed, false, Vec::new()))
             .collect();
-        Ok(Self { plugins: listed })
+        let mut report = Self { plugins: listed };
+        report.coded(crate::starlark::shipped_codes(built_in));
+        Ok(report)
     }
 
     /// Whether any plugin is broken or missing.
@@ -119,6 +121,8 @@ pub struct PluginEntry {
     /// Each schema an enabled plugin ships that the board lacks, holds
     /// differently or cannot read, in the manifest's order.
     pub schemas: Vec<SchemaProblem>,
+    /// Its starlark code, when it has any.
+    pub starlark: Option<crate::starlark::Starlark>,
 }
 
 /// A schema the board should hold for an enabled plugin.
@@ -157,15 +161,21 @@ pub enum PluginState {
     Installed(Manifest),
     BadManifest(ManifestError),
     NotInstalled,
+    /// A board's own plugin, which has starlark code and no manifest.
+    Starlark,
 }
 
 impl PluginEntry {
     pub fn code(&self) -> Option<Code> {
+        if let Some(problem) = self.starlark.as_ref().and_then(|code| code.problem) {
+            return Some(problem);
+        }
         match &self.state {
             PluginState::Installed(_) if self.shadows.is_some() => Some(Code::PluginDuplicate),
             PluginState::Installed(_) => self.schemas.first().map(|problem| problem.code),
             PluginState::BadManifest(error) => Some(error.code()),
             PluginState::NotInstalled => Some(Code::PluginNotInstalled),
+            PluginState::Starlark => None,
         }
     }
 }
@@ -237,6 +247,7 @@ fn entry(installed: Installed, enabled: bool, schemas: Vec<SchemaProblem>) -> Pl
             Err(error) => PluginState::BadManifest(error),
         },
         schemas,
+        starlark: None,
     }
 }
 
@@ -258,7 +269,7 @@ fn found(
                     enabled: plugin.enabled,
                 })
             }
-            PluginState::BadManifest(_) | PluginState::NotInstalled => None,
+            PluginState::BadManifest(_) | PluginState::NotInstalled | PluginState::Starlark => None,
         })
         .collect();
     PluginFindReport { plugins: found }
@@ -310,6 +321,7 @@ impl Board {
             enabled: true,
             state: PluginState::NotInstalled,
             schemas: Vec::new(),
+            starlark: None,
         }));
         listed.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(PluginListReport { plugins: listed })

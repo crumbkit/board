@@ -679,9 +679,12 @@ fn is_vector(relative: &str) -> bool {
 }
 
 /// Whether the file at `relative` is a built-in plugin's source outside
-/// its tests.
+/// its tests: its Rust, or the starlark code it ships at its crate's root.
 fn is_plugin_source(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
+    if let [_, krate, "main.star"] = parts[..] {
+        return krate.starts_with("board-plugin-");
+    }
     parts.len() > 3
         && parts[1].starts_with("board-plugin-")
         && parts[2] == "src"
@@ -820,6 +823,11 @@ const SHARED: &[(&str, &str, &[&str])] = &[
     (
         "board_refused(",
         "crates/board-ops/src/host/error.rs",
+        &["board::refused"],
+    ),
+    (
+        "include_str!(\"../main.star\")",
+        "crates/board-ops/src/starlark/run.rs",
         &["board::refused"],
     ),
     (
@@ -1234,7 +1242,46 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     let answer = render::answer(printer(&["answer"]), &answered);
     rendered.push((vec!["answer"], answer));
     rendered.extend(upgraded(&printer));
+    rendered.extend(starlark(&printer));
     rendered
+}
+
+/// The reports of `plugin copy`, `check` and `run`, each holding
+/// every field, from the functions that render them.
+fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
+    use board_ops::starlark::{CodeChecked, CodeRan, Copied, Hosting};
+    let copied = Copied {
+        name: "schedules".to_owned(),
+        record: "/plugins/schedules/plugin".to_owned(),
+        source: "/plugins/schedules/main.star".to_owned(),
+    };
+    let checked = CodeChecked {
+        name: "schedules".to_owned(),
+        functions: vec!["due".to_owned()],
+    };
+    let ran = Hosting {
+        returned: CodeRan {
+            name: "count".to_owned(),
+            capability: "count".to_owned(),
+            output: serde_json::json!({"count": 1}),
+        },
+        warnings: Vec::new(),
+    };
+    let words = |verb| vec!["plugin", verb];
+    vec![
+        (
+            words("copy"),
+            render::plugin_copy(printer(&words("copy")), &copied),
+        ),
+        (
+            words("check"),
+            render::plugin_check(printer(&words("check")), &checked),
+        ),
+        (
+            words("run"),
+            render::plugin_run(printer(&words("run")), &ran),
+        ),
+    ]
 }
 
 /// The fields a capability whose schemas are `input` and `output` declares.
@@ -1772,6 +1819,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
     ));
     assert!(!is_plugin_source("crates/board-plugin-runs/src/tests.rs"));
     assert!(!is_plugin_source("crates/board-ops/src/check.rs"));
+    assert!(is_plugin_source("crates/board-plugin-schedules/main.star"));
+    assert!(!is_plugin_source(
+        "crates/board-plugin-schedules/types/main.star"
+    ));
 }
 
 #[test]

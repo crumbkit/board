@@ -2,12 +2,20 @@
 
 A Board plugin that keeps handoffs, research reports, retros and role state
 as typed Markdown records, so a reader can tell which one is current. Its
-skill, `handoff-records` in `skills/handoff-records/`, says how an agent
-uses them. The skill is not named `handoff`, because a home may keep its
-own `handoff` skill, and `board skills install` refuses every skill when a
-folder that is not Board's holds one of their names. Its Claude Code mod,
-in `claude-code/`, tells a session to hand off when its context or the
-account's usage nears a limit.
+skill, `handoff` in `skills/handoff/`, says how an agent uses them. The
+steps of a handoff are the skill's workflow, `skills/handoff/workflow.json`,
+which a board replaces with its own at `/flows/skills/handoff`; the
+`workflow` plugin's mod adds them to a session when the skill loads, and
+`board workflow for-skill --skill handoff` prints them
+(plugins/workflow/README.md). Its Claude Code mod, in `claude-code/`, tells
+a session to hand off when its context or the account's usage nears a
+limit.
+
+`board skills install` refuses every skill while a folder or symlink named
+`handoff` that is not Board's is in the skills directory, and `board
+upgrade check` names it. Remove or rename such a folder, or move it aside
+with `board skills install --force`. Install removes a `handoff-records`
+folder an earlier Board wrote.
 
 ## Enabling
 
@@ -19,7 +27,7 @@ This writes the schema it ships to `.board/types/handoff/`.
 
 Enabling the plugin is the owner's step. A session never runs it; until
 the owner has enabled the plugin in a board, a session there records its
-state as the home's own handoff skill says.
+state as the handoff workflow says, without a handoff record.
 
 ## Records
 

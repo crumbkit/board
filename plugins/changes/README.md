@@ -950,8 +950,7 @@ to the stop, through its phase for `through`, with who does it and its
 instruction), at most 20 `surfaced` records with a count of the rest, the
 rules fields `brief` returns, `stopping`, which says how an unattended
 agent stops, and `budget_usd`. `--inline true` returns the brief and
-starts nothing; inside Claude Code the `flow` skill in
-`skills/flow/` uses it.
+starts nothing; inside Claude Code the `changes` skill uses it.
 
 `skills_missing`, when present, names the skills that the phases in
 `steps` list in their `skills` and that are not installed: a skill is
@@ -1052,8 +1051,10 @@ The plugin ships three flows, compiled in from
 `crates/board-plugin-changes/flows/`. `development` has the phases plan,
 build, review and land, and stops through plan. `small` has build, review
 and land, and stops through review. Its `not-small` check at build refuses a
-diff that edits a path the `ui-paths` or `data-paths` rule lists, and sends
-the change to the development flow. Its `lifecycle-recorded` check at build,
+diff that edits a path the `ui-paths`, `data-paths` or `gate-paths` rule
+lists, and sends the change to the development flow, whose gate checks then
+apply. A change already following an older version of `small` keeps it
+until `changes reflow`. Its `lifecycle-recorded` check at build,
 `lifecycle-paths` at review and `lifecycle-paths-at-land` refuse a diff that
 edits a path the `lifecycle-paths` rule lists until Board reads a
 `changes/lifecycle/v1` at `/changes/<name>/lifecycle`, so the builder writes

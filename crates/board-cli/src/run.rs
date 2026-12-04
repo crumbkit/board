@@ -154,8 +154,9 @@ enum Command {
     /// Make this git repository a board.
     #[command(after_help = "\
 It writes a minimal .board/board.json, or leaves an existing one as it is,
-and commits nothing. --personal also enables six plugins, one commit each,
-and names the board in the known boards file.
+and commits nothing. --personal also enables seven plugins, one commit
+each: tasks, runs, evals, rules, plans, share and workflow. It names the
+board in the known boards file.
 
 Examples:
   board init
@@ -286,7 +287,10 @@ Examples:
 Examples:
   board plugin list
   board plugin find --capability available
-  board plugin enable tasks"
+  board plugin enable tasks
+  board plugin copy --name schedules
+  board plugin check --name count
+  board plugin run --name count --capability count"
     )]
     Plugin(crate::plugin::PluginCommand),
     /// Add types.
