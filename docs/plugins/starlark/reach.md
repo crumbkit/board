@@ -20,8 +20,8 @@ harmful plugins out of a board.
 ## Review before install
 
 A plugin is reviewed before its code reaches a board, and Board does not
-check for a review when the code runs. Board's own plugins, such as
-schedules, are reviewed in their pull request. Before an agent writes or
+check for a review when the code runs. Board's own plugins are
+reviewed in their pull request. Before an agent writes or
 changes a board's `/plugins/<name>/plugin` or `main.star`, it puts a brief at
 `/reviews/plugin-<name>-<blob8>/brief` whose `subject` pins
 `/plugins/<name>/main.star` at the blob it will write, and runs `board

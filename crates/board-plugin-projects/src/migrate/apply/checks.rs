@@ -1,5 +1,6 @@
 //! The checks each entry passes before anything is written: its task
-//! still holds the proposal's blob, its name is free, its status and reason
+//! still holds the proposal's blob, a far task shares its name or title
+//! with no project of the owner's, its name is free, its status and reason
 //! agree, and its parent is a project or an entry that is applied.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,21 +30,22 @@ pub(super) fn check(
         ));
     };
     // `recorded` is read from the board, never trusted from the proposal:
-    // only a project of this name that lists the task's stand-in counts.
+    // only a project that holds the task's name, title and body as its
+    // brief, and lists no root task, counts.
     if entry.recorded.then_some(entry.name.as_str()) != survey.recorded(task) {
         return Some(changed(
             entry,
             "does not match the board: a run of migrate already wrote this task's project \
-             under another name or with the flag unset, or no project of this name lists its \
-             stand-in",
+             under another name or with the flag unset, or no project of this name holds its \
+             name, title and body",
         ));
     }
-    if let Some(project) = survey.listed_elsewhere(task) {
+    if let Some(project) = survey.collides(task) {
         let mut refused = refusal(
-            "projects::stand_in::listed",
+            "projects::project::collides",
             format!(
-                "the stand-in for {} is a root task of {FOLDER}{project}.md, a project migrate \
-                 did not write",
+                "{} shares its name or title with {FOLDER}{project}.md, a project migrate did \
+                 not write for it",
                 entry.task
             ),
             &[
@@ -51,10 +53,16 @@ pub(super) fn check(
                 ("project", &format!("{FOLDER}{project}.md")),
             ],
         );
+        // A project an interrupted run wrote from an entry the owner edited
+        // no longer has the task's name or title, so it collides; renaming
+        // it apart would leave it as a duplicate.
         refused.hint = Some(format!(
-            "set `skip: true` to keep {} under {project}, or remove the stand-in from \
-             {FOLDER}{project}.md's tasks with `board projects edit` and run migrate again",
-            entry.task
+            "if a run of migrate wrote {FOLDER}{project}.md from an edited entry and stopped, \
+             give the project the task's title and the task's file-name slug as its name, or \
+             give the task the project's title, and run migrate again, so the project counts as \
+             recorded; otherwise set `skip: true` to leave {task} as it is, or rename or retitle \
+             {FOLDER}{project}.md or the task so they share neither, and run migrate again",
+            task = entry.task
         ));
         return Some(refused);
     }

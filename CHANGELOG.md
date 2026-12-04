@@ -9,6 +9,29 @@
   `workflow` plugin on a board whose `min_board` is below 0.1.11 and
   raises `min_board` to 0.1.11. The first command after the upgrade
   rebuilds the index once, since `board/plugin/v1` is a known record type.
+- Board no longer ships the map, service-map, places, schedules and
+  foreign plugins, their skills or the `board-schedules` Claude Code mod.
+  Their commands, types and codes are gone. A board that still enables
+  one of them lists it as not installed, a record of one of their types
+  reads as degraded, and the next skills install retires their skills.
+- `tasks add` no longer takes `--stands-for`, and `tasks.available` and
+  `tasks.tree` no longer give `through`. `tasks/task/v3` drops
+  `stands_for` and `priorities/list/v1` drops `foreign/ref/v1` from
+  `covers`, in place.
+- `priorities list` no longer gives `resolved` for a covered record.
+- `projects show` no longer gives a `workspaces` section, and its task
+  rows no longer give `through`. `projects migrate` writes the project of
+  a task kept in a notes repository with no root task. It counts a project
+  as one an earlier run wrote only when its name is the task's file-name
+  slug, alone or with `-<n>`, its title is the task's, it lists no root
+  task and its brief is the task's body, and it gives each such project to
+  one task. It refuses a far task whose file name or title a project it
+  did not write already has with the new code
+  `projects::project::collides`, and the refused row gives a `hint`.
+- Record schemas lose the shared shapes `Cron`, `CallName`, `Duration`,
+  `TimeZone` and `WorkspaceId`, which only the removed plugins used.
+- `board upgrade apply` names a machine as waiting for a release only from
+  its notes in `/notes/`, and no longer from a folder under `/places/`.
 - A plugin's capabilities can be starlark code that Board runs in its own
   process, with no files, processes, network or credentials, within a 64
   MiB heap, a 2 s deadline (up to 30 s by the capability's `timeout`), a
@@ -16,11 +39,11 @@
   levels of nesting in a value Board writes, and limits on source, host
   data, writes and output (docs/plugins/starlark.md). These limits catch
   honest mistakes and are not a security boundary; a plugin is reviewed
-  before its code is written to a board. The schedules plugin's `add`,
-  `ran` and `due` now run from shipped starlark code and answer as before.
-  `board plugin copy --name schedules` copies that code into the board to
-  customise; calls then run the copy and warn `board::plugin::customised`
-  with its blob, and removing `/plugins/schedules/` restores the shipped
+  before its code is written to a board. A built-in plugin can ship its
+  capabilities as starlark code, though no built-in plugin does yet; `board
+  plugin copy --name <plugin>` copies such code into the board to
+  customise, calls then run the copy and warn `board::plugin::customised`
+  with its blob, and removing `/plugins/<plugin>/` restores the shipped
   code. `board plugin check` parses a plugin's code and checks each
   capability is defined, and `board plugin run` runs a board's own plugin.
   `board plugin list` shows each such plugin's blob.

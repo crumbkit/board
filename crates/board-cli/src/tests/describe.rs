@@ -32,8 +32,8 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
-    ("plugin copy", &["--name", "schedules"], &[]),
-    ("plugin check", &["--name", "schedules"], &[]),
+    ("plugin copy", &["--name", "tasks"], &[]),
+    ("plugin check", &["--name", "count"], &[]),
     (
         "plugin run",
         &["--name", "count", "--capability", "count"],

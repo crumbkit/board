@@ -12,11 +12,9 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-/// A task in one of the project's trees. `through` is what `tasks.tree`
-/// reads of the far task a stand-in names, and null for any other task.
-/// `claimed_by` is the task's `owner`, `due` its due day and `summary` the
-/// first line of its body that is not blank, cut to 25 words; a stand-in
-/// gives its own.
+/// A task in one of the project's trees. `claimed_by` is the task's
+/// `owner`, `due` its due day and `summary` the first line of its body that
+/// is not blank, cut to 25 words.
 /// A root that cannot be read is a row with its path and the code of why,
 /// and nulls elsewhere. Its paths are logical paths in this board, typed
 /// as paths rather than references because a section's schema is a choice
@@ -32,7 +30,6 @@ pub(crate) struct TaskRow {
     depth: usize,
     #[schemars(with = "Option<BoardPath>")]
     parent: Option<String>,
-    through: Value,
     code: Option<String>,
     claimed_by: Option<Actor>,
     #[schemars(with = "Option<Date>")]
@@ -115,7 +112,6 @@ fn broken(path: &str, code: &str) -> TaskRow {
         status: None,
         depth: 0,
         parent: None,
-        through: Value::Null,
         code: Some(code.to_owned()),
         claimed_by: None,
         due: None,
@@ -145,7 +141,6 @@ fn flatten(
         status: text("status"),
         depth,
         parent: parent.map(str::to_owned),
-        through: node.get("through").cloned().unwrap_or(Value::Null),
         code: None,
         claimed_by: (node.get("owner").cloned())
             .and_then(|owner| serde_json::from_value(owner).ok()),

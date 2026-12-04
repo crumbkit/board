@@ -195,7 +195,7 @@ pub fn run(
                     code.name
                 ),
                 &[("name", json!(code.name))],
-                Some("name a plugin by a slug, such as schedules"),
+                Some("name a plugin by a slug, such as tasks"),
             ))
         })?;
         (host.put_traced(&finished.writes, &name, code.source.as_bytes()))

@@ -33,7 +33,7 @@ fn refusal(refused: &BoardRefusal) -> Refusal {
 fn malformed(path: &str) -> Refusal {
     Refusal {
         code: Code::PathMalformed.as_str().to_owned(),
-        message: format!("{path:?} is not a logical path, such as /schedules/a"),
+        message: format!("{path:?} is not a logical path, such as /tasks/a"),
         hint: Some("name a path that starts with / and has no empty segment".to_owned()),
         ..Refusal::default()
     }

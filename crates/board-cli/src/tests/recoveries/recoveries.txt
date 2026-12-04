@@ -1034,16 +1034,11 @@ board plugin run --name deep --capability go
   fails with board::plugin::run_depth
   hint
 
-board plugin copy --name schedules
-  fails with board::plugin::code_exists
-  run board get /plugins/schedules/plugin
-    exits 0
-
-board plugin run --name schedules --capability due
+board plugin run --name tasks --capability available
   fails with board::plugin::run_customised
-  run board call schedules.due
+  run board call tasks.available
     fails with board::plugin::not_enabled
-    run board plugin enable schedules
+    run board plugin enable tasks
       exits 0
 
 codes that no start provokes:
@@ -1058,6 +1053,7 @@ codes that no start provokes:
   board::upgrade::release_unreachable: upgrade check must fail to reach github.com with no cache under 7 days old; board-ops/src/upgrade/tests.rs asks offline
   board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
+  board::plugin::code_exists: Board must ship starlark code for a built-in plugin, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one and copies it twice
   board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
   board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names

@@ -1,1 +1,0 @@
-copied schedules to /plugins/schedules/plugin and /plugins/schedules/main.star

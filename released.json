@@ -58,9 +58,6 @@
         ]
       }
     },
-    "crates/board-plugin-foreign/types/foreign/ref/v1.schema.json": {
-      "shape": "d05c9c866ad820f3bfd41c27dd56241f0f85a8e5"
-    },
     "crates/board-plugin-github/types/github/issue/v1.schema.json": {
       "shape": "003c663a2c606f147d2ac6ebf3c0671f3b6de232"
     },
@@ -124,12 +121,6 @@
         ]
       }
     },
-    "crates/board-plugin-places/types/places/workspace-change/v1.schema.json": {
-      "shape": "ea308437a88edac6e407d13de868fb6ac65b3355"
-    },
-    "crates/board-plugin-places/types/places/workspace-project/v1.schema.json": {
-      "shape": "072063b9fa9738f4d6a01b44bb4a7b4c9ed29514"
-    },
     "crates/board-plugin-plans/types/plans/answer/v1.schema.json": {
       "shape": "1995b417c841e8596b4a07f4a98aa6a09de5ec03"
     },
@@ -171,7 +162,7 @@
       }
     },
     "crates/board-plugin-priorities/types/priorities/list/v1.schema.json": {
-      "shape": "1ae102f490a44d51ad0629693648205e55c4bc05"
+      "shape": "ac508a7e46015707ed75033691f0f01fd0eeefe8"
     },
     "crates/board-plugin-prompts/types/prompts/prompt/v1.schema.json": {
       "shape": "5b719a5dca5fc211ab1c3004424b70cd161a0ebe"
@@ -624,12 +615,6 @@
         ]
       }
     },
-    "crates/board-plugin-service-map/types/service-map/need/v1.schema.json": {
-      "shape": "bd8249d09f11559f89e22a37ba6c702863b56a1d"
-    },
-    "crates/board-plugin-service-map/types/service-map/provide/v1.schema.json": {
-      "shape": "537a2a63f53938eae5003348a7499e733a135313"
-    },
     "crates/board-plugin-tasks/types/tasks/task/v2.schema.json": {
       "shape": "5e0c5c6127ac0d5fe88cc4a1cc7e7a83e4b93465",
       "enums": {
@@ -651,7 +636,7 @@
       }
     },
     "crates/board-plugin-tasks/types/tasks/task/v3.schema.json": {
-      "shape": "25f104edeac90c2114a65d9a0a51f5f9f5303d92",
+      "shape": "31d6d10f693eaf3823a58b71c490e9b2d4c5313c",
       "enums": {
         "/properties/defer/anyOf/2/enum": [
           "not-today",
@@ -9797,285 +9782,6 @@
         ]
       }
     },
-    "foreign.add": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "title"
-          ]
-        ]
-      },
-      "input.description": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.name": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.target": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.title": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.url": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "unchanged",
-            "written"
-          ]
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.unchanged": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.written": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.written[]": {
-        "type": [
-          "string"
-        ]
-      }
-    },
-    "foreign.list": {
-      "input": {
-        "type": [
-          "object"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "references"
-          ]
-        ]
-      },
-      "output.references": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.references[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "board",
-            "id",
-            "path",
-            "referenced_by",
-            "resolved",
-            "title",
-            "url"
-          ]
-        ]
-      },
-      "output.references[].board": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.references[].id": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.references[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.references[].referenced_by": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.references[].resolved": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "read",
-            "state",
-            "status",
-            "title"
-          ]
-        ]
-      },
-      "output.references[].resolved.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.references[].resolved.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.references[].resolved.state": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "resolved",
-          "unmounted",
-          "missing",
-          "ambiguous",
-          "unreadable",
-          "url_only",
-          "no_target"
-        ]
-      },
-      "output.references[].resolved.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.references[].resolved.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.references[].title": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.references[].url": {
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
-    "foreign.resolve": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "paths"
-          ]
-        ]
-      },
-      "input.paths": {
-        "type": [
-          "array"
-        ]
-      },
-      "input.paths[]": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "rows"
-          ]
-        ]
-      },
-      "output.rows": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.rows[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "read",
-            "state",
-            "status",
-            "title"
-          ]
-        ]
-      },
-      "output.rows[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.rows[].read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.rows[].state": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "resolved",
-          "unmounted",
-          "missing",
-          "ambiguous",
-          "unreadable",
-          "url_only",
-          "no_target"
-        ]
-      },
-      "output.rows[].status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.rows[].title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
     "github.ci": {
       "input": {
         "type": [
@@ -11936,148 +11642,6 @@
         ]
       }
     },
-    "map.check": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path"
-          ]
-        ]
-      },
-      "input.limit": {
-        "type": [
-          "integer"
-        ]
-      },
-      "input.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "accepted",
-            "findings",
-            "left_out",
-            "path",
-            "problems"
-          ]
-        ]
-      },
-      "output.accepted": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.findings": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.findings[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "estimated",
-            "kind",
-            "message"
-          ]
-        ]
-      },
-      "output.findings[].estimated": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.findings[].estimated[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "of",
-            "x0",
-            "x1",
-            "y0",
-            "y1"
-          ]
-        ]
-      },
-      "output.findings[].estimated[].of": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.findings[].estimated[].x0": {
-        "type": [
-          "number"
-        ]
-      },
-      "output.findings[].estimated[].x1": {
-        "type": [
-          "number"
-        ]
-      },
-      "output.findings[].estimated[].y0": {
-        "type": [
-          "number"
-        ]
-      },
-      "output.findings[].estimated[].y1": {
-        "type": [
-          "number"
-        ]
-      },
-      "output.findings[].kind": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "accept-unused",
-          "item-unplaced",
-          "items-overlap",
-          "label-nearer-other",
-          "label-off-sheet",
-          "label-outside-region",
-          "label-overlap",
-          "line-through-item",
-          "line-through-label",
-          "lines-share-angle",
-          "note-adrift",
-          "note-nearer-other",
-          "note-overlap"
-        ]
-      },
-      "output.findings[].message": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.left_out": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.problems": {
-        "type": [
-          "integer"
-        ]
-      }
-    },
     "notes.add": {
       "input": {
         "type": [
@@ -12739,627 +12303,6 @@
       "output.warning.message": {
         "type": [
           "string"
-        ]
-      }
-    },
-    "places.attach": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "change"
-          ]
-        ]
-      },
-      "input.agent": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.change": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.person": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.program": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.session": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "change",
-            "machine",
-            "path",
-            "replaced",
-            "workspace",
-            "workspace_id",
-            "written"
-          ]
-        ]
-      },
-      "output.change": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.replaced": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.workspace_id": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.written": {
-        "type": [
-          "boolean"
-        ]
-      }
-    },
-    "places.attach-project": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "project"
-          ]
-        ]
-      },
-      "input.agent": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.person": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.program": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.project": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.session": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "machine",
-            "path",
-            "project",
-            "replaced",
-            "workspace",
-            "workspace_id",
-            "written"
-          ]
-        ]
-      },
-      "output.machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.project": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.replaced": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.workspace_id": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.written": {
-        "type": [
-          "boolean"
-        ]
-      }
-    },
-    "places.detach": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "change"
-          ]
-        ]
-      },
-      "input.change": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "removed"
-          ]
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.removed": {
-        "type": [
-          "boolean"
-        ]
-      }
-    },
-    "places.detach-project": {
-      "input": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "project"
-          ]
-        ]
-      },
-      "input.project": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "removed"
-          ]
-        ]
-      },
-      "output.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.removed": {
-        "type": [
-          "boolean"
-        ]
-      }
-    },
-    "places.here": {
-      "input": {
-        "type": [
-          "object"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "changes",
-            "machine",
-            "projects",
-            "workspace",
-            "workspace_id"
-          ]
-        ]
-      },
-      "output.changes": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.changes[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "change",
-            "path"
-          ]
-        ]
-      },
-      "output.changes[].change": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.changes[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.projects[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "name",
-            "path",
-            "project"
-          ]
-        ]
-      },
-      "output.projects[].name": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].project": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.workspace": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.workspace_id": {
-        "type": [
-          "null",
-          "string"
-        ]
-      }
-    },
-    "places.list": {
-      "input": {
-        "type": [
-          "object"
-        ]
-      },
-      "input.all": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "input.archived": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "input.limit": {
-        "type": [
-          "integer"
-        ]
-      },
-      "input.machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "input.project": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "joins",
-            "machine",
-            "projects",
-            "projects_total",
-            "projects_truncated",
-            "total",
-            "truncated"
-          ]
-        ]
-      },
-      "output.joins": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.joins[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "change",
-            "machine",
-            "path",
-            "since",
-            "status",
-            "workspace",
-            "workspace_id"
-          ]
-        ]
-      },
-      "output.joins[].change": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "phase",
-            "title"
-          ]
-        ]
-      },
-      "output.joins[].change.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.joins[].change.phase": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.joins[].change.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.joins[].machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.joins[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.joins[].since": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.joins[].status": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "live",
-          "replaced",
-          "archived",
-          "gone",
-          "unknown"
-        ]
-      },
-      "output.joins[].workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.joins[].workspace_id": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.projects[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "machine",
-            "path",
-            "project",
-            "since",
-            "status",
-            "workspace",
-            "workspace_id"
-          ]
-        ]
-      },
-      "output.projects[].machine": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].project": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "name",
-            "path",
-            "status",
-            "title"
-          ]
-        ]
-      },
-      "output.projects[].project.name": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].project.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].project.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.projects[].project.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.projects[].since": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].status": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "live",
-          "replaced",
-          "archived",
-          "gone",
-          "unknown"
-        ]
-      },
-      "output.projects[].workspace": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects[].workspace_id": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.projects_total": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.projects_truncated": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.total": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.truncated": {
-        "type": [
-          "boolean"
         ]
       }
     },
@@ -15137,57 +14080,6 @@
           "string"
         ]
       },
-      "output.long[].covers[].resolved": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "read",
-            "state",
-            "status",
-            "title"
-          ]
-        ]
-      },
-      "output.long[].covers[].resolved.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.long[].covers[].resolved.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.long[].covers[].resolved.state": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "resolved",
-          "unmounted",
-          "missing",
-          "ambiguous",
-          "unreadable",
-          "url_only",
-          "no_target"
-        ]
-      },
-      "output.long[].covers[].resolved.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.long[].covers[].resolved.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
       "output.long[].covers[].status": {
         "type": [
           "null",
@@ -15296,57 +14188,6 @@
       },
       "output.short[].covers[].path": {
         "type": [
-          "string"
-        ]
-      },
-      "output.short[].covers[].resolved": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "path",
-            "read",
-            "state",
-            "status",
-            "title"
-          ]
-        ]
-      },
-      "output.short[].covers[].resolved.path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.short[].covers[].resolved.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.short[].covers[].resolved.state": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "resolved",
-          "unmounted",
-          "missing",
-          "ambiguous",
-          "unreadable",
-          "url_only",
-          "no_target"
-        ]
-      },
-      "output.short[].covers[].resolved.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.short[].covers[].resolved.title": {
-        "type": [
-          "null",
           "string"
         ]
       },
@@ -15991,6 +14832,7 @@
         "requires": [
           [
             "code",
+            "hint",
             "message",
             "name",
             "state",
@@ -15999,6 +14841,12 @@
         ]
       },
       "output.entries[].code": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "output.entries[].hint": {
         "type": [
           "null",
           "string"
@@ -16468,8 +15316,7 @@
             "questions",
             "records",
             "repositories",
-            "tasks",
-            "workspaces"
+            "tasks"
           ]
         ]
       },
@@ -17006,7 +15853,6 @@
             "path",
             "status",
             "summary",
-            "through",
             "title"
           ]
         ]
@@ -17077,30 +15923,12 @@
           "string"
         ]
       },
-      "output.tasks[].through": {},
       "output.tasks[].title": {
         "type": [
           "null",
           "string"
         ]
-      },
-      "output.workspaces": {
-        "type": [
-          "array",
-          "object"
-        ],
-        "requires": [
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.workspaces.unavailable": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.workspaces[]": {}
+      }
     },
     "prompts.get": {
       "input": {
@@ -22270,270 +21098,6 @@
         ]
       }
     },
-    "service-map.list": {
-      "input": {
-        "type": [
-          "object"
-        ]
-      },
-      "input.repo": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "needs",
-            "unclaimed"
-          ]
-        ]
-      },
-      "output.needs": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.needs[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "consumer",
-            "from",
-            "name",
-            "path",
-            "provider",
-            "status"
-          ]
-        ]
-      },
-      "output.needs[].consumer": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].from": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].name": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].provider": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "contract"
-          ],
-          [
-            "repo"
-          ]
-        ]
-      },
-      "output.needs[].provider.contract": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].provider.repo": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.needs[].status": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "met",
-          "unknown_from",
-          "unpublished",
-          "contract"
-        ]
-      },
-      "output.unclaimed": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.unclaimed[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "kind",
-            "name",
-            "path",
-            "repo"
-          ]
-        ]
-      },
-      "output.unclaimed[].kind": {
-        "type": [
-          "string"
-        ],
-        "enum": [
-          "port",
-          "route",
-          "unit",
-          "socket"
-        ]
-      },
-      "output.unclaimed[].name": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.unclaimed[].path": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.unclaimed[].repo": {
-        "type": [
-          "string"
-        ]
-      }
-    },
-    "service-map.publish": {
-      "input": {
-        "type": [
-          "object"
-        ]
-      },
-      "input.mounted": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "input.repo": {
-        "type": [
-          "array"
-        ]
-      },
-      "input.repo[]": {
-        "type": [
-          "string"
-        ]
-      },
-      "output": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "commit",
-            "repos",
-            "unread"
-          ]
-        ]
-      },
-      "output.commit": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.repos": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.repos[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "dir",
-            "needs",
-            "origin",
-            "provides",
-            "removed",
-            "written"
-          ]
-        ]
-      },
-      "output.repos[].dir": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.repos[].needs": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.repos[].origin": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.repos[].provides": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.repos[].removed": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.repos[].written": {
-        "type": [
-          "integer"
-        ]
-      },
-      "output.unread": {
-        "type": [
-          "array"
-        ]
-      },
-      "output.unread[]": {
-        "type": [
-          "object"
-        ],
-        "requires": [
-          [
-            "code",
-            "dir",
-            "message"
-          ]
-        ]
-      },
-      "output.unread[].code": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.unread[].dir": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.unread[].message": {
-        "type": [
-          "string"
-        ]
-      }
-    },
     "share.to": {
       "input": {
         "type": [
@@ -22900,11 +21464,6 @@
           "string"
         ]
       },
-      "input.stands_for": {
-        "type": [
-          "string"
-        ]
-      },
       "input.text": {
         "type": [
           "string"
@@ -23132,7 +21691,6 @@
             "repo",
             "reviewed",
             "subtasks",
-            "through",
             "title",
             "tree_path",
             "waiting"
@@ -23255,56 +21813,6 @@
           "integer"
         ]
       },
-      "output.available.tasks[].through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.available.tasks[].through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.available.tasks[].through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.available.tasks[].through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.available.tasks[].through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.available.tasks[].through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.available.tasks[].through.unavailable": {
-        "type": [
-          "string"
-        ]
-      },
       "output.available.tasks[].title": {
         "type": [
           "string"
@@ -23399,7 +21907,6 @@
             "repo",
             "reviewed",
             "subtasks",
-            "through",
             "title",
             "tree_path",
             "waiting"
@@ -23522,56 +22029,6 @@
           "integer"
         ]
       },
-      "output.due_soon.tasks[].through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.due_soon.tasks[].through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.due_soon.tasks[].through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.due_soon.tasks[].through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.due_soon.tasks[].through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.due_soon.tasks[].through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.due_soon.tasks[].through.unavailable": {
-        "type": [
-          "string"
-        ]
-      },
       "output.due_soon.tasks[].title": {
         "type": [
           "string"
@@ -23626,7 +22083,6 @@
             "repo",
             "reviewed",
             "subtasks",
-            "through",
             "title",
             "tree_path",
             "waiting"
@@ -23749,56 +22205,6 @@
           "integer"
         ]
       },
-      "output.held.tasks[].through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.held.tasks[].through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.held.tasks[].through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.held.tasks[].through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.held.tasks[].through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.held.tasks[].through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.held.tasks[].through.unavailable": {
-        "type": [
-          "string"
-        ]
-      },
       "output.held.tasks[].title": {
         "type": [
           "string"
@@ -23869,7 +22275,6 @@
             "repo",
             "reviewed",
             "subtasks",
-            "through",
             "title",
             "tree_path",
             "waiting"
@@ -23990,56 +22395,6 @@
       "output.stale.tasks[].subtasks.total": {
         "type": [
           "integer"
-        ]
-      },
-      "output.stale.tasks[].through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.stale.tasks[].through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.stale.tasks[].through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.stale.tasks[].through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.stale.tasks[].through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.stale.tasks[].through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.stale.tasks[].through.unavailable": {
-        "type": [
-          "string"
         ]
       },
       "output.stale.tasks[].title": {
@@ -25192,7 +23547,6 @@
             "refs_total",
             "status",
             "subtasks",
-            "through",
             "title",
             "tree_path"
           ]
@@ -25297,56 +23651,6 @@
           "integer"
         ]
       },
-      "output.roots[].through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.roots[].through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.roots[].through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.roots[].through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.roots[].through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.roots[].through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.roots[].through.unavailable": {
-        "type": [
-          "string"
-        ]
-      },
       "output.roots[].title": {
         "type": [
           "string"
@@ -25379,7 +23683,6 @@
             "refs_total",
             "status",
             "subtasks",
-            "through",
             "title",
             "tree_path"
           ]
@@ -25482,56 +23785,6 @@
       "output.tree.subtasks.total": {
         "type": [
           "integer"
-        ]
-      },
-      "output.tree.through": {
-        "type": [
-          "null",
-          "object"
-        ],
-        "requires": [
-          [
-            "read",
-            "state",
-            "status",
-            "title"
-          ],
-          [
-            "unavailable"
-          ]
-        ]
-      },
-      "output.tree.through.read": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.tree.through.state": {
-        "type": [
-          "string"
-        ]
-      },
-      "output.tree.through.status": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.tree.through.status_ignored": {
-        "type": [
-          "boolean"
-        ]
-      },
-      "output.tree.through.title": {
-        "type": [
-          "null",
-          "string"
-        ]
-      },
-      "output.tree.through.unavailable": {
-        "type": [
-          "string"
         ]
       },
       "output.tree.title": {
@@ -25970,20 +24223,6 @@
     "evals::call::unknown_capability",
     "evals::migrate::over_budget",
     "evals::migrate::unread",
-    "foreign::add::no_id",
-    "foreign::add::no_remote",
-    "foreign::add::not_found",
-    "foreign::add::own_board",
-    "foreign::add::taken",
-    "foreign::add::unnamed",
-    "foreign::board::refused",
-    "foreign::boundary::refused",
-    "foreign::call::bad_input",
-    "foreign::call::unknown_capability",
-    "foreign::ref::not_found",
-    "foreign::ref::wrong_type",
-    "foreign::repo::occupied",
-    "foreign::resolve::too_many",
     "github::board::refused",
     "github::boundary::refused",
     "github::boundary::unreadable",
@@ -26063,13 +24302,6 @@
     "jira::key::invalid",
     "jira::record::unreadable",
     "jira::site::invalid",
-    "map::board::refused",
-    "map::call::bad_input",
-    "map::call::unknown_capability",
-    "map::layout::duplicate_id",
-    "map::layout::not_found",
-    "map::layout::unknown_id",
-    "map::layout::unreadable",
     "notes::board::refused",
     "notes::call::bad_input",
     "notes::call::unknown_capability",
@@ -26107,23 +24339,6 @@
     "params::value::missing",
     "params::value::out_of_bounds",
     "params::value::wrong_heuristic",
-    "places::attach::taken",
-    "places::board::refused",
-    "places::call::bad_input",
-    "places::call::unknown_capability",
-    "places::change::not_found",
-    "places::change::wrong_type",
-    "places::detach::other_change",
-    "places::machine::unnamed",
-    "places::mxv::cut",
-    "places::mxv::failed",
-    "places::mxv::no_id",
-    "places::project::not_found",
-    "places::project::wrong_type",
-    "places::record::unreadable",
-    "places::workspace::no_id",
-    "places::workspace::not_found",
-    "places::workspace::outside",
     "plans::answer::already_answered",
     "plans::answer::no_question",
     "plans::answer::not_a_question_path",
@@ -26188,6 +24403,7 @@
     "projects::name::taken",
     "projects::parent::cycle",
     "projects::parent::not_found",
+    "projects::project::collides",
     "projects::project::invalid",
     "projects::project::misplaced",
     "projects::project::not_found",
@@ -26200,8 +24416,6 @@
     "projects::repo::not_found",
     "projects::repo::not_synced",
     "projects::repository::wrong_type",
-    "projects::stand_in::listed",
-    "projects::stand_in::refused",
     "projects::status::reason",
     "projects::task::changed",
     "projects::task::unfit",
@@ -26299,36 +24513,6 @@
     "runs::call::unknown_capability",
     "runs::migrate::over_budget",
     "runs::suite::not_found",
-    "schedules::action::invalid",
-    "schedules::board::refused",
-    "schedules::cadence::invalid",
-    "schedules::call::bad_input",
-    "schedules::call::unknown_capability",
-    "schedules::cron::never_matches",
-    "schedules::grace::invalid",
-    "schedules::run::exists",
-    "schedules::run::no_slot",
-    "schedules::run::unreadable",
-    "schedules::schedule::exists",
-    "schedules::schedule::not_found",
-    "schedules::schedule::unreadable",
-    "service-map::board::refused",
-    "service-map::call::bad_input",
-    "service-map::call::unknown_capability",
-    "service-map::mount::no_checkout",
-    "service-map::mxv::failed",
-    "service-map::mxv::missing",
-    "service-map::mxv::too_old",
-    "service-map::mxv::unexpected",
-    "service-map::mxv::unread",
-    "service-map::mxv::warned",
-    "service-map::provides::duplicate",
-    "service-map::publish::no_directory",
-    "service-map::record::unreadable",
-    "service-map::repo::bad_name",
-    "service-map::repo::bad_origin",
-    "service-map::repo::no_provider",
-    "service-map::repo::twice",
     "share::attachment::local",
     "share::board::refused",
     "share::call::bad_input",
@@ -26350,7 +24534,6 @@
     "tasks::call::bad_input",
     "tasks::call::unknown_capability",
     "tasks::claim::no_owner",
-    "tasks::foreign::bad_output",
     "tasks::migrate::project_task",
     "tasks::move::cross_repo",
     "tasks::move::cycle",
@@ -26369,8 +24552,6 @@
     "tasks::repo::reason_needed",
     "tasks::repo::schema_stale",
     "tasks::repo::sync_timeout",
-    "tasks::stands_for::not_local",
-    "tasks::stands_for::refused",
     "tasks::task::busy",
     "tasks::task::finished",
     "tasks::task::held",

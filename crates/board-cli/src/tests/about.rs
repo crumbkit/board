@@ -168,8 +168,6 @@ const WRITERS: &[(&str, &str, &str)] = &[
     ("plans", "ask", "plans/question/v2"),
     ("plans", "decide", "plans/decision/v1"),
     ("review", "run", "review/report/v1"),
-    ("schedules", "add", "schedules/schedule/v1"),
-    ("schedules", "ran", "schedules/run/v1"),
     ("tasks", "add", "tasks/task/v3"),
 ];
 

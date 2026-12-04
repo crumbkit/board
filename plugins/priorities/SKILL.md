@@ -29,11 +29,7 @@ confirm or drop it.
   When the owner confirms one, run `board priorities confirm --id <id>`, or
   `--all` when they confirm the whole list.
 
-An entry covers only records in its own board. When the work lives in
-another board, write a foreign reference for it with `board foreign add
---title '<your words>' --target /repos/<mount>/<path>` and cover
-`/foreign/<slug>`. `list` shows each covered foreign reference's
-`resolved` row, with the far record's current title and status.
+An entry covers only records in its own board.
 
 ## Codes
 
@@ -42,6 +38,6 @@ another board, write a foreign reference for it with `board foreign add
   Only the owner's recorded decision raises the cap.
 - `priorities::covers::too_many`: cover the project or parent task instead.
 - `priorities::covers::through_mount` and `priorities::covers::wrong_type`:
-  cover a task, change or foreign reference in this board.
+  cover a task or change in this board.
 - `priorities::id::invalid` and `priorities::id::not_found`: run `board
   priorities list` for the ids.
