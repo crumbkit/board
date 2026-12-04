@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::dates::{Defer, Until};
-use crate::followed::followed;
-use crate::listing::{Crossing, Task, grown, listing, read_standing, resolve, waited};
-use crate::task::Through as Followed;
+use crate::listing::{Crossing, Task, grown, listing, read, resolve, waited};
 use crate::tree::{Forest, Nodes, Subtasks, subtasks, tree_path};
 use crate::{PLUGIN, chosen_by, writer};
 
@@ -95,8 +93,6 @@ pub(crate) struct Input {
 /// names no task in its repo, or is where a loop was cut. `tree_path` joins
 /// the slugs from its root to it. `refs` holds the first 10 of the task's
 /// refs, as paths in the board, and `refs_total` counts them all.
-/// `through` is what a task that stands for a far task reads of it, and
-/// null for any other task.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct SweptTask {
@@ -115,7 +111,6 @@ pub(crate) struct SweptTask {
     pub(crate) tree_path: String,
     pub(crate) refs: Vec<String>,
     pub(crate) refs_total: usize,
-    pub(crate) through: Option<Followed>,
 }
 
 /// At most 100 tasks of a section, by repo then title, and how many it
@@ -218,8 +213,7 @@ pub(crate) fn available(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         }
     }
     let settings = host.settings();
-    let (mut tasks, degraded, standing) = read_standing(&rows, &roots, settings.utc_offset);
-    let throughs = followed(host, &mut tasks, &standing);
+    let (tasks, degraded) = read(&rows, &roots, settings.utc_offset);
     let links = resolve(host, &tasks)?;
     let (nodes, tree) = grown(&tasks, &links);
     let mut open: Vec<Task> = tasks
@@ -248,10 +242,7 @@ pub(crate) fn available(host: &dyn Host, input: &Value) -> Result<Value, PluginE
     };
     let parts = [given.session, given.program, given.person, given.agent];
     let owner = crate::claim::owner(given.owner, parts)?;
-    let mut sections = sweep(&open, &blocked, places, &clock, owner.as_ref());
-    for row in sections.iter_mut().flat_map(|section| &mut section.tasks) {
-        row.through = throughs.get(&row.path).cloned();
-    }
+    let sections = sweep(&open, &blocked, places, &clock, owner.as_ref());
     let [available, due_soon, stale, held] = sections;
     Ok(json!(Output {
         available,
@@ -357,7 +348,6 @@ pub(crate) fn sweep(
             tree_path: tree_path(places.tree, &task.path),
             refs,
             refs_total,
-            through: None,
         };
         let due = task.due.is_some_and(|due| due <= day.plus(DUE_SOON));
         let held =

@@ -1,7 +1,7 @@
 //! The fields Flightdeck's project pages show: each list row's reason,
 //! repositories and task and answer counts, and `show`'s answers, child
 //! counts, decision authors, task holders, due days and summaries,
-//! repository mounts and workspaces.
+//! and repository mounts.
 
 use super::*;
 
@@ -10,24 +10,6 @@ use super::*;
 const MOUNTED: &str = "/projects/mounted.md";
 
 impl Boards {
-    /// Runs `board --json call projects.<capability>` with `input` on the
-    /// machine quokka, as places names it, and returns its output, which
-    /// must answer.
-    fn on_quokka(&self, capability: &str, input: &Value) -> Value {
-        let target = format!("projects.{capability}");
-        let (ran, _) = cached_with(
-            self.personal.board.workdir(),
-            None,
-            Some(self.personal.cache.path()),
-            PATH,
-            &[("BOARD_MACHINE", "quokka")],
-            &["--json", "call", &target, "--stdin"],
-            input.to_string().as_bytes(),
-        );
-        assert_eq!(ran.code, 0, "{}", text(&ran.stdout));
-        json(&ran)["data"]["output"].clone()
-    }
-
     /// The row `show` gives for the task at `path` in /projects/board.md.
     fn task_row(&self, path: &str) -> Value {
         (self.board()["tasks"].as_array().unwrap().iter())
@@ -89,7 +71,7 @@ fn list_and_show_count_a_projects_open_and_done_tasks_alike_and_both_are_null_wi
         boards.listed("/projects/home.md")["counts"]["tasks_open"],
         0
     );
-    let without = Boards::enabling(&["foreign", "plans", "projects"]);
+    let without = Boards::enabling(&["plans", "projects"]);
     let listed = without.listed("/projects/board.md")["counts"].clone();
     assert_eq!(
         (&listed["tasks_open"], &listed["tasks_done"]),
@@ -164,7 +146,7 @@ fn show_gives_each_child_its_open_tasks_and_waiting_questions_and_null_counts_wh
         (&json!("/projects/board-app.md"), &json!(2), &json!(1)),
         "{child}"
     );
-    let child = child_of(&Boards::enabling(&["foreign", "projects"]));
+    let child = child_of(&Boards::enabling(&["projects"]));
     assert_eq!(
         (&child["tasks_open"], &child["questions"]),
         (&Value::Null, &Value::Null),
@@ -211,7 +193,7 @@ fn a_claimed_task_with_a_due_day_and_a_body_gives_all_three_and_a_bare_task_give
             "tasks/track.md",
             &markdown(
                 json!({"$type": "tasks/task/v3", "title": "Track the release",
-                    "status": "open", "stands_for": "/foreign/release", "due": "2026-12-11"}),
+                    "status": "open", "due": "2026-12-11"}),
                 &format!("{}\n", words(40)),
             ),
         );
@@ -231,11 +213,11 @@ fn a_claimed_task_with_a_due_day_and_a_body_gives_all_three_and_a_bare_task_give
         (&Value::Null, &Value::Null, &Value::Null),
         "{bare}"
     );
-    let stand_in = boards.task_row("/tasks/track.md");
+    let long = boards.task_row("/tasks/track.md");
     assert_eq!(
-        (&stand_in["due"], &stand_in["summary"]),
+        (&long["due"], &long["summary"]),
         (&json!("2026-12-11"), &json!(format!("{}…", words(25)))),
-        "{stand_in}"
+        "{long}"
     );
 }
 
@@ -268,38 +250,31 @@ fn a_repository_lists_this_boards_mounts_whose_clone_has_its_origin_and_one_no_m
 }
 
 #[test]
-fn workspaces_lists_a_project_join_with_places_enabled_and_is_unavailable_without_places_while_other_sections_return()
- {
-    let boards = Boards::enabling(&["tasks", "foreign", "plans", "places", "projects"]);
-    boards.personal.write(
-        "places/wombat/fix-login/projects/board.json",
-        &json!({"$type": "places/workspace-project/v1",
-            "workspace": "/places/wombat/fix-login", "project": "/projects/board.md",
-            "workspace_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "since": "2026-10-07T09:00:00Z"})
-        .to_string(),
-    );
-    let output = boards.on_quokka("show", &json!({"path": "/projects/board.md"}));
-    let workspaces = output["workspaces"].as_array().unwrap_or_else(|| {
-        panic!("{output}");
-    });
+fn show_gives_every_section_and_no_workspaces() {
+    let output = Boards::new().board();
+    let mut sections: Vec<&str> = output
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    sections.sort_unstable();
     assert_eq!(
-        (
-            workspaces.len(),
-            &workspaces[0]["path"],
-            &workspaces[0]["status"]
-        ),
-        (
-            1,
-            &json!("/places/wombat/fix-login/projects/board"),
-            &json!("unknown")
-        ),
+        sections,
+        [
+            "answers",
+            "changes",
+            "children",
+            "counts",
+            "decisions",
+            "evals",
+            "last_activity",
+            "project",
+            "questions",
+            "records",
+            "repositories",
+            "tasks"
+        ],
         "{output}"
     );
-    let without = Boards::new().board();
-    assert_eq!(
-        without["workspaces"],
-        json!({"unavailable": "board::plugin::not_enabled"})
-    );
-    assert_eq!(without["tasks"].as_array().unwrap().len(), 4);
 }

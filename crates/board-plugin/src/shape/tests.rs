@@ -242,15 +242,12 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         [
             "Actor",
             "BoardId",
-            "CallName",
             "CodeName",
             "CommitName",
-            "Cron",
             "Date",
             "DifferenceRef",
             "Digest",
             "DottedVersion",
-            "Duration",
             "Glob",
             "LogicalGlob",
             "ObjectId",
@@ -267,11 +264,9 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Slug",
             "Subject",
             "Summary",
-            "TimeZone",
             "Timestamp",
             "TypeName",
-            "Url",
-            "WorkspaceId"
+            "Url"
         ]
     );
     let properties = &schema_of::<Noted>(SchemaSettings::draft2020_12())["properties"];
@@ -762,31 +757,6 @@ fn a_commit_name_of_7_to_40_hex_digits_is_admitted_and_a_shorter_or_upper_case_o
     }
 }
 
-#[test]
-fn a_workspace_id_of_32_lowercase_hex_digits_is_admitted_and_a_shorter_or_upper_case_one_is_refused()
- {
-    let schema = json!({
-        "type": "object",
-        "properties": {"workspace_id": registry()["WorkspaceId"].clone()},
-    });
-    let schema = board_validate::Schema::compile(schema).unwrap();
-    let id = |text: &str| json!({ "workspace_id": text });
-    let digits = "0123456789abcdef0123456789abcdef";
-    for (refused, admitted) in [
-        (&digits[1..], digits),
-        (&format!("{digits}0"), digits),
-        (&digits.to_uppercase(), digits),
-        (&format!("{}g", &digits[1..]), digits),
-    ] {
-        assert_eq!(
-            schema.validate(&id(refused)).unwrap_err().code(),
-            board_model::Code::RecordInvalid,
-            "{refused:?}"
-        );
-        schema.validate(&id(admitted)).unwrap();
-    }
-}
-
 /// A shape whose required field was renamed: `task` was `job`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -939,65 +909,4 @@ fn a_difference_reference_without_its_record_or_with_a_bad_id_is_refused_and_its
         registry()["DifferenceRef"]["properties"],
         schema["properties"]
     );
-}
-
-/// The shapes a schedule holds: a cron expression of five fields, an
-/// interval of whole units, an IANA zone and a plugin call. Each refused
-/// value is beside an admitted twin.
-#[test]
-fn a_cron_duration_zone_or_call_name_out_of_its_grammar_is_refused_and_its_twin_is_admitted() {
-    let invalid = Some(board_model::Code::RecordInvalid);
-    let cases: [(&str, &[(&str, &str)]); 4] = [
-        (
-            "Cron",
-            &[
-                ("0 9 * *", "0 9 * * 1-5"),
-                ("0 9 * * 1-5 2026", "*/15 * * * *"),
-                ("0  9 * * *", "0 9 * * *"),
-                ("", "0 0 1 * *"),
-            ],
-        ),
-        (
-            "Duration",
-            &[
-                ("30", "30m"),
-                ("1.5h", "1h30m"),
-                ("0m", "90s"),
-                ("2 d", "2d"),
-                ("h", "1w"),
-            ],
-        ),
-        (
-            "TimeZone",
-            &[
-                ("Europe London", "Europe/London"),
-                ("/UTC", "UTC"),
-                ("America/", "America/Argentina/Buenos_Aires"),
-                ("", "Etc/GMT+5"),
-            ],
-        ),
-        (
-            "CallName",
-            &[
-                ("plans", "plans.stale"),
-                ("Plans.stale", "tasks.add"),
-                ("plans.stale.now", "service-map.check"),
-                ("plans stale", "a.b"),
-            ],
-        ),
-    ];
-    for (shape, pairs) in cases {
-        let schema = json!({"type": "object", "properties": {"v": registry()[shape].clone()}});
-        let schema = board_validate::Schema::compile(schema).unwrap();
-        let code = |text: &str| {
-            schema
-                .validate(&json!({ "v": text }))
-                .err()
-                .map(|e| e.code())
-        };
-        for (refused, admitted) in pairs {
-            assert_eq!((shape, *refused, code(refused)), (shape, *refused, invalid));
-            assert_eq!((shape, *admitted, code(admitted)), (shape, *admitted, None));
-        }
-    }
 }

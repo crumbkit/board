@@ -119,10 +119,6 @@ projects new` (the projects skill), never with `tasks add`, which refuses
    `--remove <path>` to drop one. A ref names a file in the task's own
    repository only. For something in another board, send an exchange
    message (docs/guide/exchange.md) and name your copy of it.
-6. To track a task in another board here, add a stand-in:
-   `tasks.add --title <your words> --stands-for <its path through a mount>`.
-   Its `through` shows the far task's title and status, and its status
-   follows the far task's until you mark it done or dropped.
 
 ## Edit
 

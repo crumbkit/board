@@ -35,7 +35,7 @@
       "repeat"
     ]
   },
-  "description": "`tasks/task/v3`: the frontmatter of a Markdown task under `tasks/`, whose\nbody holds its prose. It is v2 without `kind`, and with `refs` and\n`stands_for`.",
+  "description": "`tasks/task/v3`: the frontmatter of a Markdown task under `tasks/`, whose\nbody holds its prose. It is v2 without `kind`, and with `refs`.",
   "properties": {
     "$type": {
       "const": "tasks/task/v3",
@@ -154,13 +154,6 @@
       "description": "The day the task was last looked at.",
       "format": "date",
       "type": "string"
-    },
-    "stands_for": {
-      "description": "The foreign reference, in the task's own repository, whose far task\nthis task stands for.",
-      "format": "board-ref",
-      "type": "string",
-      "x-board-local": true,
-      "x-board-type": "foreign/ref/v1"
     },
     "status": {
       "description": "Whether the task is open, done or dropped.",

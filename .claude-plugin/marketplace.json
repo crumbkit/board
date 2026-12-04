@@ -49,10 +49,6 @@
       "source": "./plugins/preferences/claude-code"
     },
     {
-      "name": "board-schedules",
-      "source": "./plugins/schedules/claude-code"
-    },
-    {
       "name": "board-workflow",
       "source": "./plugins/workflow/claude-code"
     }

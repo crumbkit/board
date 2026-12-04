@@ -73,16 +73,6 @@ users. A board whose `.board/types/` holds the 0.1.1 copies reports a
 reference to a v3 task as `board::ref::wrong_type` until
 `board plugin enable` replaces them.
 
-The map plugin's `map/layout/v1` changes in place until map increment 4
-lands, because increments 3 and 4 add optional fields to it. The unstable
-list cannot hold it, because the list accepts only the external plugin
-protocol's types, so the released test skips
-`crates/board-plugin-map/types/` through `UNFROZEN` in
-crates/board-cli/src/tests/released.rs, as it skips the changes plugin's
-types. The change that lands increment 4 removes that entry and lists the
-type. `map.check` and the `map::` codes are listed as released, because the
-increments only add capabilities and codes beside them.
-
 After 0.1.5, `rules/rule/v1` gained an optional `judged_by` in place,
 because the release had few users, and released.json's entry for it is
 rewritten for the new shape. The `rules.report` capability prints
@@ -164,12 +154,19 @@ match a report's `schema` as well as a schema file's path, and released.json
 does not list its fields. The change that ends the silent week removes that
 entry and lists the report.
 
-The schedules plugin's `schedules/schedule/v1` and `schedules/run/v1`, and
-its `schedules.add`, `schedules.ran` and `schedules.due` capabilities,
-change in place until a harness has fired schedules through them. The
-released test leaves them out through `UNFROZEN`, whose
-`crates/board-plugin-schedules/types/` entry matches the schema files and
-whose `schedules.` entry matches the capabilities' names, and released.json
-does not list them. The `schedules::` codes are not exempt, so the next
-release lists them. The change that freezes the plugin removes both
-entries and lists the types and capabilities.
+After 0.1.10, Board no longer ships the map, service-map, places,
+schedules and foreign plugins. released.json drops their types,
+capabilities and codes, and the `UNFROZEN` entries for the map and
+schedules types. `tasks/task/v3` loses `stands_for` and
+`priorities/list/v1` loses `foreign/ref/v1` from `covers`, both in place,
+because no record on any board the owner checked uses either; their
+released.json entries and pinned pre-id blobs are rewritten. `tasks.add`
+loses its `stands_for` input, `tasks.available` and `tasks.tree` lose
+`through`, `priorities.list` loses `resolved`, and `projects.show` loses
+`workspaces` and its task rows' `through`. The codes `tasks::stands_for::*`,
+`tasks::foreign::bad_output` and `projects::stand_in::*` go, and
+`projects::project::collides` is new. A board whose `.board/types/` holds
+the 0.1.10 copies still admits a `stands_for` or a covered foreign
+reference until `board upgrade apply` replaces them, because apply enables
+again each plugin whose stored schemas differ. `board check` marks a record
+of a removed type degraded until it is removed with `board rm`.

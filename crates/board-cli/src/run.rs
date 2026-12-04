@@ -284,7 +284,7 @@ Examples:
   board plugin list
   board plugin find --capability available
   board plugin enable tasks
-  board plugin copy --name schedules
+  board plugin copy --name tasks
   board plugin check --name count
   board plugin run --name count --capability count"
     )]
