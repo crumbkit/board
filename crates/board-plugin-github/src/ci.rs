@@ -146,7 +146,7 @@ pub(crate) fn ci(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let (owner, repo) = remote::repository(host, &top)?;
     let board = own(host)?;
     let (recorded, _, mount, suite) = recorded_change(&*board, &change)?;
-    aimed::same(host, &*board, &change, &mount, &owner, &repo)?;
+    aimed::for_ci(host, &*board, &change, &mount, &format!("{owner}/{repo}"))?;
     // A short head is read as the one commit it names in the checkout; the
     // change records the full commit only with the run, so a refusal
     // writes nothing.

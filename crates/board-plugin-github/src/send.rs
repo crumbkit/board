@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::aimed;
+use crate::aimed::{self, Aim};
 use crate::attach::attach;
 use crate::crossing::{self, Passed};
 use crate::gh;
@@ -430,11 +430,16 @@ pub(crate) struct PrEditInput {
     /// The new body, in Markdown.
     body: Option<String>,
     /// The change in the board this command runs in whose pull request
-    /// this is, such as /changes/lever. Given, the call is refused when
-    /// this checkout is not of the repository the change's mount checks
-    /// out.
+    /// this is, such as /changes/lever. The call needs it or `repo`, and is
+    /// refused when this checkout is not of the repository the change's
+    /// mount checks out.
     #[schemars(regex(pattern = "^/changes/"))]
     change: Option<String>,
+    /// The repository the pull request is in, as `<owner>/<name>`. The
+    /// call needs it or `change`, and is refused when this checkout is not
+    /// of that repository.
+    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    repo: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer
     /// still applies but no request is filed.
@@ -449,10 +454,12 @@ pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         title,
         body,
         change,
+        repo,
         ask_owner,
     } = PluginError::read_input("github", "pr-edit", input)?;
     let place = origin(host)?;
-    aimed::guard(host, change.as_deref(), &place.owner, &place.repo)?;
+    let aim = Aim::new(change.as_deref(), repo.as_deref());
+    aimed::guard(host, "pr-edit", aim, &place.repository())?;
     let mut fields = serde_json::Map::new();
     let mut parts = Parts::new();
     for (name, text) in [("title", title), ("body", body)] {
@@ -480,11 +487,16 @@ pub(crate) struct CommentInput {
     #[schemars(length(min = 1))]
     body: String,
     /// The change in the board this command runs in whose pull request or
-    /// issue this is, such as /changes/lever. Given, the call is refused
-    /// when this checkout is not of the repository the change's mount
-    /// checks out.
+    /// issue this is, such as /changes/lever. The call needs it or `repo`,
+    /// and is refused when this checkout is not of the repository the
+    /// change's mount checks out.
     #[schemars(regex(pattern = "^/changes/"))]
     change: Option<String>,
+    /// The repository the pull request or issue is in, as `<owner>/<name>`.
+    /// The call needs it or `change`, and is refused when this checkout is
+    /// not of that repository.
+    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    repo: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer
     /// still applies but no request is filed.
@@ -498,10 +510,12 @@ pub(crate) fn comment(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         number,
         body,
         change,
+        repo,
         ask_owner,
     } = PluginError::read_input("github", "comment", input)?;
     let place = origin(host)?;
-    aimed::guard(host, change.as_deref(), &place.owner, &place.repo)?;
+    let aim = Aim::new(change.as_deref(), repo.as_deref());
+    aimed::guard(host, "comment", aim, &place.repository())?;
     let parts = Parts::from([("comment.body".to_owned(), body.clone())]);
     let passed = place.check_asking("comment", &parts, ask_owner == Some(true))?;
     let endpoint = format!("repos/{}/issues/{number}/comments", place.repository());

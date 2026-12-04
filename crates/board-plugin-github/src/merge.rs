@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::aimed;
+use crate::aimed::{self, Aim};
 use crate::gh;
 use crate::parts::Parts;
 use crate::records::Named;
@@ -49,6 +49,11 @@ pub(crate) struct MergeInput {
     /// the commit merged, and it moves to its next phase after the merge.
     #[schemars(regex(pattern = "^/"))]
     change: Option<String>,
+    /// The repository the pull request is in, as `<owner>/<name>`. The
+    /// call needs it or `change`, and is refused when this checkout is not
+    /// of that repository.
+    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    repo: Option<String>,
     /// The full 40-hex commit the pull request's head must be at. With
     /// `change` it must equal the change's head; without it, it is
     /// required.
@@ -105,23 +110,26 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         subject,
         body,
         change,
+        repo,
         head,
     } = PluginError::read_input("github", "merge", input)?;
+    let aim = Aim::new(change.as_deref(), repo.as_deref());
     if let Some(change) = change.as_deref()
         && !change.starts_with(CHANGES)
     {
         return Err(not_a_change(change));
     }
     let place = origin(host)?;
+    let checkout = place.repository();
     let changed = match change.as_deref() {
         Some(path) => Some((path, own(host)?)),
-        None => None,
+        None => aimed::guard(host, "merge", aim, &checkout).map(|()| None)?,
     };
     let (head, pulls, mounted) = match &changed {
         Some((change, board)) => {
             gate(&**board, &*place.personal, change)?;
             let (recorded, pulls, mounted, _) = recorded_change(&**board, change)?;
-            aimed::same(host, &**board, change, &mounted, &place.owner, &place.repo)?;
+            aimed::of_change(host, &**board, "merge", aim, &mounted, &checkout)?;
             (change_head(change, recorded, head)?, Some(pulls), mounted)
         }
         None => (

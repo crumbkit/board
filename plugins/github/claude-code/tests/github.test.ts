@@ -111,18 +111,38 @@ test('gh pr create is refused with github.pr-create carrying the same title and 
   )
 })
 
-test('each gh write names its matching action, number and text', () => {
+test('each gh write names its matching action, number, repository and text', () => {
   const next = (command: string) => writes(command)?.map(w => w.next)
-  expect(next('gh pr edit 12 --title New')).toEqual(['board call github.pr-edit --number 12 --title New'])
-  expect(next('gh pr edit --remove-milestone 12 --title New')).toEqual(['board call github.pr-edit --number 12 --title New'])
-  expect(next('gh pr comment https://github.com/octo/widgets/pull/7 -b "Looks right"')).toEqual([
-    'board call github.comment --number 7 --body "Looks right"',
+  expect(next('gh pr edit 12 --title New')).toEqual(['board call github.pr-edit --number 12 --repo <owner>/<name> --title New'])
+  expect(next('gh pr edit --remove-milestone 12 --title New')).toEqual([
+    'board call github.pr-edit --number 12 --repo <owner>/<name> --title New',
   ])
-  expect(next('gh issue comment 3 --body-file notes.md')).toEqual(['board call github.comment --number 3 --body "$(cat notes.md)"'])
+  expect(next('gh pr edit 12 -R octo/gadgets --title New')).toEqual(['board call github.pr-edit --number 12 --repo octo/gadgets --title New'])
+  expect(next('gh pr comment https://github.com/octo/widgets/pull/7 -b "Looks right"')).toEqual([
+    'board call github.comment --number 7 --repo <owner>/<name> --body "Looks right"',
+  ])
+  expect(next('gh issue comment 3 --body-file notes.md')).toEqual([
+    'board call github.comment --number 3 --repo <owner>/<name> --body "$(cat notes.md)"',
+  ])
   expect(next("gh issue create -t Wobble -b 'It wobbles.'")).toEqual(["board call github.issue-create --title Wobble --body 'It wobbles.'"])
   expect(next('gh pr create --fill --draft')).toEqual(['board call github.pr-create --title <title> --body <body> --draft true'])
-  expect(next('gh api -X PATCH repos/octo/widgets/pulls/3 -f title=x')).toEqual(['board call github.pr-edit --number 3 --title <title>'])
-  expect(next('gh api repos/{owner}/{repo}/issues/4/comments -f body=hi')).toEqual(['board call github.comment --number 4 --body <body>'])
+  expect(next('gh api -X PATCH repos/octo/widgets/pulls/3 -f title=x')).toEqual([
+    'board call github.pr-edit --number 3 --repo octo/widgets --title <title>',
+  ])
+  expect(next('gh api repos/{owner}/{repo}/issues/4/comments -f body=hi')).toEqual([
+    'board call github.comment --number 4 --repo <owner>/<name> --body <body>',
+  ])
+})
+
+test('a refused pr edit or comment names the covered repository with --repo, and one that names its own keeps it', async ($, on) => {
+  engine(on, { covers: always })
+  expect(await bash($, 'gh pr edit 12 --title New')).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo octo/widgets --title New`.',
+  )
+  expect(await bash($, 'gh issue comment 3 -b hi')).toContain('Next: run `board call github.comment --number 3 --repo octo/widgets --body hi`.')
+  expect(await bash($, 'gh pr edit 12 -R octo/gadgets --title New')).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo octo/gadgets --title New`.',
+  )
 })
 
 test('gh api reads its own flags: -f takes a field, and -X and -f take a value joined to them', () => {

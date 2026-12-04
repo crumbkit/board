@@ -9936,9 +9936,19 @@
           "string"
         ]
       },
+      "input.change": {
+        "type": [
+          "string"
+        ]
+      },
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "output": {
@@ -10186,6 +10196,11 @@
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "input.subject": {
@@ -10651,9 +10666,19 @@
           "string"
         ]
       },
+      "input.change": {
+        "type": [
+          "string"
+        ]
+      },
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "input.title": {
@@ -25711,6 +25736,9 @@
     "github::remote::unknown",
     "github::repo::occupied",
     "github::repo::unnamed",
+    "github::repository::differs",
+    "github::repository::unchecked",
+    "github::repository::unnamed",
     "github::tag::exists",
     "github::tag::no_tagger",
     "github::tag::target_not_found",

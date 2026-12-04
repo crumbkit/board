@@ -34,9 +34,11 @@ add `--personal` after `board`.
   `--change` names. When the output has `change_note`, it attached none;
   run the command the note gives.
 - Change a pull request, comment or open an issue: `pr-edit`, `comment`,
-  `issue-create`. When the work has a change, pass `--change
-  /changes/<name>` to `pr-edit` and `comment`, so a call from a checkout
-  of another repository is refused with `github::repository::differs`.
+  `issue-create`. `pr-edit`, `comment` and `merge` need `--change
+  /changes/<name>` or `--repo <owner>/<name>`; without either they refuse
+  with `github::repository::unnamed`. From a checkout of another
+  repository than the one named, they refuse with
+  `github::repository::differs`; run them again from the right checkout.
 - Tag a release once it is approved and merged: `board github tag`. It
   never moves or deletes a tag, so a tag that exists means releasing the
   next version under a new name. Then run `git fetch origin tag <name>`.

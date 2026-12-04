@@ -101,7 +101,8 @@ github migrate --apply`.
   change's suite. It reads the change's `head`, a full 40-hex commit, and
   `suite` in the board the command runs in, and the repository from the
   checkout's origin, which must be the repository the change's mount
-  checks out (see `github::repository::differs`). It runs `gh api` once each on the head's
+  checks out (see `github::repository::differs`). A change on no mount is
+  not checked. It runs `gh api` once each on the head's
   `check-runs`, `check-suites` and `status`, each with `?per_page=100`,
   under `repos/<owner>/<repo>/commits/<head>/`. GitHub answers with the
   latest check run of each name. A job that waits on another has no check
@@ -184,23 +185,27 @@ result it recorded.
   open. `--path <path>`, which every changes command takes, is read as
   `--change <path>`, with `note: github pr-create reads --path as --change`
   on stderr; a line that gives both is refused.
-- `pr-edit --number <n> [--title <t>] [--body <b>] [--change <path>]`
+- `pr-edit --number <n> (--change <path> | --repo <owner>/<name>) [--title <t>] [--body <b>]`
   changes the title, the body or both through `gh api`. Board refuses a
-  call with neither as `board::plugin::bad_input`.
-- `comment --number <n> --body <b> [--change <path>]` comments on a pull
-  request or issue.
-- `pr-edit`, `comment`, `merge` and `ci` name a pull request or commit by
-  number or head alone, in the checkout's repository. When one is given
-  `--change`, it reads the change's mount in the board the command runs
-  in, and the GitHub repository of that mount's checkout. When that is
-  not the checkout's repository, it refuses with
-  `github::repository::differs` before the boundary check and before gh
-  runs. A change with no mount, or on `/`, names no repository and is not
-  checked. When the mount cannot be read here, or its origin is not on
-  GitHub, the call warns with `github::repository::unchecked` and goes on
-  in the checkout's repository. Without `--change`, the checkout's
-  repository is used unchecked, so pass `--change` whenever the work has
-  one.
+  call with neither title nor body as `board::plugin::bad_input`.
+- `comment --number <n> (--change <path> | --repo <owner>/<name>) --body <b>`
+  comments on a pull request or issue.
+- `pr-edit`, `comment` and `merge` name a pull request by number alone and
+  send it to the checkout's repository, so each call names the repository
+  it means with `--change`, `--repo` or both. A call with neither is
+  refused with `github::repository::unnamed`. With `--change`, the route
+  reads the change's mount in the board the command runs in, and the
+  GitHub repository of that mount's checkout; with `--repo`, it takes that
+  repository; given both, they must name the same one. When the repository
+  named is not the checkout's, the route refuses with
+  `github::repository::differs`. Both refusals come before the boundary
+  check and before gh runs. A change with no mount, or on `/`, names no
+  repository, so it needs `--repo`. When the mount cannot be read here, or
+  its origin is not on GitHub, the call warns with
+  `github::repository::unchecked` and goes on, checking `--repo` when it
+  is given. `ci` always takes `--change` and refuses with `differs` in the
+  same way. Owner and name are compared without regard to case, so a fork
+  or a renamed repository is refused even when GitHub would redirect.
 - `issue-create --title <t> --body <b>` opens an issue, writes its
   `github/issue/v2` record, and the repository's record when the board
   lacks it, and returns `number` and `path`.
@@ -237,7 +242,7 @@ result it recorded.
   - It returns `tag`, `assets` and `resumed`. `sent` is the release's page.
   - A draft left by an abandoned run is visible to the repository's
     writers. A rerun publishes it; `gh release delete <tag>` removes it.
-- `merge [--change <path>] [--number <n>] [--subject <s>] [--body <b>] [--head <sha>]`
+- `merge (--change <path> | --repo <owner>/<name>) [--number <n>] [--subject <s>] [--body <b>] [--head <sha>]`
   squash-merges a pull request with `gh pr merge --squash
   --match-head-commit <sha>`, so GitHub refuses it when the pull request's
   head has moved. A left-out `--subject` is the pull request's title and
@@ -383,16 +388,24 @@ Refusals:
   repository.
 - `github::push::failed`: git refused the push, such as a branch that is
   behind. The crossing passed and keeps no result.
+- `github::repository::unnamed`: `pr-edit`, `comment` or `merge` was
+  given neither `--change` nor `--repo`, or a change on no mount and no
+  `--repo`, so Board cannot tell which repository the pull request is in.
+  `fields` names the `capability` and the `change`; the hint says to pass
+  `--change /changes/<name>` or `--repo <owner>/<name>`. Nothing reaches
+  GitHub.
 - `github::repository::differs`: `pr-edit`, `comment`, `merge` or `ci`
-  was given a change whose mount checks out another GitHub repository
-  than the checkout Board started in. `fields` names the `change`, its
-  `mount`, the `checkout`'s repository, the `expected` one and the
-  `directory` of the mount's checkout; the hint says to run the command
-  again from there. Nothing reaches GitHub.
+  was given a change whose mount checks out, or a `--repo` that names,
+  another GitHub repository than the checkout Board started in, or a
+  change and a `--repo` that name different repositories. `fields` names
+  the `change`, the `repo`, the change's `mount`, the `checkout`'s
+  repository and the `expected` one; the hint says to run the command
+  again from a checkout of the expected repository, and names the mount's
+  directory when it is known. Nothing reaches GitHub.
 - `github::repository::unchecked`: a warning, never a refusal. The
   change's mount could not be read here, or its origin is not on GitHub,
-  so the call went on in the checkout's repository. The hint names the
-  `board ls` that shows the mount.
+  so the call went on, checking only `--repo` when it was given. The hint
+  names the `board ls` that shows the mount and says `--repo` avoids it.
 - `github::merge::change`: `merge` named a `--change` path that is not
   under `/changes/`, such as a change under a mount. The hint names the
   `-C <that board's directory>` form. gh does not run.
@@ -614,6 +627,8 @@ other gh commands, such as `gh repo create --push`, `gh gist create` or
 The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
+For `pr-edit` and `comment` it adds `--repo`: the repository the gh
+command names, or else the covered destination.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says

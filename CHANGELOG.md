@@ -2,16 +2,21 @@
 
 ## Unreleased
 
-- `github pr-edit` and `github comment` take an optional `--change`, as
-  `pr-create`, `merge` and `ci` do. When `pr-edit`, `comment`, `merge` or
-  `ci` is given a change whose mount checks out another GitHub repository
-  than the checkout the command runs in, it refuses with
-  `github::repository::differs`, naming both repositories, before anything
-  reaches GitHub. Before, these routes always used the checkout's
-  repository, so a call from the wrong directory could edit, comment on or
-  merge a pull request with the same number in another repository. When
-  the change's mount cannot be read, the call warns with
-  `github::repository::unchecked` and goes on as before.
+- `github pr-edit`, `github comment` and `github merge` must name the
+  repository they mean, with `--change /changes/<name>`, a new
+  `--repo <owner>/<name>`, or both. A call with neither is refused with
+  `github::repository::unnamed`. A call whose change's mount checks out,
+  or whose `--repo` names, another GitHub repository than the checkout the
+  command runs in is refused with `github::repository::differs`, naming
+  both repositories; `github ci --change` is refused the same way. Both
+  refusals come before the boundary check and before anything reaches
+  GitHub. Before, these routes always used the checkout's repository, so a
+  call from the wrong directory could edit, comment on or merge a pull
+  request with the same number in another repository. Scripts that call
+  `pr-edit`, `comment` or `merge` with neither flag must add one. When the
+  change's mount cannot be read, the call warns with
+  `github::repository::unchecked` and goes on. The board-github Claude
+  Code mod's suggested `pr-edit` and `comment` commands now carry `--repo`.
 
 - `board upgrade apply` enables the `workflow` plugin on a board whose
   `min_board` is below 0.1.11, the first release that ships it, because

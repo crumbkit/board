@@ -3,7 +3,7 @@
 //! command to run by hand.
 
 use super::desk::Desk;
-use super::merge::{CHANGE, HEAD, TEAM_TESTED, TESTED, change, merging, pulls, team_change};
+use super::merge::{CHANGE, HEAD, REPO, TEAM_TESTED, TESTED, change, merging, pulls, team_change};
 use super::*;
 
 const MOUNT: &str = "/repos/widgets";
@@ -101,7 +101,11 @@ fn a_merge_by_change_or_by_head_moves_the_mount_to_the_merged_commit() {
     let (desk, commit) = ready(true);
     let result = desk.output(
         "merge",
-        &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+        &merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", HEAD, "--repo", REPO],
+        ),
     );
     assert_eq!(result["mount"]["new"], json!(commit), "{result}");
     assert_eq!(pin(&desk), commit);
@@ -189,7 +193,11 @@ fn a_merge_with_no_known_mount_gives_no_command_and_one_with_a_mount_does() {
             super::desk::remove(&desk.personal.workdir().join("repos/widgets.json"));
         }
         // With no mount of the checkout, only --personal finds a board.
-        let flags = merging("Add a lever", "Levers lift.", &["--head", HEAD]);
+        let flags = merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", HEAD, "--repo", REPO],
+        );
         let (ran, document) = desk.call_in(&["--personal"], "merge", &flags);
         assert_eq!(ran.code, 0, "{document}");
         let warning = &document["data"]["output"]["mount_warning"];
@@ -248,7 +256,11 @@ fn the_command_names_the_board_that_holds_the_change_however_the_merge_reached_i
     let (desk, _) = ready(false);
     let result = desk.output(
         "merge",
-        &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+        &merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", HEAD, "--repo", REPO],
+        ),
     );
     assert_eq!(
         result["mount_warning"]["command"],

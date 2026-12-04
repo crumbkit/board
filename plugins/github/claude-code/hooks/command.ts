@@ -245,6 +245,12 @@ function flags(words: Word[], start: number, switches: Set<string>): { named: Ma
   return { named, positional }
 }
 
+/**
+ * The placeholder for the repository of a pull request or issue that a gh
+ * command does not name. `refusal` fills it with the covered destination.
+ */
+const REPO = '<owner>/<name>'
+
 const pick = (named: Map<string, Word>, ...names: string[]) => names.map(n => named.get(n)).find(w => w !== undefined)
 
 /** The `board` command for `action` with each given flag, and a placeholder for a missing required one. */
@@ -296,11 +302,12 @@ function ghWrite(words: Word[], cd: Place): Write | null {
     return { action: 'pr-create', ...at, next, ...note }
   }
   if (group === 'pr' && verb === 'edit') {
-    const next = command('pr-edit', [['number', number(positional[0])], ['title', title], ['body', body(named)]])
+    const next = command('pr-edit', [['number', number(positional[0])], ['repo', repo ?? REPO], ['title', title], ['body', body(named)]])
     return { action: 'pr-edit', ...at, next }
   }
   if ((group === 'pr' || group === 'issue') && verb === 'comment') {
-    return { action: 'comment', ...at, next: command('comment', [['number', number(positional[0])], ['body', body(named) ?? '<body>']]) }
+    const next = command('comment', [['number', number(positional[0])], ['repo', repo ?? REPO], ['body', body(named) ?? '<body>']])
+    return { action: 'comment', ...at, next }
   }
   if (group === 'issue' && verb === 'create') {
     return { action: 'issue-create', ...at, next: command('issue-create', [['title', title ?? '<title>'], ['body', body(named) ?? '<body>']]) }
@@ -333,7 +340,8 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   if (found === null || endpoint.dynamic) return null
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
   const placeholder = owner.startsWith('{') || owner.startsWith(':')
-  const at = { ...cd, ...(placeholder ? {} : { repo: `${owner}/${name}` }) }
+  const repo = placeholder ? undefined : `${owner}/${name}`
+  const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
   const verb = method || 'POST'
   const numbered = /^\/(pulls|issues)\/(\d+)(\/comments)?$/.exec(rest)
   if (verb === 'POST' && rest === '/pulls') return { action: 'pr-create', ...at, next: command('pr-create', [['title', '<title>'], ['body', '<body>']]) }
@@ -342,10 +350,10 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   }
   if (verb === 'POST' && rest === '/issues') return { action: 'issue-create', ...at, next: command('issue-create', [['title', '<title>'], ['body', '<body>']]) }
   if (verb === 'PATCH' && numbered?.[1] === 'pulls' && !numbered[3]) {
-    return { action: 'pr-edit', ...at, next: command('pr-edit', [['number', numbered[2]], ['title', '<title>']]) }
+    return { action: 'pr-edit', ...at, next: command('pr-edit', [['number', numbered[2]], ['repo', repo ?? REPO], ['title', '<title>']]) }
   }
   if (verb === 'POST' && numbered?.[1] === 'issues' && numbered[3]) {
-    return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['body', '<body>']]) }
+    return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['repo', repo ?? REPO], ['body', '<body>']]) }
   }
   return { action: 'api', label: 'gh api', ...at, next: '' }
 }
@@ -482,5 +490,8 @@ export function refusal(write: Write, to: string): string {
     )
   }
   const scope = SCOPE[write.action] ?? ''
-  return `${head} Next: run \`${where}${write.next}\`.${scope}${write.note ?? ''}`
+  // pr-edit and comment need the repository; a gh command that names none goes to the covered destination.
+  const covered = /^github:([^/\s]+\/[^/\s]+)$/.exec(to)?.[1]
+  const next = covered === undefined ? write.next : write.next.replace(`--repo ${REPO}`, `--repo ${covered}`)
+  return `${head} Next: run \`${where}${next}\`.${scope}${write.note ?? ''}`
 }
