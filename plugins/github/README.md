@@ -628,13 +628,20 @@ The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
 For `pr-edit` and `comment` it adds `--repo`: the repository the gh
-command names by URL, `-R` or a `GH_REPO=` before `gh`. For a pull request
-or issue named by bare number, gh may choose another repository than
-origin: one that GH_REPO names, one that `gh repo set-default` marked, or
-an `upstream` remote, which gh prefers to origin. So the mod adds the
-covered destination, origin, only when GH_REPO is unset, origin is the
-checkout's only remote and no other remote is marked, and otherwise names
-`--repo <owner>/<name>` for the agent to fill in.
+command names by URL, `-R`, a `gh api repos/<owner>/<name>/...` path, or a
+non-empty `GH_REPO=` before `gh`, which also fills a `gh api` path's
+`{owner}/{repo}`. For a pull request or issue named by bare number, gh may
+choose another repository than origin: one that GH_REPO names, one that
+`gh repo set-default` marked, or an `upstream` remote, which gh prefers to
+origin. So the mod adds the covered destination, origin, only when the
+command names the pull request or issue by a bare number such as `12`,
+does not set GH_REPO elsewhere, such as by `export`, and the probe finds
+GH_REPO unset, origin the checkout's only remote and no other remote
+marked. Otherwise, such as for `"$PR_URL"`, it names
+`--repo <owner>/<name>` for the agent to fill in. The probe runs in the
+mod's own environment, so it does not see a GH_REPO that the Bash tool's
+shell gets from the user's profile or from direnv; in that case the mod
+names origin while gh would use GH_REPO's repository.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says
