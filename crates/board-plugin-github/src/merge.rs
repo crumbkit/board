@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use board_model::LogicalPath;
 use board_ops::{Elsewhere, Host, PluginError};
 use board_plugin::Target;
+use board_plugin::shape::Repository;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -52,7 +53,7 @@ pub(crate) struct MergeInput {
     /// The repository the pull request is in, as `<owner>/<name>`. The
     /// call needs it or `change`, and is refused when this checkout is not
     /// of that repository.
-    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    #[schemars(with = "Option<Repository>")]
     repo: Option<String>,
     /// The full 40-hex commit the pull request's head must be at. With
     /// `change` it must equal the change's head; without it, it is

@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use board_ops::{Host, PluginError};
+use board_plugin::shape::Repository;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -438,7 +439,7 @@ pub(crate) struct PrEditInput {
     /// The repository the pull request is in, as `<owner>/<name>`. The
     /// call needs it or `change`, and is refused when this checkout is not
     /// of that repository.
-    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    #[schemars(with = "Option<Repository>")]
     repo: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer
@@ -495,7 +496,7 @@ pub(crate) struct CommentInput {
     /// The repository the pull request or issue is in, as `<owner>/<name>`.
     /// The call needs it or `change`, and is refused when this checkout is
     /// not of that repository.
-    #[schemars(regex(pattern = "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"))]
+    #[schemars(with = "Option<Repository>")]
     repo: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer

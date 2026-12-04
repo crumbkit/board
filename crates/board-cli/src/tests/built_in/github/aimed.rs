@@ -82,7 +82,7 @@ fn pr_edit_comment_and_merge_naming_no_repository_are_refused_unnamed_and_with_t
     for capability in ["pr-edit", "comment", "merge"] {
         let desk = Desk::new();
         let flags = unaimed(&desk, capability);
-        let document = refused_as(&desk, capability, &flags, "github::repository::unnamed");
+        let document = refused_as(&desk, capability, &flags, "github::repo::not_named");
         let hint = document["recovery"]["text"].as_str().unwrap_or_default();
         assert!(
             hint.contains("--change /changes/<name>") && hint.contains("--repo <owner>/<name>"),
@@ -107,7 +107,7 @@ fn a_repo_other_than_the_checkouts_is_refused_differs_and_the_checkouts_own_is_s
             &desk,
             capability,
             &with(&flags, &["--repo", GADGETS]),
-            "github::repository::differs",
+            "github::repo::differs",
         );
         let fields = &document["fields"];
         assert_eq!(
@@ -119,6 +119,23 @@ fn a_repo_other_than_the_checkouts_is_refused_differs_and_the_checkouts_own_is_s
             ),
             (&Value::Null, &json!(GADGETS), &json!(REPO), &json!(GADGETS)),
             "{capability}: {document}"
+        );
+
+        sends(&desk, capability, &with(&flags, &["--repo", REPO]));
+    }
+}
+
+#[test]
+fn a_repo_github_would_not_name_is_refused_as_bad_input_and_a_plain_owner_and_name_is_sent() {
+    for capability in ["pr-edit", "comment", "merge"] {
+        let desk = Desk::new();
+        let flags = unaimed(&desk, capability);
+        // GitHub allows no `_` or `.` in an owner.
+        refused_as(
+            &desk,
+            capability,
+            &with(&flags, &["--repo", "octo_x./widgets"]),
+            "board::plugin::bad_input",
         );
 
         sends(&desk, capability, &with(&flags, &["--repo", REPO]));
@@ -145,7 +162,7 @@ fn lever_mounted(mount: Option<&str>) -> Desk {
 /// The refusal of a route given a change on /repos/gadgets from the
 /// checkout of octo/widgets, which runs no gh.
 fn aimed_elsewhere(desk: &Desk, capability: &str, flags: &[&str]) {
-    let document = refused_as(desk, capability, flags, "github::repository::differs");
+    let document = refused_as(desk, capability, flags, "github::repo::differs");
     let fields = &document["fields"];
     assert_eq!(
         (
@@ -221,7 +238,7 @@ fn a_change_and_a_repo_naming_different_repositories_are_refused_and_naming_the_
         &desk,
         "pr-edit",
         &with(&flags, &["--repo", GADGETS]),
-        "github::repository::differs",
+        "github::repo::differs",
     );
     let fields = &document["fields"];
     assert_eq!(
@@ -245,7 +262,7 @@ fn a_change_on_no_mount_names_no_repository_and_is_refused_unnamed_and_with_repo
     ];
     let desk = lever_mounted(None);
     desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
-    let document = refused_as(&desk, "pr-edit", &flags, "github::repository::unnamed");
+    let document = refused_as(&desk, "pr-edit", &flags, "github::repo::not_named");
     assert_eq!(document["fields"]["change"], CHANGE, "{document}");
 
     sends(&desk, "pr-edit", &with(&flags, &["--repo", REPO]));
@@ -268,7 +285,7 @@ fn a_change_whose_mount_cannot_be_read_warns_unchecked_and_one_whose_mount_is_re
         assert_eq!(ran.code, 0, "{mount}: {document}");
         let stderr = text(&ran.stderr);
         assert_eq!(
-            stderr.contains("github::repository::unchecked: "),
+            stderr.contains("github::repo::unchecked: "),
             warned,
             "{mount}: {stderr}"
         );
@@ -293,7 +310,7 @@ fn a_change_whose_mount_cannot_be_read_with_a_repo_of_another_repository_is_refu
         &desk,
         "pr-edit",
         &with(&flags, &["--repo", GADGETS]),
-        "github::repository::differs",
+        "github::repo::differs",
     );
     let fields = &document["fields"];
     assert_eq!(

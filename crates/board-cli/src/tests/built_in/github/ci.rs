@@ -385,10 +385,7 @@ fn ci_for_a_change_of_another_repository_is_refused_and_reads_nothing_and_its_tw
     assert_eq!(ran.code, 1, "{document}");
     assert_eq!(
         (&document["code"], &document["fields"]["checkout"]),
-        (
-            &json!("github::repository::differs"),
-            &json!("octo/widgets")
-        ),
+        (&json!("github::repo::differs"), &json!("octo/widgets")),
         "{document}"
     );
     assert_eq!(desk.gh_calls(), 0);

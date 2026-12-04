@@ -940,10 +940,7 @@ fn merge_of_a_change_of_another_repository_is_refused_and_runs_no_gh_and_one_of_
     assert_eq!(ran.code, 1, "{document}");
     assert_eq!(
         (&document["code"], &document["fields"]["expected"]),
-        (
-            &json!("github::repository::differs"),
-            &json!("octo/gadgets")
-        ),
+        (&json!("github::repo::differs"), &json!("octo/gadgets")),
         "{document}"
     );
     assert_eq!(desk.gh_calls(), 0);
@@ -969,10 +966,7 @@ fn merge_of_a_change_of_another_repository_whose_gate_would_refuse_is_refused_di
     let flags = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
     let (ran, document) = desk.call("merge", &flags);
     assert_eq!(ran.code, 1, "{document}");
-    assert_eq!(
-        document["code"], "github::repository::differs",
-        "{document}"
-    );
+    assert_eq!(document["code"], "github::repo::differs", "{document}");
     assert_eq!(desk.gh_calls(), 0);
 
     record["mount"] = json!("/repos/widgets");

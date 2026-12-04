@@ -101,7 +101,7 @@ github migrate --apply`.
   change's suite. It reads the change's `head`, a full 40-hex commit, and
   `suite` in the board the command runs in, and the repository from the
   checkout's origin, which must be the repository the change's mount
-  checks out (see `github::repository::differs`). A change on no mount is
+  checks out (see `github::repo::differs`). A change on no mount is
   not checked. It runs `gh api` once each on the head's
   `check-runs`, `check-suites` and `status`, each with `?per_page=100`,
   under `repos/<owner>/<repo>/commits/<head>/`. GitHub answers with the
@@ -193,16 +193,16 @@ result it recorded.
 - `pr-edit`, `comment` and `merge` name a pull request by number alone and
   send it to the checkout's repository, so each call names the repository
   it means with `--change`, `--repo` or both. A call with neither is
-  refused with `github::repository::unnamed`. With `--change`, the route
+  refused with `github::repo::not_named`. With `--change`, the route
   reads the change's mount in the board the command runs in, and the
   GitHub repository of that mount's checkout; with `--repo`, it takes that
   repository; given both, they must name the same one. When the repository
   named is not the checkout's, the route refuses with
-  `github::repository::differs`. Both refusals come before the boundary
+  `github::repo::differs`. Both refusals come before the boundary
   check and before gh runs. A change with no mount, or on `/`, names no
   repository, so it needs `--repo`. When the mount cannot be read here, or
   its origin is not on GitHub, the call warns with
-  `github::repository::unchecked` and goes on, checking `--repo` when it
+  `github::repo::unchecked` and goes on, checking `--repo` when it
   is given. `ci` always takes `--change` and refuses with `differs` in the
   same way. Owner and name are compared without regard to case, so a fork
   or a renamed repository is refused even when GitHub would redirect.
@@ -388,13 +388,13 @@ Refusals:
   repository.
 - `github::push::failed`: git refused the push, such as a branch that is
   behind. The crossing passed and keeps no result.
-- `github::repository::unnamed`: `pr-edit`, `comment` or `merge` was
+- `github::repo::not_named`: `pr-edit`, `comment` or `merge` was
   given neither `--change` nor `--repo`, or a change on no mount and no
   `--repo`, so Board cannot tell which repository the pull request is in.
   `fields` names the `capability` and the `change`; the hint says to pass
   `--change /changes/<name>` or `--repo <owner>/<name>`. Nothing reaches
   GitHub.
-- `github::repository::differs`: `pr-edit`, `comment`, `merge` or `ci`
+- `github::repo::differs`: `pr-edit`, `comment`, `merge` or `ci`
   was given a change whose mount checks out, or a `--repo` that names,
   another GitHub repository than the checkout Board started in, or a
   change and a `--repo` that name different repositories. `fields` names
@@ -402,7 +402,7 @@ Refusals:
   repository and the `expected` one; the hint says to run the command
   again from a checkout of the expected repository, and names the mount's
   directory when it is known. Nothing reaches GitHub.
-- `github::repository::unchecked`: a warning, never a refusal. The
+- `github::repo::unchecked`: a warning, never a refusal. The
   change's mount could not be read here, or its origin is not on GitHub,
   so the call went on, checking only `--repo` when it was given. The hint
   names the `board ls` that shows the mount and says `--repo` avoids it.
