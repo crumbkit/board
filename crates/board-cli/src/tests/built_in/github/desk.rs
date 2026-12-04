@@ -140,6 +140,27 @@ impl Desk {
         self.root.path().canonicalize().unwrap().join("widgets")
     }
 
+    /// A second checkout, of octo/gadgets, mounted at /repos/gadgets in
+    /// the personal board. Returns its root.
+    pub(super) fn gadgets(&self) -> PathBuf {
+        let checkout = self.root.path().canonicalize().unwrap().join("gadgets");
+        std::fs::create_dir_all(&checkout).unwrap();
+        self.git(&checkout, &["init", "-q", "-b", "main"]);
+        let origin = "https://github.com/octo/gadgets.git";
+        self.git(&checkout, &["remote", "add", "origin", origin]);
+        put_file(&checkout.join("gadget.txt"), "Gadget\n");
+        self.git(&checkout, &["add", "gadget.txt"]);
+        self.git(&checkout, &["commit", "-q", "-m", "Start"]);
+        let mount = json!({
+            "$type": "board/mount/v1",
+            "repo": checkout,
+            "follow": "origin/main",
+            "commit": self.git(&checkout, &["rev-parse", "HEAD"]),
+        });
+        self.write("repos/gadgets.json", &mount.to_string());
+        checkout
+    }
+
     pub(super) fn remote(&self) -> PathBuf {
         self.root.path().join("remote.git")
     }

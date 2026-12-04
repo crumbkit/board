@@ -374,3 +374,26 @@ fn ci_on_a_check_suite_whose_updated_at_holds_a_multi_byte_character_is_refused_
     let message = refused["message"].as_str().unwrap();
     assert!(message.contains("is not an RFC 3339 time"), "{message}");
 }
+
+#[test]
+fn ci_for_a_change_of_another_repository_is_refused_and_reads_nothing_and_its_twin_is_admitted() {
+    let desk = desk();
+    desk.gadgets();
+    lever(&desk, &json!({"mount": "/repos/gadgets"}));
+    answers(&desk, &passing(), &suite("completed"), &[]);
+    let (ran, document) = desk.call("ci", &["--change", CHANGE]);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        (&document["code"], &document["fields"]["checkout"]),
+        (
+            &json!("github::repository::differs"),
+            &json!("octo/widgets")
+        ),
+        "{document}"
+    );
+    assert_eq!(desk.gh_calls(), 0);
+    assert!(!wrote_a_run(&desk));
+
+    lever(&desk, &json!({"mount": "/repos/widgets"}));
+    assert_eq!(desk.output("ci", &["--change", CHANGE])["run"], RUN);
+}

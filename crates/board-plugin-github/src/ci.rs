@@ -13,6 +13,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::aimed;
 use crate::merge::{is_full_commit, own, recorded_change};
 use crate::send::output;
 use crate::{gh, git, remote};
@@ -144,7 +145,8 @@ pub(crate) fn ci(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let top = git::top(host)?;
     let (owner, repo) = remote::repository(host, &top)?;
     let board = own(host)?;
-    let (recorded, _, _, suite) = recorded_change(&*board, &change)?;
+    let (recorded, _, mount, suite) = recorded_change(&*board, &change)?;
+    aimed::same(host, &*board, &change, &mount, &owner, &repo)?;
     // A short head is read as the one commit it names in the checkout; the
     // change records the full commit only with the run, so a refusal
     // writes nothing.

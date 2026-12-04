@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `github pr-edit` and `github comment` take an optional `--change`, as
+  `pr-create`, `merge` and `ci` do. When `pr-edit`, `comment`, `merge` or
+  `ci` is given a change whose mount checks out another GitHub repository
+  than the checkout the command runs in, it refuses with
+  `github::repository::differs`, naming both repositories, before anything
+  reaches GitHub. Before, these routes always used the checkout's
+  repository, so a call from the wrong directory could edit, comment on or
+  merge a pull request with the same number in another repository. When
+  the change's mount cannot be read, the call warns with
+  `github::repository::unchecked` and goes on as before.
+
 - Enabling a renamed plugin by its current name, on a board whose
   `.board/board.json` lists only a former name (such as `attention` for
   `orders`, or `controls` for `rules`), now writes the current name in

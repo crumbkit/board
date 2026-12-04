@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::aimed;
 use crate::attach::attach;
 use crate::crossing::{self, Passed};
 use crate::gh;
@@ -428,6 +429,12 @@ pub(crate) struct PrEditInput {
     title: Option<String>,
     /// The new body, in Markdown.
     body: Option<String>,
+    /// The change in the board this command runs in whose pull request
+    /// this is, such as /changes/lever. Given, the call is refused when
+    /// this checkout is not of the repository the change's mount checks
+    /// out.
+    #[schemars(regex(pattern = "^/changes/"))]
+    change: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer
     /// still applies but no request is filed.
@@ -441,9 +448,11 @@ pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         number,
         title,
         body,
+        change,
         ask_owner,
     } = PluginError::read_input("github", "pr-edit", input)?;
     let place = origin(host)?;
+    aimed::guard(host, change.as_deref(), &place.owner, &place.repo)?;
     let mut fields = serde_json::Map::new();
     let mut parts = Parts::new();
     for (name, text) in [("title", title), ("body", body)] {
@@ -470,6 +479,12 @@ pub(crate) struct CommentInput {
     /// The comment, in Markdown.
     #[schemars(length(min = 1))]
     body: String,
+    /// The change in the board this command runs in whose pull request or
+    /// issue this is, such as /changes/lever. Given, the call is refused
+    /// when this checkout is not of the repository the change's mount
+    /// checks out.
+    #[schemars(regex(pattern = "^/changes/"))]
+    change: Option<String>,
     /// Ask the owner to let this exact content through when a check fails,
     /// which files one request the owner answers; left out, an earlier answer
     /// still applies but no request is filed.
@@ -482,9 +497,11 @@ pub(crate) fn comment(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
     let CommentInput {
         number,
         body,
+        change,
         ask_owner,
     } = PluginError::read_input("github", "comment", input)?;
     let place = origin(host)?;
+    aimed::guard(host, change.as_deref(), &place.owner, &place.repo)?;
     let parts = Parts::from([("comment.body".to_owned(), body.clone())]);
     let passed = place.check_asking("comment", &parts, ask_owner == Some(true))?;
     let endpoint = format!("repos/{}/issues/{number}/comments", place.repository());
