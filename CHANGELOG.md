@@ -16,19 +16,20 @@
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
   `github::repo::unchecked` and goes on. The board-github Claude
-  Code mod reads the repository a gh write names only from one place on
-  its allow-list: `-R <owner>/<name>` or `--repo <owner>/<name>`, a
-  `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a
-  fixed `GH_REPO=<owner>/<name>` before `gh`, a `gh api
-  repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` with a
-  fixed `GH_REPO=`, with no GH_HOST, and checks that
-  repository's boundaries as before. A write that names its repository any
-  other way is refused with `github::repo::required`. A write that names
-  no repository is refused the same way only in a checkout a boundary
-  covers, since gh may send it elsewhere than the checkout; elsewhere it
-  runs as before. A `gh api` write to any path but `repos/...`, and a
-  `gh api graphql` call whose query may hold a mutation, count as naming
-  no repository.
+  Code mod checks every write as before. In a checkout a boundary covers,
+  a gh write must also name its repository in one place on an
+  allow-list: `-R <owner>/<name>` or `--repo <owner>/<name>`, a
+  `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL,
+  `GH_REPO=<owner>/<name>` as an assignment before `gh`, a `gh api
+  repos/<owner>/<name>/...` path, `repos/{owner}/{repo}/...` with
+  `GH_REPO=`, or `gh repo edit <owner>/<name>`, with only flags gh lists
+  for the command, no `--`, no unquoted expansion and no `GH_HOST=`
+  before `gh`. It is then checked against that repository. Any other gh
+  write there, including one that names no repository, a `gh api` write
+  to another path and a `gh api graphql` call whose query may hold a
+  mutation, is refused with `github::repo::required`. In a checkout no
+  boundary covers, and when board is missing or fails, the mod runs as
+  before.
 - CI and the release's install check run a gitleaks built from the pinned
   8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
   gitleaks' release archive. The archive's build runs RE2 compiled to

@@ -2,10 +2,15 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { codeIn, refusal, required, writes } from './command'
 import type { Write } from './command'
+import { named } from './named'
 
 // The mod writes nothing. It refuses a Bash call only when it is sure the call
 // writes to GitHub and a boundary covers that destination; when anything it
 // reads fails, the call runs as it would without the mod (README.md says why).
+// In a checkout a boundary covers, a gh write must also name its repository
+// in a form named.ts reads, and is checked against that repository; such a
+// write it cannot read is refused with github::repo::required. Elsewhere,
+// and when board fails, only the check above runs.
 // It reads the code spans and fenced blocks of an Agent call's prompt by the
 // same rules, and advises the lead and the builder of each covered write,
 // which the builder's own Bash call would be refused; it never refuses the call.
@@ -41,40 +46,60 @@ async function covered($: EngineInterface, write: Write, dir: string): Promise<s
   }
 }
 
-/** The reason to refuse `command`, or null to let it run. */
-async function decide($: EngineInterface, command: string): Promise<string | null> {
-  for (const write of writes(command) ?? []) {
-    if (write.unread) return required(write)
-    if (write.dir === null) continue
-    const to = await covered($, write, write.dir)
-    // A write that names no repository is refused only where a boundary covers the checkout gh may send it from.
-    if (to !== null) return write.unnamed ? required(write) : refusal(write, to)
+/** `covered`, asked once for each directory, action, repository and remote. */
+function asker($: EngineInterface): (write: Write, dir: string) => Promise<string | null> {
+  const asked = new Map<string, Promise<string | null>>()
+  return (write, dir) => {
+    const key = [dir, write.action, write.repo ?? '', write.remote ?? ''].join('\0')
+    const known = asked.get(key) ?? covered($, write, dir)
+    asked.set(key, known)
+    return known
   }
-  return null
 }
 
-/** The advice on each covered write a code span or fenced block of `prompt` makes, or null for none. Never throws. */
+/**
+ * Each reason to refuse a write `command` makes, in order, stopping at the
+ * first when `first`: an unread gh write in a covered checkout, then main's
+ * check of every write, then each gh write read in a covered checkout
+ * against the repository it names.
+ */
+async function reasons(ask: (write: Write, dir: string) => Promise<string | null>, command: string, first: boolean): Promise<string[]> {
+  const found: string[] = []
+  const strict = named(command) ?? []
+  const checkout = async (write: Write, dir: string) => (await ask({ ...write, repo: undefined }, dir)) !== null
+  for (const write of strict) {
+    if (write.dir === null || write.repo !== undefined || !(await checkout(write, write.dir))) continue
+    found.push(required(write))
+    if (first) return found
+  }
+  for (const write of writes(command) ?? []) {
+    if (write.dir === null) continue
+    const to = await ask(write, write.dir)
+    if (to === null) continue
+    found.push(refusal(write, to))
+    if (first) return found
+  }
+  for (const write of strict) {
+    if (write.dir === null || write.repo === undefined || !(await checkout(write, write.dir))) continue
+    const to = await ask(write, write.dir)
+    if (to === null) continue
+    found.push(refusal(write, to))
+    if (first) return found
+  }
+  return found
+}
+
+/** The reason to refuse `command`, or null to let it run. */
+async function decide($: EngineInterface, command: string): Promise<string | null> {
+  return (await reasons(asker($), command, true))[0] ?? null
+}
+
+/** The advice on each refused write a code span or fenced block of `prompt` makes, or null for none. Never throws. */
 async function briefAdvice($: EngineInterface, prompt: string): Promise<string | null> {
-  // Each write once, by what github.covers is asked: its directory, action, repository and remote.
-  const unique = new Map<string, [Write, string]>()
-  // A gh write whose repository the mod cannot read would be refused whatever the boundaries say.
-  const unread = new Set<string>()
   try {
-    for (const code of codeIn(prompt)) {
-      for (const write of writes(code) ?? []) {
-        if (write.unread) unread.add(required(write))
-        const key = [write.dir, write.action, write.repo ?? '', write.remote ?? ''].join('\0')
-        if (!write.unread && write.dir !== null && !unique.has(key)) unique.set(key, [write, write.dir])
-      }
-    }
-    const found = await Promise.all(
-      [...unique.values()].map(async ([write, dir]) => {
-        const to = await covered($, write, dir)
-        if (to === null) return null
-        return write.unnamed ? required(write) : `github::brief::covered: ${refusal(write, to)}`
-      }),
-    )
-    const advice = [...unread, ...new Set(found.filter(line => line !== null))]
+    const ask = asker($)
+    const found = await Promise.all(codeIn(prompt).map(code => reasons(ask, code, false)))
+    const advice = [...new Set(found.flat().map(line => (line.startsWith('github::') ? line : `github::brief::covered: ${line}`)))]
     return advice.length === 0 ? null : advice.join('\n')
   } catch {
     return null
