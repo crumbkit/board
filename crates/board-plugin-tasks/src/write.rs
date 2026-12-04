@@ -118,12 +118,11 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         return Err(added::project_kind(&given.title));
     }
     let found = listed(host, PLUGIN)?;
-    let standing = given.stands_for.is_some();
     let (remote, repo) = chosen(host, &found, &given)?;
     let reason = (given.reason.as_deref())
         .map(str::trim)
         .filter(|reason| !reason.is_empty());
-    if !standing && given.repo.is_some() && repo.root == "/" && reason.is_none() {
+    if given.repo.is_some() && repo.root == "/" && reason.is_none() {
         return Err(added::reason_needed(host, &found, &given.title));
     }
     let day = day(host);
@@ -135,10 +134,6 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         Some(refs) => Some(local_refs(host, &repo, refs)?),
         None => None,
     };
-    match &given.stands_for {
-        Some(_) if !v3 => return Err(no_v3_schema(&repo)),
-        _ => {}
-    }
     let mut fields: Vec<(&str, Value)> = vec![
         ("$type", json!(tag)),
         ("title", json!(given.title)),
@@ -179,12 +174,6 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         }
         fields.push((key, value));
     }
-    // The last check: a foreign reference it writes stays when the task
-    // write after it fails, and a second call finds it unchanged.
-    if let Some(target) = &given.stands_for {
-        let reference = added::stand_in(host, &given.title, target)?;
-        fields.push(("stands_for", json!(reference)));
-    }
     fields.push(("reviewed", json!(day.to_string())));
     let mut text = "---\n".to_owned();
     for (key, value) in &fields {
@@ -211,33 +200,17 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     let written = written(&repo, &path, &record, (commit, synced, unpushed), conflicts);
     let route = match given.repo {
         Some(_) => Route::Named,
-        None if standing => Route::Named,
         None => Route::Routed(remote.as_deref()),
     };
     Ok(json!(added::added(host, &repo, written, route, reason)))
 }
 
-/// The remote a new task was routed by, if any, and its repo. A stand-in
-/// task lives in the board's own tree, beside its foreign reference, so it
-/// is not routed and needs no `--reason`, and `--repo` naming a notes repo
-/// is refused.
+/// The remote a new task was routed by, if any, and its repo.
 fn chosen(
     host: &dyn Host,
     found: &[Listed],
     given: &AddInput,
 ) -> Result<(Option<String>, Repo), PluginError> {
-    if given.stands_for.is_some() {
-        return match given.repo.as_deref().map(root) {
-            Some(named) if named != "/" => Err(added::not_local(&named)),
-            _ => Ok((
-                None,
-                Repo {
-                    root: "/".to_owned(),
-                    clone: None,
-                },
-            )),
-        };
-    }
     let remote = match &given.remote {
         Some(remote) => Some(remote.clone()),
         None => origin(host, given, found)?,

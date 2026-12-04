@@ -10,7 +10,7 @@ use crate::records::proposal::Entry;
 
 /// Where an entry or a pointer stands (plugins/projects/README.md,
 /// Migrating). `proposed` passed every check and waits for `--yes`;
-/// `recorded` has its project and stand-in written and its far task not
+/// `recorded` has its project written and its far task not
 /// yet rewritten; `done` is finished; `refused` failed a check or a
 /// commit, with its code; `skipped` was left out. A pointer to delete is
 /// `proposed` until a run rewrites the references through it, then

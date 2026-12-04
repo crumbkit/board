@@ -87,7 +87,7 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(with = "Vec<PathKey>")]
     pub blocking: Vec<String>,
-    /// The project and its stand-in task are already written, after a run
+    /// The project is already written, after a run
     /// that stopped before the notes repository's commit, so applying the
     /// entry rewrites only the far task.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

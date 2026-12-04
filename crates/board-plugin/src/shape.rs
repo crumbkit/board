@@ -420,9 +420,6 @@ macro_rules! patterned {
     )+};
 }
 
-mod cadence;
-pub use cadence::{CallName, Cron, Duration, TimeZone};
-
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
     /// `local_84ccdcef-4c52-487a-9ac6-ebf2f157e440`.
@@ -657,14 +654,11 @@ pub fn registry() -> Map<String, Value> {
     let mut generator = SchemaGenerator::default();
     Map::from_iter([
         object::<Actor>(),
-        entry::<CallName>(&mut generator),
         entry::<CodeName>(&mut generator),
         entry::<CommitName>(&mut generator),
-        entry::<Cron>(&mut generator),
         entry::<Date>(&mut generator),
         object::<DifferenceRef>(),
         entry::<DottedVersion>(&mut generator),
-        entry::<Duration>(&mut generator),
         entry::<Glob>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<BoardId>(&mut generator),
@@ -683,7 +677,6 @@ pub fn registry() -> Map<String, Value> {
         entry::<Slug>(&mut generator),
         entry::<Subject>(&mut generator),
         entry::<Summary>(&mut generator),
-        entry::<TimeZone>(&mut generator),
         entry::<Timestamp>(&mut generator),
         entry::<TypeName>(&mut generator),
         entry::<Url>(&mut generator),

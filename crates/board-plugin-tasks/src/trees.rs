@@ -11,11 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::available::SHOWN;
-use crate::followed::{Throughs, followed};
-use crate::listing::{
-    Crossing, Links, Task, grown, held_by, listing, read_standing, resolve, waited,
-};
-use crate::task::Through;
+use crate::listing::{Crossing, Links, Task, grown, held_by, listing, read, resolve, waited};
 use crate::tree::{Forest, Nodes, Subtasks, subtasks, tree_path};
 use crate::{PLUGIN, chosen_by, refusal};
 
@@ -54,10 +50,7 @@ pub(crate) struct Input {
 ///
 /// `blocked_by` holds its open `after` targets, then its open descendants
 /// nearest to it. `refs` holds the first 10 of its refs, as paths in the
-/// board, and `refs_total` counts them all. `through` is what a task that
-/// stands for a far task reads of it, and null for any other task; its
-/// `status` is then its own when that is done or dropped, else the far
-/// task's once resolved.
+/// board, and `refs_total` counts them all.
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub(crate) struct TreeNode {
@@ -72,7 +65,6 @@ pub(crate) struct TreeNode {
     pub(crate) tree_path: String,
     pub(crate) refs: Vec<String>,
     pub(crate) refs_total: usize,
-    pub(crate) through: Option<Through>,
     pub(crate) children: Vec<TreeNode>,
 }
 
@@ -118,8 +110,7 @@ pub(crate) fn tree(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         let (remote, unread) = chosen_by(host, name, remote);
         scope(PLUGIN, &found, name, remote.as_deref(), unread.as_deref())?
     };
-    let (mut tasks, _, standing) = read_standing(&rows, &roots, host.settings().utc_offset);
-    let throughs = followed(host, &mut tasks, &standing);
+    let (tasks, _) = read(&rows, &roots, host.settings().utc_offset);
     let links = resolve(host, &tasks)?;
     let (nodes, forest) = grown(&tasks, &links);
     let by_path: BTreeMap<&str, &Task> = (tasks.iter())
@@ -154,7 +145,6 @@ pub(crate) fn tree(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         links: &links,
         forest: &forest,
         nodes: &nodes,
-        throughs: &throughs,
     };
     Ok(json!(Output {
         tree: path.map(|path| grove.node(path)),
@@ -176,7 +166,6 @@ struct Grove<'a> {
     links: &'a Links,
     forest: &'a Forest,
     nodes: &'a Nodes,
-    throughs: &'a Throughs,
 }
 
 impl Grove<'_> {
@@ -197,7 +186,6 @@ impl Grove<'_> {
             tree_path: tree_path(self.forest, at),
             refs,
             refs_total,
-            through: self.throughs.get(at).cloned(),
             children: children.iter().map(|child| self.node(child)).collect(),
         }
     }

@@ -182,15 +182,6 @@ pub(crate) struct AddInput {
     )]
     pub(crate) parent: Option<String>,
     #[schemars(
-        with = "Option<BoardPath>",
-        description = "A task in another board that this task stands for, by its path through \
-                       a mount, such as /repos/notes-personal/tasks/x.md. The call writes a \
-                       foreign reference to it with foreign.add, or reuses the one there is, \
-                       and the task, in the board's own tree, names it; readers show the far \
-                       task's title and status through it."
-    )]
-    pub(crate) stands_for: Option<String>,
-    #[schemars(
         regex(pattern = r"^/"),
         description = "The repo to write the task to: / for the board's own tree, which needs \
                        reason and stays on this Mac, or a notes repo's mount path; the caller's \

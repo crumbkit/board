@@ -3,15 +3,12 @@ ok autosync 0.1.0 disabled offers add, run, status, install, uninstall
 ok boundary 0.1.0 disabled offers check, covers, verify, record
 ok changes 0.1.0 disabled offers start, next, attach, advance, open, owed, ready, ask, pr, plan, lifecycle, brief, prototype, verdict, pause, resume, reopen, reflow, sync, drop, migrate, run, stop, approve, round, plan-amend
 ok evals 0.1.0 disabled offers about, open, migrate
-ok foreign 0.1.0 disabled offers add, resolve, list
 ok github 0.1.0 disabled offers ref, push, pr-create, pr-edit, comment, issue-create, tag, release-create, merge, ci, install-hook, pre-push, migrate, covers
 ok handoff 0.1.0 disabled offers write, show, list, adopt
 ok jira 0.1.0 disabled offers ref
-ok map 0.1.0 disabled offers check
 ok notes 0.1.0 disabled offers add, daily
 ok orders 0.3.0 disabled offers verify, pinned, sign, signers
 ok params 0.1.0 disabled offers get, due
-ok places 0.1.0 disabled offers attach, attach-project, detach, detach-project, here, list
 ok plans 0.1.0 disabled offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide
 ok preferences 0.1.0 disabled offers load, find, write, migrate
 ok priorities 0.1.0 disabled offers list, set, move, drop, confirm
@@ -21,8 +18,6 @@ ok requests 0.1.0 disabled offers thread, threads
 ok review 0.2.0 disabled offers run, post, covered
 ok rules 0.1.0 disabled offers for-path, for-paths, check, evaluate, from-standards, migrate, owed, report, for-stage
 ok runs 0.1.0 disabled offers latest, trend, migrate
-ok schedules 0.1.0 disabled offers add, ran, due
-ok service-map 0.1.0 disabled offers publish, list
 ok share 0.1.0 disabled offers to
 ok tasks 0.5.0 disabled offers available, tree, add, claim, done, defer, drop, reviewed, move, ref, migrate
 ok topics 0.1.0 disabled

@@ -18,19 +18,14 @@ questions. A reader finds them by the folder.
 ## Every reference stays in its board
 
 `parent`, `repositories` and `tasks` carry `x-board-local`, so a project
-holds no path into another board. A task kept in another board belongs to
-a project through a local `tasks/task/v3` that stands for it through a
-`foreign/ref/v1` (docs/plugins/built-in/foreign.md), and `show` reads the
-far task's title and status through `tasks.tree`, which resolves the
-stand-in. A repository is named by its `board/repo/v2` record, which
+holds no path into another board. A repository is named by its `board/repo/v2` record, which
 holds its remote and no local path.
 
 ## Reading through other plugins
 
 `show` fills its task section from `tasks.tree`, its question section
-from `plans.open` and its workspace section from `places.list`, through
-`Host::call`, so the rules for what a task tree holds, which questions
-wait and which workspaces join a project stay in those plugins. When a
+from `plans.open`, through `Host::call`, so the rules for what a task
+tree holds and which questions wait stay in those plugins. When a
 call is refused, its section is `{unavailable: <code>}` and the other
 sections still return. `list` makes one `plans.open` call for the whole
 board and one `tasks.tree` call per root task, so its task counts match
@@ -62,10 +57,10 @@ applies it entry by entry. A folder pairs with a task only through a
 typed reference, such as a decision's `refs`, a question's `blocks` or the
 keeper map, and never by title; when two tasks claim one folder, neither
 pairs and both list it as a candidate. A task kept in a notes repository
-gets a local stand-in through `foreign.add` before the root commit, and
+gets a project that lists no root task, written in the root commit, and
 the far task is rewritten in that repository's own commit afterwards, so
-a run that stops between the two marks the entry `recorded` and the next
-run rewrites only the far task. A pointer at `/projects/<name>` has the
+a run that stops between the two marks the entry `recorded`, found by the
+project's name or title, and the next run rewrites only the far task. A pointer at `/projects/<name>` has the
 references through it rewritten to its target; Board refuses a plugin
 that removes a pointer, so the row names the `board rm` the owner runs.
 

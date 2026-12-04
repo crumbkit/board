@@ -29,34 +29,14 @@ pub(super) fn check(
         ));
     };
     // `recorded` is read from the board, never trusted from the proposal:
-    // only a project of this name that lists the task's stand-in counts.
+    // only a project with the task's name or title counts.
     if entry.recorded.then_some(entry.name.as_str()) != survey.recorded(task) {
         return Some(changed(
             entry,
             "does not match the board: a run of migrate already wrote this task's project \
-             under another name or with the flag unset, or no project of this name lists its \
-             stand-in",
+             under another name or with the flag unset, or no project of this name holds its \
+             name or title",
         ));
-    }
-    if let Some(project) = survey.listed_elsewhere(task) {
-        let mut refused = refusal(
-            "projects::stand_in::listed",
-            format!(
-                "the stand-in for {} is a root task of {FOLDER}{project}.md, a project migrate \
-                 did not write",
-                entry.task
-            ),
-            &[
-                ("task", &entry.task),
-                ("project", &format!("{FOLDER}{project}.md")),
-            ],
-        );
-        refused.hint = Some(format!(
-            "set `skip: true` to keep {} under {project}, or remove the stand-in from \
-             {FOLDER}{project}.md's tasks with `board projects edit` and run migrate again",
-            entry.task
-        ));
-        return Some(refused);
     }
     let pointed =
         (survey.pointers.iter()).any(|each| each.path == format!("{FOLDER}{}", entry.name));

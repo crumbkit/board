@@ -26,7 +26,7 @@ pub(crate) struct Input {
     /// What the priority is, in one line of at most 25 words.
     #[schemars(with = "Summary")]
     title: String,
-    /// The tasks, changes and foreign references in this board the entry
+    /// The tasks and changes in this board the entry
     /// covers, on stdin. Left out, a replaced entry keeps its own and a new
     /// entry covers nothing.
     #[schemars(inner(regex(pattern = "^/")))]
@@ -260,10 +260,9 @@ fn covered(host: &dyn Host, covers: &[String]) -> Result<(), PluginError> {
                 ),
                 &[("path", path), ("mount", &mount)],
             );
-            refused.hint = Some(format!(
-                "cover a foreign reference that stands for the work, written with `board \
-                 foreign add --title '<title>' --target {path}`, or leave covers empty"
-            ));
+            refused.hint = Some(
+                "cover a task or change in this board's own tree, or leave covers empty".to_owned(),
+            );
             return Err(refused);
         }
         let record_type =

@@ -30,8 +30,7 @@ pub enum Status {
 /// at `/projects/<name>.md` whose body is its brief. Its members are the
 /// records under `/projects/<name>/`. Every reference names a record in
 /// the project's own board, so a project never holds a path into another
-/// board; a task in another board is tracked through a local task that
-/// stands for it.
+/// board.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend(
@@ -64,7 +63,7 @@ pub struct Project {
     #[schemars(schema_with = "repositories")]
     pub repositories: Vec<String>,
     /// The roots of the project's task trees, each a task in the project's
-    /// own board, which may stand for a task in another board.
+    /// own board.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(schema_with = "tasks")]
     pub tasks: Vec<String>,

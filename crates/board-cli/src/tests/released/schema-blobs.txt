@@ -13,11 +13,10 @@ e7ae7df03994121c9377b408ed2a59da941c7bb3 crates/board-plugin-notes/types/notes/r
 e248b8f20cd20b242e8de485ed94346e95e8cb21 crates/board-plugin-orders/types/attention/order/v1.schema.json
 b02036bc31b5ef1a8ed95b58a9509870465deb82 crates/board-plugin-params/types/params/heuristic/v1.schema.json
 08d128bbf0bcd35e31a2cfce93682fb0c5f5cfc5 crates/board-plugin-params/types/params/value/v1.schema.json
-ea308437a88edac6e407d13de868fb6ac65b3355 crates/board-plugin-places/types/places/workspace-change/v1.schema.json
 1995b417c841e8596b4a07f4a98aa6a09de5ec03 crates/board-plugin-plans/types/plans/answer/v1.schema.json
 a649c6202b6309e55209449ed5ee85532395b321 crates/board-plugin-plans/types/plans/decision/v1.schema.json
 072a81452842d99f97bd28a3ac62aa220f7ce440 crates/board-plugin-plans/types/plans/question/v1.schema.json
-1ae102f490a44d51ad0629693648205e55c4bc05 crates/board-plugin-priorities/types/priorities/list/v1.schema.json
+ac508a7e46015707ed75033691f0f01fd0eeefe8 crates/board-plugin-priorities/types/priorities/list/v1.schema.json
 5b719a5dca5fc211ab1c3004424b70cd161a0ebe crates/board-plugin-prompts/types/prompts/prompt/v1.schema.json
 b79f526bca8eedd3e0e22e80268514f8663dea90 crates/board-plugin-prompts/types/prompts/repos/v1.schema.json
 171200fbbeff5144ab8baa68cf7e0ffcc2bf59a2 crates/board-plugin-requests/types/requests/reply/v1.schema.json
@@ -33,5 +32,5 @@ b274d32816494af2c1b8689ea93a5ceba2e7d912 crates/board-plugin-rules/types/rules/s
 e5420cd08cc6fe9dc84ae2b949bd72bbb66f74f9 crates/board-plugin-runs/types/runs/run/v1.schema.json
 6201b850b2b7492c76b2d2fc2f80e443c270ef34 crates/board-plugin-runs/types/runs/suite/v1.schema.json
 4efcc5d6cc4dbe9576cac1c17f3b7ca382697c74 crates/board-plugin-tasks/types/tasks/task/v2.schema.json
-6f28b3fcd3d0e6465ac324a148dd0571308c4914 crates/board-plugin-tasks/types/tasks/task/v3.schema.json
+2a65d214ec2fffaf38b7cf3aeccb8c9d3927567c crates/board-plugin-tasks/types/tasks/task/v3.schema.json
 7b15f29d9ecf57e107c9ede500003ea333b58c64 crates/board-plugin-topics/types/topics/topic/v1.schema.json

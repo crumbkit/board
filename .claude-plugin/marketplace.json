@@ -47,10 +47,6 @@
     {
       "name": "board-preferences",
       "source": "./plugins/preferences/claude-code"
-    },
-    {
-      "name": "board-schedules",
-      "source": "./plugins/schedules/claude-code"
     }
   ],
   "description": "Claude Code mods of Board and its plugins."

@@ -294,20 +294,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-foreign"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-github"
 version = "0.0.0"
 dependencies = [
@@ -342,20 +328,6 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "board-plugin-map"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
  "board-validate",
  "schemars",
  "serde",
@@ -405,21 +377,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-places"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-plans"
 version = "0.0.0"
 dependencies = [
@@ -457,7 +414,6 @@ dependencies = [
  "board-model",
  "board-ops",
  "board-plugin",
- "board-plugin-foreign",
  "board-plugin-params",
  "board-repos",
  "board-validate",
@@ -564,34 +520,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-schedules"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "croner",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "board-plugin-service-map"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-share"
 version = "0.0.0"
 dependencies = [
@@ -642,15 +570,12 @@ dependencies = [
  "board-plugin-boundary",
  "board-plugin-changes",
  "board-plugin-evals",
- "board-plugin-foreign",
  "board-plugin-github",
  "board-plugin-handoff",
  "board-plugin-jira",
- "board-plugin-map",
  "board-plugin-notes",
  "board-plugin-orders",
  "board-plugin-params",
- "board-plugin-places",
  "board-plugin-plans",
  "board-plugin-preferences",
  "board-plugin-priorities",
@@ -660,8 +585,6 @@ dependencies = [
  "board-plugin-review",
  "board-plugin-rules",
  "board-plugin-runs",
- "board-plugin-schedules",
- "board-plugin-service-map",
  "board-plugin-share",
  "board-plugin-tasks",
  "board-plugin-topics",
@@ -946,15 +869,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
-name = "chrono"
-version = "0.4.45"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "chunked_transfer"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1080,17 +994,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78"
 dependencies = [
  "cfg-if",
-]
-
-[[package]]
-name = "croner"
-version = "5.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecc2cf2521b1ad228da5c87b135855eb146b4aed7a2da389afc682c540e5d515"
-dependencies = [
- "chrono",
- "jiff 1.0.3",
- "serde",
 ]
 
 [[package]]

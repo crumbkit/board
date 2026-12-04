@@ -1,10 +1,10 @@
 //! Applying a proposal: every entry is checked before anything is
 //! written, the board's own tree takes one bulk commit holding each
-//! project, stand-in task, rewritten or deleted record and each reference
-//! rewritten from a pointer to its target, and each notes repository then
-//! takes one bulk commit that
-//! rewrites its far project tasks as v3. An entry whose check fails is
-//! refused alone.
+//! project, rewritten or deleted record and each reference rewritten from
+//! a pointer to its target, and each notes repository then takes one bulk
+//! commit that rewrites its far project tasks as v3. A project of a far
+//! task lists no root task, because a project lists only tasks in its own
+//! board. An entry whose check fails is refused alone.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,10 +19,8 @@ use crate::PLUGIN;
 use crate::records::proposal::{Entry, Proposal};
 use crate::write::{project_path, text_line};
 use checks::{check, refuse_orphans, refuse_repeated};
-use stand_in::stand_ins;
 
 mod checks;
-mod stand_in;
 
 /// The reason each bulk commit's trailer gives.
 const BULK: &str = "projects migrate";
@@ -79,10 +77,6 @@ pub(crate) fn apply(
             wrote: false,
         });
     }
-    let stand_ins = stand_ins(host, &survey, proposal, &tasks, &mut rows)?;
-    // foreign.add can refuse an entry, so no child keeps a parent that
-    // will never be written.
-    refuse_orphans(&survey, &proposal.projects, &mut rows);
     let mut lines = Vec::new();
     let mut edits = Edits::default();
     let applying: BTreeSet<&str> = (proposal.projects.iter().zip(&rows))
@@ -98,21 +92,7 @@ pub(crate) fn apply(
         let listed = if task.repo == "/" {
             own_task(&survey, &applying, entry, task, &mut edits)
         } else {
-            let (path, foreign) = &stand_ins[&entry.task];
-            if let Some(foreign) = foreign {
-                let fields = [
-                    ("$type", json!(crate::records::TASK_TYPE)),
-                    ("title", json!(entry.title)),
-                    ("status", json!("open")),
-                    ("stands_for", json!(foreign)),
-                ];
-                lines.push(text_line(
-                    path,
-                    None,
-                    &crate::frontmatter::record(&fields, ""),
-                ));
-            }
-            vec![path.clone()]
+            Vec::new()
         };
         lines.push(project_line(entry, &listed, bodies.get(&entry.task)));
     }
@@ -120,7 +100,6 @@ pub(crate) fn apply(
     lines.extend(edits.lines(host)?);
     let (root, mut wrote) = root_commit(host, writer, &lines, proposal, &mut rows, &mut pointers);
     repos.insert(0, root);
-    name_left_references(proposal, &stand_ins, &mut rows);
     for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
         let own_task = tasks
             .get(entry.task.as_str())
@@ -138,27 +117,6 @@ pub(crate) fn apply(
         repos,
         wrote,
     })
-}
-
-/// Adds to each refused entry's message the `board rm` that removes the
-/// foreign reference `foreign.add` wrote for it before it was refused.
-fn name_left_references(
-    proposal: &Proposal,
-    stand_ins: &BTreeMap<String, (String, Option<String>)>,
-    rows: &mut [EntryRow],
-) {
-    for (entry, row) in proposal.projects.iter().zip(rows.iter_mut()) {
-        let Some((_, Some(foreign))) = stand_ins.get(&entry.task) else {
-            continue;
-        };
-        if row.state == State::Refused {
-            let message = row.message.take().unwrap_or_default();
-            row.message = Some(format!(
-                "{message}; the foreign reference {foreign} it wrote stays, so remove it with \
-                 `board rm {foreign}` unless the next run reuses it"
-            ));
-        }
-    }
 }
 
 /// The line that writes `entry`'s project listing `listed`, with the

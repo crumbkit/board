@@ -33,27 +33,20 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// (released/unstable.md). Each entry is a prefix of a schema file's path or
 /// of a report's `schema`. The changes plugin's records were split as it was
 /// ported, and its types stay unfrozen until that shape has been used, both
-/// in its old directory and in its crate. The map plugin's `map/layout/v1`
-/// gains optional fields in map increments 3 and 4, so it stays unfrozen
-/// until increment 4 lands. The projects plugin's `projects/project/v1`
+/// in its old directory and in its crate. The projects plugin's `projects/project/v1`
 /// changes in place until Flightdeck's project view reads a real build.
 /// `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
 /// `upgrade check`'s and `upgrade apply`'s reports stay unfrozen until one
-/// release has been applied through them on every machine. The schedules
-/// plugin's types and capabilities stay unfrozen until a harness has fired
-/// schedules through them; an entry also matches a capability's
-/// `<plugin>.<capability>` name.
+/// release has been applied through them on every machine. An entry also
+/// matches a capability's `<plugin>.<capability>` name.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
-    "crates/board-plugin-map/types/",
     // owed: /rules/board/projects-types-unfrozen - freeze the projects types once Flightdeck's project view reads a real Board build
     "crates/board-plugin-projects/types/",
-    "crates/board-plugin-schedules/types/",
-    "schedules.",
     // owed: /rules/board/timing-check-report-unfrozen - remove this entry and list its fields in released.json once the budgets leave their silent week
     "board/timing-check-report/v2",
     "board/about-report/v1",
@@ -2339,5 +2332,5 @@ fn every_schema_released_before_ids_keeps_its_bytes() {
         missing.is_empty(),
         "released.json no longer lists {missing:?}"
     );
-    assert_eq!(pinned.len(), 37);
+    assert_eq!(pinned.len(), 36);
 }

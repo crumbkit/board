@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Board no longer ships the map, service-map, places, schedules and
+  foreign plugins, their skills or the `board-schedules` Claude Code mod.
+  Their commands, types and codes are gone. A board that still enables
+  one of them lists it as not installed, a record of one of their types
+  reads as degraded, and the next skills install retires their skills.
+- `tasks add` no longer takes `--stands-for`, and `tasks.available` and
+  `tasks.tree` no longer give `through`. `tasks/task/v3` drops
+  `stands_for` and `priorities/list/v1` drops `foreign/ref/v1` from
+  `covers`, in place.
+- `priorities list` no longer gives `resolved` for a covered record.
+- `projects show` no longer gives a `workspaces` section, and its task
+  rows no longer give `through`. `projects migrate` writes the project of
+  a task kept in a notes repository with no root task, and finds a project
+  an earlier run wrote by its name or title.
 - Enabling a renamed plugin by its current name, on a board whose
   `.board/board.json` lists only a former name (such as `attention` for
   `orders`, or `controls` for `rules`), now writes the current name in

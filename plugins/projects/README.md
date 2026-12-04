@@ -50,9 +50,7 @@ What the project is for, and its steps.
 - `repositories` names the `board/repo/v2` records of the repositories
   the project changes, such as `/repositories/crumbkit/board`.
 - `tasks` names the roots of the project's task trees. Each is a
-  `tasks/task/v3` task in the project's own board. To track a task in
-  another board, write a local task that stands for it with `board tasks
-  add --stands-for <far task>`, and list the local task.
+  `tasks/task/v3` task in the project's own board.
 
 `parent`, `repositories` and `tasks` carry `x-board-local`, so a path
 reached through a mount makes `board check` mark the project
@@ -91,11 +89,9 @@ such as its `parent`, is given as a logical path in this board, such as
     `follow`s.
   - `tasks`: each root task's tree from `tasks.tree`, as rows in tree
     order with `path`, `title`, `status`, `depth` (0 for a root),
-    `parent`, `through`, `code`, `claimed_by` (the task's `owner`), `due`
-    and `summary` (the first line of its body that is not blank, cut to 25
-    words). A stand-in gives its own `claimed_by`, `due` and `summary`. `through` is what `tasks.tree` reads
-    of the far task a stand-in names, such as its title and status, and
-    null for any other task. A root whose reference is broken, or which
+    `parent`, `code`, `claimed_by` (the task's `owner`), `due` and
+    `summary` (the first line of its body that is not blank, cut to 25
+    words). A root whose reference is broken, or which
     `tasks.tree` refuses for its path, is one row with nulls and the
     `code`.
   - `questions`: each question waiting in the folder, as `plans.open`
@@ -109,17 +105,13 @@ such as its `parent`, is given as a logical path in this board, such as
     and `answered`, in UTC.
   - `records`: every other record or Markdown file in the folder, with
     its `path` and `type`, null for Markdown that is no record.
-  - `workspaces`: each project join that `places.list --project <name>`
-    gives, or `{unavailable: <code>}` when that call is refused. A mounted
-    board's project has none, since places joins only this board's
-    projects.
   - `changes` and `evals`: `{unavailable: "projects::changes::unlinked"}`
     and `{unavailable: "projects::evals::unlinked"}` until changes and
     evals name their project.
   - `counts` and `last_activity`, as `list` gives them, with
     `tasks_open` and `tasks_done` over the rows of `tasks`.
 
-  When `tasks.tree`, `plans.open` or `places.list` is refused, for
+  When `tasks.tree` or `plans.open` is refused, for
   instance because its plugin is not enabled, its section is `{unavailable: <code>}` with the
   code of the refusal, and the other sections still return.
 
@@ -188,20 +180,18 @@ A task in this board's own tree becomes the project's root task when
 `keep_task` is set, or when a child that is itself a project task is
 skipped or refused, with its `kind` removed; otherwise it is deleted, the
 decisions that name it in `refs` name the project, and its children lose
-their parent. A task in a notes repository gets a local stand-in through
-`foreign.add`, which commits first, or reuses a stand-in that already
-stands for it, and the far task loses its `kind` in
+their parent. A task in a notes repository gets a project that lists no
+root task, because a project lists only tasks in its own board, and the
+far task loses its `kind` in
 that repository's own commit, which is pushed. A run that stops between
-the two leaves a project that lists the stand-in; the next proposal marks
+the two leaves the project written; the next proposal marks
 the entry `recorded`, and applying it rewrites only the far task. Apply
 reads `recorded` from the board: a project counts only when its name or
 title is the task's (a project holds no far id), and its name must be the
 entry's. An entry whose flag or name disagrees is refused with
 `projects::task::changed`. Two entries with one name refuse the second
 with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
-check or by `foreign.add`, is refused with `projects::parent::not_found`. When a refused entry
-leaves a foreign reference behind, its message names the `board rm` that
-removes it. For each pointer whose `delete` is true, the references through it
+check, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
 the `board rm` the owner runs, because Board refuses a plugin that removes
 a pointer. Each row's `state` is `proposed`, `recorded`, `done`,
@@ -249,12 +239,6 @@ project task.
   path; the message names it.
 - `projects::task::changed`: an entry's task no longer holds the proposal's
   `blob`; run `migrate --out` again.
-- `projects::stand_in::refused`: `foreign.add` refused the stand-in for a
-  notes task; `fields.cause` holds its code. A far child of that task is
-  refused too, before `foreign.add` runs for it.
-- `projects::stand_in::listed`: the stand-in for a notes task is a root
-  task of a project `migrate` did not write, one whose name and title are
-  not the task's; skip the entry, or drop the stand-in from that project.
 - `projects::board::refused`: Board refused a read or a write; the message
   names Board's code.
 

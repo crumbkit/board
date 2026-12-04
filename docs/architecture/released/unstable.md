@@ -164,12 +164,18 @@ match a report's `schema` as well as a schema file's path, and released.json
 does not list its fields. The change that ends the silent week removes that
 entry and lists the report.
 
-The schedules plugin's `schedules/schedule/v1` and `schedules/run/v1`, and
-its `schedules.add`, `schedules.ran` and `schedules.due` capabilities,
-change in place until a harness has fired schedules through them. The
-released test leaves them out through `UNFROZEN`, whose
-`crates/board-plugin-schedules/types/` entry matches the schema files and
-whose `schedules.` entry matches the capabilities' names, and released.json
-does not list them. The `schedules::` codes are not exempt, so the next
-release lists them. The change that freezes the plugin removes both
-entries and lists the types and capabilities.
+After 0.1.10, Board no longer ships the map, service-map, places,
+schedules and foreign plugins. released.json drops their types,
+capabilities and codes, and the `UNFROZEN` entries for the map and
+schedules types. `tasks/task/v3` loses `stands_for` and
+`priorities/list/v1` loses `foreign/ref/v1` from `covers`, both in place,
+because no record on any board the owner checked uses either; their
+released.json entries and pinned pre-id blobs are rewritten. `tasks.add`
+loses its `stands_for` input, `tasks.available` and `tasks.tree` lose
+`through`, `priorities.list` loses `resolved`, and `projects.show` loses
+`workspaces` and its task rows' `through`. The codes `tasks::stands_for::*`,
+`tasks::foreign::bad_output` and `projects::stand_in::*` go. A board whose
+`.board/types/` holds the 0.1.10 copies still admits a `stands_for` or a
+covered foreign reference until `board plugin enable` replaces them, and
+`board check` marks a record of a removed type degraded until it is
+removed with `board rm`.

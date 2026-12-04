@@ -550,3 +550,30 @@ fn available_and_tree_show_a_task_of_a_repo_two_mounts_reach_once() {
     let shown = tree.to_string();
     assert_eq!(shown.matches("tasks/report.md").count(), 1, "{shown}");
 }
+
+#[test]
+fn a_task_added_to_a_mount_is_written_there_with_no_foreign_reference_and_stands_for_is_refused() {
+    let tasks = Tasks::new();
+    let work = tasks.mounted();
+    let output = tasks
+        .call("add", &["--title", "Ship it", "--remote", EXAMPLE_ORG])
+        .unwrap();
+    assert_eq!(output["path"], "/repos/work/tasks/ship-it.md");
+    let written = std::fs::read_to_string(work.join("tasks/ship-it.md")).unwrap();
+    assert!(!written.contains("stands_for"), "{written}");
+    assert!(!tasks.board.workdir().join("foreign").exists());
+    let input = json!({"title": "Stand in", "remote": EXAMPLE_ORG,
+        "stands_for": "/repos/work/tasks/ship-it.md"});
+    let refused = tasks
+        .call_with(
+            "add",
+            &["--stdin"],
+            0,
+            tasks.outside.path(),
+            &input.to_string(),
+        )
+        .unwrap_err();
+    assert_eq!(refused["code"], "board::plugin::bad_input", "{refused}");
+    assert!(!work.join("tasks/stand-in.md").exists());
+    assert!(!tasks.board.workdir().join("tasks/stand-in.md").exists());
+}

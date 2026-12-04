@@ -21,7 +21,6 @@ says what it writes.
 The orders plugin's mod, `board-orders`, puts the pinned orders in
 each session and opens the signing window for an order an agent drafted;
 [claude-code/attention.md](claude-code/attention.md) says what it runs.
-[claude-code/schedules.md](claude-code/schedules.md) says how `board-schedules` fires schedules.
 [claude-code/preferences/README.md](claude-code/preferences/README.md) says
 what `board-preferences` adds to each session.
 A change to a mod raises the `version` in its `plugin.json`, because

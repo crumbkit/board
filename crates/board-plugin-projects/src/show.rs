@@ -14,7 +14,7 @@ use board_plugin::shape::{Actor, BoardPath, Prose, Ref, Timestamp};
 use board_tree::Status as Resolved;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::list::Counts;
 use crate::members::{Member, last_activity, members};
@@ -58,9 +58,7 @@ impl<T> Section<T> {
 }
 
 /// The project and each section. `changes` and `evals` are unavailable
-/// until changes and evals name their project. `workspaces` holds the
-/// project joins `places.list` gives, and none for a mounted board's
-/// project, which places joins no workspace to.
+/// until changes and evals name their project.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "ShowOutput")]
@@ -74,8 +72,6 @@ pub(crate) struct Output {
     decisions: Vec<DecisionRow>,
     answers: Vec<AnswerRow>,
     records: Vec<Other>,
-    /// Each project join as `places.list` gives it.
-    workspaces: Section<Value>,
     changes: Section<Value>,
     evals: Section<Value>,
     counts: Counts,
@@ -265,7 +261,6 @@ pub(crate) fn show(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         decisions,
         answers,
         records,
-        workspaces: workspaces(host, held),
         changes: Section::Unavailable {
             unavailable: "projects::changes::unlinked".to_owned(),
         },
@@ -290,24 +285,6 @@ fn named(host: &dyn Host, found: &Found, held: &Held) -> Vec<Named> {
             questions: waiting(host, child.folder()).ok().map(|each| each.len()),
         })
         .collect()
-}
-
-/// The project joins of `held` that `places.list` gives, or the code it
-/// was refused with. A mounted board's project has none, since places
-/// joins a workspace only to a project of this board.
-fn workspaces(host: &dyn Host, held: &Held) -> Section<Value> {
-    if held.board != "/" {
-        return Section::Items(Vec::new());
-    }
-    let target: board_plugin::Target = "places.list"
-        .parse()
-        .expect("places.list is <plugin>.<capability>");
-    let listed = host.call(&target, &json!({"project": held.name, "all": true}));
-    Section::from(
-        listed
-            .map(|report| (report.output["projects"].as_array().cloned()).unwrap_or_default())
-            .map_err(|refusal| refusal.code.as_str().to_owned()),
-    )
 }
 
 /// The decisions in the project's folder, newest first; its answers,
