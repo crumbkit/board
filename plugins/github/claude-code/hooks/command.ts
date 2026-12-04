@@ -226,28 +226,42 @@ const rest = (w: Word, at: number): Word => {
   return { text, raw: w.raw === w.text ? text : quoted({ text, raw: text, dynamic: w.dynamic }), dynamic: w.dynamic }
 }
 
-/** The flags and positional words after `start`, with gh's rule that a flag not in `switches` takes a value. */
-function flags(words: Word[], start: number, switches: Set<string>): { named: Map<string, Word>; positional: Word[] } {
+/**
+ * The flags and positional words after `start`, with gh's rule that a flag
+ * not in `switches` takes a value. `named` holds each flag's last value, and
+ * `seen` every flag with its value in the order given.
+ */
+function flags(
+  words: Word[],
+  start: number,
+  switches: Set<string>,
+): { named: Map<string, Word>; positional: Word[]; seen: [string, Word][] } {
   const named = new Map<string, Word>()
   const positional: Word[] = []
+  const seen: [string, Word][] = []
+  const set = (name: string, value: Word) => {
+    named.set(name, value)
+    seen.push([name, value])
+  }
   for (let i = start; i < words.length; i++) {
     const w = words[i] as Word
     const t = w.text
     if (!t.startsWith('-') || t === '-') positional.push(w)
-    else if (t.includes('=') && t.startsWith('--')) named.set(t.slice(0, t.indexOf('=')), rest(w, t.indexOf('=') + 1))
-    else if (switches.has(t)) named.set(t, { text: 'true', raw: 'true', dynamic: false })
-    else if (!t.startsWith('--') && t.length > 2 && !switches.has(t.slice(0, 2))) named.set(t.slice(0, 2), rest(w, 2))
+    else if (t.includes('=') && t.startsWith('--')) set(t.slice(0, t.indexOf('=')), rest(w, t.indexOf('=') + 1))
+    else if (switches.has(t)) set(t, { text: 'true', raw: 'true', dynamic: false })
+    else if (!t.startsWith('--') && t.length > 2 && !switches.has(t.slice(0, 2))) set(t.slice(0, 2), rest(w, 2))
     else {
       const value = words[++i]
-      if (value !== undefined) named.set(t, value)
+      if (value !== undefined) set(t, value)
     }
   }
-  return { named, positional }
+  return { named, positional, seen }
 }
 
 /**
  * The placeholder for the repository of a pull request or issue that a gh
- * command does not name. `refusal` fills it with the covered destination.
+ * command does not name as a plain owner/name. It stays in the suggested
+ * command for the agent to fill in.
  */
 const REPO = '<owner>/<name>'
 
@@ -283,11 +297,27 @@ function number(w: Word | undefined): string {
   return found ? (found[found.length - 1] as string) : '<number>'
 }
 
-/** The `owner/repo` that `--repo` names as `[host/]owner/repo`; null for a host other than github.com. */
+/** Whether gh reads `host` as github.com: it lowercases a host and drops a port and a leading `www.`. */
+const onGithub = (host: string) => host.toLowerCase().replace(/:\d*$/, '').replace(/^www\./, '') === 'github.com'
+
+/**
+ * `repo` when it is a plain owner/name, the shape of board_plugin::shape::Repository,
+ * so no empty value, space or `$(...)` reaches a suggested command; otherwise undefined.
+ */
+const plain = (repo: string): string | undefined => (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo) ? repo : undefined)
+
+/**
+ * The `owner/repo` that `--repo` or GH_REPO names as `owner/repo`,
+ * `host/owner/repo` or a URL, as gh's ghrepo.FromFullName reads them; null
+ * for a host other than github.com; undefined when the shell expands it or it
+ * is not a plain owner/name.
+ */
 function repoOf(w: Word | undefined): string | null | undefined {
   if (w === undefined || w.dynamic) return undefined
-  const parts = w.text.split('/')
-  return parts.length > 2 && parts[0]?.toLowerCase() !== 'github.com' ? null : parts.slice(-2).join('/')
+  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(w.text)
+  const parts = url === null ? w.text.split('/') : url.slice(1)
+  if (parts.length === 3) return onGithub(parts[0] as string) ? plain(`${parts[1]}/${parts[2]}`) : null
+  return parts.length === 2 ? plain(parts.join('/')) : undefined
 }
 
 /**
@@ -299,7 +329,7 @@ function urlRepo(w: Word | undefined): string | null | undefined {
   if (w === undefined || w.dynamic) return undefined
   const found = URL.exec(w.text)
   if (found === null) return undefined
-  return found[1]?.toLowerCase() === 'github.com' ? `${found[2]}/${found[3]}` : null
+  return onGithub(found[1] as string) ? plain(`${found[2]}/${found[3]}`) : null
 }
 
 /**
@@ -310,9 +340,12 @@ function ghWrite(words: Word[], cd: Place, env: Word | undefined): Write | null 
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
-  const { named, positional } = flags(words, group === 'api' ? 2 : 3, switches)
+  const { named, positional, seen } = flags(words, group === 'api' ? 2 : 3, switches)
   const byUrl = group === 'pr' || group === 'issue' ? urlRepo(positional[0]) : undefined
-  const repo = byUrl !== undefined ? byUrl : repoOf(pick(named, '-R', '--repo') ?? env)
+  // -R and --repo are one flag, so the last given wins; gh reads an empty one as absent and takes GH_REPO.
+  const flag = seen.filter(([name]) => name === '-R' || name === '--repo').pop()?.[1]
+  const given = flag === undefined || (flag.text === '' && !flag.dynamic) ? env : flag
+  const repo = byUrl !== undefined ? byUrl : repoOf(given)
   if (repo === null) return null
   const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
   const title = pick(named, '-t', '--title')
@@ -367,11 +400,11 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   const found = /^repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path)
   if (found === null || endpoint.dynamic) return null
   const host = pick(named, '--hostname')
-  if (host !== undefined && (host.dynamic || host.text.toLowerCase() !== 'github.com')) return null
+  if (host !== undefined && (host.dynamic || !onGithub(host.text))) return null
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
   const filled = [owner, name].filter(part => part.startsWith('{') || part.startsWith(':')).length
   // A path with one placeholder names a repository the mod can only half read, so it names none.
-  const repo = filled === 2 ? repoOf(env) : filled === 1 ? undefined : `${owner}/${name}`
+  const repo = filled === 2 ? repoOf(env) : filled === 1 ? undefined : plain(`${owner}/${name}`)
   if (repo === null) return null
   const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
   const verb = method || 'POST'
@@ -469,17 +502,25 @@ export function writes(source: string): Write[] | null {
     }
     let words = segment
     let here = cd
+    // The last GH_REPO= and GH_HOST= before gh; gh reads an empty one as unset.
     let env: Word | undefined
+    let host: Word | undefined
     while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].text))) {
       const first = words[0]
       if (/^GIT_(DIR|WORK_TREE)=/.test(first.text)) here = { ...here, dir: null }
-      // gh reads an empty GH_REPO as unset.
-      const value = first.text.slice(8)
-      if (first.text.startsWith('GH_REPO=') && (value !== '' || first.dynamic)) env = { ...first, text: value, raw: first.raw.slice(8) }
+      const assigned = /^(GH_REPO|GH_HOST)=/.exec(first.text)?.[1]
+      if (assigned !== undefined) {
+        const value = first.text.slice(8)
+        const word = value === '' && !first.dynamic ? undefined : { ...first, text: value, raw: first.raw.slice(8) }
+        if (assigned === 'GH_REPO') env = word
+        else host = word
+      }
       words = words.slice(1)
     }
     const head = words[0]
     if (head === undefined || head.dynamic) continue
+    // GH_HOST sends gh to another host, as --hostname does, so the mod does not read the call.
+    if (head.text === 'gh' && host !== undefined && (host.dynamic || !onGithub(host.text))) continue
     if (head.text === 'cd') cd = move(cd, words[1])
     const write = head.text === 'git' ? gitWrite(words, here) : head.text === 'gh' ? ghWrite(words, here, env) : null
     if (write !== null) found.push(write)

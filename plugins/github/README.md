@@ -629,16 +629,22 @@ title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
 For `pr-edit` and `comment` it adds `--repo`. When the gh command names
 the repository by a static value, `--repo` carries that value: a github.com
-pull request or issue URL, `-R` or `--repo`, a
-`gh api repos/<owner>/<name>/...` path, or a non-empty `GH_REPO=` before
-`gh`, which also fills a `gh api` path of `{owner}/{repo}`. Otherwise, such
-as for a bare number, `"$PR_URL"` or `-R "$R"`, the suggestion keeps the
-placeholder `--repo <owner>/<name>` for the agent to fill in. The mod never
-fills it from origin, because gh may send a bare number elsewhere: to the
-repository GH_REPO names, to the one `gh repo set-default` marked, or to
-an `upstream` remote, which gh prefers to origin.
-A `gh api` call with `--hostname` naming a host other than github.com is
-not read, as a URL on another host is not.
+pull request or issue URL, the last of `-R` and `--repo`, a
+`gh api repos/<owner>/<name>/...` path, or the last non-empty `GH_REPO=`
+before `gh`, which also fills a `gh api` path of `{owner}/{repo}`. As gh
+does, the mod reads `-R` and GH_REPO as `owner/name`, `host/owner/name` or
+a URL, and reads a host with a port or a leading `www.` as that host, so
+`https://www.github.com:443/...` is on github.com. It uses the value only
+when it is a plain owner/name, such as `octo/widgets`. Otherwise, such as
+for a bare number, `"$PR_URL"`, `-R "$R"` or an empty `-R ''`, the
+suggestion keeps the placeholder `--repo <owner>/<name>` for the agent to
+fill in. The mod never fills it from origin, because gh may send a bare
+number elsewhere: to the repository GH_REPO names, to the one
+`gh repo set-default` marked, or to an `upstream` remote, which gh prefers
+to origin.
+A gh call on a host other than github.com is not read, as a URL on another
+host is not: a `gh api --hostname`, or a `GH_HOST=` before `gh`, that names
+another host or one the shell expands.
 A push of a tag, by `--tags`, `--follow-tags`, `tag <name>` or a
 `refs/tags/` refspec, names `tag`. A push that deletes, by `--delete`, `-d`
 or a refspec starting with `:`, is refused as a push, and the refusal says
