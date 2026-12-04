@@ -47,6 +47,10 @@
     {
       "name": "board-preferences",
       "source": "./plugins/preferences/claude-code"
+    },
+    {
+      "name": "board-workflow",
+      "source": "./plugins/workflow/claude-code"
     }
   ],
   "description": "Claude Code mods of Board and its plugins."

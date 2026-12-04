@@ -6,9 +6,8 @@ written  autosync             skills/autosync
 written  boundary             skills/boundary
 written  changes              skills/changes
 written  evals                skills/evals
-written  flow                 skills/flow
 written  github               skills/github
-written  handoff-records      skills/handoff-records
+written  handoff              skills/handoff
 written  jira                 skills/jira
 written  notes                skills/notes
 written  params               skills/params

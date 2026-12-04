@@ -950,8 +950,7 @@ to the stop, through its phase for `through`, with who does it and its
 instruction), at most 20 `surfaced` records with a count of the rest, the
 rules fields `brief` returns, `stopping`, which says how an unattended
 agent stops, and `budget_usd`. `--inline true` returns the brief and
-starts nothing; inside Claude Code the `flow` skill in
-`skills/flow/` uses it.
+starts nothing; inside Claude Code the `changes` skill uses it.
 
 `skills_missing`, when present, names the skills that the phases in
 `steps` list in their `skills` and that are not installed: a skill is

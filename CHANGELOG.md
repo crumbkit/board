@@ -16,6 +16,39 @@
   rows no longer give `through`. `projects migrate` writes the project of
   a task kept in a notes repository with no root task, and finds a project
   an earlier run wrote by its name or title.
+- A new built-in plugin, `workflow`, gives a skill the steps that go with
+  it, keyed by the skill's name. `board workflow for-skill --skill <name>`
+  prints the workflow that applies and its source: the board's own
+  `changes/flow/v1` at `/flows/skills/<name>`, the default a Board skill
+  ships beside its SKILL.md as `workflow.json` (`shipped`), or `none`. A
+  board's copy replaces the default whole and works for any skill name;
+  a copy in a mounted repository is ignored. A copy that does not read,
+  whose `name` is not the skill's, or that sits at
+  `/flows/skills/<name>.json`, warns `workflow::flow::unreadable` and the
+  default applies. The call reports the word count of the block the mod
+  adds, warning lines included, and warns `workflow::block::near_limit`
+  when the block holds more than 680 words and
+  `workflow::block::over_limit` when it holds more than 800, where the mod
+  cuts it. `board skills install` leaves `workflow.json` out of the
+  installed folder. `board init --personal` enables `workflow` after its
+  six plugins.
+- A new mod, `board-workflow`, adds a skill's workflow to the session when
+  the Skill tool loads the skill, as one block of at most 800 words that
+  names the skill and the source. A skill with no workflow gets nothing,
+  and a failed or slow call (over 2 seconds) leaves the skill unchanged.
+  A call over 1.5 seconds, or over the 2-second limit, shows a line in the
+  session that names the next steps: run `board timing check`, and if only
+  this call is slow, raise the mod's limits and reinstall it.
+- Board's handoff skill is now `handoff`, in place of `handoff-records`.
+  It keeps its records section, and its workflow holds the steps of a
+  handoff: a worker pushes its work, records state in the board and sends
+  the lead one line, and the lead keeps one current-state record within
+  8,000 bytes. `board skills install` removes an installed
+  `handoff-records` folder that carries Board's marker. It refuses every
+  skill while a folder or symlink named `handoff` without Board's marker
+  is in the skills directory, as for any skill name, and `board upgrade
+  check` names that folder. The `board-handoff` mod's prompt, at 0.1.4,
+  names the `handoff` skill's workflow and `board workflow for-skill`.
 - Enabling a renamed plugin by its current name, on a board whose
   `.board/board.json` lists only a former name (such as `attention` for
   `orders`, or `controls` for `rules`), now writes the current name in
@@ -38,6 +71,11 @@
   gate-paths rule passes that part of the check. A change already
   following an older version of the small flow keeps it until
   `changes reflow`.
+- Board no longer ships the `flow` skill. The `changes` skill now says how
+  to turn a request such as "/flow plan this and stop" into one
+  `changes run --inline true` call, so it covers what the `flow` skill did.
+  `board skills install` removes an installed `flow` folder that Board
+  wrote, and leaves one a person wrote.
 
 ## 0.1.10 (2026-12-03)
 
