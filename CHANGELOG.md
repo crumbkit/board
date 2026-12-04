@@ -5,9 +5,9 @@
 - `github pr-edit`, `github comment` and `github merge` must name the
   repository they mean, with `--change /changes/<name>`, a new
   `--repo <owner>/<name>`, or both. A call with neither is refused with
-  `github::repository::unnamed`. A call whose change's mount checks out,
+  `github::repo::not_named`. A call whose change's mount checks out,
   or whose `--repo` names, another GitHub repository than the checkout the
-  command runs in is refused with `github::repository::differs`, naming
+  command runs in is refused with `github::repo::differs`, naming
   both repositories; `github ci --change` is refused the same way. Both
   refusals come before the boundary check and before anything reaches
   GitHub. Before, these routes always used the checkout's repository, so a
@@ -15,10 +15,11 @@
   request with the same number in another repository. Scripts that call
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
-  `github::repository::unchecked` and goes on. The board-github Claude
+  `github::repo::unchecked` and goes on. The board-github Claude
   Code mod's suggested `pr-edit` and `comment` commands now carry `--repo`.
   It names the repository when the gh command gives it statically, by URL,
-  `-R` or `GH_REPO=`, and the mod checks the boundary of that repository.
+  `-R`, a `gh api repos/<owner>/<name>/...` path or `GH_REPO=`, and the mod
+  checks the boundary of that repository.
   Otherwise, such as for a bare number, it is the placeholder
   `<owner>/<name>` for the agent to fill in, since gh may send a bare number
   to another repository than origin.
@@ -124,10 +125,10 @@
   request. Before, it returned the path of pr.md and the pull request's URL
   but wrote nothing, so the path could hold no file or an older body. It
   still returns no `gh pr create` command in that case; send the body with
-  `board github pr-edit --number <n> --change <change> --body "$(cat <file>)"`.
-  Such a change whose tickets include a `github/issue/v1` record now
-  refuses with `changes::pr::not_migrated`, as a change without a pull
-  request already did.
+  `board github pr-edit --number <n> --body "$(cat <file>)"`. Such a change
+  whose tickets include a `github/issue/v1` record now refuses with
+  `changes::pr::not_migrated`, as a change without a pull request already
+  did.
 - The small flow's `not-small` check at build also reads the repository's
   `/rules/<repo>/gate-paths` rule, so a small change whose diff edits gate
   code misses it and is told to reflow to the development flow, where a
