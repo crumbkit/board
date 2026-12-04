@@ -54,18 +54,27 @@ pub(super) fn written(
     }
     let bodies = bodies(host, &paths.iter().map(String::as_str).collect())?;
     let mut written = Written::default();
+    // Projects are matched one to one, in the order propose names far
+    // tasks, so the k-th of several tasks that share a slug, title and
+    // body takes the k-th name `unique()` gave them: the stem, then
+    // `<stem>-2` and on.
+    let mut given: BTreeSet<&str> = BTreeSet::new();
     for (task, stem, names) in &candidates {
         let brief = brief(task, bodies.get(&task.path));
-        let wrote = names.iter().find(|name| {
-            numbered(name, stem)
-                && same_title(name, task)
-                && listed.get(**name).is_some_and(Vec::is_empty)
-                && (bodies.get(&project_path(name))).is_some_and(|body| body.trim() == brief.trim())
-        });
+        let wrote = (names.iter())
+            .filter(|name| !given.contains(**name))
+            .filter(|name| {
+                same_title(name, task)
+                    && listed.get(**name).is_some_and(Vec::is_empty)
+                    && (bodies.get(&project_path(name)))
+                        .is_some_and(|body| body.trim() == brief.trim())
+            })
+            .filter_map(|name| Some((number(name, stem)?, *name)))
+            .min()
+            .map(|(_, name)| name);
         if let Some(name) = wrote {
-            written
-                .recorded
-                .insert(task.path.clone(), (*name).to_owned());
+            given.insert(name);
+            written.recorded.insert(task.path.clone(), name.to_owned());
         }
     }
     // A project migrate wrote for another far task is not the owner's.
@@ -88,10 +97,20 @@ pub(super) fn written(
 
 /// Whether `name` is `stem`, alone or with a `-<n>` suffix.
 fn numbered(name: &str, stem: &str) -> bool {
-    name == stem
-        || (name.strip_prefix(stem))
-            .and_then(|rest| rest.strip_prefix('-'))
-            .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+    number(name, stem).is_some()
+}
+
+/// Where `name` falls in the order `unique()` gives names for `stem`: the
+/// stem alone first, then `<stem>-<n>` by `n`, compared by its digits'
+/// count and then the digits, so no suffix overflows. None when `name` is
+/// neither.
+fn number<'a>(name: &'a str, stem: &str) -> Option<(usize, &'a str)> {
+    if name == stem {
+        return Some((0, ""));
+    }
+    let digits = name.strip_prefix(stem)?.strip_prefix('-')?;
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .then_some((digits.len(), digits))
 }
 
 /// The brief apply writes for the far task `task` whose body is `body`:

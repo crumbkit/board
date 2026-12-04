@@ -1099,3 +1099,58 @@ fn two_far_tasks_that_share_a_title_are_each_recorded_only_under_their_own_proje
         }
     }
 }
+
+/// Two far tasks share a file-name slug, title and body, so the first run
+/// names their projects `release` and `release-2`. With both projects
+/// written before a crash, the next run records each task under its own
+/// project and leaves neither project behind; with only the first written,
+/// the second task is not taken as recorded through it.
+#[test]
+fn two_far_tasks_that_share_a_slug_title_and_body_are_each_recorded_under_their_own_project() {
+    let task = "---\n$type: tasks/task/v2\ntitle: Release\nstatus: open\nkind: project\n---\n\
+                # Release\n";
+    for written in [&["release"][..], &["release", "release-2"]] {
+        let migrating = Migrating::new(
+            &[],
+            &[
+                ("tasks/release.md", task.to_owned()),
+                ("tasks/release_.md", task.to_owned()),
+            ],
+        );
+        let first = migrating.migrate(&json!({}));
+        for (path, name) in [("release", "release"), ("release_", "release-2")] {
+            let entry = Migrating::entry(&first, &format!("/repos/notes/tasks/{path}.md"));
+            assert_eq!(entry["name"], name, "{first}");
+        }
+        for name in written {
+            written_project(&migrating, name, "Release", "# Release\n");
+        }
+        let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+        for (path, name) in [("release", "release"), ("release_", "release-2")] {
+            let entry = Migrating::entry(&proposed, &format!("/repos/notes/tasks/{path}.md"));
+            assert_eq!(
+                (&entry["name"], entry.get("recorded").is_some()),
+                (&json!(name), written.contains(&name)),
+                "{written:?}: {proposed}"
+            );
+        }
+        let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+        for path in ["release", "release_"] {
+            assert_eq!(
+                Migrating::state(&applied, &format!("/repos/notes/tasks/{path}.md")).0,
+                "done",
+                "{written:?}: {applied}"
+            );
+            assert!(
+                (migrating.pushed(&format!("tasks/{path}.md"))).contains("tasks/task/v3"),
+                "{path}"
+            );
+        }
+        for name in ["release", "release-2"] {
+            assert_eq!(
+                migrating.record(&format!("projects/{name}.md"))["title"],
+                "Release"
+            );
+        }
+    }
+}
