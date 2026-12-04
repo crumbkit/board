@@ -1,8 +1,8 @@
 //! A release's install check runs `board put`, which runs gitleaks from
 //! Homebrew's fixed prefix (`board_ops::gitleaks::TRUSTED`), so every job
 //! that runs `bin/install-check` installs gitleaks first, and
-//! `bin/install-gitleaks` installs a pinned archive to that prefix on every
-//! platform a release builds for.
+//! `bin/install-gitleaks` builds gitleaks from a pinned source archive and
+//! installs it to that prefix on every platform a release builds for.
 
 use std::path::{Path, PathBuf};
 
@@ -63,11 +63,10 @@ fn jobs_checking_without_gitleaks(workflow: &str) -> Vec<String> {
     found
 }
 
-/// The platforms of `expected` whose arm in `script`'s case is missing,
-/// pins no 64-character sha256, or installs to another directory than the
-/// one `expected` names. An arm reads
-/// `<system>/<machine>) platform=<archive> sha=<sha256> trusted=<directory> ;;`.
-fn platforms_not_pinned_where_trusted(script: &str, expected: &[(&str, &str)]) -> Vec<String> {
+/// The platforms of `expected` whose arm in `script`'s case is missing or
+/// installs to another directory than the one `expected` names. An arm
+/// reads `<system>/<machine>) trusted=<directory> ;;`.
+fn platforms_not_installed_where_trusted(script: &str, expected: &[(&str, &str)]) -> Vec<String> {
     expected
         .iter()
         .filter(|(platform, directory)| {
@@ -76,18 +75,39 @@ fn platforms_not_pinned_where_trusted(script: &str, expected: &[(&str, &str)]) -
                 .map(str::trim)
                 .find_map(|line| line.strip_prefix(&format!("{platform})")));
             let Some(arm) = arm else { return true };
-            let field = |name: &str| {
-                arm.split_whitespace()
-                    .find_map(|word| word.strip_prefix(&format!("{name}=")))
-            };
-            let pinned = field("sha").is_some_and(|sha| {
-                sha.len() == 64 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
-            });
-            let archive = field("platform").is_some_and(|archive| !archive.is_empty());
-            !(pinned && archive && field("trusted") == Some(*directory))
+            let trusted = arm
+                .split_whitespace()
+                .find_map(|word| word.strip_prefix("trusted="));
+            trusted != Some(*directory)
         })
         .map(|(platform, _)| (*platform).to_owned())
         .collect()
+}
+
+/// What `script` lacks of a build of gitleaks from a pinned source: a
+/// `source_sha=` line holding a 64-character sha256, a `go build -trimpath`,
+/// and no `gore2regex` tag, whose RE2 compiled to WebAssembly makes every
+/// gitleaks process start slowly. Comment lines are skipped.
+fn source_build_lacks(script: &str) -> Vec<&'static str> {
+    let code: Vec<&str> = (script.lines().map(str::trim))
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let pinned = code.iter().any(|line| {
+        line.strip_prefix("source_sha=")
+            .is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    });
+    let built = code.iter().any(|line| line.contains("go build -trimpath"));
+    let mut lacks = Vec::new();
+    if !pinned {
+        lacks.push("a source sha256");
+    }
+    if !built {
+        lacks.push("go build -trimpath");
+    }
+    if code.iter().any(|line| line.contains("gore2regex")) {
+        lacks.push("a build without gore2regex");
+    }
+    lacks
 }
 
 #[test]
@@ -138,48 +158,59 @@ fn every_release_job_that_runs_the_install_check_installs_gitleaks_first() {
 }
 
 #[test]
-fn a_platform_without_a_pin_or_installed_elsewhere_than_trusted_is_named() {
-    let sha = "a".repeat(64);
-    let script = format!(
-        "case x in\n  \
-         Darwin/arm64) platform=darwin_arm64 sha={sha} trusted=/opt/homebrew/bin ;;\n  \
-         Linux/x86_64) platform=linux_x64 sha=short trusted=/home/linuxbrew/.linuxbrew/bin ;;\n  \
-         Linux/aarch64) platform=linux_arm64 sha={sha} trusted=/opt/homebrew/bin ;;\n\
-         esac\n"
-    );
+fn a_platform_missing_or_installed_elsewhere_than_trusted_is_named() {
+    let script = "case x in\n  \
+         Darwin/arm64) trusted=/opt/homebrew/bin ;;\n  \
+         Linux/aarch64) trusted=/opt/homebrew/bin ;;\n  \
+         Linux/x86_64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n\
+         esac\n";
     assert_eq!(
-        platforms_not_pinned_where_trusted(&script, TRUSTED_DIRECTORIES),
-        vec![
-            "Darwin/x86_64".to_owned(),
-            "Linux/aarch64".to_owned(),
-            "Linux/x86_64".to_owned()
-        ]
+        platforms_not_installed_where_trusted(script, TRUSTED_DIRECTORIES),
+        vec!["Darwin/x86_64".to_owned(), "Linux/aarch64".to_owned()]
     );
 }
 
 #[test]
-fn a_platform_pinned_and_installed_where_trusted_is_not_named() {
-    let sha = "0123456789abcdef".repeat(4);
-    let script = format!(
-        "case x in\n  \
-         Darwin/arm64) platform=darwin_arm64 sha={sha} trusted=/opt/homebrew/bin ;;\n  \
-         Darwin/x86_64) platform=darwin_x64 sha={sha} trusted=/usr/local/bin ;;\n  \
-         Linux/aarch64) platform=linux_arm64 sha={sha} trusted=/home/linuxbrew/.linuxbrew/bin ;;\n  \
-         Linux/x86_64) platform=linux_x64 sha={sha} trusted=/home/linuxbrew/.linuxbrew/bin ;;\n\
-         esac\n"
-    );
+fn a_platform_installed_where_trusted_is_not_named() {
+    let script = "case x in\n  \
+         Darwin/arm64) trusted=/opt/homebrew/bin ;;\n  \
+         Darwin/x86_64) trusted=/usr/local/bin ;;\n  \
+         Linux/aarch64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n  \
+         Linux/x86_64) trusted=/home/linuxbrew/.linuxbrew/bin ;;\n\
+         esac\n";
     assert_eq!(
-        platforms_not_pinned_where_trusted(&script, TRUSTED_DIRECTORIES),
+        platforms_not_installed_where_trusted(script, TRUSTED_DIRECTORIES),
         Vec::<String>::new()
     );
 }
 
 #[test]
-fn install_gitleaks_pins_an_archive_for_every_release_platform_and_installs_it_where_board_trusts()
-{
-    let script = read("bin/install-gitleaks").unwrap();
+fn a_script_with_a_short_pin_no_trimpath_or_the_gore2regex_tag_is_named() {
+    let script = "# Not gore2regex.\nsource_sha=abc\ngo build -tags=gore2regex -o gitleaks .\n";
     assert_eq!(
-        platforms_not_pinned_where_trusted(&script, TRUSTED_DIRECTORIES),
+        source_build_lacks(script),
+        vec![
+            "a source sha256",
+            "go build -trimpath",
+            "a build without gore2regex"
+        ]
+    );
+}
+
+#[test]
+fn a_script_that_builds_a_pinned_source_with_trimpath_is_not_named() {
+    let sha = "0123456789abcdef".repeat(4);
+    let script = format!("# Not gore2regex.\nsource_sha={sha}\ngo build -trimpath -o gitleaks .\n");
+    assert_eq!(source_build_lacks(&script), Vec::<&str>::new());
+}
+
+#[test]
+fn install_gitleaks_builds_a_pinned_source_and_installs_it_where_board_trusts_on_every_release_platform()
+ {
+    let script = read("bin/install-gitleaks").unwrap();
+    assert_eq!(source_build_lacks(&script), Vec::<&str>::new());
+    assert_eq!(
+        platforms_not_installed_where_trusted(&script, TRUSTED_DIRECTORIES),
         Vec::<String>::new()
     );
 }

@@ -23,6 +23,9 @@ env:
   CARGO_INCREMENTAL: 0
   # Line tables keep panic locations and compile faster than full debug info.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # The Go that bin/install-gitleaks builds gitleaks with, the version
+  # /rules/toolchains/go pins; the build's cache key names it.
+  GO_VERSION: 1.27.3
 
 jobs:
   lint:
@@ -74,6 +77,17 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The build, by the script that makes it, the Go that builds it and
+      # the platform, so a warm job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
@@ -137,6 +151,17 @@ jobs:
       - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
         with:
           tool: cargo-nextest@0.9.146
+      # bin/install-gitleaks builds gitleaks from source with Go.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      # The build, by the script that makes it, the Go that builds it and
+      # the platform, so a warm job does not rebuild it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/install-gitleaks
+          key: install-gitleaks-bookworm-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:

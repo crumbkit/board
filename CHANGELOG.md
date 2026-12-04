@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- CI and the release's install check run a gitleaks built from the pinned
+  8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
+  gitleaks' release archive. The archive's build runs RE2 compiled to
+  WebAssembly and spends 0.2 to 0.5 s starting each process, about 1 s for
+  each Board run that scans on CI; this build starts in milliseconds.
+  `bin/install-gitleaks` needs Go, and the workflows cache its build.
 - `plugin run` of a board's copy that customises a plugin shipping no
   starlark code refuses with `board::plugin::code_invalid`, as `plugin
   check` does, in place of `board::plugin::run_customised`, whose hint
