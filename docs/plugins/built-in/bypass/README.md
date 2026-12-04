@@ -70,14 +70,20 @@ the end of its scope, after `@`, so a grant covers only what it was shown:
 - `board::settings::unsigned` and `autosync::board::unsigned`: the digest
   of the settings written;
 - `board::rm::referenced` and `board::put::written_once`: the blob of the
-  record the write would remove or replace;
+  record the write would remove or replace, the blob the store holds before
+  the write and never the new content; an `rm -r` or a batch put pins each
+  record's blob, so it needs one grant for each record it refuses;
 - `board::sync::edited` and `board::sync::rewound`: the remote commit the
   sync would merge.
 
 `changes::guard::config` and `changes::guard::unknown` judge no content
-they could pin: the hook sees the path of an edit, not the file it would
-leave. Their scope is the file's path alone, so a signed grant for either
-covers every edit of that path until its `until`.
+they could pin: the guard decides from the path of an edit alone, though a
+Write call carries the whole new content. Their scope is the file's path
+alone, so a signed grant for either covers every edit of that path until
+its `until`. The changes hook prints that path as the absolute real path it
+judged, which `bypass grant` takes as a scope; a path that holds a space
+has no grant, since a scope holds no whitespace, and such an edit stays
+refused.
 
 A flow check's or the merge gate's pin is everything after the first `@`
 that follows the check id, so it may hold `/`, as a plan revision's path
@@ -113,7 +119,10 @@ calls `bypass check` yet; the gates read it in later changes.
 A gate calls `bypass check` with the code and the exact scope it prints,
 pin included. A gate that refuses for several reasons at once calls
 `check` once for each reason's scope and admits only when every call
-admits. The merge gate calls it once for each land check it reports
+admits. Today `changes advance` refuses with the code of its first missing
+check only; the PR that wires it prints each missing check's own code and
+scope. `changes::plan::no_answers` is not in the registry yet, so it has no
+bypass and stays refused; the PR that wires the plan gates adds it. The merge gate calls it once for each land check it reports
 missing, so a process grant for `#pull-request` never admits a merge that
 also misses owner-approval. The github change that wires the merge gate
 tests a merge with two missing checks and a grant for only one of them.
