@@ -15,7 +15,8 @@ import type { Place, Word, Write } from './command'
 /**
  * The flags gh 2.103.0 lists for each command the mod reads, apart from
  * `--help` and `-R`/`--repo`: switches take no value and valued flags take
- * the next word. A flag in neither list makes the repository unread.
+ * the next word. A flag in neither list, `--help` included, makes the
+ * repository unread.
  */
 const FLAGS: Record<string, { switches: string[]; valued: string[] }> = {
   'pr create': {
@@ -111,10 +112,6 @@ const NO_TEXT: Record<string, string[]> = {
   ],
 }
 
-/** Whether `w` asks gh for help, which gh prints without running the command: `--help`, or `-h` where the command gives it no other meaning. */
-const help = (w: Word | undefined, table?: { switches: string[]; valued: string[] }) =>
-  w !== undefined && !w.dynamic && (w.text === '--help' || (w.text === '-h' && !(table?.valued.includes('-h') ?? false)))
-
 /** The board action of each gh command that always writes. */
 const ACTIONS: Record<string, string> = {
   'pr create': 'pr-create',
@@ -164,12 +161,11 @@ const READS = new Set([
   'ruleset list', 'ruleset view', 'ruleset check', 'org list', 'project list', 'project view',
 ])
 
-/** gh commands that read whatever follows them, by their first word. */
-const READ_GROUPS = new Set(['--version', '--help', '-h', 'version', 'help', 'status', 'browse', 'completion', 'search', 'licenses'])
+/** gh commands that read whatever follows them, by their first word. A help call is not among them: rule 2 refuses it in a covered checkout like any command the allow-list does not read. */
+const READ_GROUPS = new Set(['--version', 'version', 'status', 'browse', 'completion', 'search', 'licenses'])
 
 /**
- * gh 2.103.0's built-in command groups, which print their help when given
- * no verb. With the leaf commands api and copilot and READ_GROUPS, they are
+ * gh 2.103.0's built-in command groups. With the leaf commands api and copilot and READ_GROUPS, they are
  * gh's built-in top-level commands; any other first word is a user alias or
  * an extension, which gh expands into a command the mod cannot see.
  */
@@ -184,6 +180,9 @@ const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
 /** A pull request or issue URL: https on github.com, with no userinfo, port or `www.`, and any path after the number. */
 const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/\d+(?:[/?#].*)?$/
+
+/** gh issue edit's flags that link another issue, by number or by URL in any repository. */
+const RELATIONS = ['--parent', '--add-sub-issue', '--remove-sub-issue', '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking']
 
 /** Whether the shell passes `w` as one word: it is literal, or one double-quoted string. */
 const whole = (w: Word) => !w.dynamic || /^"(?:[^"\\]|\\.)*"$/s.test(w.raw)
@@ -219,29 +218,27 @@ export function named(source: string): Write[] | null {
     if (head === undefined || head.dynamic) continue
     if (head.text === 'cd') cd = move(cd, words[1])
     if (head.text !== 'gh') continue
-    const write = read(words, cd, env, host)
-    if (write !== null) found.push(write)
+    found.push(...read(words, cd, env, host))
   }
   return found
 }
 
 /**
- * The write gh `words` make, with the repository they name when the mod
- * reads exactly one, or null for no write. A command the mod does not know
- * to be a read is a write that names no repository it reads: a first word
- * outside gh's built-in commands (a user alias or an extension, help word or
- * not), an unknown verb or built-in alias, an expanded group or verb, or a
- * flag before the verb other than `-R` or `--repo`. Of these, only a
- * built-in group and verb followed directly by a help word is help.
+ * The writes gh `words` make, each with the repository it names when the
+ * mod reads exactly one, or none for a read. A command the mod does not know
+ * to be a read is a write that names no repository it reads: `gh` alone, a
+ * first word outside gh's built-in commands (a user alias or an extension),
+ * a built-in group with no verb, an unknown verb or built-in alias, an
+ * expanded group or verb, or a flag before the verb other than `-R` or
+ * `--repo`. A help word is no exception, since rule 2 has none.
  */
-function read(words: Word[], at: Place, env: Word[], host: boolean): Write | null {
+function read(words: Word[], at: Place, env: Word[], host: boolean): Write[] {
   const g = words[1]
-  if (g === undefined || READ_GROUPS.has(g.text)) return null
-  // gh takes a help word after a flag that wants a value as that value, so only bare group and verb words then help are a help call.
-  const bare = words.length <= 4 && words.slice(1, -1).every(w => !w.dynamic && !w.text.startsWith('-'))
-  const unknown = (label: string): Write | null => (bare && help(words.at(-1)) ? null : { ...at, action: 'api', label, next: '', unknown: true })
+  const unknown = (label: string): Write[] => [{ ...at, action: 'api', label, next: '', unknown: true }]
+  if (g === undefined) return unknown('gh')
+  if (READ_GROUPS.has(g.text)) return []
   if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
-  if (!GROUPS.has(g.text) && g.text !== 'api') return { ...at, action: 'api', label: `gh ${g.text}`, next: '', unknown: true }
+  if (!GROUPS.has(g.text) && g.text !== 'api') return unknown(`gh ${g.text}`)
   if (g.text === 'api') return gh(words, at, env, host, 'api')
   // gh reads -R and --repo of pr, issue and release before the verb too; they move after it.
   let i = 2
@@ -255,17 +252,21 @@ function read(words: Word[], at: Place, env: Word[], host: boolean): Write | nul
     else return unknown(`gh ${g.text}`)
   }
   const v = words[i]
-  if (v === undefined) return null
+  if (v === undefined) return unknown(`gh ${g.text}`)
   if (v.dynamic) return unknown(`gh ${g.text}`)
   const key = ALIASES[`${g.text} ${v.text}`] ?? `${g.text} ${v.text}`
-  if (READS.has(key)) return null
+  if (READS.has(key)) return []
   if (FLAGS[key] === undefined) return unknown(`gh ${key}`)
   const verb = key.slice(key.indexOf(' ') + 1)
   return gh([words[0] as Word, g, { ...v, text: verb, raw: verb }, ...moved, ...words.slice(i + 1)], at, env, host, key)
 }
 
-/** The write a gh command of `key` in FLAGS makes, its words put in gh's order, or null for none. */
-function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): Write | null {
+/**
+ * The writes a gh command of `key` in FLAGS makes, its words put in gh's
+ * order: none, one, or for issue edit one more for each relationship flag
+ * that names an issue by something other than its number.
+ */
+function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): Write[] {
   const group = words[1]?.text
   const table = FLAGS[key] as { switches: string[]; valued: string[] }
   const switches = new Set(table.switches)
@@ -278,7 +279,6 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
     const w = words[i] as Word
     const t = w.text
     if (!whole(w)) sure = false
-    if (help(w, table)) return null
     if (t === '--') {
       sure = false
       positional.push(...words.slice(i + 1))
@@ -333,9 +333,9 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
     const endpoint = positional[0]
     if (positional.length > 1) sure = false
     const path = endpoint?.text.replace(/^\//, '')
-    if (endpoint !== undefined && !endpoint.dynamic && path === 'graphql') return mutates(flags) ? write('api', 'gh api graphql', undefined) : null
+    if (endpoint !== undefined && !endpoint.dynamic && path === 'graphql') return mutates(flags) ? [write('api', 'gh api graphql', undefined)] : []
     const verb = method === undefined ? '' : method.dynamic ? 'DYNAMIC' : method.text.toUpperCase()
-    if (verb === 'GET' || verb === 'HEAD' || (verb === '' && !fields)) return null
+    if (verb === 'GET' || verb === 'HEAD' || (verb === '' && !fields)) return []
     if (has('--hostname')) sure = false
     const found = endpoint === undefined || endpoint.dynamic ? null : /^repos\/([^/]+)\/([^/]+)(?:\/|$)/.exec(path ?? '')
     const [owner, name] = [found?.[1], found?.[2]]
@@ -345,20 +345,27 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
       : owner === '{owner}' && name === '{repo}' ? (env.length === 1 ? plain(env[0]) : undefined)
       : env.length === 0 && PLAIN.test(`${owner}/${name}`) ? `${owner}/${name}`
       : undefined
-    return write('api', 'gh api', repo)
+    return [write('api', 'gh api', repo)]
   }
   const text = TEXT[key]
   const action = ACTIONS[key]
   // A command that writes only some content writes when any flag may carry text, or when the mod cannot read every flag.
   const quiet = new Set([...(NO_TEXT[key] ?? []), '-R', '--repo'])
   const content = (text !== undefined && has(...text)) || flags.some(([name]) => !quiet.has(name))
-  if (action === undefined && !content) return sure ? null : write('api', `gh ${key}`, undefined)
+  if (action === undefined && !content) return sure ? [] : [write('api', `gh ${key}`, undefined)]
   const selector = positional[0]
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources: Word[] = [...values('-R', '--repo'), ...(url || (key === 'repo edit' && selector) ? [selector as Word] : []), ...env]
   const only = sources.length === 1 ? sources[0] : undefined
   const repo = only === undefined ? undefined : only === selector && url ? (only.dynamic ? undefined : URL.exec(only.text)?.[1]) : plain(only)
-  return write(action ?? 'api', action === undefined ? `gh ${key}` : undefined, repo)
+  const label = action === undefined ? `gh ${key}` : undefined
+  // A relationship flag names its issue by number in the same repository, or by URL in any repository, which is checked too.
+  const linked = flags
+    .filter(([name]) => RELATIONS.includes(name))
+    .map(([, w]) => w)
+    .filter(w => w.dynamic || !/^#?\d+$/.test(w.text))
+    .map(w => write(action ?? 'api', label, w.dynamic ? undefined : URL.exec(w.text)?.[1]))
+  return [write(action ?? 'api', label, repo), ...linked]
 }
 
 /**

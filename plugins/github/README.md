@@ -670,23 +670,22 @@ The mod checks a gh write in two steps.
   flag before the verb. It knows the commands it reads above,
   reads such as `gh pr view`, `gh pr checks` and `gh run list`, and
   `gh run rerun`, `gh run cancel` and `gh pr ready`, which send no
-  content. A help call runs unless the check of the checkout reads it as a
-  write, as it does for `gh pr comment --help`. For a command the mod
-  reads, a help call is `--help`, or `-h` where the command gives `-h` no
-  other meaning, as a flag and not as the value of the flag before it. For
-  a command it does not know, only a built-in group and verb followed
-  directly by `--help` or `-h`, as in `gh workflow run --help`, are a help
-  call, since gh takes a help word after a flag that wants a value as that
-  value. A built-in group with no verb, such as `gh pr`, prints help and
-  runs. A user alias or an extension is never a help call, since its
-  expansion may take the help word as a flag's value.
+  content. A help call is not a read: `gh` alone, a built-in group with
+  no verb such as `gh pr`, and any command with `--help` or `-h`, such as
+  `gh workflow run --help`, are refused there like any other command the
+  allow-list does not read, since gh takes a help word after a flag that
+  wants a value as that value and then runs the command. Read help from a
+  checkout no boundary covers. A known read, such as `gh pr view --help`,
+  stays a read.
 
   A command that writes only some content, such as `gh pr merge`,
   `gh release edit` or `gh repo edit`, counts as a write when any flag on
   it is outside its list of flags that carry no free text: switches,
   enums, and names of things that must exist, such as a label. Issue
   edit's relationship flags, such as `--parent` and `--add-sub-issue`,
-  take another repository's issue URL and so count as writes. So
+  count as writes. A flag naming an issue by URL names that issue's
+  repository too, which is checked as a second write; a URL off the
+  allow-list or a value the shell expands is refused as required. So
   `gh repo edit --add-topic`, `gh release edit --tag` and
   `gh pr merge -A <email>` must name their repository, and a flag gh adds
   later counts as a write.

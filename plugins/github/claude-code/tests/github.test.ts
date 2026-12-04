@@ -545,7 +545,6 @@ const KNOWN_READS = [
   'gh search prs needle',
   'gh repo view a/b',
   'gh --version',
-  'gh',
   'gh pr merge 3 --squash',
   'gh pr -R a/b view 5',
   'gh pr merge 5 -R c/d --squash --delete-branch',
@@ -619,24 +618,6 @@ test('a gh command the mod does not know is told it cannot run in a covered chec
   expect(await bash($, 'gh pr comment -b x')).toContain('Next: run it again with `-R <owner>/<name>`')
 })
 
-/** Help calls, which gh answers without sending anything, of commands the check of the checkout does not read as writes. */
-const HELP = ['gh pr --help', 'gh workflow run --help', 'gh pr merge 5 --help', 'gh repo edit --help', 'gh issue close 5 --help', 'gh release edit v1 -h']
-
-test('in a covered checkout, a help call runs without asking, and the same command without help is refused', async ($, on) => {
-  const { asked, ran } = engine(on, { covers: where(true) })
-  for (const command of HELP) {
-    expect([command, aim(command)]).toEqual([command, []])
-    expect([command, await bash($, command)]).toEqual([command, null])
-  }
-  expect(asked).toEqual([])
-  expect(ran).toEqual(HELP)
-  expect(await bash($, 'gh issue close 5 -c x')).toMatch(/^github::repo::required: /)
-  expect(await bash($, 'gh workflow run ci.yml')).toMatch(/^github::repo::required: /)
-  // The check of the checkout, unchanged from main, still reads a help call of a command that always writes as that write.
-  expect(aim('gh pr comment 5 -b x --help')).toEqual([])
-  expect(await bash($, 'gh pr comment 5 -b x --help')).toContain('github.comment sends to github:octo/widgets')
-  expect(await bash($, 'gh repo edit -h https://secret.example')).toMatch(/^github::repo::required: /)
-})
 
 /** r12's unknown commands whose last word is a help flag that gh takes as the value of the flag before it. */
 const R12 = [
@@ -662,20 +643,6 @@ test('in a covered checkout, an unknown command with a help word that is not bar
   expect(ran).toEqual(R12)
 })
 
-test('issue edit relationship flags, which take another repository issue URL, make a write read as c/d, and a label alone does not', async ($, on) => {
-  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
-  const { ran } = engine(on, answer)
-  const linked = 'gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/3'
-  expect(aim(linked)).toEqual(['c/d'])
-  expect(await bash($, linked)).toContain('to github:c/d, which a boundary')
-  expect(await bash($, 'gh issue edit 5 --parent https://github.com/e/f/issues/3')).toMatch(/^github::repo::required: /)
-  expect(await bash($, 'gh issue edit 5 -R c/d --add-label bug')).toBeNull()
-  answer.covers = where(true)
-  expect(await bash($, linked)).toBeNull()
-  answer.covers = where(false, 'c/d')
-  expect(await bash($, linked)).toBeNull()
-  expect(ran).toEqual(['gh issue edit 5 -R c/d --add-label bug', linked, linked])
-})
 
 /** r13's gh user aliases and extensions, which gh expands into commands the mod cannot see, with and without a help word. */
 const R13 = ['gh cfg --help', 'gh cfg -h', 'gh leak', 'gh leak x --help', 'gh co', 'gh myext', 'gh copilot']
@@ -692,15 +659,70 @@ test('in a covered checkout, a first word outside gh built-in commands is refuse
   expect(ran).toEqual(R13)
 })
 
-/** Built-in help calls and groups with no verb, which gh answers with help. */
-const BUILTIN_HELP = ['gh repo create --help', 'gh workflow run --help', 'gh pr', 'gh config', 'gh licenses', 'gh alias -h']
+/** Help calls and groups with no verb, which gh answers with help, including built-in commands. */
+const HELP = [
+  'gh pr --help',
+  'gh workflow run --help',
+  'gh pr merge 5 --help',
+  'gh repo edit --help',
+  'gh issue close 5 --help',
+  'gh release edit v1 -h',
+  'gh repo create --help',
+  'gh pr',
+  'gh config',
+  'gh alias -h',
+  'gh',
+  'gh --help',
+  'gh help',
+  'gh pr comment 5 -b x --help',
+]
 
-test('in a covered checkout, a built-in group with no verb or a built-in command then help runs without asking', async ($, on) => {
-  const { asked, ran } = engine(on, { covers: where(true) })
-  for (const command of BUILTIN_HELP) {
-    expect([command, aim(command)]).toEqual([command, []])
-    expect([command, await bash($, command)]).toEqual([command, null])
+test('in a covered checkout, a help call is refused as required like any command the allow-list does not read, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true) }
+  const { ran } = engine(on, answer)
+  for (const command of HELP) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
   }
+  answer.covers = where(false)
+  for (const command of HELP) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(HELP)
+})
+
+test('in a covered checkout, a read stays a read with or without help', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: where(true) })
+  const reads = ['gh licenses', 'gh --version', 'gh pr view --help', 'gh pr view 5']
+  for (const command of reads) expect([command, await bash($, command)]).toEqual([command, null])
   expect(asked).toEqual([])
-  expect(ran).toEqual(BUILTIN_HELP)
+  expect(ran).toEqual(reads)
+})
+
+test('an issue edit relationship flag URL names a second repository, which is checked, and a number names none', () => {
+  expect(aim('gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/3')).toEqual(['c/d', 'e/f'])
+  expect(aim('gh issue edit 5 -R c/d --parent 3')).toEqual(['c/d'])
+  expect(aim('gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3')).toEqual(['c/d', 'none'])
+  expect(aim('gh issue edit 5 -R c/d --add-blocked-by "$U"')).toEqual(['c/d', 'none'])
+})
+
+test('in a covered checkout, a relationship flag URL of a covered repository is refused, and of an uncovered one runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  const linked = 'gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/3'
+  expect(await bash($, linked)).toContain('to github:e/f, which a boundary')
+  expect(await bash($, 'gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3')).toMatch(/^github::repo::required: /)
+  expect(await bash($, 'gh issue edit 5 --parent 3')).toMatch(/^github::repo::required: /)
+  answer.covers = where(true, 'c/d')
+  expect(await bash($, linked)).toContain('to github:c/d, which a boundary')
+  expect(await bash($, 'gh issue edit 5 -R c/d --add-label bug')).toBeNull()
+  answer.covers = where(true)
+  expect(await bash($, linked)).toBeNull()
+  answer.covers = where(false, 'c/d', 'e/f')
+  expect(await bash($, linked)).toBeNull()
+  expect(await bash($, 'gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3')).toBeNull()
+  expect(ran).toEqual([
+    'gh issue edit 5 -R c/d --add-label bug',
+    linked,
+    linked,
+    'gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3',
+  ])
 })
