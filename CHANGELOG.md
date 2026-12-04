@@ -24,6 +24,11 @@
   gate-paths rule passes that part of the check. A change already
   following an older version of the small flow keeps it until
   `changes reflow`.
+- Board no longer ships the `flow` skill. The `changes` skill now says how
+  to turn a request such as "/flow plan this and stop" into one
+  `changes run --inline true` call, so it covers what the `flow` skill did.
+  `board skills install` removes an installed `flow` folder that Board
+  wrote, and leaves one a person wrote.
 
 ## 0.1.10 (2026-12-03)
 

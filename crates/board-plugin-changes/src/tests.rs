@@ -341,10 +341,6 @@ fn shipped_texts() -> Vec<(&'static str, String)> {
             include_str!("../../../plugins/changes/README.md").to_owned(),
         ),
         (
-            "skills/flow/SKILL.md",
-            include_str!("../../../plugins/changes/skills/flow/SKILL.md").to_owned(),
-        ),
-        (
             "skills/understanding-check/SKILL.md",
             include_str!("../../../plugins/changes/skills/understanding-check/SKILL.md").to_owned(),
         ),
@@ -448,6 +444,24 @@ fn the_skill_description_covers_starting_resuming_and_listing_work_and_its_body_
     );
     let skill = include_str!("../../../plugins/changes/SKILL.md");
     assert!(skill.contains("`board -C <board> changes open`"));
+}
+
+#[test]
+fn the_skill_maps_a_flow_request_to_the_flags_of_changes_run() {
+    let description = skill_description();
+    assert!(description.contains("/flow"), "{description}");
+    let skill = flat(include_str!("../../../plugins/changes/SKILL.md"));
+    for needed in [
+        "\"plan this and stop\" is `--through plan`",
+        "\"up to review\" is `--until review`",
+        "\"small: <title>\" is `--flow small`",
+        "\"write a flow\" is `--flow flow-authoring`",
+        "`--inline true`",
+        "`--mount /repos/<name> --title '<title>'`",
+        "`--path /changes/<name>`",
+    ] {
+        assert!(skill.contains(needed), "the changes skill lacks {needed}");
+    }
 }
 
 /// An understanding check holding one recheck with `fields` added to a
