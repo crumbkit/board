@@ -4,7 +4,10 @@
 //! the same whatever the shard count. A gate that a failed shard skips would
 //! count as passed, so each gate runs under `if: always()` and fails unless
 //! the shard matrix succeeded. Each shard's `--partition` count equals the
-//! matrix's length, so the shards run every test exactly once.
+//! matrix's length, so the shards run every test exactly once. Neither job
+//! may set `continue-on-error` or put an `if:` on a step, and the shard
+//! matrix may not use `include:` or `exclude:`, because each lets a gate pass
+//! while a test fails or goes unrun.
 
 use std::path::{Path, PathBuf};
 
@@ -91,6 +94,38 @@ fn names(lines: &[String]) -> Vec<String> {
     }
 }
 
+/// What lets `job` succeed while a step of it fails or is skipped: a
+/// `continue-on-error` on the job or a step, or an `if:` on a step. The job's
+/// own `if:`, indented by four spaces, decides whether it runs and is checked
+/// elsewhere.
+fn escapes(id: &str, lines: &[String]) -> Vec<String> {
+    let keys = |line: &String| {
+        let text = line.trim_start();
+        let indent = line.len() - text.len();
+        (indent, text.strip_prefix("- ").unwrap_or(text).to_owned())
+    };
+    let mut problems = Vec::new();
+    if lines
+        .iter()
+        .map(keys)
+        .any(|(_, text)| text.starts_with("continue-on-error:"))
+    {
+        problems.push(format!(
+            "the `{id}` job sets `continue-on-error`, so a failure in it counts as success"
+        ));
+    }
+    if lines
+        .iter()
+        .map(keys)
+        .any(|(indent, text)| indent > 4 && text.starts_with("if:"))
+    {
+        problems.push(format!(
+            "the `{id}` job has a step with `if:`, which can skip the step and let the job succeed without it"
+        ));
+    }
+    problems
+}
+
 /// What is wrong with `workflow`'s gate and shard jobs, one line each. An
 /// empty list admits the workflow.
 fn lane_problems(workflow: &str) -> Vec<String> {
@@ -120,6 +155,7 @@ fn lane_problems(workflow: &str) -> Vec<String> {
             "the `{GATE}` matrix does not set `fail-fast: false`, so one failing gate cancels the others"
         ));
     }
+    problems.extend(escapes(GATE, gate));
     let Some(shard) = key(gate, "needs") else {
         problems.push(format!("the `{GATE}` job needs no shard job"));
         return problems;
@@ -140,6 +176,15 @@ fn lane_problems(workflow: &str) -> Vec<String> {
         ));
         return problems;
     };
+    problems.extend(escapes(shard, lines));
+    if lines.iter().any(|line| {
+        let text = line.trim_start();
+        text.starts_with("include:") || text.starts_with("exclude:")
+    }) {
+        problems.push(format!(
+            "the `{shard}` matrix has `include:` or `exclude:`, so its legs are not the partitions it lists"
+        ));
+    }
     let Some((variable, values)) = matrix(lines) else {
         problems.push(format!("the `{shard}` job has no matrix"));
         return problems;
@@ -198,6 +243,24 @@ fn edited(workflow: &str, line: &str, with: &str) -> String {
         }
         out.push_str(each);
         out.push('\n');
+    }
+    assert!(done, "the workflow has no line `{line}`");
+    out
+}
+
+/// `workflow` with `added` inserted after the first line whose trimmed text
+/// is `line`. `added` carries its own indentation.
+fn inserted(workflow: &str, line: &str, added: &str) -> String {
+    let mut done = false;
+    let mut out = String::new();
+    for each in workflow.lines() {
+        out.push_str(each);
+        out.push('\n');
+        if !done && each.trim() == line {
+            done = true;
+            out.push_str(added);
+            out.push('\n');
+        }
     }
     assert!(done, "the workflow has no line `{line}`");
     out
@@ -278,4 +341,127 @@ fn a_gate_matrix_that_cancels_the_other_gates_on_a_failure_is_refused_and_ci_yml
     assert_ne!(workflow, written);
     assert!(refused(&workflow, "one failing gate cancels the others"));
     assert!(!refused(&written, "one failing gate cancels the others"));
+}
+
+#[test]
+fn a_gate_without_the_result_variable_is_refused_and_ci_yml_with_it_is_admitted() {
+    let workflow = edited(&ci().unwrap(), "RESULT: ${{ needs.test-shard.result }}", "");
+    assert!(refused(&workflow, "does not fail unless"));
+    assert!(!refused(&ci().unwrap(), "does not fail unless"));
+}
+
+#[test]
+fn a_shard_partition_not_set_from_the_matrix_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "PARTITION: ${{ matrix.partition }}",
+        "PARTITION: 1",
+    );
+    assert!(refused(&workflow, "does not set PARTITION from"));
+    assert!(!refused(&ci().unwrap(), "does not set PARTITION from"));
+}
+
+#[test]
+fn a_shard_job_with_other_names_is_refused_and_ci_yml_is_admitted() {
+    let workflow = edited(
+        &ci().unwrap(),
+        "name: test shard (${{ matrix.partition }}/6)",
+        "name: shard (${{ matrix.partition }}/6)",
+    );
+    assert!(refused(&workflow, "`test-shard` job reports"));
+    assert!(!refused(&ci().unwrap(), "`test-shard` job reports"));
+}
+
+const CONTINUES: &str = "sets `continue-on-error`";
+
+#[test]
+fn a_shard_job_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "name: test shard (${{ matrix.partition }}/6)",
+        "    continue-on-error: true",
+    );
+    assert!(refused(&workflow, &format!("`test-shard` job {CONTINUES}")));
+    assert!(!refused(&ci().unwrap(), CONTINUES));
+}
+
+#[test]
+fn a_shard_step_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "- run: bin/test rust --partition \"hash:${PARTITION}/6\"",
+        "        continue-on-error: true",
+    );
+    assert!(refused(&workflow, &format!("`test-shard` job {CONTINUES}")));
+    assert!(!refused(&ci().unwrap(), CONTINUES));
+}
+
+#[test]
+fn a_gate_job_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "needs: test-shard",
+        "    continue-on-error: true",
+    );
+    assert!(refused(&workflow, &format!("`test` job {CONTINUES}")));
+    assert!(!refused(&ci().unwrap(), CONTINUES));
+}
+
+#[test]
+fn a_gate_step_that_continues_on_error_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "- name: Every test shard succeeded",
+        "        continue-on-error: true",
+    );
+    assert!(refused(&workflow, &format!("`test` job {CONTINUES}")));
+    assert!(!refused(&ci().unwrap(), CONTINUES));
+}
+
+const STEP_IF: &str = "has a step with `if:`";
+
+#[test]
+fn a_gate_step_with_an_if_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "- name: Every test shard succeeded",
+        "        if: false",
+    );
+    assert!(refused(&workflow, &format!("`test` job {STEP_IF}")));
+    assert!(!refused(&ci().unwrap(), STEP_IF));
+}
+
+#[test]
+fn a_shard_step_with_an_if_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "- run: bin/test rust --partition \"hash:${PARTITION}/6\"",
+        "        if: false",
+    );
+    assert!(refused(&workflow, &format!("`test-shard` job {STEP_IF}")));
+    assert!(!refused(&ci().unwrap(), STEP_IF));
+}
+
+const INCLUDES: &str = "matrix has `include:` or `exclude:`";
+
+#[test]
+fn a_shard_matrix_with_include_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "partition: [1, 2, 3, 4, 5, 6]",
+        "        include:\n          - partition: 7",
+    );
+    assert!(refused(&workflow, INCLUDES));
+    assert!(!refused(&ci().unwrap(), INCLUDES));
+}
+
+#[test]
+fn a_shard_matrix_with_exclude_is_refused_and_ci_yml_is_admitted() {
+    let workflow = inserted(
+        &ci().unwrap(),
+        "partition: [1, 2, 3, 4, 5, 6]",
+        "        exclude:\n          - partition: 6",
+    );
+    assert!(refused(&workflow, INCLUDES));
+    assert!(!refused(&ci().unwrap(), INCLUDES));
 }
