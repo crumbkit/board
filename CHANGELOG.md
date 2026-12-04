@@ -14,8 +14,13 @@
 - `priorities list` no longer gives `resolved` for a covered record.
 - `projects show` no longer gives a `workspaces` section, and its task
   rows no longer give `through`. `projects migrate` writes the project of
-  a task kept in a notes repository with no root task, and finds a project
-  an earlier run wrote by its name or title.
+  a task kept in a notes repository with no root task. It counts a project
+  as one an earlier run wrote only when its name is the task's file-name
+  slug, alone or with `-<n>`, its title is the task's, it lists no root
+  task and its brief is the task's body, and it gives each such project to
+  one task. It refuses a far task whose file name or title a project it
+  did not write already has with the new code
+  `projects::project::collides`, and the refused row gives a `hint`.
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own

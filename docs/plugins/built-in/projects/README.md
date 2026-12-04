@@ -59,8 +59,13 @@ keeper map, and never by title; when two tasks claim one folder, neither
 pairs and both list it as a candidate. A task kept in a notes repository
 gets a project that lists no root task, written in the root commit, and
 the far task is rewritten in that repository's own commit afterwards, so
-a run that stops between the two marks the entry `recorded`, found by the
-project's name or title, and the next run rewrites only the far task. A pointer at `/projects/<name>` has the
+a run that stops between the two marks the entry `recorded`, and the next
+run rewrites only the far task. A project counts as recorded only when its
+name is the task's file-name slug, alone or with `-<n>`, its title is the
+task's, it lists no root task and its brief is the task's body; each such
+project counts for one task. A far task whose file name or title a project
+migrate did not write already has is refused with
+`projects::project::collides`. A pointer at `/projects/<name>` has the
 references through it rewritten to its target; Board refuses a plugin
 that removes a pointer, so the row names the `board rm` the owner runs.
 
