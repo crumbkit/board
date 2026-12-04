@@ -696,11 +696,36 @@ How it reads a command:
   `boundary.covers` with the checkout's mount, as the sending actions do. A
   gh write that names its repository off the allow-list is refused without
   asking; one that names none is asked about the checkout.
-- `gh api graphql` is not refused, because a mutation names its repository
-  by node id, which the text does not show.
+- A `gh api` write names its repository only through a literal
+  `repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` with a
+  fixed `GH_REPO=` before gh. Any other path, such as a full
+  `https://api.github.com/...` URL, `repositories/<id>/...`, a path the
+  shell expands or a path outside `repos/`, names none, so the write is
+  refused in a checkout a boundary covers.
+- `gh api graphql` counts as a write that names no repository when its
+  query says `mutation`, is read from a file with `-F query=@<file>` or
+  `--input`, or is expanded by the shell, since a mutation names its
+  repository by node id. A literal query with no mutation is a read.
+- A word after `--` is a positional argument. A flag the mod does not know
+  might be a switch, so when one is followed by a URL or a word the shell
+  expands, the mod cannot tell whether gh reads that word as the target, and
+  treats the write as naming no repository.
 - `covers` reads the git config and board mount of the directory the
   command names before the person approves the command. No git hook runs.
 - The run stops after 5 seconds, and the call then runs.
+
+Commands the mod does not read, so a gh write in them runs unchecked:
+
+- gh behind a shell keyword such as `if`, `while` or `!`, behind a wrapper
+  other than `env`, `command`, `exec`, `time` and `nohup` (such as `xargs`
+  or `sudo`), or called by an absolute path such as `/usr/local/bin/gh`.
+- A gh alias, which gh expands after the mod has read the text.
+- A word in ANSI-C quoting (`$'...'`), a command in `bash -c`, `sh -c` or
+  `eval`, and a shell function that calls gh.
+- A default host set in gh's own config: the mod reads GH_HOST in the
+  command, but not the host a `GH_CONFIG_DIR` or the user's gh config
+  selects, so a write it reads as going to github.com may go to another
+  host.
 
 The mod also reads each Agent call's prompt, so a lead learns before a
 builder starts that a command in its brief would be refused. It reads each

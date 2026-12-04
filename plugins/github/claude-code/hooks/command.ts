@@ -201,7 +201,22 @@ const SWITCHES: Record<string, string[]> = {
   'pr merge': ['-s', '--squash', '-m', '--merge', '-r', '--rebase', '--admin', '--auto', '--disable-auto', '--delete-branch'],
   'release create': ['--prerelease', '--latest', '--generate-notes', '--verify-tag', '--notes-from-tag'],
   'release edit': ['--prerelease', '--latest', '--verify-tag'],
+  'issue edit': ['--remove-milestone', '--remove-type', '--remove-parent'],
 }
+/**
+ * gh's flags that take a value, as far as the mod knows them. A flag in
+ * neither this list nor the switches might be a switch, so the word after it
+ * might be a positional argument.
+ */
+const VALUED = new Set([
+  '-b', '--body', '-F', '--body-file', '-t', '--title', '-B', '--base', '-H', '--head', '-R', '--repo', '-a', '--assignee',
+  '-l', '--label', '-m', '--milestone', '-p', '--project', '-r', '--reviewer', '-n', '--notes', '--notes-file', '--target',
+  '-T', '--template', '-c', '--comment', '-s', '--subject', '-d', '--description', '--homepage', '--visibility',
+  '--default-branch', '--discussion-category', '--type', '--parent', '--add-assignee', '--add-label', '--add-project',
+  '--add-reviewer', '--add-topic', '--remove-assignee', '--remove-label', '--remove-project', '--remove-reviewer',
+  '--remove-topic', '--match-head-commit', '--author-email', '-q', '--jq', '--cache', '-X', '--method', '-f', '--field',
+  '--raw-field', '--input', '--hostname', '--preview',
+])
 const API_SWITCHES = new Set(['-i', '--include', '--paginate', '--silent', '--slurp', '--verbose'])
 /**
  * The gh commands with no matching action that send text, and the flags that carry it. One of them with such
@@ -235,14 +250,17 @@ const rest = (w: Word, at: number): Word => {
 
 /**
  * The flags and positional words after `start`, with gh's rule that a flag
- * not in `switches` takes a value. `named` holds each flag's last value, and
- * `seen` every flag with its value in the order given.
+ * not in `switches` takes a value, and every word after `--` positional.
+ * `named` holds each flag's last value, and `seen` every flag with its value
+ * in the order given. `unsure` says a flag the mod does not know took a URL
+ * or a word the shell expands, which gh might read as a positional argument.
  */
 function flags(
   words: Word[],
   start: number,
   switches: Set<string>,
-): { named: Map<string, Word>; positional: Word[]; seen: [string, Word][] } {
+): { named: Map<string, Word>; positional: Word[]; seen: [string, Word][]; unsure: boolean } {
+  let unsure = false
   const named = new Map<string, Word>()
   const positional: Word[] = []
   const seen: [string, Word][] = []
@@ -253,6 +271,10 @@ function flags(
   for (let i = start; i < words.length; i++) {
     const w = words[i] as Word
     const t = w.text
+    if (t === '--' && !w.dynamic) {
+      positional.push(...words.slice(i + 1))
+      break
+    }
     if (!t.startsWith('-') || t === '-') positional.push(w)
     else if (t.includes('=') && t.startsWith('--')) set(t.slice(0, t.indexOf('=')), rest(w, t.indexOf('=') + 1))
     else if (switches.has(t)) set(t, { text: 'true', raw: 'true', dynamic: false })
@@ -260,9 +282,10 @@ function flags(
     else {
       const value = words[++i]
       if (value !== undefined) set(t, value)
+      if (value !== undefined && !VALUED.has(t) && (value.dynamic || value.text.includes(':'))) unsure = true
     }
   }
-  return { named, positional, seen }
+  return { named, positional, seen, unsure }
 }
 
 /**
@@ -338,15 +361,16 @@ function ghWrite(words: Word[], cd: Place, env: Word[], ghHost: boolean): Write 
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
-  const { named, positional, seen } = flags(words, group === 'api' ? 2 : 3, switches)
-  if (group === 'api') return apiWrite(named, positional[0], cd, env, ghHost)
+  const { named, positional, seen, unsure } = flags(words, group === 'api' ? 2 : 3, switches)
+  if (group === 'api') return apiWrite(named, seen, positional[0], cd, env, ghHost || unsure, unsure)
   // A pull request or issue named by URL, or by a word the shell expands, names its repository; gh prefers it
   // to -R. A number or a branch, which cannot hold `:`, names none.
   const selector = positional[0]
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources = [...seen.filter(([name]) => name === '-R' || name === '--repo').map(([, w]) => w), ...(url ? [selector] : []), ...env]
   const repo = ghTarget(sources, w => (w === selector ? (w.dynamic ? undefined : URL.exec(w.text)?.[1]) : fixed(w)), ghHost)
-  const at = { ...cd, ...target(repo, sources.length > 0) }
+  // A flag that may have taken a positional argument leaves the repository unknown, as if the command named none.
+  const at = { ...cd, ...(unsure ? { unnamed: true as const } : target(repo, sources.length > 0)) }
   const title = pick(named, '-t', '--title')
   if (group === 'pr' && verb === 'create') {
     const base = pick(named, '-B', '--base')
@@ -383,21 +407,31 @@ function ghWrite(words: Word[], cd: Place, env: Word[], ghHost: boolean): Write 
 }
 
 /**
- * The write a `gh api` call makes to a repository: a method other than GET,
- * or fields without a method, which gh sends as POST. Its repository is read
- * from a `repos/<owner>/<name>/...` path, or from one fixed `GH_REPO=` for a
- * path of `{owner}/{repo}`, which gh fills from it; a call with
- * `--hostname`, with GH_HOST or with any other path names none.
+ * The write a `gh api` call makes: a method other than GET, or fields without
+ * a method, which gh sends as POST. Its repository is read from a literal
+ * `repos/<owner>/<name>/...` path, or from one fixed `GH_REPO=` for a path of
+ * `{owner}/{repo}`, which gh fills from it; `--hostname` or `ghHost` makes
+ * such a repository unread. Any other path, such as a full URL,
+ * `repositories/<id>` or one the shell expands, names none. A graphql call
+ * is a write naming none when its query may hold a mutation.
  */
-function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Place, env: Word[], ghHost: boolean): Write | null {
+function apiWrite(
+  named: Map<string, Word>,
+  seen: [string, Word][],
+  endpoint: Word | undefined,
+  cd: Place,
+  env: Word[],
+  ghHost: boolean,
+  unsure: boolean,
+): Write | null {
   const method = (pick(named, '-X', '--method')?.text ?? '').toUpperCase()
   const fields = ['-f', '-F', '--field', '--raw-field', '--input'].some(f => named.has(f))
   if (endpoint === undefined || method === 'GET' || method === 'HEAD' || (method === '' && !fields)) return null
   const path = endpoint.text.replace(/^\//, '')
-  // A GraphQL mutation may name any repository by node id, so its destination is unknown (see README.md).
-  if (path === 'graphql') return null
+  const none: Write = { ...cd, action: 'api', label: 'gh api', next: '', unnamed: true }
+  if (!endpoint.dynamic && path === 'graphql') return mutates(named, seen) ? { ...none, label: 'gh api graphql' } : null
   const found = /^repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path)
-  if (found === null) return null
+  if (found === null || endpoint.dynamic || unsure) return none
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
   const placeholders = owner === '{owner}' && name === '{repo}'
   const sources = placeholders ? env : [endpoint, ...env]
@@ -418,6 +452,19 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
     return { action: 'comment', ...at, next: command('comment', [['number', numbered[2]], ['repo', repo ?? REPO], ['body', '<body>']]) }
   }
   return { action: 'api', label: 'gh api', ...at, next: '' }
+}
+
+/**
+ * Whether a graphql call's query may hold a mutation, which names its
+ * repository by node id: a query that says `mutation`, one read from a file
+ * by `-F query=@...` or `--input`, and any field the shell expands.
+ */
+function mutates(named: Map<string, Word>, seen: [string, Word][]): boolean {
+  if (named.has('--input')) return true
+  const given = seen.filter(([name]) => ['-f', '-F', '--field', '--raw-field'].includes(name))
+  return given.some(
+    ([name, w]) => w.dynamic || /\bmutation\b/.test(w.text) || ((name === '-F' || name === '--field') && w.text.startsWith('query=@')),
+  )
 }
 
 /** The write a `git` command makes, or null when it is not a push. */
@@ -555,7 +602,8 @@ const SCOPE: Record<string, string> = {
 /** The forms in which a gh command names a repository that the mod reads. */
 const FORMS =
   '`-R <owner>/<name>` or `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, ' +
-  'a fixed `GH_REPO=<owner>/<name>` before gh, or a `gh api repos/<owner>/<name>/...` path, in one place and with no GH_HOST'
+  'a fixed `GH_REPO=<owner>/<name>` before gh, or a `gh api repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` ' +
+  'with a fixed `GH_REPO=` before gh, in one place and with no GH_HOST'
 
 /**
  * The reason the model reads for a gh write whose repository the mod cannot
@@ -569,6 +617,8 @@ export function required(write: Write): string {
   const head =
     `github::repo::required: ${what} to GitHub, but the mod cannot read which repository, so it cannot check whether a boundary covers it. ` +
     `It reads ${FORMS}.`
+  // gh repo edit takes no -R, so only GH_REPO names its repository.
+  if (write.label === 'gh repo edit') return `${head} Next: run it again with \`GH_REPO=<owner>/<name>\` before gh, since gh repo edit takes no -R.`
   const board = write.next === '' ? '' : `, or run \`${where}${write.next}\``
   return `${head} Next: run it again naming its repository one of those ways${board}.${write.note ?? ''}`
 }

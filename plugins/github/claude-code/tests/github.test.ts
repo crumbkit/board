@@ -141,7 +141,8 @@ test('a pr edit or comment by bare number is refused as required where a boundar
     'github::repo::required: This gh command sends content that github.pr-edit sends to GitHub, but the mod cannot read which ' +
       'repository, so it cannot check whether a boundary covers it. It reads `-R <owner>/<name>` or `--repo <owner>/<name>`, a ' +
       '`https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a fixed `GH_REPO=<owner>/<name>` before gh, or a ' +
-      '`gh api repos/<owner>/<name>/...` path, in one place and with no GH_HOST. Next: run it again naming its repository one ' +
+      '`gh api repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` with a fixed `GH_REPO=` before gh, in one place ' +
+      'and with no GH_HOST. Next: run it again naming its repository one ' +
       'of those ways, or run `board call github.pr-edit --number 12 --repo <owner>/<name> --title New`.',
   )
   expect(await bash($, 'gh issue comment 3 -b hi')).toMatch(/^github::repo::required: /)
@@ -289,7 +290,7 @@ test('reads and other commands make no write and run nothing before the call', a
     'gh api -X GET repos/octo/widgets/issues -f state=open',
     "echo 'git push'",
     'cat <<EOF > notes.md\ngit push\nEOF',
-    "gh api graphql -f query='mutation { x }'",
+    "gh api graphql -f query='query { viewer { login } }'",
   ]
   for (const command of reads) expect(await bash($, command)).toBeNull()
   expect(asked).toEqual([])
@@ -436,4 +437,65 @@ test('a gh write that names no repository after a cd the shell expands runs, and
   expect(await bash($, 'cd "$TARGET" && gh pr edit 5 --body x')).toBeNull()
   expect(ran).toEqual(['cd "$TARGET" && gh pr edit 5 --body x'])
   expect(await bash($, 'gh pr edit 5 --body x')).toMatch(/^github::repo::required: /)
+})
+
+/** The repository each write `command` makes is checked against, or 'unnamed' or 'unread'. */
+const aim = (command: string) => writes(command)?.map(w => w.repo ?? (w.unnamed ? 'unnamed' : w.unread ? 'unread' : 'none'))
+
+test('a word after -- is a positional argument, so a URL there is a second place, and the same command without it is read', () => {
+  expect(aim('gh pr comment -R a/b -b x -- https://github.com/c/d/pull/5')).toEqual(['unread'])
+  expect(aim('gh pr comment -R a/b -b x')).toEqual(['a/b'])
+  expect(aim('gh issue edit -R a/b --remove-type https://github.com/c/d/issues/6 -b x')).toEqual(['unread'])
+  expect(aim('gh issue edit -R a/b --remove-type 6 -b x')).toEqual(['a/b'])
+  expect(aim('gh api -X POST -- repos/c/d/issues/5/comments')).toEqual(['c/d'])
+  expect(aim('gh api -X POST -f body=x -- repos/c/d/issues/5/comments')).toEqual(['c/d'])
+  expect(aim('gh api -X POST -f body=x repos/c/d/issues/5/comments')).toEqual(['c/d'])
+})
+
+test('a flag the mod does not know that takes a URL or an expanded word names no repository, and one that takes a plain word does not hide -R', () => {
+  expect(aim('gh pr comment -R a/b --frobnicate https://github.com/c/d/pull/5 -b x')).toEqual(['unnamed'])
+  expect(aim('gh pr comment 5 -R a/b --frobnicate "$X" -b x')).toEqual(['unnamed'])
+  expect(aim('gh pr comment 5 -R a/b --frobnicate on -b x')).toEqual(['a/b'])
+})
+
+/** gh api writes whose path is not a literal repos/<owner>/<name>/..., and graphql calls that may write. */
+const API_UNNAMED = [
+  'gh api -X POST https://api.github.com/repos/c/d/issues/5/comments -f body=x',
+  'gh api -X POST repositories/12345/issues/5/comments -f body=x',
+  'gh api -X POST "$P" -f body=x',
+  'gh api -X POST repos/$(echo c/d)/issues/5/comments -f body=x',
+  'gh api -X POST user/repos -f name=x',
+  'gh api graphql -f query=\'mutation { addComment(input: {subjectId: "x", body: "y"}) { clientMutationId } }\'',
+  'gh api /graphql -f query=\'mutation { x }\'',
+  'gh api graphql -F query=@mutation.graphql',
+  'gh api graphql -f query="$Q"',
+  'gh api graphql --input query.json',
+]
+
+test('a gh api write off a literal repos path, or a graphql call that may write, is refused as required under a boundary and runs elsewhere', async ($, on) => {
+  const answer: { covers: Covers } = { covers: always }
+  const { asked, ran } = engine(on, answer)
+  for (const command of API_UNNAMED) expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  expect(asked).toHaveLength(API_UNNAMED.length)
+  expect(asked.every(line => line === "covers in '' --action api")).toBe(true)
+  answer.covers = () => null
+  for (const command of API_UNNAMED) expect(await bash($, command)).toBeNull()
+  expect(ran).toEqual(API_UNNAMED)
+})
+
+test('a graphql query with no mutation, and a write to a literal repos path, are not refused as required even under a boundary', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: ({ flags }) => (flags.includes('c/d') ? null : TO) })
+  expect(await bash($, "gh api graphql -f query='query { viewer { login } }'")).toBeNull()
+  expect(await bash($, 'gh api -X POST repos/c/d/issues/5/comments -f body=x')).toBeNull()
+  expect(asked).toEqual(["covers in '' --action comment --repo c/d"])
+  expect(ran).toHaveLength(2)
+})
+
+test('gh repo edit naming no repository is told to use GH_REPO, which it reads, and with GH_REPO it is checked as that repository', async ($, on) => {
+  const { asked } = engine(on, { covers: ({ flags }) => (flags.includes('a/b') ? null : TO) })
+  const refused = await bash($, 'gh repo edit -d x')
+  expect(refused).toMatch(/^github::repo::required: /)
+  expect(refused).toContain('Next: run it again with `GH_REPO=<owner>/<name>` before gh, since gh repo edit takes no -R.')
+  expect(await bash($, 'GH_REPO=a/b gh repo edit -d x')).toBeNull()
+  expect(asked).toEqual(["covers in '' --action api", "covers in '' --action api --repo a/b"])
 })

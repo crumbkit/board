@@ -19,13 +19,16 @@
   Code mod reads the repository a gh write names only from one place on
   its allow-list: `-R <owner>/<name>` or `--repo <owner>/<name>`, a
   `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a
-  fixed `GH_REPO=<owner>/<name>` before `gh`, or a `gh api
-  repos/<owner>/<name>/...` path, with no GH_HOST, and checks that
+  fixed `GH_REPO=<owner>/<name>` before `gh`, a `gh api
+  repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` with a
+  fixed `GH_REPO=`, with no GH_HOST, and checks that
   repository's boundaries as before. A write that names its repository any
   other way is refused with `github::repo::required`. A write that names
   no repository is refused the same way only in a checkout a boundary
   covers, since gh may send it elsewhere than the checkout; elsewhere it
-  runs as before.
+  runs as before. A `gh api` write to any path but `repos/...`, and a
+  `gh api graphql` call whose query may hold a mutation, count as naming
+  no repository.
 - `plugin run` of a board's copy that customises a plugin shipping no
   starlark code refuses with `board::plugin::code_invalid`, as `plugin
   check` does, in place of `board::plugin::run_customised`, whose hint
