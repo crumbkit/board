@@ -186,10 +186,15 @@ far task loses its `kind` in
 that repository's own commit, which is pushed. A run that stops between
 the two leaves the project written; the next proposal marks
 the entry `recorded`, and applying it rewrites only the far task. Apply
-reads `recorded` from the board: a project counts only when its name or
-title is the task's (a project holds no far id), and its name must be the
+reads `recorded` from the board, and a project holds no far id, so a
+project counts only when all of these hold: its name is the task's file
+name as a slug, alone or with `-<n>`; its title is the task's; it lists no
+root task; and its brief is the task's body. Its name must be the
 entry's. An entry whose flag or name disagrees is refused with
-`projects::task::changed`. Two entries with one name refuse the second
+`projects::task::changed`. A far task's entry whose task shares its file
+name or its title with a project that migrate did not write for it, nor
+for another far task, is refused with `projects::project::collides`,
+and the project is left as it is. Two entries with one name refuse the second
 with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
 check, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
@@ -215,6 +220,10 @@ project task.
   their project. Both are temporary, so released.json does not freeze
   them; do not rely on them.
 - `projects::name::taken`: a project or pointer already holds the name.
+- `projects::project::collides`: a notes repository's project task shares
+  its file name or title with a project of this board that migrate did not
+  write for it; `fields.project` names it. Set `skip: true`, or rename or
+  retitle one of them, and run migrate again.
 - `projects::parent::not_found` and `projects::parent::cycle`: the parent
   is not a project in this board, or its parents lead back to this one.
 - `projects::repository::wrong_type`: a repository is not a

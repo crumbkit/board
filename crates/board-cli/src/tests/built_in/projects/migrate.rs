@@ -819,12 +819,12 @@ fn a_paired_folder_keeps_its_name_against_an_unpaired_task_that_sorts_first_or_m
 }
 
 /// Writes a project at `projects/<name>.md` titled `title` with no root
-/// task, as a run that stopped before the notes commit, or the owner,
-/// leaves it.
-fn written_project(migrating: &Migrating, name: &str, title: &str) {
+/// task and the brief `brief`, as a run that stopped before the notes
+/// commit, or the owner, leaves it.
+fn written_project(migrating: &Migrating, name: &str, title: &str, brief: &str) {
     migrating.personal.write(
         &format!("projects/{name}.md"),
-        &format!("---\n$type: projects/project/v1\ntitle: {title}\nstatus: active\n---\n"),
+        &format!("---\n$type: projects/project/v1\ntitle: {title}\nstatus: active\n---\n{brief}"),
     );
     migrating.commit("written");
 }
@@ -832,7 +832,7 @@ fn written_project(migrating: &Migrating, name: &str, title: &str) {
 #[test]
 fn a_recorded_entry_renamed_by_the_owner_is_refused_and_its_unrenamed_twin_applies() {
     let migrating = Migrating::new(&[], &[far_release()]);
-    written_project(&migrating, "release", "Release");
+    written_project(&migrating, "release", "Release", "# Release\n");
     let renamed = migrating.edited(|entry| {
         assert_eq!(entry["recorded"], true, "{entry}");
         entry["name"] = json!("shipping");
@@ -864,7 +864,7 @@ fn a_recorded_entry_renamed_by_the_owner_is_refused_and_its_unrenamed_twin_appli
 #[test]
 fn a_project_with_another_name_and_title_is_not_taken_as_recorded_and_the_entry_applies() {
     let migrating = Migrating::new(&[], &[far_release()]);
-    written_project(&migrating, "ops", "Ops");
+    written_project(&migrating, "ops", "Ops", "# Ops\n");
     let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
     let release = Migrating::entry(&proposed, "/repos/notes/tasks/release.md");
     assert_eq!(
@@ -967,4 +967,135 @@ fn a_path_a_proposal_cannot_hold_refuses_migrate_and_its_renamed_twin_is_propose
         Migrating::entry(&output, "/tasks/big-plan.md")["name"],
         "big-plan"
     );
+}
+
+/// A far v2 project task at `tasks/<stem>.md` in the notes repository,
+/// titled `title`, with the body `# <stem>`.
+fn far_task(stem: &str, title: &str) -> (String, String) {
+    (
+        format!("tasks/{stem}.md"),
+        format!(
+            "---\n$type: tasks/task/v2\ntitle: {title}\nstatus: open\nkind: project\n---\n# {stem}\n"
+        ),
+    )
+}
+
+/// The owner's projects that share the far release task's name or title
+/// but lack some evidence that migrate wrote them for it: each refuses the
+/// entry and leaves the project and the far task as they were.
+#[test]
+fn an_owner_project_that_shares_a_far_tasks_name_or_title_refuses_the_entry_and_is_left_alone() {
+    let owners = [
+        ("release", "Shipping", "# Release\n", None),
+        ("shipping", "Release", "# Release\n", None),
+        ("release", "Release", "The owner's own brief.\n", None),
+        ("release", "Release", "# Release\n", Some("/tasks/root.md")),
+    ];
+    for (name, title, brief, root) in owners {
+        let migrating = Migrating::new(
+            &[(
+                "tasks/root.md",
+                "---\n$type: tasks/task/v3\ntitle: Root\nstatus: open\n---\n".to_owned(),
+            )],
+            &[far_release()],
+        );
+        let tasks = root.map_or(String::new(), |root| format!("tasks: [\"{root}\"]\n"));
+        let project = format!(
+            "---\n$type: projects/project/v1\ntitle: {title}\nstatus: active\n{tasks}---\n{brief}"
+        );
+        migrating
+            .personal
+            .write(&format!("projects/{name}.md"), &project);
+        migrating.commit("the owner's project");
+        let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+        let release = Migrating::entry(&proposed, "/repos/notes/tasks/release.md");
+        assert_eq!(release.get("recorded"), None, "{name}: {proposed}");
+        let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+        assert_eq!(
+            Migrating::state(&applied, "/repos/notes/tasks/release.md"),
+            ("refused".to_owned(), json!("projects::project::collides")),
+            "{name} {title}: {applied}"
+        );
+        assert_eq!(
+            migrating.own(&format!("projects/{name}.md")).unwrap(),
+            project
+        );
+        assert!(
+            (migrating.pushed("tasks/release.md")).contains("kind: project"),
+            "{name} {title}"
+        );
+    }
+}
+
+/// The twin: a project that has the far task's name, alone or with a
+/// number, and its title, lists no root task and holds the far task's body
+/// as its brief is the one migrate wrote, so the entry is recorded and
+/// applying it rewrites only the far task.
+#[test]
+fn a_project_migrate_wrote_for_a_far_task_is_recorded_and_the_entry_rewrites_only_the_far_task() {
+    for name in ["release", "release-2"] {
+        let migrating = Migrating::new(&[], &[far_release()]);
+        written_project(&migrating, name, "Release", "# Release\n");
+        let written = migrating.own(&format!("projects/{name}.md")).unwrap();
+        let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+        let release = Migrating::entry(&proposed, "/repos/notes/tasks/release.md");
+        assert_eq!(
+            (&release["name"], &release["recorded"]),
+            (&json!(name), &json!(true)),
+            "{proposed}"
+        );
+        let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+        assert_eq!(
+            Migrating::state(&applied, "/repos/notes/tasks/release.md").0,
+            "done",
+            "{name}: {applied}"
+        );
+        assert_eq!(
+            migrating.own(&format!("projects/{name}.md")).unwrap(),
+            written
+        );
+        assert!(
+            migrating
+                .pushed("tasks/release.md")
+                .contains("tasks/task/v3")
+        );
+    }
+}
+
+/// Two far tasks share a title. With only the first's project written, the
+/// second is not taken as recorded through it, nor refused by it: it gets
+/// its own project. Its twin, with both projects written, records each
+/// entry under its own project.
+#[test]
+fn two_far_tasks_that_share_a_title_are_each_recorded_only_under_their_own_project() {
+    for written in [&["alpha"][..], &["alpha", "beta"]] {
+        let notes = [far_task("alpha", "Ship"), far_task("beta", "Ship")];
+        let notes: Vec<(&str, String)> = (notes.iter())
+            .map(|(path, text)| (path.as_str(), text.clone()))
+            .collect();
+        let migrating = Migrating::new(&[], &notes);
+        for name in written {
+            written_project(&migrating, name, "Ship", &format!("# {name}\n"));
+        }
+        let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+        for name in ["alpha", "beta"] {
+            let entry = Migrating::entry(&proposed, &format!("/repos/notes/tasks/{name}.md"));
+            let recorded = written.contains(&name);
+            assert_eq!(
+                (&entry["name"], entry.get("recorded").is_some()),
+                (&json!(name), recorded),
+                "{written:?}: {proposed}"
+            );
+        }
+        let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+        for name in ["alpha", "beta"] {
+            assert_eq!(
+                Migrating::state(&applied, &format!("/repos/notes/tasks/{name}.md")).0,
+                "done",
+                "{written:?}: {applied}"
+            );
+            let project = migrating.own(&format!("projects/{name}.md")).unwrap();
+            assert!(project.ends_with(&format!("# {name}\n")), "{project}");
+        }
+    }
 }

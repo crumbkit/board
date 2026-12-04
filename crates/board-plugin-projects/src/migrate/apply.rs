@@ -13,7 +13,7 @@ use board_repos::{Repo, Through, Writer, landed, push};
 use serde_json::{Value, json};
 
 use super::output::{EntryRow, PointerRow, RepoRow, State};
-use super::survey::{ProjectTask, Survey};
+use super::survey::{ProjectTask, Survey, bodies};
 use super::{edits::Edits, roots};
 use crate::PLUGIN;
 use crate::records::proposal::{Entry, Proposal};
@@ -263,26 +263,6 @@ fn own_task(
     children.sort();
     children.dedup();
     children
-}
-
-/// The Markdown body of each task in `paths`, by path.
-fn bodies(
-    host: &dyn Host,
-    paths: &BTreeSet<&str>,
-) -> Result<BTreeMap<String, String>, PluginError> {
-    let parsed: Vec<board_model::LogicalPath> =
-        paths.iter().filter_map(|path| path.parse().ok()).collect();
-    let answers =
-        (host.get_each(&parsed)).map_err(|error| crate::refused("get", &error.refusal("get")))?;
-    Ok((parsed.iter().zip(answers))
-        .filter_map(|(path, answer)| {
-            let report = answer.ok()?;
-            Some((
-                path.to_string(),
-                crate::frontmatter::body(&String::from_utf8_lossy(&report.bytes)),
-            ))
-        })
-        .collect())
 }
 
 /// Writes `lines` in one bulk commit: the commit, none when uncommitted.

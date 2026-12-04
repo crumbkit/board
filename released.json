@@ -24078,6 +24078,7 @@
     "projects::name::taken",
     "projects::parent::cycle",
     "projects::parent::not_found",
+    "projects::project::collides",
     "projects::project::invalid",
     "projects::project::misplaced",
     "projects::project::not_found",

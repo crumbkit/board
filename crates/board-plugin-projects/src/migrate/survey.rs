@@ -14,6 +14,9 @@ use serde_json::Value;
 use crate::records::FOLDER;
 use crate::refused;
 use crate::write::query;
+pub(crate) use written::bodies;
+
+mod written;
 
 /// Where the keeper map's newest reading lives.
 pub(crate) const KEEPER_MAP: &str = "/projects/keeper/map/latest";
@@ -77,8 +80,9 @@ pub(crate) struct Survey {
     pub(crate) keeper: Vec<(String, Vec<String>)>,
     /// The root tasks each of this board's own projects lists, by name.
     pub(crate) listed: BTreeMap<String, Vec<String>>,
-    /// Each of this board's own projects' titles, by name.
-    pub(crate) titles: BTreeMap<String, String>,
+    /// The project migrate wrote for each far task, and the owner's project
+    /// that shares a far task's name or title, by task.
+    written: written::Written,
 }
 
 impl Survey {
@@ -96,14 +100,16 @@ impl Survey {
             "SELECT path FROM entries WHERE source = 'worktree' AND kind = 'pointer' AND path GLOB 'projects/*.json'",
             ".json",
         )?;
+        let tasks = tasks(host, &roots)?;
+        let written = written::written(host, &tasks, &listed.0, &listed.1)?;
         Ok(Self {
-            tasks: tasks(host, &roots)?,
+            tasks,
+            written,
             folders: folders(host, &projects, &pointed)?,
             pointers: pointers(host, &pointed)?,
             references: references(host, &roots)?,
             keeper: keeper(host)?,
             listed: listed.0,
-            titles: listed.1,
             projects,
             repos,
         })
@@ -111,26 +117,19 @@ impl Survey {
 
     /// The name of the project that a run of migrate wrote for the far
     /// task `task` before it stopped short of the notes repository's
-    /// commit: a project in this board's own tree whose name is the task's
-    /// file name as a slug, alone or with a `-<n>` suffix, or whose title
-    /// is the task's. None for a task in this board's own tree.
+    /// commit: its name is the task's file name as a slug, alone or with a
+    /// `-<n>` suffix, its title is the task's, it lists no root task and
+    /// its brief is the task's body. None for a task in this board's own
+    /// tree.
     pub(crate) fn recorded(&self, task: &ProjectTask) -> Option<&str> {
-        if task.repo == "/" {
-            return None;
-        }
-        let stem = super::propose::slug(super::propose::stem(&task.path));
-        (self.listed.keys())
-            .find(|name| {
-                let suffixed = (name.strip_prefix(&stem))
-                    .and_then(|rest| rest.strip_prefix('-'))
-                    .is_some_and(|number| {
-                        !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
-                    });
-                let titled = (self.titles.get(*name))
-                    .is_some_and(|title| Some(title.as_str()) == task.text("title"));
-                **name == stem || suffixed || titled
-            })
-            .map(String::as_str)
+        self.written.recorded.get(&task.path).map(String::as_str)
+    }
+
+    /// The name of a project in this board's own tree that migrate did not
+    /// write for the far task `task` but that has its file name as a slug
+    /// or its title, and that migrate did not write for another far task.
+    pub(crate) fn collides(&self, task: &ProjectTask) -> Option<&str> {
+        self.written.collides.get(&task.path).map(String::as_str)
     }
 
     /// The name of the project in this board's own tree that lists `path`

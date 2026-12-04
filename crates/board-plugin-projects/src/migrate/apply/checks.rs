@@ -1,5 +1,6 @@
 //! The checks each entry passes before anything is written: its task
-//! still holds the proposal's blob, its name is free, its status and reason
+//! still holds the proposal's blob, a far task shares its name or title
+//! with no project of the owner's, its name is free, its status and reason
 //! agree, and its parent is a project or an entry that is applied.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,14 +30,35 @@ pub(super) fn check(
         ));
     };
     // `recorded` is read from the board, never trusted from the proposal:
-    // only a project with the task's name or title counts.
+    // only a project that holds the task's name, title and body as its
+    // brief, and lists no root task, counts.
     if entry.recorded.then_some(entry.name.as_str()) != survey.recorded(task) {
         return Some(changed(
             entry,
             "does not match the board: a run of migrate already wrote this task's project \
              under another name or with the flag unset, or no project of this name holds its \
-             name or title",
+             name, title and body",
         ));
+    }
+    if let Some(project) = survey.collides(task) {
+        let mut refused = refusal(
+            "projects::project::collides",
+            format!(
+                "{} shares its name or title with {FOLDER}{project}.md, a project migrate did \
+                 not write for it",
+                entry.task
+            ),
+            &[
+                ("task", &entry.task),
+                ("project", &format!("{FOLDER}{project}.md")),
+            ],
+        );
+        refused.hint = Some(format!(
+            "set `skip: true` to leave {} as it is, or rename or retitle {FOLDER}{project}.md or \
+             the task so they share neither, and run migrate again",
+            entry.task
+        ));
+        return Some(refused);
     }
     let pointed =
         (survey.pointers.iter()).any(|each| each.path == format!("{FOLDER}{}", entry.name));

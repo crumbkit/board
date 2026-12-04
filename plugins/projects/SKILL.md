@@ -63,3 +63,6 @@ its folder, its tasks and its questions apart.
   listed; list a v3 task in this board with no parent.
 - `projects::task::changed`: the task changed since the proposal; run
   `migrate --out` again.
+- `projects::project::collides`: a notes task shares its file name or
+  title with a project migrate did not write for it. Ask the owner whether
+  to skip the entry or rename one of them.
