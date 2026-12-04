@@ -495,9 +495,6 @@ patterned! {
     /// `/controls/{repo}/ui-paths`, which its reader fills in before it
     /// resolves the path.
     PathTemplate = "^/\\S*$";
-    /// An mxv workspace's id: 32 lowercase hex digits, which mxv mints when
-    /// it makes the workspace and keeps through archive and restore.
-    WorkspaceId = "^[0-9a-f]{32}$";
 }
 
 /// A regular expression in the syntax of Rust's regex crate, which only
@@ -680,7 +677,6 @@ pub fn registry() -> Map<String, Value> {
         entry::<Timestamp>(&mut generator),
         entry::<TypeName>(&mut generator),
         entry::<Url>(&mut generator),
-        entry::<WorkspaceId>(&mut generator),
     ])
 }
 

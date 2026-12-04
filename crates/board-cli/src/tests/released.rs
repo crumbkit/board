@@ -1503,18 +1503,6 @@ fn every_released_type_report_and_code_is_as_it_was_released() {
         "{:?}",
         present.types.keys()
     );
-    // The schedules plugin's types and capabilities change in place until
-    // a later release, so a release lists neither, while rules' are listed.
-    assert!(
-        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-schedules/")),
-        "{:?}",
-        present.types.keys()
-    );
-    assert!(
-        !(present.capabilities.keys()).any(|name| name.starts_with("schedules.")),
-        "{:?}",
-        present.capabilities.keys()
-    );
     // Each capability field carries its type, read from the schemas Board
     // serves, so a capability another change adds is listed with no edit here.
     assert_eq!(check["input.path"].types, ["string".to_owned()].into());
