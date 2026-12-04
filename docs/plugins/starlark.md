@@ -25,7 +25,7 @@ whichever it is.
 
 ## Reach and review
 
-Plugin code never signs, sees no credential, never reaches a protected
+A plugin never signs, sees no credential, never reaches a protected
 path (`board::plugin::protected`), and writes only its declared types
 (`board::plugin::undeclared_write`). Neither check nor any limit is a
 security boundary: a plugin is reviewed before its code reaches a board.

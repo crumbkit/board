@@ -1078,7 +1078,7 @@ codes that no start provokes:
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
-  board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it
+  board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it
   board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first

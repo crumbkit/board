@@ -2,7 +2,7 @@
 //! (docs/plugins/starlark.md, Commands).
 
 use board_model::{Code, PluginName, Refusal};
-use board_plugin_code::{Limits, Program, Runtime};
+use board_plugin_runtime::{Limits, Program, Runtime};
 use serde_json::{Value, json};
 
 use super::hosting::Hosting;
@@ -15,7 +15,7 @@ use crate::{Board, Host, Limit};
 
 /// One plugin with starlark code, as `board plugin list` shows it.
 #[derive(Debug)]
-pub struct Coded {
+pub struct StarlarkPlugin {
     pub name: String,
     pub origin: Origin,
     /// The blob of its source: the board's copy, else the shipped source.
@@ -145,7 +145,10 @@ impl Board {
 
     /// Each plugin with starlark code: the board's own and its copies, then
     /// each shipped one the board holds no copy of.
-    pub fn plugin_codes(&self, plugins: &Plugins<'_>) -> Result<Vec<Coded>, Box<Refusal>> {
+    pub fn starlark_plugins(
+        &self,
+        plugins: &Plugins<'_>,
+    ) -> Result<Vec<StarlarkPlugin>, Box<Refusal>> {
         let shipped = self.shipped();
         let listing = |host: &dyn Host| {
             let report =
@@ -156,7 +159,7 @@ impl Board {
                     .and_then(|rest| rest.strip_suffix("/plugin"))
                     .unwrap_or_default();
                 rows.push(match in_board(host, name) {
-                    Ok(Some(copy)) => Coded {
+                    Ok(Some(copy)) => StarlarkPlugin {
                         name: name.to_owned(),
                         origin: Origin::Board,
                         blob: copy.blob,
@@ -164,7 +167,7 @@ impl Board {
                         problem: None,
                     },
                     Ok(None) => continue,
-                    Err(problem) => Coded {
+                    Err(problem) => StarlarkPlugin {
                         name: name.to_owned(),
                         origin: Origin::Board,
                         blob: None,
@@ -178,7 +181,7 @@ impl Board {
         let mut rows = self.hosting(plugins, &lister(), listing)?.returned?;
         for each in &shipped {
             if !rows.iter().any(|row| row.name == each.plugin) {
-                rows.push(Coded {
+                rows.push(StarlarkPlugin {
                     name: each.plugin.to_owned(),
                     origin: Origin::Shipped,
                     blob: Some(self.blob_of(each.source)),

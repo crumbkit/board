@@ -1,4 +1,4 @@
-//! The builtins plugin code sees beside the Starlark standard: the `board`
+//! The builtins a plugin sees beside the Starlark standard: the `board`
 //! namespace and `refuse` (docs/plugins/starlark.md, Builtins). Each one
 //! reaches the run's [`Bridge`]; a builtin that the reach check refuses ends
 //! the run before it asks the host or queues anything.
@@ -20,7 +20,7 @@ pub(crate) fn builtins(builder: &mut GlobalsBuilder) {
     refusing(builder);
 }
 
-/// `value` frozen on the run's frozen heap, so the plugin code cannot change
+/// `value` frozen on the run's frozen heap, so the plugin cannot change
 /// what Board handed it.
 fn frozen<'v>(eval: &Evaluator<'v, '_, '_>, value: &Json) -> Value<'v> {
     eval.frozen_heap().alloc(value).to_value()
@@ -48,7 +48,7 @@ fn answered(bridge: &Bridge, answer: Result<Json, Refusal>) -> starlark::Result<
     answer.map_err(|refusal| bridge.end(Ended::Refused(refusal)))
 }
 
-/// Each record whose path plugin code never reaches is dropped.
+/// Each record whose path a plugin never reaches is dropped.
 fn reachable(bridge: &Bridge, records: Json) -> Json {
     match records {
         Json::Array(rows) => Json::Array(
@@ -190,7 +190,7 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(frozen(eval, &clock))
     }
 
-    /// Who runs the plugin code: `machine`, `session`, `remote` and `name`.
+    /// Who runs the plugin: `machine`, `session`, `remote` and `name`.
     fn context<'v>(eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<Value<'v>> {
         let bridge = host::<Bridge>(eval)?;
         let mut context = answered(bridge, bridge.ask(Ask::Context)?)?;

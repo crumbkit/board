@@ -1,8 +1,8 @@
 # Builtins and limits
 
 This file holds detail for docs/plugins/starlark.md. Besides the Starlark
-standard library, plugin code sees `print`, `json`, `set`, `struct` and the
-builtins below. `json` is starlark's own. `crates/board-plugin-code` is the
+standard library, a plugin sees `print`, `json`, `set`, `struct` and the
+builtins below. `json` is starlark's own. `crates/board-plugin-runtime` is the
 only crate that depends on starlark; `board.rs` and `time.rs` there define
 these.
 
@@ -94,7 +94,7 @@ one such answer can still carry a call past 30 s. A nested call that
 committed keeps its commit when the ceiling then passes. A refusal raised
 as a host answer returns names no line in `fields.line`, because the bridge
 raises it with `starlark::Error::new_other` (`Bridge::ask` in
-`crates/board-plugin-code/src/serve.rs`), which carries no span, and the
+`crates/board-plugin-runtime/src/serve.rs`), which carries no span, and the
 line comes only from the error's span. When a `timeout` makes the deadline equal the
 ceiling, a run that passes both while evaluating is refused with the
 deadline's message.
