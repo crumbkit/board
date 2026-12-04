@@ -165,7 +165,19 @@ const READS = new Set([
 ])
 
 /** gh commands that read whatever follows them, by their first word. */
-const READ_GROUPS = new Set(['--version', '--help', '-h', 'version', 'help', 'status', 'browse', 'completion', 'search'])
+const READ_GROUPS = new Set(['--version', '--help', '-h', 'version', 'help', 'status', 'browse', 'completion', 'search', 'licenses'])
+
+/**
+ * gh 2.103.0's built-in command groups, which print their help when given
+ * no verb. With the leaf commands api and copilot and READ_GROUPS, they are
+ * gh's built-in top-level commands; any other first word is a user alias or
+ * an extension, which gh expands into a command the mod cannot see.
+ */
+const GROUPS = new Set([
+  'agent-task', 'alias', 'attestation', 'auth', 'cache', 'codespace', 'config', 'discussion', 'extension', 'gist', 'gpg-key',
+  'issue', 'label', 'org', 'pr', 'preview', 'project', 'release', 'repo', 'ruleset', 'run', 'secret', 'skill', 'ssh-key',
+  'variable', 'workflow',
+])
 
 /** A plain owner/name, the shape of board_plugin::shape::Repository. */
 const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
@@ -216,9 +228,11 @@ export function named(source: string): Write[] | null {
 /**
  * The write gh `words` make, with the repository they name when the mod
  * reads exactly one, or null for no write. A command the mod does not know
- * to be a read is a write that names no repository it reads: an unknown
- * group, verb or alias, an expanded group or verb, or a flag before the verb
- * other than `-R` or `--repo`.
+ * to be a read is a write that names no repository it reads: a first word
+ * outside gh's built-in commands (a user alias or an extension, help word or
+ * not), an unknown verb or built-in alias, an expanded group or verb, or a
+ * flag before the verb other than `-R` or `--repo`. Of these, only a
+ * built-in group and verb followed directly by a help word is help.
  */
 function read(words: Word[], at: Place, env: Word[], host: boolean): Write | null {
   const g = words[1]
@@ -227,6 +241,7 @@ function read(words: Word[], at: Place, env: Word[], host: boolean): Write | nul
   const bare = words.length <= 4 && words.slice(1, -1).every(w => !w.dynamic && !w.text.startsWith('-'))
   const unknown = (label: string): Write | null => (bare && help(words.at(-1)) ? null : { ...at, action: 'api', label, next: '', unknown: true })
   if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
+  if (!GROUPS.has(g.text) && g.text !== 'api') return { ...at, action: 'api', label: `gh ${g.text}`, next: '', unknown: true }
   if (g.text === 'api') return gh(words, at, env, host, 'api')
   // gh reads -R and --repo of pr, issue and release before the verb too; they move after it.
   let i = 2

@@ -676,3 +676,31 @@ test('issue edit relationship flags, which take another repository issue URL, ma
   expect(await bash($, linked)).toBeNull()
   expect(ran).toEqual(['gh issue edit 5 -R c/d --add-label bug', linked, linked])
 })
+
+/** r13's gh user aliases and extensions, which gh expands into commands the mod cannot see, with and without a help word. */
+const R13 = ['gh cfg --help', 'gh cfg -h', 'gh leak', 'gh leak x --help', 'gh co', 'gh myext', 'gh copilot']
+
+test('in a covered checkout, a first word outside gh built-in commands is refused as required with or without help, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true) }
+  const { ran } = engine(on, answer)
+  for (const command of R13) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false)
+  for (const command of R13) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R13)
+})
+
+/** Built-in help calls and groups with no verb, which gh answers with help. */
+const BUILTIN_HELP = ['gh repo create --help', 'gh workflow run --help', 'gh pr', 'gh config', 'gh licenses', 'gh alias -h']
+
+test('in a covered checkout, a built-in group with no verb or a built-in command then help runs without asking', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: where(true) })
+  for (const command of BUILTIN_HELP) {
+    expect([command, aim(command)]).toEqual([command, []])
+    expect([command, await bash($, command)]).toEqual([command, null])
+  }
+  expect(asked).toEqual([])
+  expect(ran).toEqual(BUILTIN_HELP)
+})
