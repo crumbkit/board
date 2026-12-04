@@ -14,7 +14,7 @@ use crate::diff::{Mounted, Step, accepted, after};
 
 /// A host that only runs processes, with the test's `PATH`; with `stalled`,
 /// every process times out.
-struct Git {
+pub(crate) struct Git {
     settings: Settings,
     stalled: bool,
 }
@@ -119,9 +119,9 @@ impl Host for Git {
 
 /// A git repository in a directory of its own under the system's temporary
 /// directory, removed when dropped.
-struct Repo {
-    root: PathBuf,
-    host: Git,
+pub(crate) struct Repo {
+    pub(crate) root: PathBuf,
+    pub(crate) host: Git,
 }
 
 impl Drop for Repo {
@@ -139,7 +139,7 @@ impl Repo {
         clippy::disallowed_methods,
         reason = "the fixture makes a git repository as a builder would"
     )]
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let root =
             std::env::temp_dir().join(format!("board-review-head-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -154,7 +154,7 @@ impl Repo {
     }
 
     /// What `git <arguments>` prints, trimmed, with an identity of its own.
-    fn git(&self, arguments: &[&str]) -> String {
+    pub(crate) fn git(&self, arguments: &[&str]) -> String {
         let mut owned: Vec<String> = [
             "-c",
             "user.name=t",
@@ -188,7 +188,7 @@ impl Repo {
         clippy::disallowed_methods,
         reason = "the fixture edits its repository as a builder would"
     )]
-    fn commit(&self, file: &str, text: &str, message: &str) -> String {
+    pub(crate) fn commit(&self, file: &str, text: &str, message: &str) -> String {
         let at = self.root.join(file);
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(&at, text).unwrap();
@@ -199,7 +199,7 @@ impl Repo {
 
     /// The repository mounted at /repos/x, showing the directory `prefix`
     /// names, or the whole repository when it is empty.
-    fn mounted(&self, prefix: &str) -> Mounted {
+    pub(crate) fn mounted(&self, prefix: &str) -> Mounted {
         Mounted {
             repository: self.root.clone(),
             follow: "main".to_owned(),

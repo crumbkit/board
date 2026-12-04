@@ -155,6 +155,7 @@ pub(crate) fn plan_amend(host: &dyn Host, input: &Value) -> Result<Value, Plugin
         ));
     }
     let (from, plan) = current(host, &path, change.plan.as_deref())?;
+    crate::plan::file::not_amendable(&path, plan.file.as_ref())?;
     let held = board::get_text(host, &plan.text)?.unwrap_or_default();
     let given = [
         (Section::Proves, proves),
@@ -183,6 +184,7 @@ pub(crate) fn plan_amend(host: &dyn Host, input: &Value) -> Result<Value, Plugin
         owed: plan.owed.clone().unwrap_or_default(),
         lifecycle: plan.lifecycle.clone(),
         answers: plan.answers,
+        file: plan.file.clone(),
     };
     let kept = plan.records.clone().filter(|records| !records.is_empty());
     let (record, mut lines) = plan_lines(now, &path, &text, planned, kept);

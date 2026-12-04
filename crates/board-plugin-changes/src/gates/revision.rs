@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, answers_count, meets};
 use super::typed::{binds, meant, revision_of};
-use super::{Approval, Observed, Revision};
+use super::{Approval, Observed};
 use crate::flow::{self, Where};
 
 pub(crate) mod carried;
@@ -32,6 +32,31 @@ use differences::differences;
 pub(crate) const APPROVE: &str = "approve";
 /// What a detail names the owner's Touch ID approval by.
 pub(crate) const TOUCH_ID: &str = "Touch ID";
+
+/// One revision of the change's plan: its path, its record as Board holds
+/// it, and its text, none when Board reads no text for it. For a plan kept
+/// in a repository file, `file_text` is the text of the blob its record
+/// names, none when git cannot read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Revision {
+    pub(crate) path: String,
+    pub(crate) record: Map<String, Value>,
+    pub(crate) text: Option<String>,
+    pub(crate) file_text: Option<String>,
+}
+
+impl Revision {
+    /// The plan text an approval is judged against: for a record that names
+    /// a file, the text of its blob and never the note its `text` holds;
+    /// for any other, its text.
+    pub(crate) fn judged(&self) -> Option<&str> {
+        if self.record.contains_key("file") {
+            self.file_text.as_deref()
+        } else {
+            self.text.as_deref()
+        }
+    }
+}
 
 /// Where one approval stands against the current plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,13 +137,26 @@ fn standing(observed: &Observed, revision: String) -> Standing {
     let revisions = observed.revisions.as_deref().unwrap_or_default();
     let Some(earlier) = (revisions.iter())
         .find(|each| each.path == revision)
-        .filter(|each| each.text.is_some())
+        .filter(|each| each.judged().is_some())
     else {
         return Standing::Gone {
             named: short(observed, &revision).to_owned(),
         };
     };
-    let found = differences(&observed.change.mount, earlier, &current(observed));
+    let current = current(observed);
+    if let Some(blob) = unread_file(&current) {
+        // Board cannot tell what the current plan changes, so the approval
+        // lapses, after plan too.
+        return Standing::Lapsed {
+            revision,
+            changed: vec![format!(
+                "its plan file, whose blob {blob} Board cannot read in the mounted repository"
+            )],
+            paths: Vec::new(),
+            gated: true,
+        };
+    }
+    let found = differences(&observed.change.mount, earlier, &current);
     if found.substance.is_empty() {
         Standing::Routine {
             revision,
@@ -149,8 +187,19 @@ fn current(observed: &Observed) -> Revision {
             path: named,
             record,
             text: observed.plan.clone(),
+            file_text: None,
         }
     })
+}
+
+/// The blob a revision kept in a file names, when Board read no text for
+/// it.
+fn unread_file(revision: &Revision) -> Option<&str> {
+    let file = revision.record.get("file")?;
+    if revision.judged().is_some() {
+        return None;
+    }
+    Some(file.get("blob").and_then(Value::as_str).unwrap_or("named"))
 }
 
 /// `items` joined as a reader lists them: `a`, `a and b`, `a, b and c`.

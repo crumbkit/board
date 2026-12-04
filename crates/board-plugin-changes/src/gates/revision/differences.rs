@@ -44,8 +44,8 @@ pub(super) struct Differences {
 /// paths of the repository mounted at `mount`.
 pub(super) fn differences(mount: &str, earlier: &Revision, current: &Revision) -> Differences {
     let (was, now) = (
-        earlier.text.as_deref().unwrap_or_default(),
-        current.text.as_deref().unwrap_or_default(),
+        earlier.judged().unwrap_or_default(),
+        current.judged().unwrap_or_default(),
     );
     let (was_found, now_found) = (sections(was), sections(now));
     let section = |found: &BTreeMap<String, String>, key: &str| {

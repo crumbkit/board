@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `changes plan` takes `file`, the mounted path of a Markdown file in the
+  change's repository, in place of `text`. It reads the file at the
+  change's head and writes a plan record whose new optional `file` holds
+  the path and the blob, with a two-line note as its text. The plan gate,
+  `next`, `brief` and `changes pr` read such a plan from the file at the
+  head, and only while the head holds the blob the record names; otherwise
+  the sections checks are missing and `changes pr` refuses, with the new
+  codes `changes::plan::no_head`, `changes::plan::file_missing` and
+  `changes::plan::file_differs`. The owner-approval check compares a file
+  plan's revisions by their files' text. `changes plan-amend` refuses a
+  file plan with `changes::plan::in_file`. A plan with no `file` behaves
+  as before.
+
 ## 0.1.11 (2026-12-04)
 
 - Upgrading: this release needs no step by hand. The first `board upgrade

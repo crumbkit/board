@@ -107,6 +107,28 @@
         "why"
       ],
       "type": "object"
+    },
+    "PlanFile": {
+      "additionalProperties": false,
+      "description": "The repository file a plan is kept in.",
+      "properties": {
+        "blob": {
+          "description": "The git blob id of the file when the plan was written.",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+          "type": "string"
+        },
+        "path": {
+          "description": "The plan file, by logical path under the change's mount.",
+          "format": "board-path",
+          "pattern": "^/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "blob"
+      ],
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -127,6 +149,10 @@
         "$ref": "#/$defs/Considered"
       },
       "type": "array"
+    },
+    "file": {
+      "$ref": "#/$defs/PlanFile",
+      "description": "The repository file the plan is kept in and its blob, for a plan\n`changes.plan` wrote from a file; `text` then holds a note naming\nboth, and the gates read the file."
     },
     "lifecycle": {
       "description": "The change's lifecycle record, which `changes.lifecycle` sets and a\nrevised plan keeps.",

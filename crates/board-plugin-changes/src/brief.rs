@@ -477,7 +477,7 @@ pub(crate) fn brief_of(host: &dyn Host, path: &str) -> Result<Output, PluginErro
         None => None,
     };
     let said = answers.and_then(|answers| answers.lifecycle);
-    let plan = plan_text(host, &change)?;
+    let plan = plan_text(host, path, &change)?;
     let lifecycle = if (plan.as_deref()).is_some_and(|text| says_none(said, text)) {
         None
     } else {

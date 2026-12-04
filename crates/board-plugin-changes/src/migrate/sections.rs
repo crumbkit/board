@@ -350,6 +350,7 @@ fn moved(host: &dyn Host, path: &str, plan: &str) -> Result<Option<Moved>, Plugi
             owed,
             lifecycle: record.lifecycle,
             answers: record.answers,
+            file: record.file,
         },
         record.records,
     );

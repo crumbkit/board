@@ -102,6 +102,12 @@ pub(crate) struct Observed {
     pub(crate) plan: Option<String>,
     /// The Markdown file the change's plan record names as its text.
     pub(crate) plan_file: Option<String>,
+    /// The repository file a plan kept in a file is kept in, by logical
+    /// path, which the pull request body cites.
+    pub(crate) plan_kept_in: Option<String>,
+    /// Why the text of a plan kept in a file was not read, which the
+    /// sections checks report.
+    pub(crate) plan_unread: Option<crate::plan::file::Unread>,
     pub(crate) uses: Vec<String>,
     /// The typed answers the plan record gives.
     pub(crate) answers: Answers,
@@ -179,15 +185,6 @@ pub(crate) enum Approval {
     Unread(Box<Refusal>),
 }
 
-/// One revision of the change's plan: its path, its record as Board holds
-/// it, and its text, none when Board reads no text for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Revision {
-    pub(crate) path: String,
-    pub(crate) record: Map<String, Value>,
-    pub(crate) text: Option<String>,
-}
-
 impl Observed {
     pub(crate) fn new(path: &str, change: ChangeRecord, kind: Kind, records: Referenced) -> Self {
         Self {
@@ -199,6 +196,8 @@ impl Observed {
             records,
             plan: None,
             plan_file: None,
+            plan_kept_in: None,
+            plan_unread: None,
             uses: Vec::new(),
             answers: Answers::default(),
             considered: Vec::new(),
@@ -262,6 +261,10 @@ fn code_of(
             "changes::data::not_signed"
         }
         Some(CheckKind::Paths) => "changes::paths::outside_plan",
+        Some(CheckKind::Sections) if observed.plan.is_none() => observed
+            .plan_unread
+            .as_ref()
+            .map_or("changes::gate::unmet", |unread| unread.code),
         _ => "changes::gate::unmet",
     }
 }
@@ -657,6 +660,9 @@ fn sections_missing(
         return Some("the change names no plan record".to_owned());
     };
     if observed.plan.is_none() {
+        if let Some(unread) = &observed.plan_unread {
+            return Some(unread.detail.clone());
+        }
         return Some(format!("no plan record and its text are at {path}"));
     }
     let empty: Vec<&str> = (wanted.iter().map(String::as_str))
@@ -766,6 +772,7 @@ pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;
+pub(crate) use revision::Revision;
 mod run;
 pub(crate) use run::ran_on;
 use run::run_missing;
@@ -775,4 +782,4 @@ pub(crate) use when::fails_unread;
 use when::{off_route, unanswered};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

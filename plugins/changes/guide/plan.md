@@ -22,7 +22,13 @@ the plan revision the change names.
    resending the plan. `plan-amend --paths <path>` adds a file the same
    way: a test, doc or CHANGELOG path keeps the owner's approval, and any
    other path lapses it (README). An owed entry still needs a resend.
-6. When the change does the work of a queued task, attach the task and list
+6. To keep the plan in the repository, commit it as a Markdown file,
+   record the commit with `changes attach --head`, and send `file`, the
+   file's mounted path, in place of `text`. The gates and `changes pr` read
+   the file at the head. After editing the file, commit, attach the new
+   head and send the plan again; `plan-amend` refuses such a plan
+   (`changes::plan::in_file`).
+7. When the change does the work of a queued task, attach the task and list
    its path under a `## Closes at merge` heading of its own. The build gate
    then passes it while open, and the merge closes it through `tasks.done`.
    Never close such a task yourself before the merge.
@@ -34,3 +40,7 @@ the plan revision the change names.
   before you go on.
 - `changes::plan::no_answers`, or a check whose detail says the plan gives
   no typed answer: send the plan again with `answers`.
+- `changes::plan::no_head`, `changes::plan::file_missing` or
+  `changes::plan::file_differs` for a plan kept in a file: commit the file,
+  record the commit with `changes attach --head`, and send the plan again
+  with `file`.

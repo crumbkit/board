@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::board::{self, get_text};
+use crate::board;
 use crate::change::write;
 use crate::change::{
     LastSync, attached, branch_of, kind_of, last_sync, line, plan_at, read, sync_reads, touch,
@@ -34,6 +34,7 @@ mod observe;
 mod reflow;
 mod target;
 
+pub(crate) use crate::plan::read::{plan_read, plan_text, read_record};
 pub(crate) use ahead::{Next, NextInput};
 use moves::latest_reason;
 pub(crate) use moves::{ReopenInput, pause, reopen, resume};
@@ -355,17 +356,6 @@ fn with_lifecycle_usage(observed: &Observed, said: String) -> String {
         "{said} Pipe `board changes lifecycle` JSON on stdin with the fields `path`, `text`, \
          `doc` and `external`, such as `{example}`."
     )
-}
-
-/// The text of the change's plan, or none when it names none or nothing is there.
-pub(crate) fn plan_text(
-    host: &dyn Host,
-    change: &ChangeRecord,
-) -> Result<Option<String>, PluginError> {
-    Ok(match plan_file(host, change)? {
-        Some(file) => get_text(host, &file)?,
-        None => None,
-    })
 }
 
 /// The Markdown file the change's plan record names as its text, or none

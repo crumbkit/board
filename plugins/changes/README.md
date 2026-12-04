@@ -100,6 +100,11 @@ that one record.
 - `paths` holds the files and SQLite `GLOB` patterns, by logical path, that
   the change will edit, in which `*` also matches `/`. A build change's plan
   always has them; a prototype's plan has none.
+- `file`, for a plan kept in a repository file, holds the file's logical
+  path under the change's mount and the git blob id it held when the plan
+  was sent, as `{"path": "/repos/inbox/docs/plans/suite-timeout.md",
+  "blob": "<40 or 64 hex digits>"}`. `text` then names a two-line note
+  that names the file and the blob. See "A plan kept in a file".
 - `lifecycle` names the change's `changes/lifecycle/v1`, which
   `changes.lifecycle` sets and a revised plan keeps while Board still reads a
   `changes/lifecycle/v1` there. It is left out when the change has none.
@@ -699,6 +704,15 @@ of `changes` still fails `review`.
   separated by whitespace. The `uses` limit comes from
   `/evals/board-standards-selection` in the owner's board: agents that chose
   standards from each directory's `index.md` stayed within it.
+  In place of `text`, `plan` takes `file`, the logical path of a Markdown
+  file under the change's mount; the input's schema refuses both or
+  neither. It reads the file's blob at the change's head and checks and
+  warns of that text as it does of `text`, then writes the plan record with
+  `file` and, as its text, a note naming the file and the blob. It refuses
+  a change that records no head (`changes::plan::no_head`), a path outside
+  the mount (`changes::plan::outside_mount`), and a file the head does not
+  hold or git cannot read (`changes::plan::file_missing`); see "A plan kept
+  in a file".
 - `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>] [--paths <path>]...`
   writes a new plan version that only adds text under the
   headings "What the tests prove" (`proves`) and "What the tests do not
@@ -780,7 +794,10 @@ of `changes` still fails `review`.
   approved. It refuses an input that fills no heading and adds no path
   (`changes::amend::nothing`), a heading that already holds text
   (`changes::amend::section_held`, whose `sections` names them), and a
-  change with no plan record (`changes::amend::no_plan`). Like `plan`, it
+  change with no plan record (`changes::amend::no_plan`), and a plan kept
+  in a file (`changes::plan::in_file`, whose `file` names it): edit the
+  file, commit it, record the commit with `attach --head` and send the plan
+  again with `file`. Like `plan`, it
   refuses a done or dropped change (`changes::phase::final`) and a text
   over 3,000 words (`changes::plan::too_long`). It writes nothing when it
   refuses.
@@ -1586,12 +1603,44 @@ broken reference of its own is still read.
 Plan headings match without case. A plan section holds its subsections, and
 a `#` line inside a code fence is not a heading. An empty plan section
 becomes a line that names it. The plan's sections are copied as written.
+For a plan kept in a file, the sections come from the file at the change's
+head, and Evidence cites the file as the plan. `pr` refuses, writing nothing,
+when that file cannot be read there, with the code the plan reader gives (see
+"A plan kept in a file").
 Text from a referenced record is put on one line, so it cannot add a heading
 or a list item. Paths and free text (a run's suite and summary, a case and
 its note, a report's author) go in inline code; empty text shows as
 `(empty)`. Each run names at most 20 failed, errored or skipped cases and
 counts the rest. Evidence is listed by logical path, since a board path
 has no URL.
+
+## A plan kept in a file
+
+A plan record whose `file` names a repository file is read from that file.
+The gates, `next`, `brief`, `ask`, the tasks a merge closes and `pr` share
+one reader, which runs git in the clone the change's mount names, as the
+`paths` check does:
+
+| The change's head | What the reader gives | Code |
+| --- | --- | --- |
+| Holds the blob the record names at the file's path | The blob's text | none |
+| Is not recorded | No text | `changes::plan::no_head` |
+| Holds no file at the path, is not in the clone, or the mount names no repository | No text | `changes::plan::file_missing` |
+| Holds another blob at the path | No text, naming both blob ids and the head | `changes::plan::file_differs` |
+
+With no text, each `sections` check is missing with the reader's detail,
+and `advance` refuses with its code; `pr` refuses with it. Send the plan
+again with `file` after committing the file, which writes a new revision.
+
+The owner-approval check judges a file plan's revisions by the text of the
+blob each record names, never by the note its `text` holds, so an edit to
+the file's Outcome lapses an approval and an edit that only adds the two
+test sections keeps it, as for a board plan. A revision whose blob git
+cannot read counts as unreadable: an approval of it lapses, and when the
+current revision's blob is unreadable every approval of an earlier one
+lapses, in every phase. The approval's content digest covers the record,
+whose `file` names the blob. A plan record with no `file` is read as
+before.
 
 ## The write guard
 

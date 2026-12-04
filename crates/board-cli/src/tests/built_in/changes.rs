@@ -21,6 +21,7 @@ mod migrate;
 mod owed;
 mod phases;
 mod plan;
+mod plan_file;
 mod pr;
 mod prototype;
 mod ready;

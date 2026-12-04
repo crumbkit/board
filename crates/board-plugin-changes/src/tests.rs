@@ -131,6 +131,8 @@ const OWED_AND_ASK: [&str; 7] = [
 const ROUND: [&str; 3] = ["approve.path", "round.records", "round.unsigned"];
 /// The input properties of `next`.
 const NEXT: [&str; 2] = ["next.path", "next.through"];
+/// The input property a plan kept in a repository file adds to `plan`.
+const PLAN_FILE: [&str; 1] = ["plan.file"];
 /// The input properties of `plan-amend`.
 const PLAN_AMEND: [&str; 4] = [
     "plan-amend.path",
@@ -259,7 +261,7 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
         "migrate.plans",
     ];
     expected.extend(OWED_AND_ASK);
-    expected.extend(PLAN_AMEND);
+    expected.extend(PLAN_AMEND.into_iter().chain(PLAN_FILE));
     expected.extend(ROUND);
     expected.extend(NEXT);
     expected.sort_unstable();

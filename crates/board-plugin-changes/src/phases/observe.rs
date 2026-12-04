@@ -8,7 +8,7 @@ use board_plugin::shape::Record;
 use serde_json::Value;
 
 use crate::approve::approval;
-use crate::board::{self, get_text};
+use crate::board;
 use crate::change::{
     NOT_FOUND, Referenced, attached, current, kind_of, listed, plan_at, pull_of, referenced,
     referenced_in_walk, revisions, whole_record_at,
@@ -29,7 +29,7 @@ use crate::rules::{
     on_plan,
 };
 
-use super::plan_file;
+use super::read_record;
 
 /// What the change's gate reads: its flow, and what the checks of its
 /// phase need, by their kinds (`gates::reads`).
@@ -157,6 +157,9 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
             .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
+        if let Ok(listed) = &mut found.revisions {
+            crate::plan::file::fill_mounted(host, &change.mount, listed)?;
+        }
         found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {
@@ -252,13 +255,12 @@ fn unknown(
     found.cited = cited;
     found.board = board_root(host)?;
     if wanted.contains(&Read::Plan) {
-        found.plan_file = plan_file(host, change)?;
-        found.plan = match &found.plan_file {
-            Some(file) => get_text(host, file)?,
-            None => None,
-        };
         let named = (change.plan.as_deref().map(|plan| plan_at(host, plan))).transpose()?;
         if let Some((record, _)) = named.flatten() {
+            found.plan_file = Some(record.text.clone());
+            let read = read_record(host, path, change, &record)?;
+            (found.plan, found.plan_kept_in, found.plan_unread) =
+                (read.text, read.kept_in, read.unread);
             found.answers = record.answers.unwrap_or_default();
             found.uses = record.uses;
         }
@@ -287,10 +289,11 @@ fn given(
         return Ok(found);
     }
     if reads_past_answers(found.checks()) {
-        found.plan = match &known.plan {
-            Some(record) => get_text(host, &record.text)?,
-            None => None,
-        };
+        if let Some(record) = &known.plan {
+            let read = read_record(host, path, change, record)?;
+            (found.plan, found.plan_kept_in, found.plan_unread) =
+                (read.text, read.kept_in, read.unread);
+        }
         found.surfaced_gone = surfaced_gone(host, change)?;
     }
     if let Some(record) = known.plan {

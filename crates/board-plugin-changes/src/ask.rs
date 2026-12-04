@@ -162,7 +162,11 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         })
         .map(|(record, _)| record.to_owned())
         .collect();
-    let plan = sections(plan_text(host, &change)?.as_deref().unwrap_or_default());
+    let plan = sections(
+        plan_text(host, &path, &change)?
+            .as_deref()
+            .unwrap_or_default(),
+    );
     let versions = versioned(&plan);
     let listed = mockups(&plan);
     let candidates: Vec<String> = (listed.iter())

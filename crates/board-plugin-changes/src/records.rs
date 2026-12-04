@@ -543,6 +543,11 @@ pub(crate) struct PlanRecord {
     /// The plan's typed answers, which a flow's checks read in `when.answers`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) answers: Option<crate::plan::Answers>,
+    /// The repository file the plan is kept in and its blob, for a plan
+    /// `changes.plan` wrote from a file; `text` then holds a note naming
+    /// both, and the gates read the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) file: Option<crate::plan::file::PlanFile>,
 }
 
 /// Records a plan does not build on, and why they do not apply.

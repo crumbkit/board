@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::board::{body, get_text, readable, rows, text};
+use crate::board::{body, readable, rows, text};
 use crate::change::{
     attached, change_types, kind_of as kind_at, parsed, plan_at, referenced, referenced_in_walk,
     today,
@@ -29,7 +29,7 @@ use crate::gates::{
     ran_on, reads, reviewed_head, same_commit,
 };
 use crate::owed::{OWED_DAYS, Owed, owed_of};
-use crate::phases::{observe_in, plan_file};
+use crate::phases::{observe_in, read_record};
 use crate::plan::Answers;
 use crate::records::{ChangeRecord, DONE, DROPPED, PlanRecord};
 use crate::{PLUGIN, Warning, to_value};
@@ -366,13 +366,12 @@ fn observe_owed(
     found.flow = Some(flow);
     found.cited = cited;
     if wanted.contains(&ReadKind::Plan) {
-        found.plan_file = plan_file(host, change)?;
-        found.plan = match &found.plan_file {
-            Some(file) => get_text(host, file)?,
-            None => None,
-        };
         let named = (change.plan.as_deref().map(|plan| plan_at(host, plan))).transpose()?;
         if let Some((record, _)) = named.flatten() {
+            found.plan_file = Some(record.text.clone());
+            let read = read_record(host, path, change, &record)?;
+            (found.plan, found.plan_kept_in, found.plan_unread) =
+                (read.text, read.kept_in, read.unread);
             found.answers = record.answers.unwrap_or_default();
         }
     }

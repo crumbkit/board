@@ -27,7 +27,7 @@ const ISOLATED: [(&str, &str); 3] = [
 ];
 /// How long the diff may take, well inside the 30 s Board gives `next` and
 /// `advance`.
-const DIFF_DEADLINE: Duration = Duration::from_secs(20);
+pub(crate) const DIFF_DEADLINE: Duration = Duration::from_secs(20);
 /// How much of git's stderr a failure carries.
 const TAIL: usize = 4096;
 

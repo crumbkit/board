@@ -8,10 +8,10 @@
 use board_ops::{Host, Origin, PluginError, literal};
 use serde_json::{Map, Value, json};
 
-use crate::board::{self, get_text, rows, text};
+use crate::board::{self, rows, text};
 use crate::change::{Referenced, attached, referenced};
 use crate::gates::{FENCES, HEADING, Observed, open_task};
-use crate::phases::plan_file;
+use crate::phases::plan_text;
 use crate::records::{ChangeRecord, TASK_TYPE};
 use crate::refusal;
 
@@ -214,10 +214,7 @@ pub(crate) fn at_merge(
     change: &ChangeRecord,
 ) -> Result<AtMerge, PluginError> {
     let records = referenced(host, &attached(host, path)?)?;
-    let text = match plan_file(host, change)? {
-        Some(file) => get_text(host, &file)?,
-        None => None,
-    };
+    let text = plan_text(host, path, change)?;
     let named = closes_at_merge(text.as_deref().unwrap_or_default());
     let (attached_named, _) = attached_or_not(&named, &records, change.task.as_deref());
     let mut closes = Vec::new();

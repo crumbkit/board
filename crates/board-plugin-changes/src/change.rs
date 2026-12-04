@@ -394,6 +394,7 @@ pub(crate) fn revisions(host: &dyn Host, path: &str) -> Result<Vec<Revision>, Pl
             path,
             record,
             text: bytes.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+            file_text: None,
         })
         .collect())
 }

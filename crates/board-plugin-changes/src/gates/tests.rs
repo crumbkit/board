@@ -405,6 +405,7 @@ fn revision(path: &str, record: &Value, text: Option<&str>) -> Revision {
         path: path.to_owned(),
         record: record.as_object().unwrap().clone(),
         text: text.map(str::to_owned),
+        file_text: None,
     }
 }
 
@@ -1739,8 +1740,9 @@ mod closes;
 mod covered;
 mod design;
 mod owner_answers;
+mod plan_file;
 mod rechecks;
-mod review_head;
+pub(crate) mod review_head;
 mod revision;
 mod typed;
 

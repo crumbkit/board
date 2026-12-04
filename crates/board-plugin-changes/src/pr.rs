@@ -14,7 +14,7 @@ use crate::flow::of_change;
 use crate::gates::{
     Observed, REPORT_TYPE, RUN_TYPE, objects, ran_on, reviewed_head, same_commit, sections,
 };
-use crate::phases::{PathInput, after_review, fixes, plan_file, plan_text, reviewed};
+use crate::phases::{PathInput, after_review, fixes, plan_file, plan_read, reviewed};
 use crate::records::ISSUE_TYPE;
 use crate::{PLUGIN, refusal, to_value};
 use board_plugin_github::records::{Named, REPLACED};
@@ -405,8 +405,10 @@ fn amended_section(observed: &Observed) -> Option<String> {
 /// be read, after the change and plan.
 fn evidence(observed: &Observed) -> Vec<String> {
     let mut lines = vec![format!("{}: the change", quoted_text(&observed.path))];
-    // The plan's text is what a reader opens, so it is cited when known.
-    if let Some(plan) = (observed.plan_file.as_deref())
+    // The plan's text is what a reader opens, so it is cited when known:
+    // the repository file for a plan kept in one.
+    if let Some(plan) = (observed.plan_kept_in.as_deref())
+        .or(observed.plan_file.as_deref())
         .or(observed.change.plan.as_deref())
         .filter(|plan| !plan.is_empty())
     {
@@ -504,12 +506,17 @@ pub(crate) fn pr(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let tickets = change.tickets.as_deref().unwrap_or_default();
     not_migrated(host, &path, change.pulls().last(), tickets)?;
     let closes = issue_urls(host, tickets)?;
-    let plan = plan_text(host, &change)?;
+    let read = plan_read(host, &path, &change)?;
+    if let Some(unread) = &read.unread {
+        // The body is drafted only from the plan the change's head holds.
+        return Err(unread.refusal(&path));
+    }
     let plan_file = plan_file(host, &change)?;
     let title = one_line(Some(&Value::from(change.title.as_str())));
     let mut observed = Observed::new(&path, change, kind_of(host, &path)?, records);
     observed.cited = cited;
-    observed.plan = plan;
+    observed.plan = read.text;
+    observed.plan_kept_in = read.kept_in;
     observed.plan_file = plan_file;
     observed.amended = crate::amend::chain(host, &path, observed.change.plan.as_deref())?;
     reviewed(host, &mut observed)?;

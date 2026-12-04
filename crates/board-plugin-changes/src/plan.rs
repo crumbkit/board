@@ -2,7 +2,9 @@
 //! paths it will edit.
 
 pub(crate) mod answers;
+pub(crate) mod file;
 mod heading;
+pub(crate) mod read;
 mod sections;
 
 use std::time::SystemTime;
@@ -75,10 +77,14 @@ fn measure_words(path: &str, text: &str) -> Result<Option<Warning>, PluginError>
 
 /// A plan for a change, given as flags, with `uses` and `paths` repeated
 /// once for each item, or as JSON on stdin, which `considered`, `owed` and
-/// `answers` need.
+/// `answers` need. The plan is its `text`, or the repository `file` it is
+/// kept in, never both.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(rename = "PlanInput")]
+#[schemars(
+    rename = "PlanInput",
+    extend("oneOf" = [{"required": ["text"]}, {"required": ["file"]}])
+)]
 pub(crate) struct Input {
     #[schemars(
         regex(pattern = "^/"),
@@ -86,12 +92,22 @@ pub(crate) struct Input {
         description = "The change's logical path, such as /changes/suite-timeout."
     )]
     path: String,
+    #[serde(default)]
     #[schemars(
         regex(pattern = r"\S"),
         description = "The plan in Markdown; one over 3,000 words is written with a warning, and \
-                       one over 6,000 is refused."
+                       one over 6,000 is refused. Give it or `file`."
     )]
-    text: String,
+    text: Option<String>,
+    #[serde(default)]
+    #[schemars(
+        with = "Option<BoardPath>",
+        description = "The repository file the plan is kept in, by logical path under the \
+                       change's mount, such as /repos/inbox/docs/plans/suite-timeout.md, in \
+                       place of `text`. Board reads it at the change's head and records its \
+                       blob, and the gates and `changes pr` read it there."
+    )]
+    file: Option<String>,
     #[serde(default)]
     #[schemars(
         with = "Vec<BoardPath>",
@@ -159,6 +175,9 @@ pub(crate) struct Planned {
     pub(crate) owed: Vec<Owed>,
     pub(crate) lifecycle: Option<String>,
     pub(crate) answers: Option<Answers>,
+    /// The repository file the plan is kept in, for a plan sent with
+    /// `file`.
+    pub(crate) file: Option<file::PlanFile>,
 }
 
 /// How many whitespace-separated words `text` holds.
@@ -316,6 +335,7 @@ pub(crate) fn plan(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let Input {
         path,
         text,
+        file,
         uses,
         paths,
         considered,
@@ -344,6 +364,15 @@ pub(crate) fn plan(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     if let Some(flow) = &flow {
         check_answers(&path, flow, answers)?;
     }
+    let (text, file) = match (text, file) {
+        (Some(text), None) => (text, None),
+        (None, Some(file)) => {
+            let (file, text) = file::sent(host, &path, &change, &file)?;
+            (text, Some(file))
+        }
+        // The input's schema admits exactly one of the two.
+        _ => return Err(file::neither(&path)),
+    };
     let mut warnings: Vec<Warning> = measure_words(&path, &text)?.into_iter().collect();
     let given = Named {
         uses,
@@ -371,7 +400,11 @@ pub(crate) fn plan(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         owed,
         lifecycle: kept_lifecycle(host, change.plan.as_deref())?,
         answers: (answers != Answers::default()).then_some(answers),
+        file,
     };
+    // A plan kept in a file is written as a note naming the file and its
+    // blob; the checks above read the file's own text.
+    let text = planned.file.as_ref().map_or(text, file::note);
     if let Some(same) = unchanged(host, change.plan.as_deref(), &text, &planned)? {
         return Ok(to_value(Output {
             path: same.0,
@@ -465,6 +498,7 @@ fn unchanged(
         || record.owed.as_deref().unwrap_or_default() != planned.owed
         || record.lifecycle != planned.lifecycle
         || record.answers != planned.answers
+        || record.file != planned.file
     {
         return Ok(None);
     }
@@ -636,6 +670,7 @@ pub(crate) fn plan_lines(
         owed,
         lifecycle,
         answers,
+        file,
     } = planned;
     let body = PlanRecord {
         tag: Tag::default(),
@@ -647,6 +682,7 @@ pub(crate) fn plan_lines(
         owed: (!owed.is_empty()).then_some(owed),
         lifecycle,
         answers,
+        file,
     };
     let lines = vec![
         json!({"path": written, "expect": "none", "text": text}),

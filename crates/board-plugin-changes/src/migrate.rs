@@ -522,6 +522,7 @@ fn fresh_plan(
         owed: None,
         lifecycle: None,
         answers: None,
+        file: None,
     };
     (at, fresh, "none".to_owned())
 }
@@ -538,6 +539,7 @@ fn plan_copy(plan: &PlanRecord) -> PlanRecord {
         owed: plan.owed.clone(),
         lifecycle: plan.lifecycle.clone(),
         answers: plan.answers,
+        file: plan.file.clone(),
     }
 }
 
