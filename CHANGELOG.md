@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `board upgrade apply` enables the `workflow` plugin on a board whose
+  `.board/board.json` enables `handoff` and not `workflow`, since the
+  handoff skill's steps are in `workflow`. `board upgrade check` names
+  apply on such a board, with a reason that names both plugins. Once
+  `workflow` is enabled, a rerun enables nothing more.
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own

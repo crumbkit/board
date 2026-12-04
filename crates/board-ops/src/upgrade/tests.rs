@@ -1048,3 +1048,112 @@ fn a_raise_over_a_date_written_as_a_string_keeps_the_date_beside_the_new_board_i
     assert_eq!(min_board["built"], "2026-11-01T00:00:00Z");
     assert!(board_id(&board).is_some(), "{min_board}");
 }
+
+/// A board at `min_board` 0.1.11 that enables `enabled`, holds handoff's
+/// shipped schema, and where laptop has left its note for 0.1.11, with a
+/// plugins directory holding handoff and workflow.
+fn handoff_board(enabled: &str) -> (Scenario, Scenario, PathBuf) {
+    let board = Scenario::new();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "plugins": [{enabled}], "min_board": "0.1.11"}}"#
+    );
+    board
+        .write(".board/board.json", Item::File(&config))
+        .write(HANDOFF_AT, Item::File(SHIPPED))
+        .write(
+            "notes/2026-11-28-board-0.1.11-on-laptop.md",
+            Item::File("# Board 0.1.11 is installed on laptop\n"),
+        );
+    let data = Scenario::new();
+    for (name, record_type) in [
+        ("handoff", "handoff/handoff/v1"),
+        ("workflow", "workflow/flow/v1"),
+    ] {
+        let manifest = format!(
+            r#"{{"$type": "board/plugin-manifest/v1", "name": "{name}", "version": "1.0.0",
+  "description": "A plugin.", "run": ["./run"], "types": ["{record_type}"]}}"#
+        );
+        data.write(
+            &format!("plugins/{name}/plugin.json"),
+            Item::File(&manifest),
+        )
+        .write(
+            &format!("plugins/{name}/types/{record_type}.schema.json"),
+            Item::File(SHIPPED),
+        );
+    }
+    let plugins = data.workdir().join("plugins");
+    (board, data, plugins)
+}
+
+const HANDOFF_AT: &str = ".board/types/handoff/handoff/v1.schema.json";
+
+const WORKFLOW_AT: &str = ".board/types/workflow/flow/v1.schema.json";
+
+fn enables(board: &Scenario) -> Value {
+    config(board)["plugins"].clone()
+}
+
+#[test]
+fn apply_enables_workflow_on_a_board_that_enables_handoff_and_not_workflow() {
+    let (board, _data, plugins) = handoff_board(r#""handoff""#);
+    let applied = apply_rows(&running(&board, "0.1.11"), &plugins, "laptop", &[]).unwrap();
+    assert_eq!(applied.enabled, ["workflow"], "{applied:?}");
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(enables(&board), serde_json::json!(["handoff", "workflow"]));
+    assert!(board.workdir().join(WORKFLOW_AT).exists());
+}
+
+#[test]
+fn apply_enables_no_workflow_on_a_board_that_already_enables_handoff_and_workflow() {
+    let (board, _data, plugins) = handoff_board(r#""handoff", "workflow""#);
+    board.write(WORKFLOW_AT, Item::File(SHIPPED));
+    let applied = apply_rows(&running(&board, "0.1.11"), &plugins, "laptop", &[]).unwrap();
+    assert_eq!(applied.enabled, Vec::<String>::new(), "{applied:?}");
+    assert_eq!(enables(&board), serde_json::json!(["handoff", "workflow"]));
+}
+
+#[test]
+fn apply_enables_no_workflow_on_a_board_that_does_not_enable_handoff() {
+    let (board, _data, plugins) = handoff_board("");
+    let applied = apply_rows(&running(&board, "0.1.11"), &plugins, "laptop", &[]).unwrap();
+    assert_eq!(applied.enabled, Vec::<String>::new(), "{applied:?}");
+    assert_eq!(enables(&board), serde_json::json!([]));
+    assert!(!board.workdir().join(WORKFLOW_AT).exists());
+}
+
+#[test]
+fn check_names_apply_on_a_board_that_enables_handoff_and_not_workflow() {
+    let (board, _data, plugins) = handoff_board(r#""handoff""#);
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    let step = (checked.steps.iter()).find(|step| step.command == "board upgrade apply");
+    let step = step.unwrap_or_else(|| panic!("{:?}", checked.steps));
+    assert_eq!(
+        step.why,
+        "the board enables handoff and not workflow, which handoff needs; apply enables workflow"
+    );
+}
+
+#[test]
+fn check_names_no_apply_on_a_board_that_enables_handoff_and_workflow() {
+    let (board, _data, plugins) = handoff_board(r#""handoff", "workflow""#);
+    board.write(WORKFLOW_AT, Item::File(SHIPPED));
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
+}
+
+#[test]
+fn a_second_apply_after_enabling_workflow_changes_nothing() {
+    let (board, _data, plugins) = handoff_board(r#""handoff""#);
+    let first = apply_rows(&running(&board, "0.1.11"), &plugins, "laptop", &[]).unwrap();
+    assert_eq!(first.enabled, ["workflow"]);
+    let (config_before, schema_before) =
+        (read(&board, ".board/board.json"), read(&board, WORKFLOW_AT));
+    let again = apply_rows(&running(&board, "0.1.11"), &plugins, "laptop", &[]).unwrap();
+    assert_eq!(again.enabled, Vec::<String>::new(), "{again:?}");
+    assert_eq!((again.note, again.raised), (None, None));
+    assert_eq!(read(&board, ".board/board.json"), config_before);
+    assert_eq!(read(&board, WORKFLOW_AT), schema_before);
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
+}

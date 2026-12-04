@@ -21,6 +21,7 @@ use crate::version::{MinBoard, Running, STAMPS_FROM, Version, install};
 use crate::{Board, CallFailed};
 
 mod guard;
+mod needs;
 mod notes;
 mod release;
 #[cfg(test)]
@@ -267,8 +268,18 @@ impl Board {
         // enable and migration goes through, so while min_board is lower an
         // apply that refused has more to do, and a rerun retries it.
         let unraised = !running.is_source() && floor.is_none_or(|floor| floor < running.version);
+        // A source build's apply enables nothing, and the guard holds a plugin
+        // it covers, so check names apply for a needed plugin only otherwise.
+        let mut needed = if running.is_source() {
+            BTreeSet::new()
+        } else {
+            self.needed()
+        };
+        needed.retain(|name| guard.as_ref().is_none_or(|guard| !guard.covers(name)));
         let why = if schemas == SchemaState::Older {
             Some("the board holds older schemas, which apply replaces, and it writes this machine's note".to_owned())
+        } else if !needed.is_empty() {
+            Some(needs::reason(&needed))
         } else if !noted {
             Some(format!(
                 "this machine has left no note for Board {}; apply writes it",
@@ -285,7 +296,7 @@ impl Board {
         };
         // While the guard holds, apply has work only for older schemas the
         // guard does not cover; it runs no migration and raises nothing.
-        let applies = guard.is_none() || schemas == SchemaState::Older;
+        let applies = guard.is_none() || schemas == SchemaState::Older || !needed.is_empty();
         if let Some(why) = why.filter(|_| state != MachineState::TooOld && applies) {
             steps.push(Step {
                 command: "board upgrade apply".to_owned(),
@@ -523,8 +534,8 @@ impl Board {
         Ok(Some(no_board_id))
     }
 
-    /// Each plugin whose stored schemas are older and each that a release
-    /// above `floor` names.
+    /// Each plugin whose stored schemas are older, each that a plugin the
+    /// board enables needs, and each that a release above `floor` names.
     fn enable_names(
         &self,
         applying: &Applying<'_>,
@@ -533,6 +544,7 @@ impl Board {
         let mut names: BTreeSet<String> = (self.behind(applying.plugins.directory)?.into_iter())
             .map(|behind| behind.plugin)
             .collect();
+        names.extend(self.needed());
         for row in rows_since(applying.rows, floor, self.running.version) {
             names.extend(row.enable.iter().map(|name| (*name).to_owned()));
         }
