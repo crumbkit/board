@@ -1,0 +1,17 @@
+# Board's standards as trew reads them, to write the report that the
+# `compliance` job in .github/workflows/ci.yml uploads from every run of
+# ci.yml on main that is not a pull request. STANDARDS.md stays Board's own
+# list of standards; this file only declares what the report covers.
+# https://github.com/crumbkit/trew/blob/v0.1.0/docs/standards-toml.md
+# describes this file.
+schema = "trew/standards/v1"
+repository = "crumbkit/board"
+set = "crumbkit/standards"
+
+# The pinned Rust release. trew's language-version script judges the rule
+# `language-version/rust-version`: rust-toolchain.toml's `channel` names an
+# exact Rust release (STANDARDS.md 21). The group takes its title from
+# crumbkit's shared list of concern groups, so it joins the Language version
+# row on the compliance page.
+[[group]]
+name = "language-version"
