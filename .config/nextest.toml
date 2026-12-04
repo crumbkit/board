@@ -18,7 +18,12 @@ slow-timeout = { period = "60s", terminate-after = 2 }
 # threads. Its shard took 6.2 minutes of tests with it running beside three,
 # so the two threads left for the rest keep the shard well inside its limit;
 # reserving three would leave one. Nextest applies the first override that
-# sets a value, so this one also sets the test's priority.
+# sets a value, so this one also sets the test's priority. Because it sits in
+# the default profile, the reservation also applies under the mutants profile,
+# which reads these overrides after its own, and in local runs. The
+# reservation changes no test's order: under the mutants profile a mutants
+# override still sets this test's priority first, and a local run orders tests
+# as CI does.
 [[profile.default.overrides]]
 filter = 'binary_id(board-cli::bin/board) & test(=tests::recoveries::every_hint_leads_within_three_hops_to_success_or_advice_and_changes_no_shared_board)'
 priority = 50
