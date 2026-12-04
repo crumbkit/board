@@ -22,8 +22,12 @@ const RUN = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" exec
 export const TIMEOUT_MS = 2000
 // A call slower than this shows a line before the limit is reached.
 export const SLOW_MS = 1500
-// What the person does about a slow call, which the README spells out.
-const NEXT = 'see the README of the workflow plugin for what to do'
+// What the person does about a slow call, as plugins/workflow/README.md in
+// crumbkit/board spells it out. The line names both steps, because the mod
+// is installed from the marketplace and the README is not at hand.
+const NEXT =
+  'run `board timing check` and follow its report; if only this call is slow, raise TIMEOUT_MS and SLOW_MS in ' +
+  'plugins/workflow/claude-code/hooks/register.ts in crumbkit/board and reinstall the mod'
 
 /** One run of the call for `skill`. Never throws. */
 async function lookUp($: EngineInterface, skill: string): Promise<Answer> {
@@ -60,7 +64,7 @@ export const register: Register = on => {
       $.ui.log(
         `board: workflow.for-skill took ${(took / 1000).toFixed(1)} s for the ${e.skill} skill; ` +
           `past ${TIMEOUT_MS / 1000} s the skill loads without its workflow. ` +
-          `Run \`board workflow for-skill --skill ${e.skill}\` to time it, and ${NEXT}.`,
+          `Run \`board workflow for-skill --skill ${e.skill}\` to time it, then ${NEXT}.`,
       )
     }
     if (answer.kind === 'none') return ran

@@ -1,9 +1,10 @@
 //! `for-skill`: the workflow that applies to a skill, where it came from,
 //! and the block of steps the `board-workflow` mod adds to a session when
-//! the skill loads, with its word count. A copy that does not read, or sits
-//! at the `.json` path that `board put` never reads back, warns and the
-//! default applies, as a check that is not harmful never refuses. A block
-//! near or past the mod's cap warns too, before the mod cuts it.
+//! the skill loads, with the block's word count, warning lines included. A
+//! copy that does not read, or sits at the `.json` path that `board put`
+//! never reads back, warns and the default applies, as a check that is not
+//! harmful never refuses. A block near or past the mod's cap warns too,
+//! before the mod cuts it.
 
 use std::fmt::Write as _;
 
@@ -70,8 +71,8 @@ pub(crate) struct Output {
     /// nothing to say.
     #[schemars(with = "Option<Prose>")]
     text: Option<String>,
-    /// How many words the steps hold, as the mod counts them against its
-    /// cap of 800, or null with no workflow.
+    /// How many words `text` holds, warning lines included, which is what
+    /// the mod counts against its cap of 800, or null with no workflow.
     words: Option<usize>,
     /// Each reason the board's copy was passed over, and a block near or
     /// past the mod's cap; left out when there is none.
@@ -113,13 +114,8 @@ pub(crate) fn for_skill(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         }
     };
     let steps = found.as_ref().map(|found| steps(&skill, &source, found));
-    let words = steps
-        .as_deref()
-        .map(|steps| steps.split_whitespace().count());
-    if let Some(warning) = words.and_then(|words| length(&skill, words)) {
-        warnings.push(warning);
-    }
-    let text = block(steps, &warnings);
+    let words = (steps.as_deref()).map(|steps| sized(&skill, steps, &mut warnings));
+    let text = block(steps.as_deref(), &warnings);
     let output = Output {
         skill,
         source,
@@ -139,40 +135,80 @@ fn unreadable(message: String) -> Warning {
     }
 }
 
-/// The warning for steps of `words` words near or past the mod's cap, or
-/// none below 85% of it.
-fn length(skill: &str, words: usize) -> Option<Warning> {
-    let (code, said) = if words > BLOCK_WORDS {
-        (
+/// How near the block is to the mod's cap.
+#[derive(Clone, Copy)]
+enum Limit {
+    /// Past [`NEAR_WORDS`] and within [`BLOCK_WORDS`].
+    Near,
+    /// Past [`BLOCK_WORDS`], so the mod cuts the block.
+    Over,
+}
+
+/// Adds the warning for a block near or past the mod's cap to `warnings`
+/// when the block of `steps` needs one, and returns the words of the final
+/// block, every warning line included, as the mod counts them. The warning
+/// line's own words count, so a block whose steps fit can still be cut
+/// once its warnings are added. The count in the message is one word
+/// whatever its value, so filling it in leaves the count unchanged.
+fn sized(skill: &str, steps: &str, warnings: &mut Vec<Warning>) -> usize {
+    let total = |warnings: &[Warning]| count(block(Some(steps), warnings).as_deref());
+    let words = total(warnings);
+    if words <= NEAR_WORDS {
+        return words;
+    }
+    warnings.push(length(skill, Limit::Near, words));
+    let limit = if total(warnings) > BLOCK_WORDS {
+        Limit::Over
+    } else {
+        Limit::Near
+    };
+    warnings.pop();
+    warnings.push(length(skill, limit, 0));
+    let words = total(warnings);
+    warnings.pop();
+    warnings.push(length(skill, limit, words));
+    words
+}
+
+/// The words in `text`, split on whitespace as the mod splits them.
+fn count(text: Option<&str>) -> usize {
+    text.map_or(0, |text| text.split_whitespace().count())
+}
+
+/// The warning for a block of `words` words, warning lines included, at
+/// `limit`.
+fn length(skill: &str, limit: Limit, words: usize) -> Warning {
+    let (code, said) = match limit {
+        Limit::Over => (
             "workflow::block::over_limit",
             format!("past the {BLOCK_WORDS} words the board-workflow mod adds, so the mod cuts it"),
-        )
-    } else if words > NEAR_WORDS {
-        (
+        ),
+        Limit::Near => (
             "workflow::block::near_limit",
             format!(
                 "past 85% of the {BLOCK_WORDS} words the board-workflow mod adds; past \
                  {BLOCK_WORDS} the mod cuts it"
             ),
-        )
-    } else {
-        return None;
+        ),
     };
-    Some(Warning {
+    Warning {
         code: code.to_owned(),
-        message: format!("The {skill} skill's workflow holds {words} words, {said}. {SHORTEN}."),
-    })
+        message: format!(
+            "The block for the {skill} skill's workflow holds {words} words, its warning lines \
+             included, {said}. {SHORTEN}."
+        ),
+    }
 }
 
 /// The block a session reads: each warning's line, then the steps, or none
 /// when there is neither.
-fn block(steps: Option<String>, warnings: &[Warning]) -> Option<String> {
+fn block(steps: Option<&str>, warnings: &[Warning]) -> Option<String> {
     let mut text = String::new();
     for warning in warnings {
         let _ = writeln!(text, "{}: {}", warning.code, warning.message);
     }
     match steps {
-        Some(steps) => text.push_str(&steps),
+        Some(steps) => text.push_str(steps),
         None => text.truncate(text.trim_end().len()),
     }
     (!text.is_empty()).then_some(text)

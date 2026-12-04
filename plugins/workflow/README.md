@@ -2,8 +2,8 @@
 
 A Board plugin that gives a skill the steps that go with it, keyed by the
 skill's name: a board's own workflow at `/flows/skills/<name>`, else the
-default a Board skill ships beside its SKILL.md. Its Claude Code mod, in `claude-code/`, adds the
-steps to a session when the skill loads.
+default a Board skill ships beside its SKILL.md. Its Claude Code mod, in
+`claude-code/`, adds the steps to a session when the skill loads.
 docs/plugins/built-in/workflow/README.md says why it works this way.
 
 ## Enabling
@@ -28,7 +28,7 @@ prints the workflow that applies to the skill:
 | `source` | `/flows/skills/<name>` for the board's own copy, `shipped` for Board's default, or `none`. |
 | `workflow` | The `changes/flow/v1` that applies, or null. |
 | `text` | The block the mod adds: each warning's line, then the steps, numbered, each with its agent, and the source; null when there is nothing to say. |
-| `words` | How many words the steps hold, which the mod counts against its cap of 800; null with no workflow. |
+| `words` | How many words `text` holds, warning lines included, which is what the mod counts against its cap of 800; null with no workflow. |
 | `warnings` | Each warning below; left out when there is none. |
 
 ## Giving a skill this board's own steps
@@ -56,12 +56,16 @@ to the block.
   applies, or none. Run `board check /flows/skills/<name>` and fix the copy.
 - `workflow::flow::unreadable` also names a record at
   `/flows/skills/<name>.json`, which `board put` stores as
-  `flows/skills/<name>.json.json` and Board never reads. Write the copy with `board put /flows/skills/<name>` and remove the other
-  with `board rm /flows/skills/<name>.json`.
-- `workflow::block::near_limit`: the steps hold more than 680 words, 85% of
-  the 800 the mod adds to a session.
-- `workflow::block::over_limit`: the steps hold more than 800 words, so the
-  mod cuts the block and adds a line naming the command that prints it all.
+  `flows/skills/<name>.json.json` and Board never reads. Write the copy
+  with `board put /flows/skills/<name>` and remove the other with
+  `board rm /flows/skills/<name>.json`.
+- `workflow::block::near_limit`: the block holds more than 680 words, 85%
+  of the 800 the mod adds to a session, counting every warning line
+  including this one.
+- `workflow::block::over_limit`: the block holds more than 800 words,
+  warning lines included, so the mod cuts it and adds a line naming the
+  command that prints it all. Steps under 800 words can reach this once a
+  warning line is added.
 
 For either block warning, shorten the phases' instructions, or move their
 detail into the skill, then check `words` again.

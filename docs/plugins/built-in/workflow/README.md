@@ -52,9 +52,11 @@ loads unchanged. Each skill load runs one board command, about 0.4
 seconds, beside the load.
 
 Each of the mod's two limits warns before it is reached. `for-skill`
-reports the steps' word count in `words`, and warns
-`workflow::block::near_limit` past 680 words (85% of 800) and
-`workflow::block::over_limit` past 800, when the mod cuts the block. The
-mod shows a line in the session when the call takes over 1.5 seconds, and
-when it takes over the 2-second limit, past which the skill loads without
-its workflow. plugins/workflow/README.md names the next step for each.
+reports the word count of the block the mod adds in `words`, warning
+lines included, because the mod counts the whole block against its cap.
+It warns `workflow::block::near_limit` when the block holds more than 680
+words (85% of 800) and `workflow::block::over_limit` when it holds more
+than 800, when the mod cuts it. The mod shows a line in the session when
+the call takes over 1.5 seconds, and when it takes over the 2-second
+limit, past which the skill loads without its workflow. That line names
+the next steps, which plugins/workflow/README.md also gives.

@@ -245,7 +245,14 @@ fn a_copy_put_at_the_json_path_warns_naming_the_right_path_and_one_at_the_right_
 
     let put = board.run_with(&["put", "/flows/skills/handoff"], &own.to_string());
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    board.delete("flows/skills/handoff.json.json");
+    let removed = board.run(&["rm", "/flows/skills/handoff.json"]);
+    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
+    assert!(
+        board
+            .read("flows/skills/handoff.json")
+            .contains("The owner's steps."),
+        "the good copy stays"
+    );
     let output = board.for_skill("handoff");
     assert_eq!(output["source"], "/flows/skills/handoff");
     assert_eq!(output["workflow"], own);
@@ -268,11 +275,13 @@ fn a_block_past_85_percent_of_the_cap_warns_near_and_one_below_does_not() {
     assert!((600..680).contains(&words), "{words}");
     assert!(below.get("warnings").is_none(), "{below}");
 
-    board.write("flows/skills/handoff.json", &copy_of_words(700).to_string());
+    board.write("flows/skills/handoff.json", &copy_of_words(650).to_string());
     let near = board.for_skill("handoff");
     assert_eq!(near["source"], "/flows/skills/handoff");
     let words = near["words"].as_u64().unwrap();
     assert!((681..=800).contains(&words), "{words}");
+    let block = near["text"].as_str().unwrap();
+    assert_eq!(words, block.split_whitespace().count() as u64);
     assert_eq!(near["warnings"][0]["code"], "workflow::block::near_limit");
     let message = near["warnings"][0]["message"].as_str().unwrap();
     assert!(message.contains(&format!("{words} words")), "{message}");
@@ -302,10 +311,76 @@ fn a_block_past_the_cap_warns_that_the_mod_cuts_it_and_one_at_the_cap_does_not()
         "names the next step: {message}"
     );
 
-    board.write("flows/skills/handoff.json", &copy_of_words(700).to_string());
+    board.write("flows/skills/handoff.json", &copy_of_words(650).to_string());
     let within = board.for_skill("handoff");
     assert!(within["words"].as_u64().unwrap() <= 800, "{within}");
     assert_eq!(within["warnings"][0]["code"], "workflow::block::near_limit");
+}
+
+/// The words of `output`'s block that are not a warning's line.
+fn step_words(output: &Value) -> usize {
+    (output["text"].as_str().unwrap().lines())
+        .filter(|line| !line.starts_with("workflow::"))
+        .map(|line| line.split_whitespace().count())
+        .sum()
+}
+
+#[test]
+fn steps_under_the_cap_with_a_warning_line_that_takes_the_block_past_it_warn_over() {
+    let board = board();
+    board.write("flows/skills/handoff.json", &copy_of_words(733).to_string());
+    board.write(
+        "flows/skills/handoff.json.json",
+        &copy("handoff", "Misplaced.").to_string(),
+    );
+    let over = board.for_skill("handoff");
+    assert_eq!(over["source"], "/flows/skills/handoff");
+    let steps = step_words(&over);
+    assert!((780..800).contains(&steps), "{steps}");
+    let words = over["words"].as_u64().unwrap();
+    let block = over["text"].as_str().unwrap();
+    assert_eq!(words, block.split_whitespace().count() as u64, "{block}");
+    assert!(words > 800, "{words}");
+    let codes: Vec<&Value> = (over["warnings"].as_array().unwrap().iter())
+        .map(|warning| &warning["code"])
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            &json!("workflow::flow::unreadable"),
+            &json!("workflow::block::over_limit")
+        ]
+    );
+    let message = over["warnings"][1]["message"].as_str().unwrap();
+    assert!(message.contains(&format!("{words} words")), "{message}");
+}
+
+#[test]
+fn steps_near_the_cap_warn_near_alone_and_over_once_a_misplaced_copy_adds_its_line() {
+    let board = board();
+    board.write("flows/skills/handoff.json", &copy_of_words(680).to_string());
+    let near = board.for_skill("handoff");
+    let words = near["words"].as_u64().unwrap();
+    assert!(words <= 800, "{words}");
+    assert_eq!(
+        words,
+        near["text"].as_str().unwrap().split_whitespace().count() as u64
+    );
+    assert_eq!(near["warnings"][0]["code"], "workflow::block::near_limit");
+
+    board.write(
+        "flows/skills/handoff.json.json",
+        &copy("handoff", "Misplaced.").to_string(),
+    );
+    let over = board.for_skill("handoff");
+    assert_eq!(step_words(&over), step_words(&near));
+    let words = over["words"].as_u64().unwrap();
+    assert!(words > 800, "{words}");
+    assert_eq!(
+        words,
+        over["text"].as_str().unwrap().split_whitespace().count() as u64
+    );
+    assert_eq!(over["warnings"][1]["code"], "workflow::block::over_limit");
 }
 
 #[test]

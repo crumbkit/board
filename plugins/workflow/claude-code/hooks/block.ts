@@ -41,7 +41,7 @@ export function capped(skill: string, text: string): string {
   const words = text.split(/\s+/).filter(word => word !== '')
   if (words.length <= MAX_WORDS) return text.trimEnd()
   const note =
-    `… The workflow was cut at ${MAX_WORDS} words; \`board workflow for-skill --skill ${skill}\` prints all of it.`
+    `… The workflow was cut to fit ${MAX_WORDS} words; \`board workflow for-skill --skill ${skill}\` prints all of it.`
   const kept = MAX_WORDS - note.split(/\s+/).length
   return `${words.slice(0, kept).join(' ')}\n\n${note}`
 }
