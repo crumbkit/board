@@ -84,6 +84,38 @@ const FLAGS: Record<string, { switches: string[]; valued: string[] }> = {
   },
 }
 
+/**
+ * For each gh command in FLAGS that writes only some content, the flags that
+ * carry no free text: switches, enums, and names of things that must already
+ * exist, such as a label. Any other flag on such a command, including one gh
+ * adds later, makes it a write that must name its repository.
+ */
+const NO_TEXT: Record<string, string[]> = {
+  'pr review': ['-a', '--approve', '-r', '--request-changes', '-c', '--comment'],
+  'pr merge': ['--admin', '--auto', '-d', '--delete-branch', '--disable-auto', '-m', '--merge', '-r', '--rebase', '-s', '--squash', '--match-head-commit'],
+  'pr close': ['-d', '--delete-branch'],
+  'pr reopen': [],
+  'issue close': ['-r', '--reason'],
+  'issue reopen': [],
+  'issue edit': [
+    '--remove-milestone', '--remove-parent', '--remove-type', '--add-assignee', '--remove-assignee', '--add-label', '--remove-label',
+    '--add-project', '--remove-project', '-m', '--milestone', '--type', '--parent', '--add-sub-issue', '--remove-sub-issue',
+    '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking',
+  ],
+  'release edit': ['--draft', '--latest', '--prerelease', '--verify-tag'],
+  'repo edit': [
+    '--accept-visibility-change-consequences', '--allow-forking', '--allow-update-branch', '--delete-branch-on-merge',
+    '--enable-advanced-security', '--enable-auto-merge', '--enable-discussions', '--enable-issues', '--enable-merge-commit',
+    '--enable-projects', '--enable-rebase-merge', '--enable-secret-scanning', '--enable-secret-scanning-push-protection',
+    '--enable-squash-merge', '--enable-wiki', '--template', '--default-branch', '--visibility', '--squash-merge-commit-message',
+    '--remove-topic',
+  ],
+}
+
+/** Whether `w` asks gh for help, which gh prints without running the command: `--help`, or `-h` where the command gives it no other meaning. */
+const help = (w: Word | undefined, table?: { switches: string[]; valued: string[] }) =>
+  w !== undefined && !w.dynamic && (w.text === '--help' || (w.text === '-h' && !(table?.valued.includes('-h') ?? false)))
+
 /** The board action of each gh command that always writes. */
 const ACTIONS: Record<string, string> = {
   'pr create': 'pr-create',
@@ -192,7 +224,7 @@ export function named(source: string): Write[] | null {
 function read(words: Word[], at: Place, env: Word[], host: boolean): Write | null {
   const g = words[1]
   if (g === undefined || READ_GROUPS.has(g.text)) return null
-  const unknown = (label: string): Write => ({ ...at, action: 'api', label, next: '' })
+  const unknown = (label: string): Write | null => (help(words.at(-1)) ? null : { ...at, action: 'api', label, next: '', unknown: true })
   if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
   if (g.text === 'api') return gh(words, at, env, host, 'api')
   // gh reads -R and --repo of pr, issue and release before the verb too; they move after it.
@@ -230,6 +262,7 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
     const w = words[i] as Word
     const t = w.text
     if (!whole(w)) sure = false
+    if (help(w, table)) return null
     if (t === '--') {
       sure = false
       positional.push(...words.slice(i + 1))
@@ -300,8 +333,10 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
   }
   const text = TEXT[key]
   const action = ACTIONS[key]
-  // A command that writes only with text writes unread when a flag the mod cannot read may carry the text.
-  if (action === undefined && !(text !== undefined && has(...text))) return sure ? null : write('api', `gh ${key}`, undefined)
+  // A command that writes only some content writes when any flag may carry text, or when the mod cannot read every flag.
+  const quiet = new Set([...(NO_TEXT[key] ?? []), '-R', '--repo'])
+  const content = (text !== undefined && has(...text)) || flags.some(([name]) => !quiet.has(name))
+  if (action === undefined && !content) return sure ? null : write('api', `gh ${key}`, undefined)
   const selector = positional[0]
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources: Word[] = [...values('-R', '--repo'), ...(url || (key === 'repo edit' && selector) ? [selector as Word] : []), ...env]

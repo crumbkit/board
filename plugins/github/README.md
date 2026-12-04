@@ -668,10 +668,23 @@ The mod checks a gh write in two steps.
   or another flag before the verb. It knows the commands it reads above,
   reads such as `gh pr view`, `gh pr checks` and `gh run list`, and
   `gh run rerun`, `gh run cancel` and `gh pr ready`, which send no
-  content. The refusal suggests `-R <owner>/<name>`, or for `gh api` a
-  literal `repos/<owner>/<name>/...` path, since the check of the checkout
-  refuses the other forms in a covered checkout, and names the board
-  command.
+  content. A help call, `--help` or `-h` where the command gives `-h` no
+  other meaning, runs, unless the check of the checkout reads it as a
+  write, as it does for `gh pr comment --help`.
+
+  A command that writes only some content, such as `gh pr merge`,
+  `gh release edit` or `gh repo edit`, counts as a write when any flag on
+  it is outside its list of flags that carry no free text: switches,
+  enums, and names of things that must exist, such as a label. So
+  `gh repo edit --add-topic`, `gh release edit --tag` and
+  `gh pr merge -A <email>` must name their repository, and a flag gh adds
+  later counts as a write.
+
+  The refusal suggests `-R <owner>/<name>`, or for `gh api` a literal
+  `repos/<owner>/<name>/...` path, since the check of the checkout refuses
+  the other forms in a covered checkout, and names the board command. For
+  a gh command the mod does not know, it says to run it from a checkout no
+  boundary covers or to ask the owner.
 
 GH_REPO and GH_HOST are read only as assignments before `gh`. The words
 inside a quoted title or body mean nothing, and an `export GH_REPO=...`

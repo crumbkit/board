@@ -548,6 +548,11 @@ const KNOWN_READS = [
   'gh',
   'gh pr merge 3 --squash',
   'gh pr -R a/b view 5',
+  'gh pr merge 5 -R c/d --squash --delete-branch',
+  'gh issue close 5 --reason "not planned"',
+  'gh repo edit --enable-wiki=false',
+  'gh issue edit 5 --add-label bug',
+  'gh release edit v1 --draft=false',
 ]
 
 test('in a covered checkout, known reads, commands that send no content and known commands that send no text run without asking', async ($, on) => {
@@ -558,4 +563,77 @@ test('in a covered checkout, known reads, commands that send no content and know
   }
   expect(asked).toEqual([])
   expect(ran).toEqual(KNOWN_READS)
+})
+
+/** r11's writes, each sending text by a flag outside main's TEXT table, and naming c/d. */
+const R11 = [
+  'gh repo edit c/d --add-topic secretproject',
+  'gh repo edit c/d --homepage https://secret.example',
+  'gh repo edit c/d -h https://secret.example',
+  'gh release edit v1 -R c/d --tag secret-name',
+  'gh release edit v1 -R c/d --target main',
+  'gh release edit v1 -R c/d --discussion-category General',
+  'gh pr merge 5 -R c/d --squash -A someone@work.example',
+  'gh issue close 5 -R c/d --duplicate-of 4',
+  'gh issue edit 5 -R c/d --attach shot.png',
+]
+
+test('in a covered checkout, a flag that may carry text is a write read as c/d: refused where a boundary covers c/d, and run where none does', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
+  const { ran } = engine(on, answer)
+  for (const command of R11) {
+    expect([command, aim(command)]).toEqual([command, ['c/d']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringContaining('to github:c/d, which a boundary')])
+  }
+  answer.covers = where(true)
+  for (const command of R11) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R11)
+})
+
+test('in an uncovered checkout, r11 writes run as on main', async ($, on) => {
+  const { ran } = engine(on, { covers: where(false, 'c/d') })
+  for (const command of R11) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R11)
+})
+
+/** r11's writes with no repository named. */
+const R11_UNNAMED = ['gh repo edit --add-topic secretproject', 'gh release edit v1 --tag secret-name', 'gh pr merge 5 --squash -A someone@work.example']
+
+test('in a covered checkout, a flag that may carry text with no repository named is refused as required, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true) }
+  const { ran } = engine(on, answer)
+  for (const command of R11_UNNAMED) expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  answer.covers = where(false)
+  for (const command of R11_UNNAMED) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R11_UNNAMED)
+})
+
+test('a gh command the mod does not know is told it cannot run in a covered checkout, not to add -R', async ($, on) => {
+  engine(on, { covers: where(true) })
+  const refused = await bash($, 'gh workflow run ci.yml -R c/d')
+  expect(refused).toMatch(/^github::repo::required: /)
+  expect(refused).toContain(
+    'Next: the mod does not read this gh command in a checkout a boundary covers, so run it from a checkout no boundary covers, or ask the owner.',
+  )
+  expect(refused).not.toContain('run it again with')
+  expect(await bash($, 'gh pr comment -b x')).toContain('Next: run it again with `-R <owner>/<name>`')
+})
+
+/** Help calls, which gh answers without sending anything, of commands the check of the checkout does not read as writes. */
+const HELP = ['gh pr --help', 'gh workflow run --help', 'gh pr merge 5 --help', 'gh repo edit --help', 'gh issue close 5 --help', 'gh release edit v1 -h']
+
+test('in a covered checkout, a help call runs without asking, and the same command without help is refused', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: where(true) })
+  for (const command of HELP) {
+    expect([command, aim(command)]).toEqual([command, []])
+    expect([command, await bash($, command)]).toEqual([command, null])
+  }
+  expect(asked).toEqual([])
+  expect(ran).toEqual(HELP)
+  expect(await bash($, 'gh issue close 5 -c x')).toMatch(/^github::repo::required: /)
+  expect(await bash($, 'gh workflow run ci.yml')).toMatch(/^github::repo::required: /)
+  // The check of the checkout, unchanged from main, still reads a help call of a command that always writes as that write.
+  expect(aim('gh pr comment 5 -b x --help')).toEqual([])
+  expect(await bash($, 'gh pr comment 5 -b x --help')).toContain('github.comment sends to github:octo/widgets')
+  expect(await bash($, 'gh repo edit -h https://secret.example')).toMatch(/^github::repo::required: /)
 })

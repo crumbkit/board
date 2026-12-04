@@ -28,6 +28,8 @@ export type Write = {
   remote?: string
   /** The `board` command that sends the same content. */
   next: string
+  /** true for a gh command the mod does not know, which no form makes readable in a checkout a boundary covers. */
+  unknown?: true
 }
 
 /**
@@ -487,6 +489,9 @@ export function required(write: Write): string {
   const head =
     `github::repo::required: ${what} to GitHub from a checkout a boundary covers, but the mod cannot read which repository, ` +
     `so it cannot check whether a boundary covers it. It reads ${form}, in one place, with no GH_HOST before gh and only flags gh lists for the command.`
+  if (write.unknown) {
+    return `${head} Next: the mod does not read this gh command in a checkout a boundary covers, so run it from a checkout no boundary covers, or ask the owner.`
+  }
   if (write.label === 'gh repo edit') {
     return `${head} Next: gh repo edit takes no -R, so run it from a checkout of that repository that no boundary covers, or ask the owner.`
   }
