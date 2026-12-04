@@ -96,7 +96,13 @@ fn branch(scenario: &Scenario) -> String {
 }
 
 /// A branch lock another process holds past the deadline is `locked`, not a
-/// failure and not `head_moved`; the index is untouched.
+/// failure and not `head_moved`, once the put's wait has passed; the index
+/// is untouched.
+///
+/// The test asserts that the refusal comes no earlier than the deadline. It
+/// asserts no upper bound, because a loaded runner can delay any step past
+/// one; a put that never gave up would never return, and nextest would
+/// report the test as hung.
 #[test]
 fn a_branch_lock_held_past_the_deadline_is_locked_and_leaves_the_index_alone() {
     let scenario = identified();
@@ -104,17 +110,18 @@ fn a_branch_lock_held_past_the_deadline_is_locked_and_leaves_the_index_alone() {
     scenario.write(&lock_file, Item::File(""));
     let repository = scenario.open();
     let parent = scenario.head().unwrap().id;
-    let lock = repository.lock(Duration::from_millis(300)).unwrap();
+    let wait = Duration::from_millis(300);
+    let started = Instant::now();
+    let lock = repository.lock(wait).unwrap();
     let staged = repository
         .stage_commit(&lock, &[("b.json", Some(b"{}\n"))], "board put /b")
         .unwrap()
         .unwrap();
-    let started = Instant::now();
     let error = repository.finish_commit(&lock, staged).unwrap_err();
+    assert!(started.elapsed() >= wait, "refused before the deadline");
     assert!(matches!(error, WriteError::Locked { .. }), "{error}");
     assert_eq!(error.code(), Code::PutLocked);
     assert!(error.to_string().contains(".lock"), "{error}");
-    assert!(started.elapsed() < Duration::from_millis(400));
     assert_eq!(scenario.head().unwrap().id, parent);
     assert!(!scenario.index().contains_key("b.json"));
     assert!(!repository.git_dir().join("index.lock").exists());
