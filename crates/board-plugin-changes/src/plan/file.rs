@@ -9,7 +9,7 @@
 //! lapses an approval as it does for a board plan.
 
 use board_ops::{Host, PluginError};
-use board_plugin::shape::{BoardPath, ObjectId};
+use board_plugin::shape::{ObjectId, PathKey};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ pub(crate) const IN_FILE: &str = "changes::plan::in_file";
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlanFile {
     /// The plan file, by logical path under the change's mount.
-    #[schemars(with = "BoardPath")]
+    #[schemars(with = "PathKey")]
     pub(crate) path: String,
     /// The git blob id of the file when the plan was written.
     #[schemars(with = "ObjectId")]

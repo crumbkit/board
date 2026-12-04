@@ -119,8 +119,7 @@
         },
         "path": {
           "description": "The plan file, by logical path under the change's mount.",
-          "format": "board-path",
-          "pattern": "^/",
+          "pattern": "^/[^\\s{}]*$",
           "type": "string"
         }
       },
