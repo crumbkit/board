@@ -51,6 +51,9 @@ const mentions = (raw: string) => MENTION.test(bare(raw))
 /** A head word typed as plain gh: `gh`, or a plain path that ends in `/gh`. */
 const PLAIN_GH = /^(?:[A-Za-z0-9_.~-]*\/)*gh$/
 
+/** The redirections a gh read may end with. */
+const QUIET = new Set(['2>/dev/null', '2>&1'])
+
 /** A git commit, whose message may be what holds the gh word, so the refusal names `git commit -F`. */
 const COMMIT = /(?:^|[\s;&|(])git\b[^\n;&|]*?\scommit(?=\s|$)/
 
@@ -92,7 +95,7 @@ export function named(source: string): Write[] {
   if (all === null) return mentioned ? [shape({ cd: '', dir: '' })] : []
   const found: Write[] = []
   let cd: Place = { cd: '', dir: '' }
-  for (const { words: tokens, redirected, piped } of all) {
+  for (const { words: tokens, redirected, piped, redirects, last } of all) {
     let words: Token[] = tokens
     // GH_REPO and GH_HOST count only as assignments before gh, as the shell passes them to it.
     const env: Word[] = []
@@ -109,12 +112,14 @@ export function named(source: string): Write[] {
     if (head !== undefined && PLAIN_GH.test(head.raw)) {
       const gh = [{ ...head, text: 'gh' }, ...words.slice(1)]
       const before = tokens.slice(0, tokens.length - words.length)
-      if (redirected || tokens.some(w => w.dynamic || w.braced) || before.some(w => mentions(w.raw))) {
+      // A gh read may end with 2>/dev/null or 2>&1 and no other redirection; a write may have none.
+      const quiet = last && redirects.every(r => QUIET.has(r))
+      if ((redirected && !quiet) || tokens.some(w => w.dynamic || w.braced) || before.some(w => mentions(w.raw))) {
         found.push(shape(here, gh))
         continue
       }
       const made = read(gh, cd, env, host)
-      found.push(...(cd.dir === null && made.length > 0 ? [shape(here, gh)] : made))
+      found.push(...((cd.dir === null || redirected) && made.length > 0 ? [shape(here, gh)] : made))
       continue
     }
     if (tokens.some(w => mentions(w.raw)) || (head?.dynamic === true && globGh(head.text))) {
@@ -122,7 +127,9 @@ export function named(source: string): Write[] {
       continue
     }
     // A command in a pipeline runs in a subshell, so its cd moves nothing after it.
-    if (head?.text === 'cd' && !piped) cd = move(cd, words[1])
+    // A cd with no directory, `cd -` or a cd with an option goes where the mod cannot confirm.
+    const confirmed = words.length === 2 && !(words[1] as Token).text.startsWith('-')
+    if (head?.text === 'cd' && !piped) cd = confirmed ? move(cd, words[1]) : { cd: cd.cd, dir: null }
   }
   return found
 }
@@ -302,5 +309,14 @@ function mutates(flags: [string, Word][]): boolean {
       name === '--input' ||
       (['-f', '-F', '--field', '--raw-field'].includes(name) &&
         (w.dynamic || /mutation/i.test(w.text) || ((name === '-F' || name === '--field') && /^[^=]*=@/.test(w.text)))),
+  )
+}
+
+/** The refusal of a gh write after a cd the covers script cannot enter, while the session's checkout is covered. */
+export function unconfirmed(write: Write): string {
+  return (
+    `github::repo::required: This gh command runs after a cd the mod cannot confirm, to ${write.cd}, which it cannot enter, ` +
+    'so it cannot tell which checkout gh runs in or check the write. Next: run the gh command as its own Bash call from a ' +
+    'directory that exists, with `-R <owner>/<name>`.'
   )
 }

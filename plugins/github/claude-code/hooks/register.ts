@@ -2,7 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { codeIn, refusal, required, writes } from './command'
 import type { Write } from './command'
-import { named } from './named'
+import { named, unconfirmed } from './named'
 
 // The mod writes nothing. It refuses a Bash call only when it is sure the call
 // writes to GitHub and a boundary covers that destination; when anything it
@@ -31,25 +31,28 @@ PATH=${PATH} exec board --json --personal call github.covers "$@"`
 // A slow or hung board holds the Bash call no longer than this.
 const TIMEOUT_MS = 5000
 
-/** The first destination of `write` a boundary covers, or null when none is or `github.covers` fails. */
-async function covered($: EngineInterface, write: Write, dir: string): Promise<string | null> {
+/** What `github.covers` answers about a write in a directory: the first destination a boundary covers, and whether the script could enter the directory. */
+type Answer = { to: string | null; entered: boolean }
+
+/** The first destination of `write` a boundary covers, null when none is or `github.covers` fails, and whether the directory could be entered (exit 3 says it could not). */
+async function covered($: EngineInterface, write: Write, dir: string): Promise<Answer> {
   const args = ['--action', write.action]
   if (write.repo !== undefined) args.push('--repo', write.repo)
   else if (write.remote) args.push('--remote', write.remote)
   const ran = await $.process.run(['/bin/sh', '-c', COVERS, 'sh', dir, ...args], { timeoutMs: TIMEOUT_MS })
-  if (ran.exitCode !== 0) return null
+  if (ran.exitCode !== 0) return { to: null, entered: ran.exitCode !== 3 }
   try {
     const report = JSON.parse(ran.stdout) as { data?: { output?: { covered?: { to?: unknown }[] } } }
     const to = report.data?.output?.covered?.[0]?.to
-    return typeof to === 'string' ? to : null
+    return { to: typeof to === 'string' ? to : null, entered: true }
   } catch {
-    return null
+    return { to: null, entered: true }
   }
 }
 
 /** `covered`, asked once for each directory, action, repository and remote. */
-function asker($: EngineInterface): (write: Write, dir: string) => Promise<string | null> {
-  const asked = new Map<string, Promise<string | null>>()
+function asker($: EngineInterface): (write: Write, dir: string) => Promise<Answer> {
+  const asked = new Map<string, Promise<Answer>>()
   return (write, dir) => {
     const key = [dir, write.action, write.repo ?? '', write.remote ?? ''].join('\0')
     const known = asked.get(key) ?? covered($, write, dir)
@@ -60,29 +63,39 @@ function asker($: EngineInterface): (write: Write, dir: string) => Promise<strin
 
 /**
  * Each reason to refuse a write `command` makes, in order, stopping at the
- * first when `first`: an unread gh write in a covered checkout, then main's
- * check of every write, then each gh write read in a covered checkout
- * against the repository it names.
+ * first when `first`: an unread gh write in a covered checkout, or one
+ * after a cd the covers script cannot enter while the session's checkout
+ * is covered, then main's check of every write, then each gh write read in
+ * a covered checkout against the repository it names. Main's check reads
+ * an unentered directory as uncovered, as it always has (rule 1).
  */
-async function reasons(ask: (write: Write, dir: string) => Promise<string | null>, command: string, first: boolean): Promise<string[]> {
+async function reasons(ask: (write: Write, dir: string) => Promise<Answer>, command: string, first: boolean): Promise<string[]> {
   const found: string[] = []
   const strict = named(command)
-  const checkout = async (write: Write, dir: string) => (await ask({ ...write, repo: undefined }, dir)) !== null
+  /** Where a strict write runs: 'covered' in a covered checkout, 'unconfirmed' when its directory cannot be entered and the session's checkout is covered, or null. */
+  const place = async (write: Write, dir: string): Promise<'covered' | 'unconfirmed' | null> => {
+    const here = await ask({ ...write, repo: undefined }, dir)
+    if (here.entered) return here.to === null ? null : 'covered'
+    return (await ask({ ...write, repo: undefined }, '')).to === null ? null : 'unconfirmed'
+  }
   for (const write of strict) {
-    if (write.dir === null || write.repo !== undefined || !(await checkout(write, write.dir))) continue
-    found.push(required(write))
+    // The session's own directory is always entered, so a write there that names its repository needs no question yet.
+    if (write.dir === null || (write.repo !== undefined && write.dir === '')) continue
+    const at = await place(write, write.dir)
+    if (at === null || (at === 'covered' && write.repo !== undefined)) continue
+    found.push(at === 'unconfirmed' ? unconfirmed(write) : required(write))
     if (first) return found
   }
   for (const write of writes(command) ?? []) {
     if (write.dir === null) continue
-    const to = await ask(write, write.dir)
+    const { to } = await ask(write, write.dir)
     if (to === null) continue
     found.push(refusal(write, to))
     if (first) return found
   }
   for (const write of strict) {
-    if (write.dir === null || write.repo === undefined || !(await checkout(write, write.dir))) continue
-    const to = await ask(write, write.dir)
+    if (write.dir === null || write.repo === undefined || (await place(write, write.dir)) !== 'covered') continue
+    const { to } = await ask(write, write.dir)
     if (to === null) continue
     found.push(refusal(write, to))
     if (first) return found

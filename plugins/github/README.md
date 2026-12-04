@@ -668,20 +668,23 @@ The mod checks a gh write in two steps.
   does not change the words gh gets, so `gh pr view 5 | head` is read like
   `gh pr view 5`, and `&&` or `|` may end a line. A gh command may hold no
   `$`, in double quotes or outside them, no brace, no glob character (`*`,
-  `?` or `[`), no leading `~` or `=`, and no redirection, and an
-  assignment before it may not mention gh. No command in the text may use
+  `?` or `[`), no leading `~` or `=`, and no redirection, except that a
+  gh read may end with `2>/dev/null`, `2>&1` or both, and an assignment
+  before it may not mention gh. A gh write may have no redirection. No command in the text may use
   `||`, `&`, `|&`, `&>`, a subshell, `$(...)`, a backtick, `$'...'` or
   `$"..."` quoting, a here-document, process substitution, arithmetic, or
   a shell keyword such as `if`, `then` or `{`. A command that is not gh
   may hold `$NAME`, `${NAME}`, a glob, a leading `~` and a redirection to
   a file, but no gh word, quoted or not: `git commit -m "use gh"`,
   `echo 'gh ...' | sh`, `trap 'gh ...' EXIT` and
-  `git -c alias.p='!gh ...' p` are all refused. A first word that is a
-  glob which may name gh, such as `/opt/homebrew/bin/g[h]`, is refused
-  too. After a `cd` whose directory the mod cannot read, such as
-  `cd ~/x` or `cd "$D"`, a gh write is refused in place of being checked
-  against the wrong checkout; a read still runs. A `cd` in a pipeline
-  moves nothing after it.
+  `git -c alias.p='!gh ...' p` are all refused. After a `cd` whose target
+  the mod cannot confirm, a gh write is refused in place of being checked
+  against the wrong checkout; a read still runs. That covers a `cd` whose
+  directory the mod cannot read, such as `cd ~/x` or `cd "$D"`, `cd -`,
+  `cd` with no directory, a `cd` with an option such as `cd -P`, and a
+  `cd` to a directory the covers check cannot enter, such as
+  `cd /nope; gh ...`, after which the shell stays where it was. A `cd` in
+  a pipeline moves nothing after it.
 
   Every other command with a gh word is refused with
   `github::repo::required`, and the refusal suggests a plain
@@ -820,12 +823,17 @@ checkout, each of them is refused as required by the shell rule above.
   `x<(true)`, after which the reader drops the words that follow. Each
   can add a second `-R` that gh obeys.
 
-In any checkout, gh run under another name is not read: a name built
-from variables, such as `G=g; H=h; $G$H`, a command in `bash -c` whose gh
-word is built from parts, a script, a shell function or a shell alias
-that calls gh, a link to gh under another name, and a glob in an argument
-of another command, such as `sh -c 'g[h] ...'`. Also not read in any
-checkout:
+The mod catches an agent that names the wrong repository by mistake. It
+does not stop an agent that hides gh on purpose.
+In any checkout, gh spelled through a construct no agent writes by
+accident is a limit: quoting or escaping inside the name, such as
+`g$'h'` or `$'\x67h'`, a glob, such as `g(h)` or `g[h]`, braces, a
+name built from variables, such as `G=g; H=h; $G$H`, a command in
+`bash -c` or `eval` whose gh word is built from parts, a script, a shell
+function or a shell alias that calls gh, and a link to gh under another
+name. Some of these, such as `'g'h`, `{gh,}` or `/opt/homebrew/bin/g[h]`
+as the first word, happen to be refused, but the mod does not promise to
+catch any of them. Also not read in any checkout:
 
 - A default host set in gh's own config, or GH_HOST or GH_REPO set by
   `export` or in the environment: the mod reads only assignments before

@@ -25,9 +25,14 @@
   command must also be one simple command, or simple commands joined by
   `&&`, `;`, `|` or line ends, with every word plain, single-quoted or
   double-quoted. A gh command may hold no `$`, brace, glob or redirection,
-  and no command may use `||`, `&`, `|&`, a subshell, `$(...)`, a
-  here-document or a shell keyword. A gh write after a `cd` the mod cannot
-  read, such as `cd ~/x`, is refused. The refusal of such a command says
+  except that a gh read may end with `2>/dev/null` or `2>&1`, and no
+  command may use `||`, `&`, `|&`, a subshell, `$(...)`, a here-document
+  or a shell keyword. A gh write after a `cd` whose target the mod cannot
+  confirm, such as `cd ~/x`, `cd -`, `cd -P x` or a `cd` to a directory
+  that does not exist, is refused. The mod catches a wrong repository
+  named by mistake; gh spelled through quoting, escaping, globs, braces,
+  aliases, eval or variables, such as `g$'h'` or `g(h)`, is a stated
+  limit. The refusal of such a command says
   to pass text with `--body-file <file>`, or, for a `git commit` whose
   message mentions gh, to run `git commit -F <file>`. A gh write there must then name its repository in
   one place on an allow-list: `-R <owner>/<name>` or

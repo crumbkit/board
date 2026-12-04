@@ -12,8 +12,8 @@ import { named } from '../hooks/named'
 
 const TO = 'github:octo/widgets'
 
-/** What github.covers answers: the destination it names as covered, null for none, or 'fails'. */
-type Covers = (asked: { dir: string; flags: string[] }) => string | null | 'fails'
+/** What github.covers answers: the destination it names as covered, null for none, 'fails', or 'unentered' when the covers script cannot cd into the directory. */
+type Covers = (asked: { dir: string; flags: string[] }) => string | null | 'fails' | 'unentered'
 
 /** Stands in for board and the Bash tool beneath the mod, and keeps what ran. */
 function engine(on: On, answer: { covers: Covers }) {
@@ -23,9 +23,9 @@ function engine(on: On, answer: { covers: Covers }) {
     const [dir = '', ...flags] = e.argv.slice(4)
     asked.push(`covers in '${dir}' ${flags.join(' ')}`)
     const to = answer.covers({ dir, flags })
-    const covered = to === null || to === 'fails' ? [] : [{ to, boundaries: ['/boundaries/octo'] }]
-    const stdout = to === 'fails' ? '' : JSON.stringify({ data: { output: { covered } } })
-    return { value: { exitCode: to === 'fails' ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const covered = to === null || to === 'fails' || to === 'unentered' ? [] : [{ to, boundaries: ['/boundaries/octo'] }]
+    const stdout = to === 'fails' || to === 'unentered' ? '' : JSON.stringify({ data: { output: { covered } } })
+    return { value: { exitCode: to === 'fails' ? 1 : to === 'unentered' ? 3 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('tool.call', (_, e) => {
     ran.push(e.tool === 'Bash' ? e.command : e.tool === 'Agent' ? e.prompt : e.tool)
@@ -1018,4 +1018,77 @@ test('a pipe or && may end a line before its next command, and one with no comma
   for (const command of ['gh pr view 5 && && gh pr view 6', 'gh pr view 5 |', '| gh pr view 5', 'gh pr view 5 &&\n; head', 'gh pr view 5 | && head']) {
     expect([command, aim(command)]).toEqual([command, ['none']])
   }
+})
+
+/** Covers that cannot enter /nope, and otherwise answers as `where` does. */
+const nope =
+  (checkout: boolean, ...repos: string[]): Covers =>
+  asked =>
+    asked.dir === '/nope' || asked.dir.startsWith('/nope/') ? 'unentered' : where(checkout, ...repos)(asked)
+
+/** r18's writes after a cd whose target the mod cannot confirm. */
+const R18_CD = [
+  'cd /nope; gh issue comment 5 -R e/f -b x',
+  'cd /nope\ngh issue comment 5 -R e/f -b x',
+  'cd /nope; gh issue comment 5 -R c/d -b {x,-Re/f}',
+  'cd /nope && cd x; gh issue comment 5 -R c/d -b x',
+  'cd /tmp && cd - && gh issue comment 5 -R e/f -b x',
+  'cd -P /tmp && gh issue comment 5 -R c/d -b x',
+  'cd && gh issue comment 5 -R c/d -b x',
+]
+
+test('in a covered checkout, a gh write after a cd the mod cannot confirm is refused as required, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: nope(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R18_CD) {
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  expect(await bash($, 'cd /nope; gh issue comment 5 -R c/d -b x')).toContain('a cd the mod cannot confirm')
+  answer.covers = nope(false, 'e/f')
+  const uncovered = R18_CD.filter(command => !command.includes('-R e/f'))
+  for (const command of uncovered) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(uncovered)
+})
+
+test('in a covered checkout, a cd the mod can enter still moves the write, and a read after a cd it cannot confirm runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: nope(true, 'e/f') }
+  const { ran, asked } = engine(on, answer)
+  const twins = ['cd /tmp && gh issue comment 5 -R c/d -b x', 'cd /nope; gh pr view 5', 'cd - && gh pr view 5']
+  for (const command of twins) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(asked).toContain("covers in '/tmp' --action comment --repo c/d")
+  expect(await bash($, 'cd /tmp && gh issue comment 5 -R e/f -b x')).toContain('to github:e/f, which a boundary')
+  expect(ran).toEqual(twins)
+})
+
+test('in a covered checkout, a gh read may end with 2>/dev/null or 2>&1, and any other redirection, or one on a write, is refused as required', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  const admitted = [
+    'gh pr view 5 -R c/d 2>/dev/null',
+    'gh pr view 5 -R c/d 2>&1',
+    'gh pr view 5 -R c/d 2>&1 | head',
+    'gh pr checks 5 -R c/d 2>/dev/null 2>&1',
+    'gh run list 2>/dev/null && gh pr view 5',
+    'gh pr view 5 -R c/d 2> /dev/null',
+  ]
+  for (const command of admitted) {
+    expect([command, aim(command)]).toEqual([command, []])
+    expect([command, await bash($, command)]).toEqual([command, null])
+  }
+  const refused = [
+    'gh pr view 5 -R c/d >/tmp/x',
+    'gh pr view 5 -R c/d 2>/tmp/x',
+    'gh pr view 5 2>&1 -R c/d',
+    'gh pr view 5 -R c/d 1>/dev/null',
+    'gh pr view 5 -R c/d &>/dev/null',
+    'gh issue comment 5 -R c/d -b x 2>/dev/null',
+    'gh pr view 5 -R c/d 2>/dev/null <in',
+  ]
+  for (const command of refused) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false, 'e/f')
+  for (const command of refused) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual([...admitted, ...refused])
 })

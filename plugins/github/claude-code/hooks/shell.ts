@@ -16,8 +16,14 @@ import type { Word } from './command'
 /** A word as the reader sees it: `dynamic` when the shell expands it, `braced` when it holds an unquoted brace. */
 export type Token = Word & { braced: boolean }
 
-/** One simple command: its words, apart from redirections, whether it redirects, and whether it is part of a pipeline, where it runs in a subshell. */
-export type Simple = { words: Token[]; redirected: boolean; piped: boolean }
+/**
+ * One simple command: its words, apart from redirections, whether it
+ * redirects, and whether it is part of a pipeline, where it runs in a
+ * subshell. `redirects` holds each redirection as its file descriptor,
+ * operator and target with no space, such as `2>/dev/null`, and `last` says
+ * whether they all come after the command's last word.
+ */
+export type Simple = { words: Token[]; redirected: boolean; piped: boolean; redirects: string[]; last: boolean }
 
 /** Words that start a compound command or change how the rest runs, in bash or zsh. */
 const KEYWORDS = new Set([
@@ -39,18 +45,28 @@ export function chain(source: string): Simple[] | null {
   let word: Token | null = null
   // The word after a redirection operator is its target, not a word of the command.
   let target = false
+  let redirects: string[] = []
+  let operator = ''
+  let inside = false
   const endWord = () => {
-    if (word !== null && target) target = false
-    else if (word !== null) words.push(word)
+    if (word !== null && target) {
+      target = false
+      redirects.push(operator + word.raw)
+    } else if (word !== null) {
+      words.push(word)
+      inside ||= redirects.length > 0
+    }
     word = null
   }
   const endCommand = (pipe = false): boolean => {
     endWord()
     if (target) return false
-    if (words.length > 0 || redirected) all.push({ words, redirected, piped: piped || pipe })
+    if (words.length > 0 || redirected) all.push({ words, redirected, piped: piped || pipe, redirects, last: !inside })
     else if (pipe || piped) return false
     words = []
     redirected = false
+    redirects = []
+    inside = false
     piped = pipe
     return true
   }
@@ -115,13 +131,18 @@ export function chain(source: string): Simple[] | null {
       i += 1 + length
     } else if (c === '<' || c === '>') {
       // A file descriptor before it, such as the 2 of 2>/dev/null, is not a word.
-      if (word !== null && /^\d+$/.test(word.raw)) word = null
+      const fd = word !== null && /^\d+$/.test(word.raw) ? word.raw : ''
+      if (fd !== '') word = null
       endWord()
       if (next === '<' || next === '(' || next === '|' || (c === '<' && next === '>')) return null
+      const start = i
       i += next === '>' && c === '>' ? 2 : 1
       redirected = true
-      if (source[i] === '&' && /[0-9-]/.test(source[i + 1] ?? '')) i += 2
-      else if (source[i] === '&') return null
+      operator = fd + source.slice(start, i)
+      if (source[i] === '&' && /[0-9-]/.test(source[i + 1] ?? '')) {
+        redirects.push(operator + source.slice(i, i + 2))
+        i += 2
+      } else if (source[i] === '&') return null
       else target = true
     } else if (c === '|') {
       if (next === '|' || next === '&' || !join(true)) return null
