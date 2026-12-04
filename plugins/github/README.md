@@ -648,8 +648,8 @@ The mod checks a gh write in two steps.
     in place of `-R`;
   - `GH_REPO=<owner>/<name>` as an assignment before `gh`;
   - for `gh api`, a literal `repos/<owner>/<name>/...` path, or
-    `repos/{owner}/{repo}/...` with `GH_REPO=` before it, and no
-    `--hostname`;
+    `repos/{owner}/{repo}/...` with `GH_REPO=` before it, no `.` or `..`
+    segment and no `%` anywhere in the path, and no `--hostname`;
   - for `gh repo edit`, which takes no `-R`, `<owner>/<name>` as its
     argument.
 
@@ -657,7 +657,7 @@ The mod checks a gh write in two steps.
   understands: each flag is one gh 2.103.0 lists for that command, no `--`
   ends the options, no unquoted word is expanded by the shell, no
   `GH_HOST=` stands before `gh`, and `<owner>/<name>` is a plain owner and
-  name. Any other gh write is refused there with `github::repo::required`
+  name, whose name is not `.` or `..`. Any other gh write is refused there with `github::repo::required`
   (decision /projects/board/decisions/20261204T1706Z-ce5d). That includes a
   write that names no repository, such as `gh pr edit 12`, a `gh api` write
   to any other path, such as `https://api.github.com/...` or
@@ -688,9 +688,11 @@ The mod checks a gh write in two steps.
   A command that writes only some content, such as `gh pr merge`,
   `gh release edit` or `gh repo edit`, counts as a write when any flag on
   it is outside its list of flags that carry no free text: switches,
-  enums, and names of things that must exist, such as a label. Issue
-  edit's relationship flags, such as `--parent` and `--add-sub-issue`,
-  count as writes. A flag naming an issue by URL names that issue's
+  enums, and names of things that must exist, such as a label. The
+  relationship flags that take an issue number or URL count as writes:
+  issue edit's, such as `--parent` and `--add-sub-issue`, issue create's
+  `--parent`, `--blocked-by` and `--blocking`, and issue close's
+  `--duplicate-of`. A flag naming an issue by URL names that issue's
   repository too, which is checked as a second write; a URL off the
   allow-list, a value the shell expands, or a value with a comma, which gh
   splits into several issues, is refused as required. So

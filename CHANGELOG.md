@@ -31,7 +31,10 @@
   command the mod does not know to be a read or one of those writes. A
   command that writes only some content, such as `gh repo edit`, counts as
   a write when any flag on it may carry free text, and an issue URL in
-  `gh issue edit --parent` or a like flag is checked as its repository;
+  a relationship flag of `gh issue edit`, `gh issue create` or
+  `gh issue close --duplicate-of` is checked as its repository; a
+  `gh api` path with a `.` or `..` segment or a `%`, `.` or `..` as a
+  repository name,
   a value with a comma, a URL with text after the number, several issues
   that are not all numbers or all URLs of one repository, and
   `gh --version` followed by anything are refused.

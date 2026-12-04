@@ -181,14 +181,17 @@ const GROUPS = new Set([
   'variable', 'workflow',
 ])
 
-/** A plain owner/name, the shape of board_plugin::shape::Repository. */
-const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
+/** A plain owner/name, the shape of board_plugin::shape::Repository, with no `.` or `..` as the name, which GitHub does not allow. */
+const PLAIN = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/
 
-/** A pull request or issue URL: https on github.com, with no userinfo, port or `www.`, and nothing after the number. */
-const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/\d+$/
+/** A pull request or issue URL: https on github.com, with no userinfo, port or `www.`, no `.` or `..` as the name, and nothing after the number. */
+const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/(?!\.\.?\/)[A-Za-z0-9._-]+)\/(?:pull|issues)\/\d+$/
 
-/** gh issue edit's flags that link another issue, by number or by URL in any repository. */
-const RELATIONS = ['--parent', '--add-sub-issue', '--remove-sub-issue', '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking']
+/** Flags that link another issue, by number or by URL in any repository: issue edit's, issue create's `--parent`, `--blocked-by` and `--blocking`, and issue close's `--duplicate-of`, as gh 2.103.0 lists them. */
+const RELATIONS = [
+  '--parent', '--add-sub-issue', '--remove-sub-issue', '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking',
+  '--blocked-by', '--blocking', '--duplicate-of',
+]
 
 /** Whether the shell passes `w` as one word: it is literal, or one double-quoted string. */
 const whole = (w: Word) => !w.dynamic || /^"(?:[^"\\]|\\.)*"$/s.test(w.raw)
@@ -343,7 +346,9 @@ function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): 
     const verb = method === undefined ? '' : method.dynamic ? 'DYNAMIC' : method.text.toUpperCase()
     if (verb === 'GET' || verb === 'HEAD' || (verb === '' && !fields)) return []
     if (has('--hostname')) sure = false
-    const found = endpoint === undefined || endpoint.dynamic ? null : /^repos\/([^/]+)\/([^/]+)(?:\/|$)/.exec(path ?? '')
+    // A `.` or `..` segment or a `%` escape may lead the request out of the repository its first segments name.
+    const climbs = /(^|\/)\.\.?(\/|$)|%/.test(path ?? '')
+    const found = endpoint === undefined || endpoint.dynamic || climbs ? null : /^repos\/([^/]+)\/([^/]+)(?:\/|$)/.exec(path ?? '')
     const [owner, name] = [found?.[1], found?.[2]]
     // gh fills `{owner}/{repo}` from GH_REPO and ignores GH_REPO for a literal path, so a literal path with GH_REPO is two places.
     const repo =

@@ -770,3 +770,56 @@ test('several issues are read when all are numbers, or all are URLs of one repos
   expect(asked.filter(line => line.includes('--repo'))).toEqual(["covers in '' --action api --repo c/d"])
   expect(ran).toEqual(['gh --version', 'gh issue edit 5 6 -R c/d --title x'])
 })
+
+/** r15's writes whose relationship flag names an issue of e/f by URL, outside issue edit. */
+const R15_LINKED = [
+  'gh issue create -R c/d -t x -b y --blocked-by https://github.com/e/f/issues/4',
+  'gh issue create -R c/d -t x -b y --blocking=https://github.com/e/f/issues/4',
+  'gh issue new -R c/d -t x -b y --blocking https://github.com/e/f/issues/4',
+  'gh issue close 5 -R c/d --duplicate-of https://github.com/e/f/issues/4',
+  'gh issue close 5 -R c/d -r duplicate --duplicate-of=https://github.com/e/f/issues/4',
+]
+
+test('in a covered checkout, issue create and issue close relationship URLs are checked as their repository, and in an uncovered one they run', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R15_LINKED) {
+    expect([command, aim(command)]).toEqual([command, ['c/d', 'e/f']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringContaining('to github:e/f, which a boundary')])
+  }
+  answer.covers = where(true)
+  for (const command of R15_LINKED) expect([command, await bash($, command)]).toEqual([command, null])
+  answer.covers = where(false, 'e/f')
+  for (const command of R15_LINKED) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual([...R15_LINKED, ...R15_LINKED])
+  expect(aim('gh issue create -R c/d -t x -b y --blocked-by 4')).toEqual(['c/d'])
+  expect(aim('gh issue close 5 -R c/d --duplicate-of 4')).toEqual(['c/d'])
+})
+
+/** r15's writes the mod cannot read: a comma list, api paths with dot segments or `%`, and `.` or `..` as a repository name. */
+const R15_UNREAD = [
+  'gh issue create -R c/d -t x -b y --blocked-by 3,https://github.com/e/f/issues/4',
+  'gh api -X POST repos/c/d/../../e/f/issues/1/comments -f body=x',
+  'gh api repos/c/d/../../e/f/issues -f title=x',
+  'gh api -X POST repos/c/d/%2e%2e/%2e%2e/e/f/issues/1/comments -f body=x',
+  'gh api -X PATCH repos/c/../e/f -f description=x',
+  'gh api -X POST repos/c/d/./issues/1/comments -f body=x',
+  'gh pr comment 5 -R c/.. -b x',
+  'gh pr comment 5 -R c/. -b x',
+  'GH_REPO=c/.. gh pr comment 5 -b x',
+  'gh pr comment https://github.com/c/../pull/5 -b x',
+]
+
+test('in a covered checkout, r15 writes the mod cannot read are refused as required, and in an uncovered one they run', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R15_UNREAD) {
+    expect([command, aim(command)?.includes('none')]).toEqual([command, true])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false, 'e/f')
+  for (const command of R15_UNREAD) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R15_UNREAD)
+  expect(aim('gh api -X POST repos/e/f/issues/1/comments -f body=x')).toEqual(['e/f'])
+  expect(aim('gh pr comment 5 -R c/d.e -b x')).toEqual(['c/d.e'])
+})
