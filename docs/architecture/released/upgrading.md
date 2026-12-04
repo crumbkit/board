@@ -33,12 +33,11 @@ prints:
 - the notes in `/notes/` from the last 14 days, newest first.
 
 Check names `board upgrade apply` while the board holds older schemas, while
-a release build would enable a plugin that an enabled plugin needs (see
-Plugins a plugin needs), while this machine has left no note for the running
-release, and, on a release build, while the board's `min_board` is below the
-running release. The last case is an apply that refused an enable or a
-migration, or stopped before it raised `min_board`; each later session's
-hook runs apply again until it goes through. While a note holds the guard, check names the install step, and
+this machine has left no note for the running release, and, on a release
+build, while the board's `min_board` is below the running release. The last
+case is an apply that refused an enable or a migration, or stopped before it
+raised `min_board`; each later session's hook runs apply again until it goes
+through. While a note holds the guard, check names the install step, and
 names apply only while the schemas are `older`, because apply then runs no
 migration and leaves `min_board`. Check writes nothing to the board.
 
@@ -86,13 +85,14 @@ refuses before any write when the running Board is below `min_board`
 (`board::config::min_board_unreadable`), or when it cannot name this machine
 (`board::upgrade::machine_unnamed`). The machine label is read as places
 reads it (`crates/board-ops/src/machine.rs::machine_label`): `BOARD_MACHINE`,
-then the first line of `~/.config/board/machine`, then `scutil --get LocalHostName`, then `hostname -s`.
+then the first line of `~/.config/board/machine`, then
+`scutil --get LocalHostName`, then `hostname -s`.
 
 On a release build, apply then takes these steps in order:
 
-1. It enables each plugin whose stored schemas differ, each plugin that an
-   enabled plugin needs, and each plugin that a release row names for a
-   release above the old `min_board` and at or below the running one. A plugin whose schema a newer Board stamped is not
+1. It enables each plugin whose stored schemas differ, and each plugin that a
+   release row names for a release above the old `min_board` and at or below
+   the running one. A plugin whose schema a newer Board stamped is not
    enabled; apply lists it as refused. While a note holds the guard, apply
    lists each plugin that note planned to enable as refused with
    `board::plugin::schema_newer`, and enables the rest. Below 0.1.10 it
@@ -123,10 +123,13 @@ Its reads keep working, and the refusal names the install step.
 `min_board` is raised last, so a rerun after an enable or a migration
 failed reads the old `min_board` and takes the same rows again.
 
-The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The 0.1.8 row
-enables `rules`, `changes` and `github`, and runs `github migrate --apply`.
-A board with no `min_board` takes every row, so its first apply adds those
-three plugins to a board that left any of them out.
+The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The
+0.1.8 row enables `rules`, `changes` and `github`, and runs
+`github migrate --apply`. The 0.1.11 row enables `workflow`, the first
+release that ships it, because the handoff skill that `board skills install`
+puts on every machine reads its steps from `workflow`. A board with no
+`min_board` takes every row, so its first apply adds those plugins to a
+board that left any of them out.
 Migrations run on the board opened again, so they read the configuration the
 enables wrote. A record a migration refuses is listed in the note.
 
@@ -137,18 +140,6 @@ has a `- Plugins to enable:` line. When apply wrote the note before its
 first enable, the note also says the apply has not finished, and the last
 step rewrites it; a rerun after a crash rewrites a note that still says so.
 A source build writes its note and never a schema or `min_board`.
-
-## Plugins a plugin needs
-
-A plugin that moved its steps into another plugin leaves a board that
-enables only the first with a skill that has no steps. The handoff skill's
-steps are in the workflow plugin, so a board that enables `handoff` and not
-`workflow` gets a handoff skill whose fallback command refuses with
-`board::plugin::not_enabled`. `crates/board-ops/src/upgrade/needs.rs::NEEDS`
-lists each such pair. On a release build, apply enables each needed plugin
-the board's `.board/board.json` does not enable, and check names apply with
-a reason that names both plugins. Once the needed plugin is enabled, apply
-enables nothing more for it.
 
 ## Release stamps
 
@@ -207,7 +198,8 @@ for every plugin. Each refusal the guard causes names the install step and
 the note: when that release was rolled back on every machine, the person
 removes the note, and apply then goes ahead. A note above every real
 release, one dated after today, or one more than 90 days old holds no
-guard, so none of them can stop applies for good. A newer apply that stopped after writing its note and
+guard, so none of them can stop applies for good. A newer apply that stopped
+after writing its note and
 before its first enable leaves the guard holding for schemas that are still
 older; its rerun enables them. Once `min_board` is 0.1.10, every writer
 runs 0.1.10 or newer, and the first newer release's apply stamps its
@@ -232,7 +224,8 @@ what apply did (/projects/board/decisions/20261129T0254Z-5439). The
 another machine left that this machine has not shown before
 (`plugins/rules/claude-code/hooks/upgrade.ts`). It keeps the blob ids of the
 notes it showed in `$XDG_STATE_HOME/board/notes-shown.json`. Each note shows
-its heading and its first 40 words, and the block holds at most 1,500 words. Codex sessions have no hook, so the hints
+its heading and its first 40 words, and the block holds at most 1,500 words.
+Codex sessions have no hook, so the hints
 of `board::config::board_too_old`, `board::plugin::schema_differs` and
 `board::plugin::schema_newer` name `board upgrade check` or
 `board upgrade apply`.
