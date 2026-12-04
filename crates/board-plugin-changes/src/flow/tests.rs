@@ -1087,3 +1087,51 @@ fn the_stored_flow_before_the_gates_answer_keeps_its_version_path_and_the_shippe
         json!({"answers": {"gates": "loosens"}})
     );
 }
+
+/// The check `id` of the shipped development flow, as JSON.
+fn shipped_check(id: &str) -> serde_json::Value {
+    let flow = development();
+    let check = (flow.phases.iter().flat_map(|phase| &phase.checks))
+        .find(|each| each.id == id)
+        .unwrap();
+    serde_json::to_value(check).unwrap()
+}
+
+#[test]
+fn a_board_flow_that_reuses_a_shipped_process_check_id_with_another_actor_kind_or_owner_signature_is_refused()
+ {
+    let mut paths = shipped_check("paths");
+    paths["actor"] = json!("owner");
+    let mut review = shipped_check("review");
+    review["where"]["owner_signed"] = json!(true);
+    let mut task = shipped_check("task");
+    task["kind"] = json!("tasks");
+    for check in [paths, review, task] {
+        let codes: Vec<&str> = (problems(&one(&check, "done", "Do it."), false).iter())
+            .map(|problem| problem.code)
+            .collect();
+        assert_eq!(codes, ["changes::flow::reused_check"], "{check}");
+    }
+    let mut paths = shipped_check("paths");
+    paths["actor"] = json!("owner");
+    assert_eq!(
+        said(&one(&paths, "done", "Do it."), false),
+        [
+            "phase build, check paths: a shipped flow's check paths is of kind paths for the \
+             agent, which a bypass grant classes process; this check takes its id but is of \
+             kind paths for the owner, so a grant would class it process too; give it its own \
+             id, or make it the same as the shipped check (changes::flow::reused_check)"
+        ]
+    );
+}
+
+#[test]
+fn a_board_flow_that_reuses_a_shipped_check_exactly_or_with_another_when_is_admitted() {
+    let mut review = shipped_check("review");
+    review["when"] = json!({"answers": {"ux": "none"}});
+    for check in [shipped_check("paths"), shipped_check("review"), review] {
+        assert_eq!(problems(&one(&check, "done", "Do it."), false), [], "{check}");
+    }
+    let own = json!({"id": "my-paths", "kind": "paths", "actor": "owner"});
+    assert_eq!(problems(&one(&own, "done", "Do it."), false), []);
+}

@@ -23,7 +23,7 @@ pub(crate) use read::{
 pub(crate) use valid::{problems, refuse_invalid, refuse_without_repository};
 
 /// The flows the plugin ships, by name.
-const SHIPPED: [(&str, &str); 3] = [
+pub(super) const SHIPPED: [(&str, &str); 3] = [
     ("development", include_str!("../flows/development.json")),
     ("small", include_str!("../flows/small.json")),
     (

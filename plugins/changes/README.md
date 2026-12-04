@@ -1079,7 +1079,11 @@ check's kind is one Board knows (`changes::flow::unknown_kind`) and has the
 parameter its kind needs (`sections`, `field`, `type` for `records`,
 `subject`, `rules`, `path` for `exists`;
 `changes::flow::missing_parameter`); every check id is unique in the flow
-(`changes::flow::duplicate_check`); every `when` pattern is a regular
+(`changes::flow::duplicate_check`); a check that takes the id of a shipped
+check the bypass registry classes process has that check's kind and actor,
+and counts records the owner signed only when the shipped check does, since
+a bypass grant takes a check's class from its id alone
+(`changes::flow::reused_check`); every `when` pattern is a regular
 expression (`changes::flow::bad_pattern`); the stop names one of its
 phases or `done` (`changes::flow::stop_not_a_phase`); and its
 instructions, remedies and templated paths name only the placeholders

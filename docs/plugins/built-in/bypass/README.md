@@ -26,7 +26,12 @@ that check's class. `github::merge::gate` refuses for
 the land checks it finds missing, so its scope names one of them the same
 way and the grant takes that check's class. A check id the registry does
 not list, such as one a board's own flow adds, is class owner, since Board
-cannot tell whom it waits for.
+cannot tell whom it waits for. A board's own flow may reuse the id of a
+shipped check that is class process only with that check's kind and actor,
+and may count records the owner signed only when the shipped check does;
+flow validation refuses any other reuse as `changes::flow::reused_check`,
+so a check that waits on the owner never takes a process class from its
+id.
 
 A check that decides whether an owner check applies takes the owner's
 class. ui-paths and data-paths catch a plan that answers ux or data none

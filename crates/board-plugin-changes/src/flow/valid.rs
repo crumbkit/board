@@ -1,6 +1,7 @@
 //! Whether a flow can run: a name other than `repos`, at least one phase,
 //! each named once and none `done`, `dropped` or `paused`, every check of a kind Board knows, with
-//! the parameters its kind needs, an id unique in the flow and `when`
+//! the parameters its kind needs, an id unique in the flow that matches
+//! the shipped check of a process id it reuses, and `when`
 //! patterns that are regular expressions, a stop at one of its phases, and
 //! only known placeholders in its text. Each problem has a stable code.
 //!
@@ -12,6 +13,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use board_model::{BypassClass, BypassKind};
 use board_ops::PluginError;
 use board_plugin::shape::Open;
 use regex::Regex;
@@ -217,6 +219,9 @@ fn check_problems<'a>(
             format!("it names the unknown placeholder {{{word}}}"),
         ));
     }
+    if let Some(why) = reused(each) {
+        found.push(at("changes::flow::reused_check", id, why));
+    }
     let asks = each.actor.is_some_and(|actor| actor != Actor::Agent);
     if drafted && asks && each.remedy.is_none() {
         found.push(at(
@@ -228,6 +233,79 @@ fn check_problems<'a>(
         ));
     }
     found
+}
+
+/// Why `each` may not take its id, when a shipped flow's check has that id,
+/// the bypass registry classes it process, and `each` differs from every
+/// shipped check of that id in kind or actor, or counts only records the
+/// owner signed where the shipped check does not. A bypass grant takes a
+/// check's class from its id alone, so such a check, which may wait on the
+/// owner, would class process. `when` decides only whether a check applies,
+/// not who can pass it, and the stored versions of the shipped flows differ
+/// in it, so it is not compared.
+fn reused(each: &Check) -> Option<String> {
+    let process = (board_model::BYPASS_GATES.iter()).any(|gate| {
+        gate.kind == BypassKind::Check
+            && gate.name == each.id
+            && gate.class == BypassClass::Process
+    });
+    if !process {
+        return None;
+    }
+    let signed = |check: &Check| {
+        (check.conditions.as_ref()).is_some_and(|conditions| conditions.owner_signed == Some(true))
+    };
+    let shipped: Vec<Check> = (super::SHIPPED.iter())
+        .filter_map(|(name, _)| super::shipped(name))
+        .flat_map(|flow| flow.phases.into_iter().flat_map(|phase| phase.checks))
+        .filter(|check| check.id == each.id)
+        .collect();
+    let same = |check: &Check| {
+        check.kind == each.kind
+            && check.actor.unwrap_or(Actor::Agent) == each.actor.unwrap_or(Actor::Agent)
+            && (signed(check) || !signed(each))
+    };
+    if shipped.iter().any(same) {
+        return None;
+    }
+    let what = |check: &Check| {
+        format!(
+            "of kind {} for the {}{}",
+            kind_name(&check.kind),
+            actor_name(check.actor.unwrap_or(Actor::Agent)),
+            if signed(check) {
+                " and counts only records the owner signed"
+            } else {
+                ""
+            }
+        )
+    };
+    let id = &each.id;
+    let theirs = shipped.first().map_or_else(
+        || format!("the bypass registry lists {id} as a planned check"),
+        |check| format!("a shipped flow's check {id} is {}", what(check)),
+    );
+    Some(format!(
+        "{theirs}, which a bypass grant classes process; this check takes its id but is \
+         {ours}, so a grant would class it process too; give it its own id, or make it the \
+         same as the shipped check",
+        ours = what(each)
+    ))
+}
+
+fn kind_name(kind: &Open<Kind>) -> &str {
+    match kind {
+        Open::Known(kind) => kind.as_str(),
+        Open::Other(kind) => kind,
+    }
+}
+
+const fn actor_name(actor: Actor) -> &'static str {
+    match actor {
+        Actor::Agent => "agent",
+        Actor::Owner => "owner",
+        Actor::Reviewer => "reviewer",
+    }
 }
 
 /// The placeholders `text` names that Board does not fill.
