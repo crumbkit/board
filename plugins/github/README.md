@@ -621,9 +621,10 @@ repository, when a boundary in the personal board covers the destination.
 It also refuses these commands when they carry text by flag, with no
 matching action: `gh pr review`, `gh pr merge`, `gh pr close`,
 `gh pr reopen`, `gh issue close`, `gh issue reopen`, `gh issue edit`,
-`gh release edit` and `gh repo edit`. It does not read
-other gh commands, such as `gh repo create --push`, `gh gist create` or
-`gh workflow run`.
+`gh release edit` and `gh repo edit`. The check of the checkout does not
+read other gh commands, such as `gh repo create --push`, `gh gist create`
+or `gh workflow run`; in a checkout a boundary covers, they are refused as
+below.
 The refusal names the github action that sends the same content, with the
 title, body, base and number the command gave, such as
 `Next: run \`board github pr-create --title "Add a gear" --body "..."\``.
@@ -658,8 +659,19 @@ The mod checks a gh write in two steps.
   `repositories/<id>/...`, and a `gh api graphql` call whose query says
   `mutation`, is read from a file with `@` or `--input`, or is expanded by
   the shell, since a mutation names its repository by node id. A graphql
-  query with no mutation is a read. The refusal lists the forms and names
-  the board command.
+  query with no mutation is a read.
+
+  The mod reads gh's aliases `new` for `create`, `-R` or `--repo` placed
+  before the verb, as in `gh pr -R <owner>/<name> comment 5`, and bundled
+  short flags, as in `-cb x`. A gh command it does not know is refused
+  there too: an unknown group, verb or alias, an expanded group or verb,
+  or another flag before the verb. It knows the commands it reads above,
+  reads such as `gh pr view`, `gh pr checks` and `gh run list`, and
+  `gh run rerun`, `gh run cancel` and `gh pr ready`, which send no
+  content. The refusal suggests `-R <owner>/<name>`, or for `gh api` a
+  literal `repos/<owner>/<name>/...` path, since the check of the checkout
+  refuses the other forms in a covered checkout, and names the board
+  command.
 
 GH_REPO and GH_HOST are read only as assignments before `gh`. The words
 inside a quoted title or body mean nothing, and an `export GH_REPO=...`

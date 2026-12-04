@@ -472,27 +472,27 @@ const SCOPE: Record<string, string> = {
   tag: ' It creates a new tag at a commit on the default branch, and never moves or deletes one.',
 }
 
-/** The forms in which a gh command names its repository that the mod reads in a checkout a boundary covers. */
-const FORMS =
-  '`-R <owner>/<name>` or `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, ' +
-  'a fixed `GH_REPO=<owner>/<name>` before gh, a `gh api repos/<owner>/<name>/...` path, or `repos/{owner}/{repo}/...` ' +
-  'with a fixed `GH_REPO=` before gh, in one place, with no GH_HOST before gh, and with only flags the mod knows'
-
 /**
  * The reason the model reads for a gh write in a checkout a boundary covers
- * whose repository the mod cannot read by FORMS. It gives the forms and the
- * board command that sends the same content.
+ * whose repository the mod cannot read. It suggests only the form both
+ * checks read: `-R`, or a literal path for `gh api`. README.md lists the
+ * other forms the allow-list reads, which the check of the checkout still
+ * refuses here.
  */
 export function required(write: Write): string {
   const where = write.cd === '' ? '' : `cd ${write.cd} && `
   const what = write.action === 'api' ? `This ${write.label ?? 'gh'} call writes` : `This gh command sends content that github.${write.action} sends`
+  const api = write.label?.startsWith('gh api') === true
+  const form = api ? 'a literal `gh api repos/<owner>/<name>/...` path' : '`-R <owner>/<name>` or `--repo <owner>/<name>`'
   const head =
     `github::repo::required: ${what} to GitHub from a checkout a boundary covers, but the mod cannot read which repository, ` +
-    `so it cannot check whether a boundary covers it. It reads ${FORMS}.`
-  // gh repo edit takes no -R; it names its repository as its first argument.
-  if (write.label === 'gh repo edit') return `${head} Next: run it again as \`gh repo edit <owner>/<name> ...\`, since gh repo edit takes no -R.`
+    `so it cannot check whether a boundary covers it. It reads ${form}, in one place, with no GH_HOST before gh and only flags gh lists for the command.`
+  if (write.label === 'gh repo edit') {
+    return `${head} Next: gh repo edit takes no -R, so run it from a checkout of that repository that no boundary covers, or ask the owner.`
+  }
+  const again = api ? 'with a literal `repos/<owner>/<name>/...` path' : 'with `-R <owner>/<name>`'
   const board = write.next === '' ? '' : `, or run \`${where}${write.next}\``
-  return `${head} Next: run it again naming its repository one of those ways${board}.${write.note ?? ''}`
+  return `${head} Next: run it again ${again}${board}.${write.note ?? ''}`
 }
 
 /** The reason the model reads for a refused write: what it sends where, and the `Next:` step. */

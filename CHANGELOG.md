@@ -27,7 +27,9 @@
   before `gh`. It is then checked against that repository. Any other gh
   write there, including one that names no repository, a `gh api` write
   to another path and a `gh api graphql` call whose query may hold a
-  mutation, is refused with `github::repo::required`. In a checkout no
+  mutation, is refused with `github::repo::required`, and so is a gh
+  command the mod does not know to be a read or one of those writes. In a
+  checkout no
   boundary covers, and when board is missing or fails, the mod runs as
   before.
 - CI and the release's install check run a gitleaks built from the pinned

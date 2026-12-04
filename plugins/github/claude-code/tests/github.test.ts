@@ -461,7 +461,101 @@ test('a builder prompt with an unread write in a covered checkout is advised tha
   expect(await agent($, 'Then run `gh pr edit 12 --title New`.')).toBeUndefined()
 })
 
-test('gh repo edit naming no repository is told to name it as an argument, since gh repo edit takes no -R', async ($, on) => {
+test('the required refusal suggests only -R, which both checks read, and for gh repo edit a checkout no boundary covers', async ($, on) => {
   engine(on, { covers: where(true) })
-  expect(await bash($, 'gh repo edit -d x')).toContain('Next: run it again as `gh repo edit <owner>/<name> ...`, since gh repo edit takes no -R.')
+  const refused = await bash($, 'gh pr edit 12 --title New')
+  expect(refused).toContain('It reads `-R <owner>/<name>` or `--repo <owner>/<name>`, in one place')
+  expect(refused).toContain('Next: run it again with `-R <owner>/<name>`, or run `board call github.pr-edit --number 12 --repo <owner>/<name> --title New`.')
+  expect(refused).not.toContain('GH_REPO')
+  expect(await bash($, 'gh api -X POST user/repos -f name=x')).toContain('Next: run it again with a literal `repos/<owner>/<name>/...` path.')
+  expect(await bash($, 'gh repo edit -d x')).toContain(
+    'Next: gh repo edit takes no -R, so run it from a checkout of that repository that no boundary covers, or ask the owner.',
+  )
+})
+
+/** Writes gh accepts in spellings r10 found unread: `new` aliases, -R before the verb, and a valued flag bundled after a switch. */
+const R10 = [
+  'gh pr new -R c/d -t T -b B',
+  'gh issue new -R c/d -t T -b B',
+  'gh release new v2 -R c/d --notes x',
+  'gh pr -R c/d comment 5 -b x',
+  'gh pr --repo=c/d edit 5 -b x',
+  'gh issue -R c/d create -t T -b x',
+  'gh pr review 5 -R c/d -cb x',
+  'gh pr merge 5 -R c/d -sb x',
+]
+
+test('in a covered checkout, r10 spellings are read as naming c/d: refused where a boundary covers c/d, and run where none does', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
+  const { ran } = engine(on, answer)
+  for (const command of R10) {
+    expect([command, aim(command)]).toEqual([command, ['c/d']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringContaining('to github:c/d, which a boundary')])
+  }
+  answer.covers = where(true)
+  for (const command of R10) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R10)
+})
+
+test('in an uncovered checkout, r10 spellings run as on main', async ($, on) => {
+  const { ran } = engine(on, { covers: where(false, 'c/d') })
+  for (const command of R10) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R10)
+})
+
+/** gh commands named.ts does not know to be reads: unknown verbs and groups, flags where it expects none, unknown bundles and expanded words. */
+const UNKNOWN = [
+  'gh pr frobnicate 5 -b x',
+  'gh pr -x comment 5 -b x',
+  'gh pr -R c/d -x comment 5 -b x',
+  'gh pr review 5 -R c/d -zb x',
+  'gh pr review 5 -R c/d --frobnicate',
+  'gh pr merge 5 -R c/d -s"$X"',
+  'gh issue transfer 5 c/d -R a/b',
+  "gh label create bug -d 'text' -R c/d",
+  'gh gist create notes.md',
+  'gh "$GROUP" create -t T -b x',
+  'gh pr "$VERB" 5 -b x',
+  'gh -R c/d pr comment 5 -b x',
+]
+
+test('in a covered checkout, a gh command not known to be a read is refused as required, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
+  const { ran } = engine(on, answer)
+  for (const command of UNKNOWN) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false, 'c/d')
+  for (const command of UNKNOWN) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(UNKNOWN)
+})
+
+/** gh commands named.ts knows to be reads or to send no content, and known commands that send no text. */
+const KNOWN_READS = [
+  'gh pr view 5',
+  'gh pr ls',
+  'gh pr checks 506 -R a/b --watch',
+  'gh pr diff 5',
+  'gh run watch 1',
+  'gh run view 1 --log-failed',
+  'gh run rerun 1 --failed -R a/b',
+  'gh pr ready 5 --undo',
+  'gh auth status',
+  'gh search prs needle',
+  'gh repo view a/b',
+  'gh --version',
+  'gh',
+  'gh pr merge 3 --squash',
+  'gh pr -R a/b view 5',
+]
+
+test('in a covered checkout, known reads, commands that send no content and known commands that send no text run without asking', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: where(true) })
+  for (const command of KNOWN_READS) {
+    expect([command, aim(command)]).toEqual([command, []])
+    expect([command, await bash($, command)]).toEqual([command, null])
+  }
+  expect(asked).toEqual([])
+  expect(ran).toEqual(KNOWN_READS)
 })

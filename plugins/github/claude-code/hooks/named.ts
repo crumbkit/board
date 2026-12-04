@@ -94,6 +94,48 @@ const ACTIONS: Record<string, string> = {
   'release create': 'release-create',
 }
 
+/** gh's aliases of the commands it reads, as gh 2.103.0 lists them. */
+const ALIASES: Record<string, string> = {
+  'pr new': 'pr create',
+  'issue new': 'issue create',
+  'release new': 'release create',
+  'pr ls': 'pr list',
+  'pr co': 'pr checkout',
+  'issue ls': 'issue list',
+  'release ls': 'release list',
+  'repo ls': 'repo list',
+  'run ls': 'run list',
+  'workflow ls': 'workflow list',
+  'gist ls': 'gist list',
+  'label ls': 'label list',
+  'config ls': 'config list',
+  'cache ls': 'cache list',
+  'secret ls': 'secret list',
+  'variable ls': 'variable list',
+}
+
+/**
+ * gh commands that only read, or that change state but send no content, such
+ * as rerunning a workflow run, by group and verb. In a checkout a boundary
+ * covers, a gh command that is neither one of these nor a command in FLAGS
+ * is refused as unread, since it may send content.
+ */
+const READS = new Set([
+  'pr view', 'pr list', 'pr status', 'pr checks', 'pr diff', 'pr checkout',
+  'issue view', 'issue list', 'issue status',
+  'release view', 'release list', 'release download',
+  'repo view', 'repo list', 'repo clone',
+  'run view', 'run list', 'run watch', 'run download', 'run rerun', 'run cancel', 'pr ready',
+  'workflow view', 'workflow list',
+  'auth status', 'auth token',
+  'config get', 'config list', 'alias list', 'extension list', 'label list', 'cache list',
+  'gist view', 'gist list', 'secret list', 'variable list', 'variable get',
+  'ruleset list', 'ruleset view', 'ruleset check', 'org list', 'project list', 'project view',
+])
+
+/** gh commands that read whatever follows them, by their first word. */
+const READ_GROUPS = new Set(['--version', '--help', '-h', 'version', 'help', 'status', 'browse', 'completion', 'search'])
+
 /** A plain owner/name, the shape of board_plugin::shape::Repository. */
 const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
@@ -140,12 +182,44 @@ export function named(source: string): Write[] | null {
   return found
 }
 
-/** The write gh `words` make, with the repository they name when the mod reads exactly one, or null for no write. */
+/**
+ * The write gh `words` make, with the repository they name when the mod
+ * reads exactly one, or null for no write. A command the mod does not know
+ * to be a read is a write that names no repository it reads: an unknown
+ * group, verb or alias, an expanded group or verb, or a flag before the verb
+ * other than `-R` or `--repo`.
+ */
 function read(words: Word[], at: Place, env: Word[], host: boolean): Write | null {
-  const [group, verb] = [words[1]?.text, words[2]?.text]
-  const key = group === 'api' ? 'api' : `${group} ${verb}`
-  const table = FLAGS[key]
-  if (table === undefined) return null
+  const g = words[1]
+  if (g === undefined || READ_GROUPS.has(g.text)) return null
+  const unknown = (label: string): Write => ({ ...at, action: 'api', label, next: '' })
+  if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
+  if (g.text === 'api') return gh(words, at, env, host, 'api')
+  // gh reads -R and --repo of pr, issue and release before the verb too; they move after it.
+  let i = 2
+  const moved: Word[] = []
+  while (words[i]?.text.startsWith('-')) {
+    const t = words[i]?.text as string
+    if ((t === '-R' || t === '--repo') && words[i + 1] !== undefined) {
+      moved.push(words[i] as Word, words[i + 1] as Word)
+      i += 2
+    } else if (t.startsWith('--repo=')) moved.push(words[i++] as Word)
+    else return unknown(`gh ${g.text}`)
+  }
+  const v = words[i]
+  if (v === undefined) return null
+  if (v.dynamic) return unknown(`gh ${g.text}`)
+  const key = ALIASES[`${g.text} ${v.text}`] ?? `${g.text} ${v.text}`
+  if (READS.has(key)) return null
+  if (FLAGS[key] === undefined) return unknown(`gh ${key}`)
+  const verb = key.slice(key.indexOf(' ') + 1)
+  return gh([words[0] as Word, g, { ...v, text: verb, raw: verb }, ...moved, ...words.slice(i + 1)], at, env, host, key)
+}
+
+/** The write a gh command of `key` in FLAGS makes, its words put in gh's order, or null for none. */
+function gh(words: Word[], at: Place, env: Word[], host: boolean, key: string): Write | null {
+  const group = words[1]?.text
+  const table = FLAGS[key] as { switches: string[]; valued: string[] }
   const switches = new Set(table.switches)
   const valued = new Set([...table.valued, ...(group === 'api' ? [] : ['-R', '--repo'])])
   let sure = !host
@@ -174,8 +248,23 @@ function read(words: Word[], at: Place, env: Word[], host: boolean): Write | nul
         if (!whole(value)) sure = false
         flags.push([t, value])
       }
-    } else if (!t.startsWith('--') && t.length > 2 && valued.has(t.slice(0, 2)) && t.slice(0, 2) !== '-R') {
-      flags.push([t.slice(0, 2), { text: t.slice(2), raw: w.raw, dynamic: w.dynamic }])
+    } else if (!t.startsWith('--') && t.length > 2) {
+      // A bundle of short flags, as gh's flag parser reads it: switches, then a valued flag taking the rest or the next word.
+      for (let j = 1; j < t.length; j++) {
+        const f = `-${t[j]}`
+        if (switches.has(f)) {
+          flags.push([f, TRUE])
+          continue
+        }
+        if (!valued.has(f) || f === '-R') sure = false
+        else if (j + 1 < t.length) flags.push([f, { text: t.slice(j + 1), raw: w.raw, dynamic: w.dynamic }])
+        else {
+          const value = words[++i]
+          if (value === undefined || !whole(value)) sure = false
+          if (value !== undefined) flags.push([f, value])
+        }
+        break
+      }
     } else sure = false
   }
   const has = (...names: string[]) => flags.some(([name]) => names.includes(name))
@@ -211,7 +300,8 @@ function read(words: Word[], at: Place, env: Word[], host: boolean): Write | nul
   }
   const text = TEXT[key]
   const action = ACTIONS[key]
-  if (action === undefined && !(text !== undefined && has(...text))) return null
+  // A command that writes only with text writes unread when a flag the mod cannot read may carry the text.
+  if (action === undefined && !(text !== undefined && has(...text))) return sure ? null : write('api', `gh ${key}`, undefined)
   const selector = positional[0]
   const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
   const sources: Word[] = [...values('-R', '--repo'), ...(url || (key === 'repo edit' && selector) ? [selector as Word] : []), ...env]
