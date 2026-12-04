@@ -15,8 +15,9 @@
 # xtask/tests/release.rs checks the pin and each platform's directory.
 #
 # It needs Go on PATH, unless an earlier run left the build in
-# ~/.cache/install-gitleaks, which ci.yml and slow.yml cache by version and
-# platform.
+# ~/.cache/install-gitleaks. ci.yml and slow.yml cache that folder under a
+# key made of this script's hash, which covers the gitleaks version and
+# the build flags, the Go version, and the runner's OS and architecture.
 #
 #   bin/install-gitleaks
 set -euo pipefail

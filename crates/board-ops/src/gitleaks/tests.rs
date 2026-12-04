@@ -194,10 +194,12 @@ fn a_blank_or_whitespace_line_is_sent_as_a_backtick_line_so_only_boards_own_blan
     );
 }
 
-/// The median time of five `stdin` scans of a short input by `program`,
-/// each of which must succeed, with one [`super::Gitleaks`] value and a
-/// fresh cache folder, as one run of Board scans.
-fn median_scan(program: &str) -> std::time::Duration {
+/// The shortest of five `stdin` scans of a short input by `program`, each
+/// of which must succeed, with one [`super::Gitleaks`] value and a fresh
+/// cache folder, as one run of Board scans. The shortest, so a loaded
+/// machine slowing some scans cannot fail the check, while a build whose
+/// every scan starts slowly still does.
+fn fastest_scan(program: &str) -> std::time::Duration {
     let cache = tempfile::tempdir().unwrap();
     let gitleaks = super::Gitleaks::new(
         program.to_owned(),
@@ -205,7 +207,7 @@ fn median_scan(program: &str) -> std::time::Duration {
         cache.path().to_owned(),
         super::Gitleaks::DEADLINE,
     );
-    let mut times: Vec<std::time::Duration> = (0..5)
+    let times: Vec<std::time::Duration> = (0..5)
         .map(|_| {
             let started = std::time::Instant::now();
             let found = gitleaks.stdin(b"hello world\n");
@@ -213,8 +215,7 @@ fn median_scan(program: &str) -> std::time::Duration {
             started.elapsed()
         })
         .collect();
-    times.sort();
-    times[2]
+    times.into_iter().min().unwrap()
 }
 
 /// How long a scan of a short input may take: Homebrew's gitleaks, built
@@ -229,8 +230,8 @@ fn the_trusted_gitleaks_scans_a_short_input_in_a_tenth_of_a_second() {
         "no gitleaks is installed at {}; on CI, run bin/install-gitleaks first",
         super::TRUSTED
     );
-    let median = median_scan(super::TRUSTED);
-    assert!(median < SHORT_SCAN, "{median:?}");
+    let fastest = fastest_scan(super::TRUSTED);
+    assert!(fastest < SHORT_SCAN, "{fastest:?}");
 }
 
 #[test]
@@ -254,6 +255,6 @@ fn a_gitleaks_that_waits_three_tenths_of_a_second_fails_the_short_scan_check() {
         .join("gitleaks")
         .to_string_lossy()
         .into_owned();
-    let median = median_scan(&program);
-    assert!(median >= SHORT_SCAN, "{median:?}");
+    let fastest = fastest_scan(&program);
+    assert!(fastest >= SHORT_SCAN, "{fastest:?}");
 }
