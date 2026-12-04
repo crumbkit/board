@@ -57,8 +57,9 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 const handoffLine = (answer: string) => answer.split('\n').map(l => l.trim()).filter(l => l.startsWith('handoff:')).at(-1)
 
 const message = (why: string) =>
-  `Account usage or your context is near its limit: ${why}. Follow the handoff skill now, before anything else. ` +
-  'Commit and push every branch in each checkout you used, record state in the board as the handoff skill says ' +
+  `Account usage or your context is near its limit: ${why}. Load the handoff skill and follow its workflow now, before anything else; ` +
+  '`board workflow for-skill --skill handoff` prints the workflow when the skill shows none. ' +
+  'Commit and push every branch in each checkout you used, record state in the board as the workflow says ' +
   '(with `board handoff write` only where `board plugin list` shows the handoff plugin enabled), and end your reply with the one-line handoff ' +
   '(`handoff: <board path> — resume: <command>`) and then READY TO ARCHIVE.'
 

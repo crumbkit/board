@@ -21,7 +21,7 @@ use crate::write::raced;
 /// The `description` of SKILL.md's frontmatter, a single-quoted YAML
 /// scalar on one line.
 fn skill_description() -> String {
-    let skill = include_str!("../../../plugins/handoff/skills/handoff-records/SKILL.md");
+    let skill = include_str!("../../../plugins/handoff/skills/handoff/SKILL.md");
     let line = (skill.lines())
         .find_map(|line| line.strip_prefix("description: "))
         .unwrap();

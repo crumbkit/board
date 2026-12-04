@@ -971,6 +971,7 @@ mod schedules;
 mod service_map;
 mod share;
 mod tasks;
+mod workflow;
 
 /// A board that enables `plans` through `board plugin enable` when `enabled`.
 fn planning(enabled: bool) -> Scenario {
