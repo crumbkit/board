@@ -8,15 +8,20 @@
   `changes/flow/v1` at `/flows/skills/<name>`, the default a Board skill
   ships beside its SKILL.md as `workflow.json` (`shipped`), or `none`. A
   board's copy replaces the default whole and works for any skill name;
-  a copy in a mounted repository is ignored. A copy that does not read, or
-  whose `name` is not the skill's, warns `workflow::flow::unreadable` and
-  the default applies. `board skills install` leaves `workflow.json` out
+  a copy in a mounted repository is ignored. A copy that does not read,
+  whose `name` is not the skill's, or that sits at
+  `/flows/skills/<name>.json`, warns `workflow::flow::unreadable` and the
+  default applies. The call reports the steps' word count and warns
+  `workflow::block::near_limit` past 680 words and
+  `workflow::block::over_limit` past 800, where the mod cuts the block. `board skills install` leaves `workflow.json` out
   of the installed folder. `board init --personal` enables `workflow`
   after its six plugins.
 - A new mod, `board-workflow`, adds a skill's workflow to the session when
   the Skill tool loads the skill, as one block of at most 800 words that
   names the skill and the source. A skill with no workflow gets nothing,
   and a failed or slow call (over 2 seconds) leaves the skill unchanged.
+  A call over 1.5 seconds, or over the 2-second limit, shows a line in the
+  session that points to the plugin's README for the next step.
 - Board's handoff skill is now `handoff`, in place of `handoff-records`.
   It keeps its records section, and its workflow holds the steps of a
   handoff: a worker pushes its work, records state in the board and sends

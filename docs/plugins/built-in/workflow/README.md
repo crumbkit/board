@@ -32,6 +32,10 @@ start` never reads a skill workflow, since it reads only `/flows/<name>`.
   whose `name` is not the skill's warns `workflow::flow::unreadable` and
   the default applies, or none. The call still exits 0, since a broken
   copy is not harmful and must never block a skill.
+- A record at `/flows/skills/<name>.json` warns `workflow::flow::unreadable`
+  too and names the right path. `board put` takes the logical path, so
+  that record is the file `flows/skills/<name>.json.json`, which the plugin
+  never reads as a workflow.
 
 ## The mod
 
@@ -39,10 +43,18 @@ start` never reads a skill workflow, since it reads only `/flows/<name>`.
 Skill tool. When a skill loads, it runs `board --personal --json call
 workflow.for-skill --skill <name>` beside the load, and adds the block the
 call prints after the skill's text. The block names the skill and the
-source, and holds at most 800 words; a longer one is cut with a line that
-names the command. A skill with no workflow gets nothing. A name that is
-not a slug, such as a plugin's `codex:rescue`, runs no command. When the
-plugin is not enabled, no personal board is configured, or the call fails
-or takes over 2 seconds, the mod logs one debug line and the skill loads
-unchanged. Each skill load runs one board command, about 0.4 seconds,
-beside the load.
+source, and holds at most 800 words, the cut line included; a longer one
+is cut with a line that names the command. A skill with no workflow gets
+nothing. A name that is not a slug, such as a plugin's `codex:rescue`,
+runs no command. When the plugin is not enabled, no personal board is
+configured, or the call fails, the mod logs one debug line and the skill
+loads unchanged. Each skill load runs one board command, about 0.4
+seconds, beside the load.
+
+Each of the mod's two limits warns before it is reached. `for-skill`
+reports the steps' word count in `words`, and warns
+`workflow::block::near_limit` past 680 words (85% of 800) and
+`workflow::block::over_limit` past 800, when the mod cuts the block. The
+mod shows a line in the session when the call takes over 1.5 seconds, and
+when it takes over the 2-second limit, past which the skill loads without
+its workflow. plugins/workflow/README.md names the next step for each.

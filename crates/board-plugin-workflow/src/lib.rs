@@ -1,7 +1,8 @@
 //! The workflow plugin built into Board (plugins/workflow/README.md): the
 //! steps that go with a skill, keyed by the skill's name. A workflow is a
-//! `changes/flow/v1`. A board's own copy at `/flows/skills/<name>.json`
-//! replaces the default a Board skill ships beside its SKILL.md, whole.
+//! `changes/flow/v1`. A board's own copy at `/flows/skills/<name>`, the
+//! file `flows/skills/<name>.json`, replaces the default a Board skill
+//! ships beside its SKILL.md, whole.
 //! `for-skill` prints the workflow that applies and where it came from;
 //! the `board-workflow` mod adds it to a session when the skill loads.
 
@@ -20,7 +21,7 @@ const PLUGIN: &str = "workflow";
 /// What the plugin says of itself, which `board plugin list` and an agent
 /// read first.
 pub const DESCRIPTION: &str = "The steps that go with a skill, keyed by the skill's name: a \
-    board's own workflow at /flows/skills/<name>.json, else the default a Board skill ships. \
+    board's own workflow at /flows/skills/<name>, else the default a Board skill ships. \
     Use it to read the workflow a skill follows, or to give a skill this board's own steps.";
 
 #[derive(Clone, Copy, Debug)]
@@ -67,8 +68,9 @@ fn manifest() -> Value {
         "capabilities": [{
             "name": "for-skill",
             "description": "The workflow that applies to a skill and its source: the board's own \
-                /flows/skills/<name>, the default Board ships, or none. A copy that does not read \
-                warns and the default applies.",
+                /flows/skills/<name>, the default Board ships, or none, with the block's word count. \
+                A copy that does not read, or sits at /flows/skills/<name>.json, warns and the \
+                default applies; a block past 85% of the mod's 800 words warns too.",
             "inputSchema": schema_of::<for_skill::Input>(settings()),
             "outputSchema": schema_of::<for_skill::Output>(settings().for_serialize()),
             "annotations": {

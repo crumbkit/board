@@ -75,8 +75,9 @@ pub(crate) enum Copy {
     Unreadable(String),
 }
 
-/// The board's own copy of `skill`'s workflow, at `path`.
-pub(crate) fn copy(host: &dyn Host, skill: &str, path: &str) -> Result<Copy, PluginError> {
+/// The type, check code and body of the record the board's own tree holds
+/// at the logical path `path`, or none when nothing is there.
+fn entry(host: &dyn Host, path: &str) -> Result<Option<Vec<Value>>, PluginError> {
     let sql = format!(
         "SELECT e.type, e.code, b.body FROM entries AS e LEFT JOIN bodies AS b ON b.blob = e.blob \
          WHERE e.logical = {} AND e.source = 'worktree'",
@@ -84,7 +85,20 @@ pub(crate) fn copy(host: &dyn Host, skill: &str, path: &str) -> Result<Copy, Plu
     );
     let report = (host.query(&sql, Limit::ALL))
         .map_err(|error| PluginError::board_refused(crate::PLUGIN, "query", &error.refusal()))?;
-    let Some(row) = report.rows.first() else {
+    Ok(report.rows.into_iter().next())
+}
+
+/// Whether the board's own tree holds a record at the logical path `path`,
+/// such as `/flows/skills/handoff.json`, which `board put` writes to the
+/// file `flows/skills/handoff.json.json` and Board never reads as a
+/// workflow.
+pub(crate) fn exists(host: &dyn Host, path: &str) -> Result<bool, PluginError> {
+    Ok(entry(host, path)?.is_some())
+}
+
+/// The board's own copy of `skill`'s workflow, at `path`.
+pub(crate) fn copy(host: &dyn Host, skill: &str, path: &str) -> Result<Copy, PluginError> {
+    let Some(row) = entry(host, path)? else {
         return Ok(Copy::Absent);
     };
     let text = |at: usize| row.get(at).and_then(Value::as_str);
