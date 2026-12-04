@@ -647,15 +647,39 @@ The mod checks a gh write in two steps.
     `GH_REPO=` is given, since gh uses the repository of a URL among them
     in place of `-R`;
   - `GH_REPO=<owner>/<name>` as an assignment before `gh`;
-  - for `gh api`, a literal `repos/<owner>/<name>/...` path, or
-    `repos/{owner}/{repo}/...` with `GH_REPO=` before it, no `.` or `..`
-    segment and no `%` anywhere in the path, and no `--hostname`;
+  - for `gh api`, a literal `repos/<owner>/<name>/...` path, or a quoted
+    `'repos/{owner}/{repo}/...'` with `GH_REPO=` before it, and no
+    `--hostname`. Either path holds no `.` or `..` segment and no `%`;
   - for `gh repo edit`, which takes no `-R`, `<owner>/<name>` as its
     argument.
 
+  In a covered checkout, a Bash command that holds a gh word is read only
+  when the whole command is one simple command, or simple commands joined
+  by `&&`, `;` or line ends, and every word is plain, single-quoted or
+  double-quoted. A gh word is `gh`, or a path that ends in `/gh`, such as
+  `/opt/homebrew/bin/gh`, which is read as gh. A line continuation is
+  removed first, so `g\` followed by a new line and `h` is gh too. The
+  command that runs gh may hold no `$`, in double quotes or outside them,
+  no brace, no glob character (`*`, `?` or `[`), no leading `~` or `=`,
+  and no redirection. No command in the text may use a pipe, `||`, `&`,
+  `&>`, a subshell, `$(...)`, a backtick, `$'...'` or `$"..."` quoting, a
+  here-document, process substitution, arithmetic, or a shell keyword such
+  as `if`, `then` or `{`. Another command may hold `$NAME`, `${NAME}`, a
+  glob, a leading `~` and a redirection to a file. A gh word inside a
+  quoted argument of another command, as in
+  `git commit -m "use gh pr create"`, makes no write, unless that command
+  runs its arguments, such as `bash`, `sh`, `eval`, `xargs` or `sudo`, or
+  the word is exactly `gh`. Every other command with a gh word is refused
+  with `github::repo::required`, and the refusal suggests a plain
+  `gh ... -R <owner>/<name>` command or the `board call github.` action.
+  So `gh pr view 5 | head`, `gh issue comment 5 -R <owner>/<name> -b "$X"`
+  and a `gh pr create` whose body comes from `$(cat <<'EOF' ...)` are
+  refused in a covered checkout: give the text in single quotes or with
+  `--body-file`, or send it with `board call github.pr-create`.
+
   The mod reads a repository only when every word of the command is one it
   understands: each flag is one gh 2.103.0 lists for that command, no `--`
-  ends the options, no unquoted word is expanded by the shell, no
+  ends the options, no
   `GH_HOST=` stands before `gh`, and `<owner>/<name>` is a plain owner and
   name, whose name is not `.` or `..`. Any other gh write is refused there with `github::repo::required`
   (decision /projects/board/decisions/20261204T1706Z-ce5d). That includes a
@@ -759,14 +783,33 @@ How it reads a command:
   command names before the person approves the command. No git hook runs.
 - The run stops after 5 seconds, and the call then runs.
 
-Commands the mod does not read, so a gh write in them runs unchecked:
+In a checkout no boundary covers, and when board fails, the mod reads a
+command as it did before the allow-list, so a gh write in these runs
+unchecked or is checked against the wrong repository. In a covered
+checkout, each of them is refused as required by the shell rule above.
 
-- gh behind a shell keyword such as `if`, `while` or `!`, behind a wrapper
-  other than `env`, `command`, `exec`, `time` and `nohup` (such as `xargs`
-  or `sudo`), or called by an absolute path such as `/usr/local/bin/gh`.
+- gh behind a shell keyword such as `if`, `then`, `while`, `!` or `{`,
+  behind a wrapper other than `env`, `command`, `exec`, `time` and `nohup`
+  (such as `xargs` or `sudo`), or called by an absolute path such as
+  `/usr/local/bin/gh`.
 - A gh alias, which gh expands after the mod has read the text.
-- A word in ANSI-C quoting (`$'...'`), a command in `bash -c`, `sh -c` or
-  `eval`, and a shell function that calls gh.
+- A word in ANSI-C quoting (`$'...'`), or a quote in a comment inside
+  `$(...)`, which leave the command unparsed.
+- A here-document tag with a backslash or a quote inside it, such as
+  `<<\EOF` or `<<E"OF"`, and a `<<` inside `((...))`, which the reader
+  takes as a here-document that runs to the end of the text and hides
+  the lines after it.
+- Brace expansion, such as `-b {x,-Re/f}`, `"$@"` and `"${a[@]}"`, which
+  become several words, and `&>` and process substitution such as
+  `x<(true)`, after which the reader drops the words that follow. Each
+  can add a second `-R` that gh obeys.
+
+In any checkout, gh run under another name is not read: a name built
+from variables, such as `G=g; H=h; $G$H`, a command in `bash -c` whose gh
+word is built from parts, a script, a shell function or a shell alias
+that calls gh, and a link to gh under another name. Also not read in any
+checkout:
+
 - A default host set in gh's own config, or GH_HOST or GH_REPO set by
   `export` or in the environment: the mod reads only assignments before
   `gh`, so a write it reads as going to a repository on github.com may go

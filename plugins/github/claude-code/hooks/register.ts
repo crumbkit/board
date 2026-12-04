@@ -7,9 +7,10 @@ import { named } from './named'
 // The mod writes nothing. It refuses a Bash call only when it is sure the call
 // writes to GitHub and a boundary covers that destination; when anything it
 // reads fails, the call runs as it would without the mod (README.md says why).
-// In a checkout a boundary covers, a gh write must also name its repository
-// in a form named.ts reads, and is checked against that repository; such a
-// write it cannot read is refused with github::repo::required. Elsewhere,
+// In a checkout a boundary covers, a command with a gh word must also be a
+// plain chain of simple commands (shell.ts), and a gh write must name its
+// repository in a form named.ts reads, and is checked against that
+// repository; any other is refused with github::repo::required. Elsewhere,
 // and when board fails, only the check above runs.
 // It reads the code spans and fenced blocks of an Agent call's prompt by the
 // same rules, and advises the lead and the builder of each covered write,
@@ -65,7 +66,7 @@ function asker($: EngineInterface): (write: Write, dir: string) => Promise<strin
  */
 async function reasons(ask: (write: Write, dir: string) => Promise<string | null>, command: string, first: boolean): Promise<string[]> {
   const found: string[] = []
-  const strict = named(command) ?? []
+  const strict = named(command)
   const checkout = async (write: Write, dir: string) => (await ask({ ...write, repo: undefined }, dir)) !== null
   for (const write of strict) {
     if (write.dir === null || write.repo !== undefined || !(await checkout(write, write.dir))) continue

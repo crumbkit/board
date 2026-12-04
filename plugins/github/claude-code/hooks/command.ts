@@ -30,6 +30,8 @@ export type Write = {
   next: string
   /** true for a gh command the mod does not know, which no form makes readable in a checkout a boundary covers. */
   unknown?: true
+  /** true for a command with a gh word that is not a plain chain of simple commands, or whose gh command holds an expansion, a brace or a redirection. */
+  shape?: true
 }
 
 /**
@@ -489,6 +491,14 @@ export function required(write: Write): string {
   const head =
     `github::repo::required: ${what} to GitHub from a checkout a boundary covers, but the mod cannot read which repository, ` +
     `so it cannot check whether a boundary covers it. It reads ${form}, in one place, with no GH_HOST before gh and only flags gh lists for the command.`
+  if (write.shape) {
+    const board = write.action === 'api' ? 'the `board call github.` action that fits' : `\`${BOARD_COMMAND}${write.action}\``
+    return (
+      `${head} Next: write it as one plain gh command, or a \`&&\` or \`;\` chain of plain commands, whose words are plain, ` +
+      "single-quoted or double-quoted with no `$`, and with no brace, glob, redirection, here-document, pipe, subshell or shell keyword, " +
+      `such as \`gh issue comment 5 -R <owner>/<name> -b 'text'\`, or send it with ${board}.`
+    )
+  }
   if (write.unknown) {
     return `${head} Next: the mod does not read this gh command in a checkout a boundary covers, so run it from a checkout no boundary covers, or ask the owner.`
   }

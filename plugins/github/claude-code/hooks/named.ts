@@ -1,5 +1,7 @@
-import { TEXT, WRAPPERS, ghWrite, move, segments } from './command'
+import { TEXT, WRAPPERS, ghWrite, move } from './command'
 import type { Place, Word, Write } from './command'
+import { chain } from './shell'
+import type { Token } from './shell'
 
 // What the mod reads, in a checkout a boundary covers, as the one repository
 // a gh write names. register.ts refuses a write there unless this reads one,
@@ -199,35 +201,65 @@ const whole = (w: Word) => !w.dynamic || /^"(?:[^"\\]|\\.)*"$/s.test(w.raw)
 /** The plain owner/name a literal word holds, or undefined. */
 const plain = (w: Word | undefined) => (w !== undefined && !w.dynamic && PLAIN.test(w.text) ? w.text : undefined)
 
-/** Each gh write in `source` in order, with `repo` only when the mod reads the one repository it names. Null when it does not parse. */
-export function named(source: string): Write[] | null {
-  if (!/\bgh\b/.test(source)) return []
-  const all = segments(source)
-  if (all === null) return null
+/**
+ * A gh word in a command's text: `gh` or a path ending in `/gh`, standing
+ * alone or after `=`, a quote or a shell operator, as the start of a command
+ * or inside a quoted argument.
+ */
+const GH = /(?:^|[\s;&|()<>'"`={}/])gh(?=$|[\s;&|()<>'"`}])/
+
+/** Commands that run their arguments as a command or a script, so a gh word among them may run. */
+const RUNNERS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'eval', 'source', '.', 'alias', 'xargs', 'sudo', 'doas', 'nice', 'timeout', 'watch', 'parallel', 'ssh'])
+
+/** Whether a word is gh itself: `gh`, or a path that ends in `/gh`. */
+const isGh = (w: Word) => w.text === 'gh' || w.text.endsWith('/gh')
+
+/**
+ * Each gh write in `source` in order, with `repo` only when the mod reads the
+ * one repository it names. A command with no gh word has none. A command
+ * with one that is not a plain chain of simple commands (shell.ts), or whose
+ * gh command holds an expansion, a brace or a redirection, or that hides gh
+ * in a command that runs another, is one write the mod cannot read, marked
+ * `shape`.
+ */
+export function named(source: string): Write[] {
+  if (!GH.test(source.replace(/\\\n/g, ''))) return []
+  const all = chain(source)
+  const shape = (at: Place, words: Word[] = []): Write => ({
+    ...at,
+    action: ghWrite(words, at)?.action ?? 'api',
+    label: 'gh',
+    next: '',
+    unknown: true,
+    shape: true,
+  })
+  if (all === null) return [shape({ cd: '', dir: '' })]
   const found: Write[] = []
   let cd: Place = { cd: '', dir: '' }
-  const outer: Place[] = []
-  for (const segment of all) {
-    const bound = segment.length === 1 ? segment[0]?.raw : undefined
-    if (bound === '(' || bound === ')') {
-      cd = bound === '(' ? (outer.push(cd), cd) : (outer.pop() ?? cd)
-      continue
-    }
-    let words = segment
+  for (const { words: tokens, redirected } of all) {
+    let words: Token[] = tokens
     // GH_REPO and GH_HOST count only as assignments before gh, as the shell passes them to it.
     const env: Word[] = []
     let host = false
-    while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].text))) {
+    while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].raw))) {
       const first = words[0]
       if (first.text.startsWith('GH_REPO=')) env.push({ ...first, text: first.text.slice(8) })
       if (first.text.startsWith('GH_HOST=')) host = true
       words = words.slice(1)
     }
     const head = words[0]
-    if (head === undefined || head.dynamic) continue
-    if (head.text === 'cd') cd = move(cd, words[1])
-    if (head.text !== 'gh') continue
-    found.push(...read(words, cd, env, host))
+    if (head !== undefined && !head.dynamic && isGh(head)) {
+      const gh = [{ ...head, text: 'gh' }, ...words.slice(1)]
+      if (redirected || tokens.some(w => w.dynamic || w.braced)) found.push(shape(cd, gh))
+      else found.push(...read(gh, cd, env, host))
+      continue
+    }
+    const hidden = tokens.some(w => GH.test(w.text))
+    if (tokens.some(isGh) || (hidden && (head === undefined || head.dynamic || RUNNERS.has(head.text)))) {
+      found.push(shape(cd))
+      continue
+    }
+    if (head?.text === 'cd') cd = move(cd, words[1])
   }
   return found
 }

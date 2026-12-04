@@ -105,7 +105,8 @@ test('a git push to a covered repository is refused with the board command, and 
 })
 
 test('gh pr create is refused with github.pr-create carrying the same title and body, here-document and all', async ($, on) => {
-  engine(on, { covers: always })
+  // Only octo/widgets is covered, so the checkout is not, and main's check alone reads the here-document.
+  engine(on, { covers: ({ flags }) => (flags.includes('--repo') ? TO : null) })
   const command = `gh pr create -R octo/widgets --base main --title "Add a gear" --body "$(cat <<'EOF'\nDon't break it.\ngit push\nEOF\n)"`
   expect(await bash($, command)).toContain(
     `Next: run \`board call github.pr-create --title "Add a gear" --body "$(cat <<'EOF'\nDon't break it.\ngit push\nEOF\n)" --base main\`.`,
@@ -295,8 +296,8 @@ const aim = (command: string) => named(command)?.map(w => w.repo ?? 'none')
 /** Review r9's three writes, each naming c/d with a flag that takes a value. */
 const R9 = [
   "gh api -X POST repos/c/d/issues/5/comments --header 'Accept: application/vnd.github+json' -f body=x",
-  'gh release create v2 -R c/d --notes-start-tag "$PREV" --notes x',
-  'gh pr create -R c/d -t T -b B --recover "$F"',
+  'gh release create v2 -R c/d --notes-start-tag v1 --notes x',
+  'gh pr create -R c/d -t T -b B --recover state.json',
 ]
 
 test('in an uncovered checkout, r9 writes naming a covered c/d are refused as on main, and run where no boundary covers c/d', async ($, on) => {
@@ -409,9 +410,9 @@ test('in an uncovered checkout, or where board fails, the same writes run as on 
 const READ = [
   'gh pr edit 5 -R a/b --body x',
   'gh pr edit 5 --repo a/b --body x',
-  'gh pr edit 5 --repo=a/b --body "$(cat body.md)"',
+  'gh pr edit 5 --repo=a/b --body "New body"',
   'gh pr comment https://github.com/a/b/pull/5 -b x',
-  'gh issue comment https://github.com/a/b/issues/5 -b "$MSG"',
+  'gh issue comment https://github.com/a/b/issues/5 -b "A comment"',
   'GH_REPO=a/b gh pr edit 5 --body x',
   'gh api -X PATCH repos/a/b/pulls/5 -f title=x',
   "GH_REPO=a/b gh api -X PATCH 'repos/{owner}/{repo}/pulls/5' -f title=x",
@@ -701,7 +702,7 @@ test('an issue edit relationship flag URL names a second repository, which is ch
   expect(aim('gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/3')).toEqual(['c/d', 'e/f'])
   expect(aim('gh issue edit 5 -R c/d --parent 3')).toEqual(['c/d'])
   expect(aim('gh issue edit 5 -R c/d --parent https://www.github.com/e/f/issues/3')).toEqual(['c/d', 'none'])
-  expect(aim('gh issue edit 5 -R c/d --add-blocked-by "$U"')).toEqual(['c/d', 'none'])
+  expect(aim('gh issue edit 5 -R c/d --add-blocked-by "$U"')).toEqual(['none'])
 })
 
 test('in a covered checkout, a relationship flag URL of a covered repository is refused, and of an uncovered one runs', async ($, on) => {
@@ -822,4 +823,89 @@ test('in a covered checkout, r15 writes the mod cannot read are refused as requi
   expect(ran).toEqual(R15_UNREAD)
   expect(aim('gh api -X POST repos/e/f/issues/1/comments -f body=x')).toEqual(['e/f'])
   expect(aim('gh pr comment 5 -R c/d.e -b x')).toEqual(['c/d.e'])
+})
+
+/** r16's commands that the shell reads differently from a plain chain of simple commands, each touching e/f through gh. */
+const R16_SHAPES = [
+  'gh issue comment 5 -R c/d -b {x,-Re/f}',
+  'gh issue create -R c/d -t {t,--repo=e/f} -b y',
+  'gh issue comment {5,-Re/f} -R c/d -b x',
+  'gh issue comment 5 -R c/d -b x &>/dev/null -R e/f',
+  'gh issue comment 5 -R c/d -b x &>>/dev/null --repo e/f',
+  'set -- x -R e/f; gh issue comment 5 -R c/d -b "$@"',
+  'a=(x -R e/f); gh issue comment 5 -R c/d -b "${a[@]}"',
+  'cat <<\\EOF\nhi\nEOF\ngh issue comment 5 -R e/f -b x',
+  'cat <<E"OF"\nhi\nEOF\ngh issue comment 5 -R e/f -b x',
+  '(( x = 1 << 2 ))\ngh issue comment 5 -R e/f -b x',
+  "echo $'it\\'s'; gh issue comment 5 -R e/f -b x",
+  "echo $(true # it's\n); gh issue comment 5 -R e/f -b x",
+  'if true; then gh issue comment 5 -R e/f -b x; fi',
+  '{ gh issue comment 5 -R e/f -b x; }',
+  'gh issue comment 5 -R c/d -b x<(true) -R e/f',
+  'gh issue comment 5 -R c/d -b =(true) -R e/f',
+  'gh api -X POST repos/c/d/issues/1/comments -f {body=x,--hostname=h}',
+  'gh issue comment 5 -R c/d -b "$X"',
+  'gh issue comment 5 -R c/d -b x 2>/dev/null',
+  'gh issue comment 5 -R c/d -b x* ',
+  'gh pr view 5 | gh issue comment 5 -R c/d -b x',
+  'true || gh issue comment 5 -R c/d -b x',
+  'xargs gh issue comment 5 -R c/d -b < list',
+  'bash -c "gh issue comment 5 -R e/f -b x"',
+  'G=gh; "$G" issue comment 5 -R e/f -b x',
+]
+
+test('in a covered checkout, a gh command that is not a plain chain of simple commands is refused as required, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  for (const command of R16_SHAPES) {
+    expect([command, aim(command)?.includes('none')]).toEqual([command, true])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: .* Next: write it as /)])
+  }
+  answer.covers = where(false, 'e/f')
+  for (const command of R16_SHAPES) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R16_SHAPES)
+})
+
+test('the shape refusal suggests a plain gh command with -R or board github', async ($, on) => {
+  engine(on, { covers: where(true) })
+  const reason = await bash($, 'gh issue comment 5 -R c/d -b "$X"')
+  expect(reason).toContain("Next: write it as one plain gh command, or a `&&` or `;` chain of plain commands")
+  expect(reason).toContain("such as `gh issue comment 5 -R <owner>/<name> -b 'text'`")
+  expect(reason).toContain('or send it with `board call github.comment`')
+})
+
+test('in a covered checkout, plain commands and plain && and ; chains are still read, and gh inside a quoted argument of another command is no write', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'e/f') }
+  const { ran } = engine(on, answer)
+  expect(aim("gh pr create -R c/d -t x -b 'y z'")).toEqual(['c/d'])
+  expect(aim('gh pr create -R c/d -t "x y" -b z')).toEqual(['c/d'])
+  expect(aim('cd x && gh pr view 5')).toEqual([])
+  expect(aim('cd x; gh pr view 5; gh issue comment 5 -R c/d -b x')).toEqual(['c/d'])
+  expect(aim('gh issue comment 5 -R c/d \\\n  -b x')).toEqual(['c/d'])
+  expect(aim('git commit -m "use gh pr create" && echo \'gh issue comment 5 -R e/f\'')).toEqual([])
+  expect(aim('cd "$HOME/x" && gh pr view 5')).toEqual([])
+  expect(aim('echo hi > out.txt\ngh pr view 5')).toEqual([])
+  const plain = [
+    "gh pr create -R c/d -t x -b 'y z'",
+    'cd x && gh pr view 5',
+    'cd x; gh pr view 5; gh issue comment 5 -R c/d -b x',
+    'git commit -m "use gh pr create" && echo \'gh issue comment 5 -R e/f\'',
+  ]
+  for (const command of plain) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(plain)
+})
+
+test('in a covered checkout, gh named by a path or split by a line continuation is read as gh', async ($, on) => {
+  engine(on, { covers: where(true, 'e/f') })
+  for (const command of ['/opt/homebrew/bin/gh issue comment 5 -R e/f -b x', 'g\\\nh issue comment 5 -R e/f -b x']) {
+    expect([command, aim(command)]).toEqual([command, ['e/f']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringContaining('to github:e/f, which a boundary')])
+  }
+})
+
+test('a command with gh that the shell reader cannot parse is one unread write, never no writes', () => {
+  expect(named("echo $'it\\'s'; gh issue comment 5 -R e/f -b x")).toEqual([
+    expect.objectContaining({ cd: '', dir: '', unknown: true, shape: true }),
+  ])
+  expect(named("echo $'it\\'s'")).toEqual([])
 })

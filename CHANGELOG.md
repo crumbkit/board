@@ -15,33 +15,35 @@
   request with the same number in another repository. Scripts that call
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
-  `github::repo::unchecked` and goes on. The board-github Claude
-  Code mod checks every write as before. In a checkout a boundary covers,
-  a gh write must also name its repository in one place on an
-  allow-list: `-R <owner>/<name>` or `--repo <owner>/<name>`, a
-  `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL,
-  `GH_REPO=<owner>/<name>` as an assignment before `gh`, a `gh api
-  repos/<owner>/<name>/...` path, `repos/{owner}/{repo}/...` with
-  `GH_REPO=`, or `gh repo edit <owner>/<name>`, with only flags gh lists
-  for the command, no `--`, no unquoted expansion and no `GH_HOST=`
-  before `gh`. It is then checked against that repository. Any other gh
-  write there, including one that names no repository, a `gh api` write
-  to another path and a `gh api graphql` call whose query may hold a
-  mutation, is refused with `github::repo::required`, and so is a gh
-  command the mod does not know to be a read or one of those writes. A
-  command that writes only some content, such as `gh repo edit`, counts as
-  a write when any flag on it may carry free text, and an issue URL in
-  a relationship flag of `gh issue edit`, `gh issue create` or
-  `gh issue close --duplicate-of` is checked as its repository; a
-  `gh api` path with a `.` or `..` segment or a `%`, `.` or `..` as a
-  repository name,
-  a value with a comma, a URL with text after the number, several issues
-  that are not all numbers or all URLs of one repository, and
-  `gh --version` followed by anything are refused.
-  A help call, a gh user alias and an extension are refused there too. In a
-  checkout no
-  boundary covers, and when board is missing or fails, the mod runs as
-  before.
+  `github::repo::unchecked` and goes on.
+- The board-github Claude Code mod checks every write as before. In a
+  checkout a boundary covers, a Bash command that holds a gh word must
+  also be one simple command, or simple commands joined by `&&`, `;` or
+  line ends, with every word plain, single-quoted or double-quoted. The
+  command that runs gh may hold no `$`, brace, glob or redirection, and
+  no command may use a pipe, `||`, a subshell, `$(...)`, a here-document
+  or a shell keyword. A gh write there must then name its repository in
+  one place on an allow-list: `-R <owner>/<name>` or
+  `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>`
+  or `/issues/<n>` URL, `GH_REPO=<owner>/<name>` as an assignment before
+  `gh`, a `gh api repos/<owner>/<name>/...` path, a quoted
+  `'repos/{owner}/{repo}/...'` with `GH_REPO=`, or
+  `gh repo edit <owner>/<name>`, with only flags gh lists for the
+  command, no `--` and no `GH_HOST=` before `gh`. It is then checked
+  against that repository. A command that writes only some content, such
+  as `gh repo edit`, counts as a write when any flag on it may carry free
+  text. An issue URL in a relationship flag of `gh issue edit`,
+  `gh issue create` or `gh issue close` is checked as its own repository.
+  Every other command with a gh word there is refused with
+  `github::repo::required`. That includes a write that names no
+  repository, a `gh api` write to another path or to a path with a `.`
+  or `..` segment or a `%`, a `gh api graphql` call whose query may hold a
+  mutation, `.` or `..` as a repository name, a relationship value with a
+  comma or with text after the number, several issues that are not all
+  numbers or all URLs of one repository, `gh --version` followed by
+  anything, a help call, a gh user alias or extension, and any gh command
+  the mod does not know to be a read. In a checkout no boundary covers,
+  and when board is missing or fails, the mod runs as before.
 - CI and the release's install check run a gitleaks built from the pinned
   8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
   gitleaks' release archive. The archive's build runs RE2 compiled to
