@@ -82,7 +82,7 @@ fn pr_edit_comment_and_merge_naming_no_repository_are_refused_unnamed_and_with_t
     for capability in ["pr-edit", "comment", "merge"] {
         let desk = Desk::new();
         let flags = unaimed(&desk, capability);
-        let document = refused_as(&desk, capability, &flags, "github::repo::not_named");
+        let document = refused_as(&desk, capability, &flags, "github::repo::required");
         let hint = document["recovery"]["text"].as_str().unwrap_or_default();
         assert!(
             hint.contains("--change /changes/<name>") && hint.contains("--repo <owner>/<name>"),
@@ -262,7 +262,7 @@ fn a_change_on_no_mount_names_no_repository_and_is_refused_unnamed_and_with_repo
     ];
     let desk = lever_mounted(None);
     desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
-    let document = refused_as(&desk, "pr-edit", &flags, "github::repo::not_named");
+    let document = refused_as(&desk, "pr-edit", &flags, "github::repo::required");
     assert_eq!(document["fields"]["change"], CHANGE, "{document}");
 
     sends(&desk, "pr-edit", &with(&flags, &["--repo", REPO]));

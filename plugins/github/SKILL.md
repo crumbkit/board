@@ -36,7 +36,7 @@ add `--personal` after `board`.
 - Change a pull request, comment or open an issue: `pr-edit`, `comment`,
   `issue-create`. `pr-edit`, `comment` and `merge` need `--change
   /changes/<name>` or `--repo <owner>/<name>`; without either they refuse
-  with `github::repo::not_named`. From a checkout of another
+  with `github::repo::required`. From a checkout of another
   repository than the one named, they refuse with
   `github::repo::differs`; run them again from the right checkout.
 - Tag a release once it is approved and merged: `board github tag`. It

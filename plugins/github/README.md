@@ -193,7 +193,7 @@ result it recorded.
 - `pr-edit`, `comment` and `merge` name a pull request by number alone and
   send it to the checkout's repository, so each call names the repository
   it means with `--change`, `--repo` or both. A call with neither is
-  refused with `github::repo::not_named`. With `--change`, the route
+  refused with `github::repo::required`. With `--change`, the route
   reads the change's mount in the board the command runs in, and the
   GitHub repository of that mount's checkout; with `--repo`, it takes that
   repository; given both, they must name the same one. When the repository
@@ -388,7 +388,7 @@ Refusals:
   repository.
 - `github::push::failed`: git refused the push, such as a branch that is
   behind. The crossing passed and keeps no result.
-- `github::repo::not_named`: `pr-edit`, `comment` or `merge` was
+- `github::repo::required`: `pr-edit`, `comment` or `merge` was
   given neither `--change` nor `--repo`, or a change on no mount and no
   `--repo`, so Board cannot tell which repository the pull request is in.
   `fields` names the `capability` and the `change`; the hint says to pass

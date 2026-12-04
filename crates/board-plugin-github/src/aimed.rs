@@ -17,7 +17,7 @@ use crate::remote;
 use crate::repin::Mount;
 
 /// The refusal when nothing names the repository a route means.
-const NOT_NAMED: &str = "github::repo::not_named";
+const REQUIRED: &str = "github::repo::required";
 /// The refusal when the repository named is not the checkout's.
 const DIFFERS: &str = "github::repo::differs";
 /// The warning when the change's repository cannot be read here.
@@ -61,7 +61,7 @@ enum Mounted {
 }
 
 /// For `pr-edit`, `comment` and a `merge` with no change: refuses with
-/// [`NOT_NAMED`] when `aim` gives neither a change nor a repository, before
+/// [`REQUIRED`] when `aim` gives neither a change nor a repository, before
 /// anything is read, then as [`same`] does, with the change read from the
 /// board the command runs in.
 pub(crate) fn guard(
@@ -128,7 +128,7 @@ pub(crate) fn for_ci(
 /// `mount` is the mount the change in `aim` records in `board`. A change and
 /// a `--repo` naming different repositories are refused the same way. A
 /// change on no mount, or on `/`, names no repository; given no `--repo`,
-/// it is refused with [`NOT_NAMED`] when `unnamed` says so. When the mount
+/// it is refused with [`REQUIRED`] when `unnamed` says so. When the mount
 /// cannot be read here, or its origin is not on GitHub, it warns with
 /// [`UNCHECKED`] and goes on with `--repo` alone.
 fn same(
@@ -223,13 +223,13 @@ fn differs(
     }
 }
 
-/// [`NOT_NAMED`] for `capability`, told `aim`, saying `why`.
+/// [`REQUIRED`] for `capability`, told `aim`, saying `why`.
 fn unnamed(capability: &str, aim: Aim<'_>, why: &str) -> PluginError {
     let mut fields = Map::new();
     fields.insert("capability".to_owned(), json!(capability));
     fields.insert("change".to_owned(), json!(aim.change));
     PluginError {
-        code: NOT_NAMED.to_owned(),
+        code: REQUIRED.to_owned(),
         message: format!("{why}; nothing reached GitHub"),
         fields,
         hint: Some(

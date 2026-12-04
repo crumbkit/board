@@ -5,7 +5,7 @@
 - `github pr-edit`, `github comment` and `github merge` must name the
   repository they mean, with `--change /changes/<name>`, a new
   `--repo <owner>/<name>`, or both. A call with neither is refused with
-  `github::repo::not_named`. A call whose change's mount checks out,
+  `github::repo::required`. A call whose change's mount checks out,
   or whose `--repo` names, another GitHub repository than the checkout the
   command runs in is refused with `github::repo::differs`, naming
   both repositories; `github ci --change` is refused the same way. Both
