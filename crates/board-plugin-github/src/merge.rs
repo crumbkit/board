@@ -482,9 +482,6 @@ fn only_pull(
     })
 }
 
-/// What a change records that merge and ci read: its head commit, if any,
-/// its pull requests, its mount in the board that holds it, and its suite,
-/// if any.
 /// The change at `path` once the repository its mount checks out is the
 /// checkout's and its land gate passes. The repository check comes first,
 /// so a change of another repository is refused as such; a change `board`
@@ -508,6 +505,9 @@ fn gated_change(
     Ok(recorded)
 }
 
+/// What a change records that merge and ci read: its head commit, if any,
+/// its pull requests, its mount in the board that holds it, and its suite,
+/// if any.
 type Recorded = (Option<String>, Vec<String>, Mount, Option<String>);
 
 /// What the change at `path` records.
