@@ -62,11 +62,20 @@ pub struct ReleaseRow {
 }
 
 /// The board-side steps of each release that has any, oldest first.
-pub const RELEASE_ROWS: &[ReleaseRow] = &[ReleaseRow {
-    release: "0.1.8",
-    enable: &["rules", "changes", "github"],
-    migrate: &[("github.migrate", r#"{"apply": true}"#)],
-}];
+pub const RELEASE_ROWS: &[ReleaseRow] = &[
+    ReleaseRow {
+        release: "0.1.8",
+        enable: &["rules", "changes", "github"],
+        migrate: &[("github.migrate", r#"{"apply": true}"#)],
+    },
+    // The handoff skill, installed on every machine, reads its steps from
+    // the workflow plugin, which 0.1.11 is the first release to ship.
+    ReleaseRow {
+        release: "0.1.11",
+        enable: &["workflow"],
+        migrate: &[],
+    },
+];
 
 /// Whether this machine runs the newest release, a newer one exists, or
 /// the running Board is below the board's `min_board`.

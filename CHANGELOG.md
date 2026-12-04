@@ -13,6 +13,11 @@
   the change's mount cannot be read, the call warns with
   `github::repository::unchecked` and goes on as before.
 
+- `board upgrade apply` enables the `workflow` plugin on a board whose
+  `min_board` is below 0.1.11, the first release that ships it, because
+  the handoff skill reads its steps from `workflow`. No board needs a
+  manual `board plugin enable workflow`. A board already at 0.1.11 gets
+  no enable, and a rerun enables nothing more.
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own
