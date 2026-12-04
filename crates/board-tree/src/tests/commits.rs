@@ -101,8 +101,9 @@ fn branch(scenario: &Scenario) -> String {
 ///
 /// The test asserts that the refusal comes no earlier than the deadline. It
 /// asserts no upper bound, because a loaded runner can delay any step past
-/// one; a put that never gave up would never return, and nextest would
-/// report the test as hung.
+/// one. A put that never gave up would stall the run until the CI job's
+/// timeout stops it, since nextest's default profile does not end a slow
+/// test here, and a put that gave up late but did return is not caught.
 #[test]
 fn a_branch_lock_held_past_the_deadline_is_locked_and_leaves_the_index_alone() {
     let scenario = identified();
@@ -118,8 +119,11 @@ fn a_branch_lock_held_past_the_deadline_is_locked_and_leaves_the_index_alone() {
         .unwrap()
         .unwrap();
     let error = repository.finish_commit(&lock, staged).unwrap_err();
-    assert!(started.elapsed() >= wait, "refused before the deadline");
     assert!(matches!(error, WriteError::Locked { .. }), "{error}");
+    assert!(
+        started.elapsed() >= wait,
+        "refused before the deadline: {error}"
+    );
     assert_eq!(error.code(), Code::PutLocked);
     assert!(error.to_string().contains(".lock"), "{error}");
     assert_eq!(scenario.head().unwrap().id, parent);
