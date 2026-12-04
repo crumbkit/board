@@ -332,8 +332,8 @@ def f(input):
     assert_eq!(ended.code(), "board::plugin::run_deadline");
 }
 
-/// Plugin code that nests a list `levels` deep in `x`, then runs `then` on
-/// line 5.
+/// A plugin's starlark source that nests a list `levels` deep in `x`, then
+/// runs `then` on line 5.
 fn nested(levels: usize, then: &str) -> String {
     format!(
         "def f(input):\n    x = []\n    for i in range({levels}):\n        x = [x]\n    {then}\n    return {{}}\n"

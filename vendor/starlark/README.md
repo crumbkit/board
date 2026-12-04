@@ -15,7 +15,7 @@ licensed under the Apache License, Version 2.0, whose text is in
 Board changed these copies. Each changed file is one that a patch in
 `patches/` touches, and the patches are the full record of the changes:
 
-- `patches/trim.diff` removes what plugin code must not reach, caps
+- `patches/trim.diff` removes what a plugin must not reach, caps
   repetition, and adds `starlark::any::HostState` with one
   `unsafe impl ProvidesStaticType`.
 - `patches/cap.diff` adds `starlark::values::memory_limit`, a byte budget

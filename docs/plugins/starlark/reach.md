@@ -1,10 +1,10 @@
-# What plugin code reaches, and its review
+# What a plugin reaches, and its review
 
 This file holds detail for docs/plugins/starlark.md.
 
 ## Reach
 
-Plugin code never signs, sees no credential, and never reads or writes a
+A plugin never signs, sees no credential, and never reads or writes a
 path with a `.board` segment, under `/effects/` or `/orders/`, or under the
 `effects/` or `orders/` folder at the root of a mount, such as
 `/repos/team/effects/` (`board::plugin::protected`). Segments compare

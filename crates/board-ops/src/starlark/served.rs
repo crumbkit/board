@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
 use board_plugin::Target;
-use board_plugin_code::{Ask, Refusal, Serve};
+use board_plugin_runtime::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
 
 use crate::{Absent, Host, Limit, literal};

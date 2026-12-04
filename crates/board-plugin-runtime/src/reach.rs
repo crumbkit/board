@@ -1,5 +1,5 @@
 //! What every plugin's code may reach (docs/plugins/starlark.md, Reach).
-//! Plugin code never reads or writes under a `.board/` folder, `/effects/`
+//! A plugin never reads or writes under a `.board/` folder, `/effects/`
 //! or `/orders/`, and writes only the record types the plugin may write
 //! (its plugin's own types and those its record declares in `writes`),
 //! plus anything under its own `/plugins/<name>/data/`. Both checks catch a
@@ -9,7 +9,7 @@
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReachError {
     #[error(
-        "plugin code may not read or write {path}: it never reaches .board/, /effects/ or /orders/"
+        "a plugin may not read or write {path}: it never reaches .board/, /effects/ or /orders/"
     )]
     Path { path: String },
     #[error(
@@ -40,7 +40,7 @@ impl ReachError {
     }
 }
 
-/// Whether plugin code never reaches `path`: a path with a `.board` segment, or under
+/// Whether a plugin never reaches `path`: a path with a `.board` segment, or under
 /// `/effects` or `/orders`, or under the `effects` or `orders` folder of a
 /// board mounted at one of `mounts`, such as `/repos/team/effects/a`.
 /// Segments compare without case, since a case-insensitive file system
@@ -74,19 +74,19 @@ pub fn protected(path: &str, mounts: &[String]) -> bool {
         })
 }
 
-/// The reach of one run of the plugin code `name`, which may write the
+/// The reach of one run of the plugin `name`, which may write the
 /// types `writes`: its plugin's own types and those its record declares.
 #[derive(Clone, Debug)]
 pub struct Reach {
     pub name: String,
     pub writes: Vec<String>,
     /// The logical path of each board or repository mounted in this one,
-    /// whose own `effects` and `orders` folders plugin code never reaches either.
+    /// whose own `effects` and `orders` folders a plugin never reaches either.
     pub mounts: Vec<String>,
 }
 
 impl Reach {
-    /// Whether the plugin code may read `path`.
+    /// Whether the plugin may read `path`.
     pub fn read(&self, path: &str) -> Result<(), ReachError> {
         if protected(path, &self.mounts) {
             return Err(ReachError::Path {
@@ -96,7 +96,7 @@ impl Reach {
         Ok(())
     }
 
-    /// Whether the plugin code may write a `record_type` record at `path`.
+    /// Whether the plugin may write a `record_type` record at `path`.
     pub fn write(&self, path: &str, record_type: &str) -> Result<(), ReachError> {
         self.read(path)?;
         if self.own(path) || self.writes.iter().any(|t| t == record_type) {

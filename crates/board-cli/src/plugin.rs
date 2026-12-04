@@ -150,9 +150,9 @@ pub(crate) fn plugin(
         }
         PluginCommand::List { page } => match board.plugin_list(context.plugins.as_deref()) {
             Ok(mut report) => with_plugins(context, printer, |plugins, printer| {
-                match board.plugin_codes(plugins) {
-                    Ok(codes) => {
-                        report.coded(codes);
+                match board.starlark_plugins(plugins) {
+                    Ok(starlark_plugins) => {
+                        report.coded(starlark_plugins);
                         render::plugin_list(printer, &report, &page)
                     }
                     Err(refusal) => render::refused(printer, *refusal),

@@ -169,7 +169,7 @@ pub const NOT_REPRODUCED: [(Code, &str); 41] = [
     (
         Code::PluginRunHostData,
         "a run must be handed more than 32 MiB of records, too large a board for these checks; \
-         board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it",
+         board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it",
     ),
     (
         Code::PluginCustomised,
