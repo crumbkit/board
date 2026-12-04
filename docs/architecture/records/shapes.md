@@ -73,14 +73,13 @@ needs to know.
 
 16. A reference field that must name a file in the record's own board
     carries `"x-board-local": true` beside `format: board-ref`, on `items`
-    for a list, as on `foreign/ref/v1`'s `board`. The record stays
+    for a list, as on `tasks/task/v3`'s `refs`. The record stays
     valid, and `board check` and `board put` mark it degraded with
     `board::ref::through_mount` when such a reference resolves through a
     mount, naming the field and the mount. That code is one of
     `TREE_CODES`, so a plugin still reads the record, as it reads one with
     a dangling reference. A crossing between boards is an exchange message
-    (docs/guide/exchange.md), and the record names its own copy. A task
-    tracks another board's task through a local `foreign/ref/v1`.
+    (docs/guide/exchange.md), and the record names its own copy.
 
 `xtask/tests/shapes.rs` checks rules 1, 2, 5, 10, 11, 12 and 14 on every
 committed record schema. It lists the schemas that break rules 1 to 12
@@ -128,8 +127,7 @@ Built-in plugins generate schemas from structs with schemars, through
   out. Both are always inlined.
 - `Prose`, `Date`, `Timestamp`, `Url`, `Digest`, `Glob`, `LogicalGlob`, `Summary`,
   `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `Subject`, `TypeName`,
-  `PathKey`, `PathTemplate`, `Pattern`, `WorkspaceId`, `HostPath`, `Cron`, `Duration`,
-  `TimeZone` and `CallName` are shared string
+  `PathKey`, `PathTemplate`, `Pattern` and `HostPath` are shared string
   shapes, and `Actor` and `Pinned` are shared object shapes. A `String` field takes one with
   `#[schemars(with = "Prose")]`, and a `urls` field with `#[schemars(with = "Vec<Url>")]`. `Digest` is `sha256:` and 64
   lowercase hex digits, such as an effect's id in a record. `Glob` is an SQLite GLOB pattern, which a
@@ -149,7 +147,7 @@ Built-in plugins generate schemas from structs with schemars, through
   placeholder, where a reference cannot go, such as the key of an object. `PathTemplate` is a logical path that
   may hold `{name}` placeholders, which its reader fills in. `Pattern` is a regular
   expression in Rust's regex syntax, which only its reader compiles.
-  `WorkspaceId` is an mxv workspace's id, 32 lowercase hex digits. `Remote` is a
+  `Remote` is a
   repository's identity form, as a `board/repo/v2` record holds it, such as
   `crumbkit/board` or `gitlab.com/example-org/app`.
 - `Actor` is who wrote or acted: `{session, program, person, agent}`, each part

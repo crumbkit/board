@@ -42,9 +42,6 @@ changes.plan-amend disabled Write a new plan version that only adds text under t
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.
 evals.open disabled The evals not concluded or abandoned, here and in mounted boards.
 evals.migrate disabled Move each eval's decision text to informs, and set decision to the one decision record of this board that names the eval in its refs, when there is one. apply writes every line in one commit with a Board-Bulk trailer; without it nothing is written.
-foreign.add disabled Write a foreign reference at /foreign/<slug> after the boundary checks its title and slug. A target in a mounted board is named by its repository and id.
-foreign.resolve disabled What each foreign reference stands for, read live through the mount of its board: its state, the path read, and the far record's title and status.
-foreign.list disabled Each foreign reference with its target, its resolved row and how many local records name it.
 github.ref disabled Write the record of a pull request or issue, asking gh which it is and its title, or report the record already there without asking.
 github.push disabled Push the branch checked out to origin, once the boundary passes its name and each commit it would send.
 github.pr-create disabled Push the branch checked out and open a pull request from it, once the boundary passes the commits, title and body in one check, write the pull request's record and attach it to its change.
@@ -64,7 +61,6 @@ handoff.show disabled Print the current record of a kind for a subject, and a ro
 handoff.list disabled List the current records, by subject, kind and role; --all adds the superseded ones.
 handoff.adopt disabled Give existing Markdown files the handoff frontmatter where they lie, keeping each body byte for byte; the newest handoff per subject and role becomes current. --dry-run only prints.
 jira.ref disabled Write the issue at /jira/<site>/<key> with its title, read once through acli, unless a record is already there.
-map.check disabled What a reader would see as broken in a map: labels over labels, marks or region titles, labels off the sheet or outside their region, lines through labels or marks, lines leaving an item at nearly one angle, overlapping marks, and labels or notes nearer another mark or line than their own. Each finding gives the box estimated for each text it names; findings the map accepts are counted apart.
 notes.add disabled Sync the notes repo, append text under a `## HH:MM` heading to today's daily note or a topic's note, commit it and push it.
 notes.daily disabled Sync the notes repo and print a day's daily note, unless the note is private.
 orders.verify disabled An order and its context, when the owner's key signed it and it has not expired; otherwise the reason it cannot be trusted.
@@ -73,12 +69,6 @@ orders.sign disabled Show the owner an order in the signing window and, once the
 orders.signers disabled Board's allowed signers file with each key of the attention allowed signers file merged in for orders, which the owner reads and writes to Board's file themselves. It writes neither file.
 params.get disabled A calibrated value for a scope, or its heuristic's default and why the default applies.
 params.due disabled The values an agent should derive again, oldest first: those on the default, those readers cannot use, those whose latest check failed, and those older than their recheck_after in calendar days.
-places.attach disabled Write the join of an mxv workspace on this machine to a change, at /places/<machine>/<workspace>/changes/<change-name>, with the workspace's id from mxv. The workspace is the one --workspace names, or the one that holds the caller's directory.
-places.attach-project disabled Write the join of an mxv workspace on this machine to a project, at /places/<machine>/<workspace>/projects/<name>, with the workspace's id from mxv. The project is a projects/project/v1 record at /projects/<name>.md or a folder at /projects/<name>/. The workspace is found as attach finds it.
-places.detach disabled Remove the join of an mxv workspace on this machine to a change. With --workspace it runs no mxv.
-places.detach-project disabled Remove the join of an mxv workspace on this machine to a project. With --workspace it runs no mxv.
-places.here disabled Name this machine, the mxv workspace that holds the caller's directory, its id, and its change and project joins. Outside every workspace the workspace is null. It writes nothing.
-places.list disabled List every machine's change and project joins, or one machine's with --machine, or one project's with --project, each with its machine, its change's title and phase or its project's title and status, and the workspace's status: live, replaced, archived, gone or unknown from this machine's mxv, and unknown for another machine's. Joins of archived workspaces are left out unless --archived is given. It writes nothing.
 plans.open disabled The questions under a path whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.
 plans.answer disabled Record the owner's answer to an open question. The answer is what marks the question answered; the question's content is left unchanged. The same option and words again succeed with outcome already_answered and write nothing. A different answer replaces the current answer and keeps it in the record's earlier list.
 plans.withdraw disabled Withdraw an open question that no answer names, with the reason, so that plans.open stops listing it.
@@ -98,3 +88,13 @@ priorities.move disabled Move an entry to another rank in its horizon.
 priorities.drop disabled Remove an entry.
 priorities.confirm disabled Record that the owner confirmed an entry, or every entry, today.
 projects.list disabled Each project in this board and the boards it mounts, with its board, status and reason, parent, realm, repositories, counts and last activity.
+projects.show disabled One project with its ancestors, children, repositories and their mounts, task trees, waiting questions, decisions, answers and other records; a section Board cannot fill is {unavailable: <code>}.
+projects.new disabled Write a project at /projects/<name>.md with a one-line README.md in its tasks, decisions, questions, evals and skills folders, in one commit.
+projects.edit disabled Set a project's title, status and reason, parent, repositories or root tasks, keeping its body as it is.
+projects.check disabled List folders under /projects/ with no project record, v2 project tasks, listed tasks that have a parent, tasks two projects list and parent cycles; exits 1 when it lists any.
+projects.migrate disabled Propose a project record for each v2 project task and pointer under /projects/, store the proposal with --out, and apply an edited one with --plan <path> --yes, one bulk commit per repository.
+prompts.get disabled Read one prompt at its pin and render its body and runs_in with the input values given on stdin.
+prompts.list disabled List the prompts in the board's own tree and the marked repos the caller's remote chooses, at their pins, by repo then title.
+requests.thread disabled Every version of the effect's request, oldest first, with its answer, and the owner's replies to them, oldest first.
+requests.threads disabled The thread of every request with a pending version, as `thread` returns it, ordered by board, plugin, op and path.
+review.run disabled Review the range or pinned record a brief names with the agent the BOARD_REVIEW_AGENT variable names, and write the report beside the brief.

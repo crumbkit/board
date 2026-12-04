@@ -80,6 +80,9 @@ const NO_COMMIT: &str = "the fixture board has no commit of its own, so its sync
 const NO_HOME: &str = "the example names a clone in the home directory, and the example runs have no HOME; tests.rs runs it with one";
 /// tests/repo.rs runs `repo add --from` in a clone with a hosted origin.
 const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its origin, which names no repository; tests/repo.rs runs `repo add --from` on a clone with a hosted one";
+/// No built-in plugin ships starlark code, so `plugin copy` has nothing to
+/// copy; `plugin_starlark.rs` registers a shipped plugin and copies it.
+const NO_SHIPPED_CODE: &str = "no built-in plugin ships starlark code, so the copy refuses; plugin_starlark.rs copies a shipped plugin it registers";
 /// `upgrade check` asks github.com for the newest release, and both name
 /// this machine and today; tests/upgrade.rs here runs them with a fixed
 /// machine and a release cache.
@@ -145,6 +148,12 @@ const ALLOW: &[Allow] = &[
         "timing check",
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
+    ),
+    Allow::example("plugin copy", &["--name", "tasks"], NO_SHIPPED_CODE),
+    Allow::example(
+        "plugin copy",
+        &["--name", "tasks", "--json"],
+        NO_SHIPPED_CODE,
     ),
     Allow::example("serve", &[], SERVES),
     Allow::example("serve", &["--idle", "2m"], SERVES),

@@ -129,7 +129,7 @@ fn manifest() -> Value {
             capability(
                 "show",
                 "One project with its ancestors, children, repositories and their mounts, task \
-                 trees, waiting questions, decisions, answers, workspaces and other records; a \
+                 trees, waiting questions, decisions, answers and other records; a \
                  section Board cannot fill is {unavailable: <code>}.",
                 schema_of::<show::Input>(settings()),
                 schema_of::<show::Output>(settings().for_serialize()),

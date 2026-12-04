@@ -76,12 +76,7 @@ fn the_schema_refuses_unknown_fields_keeps_out_of_shares_and_holds_covers_local(
         (&covered["x-board-local"], &covered["x-board-type"]),
         (
             &json!(true),
-            &json!([
-                "changes/change/v2",
-                "tasks/task/v2",
-                "tasks/task/v3",
-                "foreign/ref/v1"
-            ])
+            &json!(["changes/change/v2", "tasks/task/v2", "tasks/task/v3"])
         )
     );
 }

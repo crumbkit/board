@@ -2,7 +2,7 @@
 
 This file holds detail for docs/plugins.md about how Board calls compiled-in
 plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
-[`foreign`](built-in/foreign.md), `github`, [`handoff`](built-in/handoff.md), `jira`, [`map`](built-in/map.md), `notes`, `params`, `places`, [`preferences`](built-in/preferences/README.md), [`priorities`](built-in/priorities.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, [`schedules`](built-in/schedules/README.md), `service-map`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), [`workflow`](built-in/workflow/README.md), `changes` and
+`github`, [`handoff`](built-in/handoff.md), `jira`, `notes`, `params`, [`preferences`](built-in/preferences/README.md), [`priorities`](built-in/priorities.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), [`workflow`](built-in/workflow/README.md), `changes` and
 [`requests`](built-in/requests.md) are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
@@ -28,7 +28,7 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, 
     each capability and the plugin's own types. A plugin that gives one
     calls `board_ops::run_shipped` from `call`, which runs the board's copy
     when the board holds one, else the shipped code
-    (docs/plugins/starlark.md). `schedules` does; the others return none.
+    (docs/plugins/starlark.md). No built-in plugin gives one yet.
 - `Host`, what Board offers during a call:
   - `query(sql, limit)` runs SQL as `board query` does, with the caller's
     index cache. `Limit::rows(n)` takes 1 to 10,000 rows; `Limit::ALL` every

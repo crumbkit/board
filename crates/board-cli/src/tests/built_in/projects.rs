@@ -2,9 +2,8 @@
 //! not commit and mounts a second board at /repos/notes, whose clone's
 //! origin names its repository: `list` gives the projects of both boards
 //! with each one's realm, `show` gives one project with everything that
-//! belongs to it, a root task that stands for a far task reads that task
-//! through its foreign reference with record ids off and on, and `board
-//! check` holds a project's references to its own board.
+//! belongs to it, with record ids off and on, and `board check` holds a
+//! project's references to its own board.
 
 use super::*;
 
@@ -78,7 +77,7 @@ struct Boards {
 
 impl Boards {
     fn new() -> Self {
-        Self::enabling(&["tasks", "foreign", "plans", "projects"])
+        Self::enabling(&["tasks", "plans", "projects"])
     }
 
     fn enabling(plugins: &[&str]) -> Self {
@@ -102,7 +101,7 @@ impl Boards {
 
     /// Writes the personal board's projects, tasks and plans records: a
     /// three-level tree home > board > board-app, where board lists two
-    /// root tasks, one of which stands for the far task.
+    /// root tasks.
     fn seed(&self) {
         let personal = &self.personal;
         personal
@@ -137,12 +136,6 @@ impl Boards {
                 "repositories/octo/notes.json",
                 &json!({"$type": "board/repo/v2", "remote": "octo/notes"}).to_string(),
             )
-            .write(
-                "foreign/release.json",
-                &json!({"$type": "foreign/ref/v1", "title": "Release",
-                    "board": "/repositories/octo/notes", "id": ID})
-                .to_string(),
-            )
             .write("tasks/ship.md", &task("Ship projects", "open", &json!({})))
             .write(
                 "tasks/ship-list.md",
@@ -154,11 +147,7 @@ impl Boards {
             )
             .write(
                 "tasks/track.md",
-                &task(
-                    "Track the release",
-                    "open",
-                    &json!({"stands_for": "/foreign/release"}),
-                ),
+                &task("Track the release", "open", &json!({})),
             )
             .write(
                 "projects/board/questions/waiting.json",
@@ -239,14 +228,6 @@ impl Boards {
             .collect()
     }
 
-    /// The row `show` gives for the stand-in /tasks/track.md.
-    fn track(&self) -> Value {
-        (self.board()["tasks"].as_array().unwrap().iter())
-            .find(|row| row["path"] == "/tasks/track.md")
-            .cloned()
-            .unwrap()
-    }
-
     /// Each entry's code from `board check --healthy --all` whose path
     /// starts with `prefix`.
     fn checked(&self, prefix: &str) -> BTreeMap<String, Option<String>> {
@@ -314,17 +295,6 @@ impl Boards {
         self.personal
             .write("repos/notes.json", &mount_of(&self.far.path(), commit));
     }
-
-    /// Removes the far board's mount.
-    fn unmount(&self) {
-        self.personal.board.write("repos/notes.json", Item::Deleted);
-    }
-}
-
-/// What `through` holds for the far task, resolved with `title` and
-/// `status`.
-fn resolved(title: &str, status: &str) -> Value {
-    json!({"state": "resolved", "read": FAR, "title": title, "status": status})
 }
 
 #[test]
@@ -770,36 +740,7 @@ fn a_project_that_fails_its_schema_is_named_by_list_and_refused_by_show_and_its_
 }
 
 #[test]
-fn show_reads_a_stand_in_root_task_through_its_far_task_and_the_local_values_once_unmounted() {
-    let boards = Boards::new();
-    let track = boards.track();
-    assert_eq!(
-        (&track["title"], &track["status"], &track["through"]),
-        (
-            &json!("Track the release"),
-            &json!("open"),
-            &resolved("Release Board", "open")
-        )
-    );
-    boards.unmount();
-    let track = boards.track();
-    assert_eq!(
-        (
-            &track["title"],
-            &track["status"],
-            &track["through"]["state"]
-        ),
-        (
-            &json!("Track the release"),
-            &json!("open"),
-            &json!("unmounted")
-        )
-    );
-}
-
-#[test]
-fn with_record_ids_on_show_still_reads_a_stand_in_through_its_far_task_and_the_local_values_once_unmounted()
- {
+fn with_record_ids_on_show_still_reads_the_project_and_each_of_its_tasks() {
     let boards = Boards::new();
     boards.ids_on(&[
         "projects/home.md",
@@ -809,7 +750,6 @@ fn with_record_ids_on_show_still_reads_a_stand_in_through_its_far_task_and_the_l
         "tasks/ship-list.md",
         "tasks/ship-show.md",
         "tasks/track.md",
-        "foreign/release.json",
         "repositories/octo/notes.json",
         "repositories/crumbkit/board.json",
     ]);
@@ -817,16 +757,8 @@ fn with_record_ids_on_show_still_reads_a_stand_in_through_its_far_task_and_the_l
         boards.checked("/projects/board.md"),
         codes(&[("/projects/board.md", None)])
     );
-    let track = boards.track();
-    assert_eq!(track["through"], resolved("Release Board", "open"));
     assert_eq!(boards.tasks().len(), 4);
     assert_eq!(boards.board()["project"]["title"], "Board");
-    boards.unmount();
-    let track = boards.track();
-    assert_eq!(
-        (&track["status"], &track["through"]["state"]),
-        (&json!("open"), &json!("unmounted"))
-    );
 }
 
 #[test]
@@ -894,7 +826,7 @@ fn check_reports_a_tasks_ref_through_a_mount_or_to_a_v2_task_and_admits_a_local_
 
 #[test]
 fn show_marks_the_tasks_section_unavailable_when_tasks_is_not_enabled_and_fills_it_when_it_is() {
-    let boards = Boards::enabling(&["foreign", "plans", "projects"]);
+    let boards = Boards::enabling(&["plans", "projects"]);
     let output = boards.board();
     assert_eq!(
         output["tasks"],
@@ -910,7 +842,7 @@ fn show_marks_the_tasks_section_unavailable_when_tasks_is_not_enabled_and_fills_
 #[test]
 fn show_marks_the_questions_section_unavailable_when_plans_is_not_enabled_and_fills_it_when_it_is()
 {
-    let boards = Boards::enabling(&["tasks", "foreign", "projects"]);
+    let boards = Boards::enabling(&["tasks", "projects"]);
     let output = boards.board();
     assert_eq!(
         output["questions"],
