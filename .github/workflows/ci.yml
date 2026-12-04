@@ -219,9 +219,9 @@ jobs:
 
   # trew's report of standards.toml, which compliance-site's
   # `github-artifact` source reads as the artifact `compliance`. The reusable
-  # workflow judges the rule `language-version/rust-version`, that
-  # rust-toolchain.toml names an exact Rust release, runs `trew validate` and
-  # `trew report`, and uploads the report. It runs in every run of this
+  # workflow runs `trew validate` and `trew report`, which judges the Rust pin
+  # that standards.toml declares, the rule `language-version/rust-version`,
+  # and uploads the report. It runs in every run of this
   # workflow on main that is not a pull request, which is each push to main
   # and each rerun of one. compliance-site's fetch reads the newest finished
   # run of ci.yml on main, so a run on main that uploaded nothing would make
