@@ -89,11 +89,11 @@ fn every_embedded_skill_names_the_plugin_directory_it_was_found_in() {
     let plugins = Path::new(ROOT).join("plugins");
     for skill in SKILLS {
         let directory = plugins.join(skill.plugin);
-        let found = if skill.name == skill.plugin {
-            directory.join("SKILL.md")
-        } else {
-            directory.join("skills").join(skill.name).join("SKILL.md")
-        };
+        // A plugin's own skill shares its name; so may one in its skills/
+        // folder, as the handoff plugin's `handoff` skill does.
+        let own = (skill.name == skill.plugin).then(|| directory.join("SKILL.md"));
+        let nested = directory.join("skills").join(skill.name).join("SKILL.md");
+        let found = own.filter(|own| own.is_file()).unwrap_or(nested);
         assert!(found.is_file(), "{} in plugin {}", skill.name, skill.plugin);
     }
     let changes = SKILLS.iter().find(|skill| skill.name == "changes").unwrap();

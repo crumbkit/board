@@ -4,11 +4,10 @@ This file holds detail for docs/plugins/built-in.md. It says why handoffs, resea
 reports, retros and role state are one typed record, and how the built-in
 `handoff` plugin keeps exactly one of them current.
 plugins/handoff/README.md lists the record's fields, the capabilities and
-the refusals. The `handoff-records` skill,
-plugins/handoff/skills/handoff-records/SKILL.md, says how an agent uses
-them. It is not named `handoff`, because a home may keep its own `handoff`
-skill, and `board skills install` refuses to install any skill while a
-folder that is not Board's holds one of their names.
+the refusals. The `handoff` skill,
+plugins/handoff/skills/handoff/SKILL.md, says how an agent uses them, and
+its workflow ([workflow/README.md](workflow/README.md)) holds the steps of
+a handoff.
 
 ## Why one type
 
