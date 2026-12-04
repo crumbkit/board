@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { codeIn, refusal, writes } from './command'
+import { codeIn, refusal, required, writes } from './command'
 import type { Write } from './command'
 
 // The mod writes nothing. It refuses a Bash call only when it is sure the call
@@ -44,6 +44,7 @@ async function covered($: EngineInterface, write: Write, dir: string): Promise<s
 /** The reason to refuse `command`, or null to let it run. */
 async function decide($: EngineInterface, command: string): Promise<string | null> {
   for (const write of writes(command) ?? []) {
+    if (write.unread) return required(write)
     if (write.dir === null) continue
     const to = await covered($, write, write.dir)
     if (to !== null) return refusal(write, to)
@@ -55,11 +56,14 @@ async function decide($: EngineInterface, command: string): Promise<string | nul
 async function briefAdvice($: EngineInterface, prompt: string): Promise<string | null> {
   // Each write once, by what github.covers is asked: its directory, action, repository and remote.
   const unique = new Map<string, [Write, string]>()
+  // A gh write whose repository the mod cannot read would be refused whatever the boundaries say.
+  const unread = new Set<string>()
   try {
     for (const code of codeIn(prompt)) {
       for (const write of writes(code) ?? []) {
+        if (write.unread) unread.add(required(write))
         const key = [write.dir, write.action, write.repo ?? '', write.remote ?? ''].join('\0')
-        if (write.dir !== null && !unique.has(key)) unique.set(key, [write, write.dir])
+        if (!write.unread && write.dir !== null && !unique.has(key)) unique.set(key, [write, write.dir])
       }
     }
     const found = await Promise.all(
@@ -68,7 +72,7 @@ async function briefAdvice($: EngineInterface, prompt: string): Promise<string |
         return to === null ? null : `github::brief::covered: ${refusal(write, to)}`
       }),
     )
-    const advice = [...new Set(found.filter(line => line !== null))]
+    const advice = [...unread, ...new Set(found.filter(line => line !== null))]
     return advice.length === 0 ? null : advice.join('\n')
   } catch {
     return null

@@ -24,6 +24,11 @@ export type Write = {
   dir: string | null
   /** `owner/repo` when the command names it; otherwise the checkout's remote decides. */
   repo?: string
+  /**
+   * true for a gh write whose repository the mod cannot read: it names none,
+   * or names it in a form outside the allow-list that `ghTarget` reads.
+   */
+  unread?: true
   /** The remote a `git push` names, or the empty string for git's default. */
   remote?: string
   /** The `board` command that sends the same content. */
@@ -284,11 +289,14 @@ function text(named: Map<string, Word>, name: 'body' | 'notes'): Word | string |
 
 const body = (named: Map<string, Word>) => text(named, 'body')
 
+/** A plain owner/name, the shape of board_plugin::shape::Repository. */
+const PLAIN = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
+
 /**
- * A pull request or issue URL as gh reads it: host, owner, repository and
- * number, with any path after the number, such as `/files`.
+ * A pull request or issue URL the mod reads: https on github.com, with no
+ * userinfo, port or `www.`, and any path after the number, such as `/files`.
  */
-const URL = /^https?:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(?:pull|issues)\/(\d+)(?:[/?#].*)?$/
+const URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)\/(?:pull|issues)\/(\d+)(?:[/?#].*)?$/
 
 /** The number a gh command names by number or URL, or a placeholder. */
 function number(w: Word | undefined): string {
@@ -297,57 +305,42 @@ function number(w: Word | undefined): string {
   return found ? (found[found.length - 1] as string) : '<number>'
 }
 
-/** Whether gh reads `host` as github.com: it lowercases a host and drops a port and a leading `www.`. */
-const onGithub = (host: string) => host.toLowerCase().replace(/:\d*$/, '').replace(/^www\./, '') === 'github.com'
+/** The plain owner/name a word holds, or undefined when the shell expands it or it holds anything else. */
+const fixed = (w: Word): string | undefined => (!w.dynamic && PLAIN.test(w.text) ? w.text : undefined)
 
 /**
- * `repo` when it is a plain owner/name, the shape of board_plugin::shape::Repository,
- * so no empty value, space or `$(...)` reaches a suggested command; otherwise undefined.
+ * The repository a gh command names, or undefined when it does not name
+ * exactly one in a form the mod reads. The allow-list is `-R <owner>/<name>`
+ * or `--repo <owner>/<name>`, a pull request or issue URL that URL reads, and
+ * a fixed `GH_REPO=<owner>/<name>` before gh; each `sources` entry is one
+ * place the command names a repository. Two places, any other spelling (such
+ * as `-R=a/b`, `git@github.com:a/b` or a `www.` URL), a value the shell
+ * expands and a command that sets GH_HOST all name none, since gh may then
+ * write elsewhere than the mod would check.
  */
-const plain = (repo: string): string | undefined => (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo) ? repo : undefined)
-
-/**
- * The `owner/repo` that `--repo` or GH_REPO names as `owner/repo`,
- * `host/owner/repo` or a URL, as gh's ghrepo.FromFullName reads them; null
- * for a host other than github.com; undefined when the shell expands it or it
- * is not a plain owner/name.
- */
-function repoOf(w: Word | undefined): string | null | undefined {
-  if (w === undefined || w.dynamic) return undefined
-  const url = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(w.text)
-  const parts = url === null ? w.text.split('/') : url.slice(1)
-  if (parts.length === 3) return onGithub(parts[0] as string) ? plain(`${parts[1]}/${parts[2]}`) : null
-  return parts.length === 2 ? plain(parts.join('/')) : undefined
+function ghTarget(sources: Word[], read: (w: Word) => string | undefined, ghHost: boolean): string | undefined {
+  const only = sources.length === 1 ? sources[0] : undefined
+  return ghHost || only === undefined ? undefined : read(only)
 }
 
 /**
- * The `owner/repo` of a pull request or issue that `w` names by
- * `https://github.com/<owner>/<repo>/pull|issues/<n>` URL, which gh sends to
- * whatever `--repo` says; null for a URL on a host other than github.com.
+ * The write a `gh` command makes, or null when it makes none. `env` holds
+ * each `GH_REPO=` before it, and `ghHost` says the command sets GH_HOST, so
+ * no repository it names is read.
  */
-function urlRepo(w: Word | undefined): string | null | undefined {
-  if (w === undefined || w.dynamic) return undefined
-  const found = URL.exec(w.text)
-  if (found === null) return undefined
-  return onGithub(found[1] as string) ? plain(`${found[2]}/${found[3]}`) : null
-}
-
-/**
- * The write a `gh` command makes, or null when it makes none. `env` is the
- * value of a `GH_REPO=` before it, which gh reads when no `--repo` is given.
- */
-function ghWrite(words: Word[], cd: Place, env: Word | undefined): Write | null {
+function ghWrite(words: Word[], cd: Place, env: Word[], ghHost: boolean): Write | null {
   const [group, verb] = [words[1]?.text, words[2]?.text]
   const key = `${group} ${verb}`
   const switches = new Set(group === 'api' ? API_SWITCHES : [...GH_SWITCHES, ...(SWITCHES[key] ?? [])])
   const { named, positional, seen } = flags(words, group === 'api' ? 2 : 3, switches)
-  const byUrl = group === 'pr' || group === 'issue' ? urlRepo(positional[0]) : undefined
-  // -R and --repo are one flag, so the last given wins; gh reads an empty one as absent and takes GH_REPO.
-  const flag = seen.filter(([name]) => name === '-R' || name === '--repo').pop()?.[1]
-  const given = flag === undefined || (flag.text === '' && !flag.dynamic) ? env : flag
-  const repo = byUrl !== undefined ? byUrl : repoOf(given)
-  if (repo === null) return null
-  const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
+  if (group === 'api') return apiWrite(named, positional[0], cd, env, ghHost)
+  // A pull request or issue named by URL, or by a word the shell expands, names its repository; gh prefers it
+  // to -R. A number or a branch, which cannot hold `:`, names none.
+  const selector = positional[0]
+  const url = (group === 'pr' || group === 'issue') && selector !== undefined && (selector.dynamic || selector.text.includes(':'))
+  const sources = [...seen.filter(([name]) => name === '-R' || name === '--repo').map(([, w]) => w), ...(url ? [selector] : []), ...env]
+  const repo = ghTarget(sources, w => (w === selector ? (w.dynamic ? undefined : URL.exec(w.text)?.[1]) : fixed(w)), ghHost)
+  const at = { ...cd, ...(repo === undefined ? { unread: true as const } : { repo }) }
   const title = pick(named, '-t', '--title')
   if (group === 'pr' && verb === 'create') {
     const base = pick(named, '-B', '--base')
@@ -380,17 +373,17 @@ function ghWrite(words: Word[], cd: Place, env: Word | undefined): Write | null 
     return { action: 'release-create', ...at, next, ...note }
   }
   if (TEXT[key]?.some(flag => named.has(flag))) return { action: 'api', label: `gh ${key}`, ...at, next: '' }
-  if (group !== 'api') return null
-  return apiWrite(named, positional[0], cd, env)
+  return null
 }
 
 /**
- * The write a `gh api` call makes: a method other than GET, or fields without
- * a method, which gh sends as POST. gh fills a path's `{owner}` and `{repo}`
- * from GH_REPO, which `env` holds when a `GH_REPO=` comes before gh, or else
- * from the checkout. A call to a host other than github.com is not read.
+ * The write a `gh api` call makes to a repository: a method other than GET,
+ * or fields without a method, which gh sends as POST. Its repository is read
+ * from a `repos/<owner>/<name>/...` path, or from one fixed `GH_REPO=` for a
+ * path of `{owner}/{repo}`, which gh fills from it; a call with
+ * `--hostname`, with GH_HOST or with any other path names none.
  */
-function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Place, env: Word | undefined): Write | null {
+function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Place, env: Word[], ghHost: boolean): Write | null {
   const method = (pick(named, '-X', '--method')?.text ?? '').toUpperCase()
   const fields = ['-f', '-F', '--field', '--raw-field', '--input'].some(f => named.has(f))
   if (endpoint === undefined || method === 'GET' || method === 'HEAD' || (method === '' && !fields)) return null
@@ -398,15 +391,13 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   // A GraphQL mutation may name any repository by node id, so its destination is unknown (see README.md).
   if (path === 'graphql') return null
   const found = /^repos\/([^/]+)\/([^/]+)(\/.*)?$/.exec(path)
-  if (found === null || endpoint.dynamic) return null
-  const host = pick(named, '--hostname')
-  if (host !== undefined && (host.dynamic || !onGithub(host.text))) return null
+  if (found === null) return null
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
-  const filled = [owner, name].filter(part => part.startsWith('{') || part.startsWith(':')).length
-  // A path with one placeholder names a repository the mod can only half read, so it names none.
-  const repo = filled === 2 ? repoOf(env) : filled === 1 ? undefined : plain(`${owner}/${name}`)
-  if (repo === null) return null
-  const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
+  const placeholders = owner === '{owner}' && name === '{repo}'
+  const sources = placeholders ? env : [endpoint, ...env]
+  const literal = (w: Word) => (w === endpoint ? fixed({ ...w, text: `${owner}/${name}` }) : fixed(w))
+  const repo = ghTarget(sources, literal, ghHost || named.has('--hostname'))
+  const at = { ...cd, ...(repo === undefined ? { unread: true as const } : { repo }) }
   const verb = method || 'POST'
   const numbered = /^\/(pulls|issues)\/(\d+)(\/comments)?$/.exec(rest)
   if (verb === 'POST' && rest === '/pulls') return { action: 'pr-create', ...at, next: command('pr-create', [['title', '<title>'], ['body', '<body>']]) }
@@ -491,6 +482,11 @@ export function writes(source: string): Write[] | null {
   const all = segments(source)
   if (all === null) return null
   const found: Write[] = []
+  // GH_HOST anywhere may send gh to another host than the mod reads.
+  const ghHost = /\bGH_HOST\b/.test(source)
+  // How many GH_REPO= stand before a command, and which writes gh makes.
+  let assigned = 0
+  const gh: Write[] = []
   let cd: Place = { cd: '', dir: '' }
   // The place before each open subshell, which its end restores.
   const outer: Place[] = []
@@ -502,28 +498,28 @@ export function writes(source: string): Write[] | null {
     }
     let words = segment
     let here = cd
-    // The last GH_REPO= and GH_HOST= before gh; gh reads an empty one as unset.
-    let env: Word | undefined
-    let host: Word | undefined
+    // Each GH_REPO= before gh, which names a repository as -R does.
+    const env: Word[] = []
     while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].text))) {
       const first = words[0]
       if (/^GIT_(DIR|WORK_TREE)=/.test(first.text)) here = { ...here, dir: null }
-      const assigned = /^(GH_REPO|GH_HOST)=/.exec(first.text)?.[1]
-      if (assigned !== undefined) {
-        const value = first.text.slice(8)
-        const word = value === '' && !first.dynamic ? undefined : { ...first, text: value, raw: first.raw.slice(8) }
-        if (assigned === 'GH_REPO') env = word
-        else host = word
-      }
+      if (first.text.startsWith('GH_REPO=')) env.push({ ...first, text: first.text.slice(8), raw: first.raw.slice(8) })
       words = words.slice(1)
     }
+    assigned += env.length
     const head = words[0]
     if (head === undefined || head.dynamic) continue
-    // GH_HOST sends gh to another host, as --hostname does, so the mod does not read the call.
-    if (head.text === 'gh' && host !== undefined && (host.dynamic || !onGithub(host.text))) continue
     if (head.text === 'cd') cd = move(cd, words[1])
-    const write = head.text === 'git' ? gitWrite(words, here) : head.text === 'gh' ? ghWrite(words, here, env) : null
+    const write = head.text === 'git' ? gitWrite(words, here) : head.text === 'gh' ? ghWrite(words, here, env, ghHost) : null
     if (write !== null) found.push(write)
+    if (write !== null && head.text === 'gh') gh.push(write)
+  }
+  // GH_REPO set any other way, such as by `export`, may send every gh write elsewhere than the mod reads.
+  if ((source.match(/\bGH_REPO\b/g) ?? []).length > assigned) {
+    for (const write of gh) {
+      delete write.repo
+      write.unread = true
+    }
   }
   return found
 }
@@ -549,6 +545,26 @@ const SCOPE: Record<string, string> = {
   tag: ' It creates a new tag at a commit on the default branch, and never moves or deletes one.',
 }
 
+/** The forms in which a gh command names a repository that the mod reads. */
+const FORMS =
+  '`-R <owner>/<name>` or `--repo <owner>/<name>`, a `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, ' +
+  'a fixed `GH_REPO=<owner>/<name>` before gh, or a `gh api repos/<owner>/<name>/...` path, in one place and with no GH_HOST'
+
+/**
+ * The reason the model reads for a gh write whose repository the mod cannot
+ * read, which it refuses whatever the boundaries say: the forms it reads, and
+ * the board command that sends the same content.
+ */
+export function required(write: Write): string {
+  const where = write.cd === '' ? '' : `cd ${write.cd} && `
+  const what = write.action === 'api' ? `This ${write.label ?? 'gh'} call writes` : `This gh command sends content that github.${write.action} sends`
+  const head =
+    `github::repo::required: ${what} to GitHub, but the mod cannot read which repository, so it cannot check whether a boundary covers it. ` +
+    `It reads ${FORMS}.`
+  const board = write.next === '' ? '' : `, or run \`${where}${write.next}\``
+  return `${head} Next: run it again naming its repository one of those ways${board}.${write.note ?? ''}`
+}
+
 /** The reason the model reads for a refused write: what it sends where, and the `Next:` step. */
 export function refusal(write: Write, to: string): string {
   const where = write.cd === '' ? '' : `cd ${write.cd} && `
@@ -568,7 +584,5 @@ export function refusal(write: Write, to: string): string {
     )
   }
   const scope = SCOPE[write.action] ?? ''
-  // pr-edit and comment need the repository. A gh command that names none by a static value keeps the
-  // <owner>/<name> placeholder: gh may send it to GH_REPO, a set-default or an upstream remote, which the mod cannot see.
   return `${head} Next: run \`${where}${write.next}\`.${scope}${write.note ?? ''}`
 }

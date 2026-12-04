@@ -54,14 +54,14 @@ test('a builder prompt whose code span pushes to a covered repository is advised
 
 test('a fenced block in a builder prompt is read like a span, and prose outside code is not', async ($, on) => {
   const { asked, ran } = engine(on, { covers: always })
-  const fenced = 'Then:\n\n```sh\ngh pr create --title T --body B\n```\n'
+  const fenced = 'Then:\n\n```sh\ngh pr create -R octo/widgets --title T --body B\n```\n'
   expect((await agent($, fenced))?.[0]).toMatch(
     /^github::brief::covered: This gh command sends content that github\.pr-create sends to github:octo\/widgets/,
   )
   const prose = 'Then git push and gh pr create --title T --body B.'
   expect(await agent($, prose)).toBeUndefined()
   expect(ran[1]).toBe(prose)
-  expect(asked).toEqual(["covers in '' --action pr-create"])
+  expect(asked).toEqual(["covers in '' --action pr-create --repo octo/widgets"])
 })
 
 test('a write a builder prompt repeats is asked about once, and a push to another remote is asked about too', async ($, on) => {
@@ -105,7 +105,7 @@ test('a git push to a covered repository is refused with the board command, and 
 
 test('gh pr create is refused with github.pr-create carrying the same title and body, here-document and all', async ($, on) => {
   engine(on, { covers: always })
-  const command = `gh pr create --base main --title "Add a gear" --body "$(cat <<'EOF'\nDon't break it.\ngit push\nEOF\n)"`
+  const command = `gh pr create -R octo/widgets --base main --title "Add a gear" --body "$(cat <<'EOF'\nDon't break it.\ngit push\nEOF\n)"`
   expect(await bash($, command)).toContain(
     `Next: run \`board call github.pr-create --title "Add a gear" --body "$(cat <<'EOF'\nDon't break it.\ngit push\nEOF\n)" --base main\`.`,
   )
@@ -134,30 +134,27 @@ test('each gh write names its matching action, number, repository and text', () 
   ])
 })
 
-test('a refused pr edit or comment by bare number keeps the --repo placeholder, and one that names its repository with -R keeps that', async ($, on) => {
-  // github.covers answers origin, as in a checkout whose only remote is origin.
-  const { asked } = engine(on, { covers: always })
-  expect(await bash($, 'gh pr edit 12 --title New')).toContain(
-    'Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title New`.',
+test('a pr edit or comment by bare number alone is refused as required unasked, and with -R it is checked and runs where no boundary covers it', async ($, on) => {
+  const { asked, ran } = engine(on, { covers: () => null })
+  expect(await bash($, 'gh pr edit 12 --title New')).toBe(
+    'github::repo::required: This gh command sends content that github.pr-edit sends to GitHub, but the mod cannot read which ' +
+      'repository, so it cannot check whether a boundary covers it. It reads `-R <owner>/<name>` or `--repo <owner>/<name>`, a ' +
+      '`https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a fixed `GH_REPO=<owner>/<name>` before gh, or a ' +
+      '`gh api repos/<owner>/<name>/...` path, in one place and with no GH_HOST. Next: run it again naming its repository one ' +
+      'of those ways, or run `board call github.pr-edit --number 12 --repo <owner>/<name> --title New`.',
   )
-  expect(await bash($, 'gh issue comment 3 -b hi')).toContain('Next: run `board call github.comment --number 3 --repo <owner>/<name> --body hi`.')
-  expect(await bash($, 'gh pr edit 12 -R octo/widgets --title New')).toContain(
-    'Next: run `board call github.pr-edit --number 12 --repo octo/widgets --title New`.',
-  )
-  expect(asked).toEqual([
-    "covers in '' --action pr-edit",
-    "covers in '' --action comment",
-    "covers in '' --action pr-edit --repo octo/widgets",
-  ])
+  expect(await bash($, 'gh issue comment 3 -b hi')).toContain('github::repo::required: ')
+  expect(asked).toEqual([])
+  expect(await bash($, 'gh pr edit 12 -R octo/widgets --title New')).toBeNull()
+  expect(asked).toEqual(["covers in '' --action pr-edit --repo octo/widgets"])
+  expect(ran).toEqual(['gh pr edit 12 -R octo/widgets --title New'])
 })
 
-test('a builder prompt with a bare-number pr edit is advised with the --repo placeholder, and one with -R with that repository', async ($, on) => {
+test('a builder prompt with a bare-number pr edit is advised that it is required, and one with -R of a covered repository that it is covered', async ($, on) => {
   engine(on, { covers: always })
-  expect(await agent($, 'Then run `gh pr edit 12 --title New`.')).toEqual([
-    expect.stringContaining('`board call github.pr-edit --number 12 --repo <owner>/<name> --title New`'),
-  ])
+  expect(await agent($, 'Then run `gh pr edit 12 --title New`.')).toEqual([expect.stringMatching(/^github::repo::required: /)])
   expect(await agent($, 'Then run `gh pr edit 12 -R octo/widgets --title New`.')).toEqual([
-    expect.stringContaining('`board call github.pr-edit --number 12 --repo octo/widgets --title New`'),
+    expect.stringMatching(/^github::brief::covered: .*`board call github\.pr-edit --number 12 --repo octo\/widgets --title New`/),
   ])
 })
 
@@ -202,7 +199,7 @@ test('gh api reads its own flags: -f takes a field, and -X and -f take a value j
 test('gh commands with no matching action that send text are refused, and the same commands without text run', async ($, on) => {
   const { ran } = engine(on, { covers: always })
   const sending = ['gh pr merge 3 --squash --body "Merged"', 'gh issue close 4 -c "Done"', 'gh release edit v1 --notes x', 'gh pr review 3 --approve -b ok']
-  for (const command of sending) expect(await bash($, command)).toContain('Board has no action for this write.')
+  for (const command of sending) expect(await bash($, `${command} -R octo/widgets`)).toContain('Board has no action for this write.')
   expect(await bash($, 'gh pr merge 3 --squash')).toBeNull()
   expect(await bash($, 'gh issue close 4')).toBeNull()
   expect(ran).toEqual(['gh pr merge 3 --squash', 'gh issue close 4'])
@@ -235,16 +232,16 @@ test('a git push that deletes a tag or branch is refused as a push that says Boa
 
 test('gh release create, with or without notes, and a POST of a release are refused with github.release-create', async ($, on) => {
   const { asked, ran } = engine(on, { covers: always })
-  expect(await bash($, 'gh release create v1 a.dmg --notes "It turns." --title "Widgets 1"')).toBe(
+  expect(await bash($, 'gh release create -R octo/widgets v1 a.dmg --notes "It turns." --title "Widgets 1"')).toBe(
     'This gh command sends content that github.release-create sends to github:octo/widgets, which a boundary in the ' +
       'personal board covers. Content for it goes through Board, which has the boundary check it first. Next: run ' +
       '`board call github.release-create --tag v1 --title "Widgets 1" --notes "It turns." --assets <directory>`. It ' +
       'uploads every file directly inside the --assets directory, so put the files to publish in a directory of their own.',
   )
-  expect(await bash($, 'gh release create v1 a.dmg')).toContain(
+  expect(await bash($, 'gh release create v1 a.dmg -R octo/widgets')).toContain(
     'Next: run `board call github.release-create --tag v1 --notes <notes> --assets <directory>`.',
   )
-  expect(await bash($, 'gh release create v1 -F notes.md')).toContain(
+  expect(await bash($, 'gh release create v1 -F notes.md -R octo/widgets')).toContain(
     'Next: run `board call github.release-create --tag v1 --notes "$(cat notes.md)"`.',
   )
   expect(await bash($, 'gh api -X POST repos/octo/widgets/releases -f tag_name=v1')).toContain(
@@ -270,16 +267,9 @@ test('a cd inside a subshell moves only the commands inside it', () => {
   expect(writes('(cd ../other && git push) && git push')?.map(w => w.cd)).toEqual(['../other', ''])
 })
 
-test('a repository on another GitHub host is not read, and one on github.com is', () => {
-  expect(writes('gh pr create -R github.example.com/octo/widgets -t T -b B')).toEqual([])
-  expect(writes('gh pr create -R github.com/octo/widgets -t T -b B')?.map(w => w.repo)).toEqual(['octo/widgets'])
-  expect(writes('gh pr edit https://github.example.com/octo/widgets/pull/3 -t T')).toEqual([])
-  expect(writes('gh pr edit https://github.com/octo/widgets/pull/3 -t T')?.map(w => w.repo)).toEqual(['octo/widgets'])
-})
-
 test('a pull request from another branch says the board command opens it from the branch checked out', async ($, on) => {
   engine(on, { covers: always })
-  expect(await bash($, 'gh pr create --head other -t T -b B')).toContain(
+  expect(await bash($, 'gh pr create -R octo/widgets --head other -t T -b B')).toContain(
     'Next: run `board call github.pr-create --title T --body B`. It opens the pull request from the branch checked out, not from other.',
   )
 })
@@ -331,151 +321,84 @@ test('the board command is named in one place', () => {
   expect(BOARD_COMMAND).toBe('board call github.')
 })
 
-test('a static GH_REPO before gh names the repository, and a GH_REPO set elsewhere, expanded or empty leaves the placeholder', async ($, on) => {
-  const { asked } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
-  expect(writes('GH_REPO=octo/gadgets gh pr edit 12 --title X')?.map(w => [w.repo, w.next])).toEqual([
-    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
-  ])
-  expect(await bash($, 'export GH_REPO=octo/gadgets && gh pr edit 12 --title X')).toContain(
-    'Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title X`.',
-  )
-  expect(await bash($, 'GH_REPO="$OTHER" gh pr comment 3 -b hi')).toContain('Next: run `board call github.comment --number 3 --repo <owner>/<name> --body hi`.')
-  // gh reads an empty GH_REPO as unset, so the command never gets an empty --repo.
-  expect(await bash($, 'GH_REPO= gh pr edit 12 --title X')).toContain('Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title X`.')
-  expect(await bash($, 'GH_REPO=octo/gadgets gh pr edit 12 --title X')).toContain('--repo octo/gadgets')
-  expect(asked).toEqual([
-    "covers in '' --action pr-edit",
-    "covers in '' --action comment",
-    "covers in '' --action pr-edit",
-    "covers in '' --action pr-edit --repo octo/gadgets",
-  ])
+/** Each form of the allow-list, as a pr edit, comment or gh api write of a/b#5. */
+const ALLOWED = [
+  'gh pr edit 5 -R a/b --body x',
+  'gh pr edit 5 --repo a/b --body x',
+  'gh pr comment https://github.com/a/b/pull/5 -b x',
+  'gh issue comment https://github.com/a/b/issues/5 -b x',
+  'GH_REPO=a/b gh pr edit 5 --body x',
+  'gh api -X PATCH repos/a/b/pulls/5 -f title=x',
+  "GH_REPO=a/b gh api -X PATCH 'repos/{owner}/{repo}/pulls/5' -f title=x",
+]
+
+test('each allow-list form is checked as a/b, refused where a boundary covers a/b as on main, and runs where none does', async ($, on) => {
+  const answer: { covers: Covers } = { covers: ({ flags }) => (flags.includes('a/b') ? 'github:a/b' : null) }
+  const { asked, ran } = engine(on, answer)
+  for (const command of ALLOWED) {
+    expect(writes(command)?.map(w => w.repo)).toEqual(['a/b'])
+    expect(await bash($, command)).toContain('to github:a/b, which a boundary in the personal board covers.')
+  }
+  expect(asked.every(line => line.endsWith('--repo a/b'))).toBe(true)
+  expect(ran).toEqual([])
+  answer.covers = () => null
+  for (const command of ALLOWED) expect(await bash($, command)).toBeNull()
+  expect(ran).toEqual(ALLOWED)
 })
 
-test('a -R or --repo the shell expands leaves the placeholder, and a static one names the repository', async ($, on) => {
-  const { asked } = engine(on, { covers: always })
-  expect(await bash($, 'gh pr edit 12 -R "$R" --title X')).toContain('Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title X`.')
-  expect(await bash($, 'gh pr comment 12 --repo "$REPO" -b hi')).toContain('--repo <owner>/<name>')
-  expect(await bash($, 'gh pr edit 12 --repo=$R --title X')).toContain('--repo <owner>/<name>')
-  expect(await bash($, 'gh pr edit 12 --repo=octo/widgets --title X')).toContain('--repo octo/widgets')
-  expect(asked).toEqual([
-    "covers in '' --action pr-edit",
-    "covers in '' --action comment",
-    "covers in '' --action pr-edit",
-    "covers in '' --action pr-edit --repo octo/widgets",
-  ])
+/** Near misses of the allow-list, each of a/b#5, and the r7 GH_HOST and userinfo forms that main refused. */
+const NEAR = [
+  'gh pr edit 5 --body x',
+  'gh pr edit 5 -R=a/b --body x',
+  'gh pr edit 5 -R git@github.com:a/b.git --body x',
+  'gh pr edit 5 -R github.com/a/b --body x',
+  "gh pr edit 5 -R '' --body x",
+  'gh pr edit 5 -R "$R" --body x',
+  'gh pr edit 5 -R a/b --repo c/d --body x',
+  'gh pr comment HTTPS://github.com/a/b/pull/5 -b x',
+  'gh pr comment https://www.github.com/a/b/pull/5 -b x',
+  'gh pr comment https://github.com:443/a/b/pull/5 -b x',
+  'gh pr comment https://x@github.com/a/b/pull/5 -b x',
+  'gh issue comment https://user@www.github.com/a/b/issues/5 -b x',
+  'gh pr comment "$PR_URL" -b x',
+  'gh pr comment https://github.com/a/b/pull/5 -R a/b -b x',
+  'GH_REPO=git@github.com:a/b.git gh pr edit 5 --body x',
+  'GH_REPO= gh pr edit 5 --body x',
+  'GH_REPO="$R" gh pr edit 5 --body x',
+  'GH_REPO=a/b gh pr edit 5 -R a/b --body x',
+  'export GH_REPO=a/b && gh pr edit 5 -R a/b --body x',
+  'GH_HOST=github.com gh pr edit 5 -R a/b --body x',
+  'GH_HOST=ghe.example.com gh pr comment https://github.com/a/b/pull/5 -b x',
+  'GH_HOST=ghe.example.com gh pr edit 5 -R github.com/a/b --body x',
+  'GH_HOST=ghe.example.com gh api --hostname github.com -X PATCH repos/a/b/pulls/5 -f title=x',
+  'GH_HOST=ghe.example.com gh pr merge https://github.com/a/b/pull/5 -b done',
+  'gh api --hostname github.com -X PATCH repos/a/b/pulls/5 -f title=x',
+  "gh api -X PATCH 'repos/{owner}/b/pulls/5' -f title=x",
+  "gh api -X PATCH 'repos/{owner}/{repo}/pulls/5' -f title=x",
+  "gh api -X PATCH 'repos/a/b$(id)/pulls/5' -f title=x",
+]
+
+test('each near miss of the allow-list is refused as required, unasked, whether or not a boundary covers a/b', async ($, on) => {
+  const answer: { covers: Covers } = { covers: () => 'github:a/b' }
+  const { asked, ran } = engine(on, answer)
+  for (const command of NEAR) expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  answer.covers = () => null
+  for (const command of NEAR) expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  expect(asked).toEqual([])
+  expect(ran).toEqual([])
 })
 
-test('a pull request named by a word the shell expands keeps the placeholders, and one named by a static number or URL gives them', async ($, on) => {
-  engine(on, { covers: always })
-  expect(await bash($, 'gh pr comment "$PR_URL" -b hi')).toContain(
-    'Next: run `board call github.comment --number <number> --repo <owner>/<name> --body hi`.',
-  )
-  expect(await bash($, "gh pr comment '#7' -b hi")).toContain('Next: run `board call github.comment --number 7 --repo <owner>/<name> --body hi`.')
-  expect(await bash($, 'gh pr comment https://github.com/octo/gadgets/pull/3 -b hi')).toContain(
-    'Next: run `board call github.comment --number 3 --repo octo/gadgets --body hi`.',
-  )
+test('the r7 GH_HOST forms without GH_HOST are refused only where a boundary covers a/b, or still as required for a form outside the list', async ($, on) => {
+  const { ran } = engine(on, { covers: () => null })
+  expect(await bash($, 'gh pr comment https://github.com/a/b/pull/5 -b x')).toBeNull()
+  expect(await bash($, 'gh pr merge https://github.com/a/b/pull/5 -b done')).toBeNull()
+  expect(await bash($, 'gh pr edit 5 -R github.com/a/b --body x')).toMatch(/^github::repo::required: /)
+  expect(await bash($, 'gh api --hostname github.com -X PATCH repos/a/b/pulls/5 -f title=x')).toMatch(/^github::repo::required: /)
+  expect(ran).toEqual(['gh pr comment https://github.com/a/b/pull/5 -b x', 'gh pr merge https://github.com/a/b/pull/5 -b done'])
 })
 
 test('a pull request URL with a path after its number gives the number and the repository', () => {
-  expect(writes('gh pr edit https://github.com/octo/gadgets/pull/12/files --title X')?.map(w => [w.repo, w.next])).toEqual([
-    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
+  expect(writes('gh pr edit https://github.com/a/b/pull/12/files --title X')?.map(w => [w.repo, w.next])).toEqual([
+    ['a/b', 'board call github.pr-edit --number 12 --repo a/b --title X'],
   ])
-  expect(writes('gh pr edit https://github.com/octo/gadgets/pull/12 --title X')?.map(w => [w.repo, w.next])).toEqual([
-    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title X'],
-  ])
-})
-
-test('a gh api path of {owner}/{repo} takes a static GH_REPO before gh, and one with a single placeholder names no repository', () => {
-  const read = (command: string) => writes(command)?.map(w => [w.repo, w.next])
-  expect(read("GH_REPO=octo/gadgets gh api -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")).toEqual([
-    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title <title>'],
-  ])
-  expect(read("export GH_REPO=octo/gadgets && gh api -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")).toEqual([
-    [undefined, 'board call github.pr-edit --number 12 --repo <owner>/<name> --title <title>'],
-  ])
-  expect(read("gh api -X PATCH 'repos/{owner}/gadgets/pulls/12' -f title=X")).toEqual([
-    [undefined, 'board call github.pr-edit --number 12 --repo <owner>/<name> --title <title>'],
-  ])
-  expect(read("gh api -X PATCH 'repos/octo/{repo}/pulls/12' -f title=X")).toEqual([
-    [undefined, 'board call github.pr-edit --number 12 --repo <owner>/<name> --title <title>'],
-  ])
-  expect(read("gh api -X PATCH 'repos/octo/gadgets/pulls/12' -f title=X")).toEqual([
-    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title <title>'],
-  ])
-})
-
-test('a gh api call to another host is not read, and one to github.com is', () => {
-  expect(writes("gh api --hostname ghe.example.com -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")).toEqual([])
-  expect(writes('gh api --hostname "$HOST" -X PATCH repos/octo/gadgets/pulls/12 -f title=X')).toEqual([])
-  expect(writes("gh api --hostname github.com -X PATCH 'repos/octo/gadgets/pulls/12' -f title=X")?.map(w => w.repo)).toEqual(['octo/gadgets'])
-})
-
-/** The repository and suggested command of each write `command` makes. */
-const read = (command: string) => writes(command)?.map(w => [w.repo, w.next])
-
-test('a URL on www.github.com or github.com:443 is read as github.com, as gh reads it, and one on another host is not', () => {
-  expect(read('gh pr comment https://www.github.com/a/b/pull/5 -b x')).toEqual([['a/b', 'board call github.comment --number 5 --repo a/b --body x']])
-  expect(read('gh issue comment https://WWW.GitHub.com/a/b/issues/5 -b x')).toEqual([['a/b', 'board call github.comment --number 5 --repo a/b --body x']])
-  expect(read('gh pr comment https://github.com:443/a/b/pull/5 -b x')).toEqual([['a/b', 'board call github.comment --number 5 --repo a/b --body x']])
-  expect(read('gh pr comment https://github.com/a/b/pull/5 -b x')).toEqual([['a/b', 'board call github.comment --number 5 --repo a/b --body x']])
-  expect(read('gh pr comment https://www.ghe.example.com/a/b/pull/5 -b x')).toEqual([])
-})
-
-test('a GH_REPO given as a URL names its repository, as gh reads it, and one on another host is not read', () => {
-  expect(read('GH_REPO=https://github.com/a/b gh pr edit 5 --body x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --body x']])
-  expect(read("GH_REPO=https://www.github.com/a/b.git gh api -X PATCH 'repos/{owner}/{repo}/pulls/5' -f title=x")).toEqual([
-    ['a/b', 'board call github.pr-edit --number 5 --repo a/b --title <title>'],
-  ])
-  expect(read('GH_REPO=a/b gh pr edit 5 --body x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --body x']])
-  expect(read('GH_REPO=https://ghe.example.com/a/b gh pr edit 5 --body x')).toEqual([])
-})
-
-test('a www.github.com URL of a covered repository is refused again, and one of a repository no boundary covers runs', async ($, on) => {
-  const { asked, ran } = engine(on, { covers: ({ flags }) => (flags.includes('a/b') ? 'github:a/b' : null) })
-  expect(await bash($, 'gh pr comment https://www.github.com/a/b/pull/5 -b x')).toContain(
-    'Next: run `board call github.comment --number 5 --repo a/b --body x`.',
-  )
-  expect(await bash($, 'GH_REPO=https://github.com/a/b gh pr edit 5 --body x')).toContain('--repo a/b')
-  expect(await bash($, 'gh pr comment https://www.github.com/c/d/pull/5 -b x')).toBeNull()
-  expect(asked).toEqual([
-    "covers in '' --action comment --repo a/b",
-    "covers in '' --action pr-edit --repo a/b",
-    "covers in '' --action comment --repo c/d",
-  ])
-  expect(ran).toEqual(['gh pr comment https://www.github.com/c/d/pull/5 -b x'])
-})
-
-test('a repository that is not a plain owner/name keeps the placeholder, and a plain one is suggested', async ($, on) => {
-  const { asked } = engine(on, { covers: always })
-  expect(read("gh pr comment 5 -R '' -b x")).toEqual([[undefined, 'board call github.comment --number 5 --repo <owner>/<name> --body x']])
-  expect(read("GH_REPO=a/b gh pr comment 5 -R '' -b x")).toEqual([['a/b', 'board call github.comment --number 5 --repo a/b --body x']])
-  expect(read("GH_REPO='octo/w x' gh pr comment 5 -b hi")).toEqual([[undefined, 'board call github.comment --number 5 --repo <owner>/<name> --body hi']])
-  expect(read("gh api -X PATCH 'repos/octo/w$(id)/pulls/5' -f title=x")).toEqual([
-    [undefined, 'board call github.pr-edit --number 5 --repo <owner>/<name> --title <title>'],
-  ])
-  expect(read("gh api -X PATCH 'repos/octo/w-x.y_z/pulls/5' -f title=x")).toEqual([
-    ['octo/w-x.y_z', 'board call github.pr-edit --number 5 --repo octo/w-x.y_z --title <title>'],
-  ])
-  expect(read('gh pr comment 5 -R a_b./c -b x')).toEqual([[undefined, 'board call github.comment --number 5 --repo <owner>/<name> --body x']])
-  // An empty -R asks github.covers about the checkout, never with an empty --repo.
-  expect(await bash($, "gh pr comment 5 -R '' -b x")).toContain('--repo <owner>/<name>')
-  expect(asked).toEqual(["covers in '' --action comment"])
-})
-
-test('the last of -R and --repo wins, as gh reads them', () => {
-  expect(read('gh pr edit 5 -R a/b --repo c/d --body x')).toEqual([['c/d', 'board call github.pr-edit --number 5 --repo c/d --body x']])
-  expect(read('gh pr edit 5 --repo c/d -R a/b --body x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --body x']])
-})
-
-test('the last GH_REPO= before gh wins, and an empty one unsets it', () => {
-  expect(read('GH_REPO=a/b GH_REPO= gh pr edit 5 --body x')).toEqual([[undefined, 'board call github.pr-edit --number 5 --repo <owner>/<name> --body x']])
-  expect(read('GH_REPO= GH_REPO=a/b gh pr edit 5 --body x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --body x']])
-})
-
-test('a GH_HOST before gh naming another or an expanded host is not read, and one naming github.com is', () => {
-  expect(writes('GH_HOST=ghe.example.com gh pr edit 5 -R a/b --body x')).toEqual([])
-  expect(writes('GH_HOST=ghe.example.com gh api -X PATCH repos/a/b/pulls/5 -f title=x')).toEqual([])
-  expect(writes('GH_HOST="$H" gh pr edit 5 -R a/b --body x')).toEqual([])
-  expect(read('GH_HOST=github.com gh pr edit 5 -R a/b --body x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --body x']])
-  expect(read('GH_HOST= gh api -X PATCH repos/a/b/pulls/5 -f title=x')).toEqual([['a/b', 'board call github.pr-edit --number 5 --repo a/b --title <title>']])
 })

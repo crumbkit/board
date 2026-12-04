@@ -16,13 +16,16 @@
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
   `github::repo::unchecked` and goes on. The board-github Claude
-  Code mod's suggested `pr-edit` and `comment` commands now carry `--repo`.
-  It names the repository when the gh command gives it statically, by URL,
-  `-R`, a `gh api repos/<owner>/<name>/...` path or `GH_REPO=`, and the mod
-  checks the boundary of that repository.
-  Otherwise, such as for a bare number, it is the placeholder
-  `<owner>/<name>` for the agent to fill in, since gh may send a bare number
-  to another repository than origin.
+  Code mod now refuses, with `github::repo::required`, every gh write that
+  does not name its repository in one place on its allow-list:
+  `-R <owner>/<name>` or `--repo <owner>/<name>`, a
+  `https://github.com/<owner>/<name>/pull/<n>` or `/issues/<n>` URL, a
+  fixed `GH_REPO=<owner>/<name>` before `gh`, or a `gh api
+  repos/<owner>/<name>/...` path, with no GH_HOST. Before, a gh write that
+  named no repository was checked against the checkout's, which gh may not
+  use. A write on the list is checked against that repository's
+  boundaries as before. Scripts that run `gh pr create`, `gh pr edit` or
+  another gh write with no `-R` must add one.
 
 ## 0.1.11 (2026-12-04)
 
