@@ -53,28 +53,28 @@ pub(super) fn bounded(paths: &[&str]) -> String {
 }
 
 /// What a passing check says: for a `rule-paths` or `planned-rule-paths`
-/// check whose rules neither the board nor the change's repository holds,
-/// that none exists at either place, and otherwise nothing.
+/// check, each of its rules that neither the board nor the change's
+/// repository holds, named at both places, and otherwise nothing.
 pub(super) fn passed(observed: &Observed, each: &flow::Check, values: &Values) -> String {
     let kind = each.kind.known().copied();
     if kind == Some(Kind::Records) {
         return passed_after(observed, each).unwrap_or_default();
     }
-    let named = named_rules(each, values);
     let held = |rule: &String| match kind {
         Some(Kind::RulePaths) => (observed.controlled.get(rule)).is_some_and(Option::is_some),
         _ => observed.held.contains(rule),
     };
-    if !matches!(kind, Some(Kind::RulePaths | Kind::PlannedRulePaths))
-        || named.is_empty()
-        || named.iter().any(held)
-    {
+    let (found, missing): (Vec<String>, Vec<String>) =
+        named_rules(each, values).into_iter().partition(held);
+    let missing = crate::rules::either_place(&missing, &observed.change.mount);
+    if !matches!(kind, Some(Kind::RulePaths | Kind::PlannedRulePaths)) || missing.is_empty() {
         return String::new();
     }
-    format!(
-        "no rule {} exists, so the board names no such paths and the check passes",
-        crate::rules::either_place(&named, &observed.change.mount)
-    )
+    let reads = match found.as_slice() {
+        [] => "the board names no such paths and the check passes".to_owned(),
+        found => format!("the check reads paths only from {}", found.join(" and ")),
+    };
+    format!("no rule {missing} exists, so {reads}")
 }
 
 /// The rules a `rule-paths` check names, with their placeholders
