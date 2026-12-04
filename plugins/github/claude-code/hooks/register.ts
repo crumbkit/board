@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { codeIn, fillsRepo, GH_BASE, originIsBase, refusal, writes } from './command'
+import { codeIn, refusal, writes } from './command'
 import type { Write } from './command'
 
 // The mod writes nothing. It refuses a Bash call only when it is sure the call
@@ -41,22 +41,12 @@ async function covered($: EngineInterface, write: Write, dir: string): Promise<s
   }
 }
 
-/**
- * Whether origin is gh's base repository in `dir`, asked only when `write`
- * names a pull request or issue by bare number; false when GH_BASE fails.
- */
-async function base($: EngineInterface, write: Write, dir: string): Promise<boolean> {
-  if (!fillsRepo(write)) return false
-  const ran = await $.process.run(['/bin/sh', '-c', GH_BASE, 'sh', dir], { timeoutMs: TIMEOUT_MS })
-  return ran.exitCode === 0 && originIsBase(ran.stdout)
-}
-
 /** The reason to refuse `command`, or null to let it run. */
 async function decide($: EngineInterface, command: string): Promise<string | null> {
   for (const write of writes(command) ?? []) {
     if (write.dir === null) continue
     const to = await covered($, write, write.dir)
-    if (to !== null) return refusal(write, to, await base($, write, write.dir))
+    if (to !== null) return refusal(write, to)
   }
   return null
 }
@@ -75,7 +65,7 @@ async function briefAdvice($: EngineInterface, prompt: string): Promise<string |
     const found = await Promise.all(
       [...unique.values()].map(async ([write, dir]) => {
         const to = await covered($, write, dir)
-        return to === null ? null : `github::brief::covered: ${refusal(write, to, await base($, write, dir))}`
+        return to === null ? null : `github::brief::covered: ${refusal(write, to)}`
       }),
     )
     const advice = [...new Set(found.filter(line => line !== null))]

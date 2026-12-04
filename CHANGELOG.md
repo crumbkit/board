@@ -16,12 +16,12 @@
   `pr-edit`, `comment` or `merge` with neither flag must add one. When the
   change's mount cannot be read, the call warns with
   `github::repository::unchecked` and goes on. The board-github Claude
-  Code mod's suggested `pr-edit` and `comment` commands now carry `--repo`,
-  which names the repository of a pull request or issue given by URL, `-R`
-  or `GH_REPO=`, and the mod checks the boundary of that repository. For
-  one given by bare number, `--repo` names origin only when GH_REPO is
-  unset and origin is the checkout's only remote, since gh may otherwise
-  send the number to another repository; else it is left for the agent.
+  Code mod's suggested `pr-edit` and `comment` commands now carry `--repo`.
+  It names the repository when the gh command gives it statically, by URL,
+  `-R` or `GH_REPO=`, and the mod checks the boundary of that repository.
+  Otherwise, such as for a bare number, it is the placeholder
+  `<owner>/<name>` for the agent to fill in, since gh may send a bare number
+  to another repository than origin.
 
 - Board no longer ships the map, service-map, places, schedules and
   foreign plugins, their skills or the `board-schedules` Claude Code mod.
