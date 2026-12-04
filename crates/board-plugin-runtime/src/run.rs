@@ -13,7 +13,7 @@ use crate::budget::{Budget, Late, MAX_DEPTH};
 use crate::limits::Limits;
 use crate::program::{CodeError, Program};
 
-/// The builtins plugin code sees, built once and shared by every run.
+/// The builtins a plugin sees, built once and shared by every run.
 #[derive(Debug)]
 pub struct Runtime {
     globals: Globals,
@@ -31,28 +31,28 @@ pub struct Returned {
 pub enum RunError {
     #[error(transparent)]
     Code(#[from] CodeError),
-    #[error("the plugin code used more than its {limit} bytes of memory")]
+    #[error("the plugin used more than its {limit} bytes of memory")]
     Memory { limit: usize, line: Option<usize> },
-    #[error("the plugin code ran past its deadline of {} ms", .deadline.as_millis())]
+    #[error("the plugin ran past its deadline of {} ms", .deadline.as_millis())]
     Deadline {
         deadline: Duration,
         line: Option<usize>,
     },
     /// The whole call, the host's answers included, passed its ceiling.
     #[error(
-        "the plugin code's call ran past its ceiling of {} ms, counting the time the host took to answer",
+        "the plugin's call ran past its ceiling of {} ms, counting the time the host took to answer",
         .ceiling.as_millis()
     )]
     Wall {
         ceiling: Duration,
         line: Option<usize>,
     },
-    #[error("the plugin code failed: {message}")]
+    #[error("the plugin failed: {message}")]
     Failed {
         message: String,
         line: Option<usize>,
     },
-    #[error("the plugin code returned {bytes} bytes of output, over its limit of {limit} bytes")]
+    #[error("the plugin returned {bytes} bytes of output, over its limit of {limit} bytes")]
     Output { bytes: usize, limit: usize },
     /// The reach check refused a read or a write; `code` is
     /// `board::plugin::protected` or `undeclared_write`.
@@ -63,13 +63,11 @@ pub enum RunError {
         hint: String,
         line: Option<usize>,
     },
-    #[error(
-        "the plugin code was handed {bytes} bytes of host data, over its limit of {limit} bytes"
-    )]
+    #[error("the plugin was handed {bytes} bytes of host data, over its limit of {limit} bytes")]
     HostData { bytes: usize, limit: usize },
-    #[error("the plugin code queued more than its limit of {limit} writes")]
+    #[error("the plugin queued more than its limit of {limit} writes")]
     Writes { limit: usize },
-    #[error("the plugin code wrote a value that nests more than {limit} levels deep")]
+    #[error("the plugin wrote a value that nests more than {limit} levels deep")]
     Depth { limit: usize, line: Option<usize> },
 }
 
@@ -88,7 +86,7 @@ impl RunError {
         }
     }
 
-    /// The 1-based line of the plugin code the error is on, when it has one.
+    /// The 1-based line of the plugin's source the error is on, when it has one.
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::Code(error) => error.line(),
@@ -109,7 +107,7 @@ impl Default for Runtime {
     }
 }
 
-/// The extensions plugin code gets beside the Starlark standard: `print`,
+/// The extensions a plugin gets beside the Starlark standard: `print`,
 /// which a run collects, `json`, `set` and `struct`. None of them reach
 /// files, the environment, processes or the network.
 const EXTENSIONS: &[LibraryExtension] = &[

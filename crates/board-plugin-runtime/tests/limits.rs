@@ -1,14 +1,14 @@
-//! Each per-call limit refuses plugin code cleanly, and the next run in the
+//! Each per-call limit refuses a plugin cleanly, and the next run in the
 //! same process passes.
 
 use std::time::{Duration, Instant};
 
-use board_plugin_code::{HostState, Limits, Program, RunError, Runtime};
+use board_plugin_runtime::{HostState, Limits, Program, RunError, Runtime};
 use serde_json::{Value, json};
 
 const PROBES: &str = include_str!("probes.star");
 
-/// Plugin code that does ordinary work well inside every limit.
+/// A plugin's starlark source that does ordinary work well inside every limit.
 const NORMAL: &str = "\
 def f(input):
     d = {}

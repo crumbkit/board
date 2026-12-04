@@ -387,7 +387,7 @@ fn tracing(lines: Vec<Value>, source: &'static str) -> Fixture {
 }
 
 #[test]
-fn a_built_ins_traced_put_commits_with_the_plugin_codes_name_and_source_blob_and_a_plain_put_without()
+fn a_built_ins_traced_put_commits_with_the_starlark_plugins_name_and_source_blob_and_a_plain_put_without()
  {
     let scenario = notes();
     let mut board = open(&scenario);

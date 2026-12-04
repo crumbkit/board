@@ -1,6 +1,7 @@
-//! Runs plugin code: Starlark source whose top-level functions are a
-//! plugin's capabilities. This is the only crate that depends on starlark
-//! (deny.toml), through the trimmed, memory-capped copy in vendor/starlark.
+//! The plugin runtime: runs a plugin's Starlark source, whose top-level
+//! functions are the plugin's capabilities. This is the only crate that
+//! depends on starlark (deny.toml), through the trimmed, memory-capped copy
+//! in vendor/starlark.
 //!
 //! [`Program::parse`] checks the source once; [`Runtime::run`] evaluates the
 //! module and calls one function with the call's input, inside the per-call
@@ -10,7 +11,7 @@
 //! process starts clean.
 //!
 //! [`Runtime::board`] adds the `board` and `time` builtins and `refuse`, and
-//! [`Runtime::serve`] runs plugin code with a host answering them, within
+//! [`Runtime::serve`] runs a plugin with a host answering them, within
 //! the [`Reach`] the host gives it.
 
 mod board;

@@ -529,6 +529,36 @@ fn run_refuses_a_copy_that_customises_a_built_in_plugin_and_runs_the_boards_own_
     code.count_run(&json!({})).unwrap();
 }
 
+/// A copy customising a plugin that ships no starlark code would be
+/// ignored by `board call`, so `plugin run` refuses it as `plugin check`
+/// does, and its hint names no call; a copy of shipped code keeps
+/// `run_customised` and its hint to run `board call`.
+#[test]
+fn run_refuses_a_copy_of_a_plugin_shipping_no_code_as_invalid_and_a_copy_of_shipped_code_as_customised()
+ {
+    let code = Code::new();
+    let copy =
+        r#"{"$type": "board/plugin/v1", "summary": "Tasks, customised.", "customises": "tasks"}"#;
+    code.write("plugins/tasks/plugin.json", copy).write(
+        "plugins/tasks/main.star",
+        "def sweep(input):\n    return {}\n",
+    );
+    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
+    let run = |name: &str| code.json(&["plugin", "run", "--name", name, "--capability", "sweep"]);
+    let invalid = run("tasks").expect_err("refused");
+    assert_eq!(invalid["code"], "board::plugin::code_invalid", "{invalid}");
+    assert!(!invalid.to_string().contains("board call"), "{invalid}");
+    let customised = run("sweep").expect_err("refused");
+    assert_eq!(
+        customised["code"], "board::plugin::run_customised",
+        "{customised}"
+    );
+    assert!(
+        customised.to_string().contains("board call sweep.sweep"),
+        "{customised}"
+    );
+}
+
 #[test]
 fn a_built_in_plugin_runs_its_shipped_code_and_a_remixed_copy_with_a_warning_naming_its_blob() {
     let code = Code::new();

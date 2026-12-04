@@ -3,7 +3,7 @@
 //! and the refusal it ends with.
 
 use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
-use board_plugin_code::{Ended, Limits, Program, Reach, Runtime, Setup};
+use board_plugin_runtime::{Ended, Limits, Program, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
 
 use super::load::{Loaded, Shipped, in_board, record_path, refused, shipped_code, source_path};

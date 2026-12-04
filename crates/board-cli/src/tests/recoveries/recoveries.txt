@@ -1034,13 +1034,6 @@ board plugin run --name deep --capability go
   fails with board::plugin::run_depth
   hint
 
-board plugin run --name tasks --capability available
-  fails with board::plugin::run_customised
-  run board call tasks.available
-    fails with board::plugin::not_enabled
-    run board plugin enable tasks
-      exits 0
-
 codes that no start provokes:
   board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
@@ -1054,6 +1047,7 @@ codes that no start provokes:
   board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::plugin::code_exists: Board must ship starlark code for a built-in plugin, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one and copies it twice
+  board::plugin::run_customised: the board's copy must customise a built-in plugin that ships starlark code, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it and runs the copy
   board::put::credential: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs run gitleaks
   board::put::unscanned: the checks run board with no cache directory, so no write is scanned for credentials; board-ops/src/put/tests/credential.rs and board-cli/src/tests/credential.rs refuse a put with gitleaks missing
   board::put::name_taken: every name a put draws must be taken, and the CLI draws from the clock and a random source; board-ops/src/put/tests/new.rs draws fixed names
@@ -1078,7 +1072,7 @@ codes that no start provokes:
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
-  board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it
+  board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it
   board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
