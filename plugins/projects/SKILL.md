@@ -19,9 +19,9 @@ its folder, its tasks and its questions apart.
 - `board projects show --path /projects/<name>.md` gives the project,
   its ancestors, children, repositories and the mounts that read them,
   task trees with each task's holder, due day and summary, waiting
-  questions, answers, decisions, workspaces and other records. A section
-  whose plugin cannot answer is `{unavailable: <code>}`; enable `tasks`,
-  `plans` and `places` to fill the task, question and workspace sections.
+  questions, answers, decisions and other records. A section whose plugin
+  cannot answer is `{unavailable: <code>}`; enable `tasks` and `plans` to
+  fill the task and question sections.
 
 ## Write
 
@@ -35,9 +35,7 @@ its folder, its tasks and its questions apart.
   changes those fields and keeps the brief.
 - `status` is `active`, `paused`, `done` or `dropped`, and `paused` and
   `dropped` need `--reason`.
-- Every path names a record in the project's own board. To include a task
-  kept in another board, write a local task with `board tasks add --title
-  '<your words>' --stands-for <far task>` and list that local task.
+- Every path names a record in the project's own board.
 - `board tasks add --kind project` is refused; use `projects new`.
 
 ## Check and migrate
@@ -65,3 +63,6 @@ its folder, its tasks and its questions apart.
   listed; list a v3 task in this board with no parent.
 - `projects::task::changed`: the task changed since the proposal; run
   `migrate --out` again.
+- `projects::project::collides`: a notes task shares its file name or
+  title with a project migrate did not write for it. Ask the owner whether
+  to skip the entry or rename one of them.

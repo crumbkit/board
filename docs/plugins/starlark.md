@@ -10,12 +10,13 @@ in its name.
 Code comes from one of three places, and every plugin runs the same way
 whichever it is.
 
-- **Shipped.** A built-in plugin, such as `schedules`, ships its code in the
-  binary and runs it from its `call`; it keeps its manifest, schemas and
-  types in Rust.
-- **A board's copy.** `board plugin copy --name schedules` writes
-  `/plugins/schedules/plugin`, a `board/plugin/v1` record that `customises`
-  the plugin, and `/plugins/schedules/main.star`. Calls of that plugin then
+- **Shipped.** A built-in plugin can ship its code in the binary and run it
+  from its `call`, keeping its manifest, schemas and types in Rust. No
+  built-in plugin ships starlark code yet; plugin_starlark.rs in board-cli's
+  tests registers one.
+- **A board's copy.** `board plugin copy --name <name>` writes
+  `/plugins/<name>/plugin`, a `board/plugin/v1` record that `customises`
+  the plugin, and `/plugins/<name>/main.star`. Calls of that plugin then
   run the copy, warning with `board::plugin::customised` and its blob.
   Removing `/plugins/<name>/` restores the shipped code.
 - **A board's own plugin.** A record that lists `capabilities` instead,

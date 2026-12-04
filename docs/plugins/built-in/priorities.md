@@ -15,11 +15,9 @@ disagrees with where it sits. Each list holds at most 7 entries, which the
 schema and `set` both enforce. An entry's `id` stays the same through
 edits and moves, so a later record can name one entry.
 
-An entry's `covers` lists tasks, changes and foreign references by typed
-reference. Its items carry `x-board-local`, so every reference stays in
-the record's own board; work kept in another board is covered by a
-foreign reference that stands for it (built-in/foreign.md), and `list`
-gives that reference's resolved row.
+An entry's `covers` lists tasks and changes by typed reference. Its items
+carry `x-board-local`, so every reference stays in the record's own
+board.
 
 ## Confirmation and staleness
 

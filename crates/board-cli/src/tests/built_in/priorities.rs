@@ -356,3 +356,36 @@ fn list_reads_the_priorities_and_the_tasks_they_cover_alike_when_they_hold_ids()
     let files = ["priorities.json", "tasks/release.md"];
     board.reads_alike_with_ids(&files, "priorities.list", &[]);
 }
+
+#[test]
+fn list_gives_a_covered_change_and_task_and_a_record_of_the_removed_foreign_type_is_not_covered() {
+    let board = board();
+    board
+        .write(
+            "changes/ship.json",
+            r#"{"$type": "changes/change/v2", "title": "Ship it", "phase": "build"}"#,
+        )
+        .write(
+            "foreign/far.json",
+            r#"{"$type": "foreign/ref/v1", "title": "Far"}"#,
+        );
+    board.committing();
+    let mut far = entry("short", "far");
+    far["covers"] = json!(["/foreign/far"]);
+    let refused = board.set_refused(&far);
+    assert_eq!(
+        refused["code"], "priorities::covers::wrong_type",
+        "{refused}"
+    );
+    let mut ship = entry("short", "ship");
+    ship["covers"] = json!(["/changes/ship", "/tasks/release.md"]);
+    board.set(&ship);
+    let listed = board.call("priorities.list", &[]);
+    assert_eq!(
+        listed["short"][0]["covers"],
+        json!([
+            {"path": "/changes/ship", "type": "changes/change/v2", "title": "Ship it", "status": "build"},
+            {"path": "/tasks/release.md", "type": "tasks/task/v2", "title": "Release Board", "status": "open"},
+        ])
+    );
+}

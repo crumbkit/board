@@ -55,8 +55,8 @@ Examples:
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
 Examples:
-  board plugin copy --name schedules
-  board plugin copy --name schedules --json")]
+  board plugin copy --name tasks
+  board plugin copy --name tasks --json")]
     Copy {
         /// The built-in plugin whose shipped code to copy.
         #[arg(long)]

@@ -82,7 +82,7 @@ pub(crate) fn path(text: &str) -> Result<LogicalPath, Box<Refusal>> {
     text.parse().map_err(|_| {
         Box::new(refused(
             Code::PathMalformed,
-            format!("{text} is not a logical path; a plugin is named by a slug, such as schedules"),
+            format!("{text} is not a logical path; a plugin is named by a slug, such as tasks"),
             &[],
             None,
         ))

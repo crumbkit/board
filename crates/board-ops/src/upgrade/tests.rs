@@ -811,7 +811,21 @@ fn a_release_below_0_1_10_raises_min_board_and_enables_unstamped() {
 }
 
 #[test]
-fn a_machine_with_a_join_or_a_recent_note_is_waited_for_and_one_silent_for_ninety_days_is_not() {
+fn a_machine_with_a_recent_note_is_waited_for_and_one_silent_for_ninety_days_or_with_only_a_places_folder_is_not()
+ {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board
+        .write(
+            "notes/2026-08-01-board-0.1.5-on-old.md",
+            Item::File("# Board 0.1.5 is installed on old\n"),
+        )
+        .write(
+            "notes/2026-11-28-board-0.1.9-on-studio.md",
+            Item::File("# Board 0.1.9 is installed on studio\n"),
+        );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, ["studio"]);
+    // A folder the removed places plugin left names no machine.
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board
         .write(
@@ -822,13 +836,6 @@ fn a_machine_with_a_join_or_a_recent_note_is_waited_for_and_one_silent_for_ninet
             "places/studio/ws/changes/c.json",
             Item::File(r#"{"$type": "places/join/v1"}"#),
         );
-    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
-    assert_eq!(applied.waiting, ["studio"]);
-    let (board, _data, plugins) = behind(r#""0.1.8""#);
-    board.write(
-        "notes/2026-08-01-board-0.1.5-on-old.md",
-        Item::File("# Board 0.1.5 is installed on old\n"),
-    );
     let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!(applied.waiting, Vec::<String>::new());
 }

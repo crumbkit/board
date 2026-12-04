@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 39] = [
+pub const NOT_REPRODUCED: [(Code, &str); 40] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -78,6 +78,11 @@ pub const NOT_REPRODUCED: [(Code, &str); 39] = [
         Code::PutHeadMoved,
         "HEAD must move in the middle of a put; \
          board-tree/src/tests/commits.rs moves it between staging and commit",
+    ),
+    (
+        Code::PluginCodeExists,
+        "Board must ship starlark code for a built-in plugin, and no built-in plugin does; \
+         board-cli/src/tests/plugin_starlark.rs registers one and copies it twice",
     ),
     (
         Code::PutCredential,

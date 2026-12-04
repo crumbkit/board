@@ -21,9 +21,9 @@ fn capability() -> Value {
 fn a_record_customises_a_plugin_or_offers_capabilities_and_one_doing_both_or_neither_is_refused() {
     let customising = json!({
         "$type": "board/plugin/v1",
-        "summary": "Schedules, customised",
-        "customises": "schedules",
-        "writes": ["schedules/schedule/v1"],
+        "summary": "Tasks, customised",
+        "customises": "tasks",
+        "writes": ["tasks/task/v3"],
     });
     assert!(PluginRecord::read(&customising).is_ok());
     let offering = json!({
@@ -33,7 +33,7 @@ fn a_record_customises_a_plugin_or_offers_capabilities_and_one_doing_both_or_nei
     });
     assert!(PluginRecord::read(&offering).is_ok());
     let mut both = offering.clone();
-    both["customises"] = json!("schedules");
+    both["customises"] = json!("tasks");
     assert!(PluginRecord::read(&both).unwrap_err().contains("both"));
     let neither = json!({"$type": "board/plugin/v1", "summary": "Nothing"});
     assert!(
