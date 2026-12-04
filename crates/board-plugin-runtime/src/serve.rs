@@ -1,4 +1,4 @@
-//! Running plugin code against a board: the `board` builtins ask the host
+//! Running a plugin against a board: the `board` builtins ask the host
 //! for records and calls, and queue writes for the host to commit once the
 //! function returns.
 //!
@@ -59,7 +59,7 @@ impl Drop for Ceiling {
     }
 }
 
-/// What the builtins ask the host while the plugin code runs.
+/// What the builtins ask the host while the plugin runs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
     /// `board.records`: the records of `record_type`, under the folder
@@ -86,17 +86,17 @@ pub enum Ask {
     Context,
 }
 
-/// A refusal with Board's or the plugin code's own code.
+/// A refusal with Board's or the plugin's own code.
 #[derive(Clone, Debug, Default, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct Refusal {
     pub code: String,
     pub message: String,
     pub hint: Option<String>,
-    /// The 1-based line of the plugin code that refused, when it was the
-    /// plugin code's own `refuse`.
+    /// The 1-based line of the plugin's source that refused, when it was the
+    /// plugin's own `refuse`.
     pub line: Option<usize>,
-    /// The fields the plugin code's own `refuse` named, such as the input
+    /// The fields the plugin's own `refuse` named, such as the input
     /// field at fault.
     pub fields: serde_json::Map<String, Value>,
 }
@@ -107,7 +107,7 @@ pub trait Serve {
     fn answer(&mut self, ask: Ask) -> Result<Value, Refusal>;
 }
 
-/// What the plugin code sees of the board without asking: who it is, its
+/// What the plugin sees of the board without asking: who it is, its
 /// declared types, and the clock pinned when the call started.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -130,7 +130,7 @@ pub struct Finished {
 pub enum Ended {
     #[error(transparent)]
     Run(#[from] RunError),
-    /// The plugin code's own `refuse`, or Board's refusal of an ask.
+    /// The plugin's own `refuse`, or Board's refusal of an ask.
     #[error(transparent)]
     Refused(Refusal),
 }
@@ -151,7 +151,7 @@ impl Ended {
         }
     }
 
-    /// The 1-based line of the plugin code, when there is one.
+    /// The 1-based line of the plugin's source, when there is one.
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::Run(error) => error.line(),
@@ -178,13 +178,13 @@ pub(crate) struct Bridge {
 
 /// A builtin ended the run; the reason is in the bridge.
 #[derive(Debug, thiserror::Error)]
-#[error("the plugin code's call ended: {0}")]
+#[error("the plugin's call ended: {0}")]
 pub(crate) struct Stop(String);
 
 /// The run passed its deadline or its ceiling while the host answered; the
 /// run's budget says which.
 #[derive(Debug, thiserror::Error)]
-#[error("the plugin code ran past its deadline or its ceiling")]
+#[error("the plugin ran past its deadline or its ceiling")]
 struct Late;
 
 impl Bridge {
@@ -205,7 +205,7 @@ impl Bridge {
         }))
     }
 
-    /// Counts `bytes` of host data handed to the plugin code, ending the
+    /// Counts `bytes` of host data handed to the plugin, ending the
     /// run once the total passes the limit.
     pub(crate) fn count(&self, bytes: usize) -> starlark::Result<()> {
         let total = self.host_data.get().saturating_add(bytes);
@@ -225,7 +225,7 @@ impl Bridge {
         let gone = || {
             self.end(Ended::Refused(Refusal {
                 code: "board::plugin::run_failed".to_owned(),
-                message: "the host stopped answering the plugin code".to_owned(),
+                message: "the host stopped answering the plugin".to_owned(),
                 ..Refusal::default()
             }))
         };
@@ -326,7 +326,7 @@ impl Runtime {
                 Ok(worker) => worker,
                 Err(error) => {
                     return Err(Ended::Run(RunError::Failed {
-                        message: format!("the plugin code's thread did not start: {error}"),
+                        message: format!("the plugin's thread did not start: {error}"),
                         line: None,
                     }));
                 }
@@ -338,7 +338,7 @@ impl Runtime {
             }
             worker.join().unwrap_or_else(|_| {
                 Err(Ended::Run(RunError::Failed {
-                    message: "the plugin code's thread panicked".to_owned(),
+                    message: "the plugin's thread panicked".to_owned(),
                     line: None,
                 }))
             })

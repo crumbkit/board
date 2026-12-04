@@ -25,7 +25,7 @@ whichever it is.
 
 ## Reach and review
 
-Plugin code never signs, sees no credential, never reaches a protected
+A plugin never signs, sees no credential, never reaches a protected
 path (`board::plugin::protected`), and writes only its declared types
 (`board::plugin::undeclared_write`). Neither check nor any limit is a
 security boundary: a plugin is reviewed before its code reaches a board.
@@ -55,7 +55,7 @@ refused after the call, the called capability's commit stays.
 | `board plugin list` | gives each plugin with starlark code the blob of its source |
 | `board plugin copy --name <name>` | copies a built-in plugin's shipped code into the board; refused with `code_exists` when the board holds one, `code_missing` when no built-in plugin ships it |
 | `board plugin check --name <name>` | parses the code and checks it defines a function for each capability, naming the line of a syntax error |
-| `board plugin run --name <name> --capability <c> [--input '<json>']` | runs a board's own plugin, with the input `{}` when left out; a copy that customises a built-in plugin is `run_customised`, since `board call` runs it |
+| `board plugin run --name <name> --capability <c> [--input '<json>']` | runs a board's own plugin, with the input `{}` when left out; a copy that customises a plugin shipping no starlark code is `code_invalid`, as `plugin check` refuses it, and a copy of shipped code is `run_customised`, since `board call` runs it |
 
 [starlark/builtins.md](starlark/builtins.md) lists the builtins and the
 limits of a call, [starlark/lifecycle.md](starlark/lifecycle.md) the states

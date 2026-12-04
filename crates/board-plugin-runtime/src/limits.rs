@@ -3,7 +3,7 @@ use std::time::Duration;
 /// The longest deadline a capability's `timeout` can ask for.
 pub const MAX_DEADLINE: Duration = Duration::from_secs(30);
 
-/// What one call of plugin code may use. [`Limits::default`] holds the
+/// What one call of a plugin may use. [`Limits::default`] holds the
 /// plan's values; a capability's `timeout` raises the deadline through
 /// [`Limits::with_timeout`].
 #[derive(Clone, Debug, PartialEq, Eq)]

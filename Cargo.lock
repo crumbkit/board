@@ -271,7 +271,7 @@ dependencies = [
  "board-index",
  "board-model",
  "board-plugin",
- "board-plugin-code",
+ "board-plugin-runtime",
  "board-scenario",
  "board-search",
  "board-tree",
@@ -362,19 +362,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
-]
-
-[[package]]
-name = "board-plugin-code"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "croner",
- "serde",
- "serde_json",
- "sha2",
- "starlark",
- "thiserror",
 ]
 
 [[package]]
@@ -617,6 +604,19 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "board-plugin-runtime"
+version = "0.0.0"
+dependencies = [
+ "board-model",
+ "croner",
+ "serde",
+ "serde_json",
+ "sha2",
+ "starlark",
+ "thiserror",
 ]
 
 [[package]]

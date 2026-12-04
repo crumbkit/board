@@ -2,16 +2,18 @@ use starlark::syntax::{AstModule, Dialect};
 
 use crate::limits::Limits;
 
-/// Plugin code that parsed: no `load`, within the source limit.
+/// A plugin's starlark source that parsed: no `load`, within the source limit.
 #[derive(Clone, Debug)]
 pub struct Program {
     ast: AstModule,
 }
 
-/// `board::plugin::code_invalid`: the source cannot run as plugin code.
+/// `board::plugin::code_invalid`: the source cannot run as a plugin.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CodeError {
-    #[error("{name} is {bytes} bytes, over the limit of {limit} bytes for plugin code")]
+    #[error(
+        "{name} is {bytes} bytes, over the limit of {limit} bytes for a plugin's starlark source"
+    )]
     TooLarge {
         name: String,
         bytes: usize,
@@ -23,7 +25,7 @@ pub enum CodeError {
         line: Option<usize>,
         message: String,
     },
-    #[error("the plugin code defines no function {function}")]
+    #[error("the plugin defines no function {function}")]
     Missing { function: String },
 }
 

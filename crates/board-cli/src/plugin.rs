@@ -54,6 +54,9 @@ Examples:
     },
     /// Copy a built-in plugin's starlark code into the board to customise it.
     #[command(after_help = "\
+Note: no built-in plugin ships starlark code yet, so copy refuses every name with
+board::plugin::code_missing until one does.
+
 Examples:
   board plugin copy --name tasks
   board plugin copy --name tasks --json")]
@@ -147,9 +150,9 @@ pub(crate) fn plugin(
         }
         PluginCommand::List { page } => match board.plugin_list(context.plugins.as_deref()) {
             Ok(mut report) => with_plugins(context, printer, |plugins, printer| {
-                match board.plugin_codes(plugins) {
-                    Ok(codes) => {
-                        report.coded(codes);
+                match board.starlark_plugins(plugins) {
+                    Ok(starlark_plugins) => {
+                        report.coded(starlark_plugins);
                         render::plugin_list(printer, &report, &page)
                     }
                     Err(refusal) => render::refused(printer, *refusal),

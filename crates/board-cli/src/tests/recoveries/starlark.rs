@@ -1,8 +1,8 @@
 //! A board's own plugins with starlark code, each failing in one way, and
-//! `fine`, which succeeds, one word apart from each; and a board's copy
-//! customising the tasks plugin, which a run of refuses. No built-in plugin
+//! `fine`, which succeeds, one word apart from each. No built-in plugin
 //! ships starlark code, so `plugin copy` cannot meet a copy the board
-//! already holds here; `plugin_starlark.rs` registers a shipped plugin for it.
+//! already holds and `plugin run` cannot meet a copy of shipped code here;
+//! `plugin_starlark.rs` registers a shipped plugin for both.
 
 use super::*;
 
@@ -74,35 +74,4 @@ pub(super) fn starlark_plugins(starts: &mut Starts) {
         starts.add(&place, code, &refused);
         starts.pair(&place, code, &refused, &admitted);
     }
-}
-
-/// The board's copy customising the built-in tasks plugin, and the board's
-/// own plugin `mine`, which offers `available`.
-const COPY: &str =
-    r#"{"$type": "board/plugin/v1", "summary": "Tasks, customised.", "customises": "tasks"}"#;
-const MINE: &str = r#"{"$type": "board/plugin/v1", "summary": "Available once.", "capabilities": [{"name": "available", "description": "Available once.", "input": {"type": "object"}, "output": {"type": "object"}, "read_only": true}]}"#;
-
-/// `plugin run` of the board's copy customising tasks, beside a run of the
-/// board's own plugin.
-pub(super) fn starlark_copies(starts: &mut Starts) {
-    let board = board();
-    identified(&board);
-    board
-        .write("plugins/tasks/plugin.json", Item::File(COPY))
-        .write(
-            "plugins/tasks/main.star",
-            Item::File("def available(input):\n    return {}\n"),
-        )
-        .write("plugins/mine/plugin.json", Item::File(MINE))
-        .write(
-            "plugins/mine/main.star",
-            Item::File("def available(input):\n    return {}\n"),
-        );
-    let place = starts.keep(board).stdin("{}");
-    let (refused, admitted) = (
-        "plugin run --name tasks --capability available",
-        "plugin run --name mine --capability available",
-    );
-    starts.add(&place, Code::PluginRunCustomised, refused);
-    starts.pair(&place, Code::PluginRunCustomised, refused, admitted);
 }

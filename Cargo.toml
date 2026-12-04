@@ -9,7 +9,7 @@ members = [
     "crates/board-plugin-autosync",
     "crates/board-plugin-boundary",
     "crates/board-plugin-changes",
-    "crates/board-plugin-code",
+    "crates/board-plugin-runtime",
     "crates/board-plugin-evals",
     "crates/board-plugin-github",
     "crates/board-plugin-handoff",
@@ -67,7 +67,7 @@ board-plugin-artifacts = { path = "crates/board-plugin-artifacts", version = "0.
 board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.0" }
 board-plugin-boundary = { path = "crates/board-plugin-boundary", version = "0.0.0" }
 board-plugin-changes = { path = "crates/board-plugin-changes", version = "0.0.0" }
-board-plugin-code = { path = "crates/board-plugin-code", version = "0.0.0" }
+board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
 board-plugin-evals = { path = "crates/board-plugin-evals", version = "0.0.0" }
 board-plugin-github = { path = "crates/board-plugin-github", version = "0.0.0" }
 board-plugin-handoff = { path = "crates/board-plugin-handoff", version = "0.0.0" }
@@ -115,7 +115,7 @@ crumbkit-durable = "0.6.0"
 clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # board serve compares the per-launch token in constant time.
 constant_time_eq = "0.6.1"
-# board-plugin-code's `time.cron` reads cron expressions and finds their
+# board-plugin-runtime's `time.cron` reads cron expressions and finds their
 # slots. Without default features it brings no date library: it is given wall
 # times through board-model, which owns jiff.
 croner = { version = "5.0.1", default-features = false, features = ["std"] }
@@ -185,10 +185,10 @@ sysctl = "0.7.1"
 # `board ui` stops on a flag that SIGINT, SIGTERM and SIGHUP set, with no
 # async runtime and no unsafe code.
 signal-hook = { version = "0.4.4", default-features = false }
-# Plugin code is Starlark, run by the trimmed and memory-capped copy in
+# A plugin's source is Starlark, run by the trimmed and memory-capped copy in
 # vendor/starlark that [patch.crates-io] below selects. The version is exact
 # because the patches in vendor/starlark/patches apply to this release only;
-# only board-plugin-code depends on it (deny.toml).
+# only board-plugin-runtime depends on it (deny.toml).
 starlark = "=0.14.3"
 # float_roundtrip parses floats exactly rounded, so a number Board reads back
 # from its own output keeps its value; the default parse is approximate.
@@ -261,7 +261,7 @@ opt-level = 3
 [profile.dev.package.zlib-rs]
 opt-level = 3
 
-# Plugin code's limit tests run each memory probe until the heap cap stops
+# The plugin runtime's limit tests run each memory probe until the heap cap stops
 # it. Unoptimised, the interpreter is too slow to reach 64 MiB before the 2 s
 # deadline, so the tests would prove the deadline instead of the cap.
 [profile.dev.package.starlark]
