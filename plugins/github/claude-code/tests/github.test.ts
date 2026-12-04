@@ -391,3 +391,50 @@ test('origin is gh\'s base repository only when it is the one remote, no other i
   expect(originIsBase('\nfork\n--\n')).toBe(false)
   expect(originIsBase('')).toBe(false)
 })
+
+test('a gh api write whose path names {owner}/{repo} takes GH_REPO before gh, and keeps the placeholder for GH_REPO set elsewhere', async ($, on) => {
+  const { asked, probed } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
+  expect(writes("GH_REPO=octo/gadgets gh api -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")?.map(w => [w.repo, w.next])).toEqual([
+    ['octo/gadgets', 'board call github.pr-edit --number 12 --repo octo/gadgets --title <title>'],
+  ])
+  expect(await bash($, "export GH_REPO=octo/gadgets && gh api -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo <owner>/<name> --title <title>`.',
+  )
+  expect(await bash($, 'GH_REPO="$R" gh api repos/{owner}/{repo}/issues/3/comments -f body=hi')).toContain(
+    'Next: run `board call github.comment --number 3 --repo <owner>/<name> --body <body>`.',
+  )
+  expect(probed).toEqual([])
+  // The same call with no GH_REPO goes to gh's base repository, which the probe says is origin.
+  expect(await bash($, "gh api -X PATCH 'repos/{owner}/{repo}/pulls/12' -f title=X")).toContain(
+    'Next: run `board call github.pr-edit --number 12 --repo octo/widgets --title <title>`.',
+  )
+  expect(probed).toEqual([''])
+  expect(asked).toEqual(["covers in '' --action pr-edit", "covers in '' --action comment", "covers in '' --action pr-edit"])
+})
+
+test('a pull request named by a word the shell expands, or by none, keeps the placeholder, and one named by a bare number takes origin', async ($, on) => {
+  const { probed } = engine(on, { covers: always })
+  expect(await bash($, 'gh pr comment "$PR_URL" -b hi')).toContain(
+    'Next: run `board call github.comment --number <number> --repo <owner>/<name> --body hi`.',
+  )
+  expect(await bash($, 'gh pr comment https://github.com/octo/gadgets/pull/3?x=1 -b hi')).toContain('--repo <owner>/<name>')
+  expect(await bash($, 'gh pr edit --title New')).toContain('--repo <owner>/<name>')
+  expect(probed).toEqual([])
+  expect(await bash($, "gh pr comment '#7' -b hi")).toContain('Next: run `board call github.comment --number 7 --repo octo/widgets --body hi`.')
+  expect(await bash($, 'gh pr comment 7 -b hi')).toContain('Next: run `board call github.comment --number 7 --repo octo/widgets --body hi`.')
+  expect(probed).toEqual(['', ''])
+})
+
+test('an empty GH_REPO before gh is unset, as gh reads it, and one with a value names the repository', async ($, on) => {
+  const { asked, probed } = engine(on, { covers: ({ flags }) => (flags.includes('octo/gadgets') ? 'github:octo/gadgets' : TO) })
+  expect(writes('GH_REPO= gh pr edit 12 --title X')?.map(w => [w.repo, w.unsure])).toEqual([[undefined, undefined]])
+  expect(await bash($, 'GH_REPO= gh pr edit 12 --title X')).toContain('Next: run `board call github.pr-edit --number 12 --repo octo/widgets --title X`.')
+  expect(await bash($, "GH_REPO='' gh pr edit 12 --title X")).toContain('--repo octo/widgets')
+  expect(await bash($, 'GH_REPO=octo/gadgets gh pr edit 12 --title X')).toContain('--repo octo/gadgets')
+  expect(probed).toEqual(['', ''])
+  expect(asked).toEqual([
+    "covers in '' --action pr-edit",
+    "covers in '' --action pr-edit",
+    "covers in '' --action pr-edit --repo octo/gadgets",
+  ])
+})

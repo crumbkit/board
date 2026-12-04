@@ -25,8 +25,10 @@ export type Write = {
   /** `owner/repo` when the command names it; otherwise the checkout's remote decides. */
   repo?: string
   /**
-   * true when the command names no repository and sets GH_REPO in a way the
-   * mod cannot read, so gh may send it to another repository than origin.
+   * true when the command names no repository the mod can read and gh may
+   * send it to another repository than origin: GH_REPO is set in a way the
+   * mod cannot read, or the pull request or issue is named by a word other
+   * than a bare number, such as `"$PR_URL"`.
    */
   unsure?: true
   /** The remote a `git push` names, or the empty string for git's default. */
@@ -320,7 +322,9 @@ function ghWrite(words: Word[], cd: Place, env: Word | undefined, mentioned: boo
   const byUrl = group === 'pr' || group === 'issue' ? urlRepo(positional[0]) : undefined
   const repo = byUrl !== undefined ? byUrl : repoOf(pick(named, '-R', '--repo') ?? env)
   if (repo === null) return null
-  const unsure = repo === undefined && (mentioned || env !== undefined)
+  // Only a bare number goes to gh's base repository; any other word may be a URL of another.
+  const bare = positional[0] !== undefined && !positional[0].dynamic && /^#?\d+$/.test(positional[0].text)
+  const unsure = repo === undefined && (mentioned || env !== undefined || ((verb === 'edit' || verb === 'comment') && !bare))
   const at = { ...cd, ...(repo === undefined ? {} : { repo }), ...(unsure ? { unsure: true as const } : {}) }
   const title = pick(named, '-t', '--title')
   if (group === 'pr' && verb === 'create') {
@@ -355,11 +359,15 @@ function ghWrite(words: Word[], cd: Place, env: Word | undefined, mentioned: boo
   }
   if (TEXT[key]?.some(flag => named.has(flag))) return { action: 'api', label: `gh ${key}`, ...at, next: '' }
   if (group !== 'api') return null
-  return apiWrite(named, positional[0], cd)
+  return apiWrite(named, positional[0], cd, env, mentioned)
 }
 
-/** The write a `gh api` call makes: a method other than GET, or fields without a method, which gh sends as POST. */
-function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Place): Write | null {
+/**
+ * The write a `gh api` call makes: a method other than GET, or fields without
+ * a method, which gh sends as POST. gh fills a path's `{owner}/{repo}` from
+ * GH_REPO, so `env` and `mentioned` mean what they mean to ghWrite.
+ */
+function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Place, env: Word | undefined, mentioned: boolean): Write | null {
   const method = (pick(named, '-X', '--method')?.text ?? '').toUpperCase()
   const fields = ['-f', '-F', '--field', '--raw-field', '--input'].some(f => named.has(f))
   if (endpoint === undefined || method === 'GET' || method === 'HEAD' || (method === '' && !fields)) return null
@@ -370,8 +378,10 @@ function apiWrite(named: Map<string, Word>, endpoint: Word | undefined, cd: Plac
   if (found === null || endpoint.dynamic) return null
   const [owner, name, rest = ''] = found.slice(1) as [string, string, string?]
   const placeholder = owner.startsWith('{') || owner.startsWith(':')
-  const repo = placeholder ? undefined : `${owner}/${name}`
-  const at = { ...cd, ...(repo === undefined ? {} : { repo }) }
+  const repo = placeholder ? repoOf(env) : `${owner}/${name}`
+  if (repo === null) return null
+  const unsure = repo === undefined && (mentioned || env !== undefined)
+  const at = { ...cd, ...(repo === undefined ? {} : { repo }), ...(unsure ? { unsure: true as const } : {}) }
   const verb = method || 'POST'
   const numbered = /^\/(pulls|issues)\/(\d+)(\/comments)?$/.exec(rest)
   if (verb === 'POST' && rest === '/pulls') return { action: 'pr-create', ...at, next: command('pr-create', [['title', '<title>'], ['body', '<body>']]) }
@@ -456,8 +466,8 @@ export function writes(source: string): Write[] | null {
   const all = segments(source)
   if (all === null) return null
   const found: Write[] = []
-  // GH_REPO set by `export` or an earlier command may send a bare number elsewhere.
-  const mentioned = /\bGH_REPO\b/.test(source)
+  // GH_REPO set by `export` or an earlier command may send a bare number elsewhere; an empty one is unset.
+  const mentioned = /\bGH_REPO\b(?!=(?:""|'')?(?:\s|$))/.test(source)
   let cd: Place = { cd: '', dir: '' }
   // The place before each open subshell, which its end restores.
   const outer: Place[] = []
@@ -473,7 +483,9 @@ export function writes(source: string): Write[] | null {
     while (words[0] !== undefined && (WRAPPERS.has(words[0].text) || /^[A-Za-z_]\w*=/.test(words[0].text))) {
       const first = words[0]
       if (/^GIT_(DIR|WORK_TREE)=/.test(first.text)) here = { ...here, dir: null }
-      if (first.text.startsWith('GH_REPO=')) env = { ...first, text: first.text.slice(8), raw: first.raw.slice(8) }
+      // gh reads an empty GH_REPO as unset.
+      const value = first.text.slice(8)
+      if (first.text.startsWith('GH_REPO=') && (value !== '' || first.dynamic)) env = { ...first, text: value, raw: first.raw.slice(8) }
       words = words.slice(1)
     }
     const head = words[0]
