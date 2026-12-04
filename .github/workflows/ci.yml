@@ -238,12 +238,11 @@ jobs:
   # through the workflow's name. A tag's ref is not main, but a release run
   # started by hand on main would otherwise run the job, and its failure
   # would fail release.yml's `ci` job.
-  # `trew report` exits with 0 whatever state the rule is in, so the job
-  # fails only when standards.toml or an input is invalid.
+  # `trew report` judges the Rust pin that standards.toml's
+  # `language-version` group declares. It exits with 0 whatever state the
+  # rule is in, so the job fails only when standards.toml is invalid.
   compliance:
     if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main' && github.workflow == 'ci'
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/trew/.github/workflows/compliance.yml@d245ad04fccd9bcf33fd961dc1d750b909dcdb4f # v0.1.0
-    with:
-      language-version: language-version/rust-version
+    uses: crumbkit/trew/.github/workflows/compliance.yml@0a812e558920213f93bbbf21a1cfdac56d73bdbe # v0.2.0
