@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.11 (2026-12-04)
+
+- Upgrading: this release needs no step by hand. The first `board upgrade
+  apply`, which the rules mod's session-start hook runs, enables the
+  `workflow` plugin on a board whose `min_board` is below 0.1.11 and
+  raises `min_board` to 0.1.11. The first command after the upgrade
+  rebuilds the index once, since `board/plugin/v1` is a known record type.
 - A plugin's capabilities can be starlark code that Board runs in its own
   process, with no files, processes, network or credentials, within a 64
   MiB heap, a 2 s deadline (up to 30 s by the capability's `timeout`), a
@@ -25,13 +32,10 @@
   `run_failed`, `run_output`, `run_host_data`, `run_writes`, `run_depth`,
   `run_customised`, `protected`, `undeclared_write`, `printed` and
   `customised`.
-- The first command after the upgrade builds a new index, since
-  `board/plugin/v1` is a known record type; nothing needs running by hand.
 - `board upgrade apply` enables the `workflow` plugin on a board whose
   `min_board` is below 0.1.11, the first release that ships it, because
-  the handoff skill reads its steps from `workflow`. No board needs a
-  manual `board plugin enable workflow`. A board already at 0.1.11 gets
-  no enable, and a rerun enables nothing more.
+  the handoff skill reads its steps from `workflow`. A board already at
+  0.1.11 gets no enable, and a rerun enables nothing more.
 - A new built-in plugin, `workflow`, gives a skill the steps that go with
   it, keyed by the skill's name. `board workflow for-skill --skill <name>`
   prints the workflow that applies and its source: the board's own
@@ -92,6 +96,10 @@
   `changes run --inline true` call, so it covers what the `flow` skill did.
   `board skills install` removes an installed `flow` folder that Board
   wrote, and leaves one a person wrote.
+- The `changes` skill's build guide says how to open a pull request: run
+  `changes pr`, which writes the body to the change's pr.md, then run
+  `board github pr-create` with `--title` and `--body` from the checkout,
+  in place of the `gh pr create` that `changes pr` prints.
 
 ## 0.1.10 (2026-12-03)
 
