@@ -2,7 +2,7 @@
 
 use board_model::Code;
 
-use super::Coded;
+use super::StarlarkPlugin;
 use super::load::Origin;
 use crate::BuiltIn;
 use crate::plugins::{PluginEntry, PluginListReport, PluginState};
@@ -17,10 +17,10 @@ pub struct Starlark {
 }
 
 /// Each shipped plugin's starlark code, as a fresh board lists it.
-pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<Coded> {
+pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<StarlarkPlugin> {
     (built_in.0.iter())
         .filter_map(|plugin| plugin.starlark())
-        .map(|shipped| Coded {
+        .map(|shipped| StarlarkPlugin {
             name: shipped.plugin.to_owned(),
             origin: Origin::Shipped,
             blob: Some(board_tree::default_blob_id(shipped.source.as_bytes()).to_string()),
@@ -31,11 +31,11 @@ pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<Coded> {
 }
 
 impl PluginListReport {
-    /// Adds what `codes` says of each plugin's starlark code: its blob on
-    /// the plugin it belongs to, and an entry for each plugin the
+    /// Adds what `starlark_plugins` says of each plugin's starlark source:
+    /// its blob on the plugin it belongs to, and an entry for each plugin the
     /// board holds that Board does not ship, in name order.
-    pub fn coded(&mut self, codes: Vec<Coded>) {
-        for coded in codes {
+    pub fn coded(&mut self, starlark_plugins: Vec<StarlarkPlugin>) {
+        for coded in starlark_plugins {
             let problem = (coded.problem.as_ref()).and_then(|refusal| match refusal.code {
                 board_model::RefusalCode::Board(code) => Some(code),
                 board_model::RefusalCode::Plugin(_) => None,

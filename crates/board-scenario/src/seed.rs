@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 40] = [
+pub const NOT_REPRODUCED: [(Code, &str); 41] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -83,6 +83,12 @@ pub const NOT_REPRODUCED: [(Code, &str); 40] = [
         Code::PluginCodeExists,
         "Board must ship starlark code for a built-in plugin, and no built-in plugin does; \
          board-cli/src/tests/plugin_starlark.rs registers one and copies it twice",
+    ),
+    (
+        Code::PluginRunCustomised,
+        "the board's copy must customise a built-in plugin that ships starlark code, and no \
+         built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it \
+         and runs the copy",
     ),
     (
         Code::PutCredential,
@@ -163,7 +169,7 @@ pub const NOT_REPRODUCED: [(Code, &str); 40] = [
     (
         Code::PluginRunHostData,
         "a run must be handed more than 32 MiB of records, too large a board for these checks; \
-         board-plugin-code/src/serve/tests.rs lowers the limit and hands in data over it and within it",
+         board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it",
     ),
     (
         Code::PluginCustomised,

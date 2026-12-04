@@ -6,7 +6,7 @@ wired in through `[patch.crates-io]` in the root Cargo.toml. Two patches
 make it from the crates.io sources, and both are kept in
 `vendor/starlark/patches/`:
 
-- `trim.diff` removes what plugin code must not reach and caps repetition.
+- `trim.diff` removes what a plugin must not reach and caps repetition.
   It also adds `starlark::any::HostState`, the host state a run hands its
   builtins, with Board's one `unsafe` line:
   `unsafe impl ProvidesStaticType for HostState<T>`. It is sound because
@@ -22,7 +22,7 @@ make it from the crates.io sources, and both are kept in
 `vendor/starlark/README.md` names the crates' origin and licence and says
 which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
 License 2.0 text, as the licence asks of a modified copy.
-`crates/board-plugin-code/tests/vendored.rs` pins the vendored versions, the
+`crates/board-plugin-runtime/tests/vendored.rs` pins the vendored versions, the
 SHA-256 of each patch and the SHA-256 of each file a patch changes, so a
 change to a patch or to a patched file changes its digest there in the same
 commit, and a patched file cannot drift from its patch.
@@ -37,7 +37,7 @@ commit, and a patched file cannot drift from its patch.
    against the charge sites: an uncharged site is a gap in the cap.
 3. Run starlark's own tests. 918 pass and 1 fails, the json 128-bit test
    the trim breaks; any other change needs a reason.
-4. Run `crates/board-plugin-code`'s tests. The 13 memory probes in
+4. Run `crates/board-plugin-runtime`'s tests. The 13 memory probes in
    `tests/limits.rs` and `tests/probes.star` each must be refused at the cap
    and the next run must pass, so an uncharged site fails the gate.
 5. Regenerate both patches, update their digests, the patched files'

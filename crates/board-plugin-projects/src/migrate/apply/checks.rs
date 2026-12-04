@@ -58,9 +58,10 @@ pub(super) fn check(
         // it apart would leave it as a duplicate.
         refused.hint = Some(format!(
             "if a run of migrate wrote {FOLDER}{project}.md from an edited entry and stopped, \
-             give the project the task's title and the task's file-name slug as its name, or \
-             give the task the project's title, and run migrate again, so the project counts as \
-             recorded; otherwise set `skip: true` to leave {task} as it is, or rename or retitle \
+             the project counts as recorded only when its name is the task's file-name slug, \
+             alone or with a `-<n>` suffix: rename the project to such a name if it has another, \
+             give the project the task's title or the task the project's title, and run migrate \
+             again; otherwise set `skip: true` to leave {task} as it is, or rename or retitle \
              {FOLDER}{project}.md or the task so they share neither, and run migrate again",
             task = entry.task
         ));
