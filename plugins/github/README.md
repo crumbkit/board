@@ -668,14 +668,21 @@ The mod checks a gh write in two steps.
   or another flag before the verb. It knows the commands it reads above,
   reads such as `gh pr view`, `gh pr checks` and `gh run list`, and
   `gh run rerun`, `gh run cancel` and `gh pr ready`, which send no
-  content. A help call, `--help` or `-h` where the command gives `-h` no
-  other meaning, runs, unless the check of the checkout reads it as a
-  write, as it does for `gh pr comment --help`.
+  content. A help call runs unless the check of the checkout reads it as a
+  write, as it does for `gh pr comment --help`. For a command the mod
+  reads, a help call is `--help`, or `-h` where the command gives `-h` no
+  other meaning, as a flag and not as the value of the flag before it. For
+  a command it does not know, only group and verb words followed directly
+  by `--help` or `-h`, as in `gh workflow run --help`, are a help call,
+  since gh takes a help word after a flag that wants a value as that
+  value.
 
   A command that writes only some content, such as `gh pr merge`,
   `gh release edit` or `gh repo edit`, counts as a write when any flag on
   it is outside its list of flags that carry no free text: switches,
-  enums, and names of things that must exist, such as a label. So
+  enums, and names of things that must exist, such as a label. Issue
+  edit's relationship flags, such as `--parent` and `--add-sub-issue`,
+  take another repository's issue URL and so count as writes. So
   `gh repo edit --add-topic`, `gh release edit --tag` and
   `gh pr merge -A <email>` must name their repository, and a flag gh adds
   later counts as a write.

@@ -99,8 +99,7 @@ const NO_TEXT: Record<string, string[]> = {
   'issue reopen': [],
   'issue edit': [
     '--remove-milestone', '--remove-parent', '--remove-type', '--add-assignee', '--remove-assignee', '--add-label', '--remove-label',
-    '--add-project', '--remove-project', '-m', '--milestone', '--type', '--parent', '--add-sub-issue', '--remove-sub-issue',
-    '--add-blocked-by', '--remove-blocked-by', '--add-blocking', '--remove-blocking',
+    '--add-project', '--remove-project', '-m', '--milestone', '--type',
   ],
   'release edit': ['--draft', '--latest', '--prerelease', '--verify-tag'],
   'repo edit': [
@@ -224,7 +223,9 @@ export function named(source: string): Write[] | null {
 function read(words: Word[], at: Place, env: Word[], host: boolean): Write | null {
   const g = words[1]
   if (g === undefined || READ_GROUPS.has(g.text)) return null
-  const unknown = (label: string): Write | null => (help(words.at(-1)) ? null : { ...at, action: 'api', label, next: '', unknown: true })
+  // gh takes a help word after a flag that wants a value as that value, so only bare group and verb words then help are a help call.
+  const bare = words.length <= 4 && words.slice(1, -1).every(w => !w.dynamic && !w.text.startsWith('-'))
+  const unknown = (label: string): Write | null => (bare && help(words.at(-1)) ? null : { ...at, action: 'api', label, next: '', unknown: true })
   if (g.dynamic || g.text.startsWith('-')) return unknown('gh')
   if (g.text === 'api') return gh(words, at, env, host, 'api')
   // gh reads -R and --repo of pr, issue and release before the verb too; they move after it.

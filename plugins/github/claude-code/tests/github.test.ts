@@ -637,3 +637,42 @@ test('in a covered checkout, a help call runs without asking, and the same comma
   expect(await bash($, 'gh pr comment 5 -b x --help')).toContain('github.comment sends to github:octo/widgets')
   expect(await bash($, 'gh repo edit -h https://secret.example')).toMatch(/^github::repo::required: /)
 })
+
+/** r12's unknown commands whose last word is a help flag that gh takes as the value of the flag before it. */
+const R12 = [
+  'gh repo create someone/leak --public --source=. --push --description --help',
+  'gh repo create someone/leak --public --source=. --push -d -h',
+  'gh gist create secret.txt --public --desc --help',
+  'gh label create secret-label -R c/d --description --help',
+  'gh workflow run deploy.yml -R c/d --ref --help',
+  'gh issue transfer 5 c/d --help',
+  'gh pr --title x create -b --help',
+  'gh -R c/d issue create -t secret -b --help',
+]
+
+test('in a covered checkout, an unknown command with a help word that is not bare group and verb words then help is refused, and in an uncovered one it runs', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
+  const { ran } = engine(on, answer)
+  for (const command of R12) {
+    expect([command, aim(command)]).toEqual([command, ['none']])
+    expect([command, await bash($, command)]).toEqual([command, expect.stringMatching(/^github::repo::required: /)])
+  }
+  answer.covers = where(false, 'c/d')
+  for (const command of R12) expect([command, await bash($, command)]).toEqual([command, null])
+  expect(ran).toEqual(R12)
+})
+
+test('issue edit relationship flags, which take another repository issue URL, make a write read as c/d, and a label alone does not', async ($, on) => {
+  const answer: { covers: Covers } = { covers: where(true, 'c/d') }
+  const { ran } = engine(on, answer)
+  const linked = 'gh issue edit 5 -R c/d --add-sub-issue https://github.com/e/f/issues/3'
+  expect(aim(linked)).toEqual(['c/d'])
+  expect(await bash($, linked)).toContain('to github:c/d, which a boundary')
+  expect(await bash($, 'gh issue edit 5 --parent https://github.com/e/f/issues/3')).toMatch(/^github::repo::required: /)
+  expect(await bash($, 'gh issue edit 5 -R c/d --add-label bug')).toBeNull()
+  answer.covers = where(true)
+  expect(await bash($, linked)).toBeNull()
+  answer.covers = where(false, 'c/d')
+  expect(await bash($, linked)).toBeNull()
+  expect(ran).toEqual(['gh issue edit 5 -R c/d --add-label bug', linked, linked])
+})
