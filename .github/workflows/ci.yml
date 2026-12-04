@@ -10,11 +10,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # A run started by hand runs every job a push to main runs. Started on
-  # main, it also uploads a fresh `compliance` report, such as when the
-  # newest report has expired; started on another branch, it runs the lanes
-  # on that branch and skips `compliance`.
-  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -202,11 +197,17 @@ jobs:
   # workflow judges the rule `language-version/rust-version`, that
   # rust-toolchain.toml names an exact Rust release, runs `trew validate` and
   # `trew report`, and uploads the report. It runs in every run of this
-  # workflow on main that is not a pull request: a push to main and a run
-  # started by hand on main. compliance-site's fetch reads the newest finished
+  # workflow on main that is not a pull request, which is each push to main
+  # and each rerun of one. compliance-site's fetch reads the newest finished
   # run of ci.yml on main, so a run on main that uploaded nothing would make
   # the page mark Board's column Superseded and draw every cell no_report.
+  # To upload a fresh report without a push, rerun the newest run of ci.yml
+  # on main (`gh run rerun <run>`), which repeats its push event. ci.yml has
+  # no workflow_dispatch: a run started by hand on a branch would post the
+  # required checks for the branch's head without merging main.
   # Nothing waits for it, and no required check names it.
+  # xtask/tests/ci.rs checks that the condition below names this workflow's
+  # own `name:`, so renaming the workflow cannot silently skip the job.
   # When release.yml calls this workflow, github.workflow, github.event_name
   # and github.ref are release.yml's, so the job skips a release's run
   # through the workflow's name. A tag's ref is not main, but a release run
