@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use crate::change::Referenced;
 use crate::flow::{self, Actor, Field, Kind as CheckKind, Part, Scope};
 use crate::plan::answers::Answers;
+use crate::plan::file;
 use crate::records::{BUILD, ChangeRecord, Kind, Subject};
 use crate::tasks::{tasks_missing, tasks_passed};
 
@@ -247,6 +248,11 @@ fn code_of(
     plan: &BTreeMap<String, String>,
     each: &flow::Check,
 ) -> &'static str {
+    if let Some(unread) =
+        (each.when.as_ref()).and_then(|when| file::unread_sections(observed, when))
+    {
+        return unread.code;
+    }
     match each.kind.known() {
         Some(CheckKind::Mockups) => match each.part {
             Some(Part::Agreed) => "changes::ux::not_agreed",
@@ -555,6 +561,12 @@ pub(crate) fn applies(
     };
     if off_route(when, observed.change.route) {
         return Ok(false);
+    }
+    // A section of a plan kept in a file the head does not hold cannot be
+    // read, so the check is missing with the reader's reason, as an
+    // unreadable section pattern makes it, never left out as not required.
+    if let Some(unread) = file::unread_sections(observed, when) {
+        return Err(unread.detail.clone());
     }
     for (heading, text) in when.section.iter().flatten() {
         if !matches_section(plan, heading, text)? {

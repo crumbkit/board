@@ -21,8 +21,13 @@
   codes `changes::plan::no_head`, `changes::plan::file_missing` and
   `changes::plan::file_differs`. The owner-approval check compares a file
   plan's revisions by their files' text. `changes plan-amend` refuses a
-  file plan with `changes::plan::in_file`. A plan with no `file` behaves
-  as before.
+  file plan with `changes::plan::in_file`, and `changes ask` refuses an
+  unread one with the reader's code. While a file plan cannot be read, a
+  check whose condition reads a plan section is missing with the reader's
+  code, `brief` warns with it, and the tasks a merge closes stay owed. The
+  plan's note and the approval question name `git cat-file -p <blob>`, and
+  the Touch ID prompt is titled by the file's heading. A plan with no
+  `file` behaves as before.
 
 ## 0.1.11 (2026-12-04)
 

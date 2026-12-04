@@ -81,6 +81,11 @@ fn shown(coverage: &Coverage) -> String {
 /// it.
 pub(super) fn remedy(observed: &Observed, each: &flow::Check, values: &Values) -> String {
     let said = remedy::of(each, values);
+    if each.kind.known() == Some(&Kind::Sections)
+        && let Some(file) = &observed.plan_kept_in
+    {
+        return crate::plan::file::remedy(&observed.path, file);
+    }
     if each.kind.known() != Some(&Kind::Covered) {
         return said;
     }

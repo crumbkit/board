@@ -389,3 +389,70 @@ fn fill_reads_each_file_revisions_blob_and_leaves_a_board_revision_alone() {
         Some(PLAN)
     );
 }
+
+/// The status and code of each check of the gate of `observed`, by id.
+fn gated(observed: &Observed) -> Vec<(String, Status, &'static str)> {
+    (gate(observed).into_iter())
+        .map(|each| (each.check, each.status, each.code))
+        .collect()
+}
+
+/// On a stored prose flow, a check whose `when` reads a plan section stays
+/// in the gate, missing with the reader's code, when the file plan cannot
+/// be read at the head; with the plan read it applies as the text says.
+#[test]
+fn a_prose_flows_section_checks_are_missing_with_the_readers_code_while_the_file_plan_is_unread() {
+    for (phase, ids) in [
+        (
+            "review",
+            &["ui-paths", "data-paths", "lifecycle-none-paths"][..],
+        ),
+        ("land", &["lifecycle-none-paths-at-land"][..]),
+    ] {
+        let text = format!("{PLAN}{TESTS}");
+        let (repo, head, file) = planned(&format!("prose-{phase}"), &text);
+        let read = read_at(&repo, given(phase).prose().observed(), Some(&head), &file);
+        let listed = gated(&read);
+        for id in ids {
+            assert!(
+                listed.iter().any(|(each, _, _)| each == id),
+                "{phase}: {id} not in {listed:?}"
+            );
+        }
+        let later = repo.commit(
+            IN_REPO,
+            &text.replace("Suites hang.", "Suites stall."),
+            "edit",
+        );
+        let unread = read_at(&repo, given(phase).prose().observed(), Some(&later), &file);
+        let listed = gated(&unread);
+        for id in ids {
+            let found = listed.iter().find(|(each, _, _)| each == id);
+            assert_eq!(
+                found.map(|(_, status, code)| (*status, *code)),
+                Some((Status::Missing, FILE_DIFFERS)),
+                "{phase}: {id} in {listed:?}"
+            );
+        }
+    }
+}
+
+/// The land gate's test-sections remedy tells a file plan to edit the file
+/// and send the plan again, since `plan-amend` refuses it; a board plan's
+/// remedy still names `plan-amend`.
+#[test]
+fn the_test_sections_remedy_sends_a_file_plan_back_to_its_file_and_a_board_plan_to_plan_amend() {
+    let (repo, head, file) = planned("remedy", PLAN);
+    let observed = read_at(&repo, given("land").observed(), Some(&head), &file);
+    let remedy = |observed: &Observed| {
+        (gate(observed).into_iter())
+            .find(|each| each.check == "test-sections")
+            .and_then(|each| each.remedy)
+            .unwrap()
+    };
+    let said = remedy(&observed);
+    assert!(!said.contains("plan-amend"), "{said}");
+    assert!(said.contains(FILE) && said.contains("\"file\""), "{said}");
+    let board = remedy(&given("land").observed());
+    assert!(board.contains("plan-amend"), "{board}");
+}

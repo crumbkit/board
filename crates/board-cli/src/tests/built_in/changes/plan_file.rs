@@ -20,7 +20,11 @@ fn from_file() -> Value {
 /// A board whose /repos/x holds `text` at the plan file, and /changes/t in
 /// plan with that commit as its head; returns the board and the head.
 fn planned(text: &str) -> (Changes, String) {
-    let board = Changes::new();
+    planned_on(Changes::new(), text)
+}
+
+/// [`planned`] on `board`.
+fn planned_on(board: Changes, text: &str) -> (Changes, String) {
     board.mount_repo(&[("README.md", "x\n")], "repos/x", "main");
     let head = board.commit(&[(IN_REPO, text)], None);
     board.change_at("changes/t.json", "plan", &json!({"head": head}));
@@ -247,4 +251,54 @@ fn an_outcome_edit_in_the_file_lapses_the_signed_approval_and_a_test_sections_ed
     let (status, detail) = check(&board, "owner-approval");
     assert_eq!(status, "missing");
     assert!(detail.contains("changes its Outcome section"), "{detail}");
+}
+
+/// `changes ask` refuses a file plan the head does not hold with the
+/// reader's code, as `changes pr` does; at a head that holds it, the
+/// question tells the owner how to print the exact text being approved.
+#[test]
+fn ask_refuses_an_unread_file_plan_and_names_the_blob_to_read_for_a_read_one() {
+    let (board, head) = planned_on(Changes::enabling(&["changes", "rules", "plans"]), WHOLE);
+    board.call_stdin("plan", &stored_from_file());
+    let input = json!({"path": CHANGE, "project": "board", "by": {"session": "local_0a1b"}});
+    let later = board.commit(
+        &[(IN_REPO, &WHOLE.replace("Suites hang.", "Suites stall."))],
+        None,
+    );
+    attach_head(&board, &later);
+    let refused = board.refusal_stdin("ask", &input);
+    assert_eq!(refused["code"], "changes::plan::file_differs", "{refused}");
+    attach_head(&board, &head);
+    let asked = board.call_stdin("ask", &input);
+    let question = asked["question"].as_str().unwrap();
+    let command = format!("`git cat-file -p {}`", blob_at(&board, &head));
+    assert!(question.contains(&command), "{question}");
+}
+
+/// The brief warns, with the reader's code, when the file plan it would
+/// show cannot be read at the head, and gives no such warning once it can.
+#[test]
+fn brief_warns_of_an_unread_file_plan_and_not_of_a_read_one() {
+    let (board, head) = planned(WHOLE);
+    board.call_stdin("plan", &from_file());
+    let codes = |board: &Changes| -> Vec<String> {
+        let brief = board.call("brief", &json!({"path": CHANGE}));
+        (brief["warnings"].as_array().unwrap().iter())
+            .map(|each| each["code"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(
+        !codes(&board)
+            .iter()
+            .any(|code| code.starts_with("changes::plan::"))
+    );
+    let later = board.commit(&[(IN_REPO, "# Other\n")], None);
+    attach_head(&board, &later);
+    assert!(codes(&board).contains(&"changes::plan::file_differs".to_owned()));
+    attach_head(&board, &head);
+    assert!(
+        !codes(&board)
+            .iter()
+            .any(|code| code.starts_with("changes::plan::"))
+    );
 }

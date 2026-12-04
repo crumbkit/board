@@ -1629,8 +1629,21 @@ one reader, which runs git in the clone the change's mount names, as the
 | Holds another blob at the path | No text, naming both blob ids and the head | `changes::plan::file_differs` |
 
 With no text, each `sections` check is missing with the reader's detail,
-and `advance` refuses with its code; `pr` refuses with it. Send the plan
-again with `file` after committing the file, which writes a new revision.
+and `advance` refuses with its code; `pr` and `ask` refuse with it. A check
+whose `when` reads a plan section, such as the prose flows' ui-paths,
+data-paths and lifecycle-none-paths, is missing with the same detail and
+code, never left out as not required. `brief` warns with the code. The
+tasks a merge closes are read from the plan only while it can be read, so
+an unread plan names none and the merge's tasks stay owed. The remedy of a
+missing `sections` check tells you to fill the sections in the file, since
+`plan-amend` refuses such a plan. Send the plan again with `file` after
+committing the file, which writes a new revision.
+
+The record's note and the question `ask` files name the blob and the
+command that prints it, `git cat-file -p <blob>`, run in the mounted
+repository, so the owner can read the exact text being approved. The
+`approve` prompt is titled by the file's first heading while git can read
+the blob, and by the change's title otherwise.
 
 The owner-approval check judges a file plan's revisions by the text of the
 blob each record names, never by the note its `text` holds, so an edit to
@@ -1640,7 +1653,8 @@ cannot read counts as unreadable: an approval of it lapses, and when the
 current revision's blob is unreadable every approval of an earlier one
 lapses, in every phase. The approval's content digest covers the record,
 whose `file` names the blob. A plan record with no `file` is read as
-before.
+before. docs/architecture/security.md states the limits of a blob id as a name for the
+approved text.
 
 ## The write guard
 

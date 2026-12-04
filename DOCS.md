@@ -7,6 +7,7 @@
 - `docs/guide/exchange.md`: the request and reply files one board's agents leave in another board, and the boundary checks on both sides.
 - `docs/architecture.md`: boards, records, paths, links and mounts, the index, writes, codes, testing and performance.
 - `docs/plugins.md`: the plugin contract and how plugins are written.
+- `docs/architecture/security.md`: security limits that no other doc states, such as what a plan file's blob id does and does not guarantee.
 - `crates/board-cli/docs/commands.md`: every command with its arguments, examples and effects, generated from the help.
 - `ui/`: board-ui, the web app `board serve` embeds; docs/architecture/ui/serve.md describes it.
 - `rules/`: the rules above and the `lint.toml` word budgets as `rules/rule/v1` records. The records only describe; `cargo xtask lint` enforces the budgets and fails when a record disagrees with `lint.toml`.

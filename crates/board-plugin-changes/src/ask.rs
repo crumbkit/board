@@ -20,7 +20,7 @@ use crate::change::{attached, plan_at, read, referenced};
 use crate::gates::design::versioned;
 use crate::gates::revision::APPROVE;
 use crate::gates::{UNDERSTANDING_TYPE, mockups, sections};
-use crate::phases::{attach, plan_text};
+use crate::phases::{attach, plan_read};
 use crate::plan::answers::Gates;
 use crate::{PLUGIN, refusal, to_value};
 
@@ -162,11 +162,13 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         })
         .map(|(record, _)| record.to_owned())
         .collect();
-    let plan = sections(
-        plan_text(host, &path, &change)?
-            .as_deref()
-            .unwrap_or_default(),
-    );
+    let read_plan = plan_read(host, &path, &change)?;
+    // A plan kept in a file the head does not hold has no text to approve,
+    // so the question is refused as `changes pr` refuses it.
+    if let Some(unread) = &read_plan.unread {
+        return Err(unread.refusal(&path));
+    }
+    let plan = sections(read_plan.text.as_deref().unwrap_or_default());
     let versions = versioned(&plan);
     let listed = mockups(&plan);
     let candidates: Vec<String> = (listed.iter())
@@ -204,8 +206,16 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     let loosens = loosening.map_or(String::new(), |section| {
         format!(" It loosens a gate: {section}")
     });
+    let kept = plan_at(host, current)?.and_then(|(record, _)| record.file);
+    let read_it = kept.map_or(String::new(), |file| {
+        format!(
+            " The plan is kept in {} at git blob {}; read that exact text with `git cat-file -p \
+             {}` in the mounted repository.",
+            file.path, file.blob, file.blob
+        )
+    });
     let text = format!(
-        "Do you approve the plan {current} of {path} ({})?{loosens}",
+        "Do you approve the plan {current} of {path} ({})?{read_it}{loosens}",
         change.title
     );
     let question = json!({

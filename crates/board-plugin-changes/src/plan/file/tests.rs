@@ -181,6 +181,8 @@ fn the_note_names_the_file_and_its_blob_in_two_lines() {
         written.contains(FILE) && written.contains(&file.blob),
         "{written}"
     );
+    let command = format!("`git cat-file -p {}`", file.blob);
+    assert!(written.contains(&command), "{written}");
 }
 
 #[test]

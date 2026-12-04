@@ -5,7 +5,9 @@ use board_model::{Code, Fields, Refusal};
 use board_ops::{DecideReport, Shown};
 use serde_json::{Map, Value, json};
 
-use super::{Binding, Content, Output, State, chosen, followed, outcome, signed, unshown};
+use super::{
+    Binding, Content, Output, State, chosen, content_of, followed, outcome, signed, unshown,
+};
 use crate::change::Referenced;
 use crate::gates::{Approval, Observed};
 use crate::records::Kind;
@@ -332,4 +334,17 @@ fn approve_refuses_an_option_whose_typed_fields_its_statement_does_not_show_and_
     }
     assert!(unshown(&concerning, "/a/1", Some(&binding_of(&[data]))).is_ok());
     assert!(unshown(&observed(PATH), "/a/1", None).is_ok());
+}
+
+/// A file plan's Touch ID title is the heading of the file's text, while
+/// the digest still covers the record and its note; with no heading to
+/// read, the title is the change's.
+#[test]
+fn a_file_plan_is_titled_by_its_files_heading_and_digested_by_its_record_and_note() {
+    let record = json!({"text": "/changes/t/plans/1.md", "file": {"path": "/x/p.md", "blob": "ab".repeat(20)}});
+    let titled = content_of(&observed(PATH), record.clone(), "note", "# From the file\n");
+    assert_eq!(titled.title, "From the file");
+    let plain = content_of(&observed(PATH), record, "note", "note");
+    assert_eq!(plain.title, "T");
+    assert_eq!(titled.digest, plain.digest);
 }

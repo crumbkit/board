@@ -19,6 +19,7 @@ use crate::gates::kinds::{ANSWER_TYPE, approving_text};
 use crate::gates::typed::is_question;
 use crate::gates::{Approval, Observed};
 use crate::phases::PathInput;
+use crate::plan::file;
 use crate::round::{Bound, bound_of};
 use crate::{PLUGIN, refusal, to_value};
 
@@ -133,15 +134,23 @@ fn content(host: &dyn Host, observed: &Observed, plan: &str) -> Result<Content, 
         Some(file) => get_text(host, file)?.unwrap_or_default(),
         None => String::new(),
     };
-    Ok(content_of(observed, record, &text))
+    let titled = match record.get("file") {
+        Some(_) => file::record_text(host, &observed.change.mount, &record)?.unwrap_or_default(),
+        None => text.clone(),
+    };
+    Ok(content_of(observed, record, &text, &titled))
 }
 
-/// The plan whose record is `record` and whose text is `text`.
-fn content_of(observed: &Observed, mut record: Value, text: &str) -> Content {
+/// The plan whose record is `record` and whose text is `text`, titled by
+/// the first heading of `titled`, or by the change's title when it has
+/// none. A plan kept in a file is titled by the file's blob, so the owner
+/// sees the plan's own title, and by the change's title when git cannot
+/// read the blob.
+fn content_of(observed: &Observed, mut record: Value, text: &str, titled: &str) -> Content {
     if let Some(fields) = record.as_object_mut() {
         fields.remove("records");
     }
-    let title = (text.lines())
+    let title = (titled.lines())
         .find_map(|line| line.strip_prefix("# "))
         .map_or_else(
             || observed.change.title.clone(),
@@ -280,7 +289,9 @@ fn revisions(
     let mut found: Vec<(String, Content)> = (listed.iter().rev())
         .map(|each| {
             let text = each.text.as_deref().unwrap_or_default();
-            let content = content_of(observed, Value::Object(each.record.clone()), text);
+            let titled = each.judged().unwrap_or_default();
+            let record = Value::Object(each.record.clone());
+            let content = content_of(observed, record, text, titled);
             (each.path.clone(), content)
         })
         .collect();

@@ -14,8 +14,10 @@ use crate::gates::kinds::named_rules;
 use crate::gates::remedy::values;
 use crate::gates::{HEADING, Observed, mockups, sections, ux_missing};
 use crate::lifecycle::{LifecycleRecord, says_none};
-use crate::phases::{PathInput, plan_text, step_of};
+use crate::phases::{PathInput, step_of};
 use crate::plan::answers::Ux;
+use crate::plan::file::Unread;
+use crate::plan::read::{PlanRead, plan_read};
 use crate::plan::{Answers, documents, words};
 use crate::rules::{RULE_TYPES, RULES_UNAVAILABLE, listed, listed_by};
 use crate::{PLUGIN, Warning, refusal, to_value};
@@ -460,6 +462,16 @@ fn mockups_of(
     Ok((mockups(&found), warning))
 }
 
+/// The warning for a plan kept in a file that the head does not hold: the
+/// brief shows no plan, so it says why with the reader's code rather than
+/// brief the builder from nothing.
+fn unread_warning(unread: Unread) -> Warning {
+    Warning {
+        code: unread.code,
+        detail: unread.detail,
+    }
+}
+
 pub(crate) fn brief(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let PathInput { path } = PluginError::read_input(PLUGIN, "brief", input)?;
     Ok(to_value(brief_of(host, &path)?))
@@ -477,13 +489,16 @@ pub(crate) fn brief_of(host: &dyn Host, path: &str) -> Result<Output, PluginErro
         None => None,
     };
     let said = answers.and_then(|answers| answers.lifecycle);
-    let plan = plan_text(host, path, &change)?;
+    let PlanRead {
+        text: plan, unread, ..
+    } = plan_read(host, path, &change)?;
     let lifecycle = if (plan.as_deref()).is_some_and(|text| says_none(said, text)) {
         None
     } else {
         lifecycle_text(host, change.plan.as_deref())?
     };
     let mut warnings = missing_rules(host, &observed)?;
+    warnings.extend(unread.map(unread_warning));
     let (mockups, unagreed) = mockups_of(host, &mut observed, plan.as_deref(), answers)?;
     warnings.extend(unagreed);
     let rules_check = format!("board rules check --path {}", change.mount);

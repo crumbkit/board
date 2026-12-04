@@ -718,3 +718,48 @@ fn a_merged_change_with_a_task_beneath_a_mount_that_cannot_be_read_stays_and_the
     assert_eq!(board.read("changes/blocked.json")["phase"], "build");
     assert_eq!(board.read("changes/free.json")["phase"], "done");
 }
+
+/// [`closing`] with its plan kept in the file docs/plans/merged.md of
+/// /repos/x, committed on the reviewed branch, whose Closes at merge
+/// section lists `closes`. The change's head holds that file's blob when
+/// `read`, and a later edit of it otherwise.
+fn closing_in_a_file(closes: &str, read: bool) -> Changes {
+    let board = closing(&["/tasks/left.md"], closes);
+    let root = board.repo_root("repos/x");
+    let text = landing_plan(closes);
+    let head = board.commit(&[("docs/plans/merged.md", &text)], Some("work"));
+    let blob = git(
+        &root,
+        &["rev-parse", &format!("{head}:docs/plans/merged.md")],
+    );
+    let edited = board.commit(
+        &[("docs/plans/merged.md", &format!("{text}\nMore.\n"))],
+        None,
+    );
+    board.write(
+        "changes/merged/plans/1.md",
+        "Kept in a file.\nRead it there.\n",
+    );
+    let mut plan = board.read("changes/merged/plans/1.json");
+    plan["file"] = json!({"path": "/repos/x/docs/plans/merged.md", "blob": blob});
+    board.write("changes/merged/plans/1.json", &plan.to_string());
+    let mut change = board.read("changes/merged.json");
+    change["head"] = json!(if read { head } else { edited });
+    board.write("changes/merged.json", &change.to_string());
+    board
+}
+
+/// The tasks a merge closes are read from a file plan only at a head that
+/// holds its blob: unread, the task it names is owed and stays open.
+#[test]
+fn sync_closes_the_task_a_read_file_plan_names_and_owes_it_while_the_file_plan_is_unread() {
+    let closes = "- `/tasks/left.md`, whose work this does.";
+    let unread = closing_in_a_file(closes, false);
+    let owed = unread.call("sync", &json!({}))["changes"][0].clone();
+    assert_eq!(owed["code"], "changes::sync::owed", "{owed}");
+    assert!(unread.text("tasks/left.md").contains("status: open"));
+    let read = closing_in_a_file(closes, true);
+    let entry = read.call("sync", &json!({}))["changes"][0].clone();
+    assert_eq!(entry["to"], "done", "{entry}");
+    assert!(read.text("tasks/left.md").contains(r#"status: "done""#));
+}

@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::diff::{DIFF_DEADLINE, Mounted, exited, git, mounted};
-use crate::gates::Revision;
+use crate::flow::When;
+use crate::gates::{Observed, Revision};
 use crate::plan::outside_mount;
 use crate::records::ChangeRecord;
 use crate::refusal;
@@ -127,9 +128,54 @@ pub(crate) fn blob_text(host: &dyn Host, at: &Mounted, blob: &str) -> Option<Str
 pub(crate) fn note(file: &PlanFile) -> String {
     format!(
         "This change's plan is kept in the repository file {}.\nIt was sent from git blob {}; \
-         read the plan there.\n",
-        file.path, file.blob
+         read that exact text with `git cat-file -p {}` in the mounted repository.\n",
+        file.path, file.blob, file.blob
     )
+}
+
+/// What a missing plan section asks of a plan kept in `file`: edit the
+/// file and send the plan again, since `changes plan-amend` refuses it.
+pub(crate) fn remedy(change: &str, file: &str) -> String {
+    format!(
+        "The plan is kept in {file}: fill the sections the detail names in that file, commit it, \
+         record the commit with `board changes attach --path {change} --head <commit>`, and send \
+         the plan again with `board changes plan` and \"file\": \"{file}\""
+    )
+}
+
+/// Why the plan sections `when` reads cannot be read: the reason the plan
+/// kept in a file was not read, when `when` reads a section. A check that
+/// reads a section of an unread plan is missing with this reason, so it
+/// never drops out of the gate as not required.
+pub(crate) fn unread_sections<'a>(observed: &'a Observed, when: &When) -> Option<&'a Unread> {
+    let reads = when.section.as_ref().is_some_and(|each| !each.is_empty())
+        || when
+            .section_not
+            .as_ref()
+            .is_some_and(|each| !each.is_empty());
+    (reads && observed.plan.is_none())
+        .then_some(observed.plan_unread.as_ref())
+        .flatten()
+}
+
+/// The text of the blob the plan `record` names in its `file`, read in the
+/// repository `mount` names; none when it names no file, the mount names
+/// no repository, or git cannot read the blob.
+pub(crate) fn record_text(
+    host: &dyn Host,
+    mount: &str,
+    record: &Value,
+) -> Result<Option<String>, PluginError> {
+    let Some(blob) = (record.get("file"))
+        .and_then(|file| file.get("blob"))
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    Ok(match mounted(host, mount)? {
+        Ok(at) => blob_text(host, &at, blob),
+        Err(_) => None,
+    })
 }
 
 /// The file at `path` that `changes plan` was sent for the change at
