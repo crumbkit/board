@@ -2,14 +2,17 @@
 // the block Board wrote for the skill, or why there is none. Board writes
 // the block's text; the mod only caps it.
 
-/** The most words the block adds to a skill's result. */
+/** The most words the block adds to a skill's result, the cut line included. workflow.for-skill warns past 85% of it (crates/board-plugin-workflow, BLOCK_WORDS). */
 export const MAX_WORDS = 800
 
 /** A skill name the workflow plugin reads: a slug, so no plugin-namespaced name such as `codex:rescue`. */
 export const SKILL = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 /** What one run of the call gave: the block, no workflow for the skill, or a failure to log. */
-export type Answer = { kind: 'block'; text: string } | { kind: 'none' } | { kind: 'failed'; why: string }
+export type Answer =
+  | { kind: 'block'; text: string }
+  | { kind: 'none' }
+  | { kind: 'failed'; why: string; late?: true }
 
 /** Reads one run of the call. */
 export function parseAnswer(exitCode: number, stdout: string, stderr: string): Answer {
@@ -33,12 +36,12 @@ export function parseAnswer(exitCode: number, stdout: string, stderr: string): A
   return { kind: 'failed', why: said === '' ? `exit ${exitCode}` : said }
 }
 
-/** `text` cut to MAX_WORDS words, with a last line naming the command that prints the rest. */
+/** `text` cut so that it and its last line, which names the command that prints the rest, hold at most MAX_WORDS words. */
 export function capped(skill: string, text: string): string {
   const words = text.split(/\s+/).filter(word => word !== '')
   if (words.length <= MAX_WORDS) return text.trimEnd()
-  return (
-    `${words.slice(0, MAX_WORDS).join(' ')} …\n\n` +
-    `The workflow was cut at ${MAX_WORDS} words; \`board workflow for-skill --skill ${skill}\` prints all of it.`
-  )
+  const note =
+    `… The workflow was cut at ${MAX_WORDS} words; \`board workflow for-skill --skill ${skill}\` prints all of it.`
+  const kept = MAX_WORDS - note.split(/\s+/).length
+  return `${words.slice(0, kept).join(' ')}\n\n${note}`
 }
