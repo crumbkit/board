@@ -26,8 +26,8 @@ pub(crate) enum State {
     Rewritten,
 }
 
-/// One entry: its name and task, where it stands, and the code and
-/// message of why it was refused or stopped.
+/// One entry: its name and task, where it stands, and the code, message
+/// and hint of why it was refused or stopped.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryRow {
@@ -38,6 +38,8 @@ pub(crate) struct EntryRow {
     pub(crate) state: State,
     pub(crate) code: Option<String>,
     pub(crate) message: Option<String>,
+    /// What the owner does about the refusal, when its code says.
+    pub(crate) hint: Option<String>,
 }
 
 impl EntryRow {
@@ -53,6 +55,7 @@ impl EntryRow {
             },
             code: None,
             message: None,
+            hint: None,
         };
         if let Some(error) = refused {
             row.refuse(&error);
@@ -65,10 +68,12 @@ impl EntryRow {
         self.note(error);
     }
 
-    /// Records `error`'s code and message, leaving the state as it is.
+    /// Records `error`'s code, message and hint, leaving the state as it
+    /// is.
     pub(crate) fn note(&mut self, error: &PluginError) {
         self.code = Some(error.code.clone());
         self.message = Some(error.message.clone());
+        self.hint.clone_from(&error.hint);
     }
 }
 

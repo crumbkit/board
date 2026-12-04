@@ -205,6 +205,14 @@ impl Migrating {
         )
     }
 
+    /// The hint `migrate` gives the entry for `task`, if any.
+    fn hint(output: &Value, task: &str) -> Value {
+        (output["entries"].as_array().unwrap().iter())
+            .find(|row| row["task"] == task)
+            .unwrap_or_else(|| panic!("no row for {task}: {output}"))["hint"]
+            .clone()
+    }
+
     /// The frontmatter of the personal board's record at `path`.
     fn record(&self, path: &str) -> Value {
         let ran = self.personal.run(&["--json", "get", &format!("/{path}")]);
@@ -1017,12 +1025,116 @@ fn an_owner_project_that_shares_a_far_tasks_name_or_title_refuses_the_entry_and_
             "{name} {title}: {applied}"
         );
         assert_eq!(
+            Migrating::hint(&applied, "/repos/notes/tasks/release.md"),
+            json!(collides_hint(name)),
+            "{applied}"
+        );
+        assert_eq!(
             migrating.own(&format!("projects/{name}.md")).unwrap(),
             project
         );
         assert!(
             (migrating.pushed("tasks/release.md")).contains("kind: project"),
             "{name} {title}"
+        );
+    }
+}
+
+/// The hint `projects::project::collides` gives the far release task's
+/// entry when it collides with `projects/<name>.md`.
+fn collides_hint(name: &str) -> String {
+    format!(
+        "if a run of migrate wrote /projects/{name}.md from an edited entry and stopped, give \
+         the project the task's title and the task's file-name slug as its name, or give the \
+         task the project's title, and run migrate again, so the project counts as recorded; \
+         otherwise set `skip: true` to leave /repos/notes/tasks/release.md as it is, or rename \
+         or retitle /projects/{name}.md or the task so they share neither, and run migrate again"
+    )
+}
+
+/// The twin of the collides refusal: a project that a run wrote from an
+/// edited entry before it stopped is recorded, and the entry applies,
+/// once the owner does what the hint says: gives the project the task's
+/// title, gives it the task's file-name slug as its name, or gives the
+/// task the project's title.
+#[test]
+fn a_project_written_from_an_edited_entry_is_recorded_once_the_owner_follows_the_collides_hint() {
+    let edited = [
+        ("release", "Shipping", "retitle the project"),
+        ("shipping", "Release", "rename the project"),
+        ("release", "Shipping", "retitle the task"),
+    ];
+    for (name, title, recovery) in edited {
+        let migrating = Migrating::new(&[], &[far_release()]);
+        written_project(&migrating, name, title, "# Release\n");
+        let proposed = migrating.migrate(&json!({"out": "/proposals/one.md"}));
+        let applied = migrating.migrate(&json!({"plan": "/proposals/one.md", "yes": true}));
+        assert_eq!(
+            Migrating::state(&applied, "/repos/notes/tasks/release.md").1,
+            json!("projects::project::collides"),
+            "{recovery}: {proposed} {applied}"
+        );
+        let recorded = match recovery {
+            "retitle the project" => {
+                written_project(&migrating, "release", "Release", "# Release\n");
+                ("release", "Release")
+            }
+            "rename the project" => {
+                run_git(
+                    &migrating.own_root(),
+                    &["mv", "projects/shipping.md", "projects/release.md"],
+                );
+                migrating.commit("renamed");
+                ("release", "Release")
+            }
+            _ => {
+                let (path, text) = far_release();
+                migrating.clone.write(
+                    path,
+                    Item::Fresh(&text.replace("title: Release", "title: Shipping")),
+                );
+                let root = migrating.clone.workdir().to_path_buf();
+                run_git(&root, &["commit", "-qam", "retitled"]);
+                run_git(&root, &["push", "-q", "bare", "main"]);
+                let head = run_git(&root, &["rev-parse", "HEAD"]);
+                let pointer = json!({"$type": "board/mount/v1", "repo": root,
+                    "follow": "main", "commit": head});
+                migrating
+                    .personal
+                    .write("repos/notes.json", &pointer.to_string());
+                // Board may already have moved the pin as it follows main,
+                // which leaves nothing to commit.
+                let own = migrating.own_root();
+                run_git(&own, &["add", "-A"]);
+                run_git(
+                    &own,
+                    &["commit", "-qm", "the task retitled", "--allow-empty"],
+                );
+                ("release", "Shipping")
+            }
+        };
+        let proposed = migrating.migrate(&json!({"out": "/proposals/two.md"}));
+        let release = Migrating::entry(&proposed, "/repos/notes/tasks/release.md");
+        assert_eq!(
+            (&release["name"], &release["recorded"]),
+            (&json!(recorded.0), &json!(true)),
+            "{recovery}: {proposed}"
+        );
+        let applied = migrating.migrate(&json!({"plan": "/proposals/two.md", "yes": true}));
+        assert_eq!(
+            Migrating::state(&applied, "/repos/notes/tasks/release.md").0,
+            "done",
+            "{recovery}: {applied}"
+        );
+        assert_eq!(migrating.record("projects/release.md")["title"], recorded.1);
+        assert!(
+            migrating.own("projects/shipping.md").is_none(),
+            "{recovery}"
+        );
+        assert!(
+            migrating
+                .pushed("tasks/release.md")
+                .contains("tasks/task/v3")
         );
     }
 }

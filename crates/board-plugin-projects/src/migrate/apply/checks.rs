@@ -53,10 +53,16 @@ pub(super) fn check(
                 ("project", &format!("{FOLDER}{project}.md")),
             ],
         );
+        // A project an interrupted run wrote from an entry the owner edited
+        // no longer has the task's name or title, so it collides; renaming
+        // it apart would leave it as a duplicate.
         refused.hint = Some(format!(
-            "set `skip: true` to leave {} as it is, or rename or retitle {FOLDER}{project}.md or \
-             the task so they share neither, and run migrate again",
-            entry.task
+            "if a run of migrate wrote {FOLDER}{project}.md from an edited entry and stopped, \
+             give the project the task's title and the task's file-name slug as its name, or \
+             give the task the project's title, and run migrate again, so the project counts as \
+             recorded; otherwise set `skip: true` to leave {task} as it is, or rename or retitle \
+             {FOLDER}{project}.md or the task so they share neither, and run migrate again",
+            task = entry.task
         ));
         return Some(refused);
     }

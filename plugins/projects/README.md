@@ -189,19 +189,26 @@ the entry `recorded`, and applying it rewrites only the far task. Apply
 reads `recorded` from the board, and a project holds no far id, so a
 project counts only when all of these hold: its name is the task's file
 name as a slug, alone or with `-<n>`; its title is the task's; it lists no
-root task; and its brief is the task's body. Its name must be the
-entry's. An entry whose flag or name disagrees is refused with
+root task; and its brief is the task's body. Each project counts for one
+task only: far tasks take matching projects in the order the proposal
+names them, the file name's slug first and then `-2`, `-3` and on. Its
+name must be the entry's. An entry whose flag or name disagrees is refused with
 `projects::task::changed`. A far task's entry whose task shares its file
 name or its title with a project that migrate did not write for it, nor
 for another far task, is refused with `projects::project::collides`,
-and the project is left as it is. Two entries with one name refuse the second
+and the project is left as it is. When an earlier run wrote that project
+from an entry whose name or title the owner edited and then stopped, give
+the project the task's title and the task's file-name slug as its name,
+or give the task the project's title, and run migrate again, so the
+project counts as recorded; renaming them apart would leave the project
+as a duplicate. Two entries with one name refuse the second
 with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
 check, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
 the `board rm` the owner runs, because Board refuses a plugin that removes
 a pointer. Each row's `state` is `proposed`, `recorded`, `done`,
-`refused`, `skipped` or `rewritten`, with the refusal's `code` and
-`message`. Once the proposal is applied, `board tasks migrate` finds no
+`refused`, `skipped` or `rewritten`, with the refusal's `code`,
+`message` and `hint`. Once the proposal is applied, `board tasks migrate` finds no
 project task.
 
 ## Codes
@@ -222,8 +229,11 @@ project task.
 - `projects::name::taken`: a project or pointer already holds the name.
 - `projects::project::collides`: a notes repository's project task shares
   its file name or title with a project of this board that migrate did not
-  write for it; `fields.project` names it. Set `skip: true`, or rename or
-  retitle one of them, and run migrate again.
+  write for it; `fields.project` names it. If an earlier run wrote that
+  project from an edited entry and stopped, give the project the task's
+  title and file-name slug, or give the task the project's title, and run
+  migrate again, so the project counts as recorded. Otherwise set
+  `skip: true`, or rename or retitle one of them, and run migrate again.
 - `projects::parent::not_found` and `projects::parent::cycle`: the parent
   is not a project in this board, or its parents lead back to this one.
 - `projects::repository::wrong_type`: a repository is not a
