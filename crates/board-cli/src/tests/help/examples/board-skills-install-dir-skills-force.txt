@@ -6,7 +6,6 @@ written  autosync             skills/autosync
 written  boundary             skills/boundary
 written  changes              skills/changes
 written  evals                skills/evals
-written  flow                 skills/flow
 written  foreign              skills/foreign
 written  github               skills/github
 written  handoff              skills/handoff
