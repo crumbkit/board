@@ -8,6 +8,15 @@
   WebAssembly and spends 0.2 to 0.5 s starting each process, about 1 s for
   each Board run that scans on CI; this build starts in milliseconds.
   `bin/install-gitleaks` needs Go, and the workflows cache its build.
+- `plugin run` of a board's copy that customises a plugin shipping no
+  starlark code refuses with `board::plugin::code_invalid`, as `plugin
+  check` does, in place of `board::plugin::run_customised`, whose hint
+  named a call that ignores such a copy.
+- The `plugin copy` help says no built-in plugin ships starlark code yet,
+  so a copy is refused until one does.
+- The `projects::project::collides` hint says the project's name must be
+  the task's file-name slug, alone or with a `-<n>` suffix, before either
+  title is changed to match.
 
 ## 0.1.11 (2026-12-04)
 
