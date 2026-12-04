@@ -36,13 +36,15 @@ fn on(machine: &str, cache: &Scenario, directory: &Path, arguments: &[&str]) -> 
     board_environment(directory, cache, None, environment, arguments, b"")
 }
 
-/// The test board, set not to commit, already upgraded to 0.1.8, so apply
-/// runs no step of that release, whose plugins the test leaves out.
+/// The test board, set not to commit, already upgraded to 0.1.11, so apply
+/// runs no step of 0.1.8 or 0.1.11, whose plugins the test leaves out.
 fn uncommitted() -> Scenario {
     let scenario = board();
     scenario.write(
         ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.8"}"#),
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.11"}"#,
+        ),
     );
     scenario
 }
