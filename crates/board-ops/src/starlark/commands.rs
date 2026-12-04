@@ -304,6 +304,10 @@ impl Board {
         let running = |host: &dyn Host| {
             let code = held(host, name.as_str())?;
             if let Some(customised) = &code.record.customises {
+                // A copy of a plugin that ships no code is refused as
+                // `plugin check` refuses it, since `board call` would
+                // ignore the copy.
+                functions(&shipped, &code)?;
                 return Err(Box::new(refused(
                     Code::PluginRunCustomised,
                     format!(

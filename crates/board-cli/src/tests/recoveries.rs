@@ -1162,7 +1162,6 @@ fn starts(twins: bool) -> Starts {
     ids(&mut starts);
     board_ids(&mut starts);
     starlark::starlark_plugins(&mut starts);
-    starlark::starlark_copies(&mut starts);
     starts
 }
 

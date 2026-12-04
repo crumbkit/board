@@ -197,11 +197,11 @@ name must be the entry's. An entry whose flag or name disagrees is refused with
 name or its title with a project that migrate did not write for it, nor
 for another far task, is refused with `projects::project::collides`,
 and the project is left as it is. When an earlier run wrote that project
-from an entry whose name or title the owner edited and then stopped, give
-the project the task's title and the task's file-name slug as its name,
-or give the task the project's title, and run migrate again, so the
-project counts as recorded; renaming them apart would leave the project
-as a duplicate. Two entries with one name refuse the second
+from an entry whose name or title the owner edited and then stopped, the
+project counts as recorded only when its name is the task's file-name
+slug: rename the project to that slug if it differs, give the project
+the task's title or the task the project's title, and run migrate again.
+Renaming them apart would leave the project as a duplicate. Two entries with one name refuse the second
 with `projects::name::taken` before anything is written. An entry whose parent is refused, by a
 check, is refused with `projects::parent::not_found`. For each pointer whose `delete` is true, the references through it
 are rewritten to its target, the row is `rewritten`, and `remove` names
@@ -230,9 +230,10 @@ project task.
 - `projects::project::collides`: a notes repository's project task shares
   its file name or title with a project of this board that migrate did not
   write for it; `fields.project` names it. If an earlier run wrote that
-  project from an edited entry and stopped, give the project the task's
-  title and file-name slug, or give the task the project's title, and run
-  migrate again, so the project counts as recorded. Otherwise set
+  project from an edited entry and stopped, the project counts as recorded
+  only when its name is the task's file-name slug: rename the project to
+  that slug if it differs, give the project the task's title or the task
+  the project's title, and run migrate again. Otherwise set
   `skip: true`, or rename or retitle one of them, and run migrate again.
 - `projects::parent::not_found` and `projects::parent::cycle`: the parent
   is not a project in this board, or its parents lead back to this one.
