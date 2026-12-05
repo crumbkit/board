@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.1.12 (2026-12-05)
+
+- Upgrading: this release needs no step by hand. The first `board upgrade
+  apply`, which the rules mod's session-start hook runs, raises
+  `min_board` to 0.1.12. Signed approval rounds are off for every board
+  until the owner lists it in `.config/board/signed-rounds.json`, so a
+  board that needed a signed approval under 0.1.10 and 0.1.11 counts an
+  unsigned one again, as the first entry below describes.
 - Signed approval rounds are on only for a board the owner lists in
   `.config/board/signed-rounds.json`, beside the allowed signers file in
   the home the passwd entry names. Board never writes that file, and
@@ -94,6 +102,9 @@
 - The `projects::project::collides` hint says the project's name must be
   the task's file-name slug, alone or with a `-<n>` suffix, before either
   title is changed to match.
+- The starlark runtime's crate is `board-plugin-runtime`, and its messages
+  say "the plugin" where they said "the plugin code", such as "the plugin
+  ran past its deadline of 2000 ms". The refusal codes are unchanged.
 
 ## 0.1.11 (2026-12-04)
 
