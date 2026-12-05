@@ -112,6 +112,7 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
             ("stop", vec![], None),
             ("approve", vec![], None),
             ("round", vec![], None),
+            ("signed-rounds", vec![], None),
             ("plan-amend", vec![], None),
         ]
     );
@@ -166,8 +167,9 @@ fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
 fn every_input_property_carries_a_sentence_that_says_what_it_means() {
     let mut described = Vec::new();
     for capability in manifest()["capabilities"].as_array().unwrap() {
-        let properties = capability["inputSchema"]["properties"].as_object().unwrap();
-        for (name, field) in properties {
+        // A capability that takes no input, such as `signed-rounds`, lists none.
+        let properties = capability["inputSchema"]["properties"].as_object();
+        for (name, field) in properties.into_iter().flatten() {
             let description = field["description"].as_str().unwrap_or_default();
             assert!(description.ends_with('.'), "{name}: {description}");
             described.push(format!("{}.{name}", capability["name"].as_str().unwrap()));

@@ -10,6 +10,7 @@ use board_plugin::{
 use board_tree::Reader;
 use serde_json::Value;
 
+use crate::signed_rounds::SignedRoundsFile;
 use crate::types::Held;
 use crate::{Board, BuiltIn, KnownBoards, Signing};
 
@@ -26,6 +27,9 @@ pub struct Plugins<'a> {
     pub known: Option<&'a KnownBoards>,
     /// How the owner's approval of a built-in plugin's decide is checked.
     pub signing: Signing,
+    /// The owner's file that lists the boards whose owner checks need
+    /// signed rounds, which [`Host::signed_rounds_file`](crate::Host::signed_rounds_file) gives.
+    pub signed_rounds: SignedRoundsFile,
     /// Whether a process plugin a nested call starts leads its own process
     /// group, as `board_plugin::Context::leads` says.
     pub leads: bool,

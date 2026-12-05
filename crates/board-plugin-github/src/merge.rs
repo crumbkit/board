@@ -120,6 +120,9 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     {
         return Err(not_a_change(change));
     }
+    if change.is_none() {
+        crate::signed_rounds::merge_names_a_change(host)?;
+    }
     let place = origin(host)?;
     let checkout = place.repository();
     let changed = match change.as_deref() {
@@ -144,12 +147,9 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         ),
     };
     let repository = place.repository();
-    let number = if let Some(number) = number {
-        number
-    } else {
-        let board = changed.as_ref().map_or(host, |(_, board)| &**board);
-        only_pull(board, pulls.as_deref(), &place.owner, &place.repo)?
-    };
+    let board = changed.as_ref().map_or(host, |(_, board)| &**board);
+    let change = changed.as_ref().map(|(change, _)| *change);
+    let number = chosen_pull(host, board, (change, pulls.as_deref()), number, &place)?;
     let (subject, body) = commit_text(host, &repository, number, subject, body)?;
     let parts = Parts::from([
         ("pr.merge.subject".to_owned(), subject.clone()),
@@ -424,20 +424,35 @@ fn gate(host: &dyn Host, personal: &dyn Host, path: &str) -> Result<(), PluginEr
     })
 }
 
-/// The number of the one pull request of `owner`/`repo` among the
-/// `github/pull/v2` records `pulls` names in `host`, or
-/// `github::merge::number` saying why there is none: no change was named
-/// (`pulls` is `None`), the change records no readable one of this
-/// repository, or several. The land gate already refuses a change with no
-/// pull request, or one whose recorded pull request is missing. A record
-/// keeps owner and repository in lower case, and GitHub matches them
-/// without case, so they compare so here.
-fn only_pull(
+/// The pull request to merge: `number` when given, which while the owner's
+/// file binds must be one that `change`'s `pulls` names, else the change's
+/// one pull request of origin's repository ([`only_pull`]).
+fn chosen_pull(
+    host: &dyn Host,
+    board: &dyn Host,
+    (change, pulls): (Option<&str>, Option<&[String]>),
+    number: Option<u64>,
+    place: &Origin<'_>,
+) -> Result<u64, PluginError> {
+    match (number, change) {
+        (Some(number), Some(change)) => {
+            let named = || change_pulls(board, pulls, &place.owner, &place.repo);
+            crate::signed_rounds::merge_names_its_pull(host, change, number, named)?;
+            Ok(number)
+        }
+        (Some(number), None) => Ok(number),
+        (None, _) => only_pull(board, pulls, &place.owner, &place.repo),
+    }
+}
+
+/// The numbers, sorted and without repeats, of the pull requests of
+/// `owner`/`repo` that the readable github/pull/v2 records `pulls` names.
+fn change_pulls(
     host: &dyn Host,
     pulls: Option<&[String]>,
     owner: &str,
     repo: &str,
-) -> Result<u64, PluginError> {
+) -> Result<Vec<u64>, PluginError> {
     let paths: Vec<LogicalPath> = (pulls.unwrap_or_default().iter())
         .filter_map(|pull| pull.parse().ok())
         .collect();
@@ -453,6 +468,24 @@ fn only_pull(
         .collect();
     numbers.sort_unstable();
     numbers.dedup();
+    Ok(numbers)
+}
+
+/// The number of the one pull request of `owner`/`repo` among the
+/// `github/pull/v2` records `pulls` names in `host`, or
+/// `github::merge::number` saying why there is none: no change was named
+/// (`pulls` is `None`), the change records no readable one of this
+/// repository, or several. The land gate already refuses a change with no
+/// pull request, or one whose recorded pull request is missing. A record
+/// keeps owner and repository in lower case, and GitHub matches them
+/// without case, so they compare so here.
+fn only_pull(
+    host: &dyn Host,
+    pulls: Option<&[String]>,
+    owner: &str,
+    repo: &str,
+) -> Result<u64, PluginError> {
+    let numbers = change_pulls(host, pulls, owner, repo)?;
     if let [number] = numbers[..] {
         return Ok(number);
     }

@@ -20,6 +20,7 @@ mod release;
 mod remote;
 mod repin;
 mod send;
+mod signed_rounds;
 mod tag;
 
 use board_model::{CapabilityName, RecordType};

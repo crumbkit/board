@@ -85,6 +85,7 @@ fn inside(
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment {
             plugin,
             ..board_plugin::Environment::default()
@@ -434,6 +435,7 @@ fn answering(xdg: &Scenario, signer: &Signer, arguments: &[&str], stdin: &[u8]) 
         signer: None,
         allowed_signers: Some(signer.allowed()),
         attention_allowed_signers: Some(signer.allowed()),
+        signed_rounds: None,
         environment: board_plugin::Environment::default(),
         complete: None,
         terminal: false,

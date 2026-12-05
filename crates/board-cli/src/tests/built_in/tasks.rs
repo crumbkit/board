@@ -341,6 +341,7 @@ impl Tasks {
             signer: None,
             allowed_signers: None,
             attention_allowed_signers: None,
+            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(PATH.into()),
                 caller: Some(start.into_os_string()),

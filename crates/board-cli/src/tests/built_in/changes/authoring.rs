@@ -218,6 +218,7 @@ fn flow_valid_passes_an_attached_draft_without_problems_and_exists_once_the_flow
 #[test]
 fn the_adopt_check_needs_one_owner_decision_whose_refs_name_both_the_draft_and_the_eval() {
     let board = authoring();
+    board.rounds_on();
     board.write(
         ".board/types/evals/eval/v1.schema.json",
         r#"{"type": "object"}"#,
@@ -265,6 +266,7 @@ fn the_adopt_check_needs_one_owner_decision_whose_refs_name_both_the_draft_and_t
 fn a_signed_decision_in_a_mounted_board_adopts_nothing_and_its_twin_in_the_change_adopts_the_draft()
 {
     let board = authoring();
+    board.rounds_on();
     board.write(
         ".board/types/evals/eval/v1.schema.json",
         r#"{"type": "object"}"#,

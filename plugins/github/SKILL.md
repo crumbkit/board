@@ -54,6 +54,11 @@ add `--personal` after `board`.
   run `board changes advance --path <change>` in the same board, then the
   `mount_warning` command, if any.
 
+While the owner's signed-rounds file lists any board, push only a change
+branch and merge only with `--change`: `github::push::default_branch` and
+`github::merge::no_change` refuse the rest, and `signed-approval` in a
+merge's missing checks waits on the owner's signed approval of the plan.
+
 On `github::boundary::refused`, nothing was sent. Change what the message
 names and run the action again. A boundary is a record the owner keeps, so
 ask before you change one. Pass `--ask_owner true` only when the exact

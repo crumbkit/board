@@ -131,6 +131,28 @@ impl Desk {
         self.write("repos/team.json", &mount.to_string());
     }
 
+    /// Writes the owner's signed-rounds file, which the desk's runs read,
+    /// listing each folder at `roots` by its canonical path, device and
+    /// inode. Until then there is no file, so every board reads off, as on
+    /// a Mac whose owner listed none.
+    pub(super) fn list_boards(&self, roots: &[&Path]) {
+        let boards: Vec<Value> = (roots.iter())
+            .map(|root| {
+                let canonical = root.canonicalize().unwrap();
+                let found = board_plugin::descriptor::identity(&canonical).unwrap();
+                json!({"path": canonical, "device": found.device, "inode": found.inode})
+            })
+            .collect();
+        let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
+        self.signer
+            .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
+    }
+
+    /// The owner's signed-rounds file the desk's runs read.
+    pub(super) fn signed_rounds(&self) -> PathBuf {
+        signed_rounds_file(&self.signer)
+    }
+
     pub(super) fn home(&self) -> PathBuf {
         self.root.path().join("home")
     }
@@ -316,6 +338,7 @@ impl Desk {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
+            signed_rounds: Some(self.signed_rounds()),
             environment: board_plugin::Environment {
                 path: Some(self.path().into()),
                 home: Some(home.clone().into_os_string()),

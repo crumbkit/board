@@ -53,6 +53,7 @@ fn cached_with(
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment {
             path: Some(path.into()),
             inherited: (inherited.iter())
@@ -864,7 +865,20 @@ impl Personal {
         arguments: &[&str],
         stdin: &str,
     ) -> Output {
-        let context = Context {
+        self.run_adjusted(plugin, directory, arguments, stdin, &|_| {})
+    }
+
+    /// [`Personal::run_as`] with the context `adjust` changes, as a caller
+    /// who sets `HOME`, an XDG variable or another cache runs it.
+    fn run_adjusted(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+        adjust: &dyn Fn(&mut Context),
+    ) -> Output {
+        let mut context = Context {
             start: directory.to_path_buf(),
             home: None,
             cache: Some(self.cache.path().to_path_buf()),
@@ -873,6 +887,7 @@ impl Personal {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
+            signed_rounds: Some(signed_rounds_file(&self.signer)),
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 plugin: plugin.map(OsString::from),
@@ -885,6 +900,7 @@ impl Personal {
             cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
+        adjust(&mut context);
         let arguments = std::iter::once(BINARY_NAME)
             .chain(arguments.iter().copied())
             .map(OsString::from);
@@ -932,9 +948,17 @@ impl Personal {
         assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
     }
 
+    /// Lists the personal board in the owner's signed-rounds file, so its
+    /// owner checks need signed rounds.
+    fn rounds_on(&self) -> &Self {
+        list_boards(&self.signer, &[self.board.workdir()]);
+        self
+    }
+
     /// Asks the owner to sign a round of `records` with `changes.round`,
-    /// and approves it as the owner: the round's effect id.
-    fn sign(&self, records: &[&str]) -> String {
+    /// and approves it as the owner: the round's effect id, or none when
+    /// the records' board is off, so the round asks nothing.
+    fn sign(&self, records: &[&str]) -> Option<String> {
         // The `=` form, which the plans pane passes for each answer.
         let flags: Vec<String> = records
             .iter()
@@ -945,13 +969,41 @@ impl Personal {
         let asked = self.run(&arguments);
         let document = json(&asked);
         assert_eq!(asked.code, 0, "{document}");
-        let effect = document["data"]["output"]["effect"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let output = &document["data"]["output"];
+        // A board whose signed rounds are off needs no round: owner checks
+        // count its records by their labels.
+        let Some(effect) = output["effect"].as_str().map(str::to_owned) else {
+            assert!(output["not_required"].is_array(), "{output}");
+            return None;
+        };
         self.answer(&effect, "approve");
-        effect
+        Some(effect)
     }
+}
+
+/// Where a test's owner's signed-rounds file sits in its signer's folder:
+/// in an owner's home there, three folders down as in the passwd home, so
+/// Board's walk from the folder above the home stays on one device.
+const SIGNED_ROUNDS: &str = "owner/.config/board/signed-rounds.json";
+
+/// The owner's signed-rounds file a test with `signer` reads.
+fn signed_rounds_file(signer: &Signer) -> std::path::PathBuf {
+    signer.directory().join(SIGNED_ROUNDS)
+}
+
+/// Writes the owner's signed-rounds file beside `signer`'s allowed signers
+/// file, listing each board at `roots` by its canonical path, device and
+/// inode, as the line `board changes signed-rounds` prints.
+fn list_boards(signer: &Signer, roots: &[&Path]) {
+    let boards: Vec<Value> = (roots.iter())
+        .map(|root| {
+            let canonical = root.canonicalize().unwrap();
+            let found = board_plugin::descriptor::identity(&canonical).unwrap();
+            json!({"path": canonical, "device": found.device, "inode": found.inode})
+        })
+        .collect();
+    let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
+    signer.write(SIGNED_ROUNDS, Item::File(&file.to_string()));
 }
 
 /// A board that does not commit.
@@ -1105,6 +1157,7 @@ fn personal_without_a_board(arguments: &[&str]) -> Output {
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment::default(),
         complete: None,
         terminal: false,

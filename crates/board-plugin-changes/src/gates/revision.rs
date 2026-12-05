@@ -24,6 +24,7 @@ use crate::flow::{self, Where};
 
 pub(crate) mod carried;
 mod differences;
+pub(crate) mod signed;
 
 use differences::differences;
 

@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+- Signed approval rounds are on only for a board the owner lists in
+  `.config/board/signed-rounds.json`, beside the allowed signers file in
+  the home the passwd entry names. Board never writes that file, and
+  neither `HOME` nor an XDG variable moves it. An entry lists a board by
+  its canonical root and its device and inode, and a board reads on when
+  either matches. With no file every board is off: the changes gates count
+  an answer whose `written_by` or `by.person` is set and a decision whose
+  `by.person` is set, as in 0.1.9, and signed rounds count too;
+  `changes round` asks nothing for such a record and lists it under
+  `not_required`, and the questions pane drops it without a message. A
+  file that is a link, is over 64 KiB, lists more than 1,000 boards or does
+  not parse reads every board on with `changes::signed_rounds::unreadable`,
+  and so does a run that finds no owner's home in the passwd entry, which a
+  process can bring about for itself, and a change reached through a mount
+  while the file lists any board. `board changes signed-rounds` writes
+  nothing: it prints the board's state, why, stale entries and the line the
+  owner adds to turn the board on. After the edit the owner runs `board -C
+  <the board's canonical root> changes signed-rounds` and checks that the
+  board reads on by its device and inode. When the file lists any board, a
+  root path reached through a link reads on, and the gates take the root's
+  identity when the plugin call starts and again after their last read,
+  and refuse with `changes::signed_rounds::moved` when it changed or when
+  the board that holds the change changed. Board opens the board by its
+  path, so another folder at the path at any other moment is not caught,
+  whoever renames the folder there: between the two checks, when the call
+  writes, and, for a nested read-only call such as the `changes.next` that
+  `github merge` runs, while its caller reads first. This is a stated
+  limit. Board takes a root's identity without following a link at any
+  component of its path. A linked worktree of a listed board, and a folder
+  whose `.git` file names a listed board's git directory, read on, because
+  Board also matches the common git directory of the repository it opened
+  against each listed board's, waiting at most 2 seconds for the listed
+  paths. A git directory whose `refs`, `refs/heads`, `packed-refs` or
+  `objects` lead to a listed board's, or one that lies directly in a
+  listed board's folder, reads on too, and so does one that holds any of
+  those four as a symbolic link. A run whose environment sets a `DYLD_`
+  variable, `LD_PRELOAD`, `LD_AUDIT` or `LD_LIBRARY_PATH` reads every board
+  on with `changes::signed_rounds::unreadable`, because a loaded library
+  could answer the passwd lookup with another home. Board walks to the file
+  from the folder above the owner's home, and a home, `.config` or
+  `.config/board` on another device than the folder above it, as a disk
+  image attached there makes it, reads every board on with
+  `changes::signed_rounds::unreadable`, naming the mount point. While the
+  file lists any board or cannot be trusted, `board github push`, `github
+  pr-create` and `github merge` read every board on, and so does every call
+  they make. Only merge judges owner approval: in those calls the
+  owner-approval check that a later phase carries from plan counts only
+  signed approvals, and the gate also holds a `signed-approval` check,
+  whatever the change's flow declares, which passes only when the owner
+  signed an approval of the current plan revision or of an earlier one its
+  lapse rules keep. So a change on the `small` flow, or on a stored flow
+  version without an owner check, cannot merge without his signature.
+  `github merge` without `--change` then refuses with
+  `github::merge::no_change`, a `--number` its change does not record
+  with `github::merge::other_pull`, and `github push` and `pr-create` refuse with
+  `github::push::default_branch` when they would push GitHub's default
+  branch, of origin's repository or of the one an `insteadOf` rewrite
+  pushes to, or gh or git cannot name it; with no board listed all three behave as
+  before. The owner's answers to the changes plugin's rounds and
+  `changes.approve` now count in the `changes.next` that `github merge`
+  runs, where they did not, because that call asks as the github plugin.
+  `gh` and `git` run directly are outside these checks. A copy's other
+  commands read off. The entries below describe a board that is on.
 - `github pr-edit`, `github comment` and `github merge` must name the
   repository they mean, with `--change /changes/<name>`, a new
   `--repo <owner>/<name>`, or both. A call with neither is refused with

@@ -59,10 +59,12 @@ impl Board {
                 cache_home: plugins.cache.map(Path::to_path_buf),
             },
             plugin: Ok(name.clone()),
+            running: name.clone(),
             plugins: Plugins {
                 environment: environment.nested_as(&pass, name, root).map_err(refused)?,
                 known: plugins.known,
                 signing: plugins.signing.clone(),
+                signed_rounds: plugins.signed_rounds.clone(),
                 leads: plugins.leads || environment.depth().map_err(refused)? == 0,
                 ..*plugins
             },

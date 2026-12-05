@@ -252,6 +252,13 @@ impl Repository {
         &self.git
     }
 
+    /// The git directory this repository keeps its objects and branches
+    /// in, which its linked worktrees and any folder whose `.git` file
+    /// names it share.
+    pub fn common_dir(&self) -> &Path {
+        self.git.common_dir()
+    }
+
     /// What tells this repository apart from others: its canonical common
     /// git directory, which its linked worktrees share, and the stored form
     /// of its `origin`, which its clones share.
