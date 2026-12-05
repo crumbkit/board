@@ -63,17 +63,6 @@ impl<'a> Meant<'a> {
         }
     }
 
-    /// What the option of `question` whose id is `choice` means, reading
-    /// the question's version from its own `$type`, as a round reads a
-    /// record it fetched whole.
-    pub(crate) fn of_body(question: &'a Map<String, Value>, choice: Option<&str>) -> Self {
-        let kind = question
-            .get("$type")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        Self::of(kind, question, choice)
-    }
-
     /// Every path these fields name, each once, in the order named.
     pub(crate) fn paths(&self) -> Vec<&'a str> {
         let mut found: Vec<&str> = Vec::new();

@@ -275,7 +275,7 @@ impl Given {
             })
             .collect();
         observed.covered = self.covered_in(&observed);
-        observed.bound = self.bound_of(&observed.covered);
+        observed.bound = self.bound_of(&observed);
         observed.revisions = self.revisions.clone().unwrap_or_else(|| {
             let attached: Vec<&str> = self.records.iter().map(|(path, _)| *path).collect();
             let record = json!({
@@ -294,7 +294,7 @@ impl Given {
     /// The records owner checks count as the owner's: `covered` when
     /// given, what `gates::labelled` labels when `labelled`, and otherwise
     /// every attached or accepted answer and decision.
-    fn covered_in(&self, observed: &Observed) -> std::collections::BTreeSet<String> {
+    fn covered_in(&self, observed: &Observed) -> BTreeSet<String> {
         match &self.covered {
             None if self.labelled => {
                 crate::gates::labelled::labelled(&observed.records, &observed.accepted)
@@ -312,28 +312,26 @@ impl Given {
         }
     }
 
-    /// What each covered record binds: `bound` when given, and
-    /// otherwise every path its typed fields name.
-    fn bound_of(
-        &self,
-        covered: &std::collections::BTreeSet<String>,
-    ) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
-        match &self.bound {
-            Some(bound) => (bound.iter())
+    /// What each covered record binds: `bound` when given, and otherwise
+    /// the paths its typed fields name as `gates::labelled` reads them,
+    /// which observe binds for a record it labels the owner's.
+    fn bound_of(&self, observed: &Observed) -> BTreeMap<String, BTreeSet<String>> {
+        if let Some(bound) = &self.bound {
+            return (bound.iter())
                 .map(|(path, paths)| {
                     let paths = paths.iter().map(|each| (*each).to_owned()).collect();
                     ((*path).to_owned(), paths)
                 })
-                .collect(),
-            None => (covered.iter())
-                .map(|path| {
-                    (
-                        path.clone(),
-                        typed_paths(&self.records, &self.accepted, path),
-                    )
-                })
-                .collect(),
+                .collect();
         }
+        let (records, accepted) = (&observed.records, &observed.accepted);
+        (observed.covered.iter())
+            .filter_map(|path| {
+                let (kind, body) = records.get(path).or_else(|| accepted.get(path))?;
+                let named = crate::gates::labelled::named(records, accepted, kind, body);
+                Some((path.clone(), named.into_iter().collect()))
+            })
+            .collect()
     }
 
     /// The remedy the gate gives for the check `id`.
@@ -378,46 +376,6 @@ impl Given {
         };
         (status, found.detail)
     }
-}
-
-/// Every path the typed fields of the record at `path` name: a decision's
-/// `decides` and `refs`, and for an answer to a `plans/question/v2` the
-/// `approves`, each `clears` record and the `refs` of the option it chose.
-fn typed_paths(records: &Records, accepted: &Records, path: &str) -> BTreeSet<String> {
-    let find = |at: &str| (records.iter().chain(accepted)).find(|(each, _)| *each == at);
-    let Some((_, (kind, body))) = find(path) else {
-        return BTreeSet::new();
-    };
-    let strings = |value: &Value| -> Vec<String> {
-        (value.as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
-    if *kind == "plans/decision/v1" {
-        let mut found: BTreeSet<String> = strings(&body["refs"]).into_iter().collect();
-        found.extend(body["decides"].as_str().map(str::to_owned));
-        // A decision binds the revision record beside a plan's `.md` text too.
-        let records: Vec<String> = (found.iter())
-            .filter_map(|path| Some(path.strip_suffix(".md")?.to_owned()))
-            .collect();
-        found.extend(records);
-        return found;
-    }
-    let Some((_, (asked, question))) = body["question"].as_str().and_then(find) else {
-        return BTreeSet::new();
-    };
-    let chose = body["choice"].as_str();
-    let option = (question["options"].as_array().into_iter().flatten())
-        .find(|option| option["id"].as_str() == chose);
-    let Some(option) = option.filter(|_| *asked == "plans/question/v2") else {
-        return BTreeSet::new();
-    };
-    let mut found: BTreeSet<String> = strings(&option["refs"]).into_iter().collect();
-    found.extend(option["approves"].as_str().map(str::to_owned));
-    let clears = option["clears"].as_array().into_iter().flatten();
-    found.extend(clears.filter_map(|each| each["conformance"].as_str().map(str::to_owned)));
-    found
 }
 
 /// A revision of the fixture change's plan at `path`, with `record` and

@@ -1,6 +1,7 @@
 //! What owner checks count as the owner's: an answer whose `written_by` or
 //! `by.person` is set, and a decision whose `by.person` is set and that no
-//! hook wrote. Each counts for every record its typed fields name.
+//! hook wrote. Each counts for every record its typed fields name, and for
+//! the plan revision record beside a revision's `.md` text it names.
 //!
 //! What a labelled answer means is read only from the typed fields of the
 //! option it chose (`gates::typed::Meant`), so an answer to a
@@ -12,8 +13,8 @@ use board_model::LogicalPath;
 use serde_json::{Map, Value};
 
 use crate::change::Referenced;
-use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
-use crate::gates::typed::{Meant, is_answer};
+use crate::gates::kinds::QUESTION_TYPE;
+use crate::gates::typed::{Meant, is_answer, is_question};
 use crate::gates::{DECISION_TYPE, UNDERSTANDING_TYPE, strings};
 
 /// The types whose records an answer or decision counts for only when one
@@ -36,30 +37,38 @@ pub(crate) fn binds_type(kind: &str) -> bool {
 }
 
 /// Each labelled answer and decision of `records` and `accepted`, by path,
-/// with the paths its typed fields name, each once.
+/// with the paths its typed fields name, each once ([`named`]).
 pub(crate) fn labelled(records: &Referenced, accepted: &Referenced) -> Vec<(String, Vec<String>)> {
-    let question = |body: &Map<String, Value>| {
-        let path = body.get("question").and_then(Value::as_str)?;
-        (records.of_type(QUESTION_TYPE))
-            .chain(accepted.of_type(QUESTION_TYPE))
-            .find(|(each, _)| *each == path)
-            .map(|(_, body)| body)
-    };
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for each in [records, accepted] {
-        for (path, body) in each.of_type(ANSWER_TYPE) {
-            if answer_counts(body) && !found.iter().any(|(seen, _)| seen == path) {
-                let named = named_paths(ANSWER_TYPE, body, question(body));
-                found.push((path.to_owned(), named));
-            }
-        }
-        for (path, body) in each.of_type(DECISION_TYPE) {
-            if decision_counts(body) && !found.iter().any(|(seen, _)| seen == path) {
-                found.push((path.to_owned(), named_paths(DECISION_TYPE, body, None)));
+        for (path, (kind, body)) in &each.records {
+            let counts = if is_answer(kind) {
+                answer_counts(body)
+            } else {
+                kind == DECISION_TYPE && decision_counts(body)
+            };
+            if counts && !found.iter().any(|(seen, _)| seen == path) {
+                found.push((path.clone(), named(records, accepted, kind, body)));
             }
         }
     }
     found
+}
+
+/// Every path the typed fields of the answer or decision `body`, of type
+/// `kind`, name, each once ([`named_paths`]); an answer's question is
+/// read from `records` or `accepted`, by the type Board gives it.
+pub(crate) fn named(
+    records: &Referenced,
+    accepted: &Referenced,
+    kind: &str,
+    body: &Map<String, Value>,
+) -> Vec<String> {
+    let question = (body.get("question").and_then(Value::as_str))
+        .and_then(|path| records.get(path).or_else(|| accepted.get(path)))
+        .filter(|(kind, _)| is_question(kind))
+        .map(|(kind, body)| (kind.as_str(), body));
+    named_paths(kind, body, question)
 }
 
 /// Each labelled answer of `records` and `accepted` that answers a
@@ -117,32 +126,52 @@ fn truthy(value: Option<&Value>) -> bool {
 /// Every path the typed fields of the record `body` of type `kind` name,
 /// each once: a decision's `decides` and `refs`; for an answer, the
 /// `approves`, each `clears` record and the `refs` of the option it chose
-/// in `question`, which a `plans/question/v1` has none of. No text is
-/// searched for a path, and a path Board cannot parse is left out.
+/// in `question`, of the type given, which a `plans/question/v1` has none
+/// of. No text is searched for a path, and a path Board cannot parse is
+/// left out. A plan revision's `.md` text is no record, so a path naming
+/// one names the revision record beside it too, which owner checks read
+/// to decide what the owner approved (`revision::approved`).
 fn named_paths(
     kind: &str,
     body: &Map<String, Value>,
-    question: Option<&Map<String, Value>>,
+    question: Option<(&str, &Map<String, Value>)>,
 ) -> Vec<String> {
     let named: Vec<&str> = if kind == DECISION_TYPE {
         let decides = body.get("decides").and_then(Value::as_str);
         decides.into_iter().chain(strings(body, "refs")).collect()
     } else if is_answer(kind) {
         let choice = body.get("choice").and_then(Value::as_str);
-        let meant =
-            question.map_or_else(Meant::default, |question| Meant::of_body(question, choice));
+        let meant = question.map_or_else(Meant::default, |(kind, question)| {
+            Meant::of(kind, question, choice)
+        });
         meant.paths()
     } else {
         Vec::new()
     };
     let mut paths: Vec<String> = Vec::new();
+    let beside = |path: &str| revision_beside(path).map(str::to_owned);
     for path in named {
-        if path.starts_with('/')
-            && path.parse::<LogicalPath>().is_ok()
-            && !paths.iter().any(|each| each == path)
-        {
-            paths.push(path.to_owned());
+        if !path.starts_with('/') || path.parse::<LogicalPath>().is_err() {
+            continue;
+        }
+        for each in std::iter::once(path.to_owned()).chain(beside(path)) {
+            if !paths.contains(&each) {
+                paths.push(each);
+            }
         }
     }
     paths
 }
+
+/// The plan revision record whose `.md` text `path` is: `path` without
+/// `.md`, when its parent folder is `plans` and the revision's id is
+/// letters, digits, `-` and `_`, as `typed::revision_of` reads one.
+fn revision_beside(path: &str) -> Option<&str> {
+    let revision = path.strip_suffix(".md")?;
+    let (parent, id) = revision.rsplit_once('/')?;
+    let plain = |each: char| each.is_ascii_alphanumeric() || "-_".contains(each);
+    (parent.ends_with("/plans") && !id.is_empty() && id.chars().all(plain)).then_some(revision)
+}
+
+#[cfg(test)]
+mod tests;
