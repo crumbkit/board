@@ -45,9 +45,6 @@ pub(crate) const PENDING: &str =
 /// The folder the notes are in.
 const NOTES: &str = "notes";
 
-/// The folder the places plugin keeps each machine's joins in.
-const PLACES: &str = "places";
-
 /// The step that installs the newest release built with Homebrew.
 pub const BREW_STEP: &str = crate::version::BREW_STEP;
 
@@ -62,11 +59,20 @@ pub struct ReleaseRow {
 }
 
 /// The board-side steps of each release that has any, oldest first.
-pub const RELEASE_ROWS: &[ReleaseRow] = &[ReleaseRow {
-    release: "0.1.8",
-    enable: &["rules", "changes", "github"],
-    migrate: &[("github.migrate", r#"{"apply": true}"#)],
-}];
+pub const RELEASE_ROWS: &[ReleaseRow] = &[
+    ReleaseRow {
+        release: "0.1.8",
+        enable: &["rules", "changes", "github"],
+        migrate: &[("github.migrate", r#"{"apply": true}"#)],
+    },
+    // The handoff skill, installed on every machine, reads its steps from
+    // the workflow plugin, which 0.1.11 is the first release to ship.
+    ReleaseRow {
+        release: "0.1.11",
+        enable: &["workflow"],
+        migrate: &[],
+    },
+];
 
 /// Whether this machine runs the newest release, a newer one exists, or
 /// the running Board is below the board's `min_board`.
@@ -717,7 +723,7 @@ pub enum UpgradeError {
     MachineUnnamed,
     #[error("the board's .board/board.json changed or could not be read; run apply again")]
     Changed,
-    #[error("Board could not read the notes or places: {reason}")]
+    #[error("Board could not read the notes: {reason}")]
     Read { reason: String },
     #[error(transparent)]
     Plugins(board_plugin::DiscoveryError),

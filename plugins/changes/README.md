@@ -328,7 +328,9 @@ of `changes` still fails `review`.
   searched. Lifecycle says why nothing changes state, or names the record
   `board changes lifecycle` writes and summarises its states in one line. Give the plan's
   `answers` beside its text: `ux` is none or mockups, `data` is none or
-  stored, and `lifecycle` is none or record; each section holds the reason. The change points
+  stored, and `lifecycle` is none or record; each section holds the reason. The plan
+  may also answer `gates`: none, tightens or loosens; leaving it out answers none, so
+  `changes plan` never refuses a plan for leaving it out. The change points
   at the stored version of its flow, and `start` writes that version when
   the board lacks it. "Flows" below says how the flow is chosen; `flow` in the output
   names it and its phases. `--task` names the task the change
@@ -639,9 +641,11 @@ of `changes` still fails `review`.
   (`changes::phase::final`).
 
 - `pr --path /changes/<name>` drafts the pull request. It writes the body
-  to `/changes/<name>/pr.md`, replacing an earlier one, and returns `path`,
-  `command`, `pull_request` and `unreadable`. It never opens the pull request, never runs
-  `gh` or git, and makes no model calls. See "The pull request body".
+  to `/changes/<name>/pr.md`, replacing an earlier one, whether or not the
+  change already records a pull request, and returns `path`, `command`,
+  `pull_request` and `unreadable`. It never opens or edits the pull request,
+  never runs `gh` or git, and makes no model calls. See "The pull request
+  body".
   When the change's newest pull request or one of its tickets is a
   `github/pull/v1` or `github/issue/v1` record, it refuses with
   `changes::pr::not_migrated`, listing them in `fields.records`, and
@@ -802,6 +806,7 @@ of `changes` still fails `review`.
   `warnings`, left out when empty, whose `changes::brief::no_rule` entry
   says a rule a `planned-rule-paths` check of the change's flow names does
   not exist, so only the plan's typed answers guard what it would list,
+  with one entry naming every such missing rule that the same guard leaves,
   and whose `changes::ux::not_agreed` entry, for a plan that answers `ux`
   mockups, says what the plan gate's mockups check would say, such as a
   mockup no attached owner's decision or answer names,
@@ -945,8 +950,7 @@ to the stop, through its phase for `through`, with who does it and its
 instruction), at most 20 `surfaced` records with a count of the rest, the
 rules fields `brief` returns, `stopping`, which says how an unattended
 agent stops, and `budget_usd`. `--inline true` returns the brief and
-starts nothing; inside Claude Code the `flow` skill in
-`skills/flow/` uses it.
+starts nothing; inside Claude Code the `changes` skill uses it.
 
 `skills_missing`, when present, names the skills that the phases in
 `steps` list in their `skills` and that are not installed: a skill is
@@ -1047,8 +1051,10 @@ The plugin ships three flows, compiled in from
 `crates/board-plugin-changes/flows/`. `development` has the phases plan,
 build, review and land, and stops through plan. `small` has build, review
 and land, and stops through review. Its `not-small` check at build refuses a
-diff that edits a path the `ui-paths` or `data-paths` rule lists, and sends
-the change to the development flow. Its `lifecycle-recorded` check at build,
+diff that edits a path the `ui-paths`, `data-paths` or `gate-paths` rule
+lists, and sends the change to the development flow, whose gate checks then
+apply. A change already following an older version of `small` keeps it
+until `changes reflow`. Its `lifecycle-recorded` check at build,
 `lifecycle-paths` at review and `lifecycle-paths-at-land` refuse a diff that
 edits a path the `lifecycle-paths` rule lists until Board reads a
 `changes/lifecycle/v1` at `/changes/<name>/lifecycle`, so the builder writes
@@ -1122,6 +1128,7 @@ evaluated by kind:
 | `planned-rule-paths` | `rules.for-paths` on the plan's paths reaches none of the rules in `rules`; `when` says which plans the check asks this of |
 | `flow-valid` | at least one `changes/flow/v1` is attached, and each can run and gives a `remedy` to every check whose actor is the owner or a reviewer; the detail lists each problem with its phase and check id |
 | `exists` | something is at `path`, its placeholders filled; a placeholder with no value yet leaves it missing |
+| `covered` | the attached review reports cover every commit from the merge base with the branch the mount follows to `head`, as `review.covered --change` counts them; the detail and the remedy name the range still to review and at most 20 uncovered commits |
 
 A `rule-paths` or `planned-rule-paths` check whose rules the board
 does not hold passes, and its detail says that no such rule exists. When
@@ -1241,8 +1248,9 @@ it signed; `next` tries each revision, newest first.
 
 The approval counts while the current plan does not differ from that
 revision in substance. The plan differs in substance when its `answers`
-differ, when the text of its Outcome, Out of scope, UX or Data section
-differs once runs of whitespace are collapsed, or when its `paths` list a
+differ, a `gates` answer left out counting as none, when the text of its
+Outcome, Out of scope, UX, Data or Gate changes section differs once runs
+of whitespace are collapsed, or when its `paths` list a
 path the approved revision does not that is not a test, doc or CHANGELOG
 path, as `plan-amend` defines them; the detail names those paths. The
 rule compares the two revisions, so it holds whether `plan-amend` or a
@@ -1262,13 +1270,14 @@ lapse applies in full only while the change is in plan. The gate of each
 later phase carries the flow's owner-approval checks of earlier phases,
 with their `when`, and lists one only when it is missing: when no approval
 counts and at least one approving answer or decision lapsed through an
-added path that is not a test, doc or CHANGELOG path, whether a round covers
-it or not, or when Board cannot list the
-plan's revisions, so it cannot tell; the check then quotes Board's refusal. `next` then waits
-on the owner, and an approval of the current revision passes it. A plan
-rewritten in build, review or land in its Outcome, Out of scope, UX or
-Data text, or its answers, is not judged against the owner's approval
-again. And an answer's approval is judged against the approved revision's
+added path that is not a test, doc or CHANGELOG path, or through a changed
+`gates` answer or Gate changes section, whether a round covers it or not,
+or when Board cannot list the plan's revisions, so it cannot tell; the
+check then quotes Board's refusal. `next` then waits on the owner, and an
+approval of the current revision passes it. So a plan rewritten in build,
+review or land to loosen a gate goes back to the owner. A plan rewritten
+there in its Outcome, Out of scope, UX or Data text, or its `ux`, `data`
+or `lifecycle` answer, is not judged against the owner's approval again. And an answer's approval is judged against the approved revision's
 record and text as Board holds them now, so it trusts that no one edits a
 revision's files in place; only the Touch ID approval's digest notices
 such an edit.
@@ -1349,19 +1358,27 @@ lives at `/changes/<name>/fixes/<n>` and holds `report`, the review report it
 answers; `commits`, each a `commit`, whole or abbreviated, with the 1-based
 numbers of the report's `findings` it answers; and `deviation`, text saying
 how the fix departs from the plan, when it does. It counts only when the
-report has no high finding, every finding number it gives is one of the
-report's, and it gives no `deviation`. Otherwise the check says why, and the
-head needs a new review. A review with no high finding therefore takes one
-fix round without a second review.
+report has no critical, high or medium finding, every finding number it
+gives is one of the report's, and it gives no `deviation`. Otherwise the
+check says why, and the head needs a new review. A review with only low
+findings therefore takes one fix round without a second review, and a fix of
+a medium finding needs a review of the fix range. The land gate's
+`review-covered` check also bounds the round: it counts a fix commit only on
+the first-parent chain after the head of the report the fix record answers,
+and only before the first commit that a report with a critical, high or
+medium finding, or a finding with no severity, reviews. Such a report at the
+same head as the answered report ends the round at once. A fix record that
+names a commit before its report's head does not count. The review gate's
+`review` check does not apply this bound.
 
 The development flow's gates:
 
 | Leaving | Checks |
 | --- | --- |
-| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` that a round the owner signed names, whose `refs` name the change and whose `decides` names a revision of the plan, or an attached answer that a round the owner signed names and binds, whose chosen option, in an attached question blocking the change, names a revision of the plan in its `approves`, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `obligations`, which does not block |
+| plan | `plan-sections`, the eight sections; `considered`; `task`; `route`; `owner-approval`, unless the plan answers `ux` none and `data` none, a `plans/decision/v1` that a round the owner signed names, whose `refs` name the change and whose `decides` names a revision of the plan, or an attached answer that a round the owner signed names and binds, whose chosen option, in an attached question blocking the change, names a revision of the plan in its `approves`, or the owner's Touch ID approval of `changes.approve` for the current plan, on every route; `mockups` and `mockup-versions`, when the plan answers `ux` mockups; `data-signed`, an `understood` check of the data, when it answers `data` stored; `lifecycle-declared`, a `planned-rule-paths` check of `/rules/{repo}/lifecycle-paths`, when it answers `lifecycle` none; `lifecycle-record`, an `exists` check of `/changes/{name}/lifecycle`, when it answers `lifecycle` record; `gates-declared`, a `planned-rule-paths` check of `/rules/{repo}/gate-paths`, when it answers `gates` none or leaves it out; `gate-sections`, text under Gate changes, when it answers `gates` tightens or loosens; `loosening-decision`, the owner's decision or answer counted as `owner-approval` counts one but whose `refs` name the change, when it answers `gates` loosens; `obligations`, which does not block |
 | build | `head`; `suite-run`, waivable; `tasks` |
-| review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc` when it is a Markdown file, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `obligations-settled`, with the escape heading `Obligations left owed` |
-| land | `test-sections`, What the tests prove and What the tests do not prove; `pull-request`; `rechecks`, which does not block, rechecks of two points, the latest recheck of each matching, when the plan answers `data` stored; `lifecycle-paths-at-land` and `lifecycle-none-paths-at-land`, the two review checks of `/rules/{repo}/lifecycle-paths` again, so each re-reads the diff at the recorded head and a record removed after review is gated |
+| review | `review`, a report on `head`, or on an earlier commit when each commit after it edits only paths `/rules/{repo}/record-paths` lists or the lifecycle record's `doc` when it is a Markdown file, cleanly merges the branch the mount follows, or is a fix commit a `changes/fix/v1` names, with no critical or high finding; `design-conformance`, the `built` part of `mockups`, when the plan answers `ux` mockups; `paths`; `ui-paths` and `data-paths`, `rule-paths` checks of `/rules/{repo}/ui-paths` when the plan answers `ux` none and `/rules/{repo}/data-paths` when it answers `data` none; `lifecycle-paths`, the same check of `/rules/{repo}/lifecycle-paths` unless Board reads a `changes/lifecycle/v1` at `/changes/{name}/lifecycle`; `lifecycle-none-paths`, the same check when the plan answers `lifecycle` none, whether or not a record exists; `gate-paths`, a `rule-paths` check of `/rules/{repo}/gate-paths` when the plan answers `gates` none or leaves it out; `obligations-settled`, with the escape heading `Obligations left owed` |
+| land | `test-sections`, What the tests prove and What the tests do not prove; `pull-request`; `rechecks`, which does not block, rechecks of two points, the latest recheck of each matching, when the plan answers `data` stored; `lifecycle-paths-at-land` and `lifecycle-none-paths-at-land`, the two review checks of `/rules/{repo}/lifecycle-paths` again, so each re-reads the diff at the recorded head and a record removed after review is gated; `gate-paths-at-land`, the review's `gate-paths` check again; `review-covered`, a `covered` check, so `board github merge` refuses a head whose commits no attached report covers |
 | build, for a prototype | Never passes: `verdict` ends a prototype instead. |
 
 Three layers identify a lifecycle change. The `lifecycle` answer is required,
@@ -1376,6 +1393,19 @@ lifecycle record to the plan it describes, so a record written for an earlier
 plan switches off `lifecycle-paths` for a later one; this is an accepted gap. The diff checks trust the head recorded on the
 change, so moving that head or pushing after it is not gated. A repository with no
 lifecycle-paths rule has only the answer, and `brief` warns about that.
+
+The `gates` answer says whether a change changes a gate. A change loosens a
+gate when it turns a refusal into a warning, lets an approval or a review
+survive more commits, skips a check, or widens what a rule exempts.
+`gates-declared` refuses an answer of none, or no answer, when the plan's
+paths reach the gate-paths rule, and `gate-paths` refuses a diff that edits
+such a path while the plan answers none, at review and again at land. A plan
+that answers tightens or loosens names each gate it changes, and how, under
+Gate changes. A plan that loosens a gate needs the owner's decision or
+answer, counted by the same test as `owner-approval`, so a decision an agent
+wrote does not count, even when the plan answers `ux` none and `data` none.
+Board does not detect a loosening from the diff; the reviewer judges whether
+the answer is true.
 
 A check's `when.answers` holds when each answer it names equals the plan's.
 When the plan record gives no typed answer for one, the check is missing
@@ -1527,8 +1557,12 @@ digits.
   change's `head`. The title is the change's `title` with its whitespace
   collapsed to single spaces.
 - `pull_request`: when the newest of `pulls` is a `github/pull/v2`, the
-  page its repository and number give. `command` is then
-  `null` and `pr.md` is not written.
+  page its repository and number give. `command` is then `null`, because
+  `gh pr create` would open a second pull request. `pr.md` is still
+  written, with the same body as before the pull request existed. Send it
+  to the open pull request with
+  `board github pr-edit --number <n> --body "$(cat <file>)"`, which passes
+  the boundary check; `<file>` is pr.md on disk.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
 
@@ -1761,8 +1795,12 @@ on stdin, files one `plans/question/v2` through `plans.ask` and attaches it
 to the change. Its approving option's `approves` names the current plan
 revision, and its `refs` name each attached data understanding check and
 the version record of each mockup the plan lists that Board holds, so one
-answer passes `owner-approval`, `data-signed` and `mockups`. Its other
-option has none of these fields. Run again, it finds the same open question and attaches it once.
+answer passes `owner-approval`, `data-signed` and `mockups`. When the plan
+answers `gates` loosens, the question quotes the plan's Gate changes
+section and the approving option names that section, because the same
+answer also passes `loosening-decision`. Its other option has none of
+these fields. Run again, it finds the same open question and attaches it
+once.
 
 `changes.round --records <path>...`, run in the personal board, asks the
 owner to sign with one Touch ID up to 20 answers and decisions, each named by

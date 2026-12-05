@@ -116,10 +116,10 @@ fn manifest() -> Value {
         "$type": "board/plugin-manifest/v1",
         "name": PLUGIN,
         "version": "0.1.0",
-        // The handoff-records skill's description, the callout an agent sees first.
-        "description": "Typed handoff, research, retro and role-state records, each current or \
-            superseded. Use it only where `board plugin list` shows handoff enabled; elsewhere the \
-            home handoff skill applies.",
+        // The handoff skill's description, the callout an agent sees first.
+        "description": "Hand work off so nothing lives only in a session, and keep typed \
+            handoff, research, retro and role-state records. Use it when a session finishes, \
+            stops, nears a limit or is asked to hand off.",
         "metadata": {"area": "planning"},
         "types": [HandoffDoc::TYPE],
         "capabilities": [

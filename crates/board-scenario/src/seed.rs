@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 36] = [
+pub const NOT_REPRODUCED: [(Code, &str); 41] = [
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -78,6 +78,17 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
         Code::PutHeadMoved,
         "HEAD must move in the middle of a put; \
          board-tree/src/tests/commits.rs moves it between staging and commit",
+    ),
+    (
+        Code::PluginCodeExists,
+        "Board must ship starlark code for a built-in plugin, and no built-in plugin does; \
+         board-cli/src/tests/plugin_starlark.rs registers one and copies it twice",
+    ),
+    (
+        Code::PluginRunCustomised,
+        "the board's copy must customise a built-in plugin that ships starlark code, and no \
+         built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it \
+         and runs the copy",
     ),
     (
         Code::PutCredential,
@@ -156,6 +167,21 @@ pub const NOT_REPRODUCED: [(Code, &str); 36] = [
          removes a record a Markdown link names and one nothing names",
     ),
     (
+        Code::PluginRunHostData,
+        "a run must be handed more than 32 MiB of records, too large a board for these checks; \
+         board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it",
+    ),
+    (
+        Code::PluginCustomised,
+        "a call of a built-in plugin prints it as a warning and refuses nothing; \
+         board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy",
+    ),
+    (
+        Code::PluginPrinted,
+        "a run prints it as a warning beside its output and refuses nothing; \
+         board-cli/src/tests/plugin_starlark.rs runs code that prints",
+    ),
+    (
         Code::RmChanged,
         "files must be added beneath an rm -r directory between each of its 3 searches and the lock; \
          board-ops/src/put/tests/removing.rs adds one before every lock and one before the first",
@@ -171,6 +197,8 @@ const SERVED: &str = "the server gives it to an HTTP request, never to a command
 
 const PUT: &str = "put refuses a write with it; check writes nothing";
 const PLUGIN: &str = "a plugin command gives it; check runs no plugin";
+const STARLARK: &str =
+    "a `board plugin` command or a plugin's starlark code gives it; check runs no starlark code";
 const UPGRADE: &str = "upgrade check or apply gives it; check reads no release and writes no note";
 const QUERY: &str = "query gives it; check runs no query";
 const SKILLS: &str = "skills install and list give it; check reads no skills directory";
@@ -182,7 +210,7 @@ const OPEN: &str = "ui open or the server gives it; check opens and serves nothi
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 109] = [
+pub const NOT_CHECKED: [(Code, &str); 124] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -345,6 +373,21 @@ pub const NOT_CHECKED: [(Code, &str); 109] = [
     (Code::PluginTimeout, PLUGIN),
     (Code::PluginTooLarge, PLUGIN),
     (Code::PluginTooDeep, PLUGIN),
+    (Code::PluginCodeInvalid, STARLARK),
+    (Code::PluginCodeMissing, STARLARK),
+    (Code::PluginCodeExists, STARLARK),
+    (Code::PluginRunMemory, STARLARK),
+    (Code::PluginRunDeadline, STARLARK),
+    (Code::PluginRunFailed, STARLARK),
+    (Code::PluginRunOutput, STARLARK),
+    (Code::PluginRunHostData, STARLARK),
+    (Code::PluginRunWrites, STARLARK),
+    (Code::PluginRunDepth, STARLARK),
+    (Code::PluginRunCustomised, STARLARK),
+    (Code::PluginProtected, STARLARK),
+    (Code::PluginUndeclaredWrite, STARLARK),
+    (Code::PluginPrinted, STARLARK),
+    (Code::PluginCustomised, STARLARK),
     (
         Code::CliUsage,
         "the command line is refused before any board is read",

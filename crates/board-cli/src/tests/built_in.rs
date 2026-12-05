@@ -126,6 +126,25 @@ fn an_installed_copy_of_a_built_in_plugin_is_listed_with_its_directory_and_one_u
     }
 }
 
+/// Board no longer ships the map, service-map, places, schedules and
+/// foreign plugins, so no build has them built in and no skill of theirs
+/// ships; a plugin Board still ships, such as tasks, is built in.
+#[test]
+fn no_build_has_the_removed_plugins_and_one_still_shipped_is_built_in() {
+    let names: Vec<String> = (board_plugins::BUILT_IN.0.iter())
+        .map(|plugin| plugin.manifest().name.as_str().to_owned())
+        .collect();
+    for removed in ["map", "service-map", "places", "schedules", "foreign"] {
+        assert!(
+            !names.iter().any(|name| name == removed),
+            "{removed} is built in"
+        );
+        let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../plugins/{removed}"));
+        assert!(!skill.exists(), "{} ships", skill.display());
+    }
+    assert!(names.iter().any(|name| name == "tasks"), "{names:?}");
+}
+
 /// MCP's defaults make a capability destructive, not idempotent and
 /// open-world unless it says otherwise, so every built-in capability states
 /// whether it only reads, whether it may overwrite what is there, whether a
@@ -949,27 +968,24 @@ mod autosync;
 mod boundary;
 mod changes;
 mod evals;
-mod foreign;
 mod github;
 mod handoff;
 mod init;
 mod jira;
-mod map;
 mod not_enabled;
 mod notes;
 mod params;
-mod places;
 mod plans;
+mod preferences;
 mod priorities;
 mod projects;
 mod prompts;
 mod review;
 mod rules;
 mod runs;
-mod schedules;
-mod service_map;
 mod share;
 mod tasks;
+mod workflow;
 
 /// A board that enables `plans` through `board plugin enable` when `enabled`.
 fn planning(enabled: bool) -> Scenario {

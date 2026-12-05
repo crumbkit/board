@@ -61,7 +61,7 @@ pub(crate) fn warnings(
     });
     let enabled = (entry != name).then(|| {
         format!(
-            "{code}: the board's .board/board.json enables {entry}, the former name of the {name} plugin; `board plugin enable {name}` adds its name"
+            "{code}: the board's .board/board.json enables {entry}, the former name of the {name} plugin; `board plugin enable {name}` writes its name in place of {entry}"
         )
     });
     called.into_iter().chain(enabled).collect()

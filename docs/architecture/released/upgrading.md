@@ -83,9 +83,10 @@ not checked.
 refuses before any write when the running Board is below `min_board`
 (`board::config::board_too_old`), when `min_board` is unreadable
 (`board::config::min_board_unreadable`), or when it cannot name this machine
-(`board::upgrade::machine_unnamed`). The machine label is read as places
-reads it (`crates/board-ops/src/machine.rs::machine_label`): `BOARD_MACHINE`,
-then the first line of `~/.config/board/machine`, then `scutil --get LocalHostName`, then `hostname -s`.
+(`board::upgrade::machine_unnamed`). The machine label is read by
+`crates/board-ops/src/machine.rs::machine_label`: `BOARD_MACHINE`,
+then the first line of `~/.config/board/machine`, then
+`scutil --get LocalHostName`, then `hostname -s`.
 
 On a release build, apply then takes these steps in order:
 
@@ -113,19 +114,23 @@ On a release build, apply then takes these steps in order:
 
 Apply waits for no other machine (the owner's answer,
 /projects/board/answers/20261129T1732Z-1533). Apply names each machine that
-left a note within the last 90 days, or has a places join under
-`/places/<machine>/`, and has no note for the running release. Such a
+left a note within the last 90 days and has no note for the running
+release. Such a
 machine, and any machine the board does not know of, is refused every write
 and sync with `board::config::board_too_old` until it installs the release.
-Its reads keep working, and the refusal names the install step.
+Its reads keep working, and the refusal names the install step. A folder
+under `/places/`, which the removed places plugin kept, names no machine.
 
 `min_board` is raised last, so a rerun after an enable or a migration
 failed reads the old `min_board` and takes the same rows again.
 
-The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The 0.1.8 row
-enables `rules`, `changes` and `github`, and runs `github migrate --apply`.
-A board with no `min_board` takes every row, so its first apply adds those
-three plugins to a board that left any of them out.
+The release rows are `crates/board-ops/src/upgrade.rs::RELEASE_ROWS`. The
+0.1.8 row enables `rules`, `changes` and `github`, and runs
+`github migrate --apply`. The 0.1.11 row enables `workflow`, the first
+release that ships it, because the handoff skill that `board skills install`
+puts on every machine reads its steps from `workflow`. A board with no
+`min_board` takes every row, so its first apply adds those plugins to a
+board that left any of them out.
 Migrations run on the board opened again, so they read the configuration the
 enables wrote. A record a migration refuses is listed in the note.
 
@@ -194,7 +199,8 @@ for every plugin. Each refusal the guard causes names the install step and
 the note: when that release was rolled back on every machine, the person
 removes the note, and apply then goes ahead. A note above every real
 release, one dated after today, or one more than 90 days old holds no
-guard, so none of them can stop applies for good. A newer apply that stopped after writing its note and
+guard, so none of them can stop applies for good. A newer apply that stopped
+after writing its note and
 before its first enable leaves the guard holding for schemas that are still
 older; its rerun enables them. Once `min_board` is 0.1.10, every writer
 runs 0.1.10 or newer, and the first newer release's apply stamps its
@@ -219,7 +225,8 @@ what apply did (/projects/board/decisions/20261129T0254Z-5439). The
 another machine left that this machine has not shown before
 (`plugins/rules/claude-code/hooks/upgrade.ts`). It keeps the blob ids of the
 notes it showed in `$XDG_STATE_HOME/board/notes-shown.json`. Each note shows
-its heading and its first 40 words, and the block holds at most 1,500 words. Codex sessions have no hook, so the hints
+its heading and its first 40 words, and the block holds at most 1,500 words.
+Codex sessions have no hook, so the hints
 of `board::config::board_too_old`, `board::plugin::schema_differs` and
 `board::plugin::schema_newer` name `board upgrade check` or
 `board upgrade apply`.

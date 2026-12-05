@@ -45,6 +45,15 @@
           ],
           "type": "string"
         },
+        "gates": {
+          "description": "Whether the change changes a gate, and which way; a plan that gives\nno answer changes none.",
+          "enum": [
+            "none",
+            "tightens",
+            "loosens"
+          ],
+          "type": "string"
+        },
         "lifecycle": {
           "description": "Whether anything the change makes changes state.",
           "enum": [
@@ -134,6 +143,7 @@
             "planned-rule-paths",
             "flow-valid",
             "exists",
+            "covered",
             "controlled-paths",
             "planned-controlled"
           ],

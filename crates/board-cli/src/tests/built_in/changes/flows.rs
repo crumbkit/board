@@ -775,3 +775,172 @@ fn next_passes_considered_for_a_surfaced_record_since_deleted_and_misses_one_tha
     board.delete("notes/there.md");
     assert_eq!(status(), "pass");
 }
+
+/// The gate of /changes/a after a plan with `gates`, written through
+/// `changes.plan`, whose text holds a Gate changes section.
+fn gated(gates: &str) -> Vec<(String, Value, Value)> {
+    let board = mounted();
+    started(&board, "A", &json!({}));
+    board.call("attach", &json!({"path": "/changes/a", "route": "owner"}));
+    let mut answers = answers();
+    answers["gates"] = json!(gates);
+    let text = format!("{PLAN}\n## Gate changes\n\nThe build gate warns where it refused.\n");
+    board.call_stdin(
+        "plan",
+        &json!({"path": "/changes/a", "text": text, "uses": [], "paths": PATHS, "answers": answers}),
+    );
+    let output = board.call("next", &json!({"path": "/changes/a"}));
+    (output["gate"].as_array().unwrap().iter())
+        .map(|each| {
+            let id = each["check"].as_str().unwrap().to_owned();
+            (id, each["status"].clone(), each["actor"].clone())
+        })
+        .collect()
+}
+
+#[test]
+fn a_plan_that_loosens_a_gate_waits_on_the_owner_and_one_that_tightens_does_not() {
+    let loosens = gated("loosens");
+    let decision = loosens.iter().find(|(id, ..)| id == "loosening-decision");
+    assert_eq!(
+        decision.map(|(_, status, actor)| (status, actor)),
+        Some((&json!("missing"), &json!("owner"))),
+        "{loosens:?}"
+    );
+    let said = loosens.iter().find(|(id, ..)| id == "gate-sections");
+    assert_eq!(said.map(|(_, status, _)| status), Some(&json!("pass")));
+    let tightens = gated("tightens");
+    assert!(
+        !tightens.iter().any(|(id, ..)| id == "loosening-decision"),
+        "{tightens:?}"
+    );
+    assert!(tightens.iter().any(|(id, ..)| id == "gate-sections"));
+}
+
+/// A board holding /rules/x/gate-paths, which lists src/gates.rs, with
+/// /changes/a started on `flow` and moved to build, its head a commit
+/// that edits `file`.
+fn small_over(flow: &str, file: &str) -> Changes {
+    let board = Changes::enabling(&["changes", "rules"]);
+    let (_, head) = board.edited(&[(file, "a\n")]);
+    board.write(
+        "rules/x/gate-paths.json",
+        &typed(
+            "rules/rule/v1",
+            &json!({
+                "requirement": "This code decides a gate.",
+                "purpose": "p",
+                "paths": ["repos/x/src/gates.rs"],
+            }),
+        ),
+    );
+    board.call(
+        "start",
+        &json!({"mount": "/repos/x", "task": TASK, "title": "A", "name": "a", "flow": flow}),
+    );
+    let mut change = board.read("changes/a.json");
+    change["phase"] = json!("build");
+    change["head"] = json!(head);
+    board.write("changes/a.json", &change.to_string());
+    board
+}
+
+/// The check `id` in the gate of /changes/a.
+fn gated_check(board: &Changes, id: &str) -> Option<Value> {
+    let output = board.call("next", &json!({"path": "/changes/a"}));
+    (output["gate"].as_array().unwrap().iter())
+        .find(|each| each["check"] == id)
+        .cloned()
+}
+
+#[test]
+fn a_small_change_in_build_over_gate_code_misses_not_small_and_one_elsewhere_passes() {
+    let touched = small_over("small", "src/gates.rs");
+    let check = gated_check(&touched, "not-small").unwrap();
+    assert_eq!(check["status"], "missing", "{check}");
+    assert_eq!(
+        check["detail"],
+        "the change's diff edits files that /rules/x/ui-paths or /rules/x/data-paths or \
+         /rules/x/gate-paths list: /repos/x/src/gates.rs"
+    );
+    let remedy = check["remedy"].as_str().unwrap();
+    assert!(remedy.contains("UI, data or gate path"), "{remedy}");
+    assert!(
+        remedy.contains("board changes reflow --path /changes/a --flow development"),
+        "{remedy}"
+    );
+    let elsewhere = small_over("small", "src/a.rs");
+    let check = gated_check(&elsewhere, "not-small").unwrap();
+    assert_eq!(check["status"], "pass", "{check}");
+}
+
+/// A change that follows the small flow's version from before `not-small`
+/// read the gate-paths rule passes it on a gate-code diff until it
+/// reflows, and on the development flow it faces the gate checks.
+#[test]
+fn a_small_change_on_the_stored_version_passes_gate_code_until_it_reflows_to_development() {
+    const OLD: &str = "/flows/small/0b39c5bf5b539665";
+    let board = small_over("small", "src/gates.rs");
+    let old = include_str!(
+        "../../../../../board-plugin-changes/src/flow/flows-md/small-0b39c5bf5b539665.json"
+    );
+    board.write("flows/small/0b39c5bf5b539665.json", old);
+    let mut change = board.read("changes/a.json");
+    change["flow"] = json!(OLD);
+    board.write("changes/a.json", &change.to_string());
+    let check = gated_check(&board, "not-small").unwrap();
+    assert_eq!(check["status"], "pass", "{check}");
+    board.call(
+        "reflow",
+        &json!({"path": "/changes/a", "flow": "development"}),
+    );
+    assert_ne!(board.read("changes/a.json")["flow"], OLD);
+    let next = board.call("next", &json!({"path": "/changes/a", "through": "land"}));
+    let ahead: Vec<&str> = (next["ahead"].as_array().unwrap().iter())
+        .flat_map(|phase| phase["checks"].as_array().unwrap().iter())
+        .map(|each| each["check"].as_str().unwrap())
+        .collect();
+    assert!(ahead.contains(&"gate-paths"), "{next}");
+    assert!(ahead.contains(&"gate-paths-at-land"), "{next}");
+}
+
+/// `board` with /changes/a naming /suites/checks and attaching a passing
+/// run of it on the change's head, so `suite-run` passes.
+fn with_passing_run(board: Changes) -> Changes {
+    let head = board.read("changes/a.json")["head"].clone();
+    board.write("suites/checks.json", &typed("runs/suite/v1", &json!({})));
+    let run = json!({
+        "suite": "/suites/checks",
+        "scope": "full",
+        "dirty": false,
+        "versions": {"x": head},
+        "results": [],
+    });
+    board.write("suites/checks/runs/1.json", &typed("runs/run/v1", &run));
+    board.call(
+        "attach",
+        &json!({"path": "/changes/a", "suite": "/suites/checks"}),
+    );
+    board.call(
+        "attach",
+        &json!({"path": "/changes/a", "ref": "/suites/checks/runs/1"}),
+    );
+    board
+}
+
+/// `changes advance` refuses to move a small change out of build when its
+/// diff edits gate code, naming `not-small`, and moves the same change
+/// whose diff edits another file to review.
+#[test]
+fn advance_refuses_a_small_change_over_gate_code_out_of_build_and_admits_one_elsewhere() {
+    let path = json!({"path": "/changes/a"});
+    let touched = with_passing_run(small_over("small", "src/gates.rs"));
+    let refused = touched.refusal("advance", &path);
+    assert_eq!(
+        (&refused["code"], &refused["fields"]["missing"]),
+        (&json!("changes::gate::unmet"), &json!(["not-small"])),
+        "{refused}"
+    );
+    let elsewhere = with_passing_run(small_over("small", "src/a.rs"));
+    assert_eq!(elsewhere.call("advance", &path)["to"], "review");
+}

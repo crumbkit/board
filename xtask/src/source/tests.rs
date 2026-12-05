@@ -77,3 +77,22 @@ fn target_and_hidden_directories_are_not_source() {
         .write("src/c.rs", "x\n");
     assert!(run(&fixture, 1, 0)[0].passed());
 }
+
+#[test]
+fn vendored_crates_are_not_source_and_a_vendor_folder_below_the_root_is() {
+    let long = "#[expect(clippy::a)]\n".repeat(10);
+    let fixture = Fixture::new();
+    fixture
+        .write("vendor/starlark/src/lib.rs", &long)
+        .write("src/c.rs", "x\n");
+    let [lines, expects] = run(&fixture, 1, 0);
+    assert!(lines.passed());
+    assert!(expects.passed());
+    let nested = Fixture::new();
+    nested
+        .write("crates/a/vendor/b.rs", &long)
+        .write("src/c.rs", "x\n");
+    let [lines, expects] = run(&nested, 1, 0);
+    assert!(!lines.passed());
+    assert!(!expects.passed());
+}

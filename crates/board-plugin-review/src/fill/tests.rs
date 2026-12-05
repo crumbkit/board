@@ -6,7 +6,7 @@ use board_scenario::Scenario;
 use serde_json::{Map, Value, json};
 
 use crate::Review;
-use crate::git;
+use board_plugin_changes::covered::git;
 
 /// Settings that run git from `/usr/bin` or `/bin`, started in `caller`.
 fn settings(caller: Option<&Scenario>) -> Settings {
@@ -54,7 +54,7 @@ fn a_reports_patch_ids_are_what_review_run_records_for_its_range() {
     let Some(Value::Array(ids)) = filled(&report, &settings).unwrap() else {
         panic!("patch ids are filled");
     };
-    let recorded = git::with(&settings, scenario.workdir())
+    let recorded = git::with(&settings, scenario.workdir(), &crate::GIT_CODES)
         .covered(&base, &head)
         .unwrap();
     assert_eq!(ids, recorded.iter().map(|id| json!(id)).collect::<Vec<_>>());

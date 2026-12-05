@@ -193,3 +193,68 @@ fn a_blank_or_whitespace_line_is_sent_as_a_backtick_line_so_only_boards_own_blan
         format!("{LEAD}one\ntwo\n\n{FIXED}").into_bytes()
     );
 }
+
+/// The shortest of five `stdin` scans of a short input by `program`, each
+/// of which must succeed, with one [`super::Gitleaks`] value and a fresh
+/// cache folder, as one run of Board scans. The shortest, so a loaded
+/// machine slowing some scans cannot fail the check, while a build whose
+/// every scan starts slowly still does.
+fn fastest_scan(program: &str) -> std::time::Duration {
+    let cache = tempfile::tempdir().unwrap();
+    let gitleaks = super::Gitleaks::new(
+        program.to_owned(),
+        Vec::new(),
+        cache.path().to_owned(),
+        super::Gitleaks::DEADLINE,
+    );
+    let times: Vec<std::time::Duration> = (0..5)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            let found = gitleaks.stdin(b"hello world\n");
+            assert_eq!(found, Ok(Vec::new()), "{program}");
+            started.elapsed()
+        })
+        .collect();
+    times.into_iter().min().unwrap()
+}
+
+/// How long a scan of a short input may take: Homebrew's gitleaks, built
+/// with Go's own regexp, takes 20 to 60 ms, and the release archive's,
+/// built with RE2 compiled to WebAssembly, 0.3 to 1 s.
+const SHORT_SCAN: std::time::Duration = std::time::Duration::from_millis(100);
+
+#[test]
+fn the_trusted_gitleaks_scans_a_short_input_in_a_tenth_of_a_second() {
+    assert!(
+        std::path::Path::new(super::TRUSTED).is_file(),
+        "no gitleaks is installed at {}; on CI, run bin/install-gitleaks first",
+        super::TRUSTED
+    );
+    let fastest = fastest_scan(super::TRUSTED);
+    assert!(fastest < SHORT_SCAN, "{fastest:?}");
+}
+
+#[test]
+fn a_gitleaks_that_waits_three_tenths_of_a_second_fails_the_short_scan_check() {
+    let fake = board_scenario::Scenario::new();
+    // It answers as gitleaks does, with the check token on the input's last
+    // line, after waiting.
+    let script = concat!(
+        "#!/bin/sh\n",
+        "sleep 0.3\n",
+        "case \"$1\" in version) echo 8.30.1; exit 0 ;; esac\n",
+        "input=$(cat)\n",
+        "while [ $# -gt 0 ]; do [ \"$1\" = --report-path ] && report=\"$2\"; shift; done\n",
+        "line=$(printf '%s\\n' \"$input\" | wc -l | tr -d ' ')\n",
+        "printf '[{\"RuleID\": \"github-pat\", \"File\": \"\", \"StartLine\": %s}]' \"$line\" > \"$report\"\n",
+        "exit 3\n",
+    );
+    fake.write("gitleaks", board_scenario::Item::Executable(script));
+    let program = fake
+        .workdir()
+        .join("gitleaks")
+        .to_string_lossy()
+        .into_owned();
+    let fastest = fastest_scan(&program);
+    assert!(fastest >= SHORT_SCAN, "{fastest:?}");
+}

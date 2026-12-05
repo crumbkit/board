@@ -1,0 +1,49 @@
+# Keeping the interpreter current
+
+This file holds detail for docs/plugins/starlark.md. Board carries a trimmed
+copy of starlark 0.14.3 and starlark_syntax 0.14.2 in `vendor/starlark/`,
+wired in through `[patch.crates-io]` in the root Cargo.toml. Two patches
+make it from the crates.io sources, and both are kept in
+`vendor/starlark/patches/`:
+
+- `trim.diff` removes what a plugin must not reach and caps repetition.
+  It also adds `starlark::any::HostState`, the host state a run hands its
+  builtins, with Board's one `unsafe` line:
+  `unsafe impl ProvidesStaticType for HostState<T>`. It is sound because
+  `T: 'static`, so `HostState<T>` is its own static type; a port must
+  check that this still holds.
+- `cap.diff` adds `starlark::values::memory_limit`, a byte budget for the
+  thread that evaluates. The arena charges each value and raw block before it
+  allocates it; dicts and sets charge 48 bytes for each entry inserted, at 18
+  insert sites; and `join`, `replace`, `repr`, `str` and `*` check the buffer
+  they are about to build. Its 43 lines in 13 existing files are the charge
+  sites.
+
+`vendor/starlark/README.md` names the crates' origin and licence and says
+which files Board changed, and `vendor/starlark/LICENSE` holds the Apache
+License 2.0 text, as the licence asks of a modified copy.
+`crates/board-plugin-runtime/tests/vendored.rs` pins the vendored versions, the
+SHA-256 of each patch and the SHA-256 of each file a patch changes, so a
+change to a patch or to a patched file changes its digest there in the same
+commit, and a patched file cannot drift from its patch.
+
+## For each new upstream release
+
+1. Unpack the release's crates.io sources and apply `trim.diff` with
+   `git apply --3way`, then redo by hand the two Cargo.toml edits, because
+   upstream's manifests use workspace form and the crates.io copies are
+   normalised.
+2. Port `cap.diff`. Check each new allocation or insert site upstream added
+   against the charge sites: an uncharged site is a gap in the cap.
+3. Run starlark's own tests. 918 pass and 1 fails, the json 128-bit test
+   the trim breaks; any other change needs a reason.
+4. Run `crates/board-plugin-runtime`'s tests. The 13 memory probes in
+   `tests/limits.rs` and `tests/probes.star` each must be refused at the cap
+   and the next run must pass, so an uncharged site fails the gate.
+5. Regenerate both patches, update their digests, the patched files'
+   digests and the version in `tests/vendored.rs`, and check
+   `cargo deny check` for the crates the release brings.
+
+The first release after 0.14.3 also raises the owner's question of offering
+the cap upstream, which upstream's new `Evaluator::set_max_heap_size` may make
+welcome.

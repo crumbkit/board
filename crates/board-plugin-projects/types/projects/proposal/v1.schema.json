@@ -57,7 +57,7 @@
           "x-board-prose": true
         },
         "recorded": {
-          "description": "The project and its stand-in task are already written, after a run\nthat stopped before the notes repository's commit, so applying the\nentry rewrites only the far task.",
+          "description": "The project is already written, after a run\nthat stopped before the notes repository's commit, so applying the\nentry rewrites only the far task.",
           "type": "boolean"
         },
         "skip": {

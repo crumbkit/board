@@ -31,6 +31,7 @@ mod refs;
 pub mod repo;
 mod search;
 mod snapshot;
+pub mod starlark;
 mod sync;
 mod trace;
 mod types;
@@ -78,8 +79,9 @@ pub use crate::plugins::{
 };
 pub use crate::put::{
     Bulk, Credential, Credentials, Derive, Dropped, Expect, Fill, MAX_BATCH_LINES, MAX_LISTED,
-    Mended, Mending, Mends, Named, PutError, PutReport, Redacted, Referrer, Referrers, Refused,
-    Removed, Removing, Unmatched, Vars, With, Written, folder_text, shown_output,
+    Mended, Mending, Mends, Named, PluginTrailer, PutError, PutReport, Redacted, Referrer,
+    Referrers, Refused, Removed, Removing, Unmatched, Vars, With, Written, folder_text,
+    shown_output,
 };
 pub use crate::query::{DEFAULT_LIMIT, MAX_LIMIT, QueryError, QueryReport};
 pub use crate::read::{GetReport, Listed, LsReport, ReadError};
@@ -87,6 +89,7 @@ pub use crate::refs::{Absent, Fielded, Incoming, Missing, Outgoing, RefsError, R
 pub use crate::search::{
     Cursor, Hit, SEARCH_LIMIT, SEARCH_MAX, SearchReport, Statement, TITLE_CHARS, compile,
 };
+pub use crate::starlark::{Offered, Shipped, Starlark, run_shipped};
 pub use crate::sync::{BeforePush, Conflicted, Guard, Pushing, SyncError, Synced};
 pub use crate::trace::{Phase, Trace};
 pub use crate::types::TypeError;

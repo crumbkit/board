@@ -1,6 +1,7 @@
 //! The owner-approval checks of earlier phases that a later phase's gate
-//! carries, so an added path that is not a test, doc or CHANGELOG path
-//! brings the plan back to the owner after plan.
+//! carries, so an added path that is not a test, doc or CHANGELOG path, or
+//! a changed `gates` answer or Gate changes section, brings the plan back
+//! to the owner after plan.
 
 use crate::flow::{self, Kind as CheckKind, Where};
 use crate::gates::revision::{self, Standing};
@@ -20,7 +21,8 @@ pub(crate) fn after(observed: &Observed, mut own: Vec<Check>) -> Vec<Check> {
 /// owner's approval of the plan, such as the development flow's
 /// `owner-approval`. A later phase's gate carries them, and each stops the
 /// change only when an added path that is not a test, doc or CHANGELOG
-/// path lapsed the approval ([`owners_judged`]).
+/// path, or a changed `gates` answer or Gate changes section, lapsed the
+/// approval ([`owners_judged`]).
 pub(crate) fn carried(flow: Option<&flow::Flow>, phase: &str) -> Vec<flow::Check> {
     let Some(flow) = flow else {
         return Vec::new();
@@ -46,9 +48,10 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 /// What a check that counts the owner's answers says, as
 /// `kinds::owners_judged` judges it, or for a carried check: missing when
 /// no approving record is attached at all, when no approval counts and at
-/// least one approving record lapsed through an added path
-/// (`revision::differences`), or when Board refused to list the plan's
-/// revisions. After plan, any other lapse is not judged.
+/// least one approving record lapsed through an added path or a changed
+/// `gates` answer or Gate changes section (`Standing::lapsed_after_plan`),
+/// or when Board refused to list the plan's revisions. After plan, any
+/// other lapse, such as an Outcome rewrite, is not judged.
 ///
 /// An approval counts only when the owner signed it, but the lapse is judged
 /// over every approving record, signed or not: a change past plan whose
@@ -61,7 +64,7 @@ pub(crate) fn owners_judged(
     if !is_carried(observed, each) {
         return kinds::owners_judged(observed, each);
     }
-    // Board cannot tell whether an added path lapsed the approval, so the
+    // Board cannot tell whether a revision lapsed the approval, so the
     // check fails closed and quotes the refusal.
     if let Err(refusal) = &observed.revisions {
         return Some(Err(revision::unlisted(observed, refusal)));
@@ -79,10 +82,10 @@ pub(crate) fn owners_judged(
     if every.is_empty() {
         return Some(Err(revision::unmet(observed)));
     }
-    let by_paths: Vec<(String, Standing)> = (every.into_iter())
-        .filter(|(_, standing)| standing.lapsed_by_paths())
+    let judged_late: Vec<(String, Standing)> = (every.into_iter())
+        .filter(|(_, standing)| standing.lapsed_after_plan())
         .collect();
-    Some(match revision::lapsed(observed, &by_paths) {
+    Some(match revision::lapsed(observed, &judged_late) {
         Some(lapsed) if !counts => Err(lapsed),
         _ => Ok(String::new()),
     })

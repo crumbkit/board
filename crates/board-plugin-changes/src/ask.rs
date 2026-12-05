@@ -4,6 +4,11 @@
 //! option names the plan's current revision in `approves`, and each data
 //! understanding check and each mockup version record Board holds in
 //! `refs`, so one answer passes owner-approval, data-signed and mockups.
+//! When the plan answers `gates` loosens, the question quotes its Gate
+//! changes section and the approving option names it, so the one answer
+//! that also passes loosening-decision is given knowing what loosens.
+
+use std::collections::BTreeMap;
 
 use board_ops::{Host, PluginError};
 use schemars::JsonSchema;
@@ -11,11 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::board::call;
-use crate::change::{attached, read, referenced};
+use crate::change::{attached, plan_at, read, referenced};
 use crate::gates::design::versioned;
 use crate::gates::revision::APPROVE;
 use crate::gates::{UNDERSTANDING_TYPE, mockups, sections};
 use crate::phases::{attach, plan_text};
+use crate::plan::answers::Gates;
 use crate::{PLUGIN, refusal, to_value};
 
 /// The record type of one version of a mockup artifact.
@@ -60,16 +66,23 @@ pub(crate) struct Output {
 
 /// The approving and the revising option of the question about the change
 /// at `path`: the first approves its current `plan` and concerns `refs`, and
-/// its text names the change, the plan, each understanding check in
-/// `records` and each mockup in `named` with its version; the second
-/// approves and concerns nothing.
+/// its text names the change, the plan, the Gate changes section when the
+/// plan `loosens` a gate, each understanding check in `records` and each
+/// mockup in `named` with its version; the second approves and concerns
+/// nothing.
 pub(crate) fn options(
     path: &str,
     plan: &str,
+    loosens: bool,
     records: &[String],
     named: &[String],
     refs: &[String],
 ) -> (Value, Value) {
+    let gates = if loosens {
+        ", including the gate loosening its Gate changes section describes"
+    } else {
+        ""
+    };
     let data = if records.is_empty() {
         String::new()
     } else {
@@ -83,7 +96,7 @@ pub(crate) fn options(
     } else {
         format!(", and the mockups {}", named.join(", "))
     };
-    let approve = format!("Approve {path} as planned in {plan}{data}{shown}.");
+    let approve = format!("Approve {path} as planned in {plan}{gates}{data}{shown}.");
     let approve = json!({"id": APPROVE, "text": approve, "approves": plan, "refs": refs});
     let revise = json!({"id": "revise", "text": "Revise the plan, then ask again."});
     (approve, revise)
@@ -110,6 +123,30 @@ pub(crate) fn version_record(mockup: &str, version: Option<&str>) -> Option<Stri
     let plain = |each: char| each.is_ascii_alphanumeric() || "-_.".contains(each);
     (!id.is_empty() && id.chars().all(plain) && path.contains('/'))
         .then(|| format!("/artifacts/{id}/versions/{version}"))
+}
+
+/// The Gate changes section of the plan `revision`, whose sections are
+/// `plan`, with runs of whitespace collapsed, when it answers `gates`
+/// loosens; none when it answers otherwise or leaves `gates` out. An empty
+/// section, which the gate-sections check refuses, reads as saying so.
+fn loosening(
+    host: &dyn Host,
+    revision: &str,
+    plan: &BTreeMap<String, String>,
+) -> Result<Option<String>, PluginError> {
+    let answers = plan_at(host, revision)?.and_then(|(record, _)| record.answers);
+    if answers.and_then(|answers| answers.gates) != Some(Gates::Loosens) {
+        return Ok(None);
+    }
+    let said = (plan.get("gate changes").map_or("", String::as_str))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    Ok(Some(if said.is_empty() {
+        "its Gate changes section is empty.".to_owned()
+    } else {
+        said
+    }))
 }
 
 pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
@@ -156,11 +193,15 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
             [("path", json!(path))],
         ));
     };
-    let (approve, revise) = options(&path, current, &records, &named, &refs);
+    let loosening = loosening(host, current, &plan)?;
+    let (approve, revise) = options(&path, current, loosening.is_some(), &records, &named, &refs);
     // `plans.ask` matches an earlier question by its words, so naming the
     // plan asks again once the plan is revised.
+    let loosens = loosening.map_or(String::new(), |section| {
+        format!(" It loosens a gate: {section}")
+    });
     let text = format!(
-        "Do you approve the plan {current} of {path} ({})?",
+        "Do you approve the plan {current} of {path} ({})?{loosens}",
         change.title
     );
     let question = json!({
@@ -194,67 +235,4 @@ pub(crate) fn ask(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{options, version_record};
-
-    /// The approving option approves the current revision and concerns the
-    /// records it is given, in typed fields; the revising option approves
-    /// and concerns nothing.
-    #[test]
-    fn the_approving_option_approves_the_revision_and_concerns_its_refs_and_revising_names_none() {
-        let records = ["/changes/t/understanding/data".to_owned()];
-        let named = ["https://claude.ai/artifact/m1 version v2".to_owned()];
-        let refs = [records[0].clone(), "/artifacts/m1/versions/v2".to_owned()];
-        let plan = "/changes/t/plans/2";
-        let (approve, revise) = options("/changes/t", plan, &records, &named, &refs);
-        assert_eq!(approve["approves"], json!(plan));
-        assert_eq!(approve["refs"], json!(refs));
-        assert_eq!(revise.get("approves"), None);
-        assert_eq!(revise.get("refs"), None);
-        let (bare, _) = options("/changes/t", plan, &[], &[], &[]);
-        assert_eq!(
-            bare["text"],
-            json!("Approve /changes/t as planned in /changes/t/plans/2.")
-        );
-    }
-
-    /// A mockup's version record is the artifact's id with the named
-    /// version, or the version path itself; a mockup with no version, or
-    /// a URL with no id, has none.
-    #[test]
-    fn a_mockup_with_a_version_names_its_version_record_and_one_without_names_none() {
-        let cases = [
-            (
-                "https://claude.ai/artifact/m1",
-                Some("v2"),
-                Some("/artifacts/m1/versions/v2"),
-            ),
-            (
-                "https://claude.ai/artifact/m1?x=1",
-                Some("v2"),
-                Some("/artifacts/m1/versions/v2"),
-            ),
-            (
-                "/artifacts/m1",
-                Some("v2"),
-                Some("/artifacts/m1/versions/v2"),
-            ),
-            (
-                "/artifacts/m1/versions/v7",
-                None,
-                Some("/artifacts/m1/versions/v7"),
-            ),
-            ("https://claude.ai/artifact/m1", None, None),
-            ("https://claude.ai/", Some("v2"), None),
-        ];
-        for (mockup, version, record) in cases {
-            assert_eq!(
-                version_record(mockup, version).as_deref(),
-                record,
-                "{mockup}"
-            );
-        }
-    }
-}
+mod tests;

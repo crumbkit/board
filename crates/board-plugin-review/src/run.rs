@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::records::{BriefRecord, Cost, Finding, ReportRecord, Severity, Verdict};
-use crate::{PLUGIN, git, read_record, refusal, refused, root, rows};
+use board_plugin_changes::covered::git;
+
+use crate::{GIT_CODES, PLUGIN, read_record, refusal, refused, root, rows};
 
 /// The variable that holds the agent `run` starts, as a JSON array of
 /// strings.
@@ -117,7 +119,7 @@ pub(crate) fn run(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         let shown = record(host, subject)?;
         prompt(&path, &brief, "a record in a board", "record", &shown)
     } else {
-        let repository = git::at(host, &root(host)?);
+        let repository = git::at(host, &root(host)?, &GIT_CODES);
         // The schema gives a brief without a subject a range.
         let range = brief.range.as_deref().unwrap_or_default();
         let (base, head) = range.split_once("..").unwrap_or((range, ""));

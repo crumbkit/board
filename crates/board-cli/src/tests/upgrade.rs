@@ -36,13 +36,15 @@ fn on(machine: &str, cache: &Scenario, directory: &Path, arguments: &[&str]) -> 
     board_environment(directory, cache, None, environment, arguments, b"")
 }
 
-/// The test board, set not to commit, already upgraded to 0.1.8, so apply
-/// runs no step of that release, whose plugins the test leaves out.
+/// The test board, set not to commit, already upgraded to 0.1.11, so apply
+/// runs no step of 0.1.8 or 0.1.11, whose plugins the test leaves out.
 fn uncommitted() -> Scenario {
     let scenario = board();
     scenario.write(
         ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.8"}"#),
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.11"}"#,
+        ),
     );
     scenario
 }
@@ -136,6 +138,42 @@ fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_w
         let listed = config["plugins"].as_array().unwrap();
         assert!(listed.contains(&serde_json::json!(plugin)), "{config}");
     }
+}
+
+#[test]
+fn the_0_1_11_release_row_enables_the_built_in_workflow_plugin_on_a_board_at_0_1_10() {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.10"}"#,
+        ),
+    );
+    let mut opened = board_ops::Board::open(scenario.workdir(), None).unwrap();
+    opened.build_in(board_plugins::BUILT_IN.0);
+    opened.running("0.1.11", None);
+    let plugins = board_ops::Plugins::default();
+    let applied = opened
+        .upgrade_apply(&Applying {
+            plugins: &plugins,
+            cache: None,
+            commands: &[],
+            machine: Some("studio".to_owned()),
+            today: jiff::Zoned::now().date(),
+            rows: board_ops::RELEASE_ROWS,
+            newest: None,
+        })
+        .unwrap();
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.enabled, ["workflow"]);
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(
+        config["plugins"],
+        serde_json::json!(["workflow"]),
+        "{config}"
+    );
 }
 
 /// Runs `board` on the machine `studio`, with the cache in `cache` and the

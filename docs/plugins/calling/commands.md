@@ -124,7 +124,14 @@ which names the new name. A manifest that lists its own name is
 `board::plugin::bad_manifest`. A name that one plugin has and another lists
 as a former name, or that two plugins list, is refused with
 `board::plugin::ambiguous`, naming the plugins that list it first.
-`board plugin enable <former>` enables the plugin under the former name.
+`board plugin enable <former>` enables the plugin under the former name,
+and a board that already lists the plugin keeps the entry it lists.
+`board plugin enable <name>`, given the plugin's current name on a board
+that lists only former names, writes the current name in place of the
+first former entry, at the same position, and drops any other former
+entries, so the board lists the plugin once and the warning stops. `board upgrade
+apply` enables plugins by their current names, so it replaces such an
+entry too. A board that lists both names keeps both.
 A built-in plugin may still ship types in a former name's namespace; an
 installed plugin's manifest that does is `board::plugin::bad_manifest`. Its
 codes start with its own name. Its `renamed_types` method pairs each old type with the type that replaces it;
