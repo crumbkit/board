@@ -278,7 +278,8 @@ impl Board {
                 .map_err(|error| {
                     let code = Code::parse(error.code()).unwrap_or(Code::PluginCodeInvalid);
                     refusal(code, error.to_string(), error.line())
-                })?;
+                })?
+                .with_programs(&code.programs.iter().map(String::as_str).collect::<Vec<_>>());
             let names: Vec<&str> = wanted.iter().map(String::as_str).collect();
             let missing = (Runtime::board().missing(&program, &names, &limits))
                 .map_err(|error| invalid(error.to_string(), error.line()))?;
@@ -340,8 +341,8 @@ impl Board {
             );
             admitted(&input_schema, input, Code::PluginBadInput, "input")?;
             let checks = super::Offered {
-                timeout: None,
                 output: Some(&output_schema),
+                ..super::Offered::default()
             };
             let ran = super::run(host, (&code, &shipped), (capability, input), checks)?;
             Ok(CodeRan {

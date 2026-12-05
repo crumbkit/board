@@ -1,9 +1,11 @@
 //! The builtins a plugin sees beside the Starlark standard: the `board`
-//! namespace and `refuse` (docs/plugins/starlark.md, Builtins). Each one
+//! namespace and `refuse` (docs/plugins/starlark.md, Builtins), and the
+//! `programs` struct each run sets beside them. Each one
 //! reaches the run's [`Bridge`]; a builtin that the reach check refuses ends
 //! the run before it asks the host or queues anything.
 
 use serde_json::{Value as Json, json};
+use starlark::collections::SmallMap;
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
@@ -181,6 +183,48 @@ fn board(builder: &mut GlobalsBuilder) {
         };
         let (output, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
         Ok(eval.heap().alloc((output, error)))
+    }
+
+    /// Runs the declared program `program`, an attribute of `programs`,
+    /// with each placeholder named as a keyword and `stdin` as its input,
+    /// and returns `(out, None)` with `out` as `{exit, stdout, stderr}`, or
+    /// `(None, error)` with `code`, `message` and `hint` when it could not
+    /// start or ran past its timeout. A non-zero exit is still `out`.
+    fn run<'v>(
+        #[starlark(require = pos)] program: Value<'v>,
+        #[starlark(require = named, default = NoneOr::None)] stdin: NoneOr<&str>,
+        #[starlark(kwargs)] arguments: SmallMap<&str, Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        let declared =
+            (program.unpack_str()).filter(|name| bridge.programs.iter().any(|p| p == name));
+        let Some(declared) = declared else {
+            return Err(bridge.end(Ended::Refused(Refusal {
+                code: "board::plugin::undeclared_program".to_owned(),
+                message: format!(
+                    "board.run was given {}, which is no program the plugin declares",
+                    program.to_repr()
+                ),
+                hint: Some(
+                    "pass programs.<name> for a program the plugin's plugin.json declares in programs"
+                        .to_owned(),
+                ),
+                ..Refusal::default()
+            })));
+        };
+        let mut filled = serde_json::Map::new();
+        for (name, value) in arguments {
+            filled.insert(name.to_owned(), json_of(value, "a program's placeholder")?);
+        }
+        let ask = Ask::Run {
+            program: declared.to_owned(),
+            arguments: filled,
+            stdin: stdin.into_option().map(str::to_owned),
+        };
+        let pair = answered(bridge, bridge.ask(ask)?)?;
+        let (out, error) = (frozen(eval, &pair[0]), frozen(eval, &pair[1]));
+        Ok(eval.heap().alloc((out, error)))
     }
 
     /// The clock pinned when the call started: `now`, `utc_offset`,

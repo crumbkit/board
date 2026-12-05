@@ -53,6 +53,13 @@ impl Ceiling {
     }
 }
 
+/// When the outermost run served on this thread must end, while one is
+/// served. A host that starts a program while it answers a run's ask stops
+/// the program by then, so the program never outlives the call.
+pub fn ceiling() -> Option<Instant> {
+    CEILING.with(Cell::get)
+}
+
 impl Drop for Ceiling {
     fn drop(&mut self) {
         CEILING.with(|cell| cell.set(self.outer));
@@ -80,6 +87,17 @@ pub enum Ask {
     /// `board.call`: answered with the capability's output, or with the
     /// refusal as the error.
     Call { target: String, input: Value },
+    /// `board.run`: the declared program whose attribute is `program`, with
+    /// the placeholders the code filled and its `stdin`. Answered with
+    /// `[out, err]`, which the code receives as a pair: `out` is `{exit,
+    /// stdout, stderr}`, or `err` is `{code, message, hint}` when the
+    /// program could not start or ran past its timeout. A refusal ends the
+    /// run, as a call that fills a placeholder wrongly does.
+    Run {
+        program: String,
+        arguments: serde_json::Map<String, Value>,
+        stdin: Option<String>,
+    },
     /// `board.context()` without `name`, which the run adds:
     /// `machine`, `session` and `remote`. It is asked only when the code
     /// calls `board.context()`, since finding the machine may run a program.
@@ -165,6 +183,8 @@ impl Ended {
 #[derive(Debug)]
 pub(crate) struct Bridge {
     pub(crate) setup: Setup,
+    /// The attribute of each program the plugin declares.
+    pub(crate) programs: Vec<String>,
     host_data_limit: usize,
     writes_limit: usize,
     asks: Sender<Ask>,
@@ -300,6 +320,7 @@ impl Runtime {
                 .spawn_scoped(scope, move || {
                     let bridge = HostState(Bridge {
                         setup,
+                        programs: program.programs().to_vec(),
                         host_data_limit: limits.host_data_bytes,
                         writes_limit: limits.queued_writes,
                         asks,

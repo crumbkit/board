@@ -422,6 +422,8 @@ macro_rules! patterned {
 
 mod host;
 pub use host::{HostPath, host_path};
+mod program;
+pub use program::ProgramName;
 
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
@@ -669,6 +671,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Pattern>(&mut generator),
         entry::<Person>(&mut generator),
         object::<Pinned>(),
+        entry::<ProgramName>(&mut generator),
         entry::<Prose>(&mut generator),
         entry::<RecordId>(&mut generator),
         entry::<Remote>(&mut generator),

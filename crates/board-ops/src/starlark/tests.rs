@@ -61,12 +61,14 @@ static SWEEP: Shipped = Shipped {
     summary: "Sweep, as shipped",
     capabilities: &["sweep"],
     types: &["sweep/note/v1"],
+    programs: &["git_log"],
 };
 
 #[test]
 fn shipped_code_writes_its_plugins_own_types_and_a_board_plugin_only_the_types_it_declares() {
     let shipped = shipped_code(&SWEEP);
     assert_eq!(shipped.origin, Origin::Shipped);
+    assert_eq!(shipped.programs, ["git_log"]);
     assert_eq!(writes(&shipped, &[&SWEEP]), ["sweep/note/v1"]);
     let mut own = shipped.clone();
     own.origin = Origin::Board;

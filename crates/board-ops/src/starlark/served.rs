@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
-use board_plugin::Target;
+use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
 
@@ -17,10 +17,14 @@ use crate::{Absent, Host, Limit, literal};
 pub(crate) struct Served<'a> {
     pub(crate) host: &'a dyn Host,
     pub(crate) traced: Option<(PluginName, &'a [u8])>,
+    /// The plugin the code runs as, which names an agent's refusals.
+    pub(crate) plugin: &'a str,
+    /// The programs its manifest declares, which `board.run` starts.
+    pub(crate) programs: Option<&'a Programs>,
 }
 
 /// Board's refusal as the plugin's code sees it.
-fn refusal(refused: &BoardRefusal) -> Refusal {
+pub(super) fn refusal(refused: &BoardRefusal) -> Refusal {
     Refusal {
         code: refused.code.as_str().to_owned(),
         message: refused.message.clone(),
@@ -203,6 +207,15 @@ impl Serve for Served<'_> {
                     .map(|report| report.output)
                     .map_err(|refused| refusal(&refused))
             }
+            Ask::Run {
+                program,
+                arguments,
+                stdin,
+            } => super::programs::ran(
+                self.host,
+                (self.plugin, self.programs),
+                (&program, &arguments, stdin.as_deref()),
+            ),
         }
     }
 }

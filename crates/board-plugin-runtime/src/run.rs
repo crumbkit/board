@@ -8,6 +8,7 @@ use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::values::memory_limit::{MemoryLimitExceeded, set_memory_limit};
 use starlark::values::repeat_limit::set_max_repeat_bytes;
+use starlark::values::structs::AllocStruct;
 
 use crate::budget::{Budget, Late, MAX_DEPTH};
 use crate::limits::Limits;
@@ -166,8 +167,13 @@ impl Runtime {
                     message: error.to_string(),
                     line: None,
                 })?;
-            eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &budget))?;
+            load(
+                &module,
+                &mut eval,
+                (program, &self.globals),
+                limits,
+                &budget,
+            )?;
             let callable = module.get(function).ok_or_else(|| CodeError::Missing {
                 function: function.to_owned(),
             })?;
@@ -207,8 +213,13 @@ impl Runtime {
             eval.extra = Some(&host);
             eval.set_print_handler(&printed);
             eval.set_check_cancelled(Box::new(|| budget.passed()));
-            eval.eval_module(program.ast(), &self.globals)
-                .map_err(|error| refused(&error, limits, &budget))?;
+            load(
+                &module,
+                &mut eval,
+                (program, &self.globals),
+                limits,
+                &budget,
+            )?;
             Ok(functions
                 .iter()
                 .filter(|function| {
@@ -221,6 +232,35 @@ impl Runtime {
         });
         set_memory_limit(None);
         result
+    }
+}
+
+/// Evaluates `program`'s module in `module` with `globals`, after setting
+/// `programs` to a frozen struct of each program its plugin declares, under
+/// its attribute, and with static typechecking on, so a function naming an
+/// undeclared program fails here. A failure that no limit explains is the
+/// module failing to load, `board::plugin::code_invalid` at its line.
+fn load<'v>(
+    module: &Module<'v>,
+    eval: &mut Evaluator<'v, '_, '_>,
+    (program, globals): (&Program, &Globals),
+    limits: &Limits,
+    budget: &Budget,
+) -> Result<(), RunError> {
+    let declared = (program.programs().iter()).map(|name| (name.as_str(), name.as_str()));
+    let programs = charged(limits, || module.heap().alloc(AllocStruct(declared)))?;
+    module.set("programs", programs);
+    eval.enable_static_typechecking(true);
+    match eval.eval_module(program.ast(), globals) {
+        Ok(_) => Ok(()),
+        Err(error) => match refused(&error, limits, budget) {
+            RunError::Failed { message, line } => Err(RunError::Code(CodeError::Load {
+                name: program.name().to_owned(),
+                line,
+                message,
+            })),
+            other => Err(other),
+        },
     }
 }
 

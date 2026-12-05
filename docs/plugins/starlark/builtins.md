@@ -15,6 +15,7 @@ these.
 | `board.refs(path)` | the record's references, resolved with Board's mount rules, as `board refs` reports them; it also takes a record from `get` |
 | `board.put(path, record, expect = None)` | queues a write; `expect` is a blob, `none` or `any`, as `board put --expect` takes it |
 | `board.call(target, input)` | `(output, None)`, or `(None, error)` with the refusal's `code`, `message` and `hint`; a capability that writes commits at once (see below) |
+| `board.run(program, stdin = None, **placeholders)` | runs `program`, a `programs.<name>` its manifest declares, filling each placeholder by keyword, and gives `(out, None)` with `exit`, `stdout` and `stderr`, or `(None, error)` when it could not start or passed its timeout; docs/plugins/starlark.md, Programs, says the rest |
 | `board.clock()` | `now`, `utc_offset`, `day_start` and `today`, pinned when the call started |
 | `board.context()` | `machine`, `session` (a valid `local_` id from `BOARD_SESSION` or `CLAUDE_CODE_HOST_SESSION_ID`), `remote` (the caller's `origin`) and `name`; the machine is found only when the code asks |
 | `refuse(code, message, hint = None, fields = None)` | ends the call with the plugin's own refusal, naming `fields`; nothing queued is written |
@@ -57,7 +58,7 @@ clock skips falls at the jump, and one it repeats at its first instant.
 | --- | --- | --- |
 | heap, through the cap patch | 64 MiB | `board::plugin::run_memory` |
 | evaluation, not counting the time the host takes to answer a builtin | 2 s, raised by the `timeout` in the capability's manifest to at most 30 s | `run_deadline` |
-| the whole call, the host's answers included, checked as each answer returns; a starlark call that `board.call` reaches shares what is left of it | 30 s | `run_deadline` |
+| the whole call, the host's answers and programs included, checked as each answer returns; a starlark call that `board.call` reaches shares what is left of it | 30 s, or the capability's `timeout` up to an hour | `run_deadline` |
 | source | 256 KiB | `code_invalid` |
 | host data handed in, input included | 32 MiB | `run_host_data` |
 | queued writes | 1,000 | `run_writes` |
@@ -99,7 +100,9 @@ line comes only from the error's span. When a `timeout` makes the deadline equal
 ceiling, a run that passes both while evaluating is refused with the
 deadline's message.
 
-A Starlark error is `run_failed` and a syntax error `code_invalid`, each with
+A Starlark error is `run_failed`. A syntax error, a failed typecheck such
+as a misspelt `programs.<name>`, and an error at the module's top level are
+`code_invalid`, each with
 the line in `fields.line` when starlark gives one. A refused run writes
 nothing it queued; a writing capability it called keeps its commit. The
 output schema is checked before the queued writes are committed, so

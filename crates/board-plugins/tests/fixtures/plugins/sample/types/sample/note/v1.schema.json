@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sample/note/v1",
+  "type": "object",
+  "required": ["$type", "printed"],
+  "properties": {
+    "$type": {"const": "sample/note/v1"},
+    "printed": {"type": "string"}
+  },
+  "additionalProperties": false
+}

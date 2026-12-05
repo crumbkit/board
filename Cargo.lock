@@ -275,6 +275,7 @@ dependencies = [
  "board-scenario",
  "board-validate",
  "crumbkit-process",
+ "regex",
  "rustix",
  "schemars",
  "serde",
@@ -546,6 +547,9 @@ dependencies = [
  "board-plugin-runs",
  "board-plugin-tasks",
  "board-plugin-workflow",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

@@ -5,6 +5,32 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
+  a schema for each type it lists, `main.star` for its capabilities, and its
+  skills. Board builds in each folder whose feature is on and runs its
+  capabilities from `main.star`. No plugin ships this way yet.
+- A shipped plugin's `plugin.json` can declare `programs`, and its starlark
+  code runs each with `board.run(programs.<name>, ...)`. The code fills only
+  the typed placeholders a declaration gives, no shell runs, and a misspelt
+  program fails when the code loads. A refused call ends with
+  `board::plugin::undeclared_program` or `program_input`; a program that
+  cannot start or passes its timeout comes back to the code as
+  `program_failed` or `program_timeout`. A placeholder whose pattern admits
+  a value starting with `-` still refuses it, so code cannot pass an
+  option. Every declared program runs without `GITLEAKS_CONFIG` and
+  `GITLEAKS_CONFIG_TOML`, and `board` runs in the calling board's root
+  unless its declaration names a directory.
+- A capability's `timeout` now sets its whole call's ceiling, up to an
+  hour, so a starlark call can wait on a long program. A `timeout` under 30
+  seconds lowers the ceiling to that timeout, but not below the 2-second
+  evaluation deadline: a `timeout` of 10 gives a 10-second ceiling where it
+  was 30. Evaluation still
+  stops at 30 seconds. An error at a starlark module's top level is now
+  `board::plugin::code_invalid`, as a syntax error is.
+- `plugin.json` can list `needs`, the plugins a plugin needs enabled.
+  `board plugin list` and `board plugin enable` warn with
+  `board::plugin::needs_missing` while the board enables none of them.
+
 - Board no longer signs anything. The changes gates count the owner's
   answer to a change's approval question, and a decision that names the
   owner as `person`, without a signature. `changes approve`, `changes
