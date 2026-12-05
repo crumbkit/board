@@ -69,7 +69,7 @@
       "type": "object"
     },
     "BudgetChecker": {
-      "description": "A budget rule: a limit on the words or bytes of the files the control\napplies to, or of the text `evaluate` is given.",
+      "description": "A budget rule: a limit on the words, bytes or lines of the files the\ncontrol applies to, or of the text `evaluate` is given.",
       "else": {
         "not": {
           "anyOf": [
@@ -98,24 +98,26 @@
       },
       "properties": {
         "max": {
-          "description": "The most words or bytes allowed.",
+          "description": "The most words, bytes or lines allowed.",
           "minimum": 0,
           "type": "integer"
         },
         "per": {
           "default": "total",
-          "description": "`total`, the default, to sum the files' usage, or `file` to hold\neach file on its own within `max`.",
+          "description": "`total`, the default, to sum the files' usage, `file` to hold each\nfile on its own within `max`, or `directory` to hold each directory\nthat holds a file the rule reaches within `max`, counting only the\nfiles directly inside it.",
           "enum": [
             "total",
-            "file"
+            "file",
+            "directory"
           ],
           "type": "string"
         },
         "unit": {
-          "description": "What the budget counts: `words`, separated by any whitespace, or\n`bytes`.",
+          "description": "What the budget counts: `words`, separated by any whitespace,\n`bytes`, or `lines`, each ended by a newline, and a last line with\nnone.",
           "enum": [
             "words",
-            "bytes"
+            "bytes",
+            "lines"
           ],
           "type": "string"
         }
@@ -124,6 +126,46 @@
         "required": [
           "unit",
           "max"
+        ]
+      }
+    },
+    "ContainsChecker": {
+      "description": "A contains rule: each line of `file` is a regular expression the files\nthe rule reaches must match. With `each` true every file must match\nevery expression; with `each` false, the default, some file must match\neach one. A rule whose paths reach no file is missing, as an exists\nrule is.",
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "each"
+              ]
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "check": {
+            "const": "contains"
+          }
+        },
+        "required": [
+          "check"
+        ]
+      },
+      "properties": {
+        "each": {
+          "description": "Whether every file must match every expression; false, when left\nout, asks only that some file match each.",
+          "type": "boolean"
+        },
+        "file": {
+          "description": "The file of regular expressions, one per line.",
+          "format": "board-ref",
+          "type": "string"
+        }
+      },
+      "then": {
+        "required": [
+          "file"
         ]
       }
     },
@@ -136,13 +178,18 @@
           "minimum": 0,
           "type": "integer"
         },
+        "lacking": {
+          "description": "Contains rules whose files lack an expression.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "matched": {
           "description": "Pattern rules that matched a file.",
           "minimum": 0,
           "type": "integer"
         },
         "missing": {
-          "description": "Exists rules with no file in the repository.",
+          "description": "Exists and contains rules with no file in the repository.",
           "minimum": 0,
           "type": "integer"
         },
@@ -214,6 +261,7 @@
         "matched",
         "unlinked",
         "missing",
+        "lacking",
         "written",
         "unmeasured",
         "unreadable"
@@ -315,10 +363,10 @@
     },
     "FileOver": {
       "additionalProperties": false,
-      "description": "A file over a per-file budget and what it uses.",
+      "description": "A file over a per-file budget, or a directory over a per-directory\none, and what it uses.",
       "properties": {
         "file": {
-          "description": "The file, from the repository's root.",
+          "description": "The file or directory, from the repository's root.",
           "pattern": "^/[^\\s{}]*$",
           "type": "string"
         },
@@ -456,6 +504,36 @@
         ]
       }
     },
+    "Lack": {
+      "additionalProperties": false,
+      "description": "An expression of a contains rule that its files lack.",
+      "properties": {
+        "files": {
+          "description": "The files that lack it, from the repository's root, at most 20,\nfor a rule whose `each` is true; empty when `each` is false, since\nthen no file matched it.",
+          "items": {
+            "pattern": "^/[^\\s{}]*$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "line": {
+          "description": "The expression's line in the pattern file, from 1.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omitted": {
+          "description": "Files left out of `files`.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "line",
+        "files",
+        "omitted"
+      ],
+      "type": "object"
+    },
     "LevelOver": {
       "additionalProperties": false,
       "description": "A doc over its tree level's budget.",
@@ -513,6 +591,11 @@
           "minimum": 0,
           "type": "integer"
         },
+        "lacking": {
+          "description": "Expressions left out of `lacking`.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "over": {
           "description": "Files left out of `over`.",
           "minimum": 0,
@@ -548,7 +631,8 @@
         "over_level",
         "too_deep",
         "unreached",
-        "broken_links"
+        "broken_links",
+        "lacking"
       ],
       "type": "object"
     },
@@ -611,7 +695,7 @@
           "anyOf": [
             {
               "required": [
-                "file"
+                "except"
               ]
             },
             {
@@ -633,6 +717,15 @@
         ]
       },
       "properties": {
+        "except": {
+          "description": "The files the pattern does not apply to, such as the one module\nallowed to make a call, as `SQLite` GLOB patterns from the board's\nroot, like `paths`.",
+          "items": {
+            "minLength": 1,
+            "type": "string",
+            "x-board-glob": true
+          },
+          "type": "array"
+        },
         "file": {
           "description": "The file of regular expressions.",
           "format": "board-ref",
@@ -806,6 +899,26 @@
               "$ref": "#/$defs/TreeChecker"
             },
             {
+              "$ref": "#/$defs/ContainsChecker"
+            },
+            {
+              "not": {
+                "not": {
+                  "properties": {
+                    "check": {
+                      "enum": [
+                        "pattern",
+                        "contains"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            },
+            {
               "not": {
                 "not": {
                   "properties": {
@@ -834,7 +947,8 @@
                 "version",
                 "zero",
                 "tree",
-                "exists"
+                "exists",
+                "contains"
               ],
               "type": "string"
             }
@@ -908,6 +1022,13 @@
           ],
           "type": "string"
         },
+        "lacking": {
+          "description": "Each expression of a contains rule that its files lack, at most 20;\nempty for any other rule. It never quotes the expression.",
+          "items": {
+            "$ref": "#/$defs/Lack"
+          },
+          "type": "array"
+        },
         "max": {
           "description": "A budget's max; null for any other rule.",
           "format": "uint64",
@@ -918,7 +1039,7 @@
           ]
         },
         "missing": {
-          "description": "The repository, by its name, when an exists rule finds no file of\nits paths there; empty otherwise.",
+          "description": "The repository, by its name, when an exists or contains rule finds\nno file of its paths there; empty otherwise.",
           "items": {
             "pattern": "^([a-z0-9-]+/[a-z0-9._-]+|[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+)$",
             "type": "string"
@@ -930,7 +1051,7 @@
           "description": "How many items each list above left out."
         },
         "over": {
-          "description": "Each file over a per-file budget, at most 20.",
+          "description": "Each file over a per-file budget, or each directory over a\nper-directory one, at most 20.",
           "items": {
             "$ref": "#/$defs/FileOver"
           },
@@ -986,7 +1107,7 @@
           "description": "What the files must do, as the rule holds it; null when the rule\ncannot be read."
         },
         "result": {
-          "description": "What the rule found: `within` or `over` a budget, a pin `behind`, a\nzero rule's state, `matched` for a pattern rule that matched a file,\n`over` for a tree rule with a doc over its level's budget or too\ndeep, `unlinked` for one whose only findings are unreached docs or\nbroken links, `missing` for an exists rule with no file in the\nrepository, `within` for any of these that found nothing, `written`\nfor a rule this command does not measure, or `unreadable` with\n`code`. The repository's own rule is\nmeasured as an imposed one is. `unmeasured`, which Board 0.1.6 and\nearlier gave the repository's own rule, is never written now.",
+          "description": "What the rule found: `within` or `over` a budget, a pin `behind`, a\nzero rule's state, `matched` for a pattern rule that matched a file,\n`over` for a tree rule with a doc over its level's budget or too\ndeep, `unlinked` for one whose only findings are unreached docs or\nbroken links, `missing` for an exists or contains rule with no file\nin the repository, `lacking` for a contains rule whose files lack an\nexpression, `within` for any of these that found nothing, `written`\nfor a rule this command does not measure, or `unreadable` with\n`code`. The repository's own rule is\nmeasured as an imposed one is. `unmeasured`, which Board 0.1.6 and\nearlier gave the repository's own rule, is never written now.",
           "enum": [
             "within",
             "over",
@@ -999,6 +1120,7 @@
             "matched",
             "unlinked",
             "missing",
+            "lacking",
             "written",
             "unmeasured",
             "unreadable"
@@ -1049,7 +1171,7 @@
           "type": "array"
         },
         "used": {
-          "description": "What a budget's files use, its largest file's for a per-file budget;\nnull for any other rule.",
+          "description": "What a budget's files use, its largest file's for a per-file budget\nor its largest directory's for a per-directory one; null for any\nother rule.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -1095,6 +1217,7 @@
         "unreached",
         "broken_links",
         "missing",
+        "lacking",
         "omitted",
         "zero"
       ],
@@ -1380,10 +1503,11 @@
           "type": "boolean"
         },
         "unit": {
-          "description": "What each budget counts: `words`, separated by any whitespace, or\n`bytes`.",
+          "description": "What each budget counts: `words`, separated by any whitespace,\n`bytes`, or `lines`, each ended by a newline, and a last line with\nnone.",
           "enum": [
             "words",
-            "bytes"
+            "bytes",
+            "lines"
           ],
           "type": "string"
         }
@@ -1560,7 +1684,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`rules/report/v3`: every rule, group and compliance suite that reaches\none repository, what each found, where the repository's own rules differ\nfrom the imposed set, and every refusal met while reading them.\n\n`board rules report` prints one and writes nothing. File paths are from\nthe repository's root, so reports from different boards agree. A reader\nreads `result`, a group's `state` and a field list through `Open`, so a\nvalue a later Board adds reads as unknown. Board 0.1.9 printed\n`rules/report/v2`, which gives a pattern rule `written` and has no\n`findings`, `over_level`, `too_deep`, `unreached`, `broken_links` or\n`missing`, and Board 0.1.3 printed `rules/report/v1`, which also has no\n`pins`, `targets`, `judged_by`, `owed_by` or `severity`; Board still\nships both schemas.",
+  "description": "`rules/report/v3`: every rule, group and compliance suite that reaches\none repository, what each found, where the repository's own rules differ\nfrom the imposed set, and every refusal met while reading them.\n\n`board rules report` prints one and writes nothing. File paths are from\nthe repository's root, so reports from different boards agree. A reader\nreads `result`, a group's `state` and a field list through `Open`, so a\nvalue a later Board adds reads as unknown. Board 0.1.9 printed\n`rules/report/v2`, which gives a pattern rule `written` and has no\n`findings`, `over_level`, `too_deep`, `unreached`, `broken_links`,\n`missing` or `lacking`, and Board 0.1.3 printed `rules/report/v1`, which also has no\n`pins`, `targets`, `judged_by`, `owed_by` or `severity`; Board still\nships both schemas.",
   "properties": {
     "$type": {
       "const": "rules/report/v3",

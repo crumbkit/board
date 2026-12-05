@@ -1,9 +1,13 @@
-//! `board plugin list`, `find` and `enable`.
+//! `board plugin list`, `find` and `enable`, and `copy`, `check` and `run`
+//! for a plugin's starlark code.
 
-use board_model::{CapabilityName, Code, PluginName, Refusal, RefusalCode};
-use board_ops::{Board, PluginFindReport, PluginListReport};
+use std::ffi::OsString;
+
+use board_model::{CapabilityName, Code, Fields, PluginName, Refusal, RefusalCode};
+use board_ops::{Board, PluginFindReport, PluginListReport, Plugins};
 use board_plugin::MetaFilter;
 use clap::Subcommand;
+use serde_json::Value;
 
 use crate::config::Context;
 use crate::render::{self, Printer};
@@ -48,6 +52,83 @@ Examples:
         /// The installed plugin's name, as `board plugin list` shows it.
         name: PluginName,
     },
+    /// Copy a built-in plugin's starlark code into the board to customise it.
+    #[command(after_help = "\
+Note: no built-in plugin ships starlark code yet, so copy refuses every name with
+board::plugin::code_missing until one does.
+
+Examples:
+  board plugin copy --name tasks
+  board plugin copy --name tasks --json")]
+    Copy {
+        /// The built-in plugin whose shipped code to copy.
+        #[arg(long)]
+        name: PluginName,
+    },
+    /// Check that a plugin's starlark code parses and defines each capability.
+    #[command(after_help = "\
+Examples:
+  board plugin check --name count
+  board plugin check --name count --json")]
+    Check {
+        /// The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships.
+        #[arg(long)]
+        name: PluginName,
+    },
+    /// Run a capability of a board's own plugin.
+    #[command(after_help = "\
+Examples:
+  board plugin run --name count --capability count
+  board plugin run --name count --capability count --input '{\"n\": 2}' --json")]
+    Run {
+        /// The board's plugin at `/plugins/<name>/`.
+        #[arg(long)]
+        name: PluginName,
+        /// The capability its record offers.
+        #[arg(long)]
+        capability: CapabilityName,
+        /// The capability's input as a JSON object; `{}` when left out.
+        #[arg(long, default_value = "{}")]
+        input: String,
+    },
+}
+
+/// The plugins a plugin's starlark code reaches, with the known boards, as
+/// `board call` gives a built-in plugin.
+fn with_plugins(
+    context: &Context,
+    printer: Printer,
+    run: impl FnOnce(&Plugins<'_>, Printer) -> Output,
+) -> Output {
+    let known = match context.known() {
+        Ok(known) => known,
+        Err(refusal) => return render::refused(printer, *refusal),
+    };
+    let mut plugins = crate::run::plugins(context);
+    plugins.environment.day_start = known.day_start().map(OsString::from);
+    plugins.known = Some(&known);
+    run(&plugins, printer)
+}
+
+/// `board plugin run`: the capability's input read as a JSON object, then
+/// the run.
+fn run_code(
+    board: &Board,
+    context: &Context,
+    printer: Printer,
+    (name, capability, input): (PluginName, CapabilityName, String),
+) -> Output {
+    let Ok(input @ Value::Object(_)) = serde_json::from_str::<Value>(&input) else {
+        let message = format!("--input {input} is not a JSON object");
+        let refusal = Refusal::new(Code::PluginBadInput, message, &Fields::default());
+        return render::refused(printer, refusal);
+    };
+    with_plugins(context, printer, |plugins, printer| {
+        match board.plugin_run(plugins, (&name, capability.as_str()), &input) {
+            Ok(ran) => render::plugin_run(printer, &ran),
+            Err(refusal) => render::refused(printer, *refusal),
+        }
+    })
 }
 
 /// `board plugin <command>`.
@@ -68,9 +149,34 @@ pub(crate) fn plugin(
             }
         }
         PluginCommand::List { page } => match board.plugin_list(context.plugins.as_deref()) {
-            Ok(report) => render::plugin_list(printer, &report, &page),
+            Ok(mut report) => with_plugins(context, printer, |plugins, printer| {
+                match board.starlark_plugins(plugins) {
+                    Ok(starlark_plugins) => {
+                        report.coded(starlark_plugins);
+                        render::plugin_list(printer, &report, &page)
+                    }
+                    Err(refusal) => render::refused(printer, *refusal),
+                }
+            }),
             Err(error) => render::refused(printer, plain(error.code(), &error)),
         },
+        PluginCommand::Copy { name } => with_plugins(context, printer, |plugins, printer| {
+            match board.plugin_copy(plugins, &name) {
+                Ok(copied) => render::plugin_copy(printer, &copied),
+                Err(refusal) => render::refused(printer, *refusal),
+            }
+        }),
+        PluginCommand::Check { name } => with_plugins(context, printer, |plugins, printer| {
+            match board.plugin_check(plugins, &name) {
+                Ok(checked) => render::plugin_check(printer, &checked),
+                Err(refusal) => render::refused(printer, *refusal),
+            }
+        }),
+        PluginCommand::Run {
+            name,
+            capability,
+            input,
+        } => run_code(board, context, printer, (name, capability, input)),
         PluginCommand::Find {
             capability,
             filters,

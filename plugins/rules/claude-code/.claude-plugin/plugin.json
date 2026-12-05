@@ -1,7 +1,7 @@
 {
   "name": "board-rules",
-  "version": "0.8.9",
-  "description": "Tells each Claude Code session the board rules on its repository, and names a rule on a file before an edit of it lands.",
+  "version": "0.9.0",
+  "description": "Names the board rules on each Claude Code session's repository, and gives a rule's requirement before an edit of a file it covers lands.",
   "types": "./types/index.d.ts",
   "author": {
     "name": "crumbkit"

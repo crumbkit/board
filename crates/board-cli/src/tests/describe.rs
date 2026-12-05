@@ -28,9 +28,17 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("mount update", &[], &["/vendor/lib"]),
     ("repo add", &[], &["crumbkit/board"]),
     ("id find", &[], &["01h8xgjwbwbkphmq0aqfj1kzy6"]),
+    ("id show", &[], &[]),
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
+    ("plugin copy", &["--name", "tasks"], &[]),
+    ("plugin check", &["--name", "count"], &[]),
+    (
+        "plugin run",
+        &["--name", "count", "--capability", "count"],
+        &[],
+    ),
     ("type add", &[], &["notes/note/v1"]),
     ("call", &[], &["tasks.available"]),
     (
@@ -84,9 +92,13 @@ const WHOLE: &[&str] = &[
     "mount update",
     "repo add",
     "id find",
+    "id show",
     "plugin list",
     "plugin find",
     "plugin enable",
+    "plugin copy",
+    "plugin check",
+    "plugin run",
     "type add",
     "call",
     "decide",
@@ -246,7 +258,10 @@ fn commands_list_of_a_path_lists_that_branch_and_a_path_that_names_nothing_is_re
             "board plugin",
             "board plugin list",
             "board plugin find",
-            "board plugin enable"
+            "board plugin enable",
+            "board plugin copy",
+            "board plugin check",
+            "board plugin run"
         ]
     );
     let refused = board_in(

@@ -130,7 +130,7 @@ fn the_report_lists_imposed_and_own_rules_rolls_up_the_group_and_names_the_drift
             "counts": {
                 "within": 0, "over": 1, "behind": 0, "zero": 0, "not_zero": 0, "no_run": 0,
                 "stale": 0, "missing_measure": 0, "matched": 0, "unlinked": 0, "missing": 0,
-                "written": 2, "unmeasured": 0, "unreadable": 0,
+                "lacking": 0, "written": 2, "unmeasured": 0, "unreadable": 0,
             },
             "suites": {"pass": 0, "fail": 0, "no_run": 0},
         }])

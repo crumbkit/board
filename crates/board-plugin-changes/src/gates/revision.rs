@@ -7,36 +7,26 @@
 //! `plans/question/v2` blocking the change, names a revision in its
 //! `approves`; or a Touch ID approval of the revision it signed. The
 //! signature that covers the decision or answer must bind that revision.
-//! Any other decision or answer approves nothing, whatever its text says. An approval of a revision Board no longer reads
-//! lapses. The plan differs in substance when its typed answers differ,
-//! the text of its Outcome, Out of scope, UX or Data section differs once
-//! runs of whitespace are collapsed, or its `paths` add a path that is not a
-//! test, doc or CHANGELOG path (`amend::kind`); anything else is routine.
-
-use std::collections::BTreeMap;
+//! Any other decision or answer approves nothing, whatever its text says.
+//! An approval of a revision Board no longer reads lapses. The plan
+//! differs in substance when its typed answers differ (a `gates` answer
+//! left out reads as none), the text of its Outcome, Out of scope, UX,
+//! Data or Gate changes section differs once runs of whitespace are
+//! collapsed, or its `paths` add a path that is not a test, doc or
+//! CHANGELOG path (`amend::kind`); anything else is routine.
 
 use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, answers_count, meets};
 use super::typed::{binds, meant, revision_of};
-use super::{Approval, HEADING, Observed, Revision, sections};
-use crate::amend::kind::lapsing;
+use super::{Approval, Observed, Revision};
 use crate::flow::{self, Where};
 
 pub(crate) mod carried;
+mod differences;
 
-/// The sections whose text an approval covers, by heading in lower case,
-/// with the heading as a reader writes it.
-const SUBSTANCE: [(&str, &str); 4] = [
-    ("outcome", "Outcome"),
-    ("out of scope", "Out of scope"),
-    ("ux", "UX"),
-    ("data", "Data"),
-];
-/// The typed answers an approval covers.
-const ANSWERS: [&str; 3] = ["ux", "data", "lifecycle"];
-/// The plan record's fields that change routinely.
-const ROUTINE: [&str; 5] = ["paths", "owed", "uses", "considered", "lifecycle"];
+use differences::differences;
+
 /// The id of the option that approves the plan in the question `changes
 /// ask` files.
 pub(crate) const APPROVE: &str = "approve";
@@ -56,11 +46,14 @@ pub(crate) enum Standing {
     },
     /// It approved an earlier revision, and the current plan changes the
     /// parts `changed`, which the approval covers; `paths` are the added
-    /// paths among them that are not test, doc or CHANGELOG paths.
+    /// paths among them that are not test, doc or CHANGELOG paths, and
+    /// `gated` says whether its `gates` answer or Gate changes section is
+    /// among them.
     Lapsed {
         revision: String,
         changed: Vec<String>,
         paths: Vec<String>,
+        gated: bool,
     },
     /// It approved a revision Board no longer reads, `named` as a detail
     /// names it.
@@ -73,11 +66,11 @@ impl Standing {
         !matches!(self, Self::Lapsed { .. } | Self::Gone { .. })
     }
 
-    /// Whether the approval lapsed because the current plan added a path
-    /// that is not a test, doc or CHANGELOG path, which a later phase
-    /// still judges.
-    pub(crate) fn lapsed_by_paths(&self) -> bool {
-        matches!(self, Self::Lapsed { paths, .. } if !paths.is_empty())
+    /// Whether the approval lapsed in a way a later phase still judges:
+    /// the current plan added a path that is not a test, doc or CHANGELOG
+    /// path, or changed its `gates` answer or its Gate changes section.
+    pub(crate) fn lapsed_after_plan(&self) -> bool {
+        matches!(self, Self::Lapsed { paths, gated, .. } if *gated || !paths.is_empty())
     }
 }
 
@@ -125,18 +118,18 @@ fn standing(observed: &Observed, revision: String) -> Standing {
             named: short(observed, &revision).to_owned(),
         };
     };
-    let (substance, routine, paths) =
-        differences(&observed.change.mount, earlier, &current(observed));
-    if substance.is_empty() {
+    let found = differences(&observed.change.mount, earlier, &current(observed));
+    if found.substance.is_empty() {
         Standing::Routine {
             revision,
-            changed: routine,
+            changed: found.routine,
         }
     } else {
         Standing::Lapsed {
             revision,
-            changed: substance,
-            paths,
+            changed: found.substance,
+            paths: found.paths,
+            gated: found.gated,
         }
     }
 }
@@ -158,129 +151,6 @@ fn current(observed: &Observed) -> Revision {
             text: observed.plan.clone(),
         }
     })
-}
-
-/// What `current` changes of `earlier`: the parts an approval covers, and
-/// the routine parts, each as a detail names it, and the paths it adds
-/// that are not test, doc or CHANGELOG paths of the repository mounted at
-/// `mount`.
-fn differences(
-    mount: &str,
-    earlier: &Revision,
-    current: &Revision,
-) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let (was, now) = (
-        earlier.text.as_deref().unwrap_or_default(),
-        current.text.as_deref().unwrap_or_default(),
-    );
-    let (was_found, now_found) = (sections(was), sections(now));
-    let section = |found: &BTreeMap<String, String>, key: &str| {
-        collapsed(found.get(key).map_or("", String::as_str))
-    };
-    let mut substance: Vec<String> = (SUBSTANCE.iter())
-        .filter(|(key, _)| section(&was_found, key) != section(&now_found, key))
-        .map(|(_, heading)| format!("its {heading} section"))
-        .collect();
-    let answer = |revision: &Revision, key: &str| {
-        (revision.record.get("answers"))
-            .and_then(|answers| answers.get(key))
-            .cloned()
-            .unwrap_or(Value::Null)
-    };
-    substance.extend(
-        (ANSWERS.iter())
-            .filter(|key| answer(earlier, key) != answer(current, key))
-            .map(|key| format!("its `{key}` answer")),
-    );
-    let field = |revision: &Revision, key: &str| match revision.record.get(key) {
-        None | Some(Value::Null) => Value::Array(Vec::new()),
-        Some(value) => value.clone(),
-    };
-    let paths = added_paths(mount, earlier, current);
-    if !paths.is_empty() {
-        let (which, verb) = if paths.len() == 1 {
-            ("path", "is")
-        } else {
-            ("paths", "are")
-        };
-        substance.push(format!(
-            "its `paths`, adding {}, which {verb} not a test, doc or CHANGELOG {which}",
-            listed(&paths)
-        ));
-    }
-    let mut routine: Vec<String> = (ROUTINE.iter())
-        .filter(|key| field(earlier, key) != field(current, key))
-        .map(|key| format!("its `{key}`"))
-        .collect();
-    routine.extend(routine_sections(was, now));
-    (substance, routine, paths)
-}
-
-/// The paths `current` lists and `earlier` does not, in `current`'s order,
-/// that are not test, doc or CHANGELOG paths of the repository mounted at
-/// `mount`.
-fn added_paths(mount: &str, earlier: &Revision, current: &Revision) -> Vec<String> {
-    let listed = |revision: &Revision| -> Vec<String> {
-        (revision.record.get("paths").and_then(Value::as_array))
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
-    let was = listed(earlier);
-    let now = listed(current);
-    let added = (now.iter())
-        .filter(|path| !was.contains(path))
-        .map(String::as_str);
-    (lapsing(mount, added).into_iter())
-        .map(str::to_owned)
-        .collect()
-}
-
-/// Each section of `was` or `now`, as `sections` reads them, other than
-/// the title and those an approval covers, whose text differs once
-/// whitespace is collapsed.
-fn routine_sections(was: &str, now: &str) -> Vec<String> {
-    let (was_found, now_found) = (sections(was), sections(now));
-    let titles = [title(was), title(now)];
-    let text = |found: &BTreeMap<String, String>, key: &str| {
-        collapsed(found.get(key).map_or("", String::as_str))
-    };
-    let mut keys: Vec<&String> = now_found.keys().collect();
-    keys.extend(was_found.keys().filter(|key| !now_found.contains_key(*key)));
-    keys.sort();
-    (keys.into_iter())
-        .filter(|key| {
-            !SUBSTANCE.iter().any(|(each, _)| each == key)
-                && !titles.iter().any(|title| title.as_ref() == Some(*key))
-                && text(&was_found, key) != text(&now_found, key)
-        })
-        .map(|key| {
-            let mut letters = key.chars();
-            let first = letters
-                .next()
-                .map(|each| each.to_uppercase().collect::<String>());
-            format!(
-                "its {}{} section",
-                first.unwrap_or_default(),
-                letters.as_str()
-            )
-        })
-        .collect()
-}
-
-/// The plan's title, its first `# ` heading, in lower case as `sections`
-/// keys it.
-fn title(text: &str) -> Option<String> {
-    let line = text.lines().find(|line| line.starts_with("# "))?;
-    let heading = HEADING.captures(line)?.get(1)?;
-    Some(heading.as_str().to_lowercase())
-}
-
-/// `text` with each run of whitespace one space, trimmed.
-fn collapsed(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `items` joined as a reader lists them: `a`, `a and b`, `a, b and c`.

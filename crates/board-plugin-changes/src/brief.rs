@@ -381,12 +381,14 @@ fn lifecycle_text(host: &dyn Host, plan: Option<&str>) -> Result<Option<String>,
         .and_then(|(_, body)| Some(field(body, "text").to_owned()).filter(|text| !text.is_empty())))
 }
 
-/// The warning for each rule a `planned-rule-paths` check of the change's
-/// flow names and the board does not hold, in which case the gate has only
-/// the section heading to go on.
+/// The warning for the rules `planned-rule-paths` checks of the change's
+/// flow name and the board does not hold, in which case the gate has only
+/// the section heading or the typed answers to go on: one warning for each
+/// such guard, naming every missing rule it leaves alone, so that a second
+/// missing rule costs the brief a few words and not a second warning.
 fn missing_rules(host: &dyn Host, observed: &Observed) -> Result<Vec<Warning>, PluginError> {
     let filled = values(observed);
-    let mut said = Vec::new();
+    let mut missing: Vec<(String, Vec<String>)> = Vec::new();
     for check in (observed.flow.iter())
         .flat_map(|flow| &flow.phases)
         .flat_map(|phase| &phase.checks)
@@ -405,18 +407,32 @@ fn missing_rules(host: &dyn Host, observed: &Observed) -> Result<Vec<Warning>, P
         };
         for rule in named_rules(check, &filled) {
             let mount = &observed.change.mount;
-            if listed_by(host, &rule, mount, &[])?.is_none() {
-                said.push(Warning {
-                    code: "changes::brief::no_rule",
-                    detail: format!(
-                        "no rule {rule} exists, so {guard} what it would list; write the rule \
-                         to name those paths"
-                    ),
-                });
+            if listed_by(host, &rule, mount, &[])?.is_some() {
+                continue;
+            }
+            match missing.iter_mut().find(|(said, _)| *said == guard) {
+                Some((_, rules)) if !rules.contains(&rule) => rules.push(rule),
+                Some(_) => {}
+                None => missing.push((guard.clone(), vec![rule])),
             }
         }
     }
-    Ok(said)
+    Ok((missing.into_iter())
+        .map(|(guard, rules)| Warning {
+            code: "changes::brief::no_rule",
+            detail: match rules.as_slice() {
+                [rule] => format!(
+                    "no rule {rule} exists, so {guard} what it would list; write the rule to \
+                     name those paths"
+                ),
+                _ => format!(
+                    "no rules {} exist, so {guard} what they would list; write the rules to \
+                     name those paths",
+                    rules.join(" or ")
+                ),
+            },
+        })
+        .collect())
 }
 
 /// The mockups a plan that answers `ux` mockups lists, and the

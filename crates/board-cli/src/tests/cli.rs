@@ -160,6 +160,25 @@ fn every_command_group_ends_its_help_in_examples_of_its_commands_that_parse() {
     }
 }
 
+/// No built-in plugin ships starlark code yet, so `plugin copy` refuses
+/// every name; its help and the plugin group's copy example say so, and
+/// `plugin check`'s help, whose example runs, does not.
+#[test]
+fn copys_help_says_no_built_in_plugin_ships_code_yet_and_checks_help_does_not() {
+    const NOTE: &str = "no built-in plugin ships starlark code yet";
+    let plugin = Cli::command().find_subcommand("plugin").unwrap().clone();
+    let after =
+        |command: &clap::Command| command.get_after_help().map_or_default(ToString::to_string);
+    let help = |name: &str| after(plugin.find_subcommand(name).unwrap());
+    assert!(help("copy").contains(NOTE), "{}", help("copy"));
+    assert!(!help("check").contains(NOTE), "{}", help("check"));
+    let group = after(&plugin);
+    let copy = group
+        .lines()
+        .find(|line| line.contains("board plugin copy"));
+    assert!(copy.is_some_and(|line| line.contains(NOTE)), "{group}");
+}
+
 #[test]
 fn the_start_here_block_says_that_put_writes_and_commits() {
     let root = Cli::command().get_after_help().unwrap().to_string();
@@ -289,7 +308,11 @@ fn every_listing_command_takes_limit_and_all() {
         "mount update",
         "repo add",
         "id find",
+        "id show",
         "plugin enable",
+        "plugin copy",
+        "plugin check",
+        "plugin run",
         "upgrade check",
         "upgrade apply",
         "type add",

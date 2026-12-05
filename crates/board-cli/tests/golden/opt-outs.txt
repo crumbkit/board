@@ -1,4 +1,4 @@
-board has 27 opt-outs from the conventions and sets 10 budgets.
+board has 29 opt-outs from the conventions and sets 11 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -14,6 +14,10 @@ effects/yes: board mount update
 
 effects/yes: board call
   Reason: the capability decides what it writes, and a plugin's capability that the owner must admit already waits for the owner through decide
+  Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
+
+effects/yes: board plugin run
+  Reason: the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board answer
@@ -69,6 +73,10 @@ documents/rows-whole: board plugin list
 documents/rows-whole: board plugin find
   Reason: an agent that asks for --json gets every field without needing a second flag
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
+
+listings/show-ids: board id show
+  Reason: a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for
+  Cost: An agent runs the command once for each id.
 
 suite/skip: Check::Help
   Reason: board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted
@@ -141,6 +149,11 @@ help-budget/command: board answer
   Reason: answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.
   Cost: Each read of the page can cost 60 bytes more than the default, about 15 tokens.
 
+help-budget/command: board plugin
+  Budget: 1150 bytes, where the default is 800 bytes.
+  Reason: plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.
+  Cost: Each read of the page can cost 350 bytes more than the default, about 88 tokens.
+
 help-budget/command: board skills install
   Budget: 1400 bytes, where the default is 1200 bytes.
   Reason: install says on one page which folders it replaces, removes, keeps and refuses, and shows --plugins, which an installer passes to write only the enabled plugins' skills, in an example of its own.
@@ -162,7 +175,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 42 declarations.
+board has 46 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -222,6 +235,9 @@ document-name: board repo add
 document-name: board id find
   Declares: The command prints board/id-find-report/v2, where its path gives the name id-find.
 
+document-name: board id show
+  Declares: The command prints board/id-show-report/v1, where its path gives the name id-show.
+
 document-name: board upgrade check
   Declares: The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check.
 
@@ -242,6 +258,15 @@ text-line: board plugin find
 
 document-name: board plugin enable
   Declares: The command prints board/plugin-enable-report/v2, where its path gives the name plugin-enable.
+
+document-name: board plugin copy
+  Declares: The command prints board/plugin-copy-report/v2, where its path gives the name plugin-copy.
+
+document-name: board plugin check
+  Declares: The command prints board/plugin-check-report/v2, where its path gives the name plugin-check.
+
+document-name: board plugin run
+  Declares: The command prints board/plugin-run-report/v2, where its path gives the name plugin-run.
 
 document-name: board type add
   Declares: The command prints board/put-report/v2, where its path gives the name type-add.

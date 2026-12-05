@@ -58,6 +58,12 @@ fn commits_on_put() -> bool {
 }
 
 impl Config {
+    /// The board's own id, which `min_board` holds once it is written
+    /// (docs/architecture/records/ids/board.md).
+    pub fn board_id(&self) -> Option<&board_model::BoardId> {
+        self.min_board.as_ref().and_then(MinBoard::board_id)
+    }
+
     /// The configuration a parsed `board/config/v1` record holds. A plugin
     /// enabled twice is refused.
     pub(crate) fn from_value(value: &Value) -> Option<Self> {
@@ -89,6 +95,10 @@ pub struct Board {
     /// Why this run's commits touch many files, which each commit gives in
     /// a `Board-Bulk:` trailer: see [`Board::mark_bulk`].
     pub(crate) bulk: Option<crate::Bulk>,
+    /// The plugin whose starlark writes this run's commits hold, which each
+    /// commit gives in a `Board-Plugin:` trailer: see
+    /// [`Board::mark_traced`].
+    pub(crate) traced: Option<crate::PluginTrailer>,
     /// The fills and drops of a command-line put: see [`Board::mend`].
     pub(crate) mend: Option<crate::put::fill::Mend>,
     /// Runs before each attempt to move HEAD for a put's commit. Nothing in
@@ -181,6 +191,7 @@ impl Board {
             running: crate::version::declared(),
             started: None,
             bulk: None,
+            traced: None,
             mend: None,
             between: Between::default(),
             draw: crate::id::Draw::default(),
@@ -241,6 +252,12 @@ impl Board {
     /// whose message ends in the trailer `Board-Bulk: <reason>`.
     pub fn mark_bulk(&mut self, bulk: crate::Bulk) {
         self.bulk = Some(bulk);
+    }
+
+    /// Marks each commit this board makes as caused by the starlark code of the plugin
+    /// `code`, with a `Board-Plugin:` trailer.
+    pub fn mark_traced(&mut self, code: crate::PluginTrailer) {
+        self.traced = Some(code);
     }
 
     pub fn repository(&self) -> &Repository {

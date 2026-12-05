@@ -80,6 +80,9 @@ const NO_COMMIT: &str = "the fixture board has no commit of its own, so its sync
 const NO_HOME: &str = "the example names a clone in the home directory, and the example runs have no HOME; tests.rs runs it with one";
 /// tests/repo.rs runs `repo add --from` in a clone with a hosted origin.
 const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its origin, which names no repository; tests/repo.rs runs `repo add --from` on a clone with a hosted one";
+/// No built-in plugin ships starlark code, so `plugin copy` has nothing to
+/// copy; `plugin_starlark.rs` registers a shipped plugin and copies it.
+const NO_SHIPPED_CODE: &str = "no built-in plugin ships starlark code, so the copy refuses; plugin_starlark.rs copies a shipped plugin it registers";
 /// `upgrade check` asks github.com for the newest release, and both name
 /// this machine and today; tests/upgrade.rs here runs them with a fixed
 /// machine and a release cache.
@@ -145,6 +148,12 @@ const ALLOW: &[Allow] = &[
         "timing check",
         &["--record", "--session", "local_0a1b-2c3d"],
         "the check reads the personal board and this machine's timing log, which the fixture does not hold",
+    ),
+    Allow::example("plugin copy", &["--name", "tasks"], NO_SHIPPED_CODE),
+    Allow::example(
+        "plugin copy",
+        &["--name", "tasks", "--json"],
+        NO_SHIPPED_CODE,
     ),
     Allow::example("serve", &[], SERVES),
     Allow::example("serve", &["--idle", "2m"], SERVES),
@@ -214,6 +223,10 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
             "vendor/lib.json",
             Item::File(&mount_of(&library.path(), old)),
         )
+        // A board's own plugin, so `plugin check` and `plugin run` have
+        // starlark code to read.
+        .write("plugins/count/plugin.json", Item::File(COUNT))
+        .write("plugins/count/main.star", Item::File(COUNT_SOURCE))
         .identified();
     // The board follows a remote that holds its files in one commit, which
     // `sync` checks out; the mount pointer names a directory of this run,
@@ -249,6 +262,16 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
         .allow(ALLOW);
     Suite::new(build).examples(examples).run(Check::Examples);
 }
+
+/// The record of the fixture board's own plugin `count`, which counts the
+/// board's tasks.
+const COUNT: &str = r#"{"$type": "board/plugin/v1", "summary": "Count the board's tasks.", "capabilities": [{"name": "count", "description": "Count the tasks, plus n.", "input": {"type": "object", "properties": {"n": {"type": "integer"}}, "additionalProperties": false}, "output": {"type": "object", "required": ["count"]}, "read_only": true}]}"#;
+
+/// The starlark source of `count`.
+const COUNT_SOURCE: &str = "\
+def count(input):
+    return {'count': len(board.records(type = 'lr/task/v1')) + input.get('n', 0)}
+";
 
 /// Every text file below `root` but git's own, by `/`-separated path.
 fn files_of(root: &Path) -> Vec<(String, String)> {
@@ -350,6 +373,11 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
             "answer",
             1_260,
             "answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.",
+        ),
+        Budget::new(
+            "plugin",
+            1_150,
+            "plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
         ),
         Budget::new(
             "skills install",

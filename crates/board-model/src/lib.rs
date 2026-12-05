@@ -41,7 +41,8 @@ pub use crate::frontmatter::{
     Feature, FrontmatterError, frontmatter, frontmatter_with_id, frontmatter_without_id,
 };
 pub use crate::id::{
-    ID_CHARS, ID_KEY, IdError, RecordId, record_without_id, take_id, takes_id, with_id,
+    BOARD_ID_KEY, BoardId, BoardIdError, ID_CHARS, ID_KEY, IdError, RecordId, record_without_id,
+    take_id, takes_id, with_id,
 };
 pub use crate::json::{Canonical, JsonError, canonical_json, parse_json};
 pub use crate::location::{Board, Location, Object, ObjectId, Source};
@@ -57,8 +58,8 @@ pub use crate::pointer::{
     holds_no_pointer, pointer, repinned,
 };
 pub use crate::record::{
-    CONFIG_TYPE, Classified, Content, Kind, MANIFEST_TYPE, RESERVED_NAMESPACES, RecordType,
-    RecordTypeError, Role, TYPES_DIRECTORY, classify, is_json_file,
+    CONFIG_TYPE, Classified, Content, Kind, MANIFEST_TYPE, PLUGIN_TYPE, RESERVED_NAMESPACES,
+    RecordType, RecordTypeError, Role, TYPES_DIRECTORY, classify, is_json_file,
 };
 pub use crate::refusal::{Refusal, RefusalCode};
 pub use crate::repo::{
@@ -68,7 +69,7 @@ pub use crate::repo::{
 };
 pub use crate::stage::{AgentKind, Stage, UnknownName};
 pub use crate::stat::{Change, Stat};
-pub use crate::time::{moment, utc, utc_seconds};
+pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};
 pub use crate::ui::{
     BINDING_TYPE, Binding, ComponentKind, DERIVED_TYPE, Fill, PatchError, Slot, UiError, VIEW_TYPE,
     View, check as check_ui,

@@ -15,7 +15,7 @@ keeps a small value between calls.
   them holds its output open, past its deadline, past 16 MiB of stdout,
   or when Board gets SIGINT, SIGTERM or SIGHUP. On such a signal the group
   gets the signal and then SIGCONT, its leader up to a second to exit, and
-  then SIGKILL, as a plugin's group does (docs/plugins/processes.md). A process that leaves the group with `setsid` is not killed; if it
+  then SIGKILL, as a plugin's group does (docs/plugins/calling/processes.md). A process that leaves the group with `setsid` is not killed; if it
   holds the output open, Board drains it for up to a second after the
   program exits, even past the deadline. The temporary directory is left behind if a signal ends
   Board. It returns the exit code, stdout and the

@@ -51,10 +51,11 @@ use crate::stdin::{Input, TypeCommand, call, put};
 use crate::timing::Ran;
 use crate::values::duration;
 use crate::{effects, graft};
-use id::IdCommand;
+pub(crate) use id::{ID_SHOW, IdCommand};
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
+pub(crate) use upgrade::NO_BOARD_ID;
 use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\
@@ -149,8 +150,9 @@ enum Command {
     /// Make this git repository a board.
     #[command(after_help = "\
 It writes a minimal .board/board.json, or leaves an existing one as it is,
-and commits nothing. --personal also enables six plugins, one commit each,
-and names the board in the known boards file.
+and commits nothing. --personal also enables seven plugins, one commit
+each: tasks, runs, evals, rules, plans, share and workflow. It names the
+board in the known boards file.
 
 Examples:
   board init
@@ -218,6 +220,9 @@ Examples:
     Uri {
         /// The record's logical path, such as /tasks/a, or a from /tasks.
         path: Given,
+        /// Name the board by its id, as `board://~<id>/<path>`, in place of its origin.
+        #[arg(long)]
+        by_id: bool,
     },
     /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
@@ -268,7 +273,7 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
-    /// Find records by id.
+    /// Record and board ids.
     #[command(subcommand, after_help = id::HELP)]
     Id(IdCommand),
     /// Work with plugins.
@@ -278,7 +283,10 @@ Examples:
 Examples:
   board plugin list
   board plugin find --capability available
-  board plugin enable tasks"
+  board plugin enable tasks
+  board plugin copy --name tasks  refused: no built-in plugin ships starlark code yet
+  board plugin check --name count
+  board plugin run --name count --capability count"
     )]
     Plugin(crate::plugin::PluginCommand),
     /// Add types.
@@ -685,12 +693,9 @@ fn command(
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
         }
-        Command::Uri { path } => {
+        Command::Uri { path, by_id } => {
             let path = or_refuse!(read(prefix, &path, "uri"));
-            match board_ops::uri_of(board.repository(), &path) {
-                Ok(uri) => render::uri(printer, &uri, &path),
-                Err(refusal) => render::refused(printer, *refusal),
-            }
+            uri::print(board, printer, &path, by_id)
         }
         Command::Query { sql, page } => {
             let budget = Some(render::rows_budget(printer.view.budget()));

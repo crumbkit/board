@@ -2,6 +2,8 @@
 //! actor, digest, subject and reference shapes of `board_plugin::shape`.
 //! Without `--write` it only counts what it would change.
 
+// owed: /rules/board/migrate-shapes-xtask-deletion - delete this file and xtask/src/migrate/ once every board is migrated
+
 mod ordered;
 mod rules;
 mod topics;

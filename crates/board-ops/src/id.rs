@@ -18,6 +18,12 @@ use crate::index::{RefreshError, transact};
 use crate::put::{Failure, Prepared, PutError, Removal};
 use crate::query::{QueryError, QueryReport};
 
+mod board;
+#[cfg(test)]
+pub(crate) use board::RANDOM_UNREADABLE;
+pub use board::{BoardIdReport, board_id_at};
+pub(crate) use board::{draw_board_id, with_board_id};
+
 /// The earliest build date that `board id backfill --apply` writes into
 /// `min_board`, beside `"ids": true`, when it turns a board's ids on. The
 /// `ids` key turns them on, and a date at or after this one alone does not

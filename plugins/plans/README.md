@@ -36,9 +36,16 @@ so it is written at its path. Its schema declares its folder too, so
   board. `plans.answer` on a question that already has an answer succeeds when
   the stored answer has exactly the same option and words, as when an agent
   retries after a timeout: it writes nothing and returns the stored answer with
-  `outcome: already_answered` and a `line` that says so. Any other answer to an
-  answered question is refused with `plans::answer::already_answered`, which
-  names the stored answer.
+  `outcome: already_answered` and a `line` that says so. Any other answer to a
+  question whose one answer is at the question's id under `answers/` replaces
+  it: the record keeps the new option, words and time, and its `earlier` list
+  holds each answer it replaced, oldest first, with that answer's choice,
+  words, time, `by`, `evidence` and `written_by`. The time is kept in UTC: a
+  time written with another offset, such as `+00:00`, becomes the same moment
+  ending in `Z`. Readers see the newest
+  answer, because it is the record at that path. A question with an answer at
+  another path, or with more than one answer, is refused with
+  `plans::answer::already_answered`, which names the stored answers.
 - `plans/question/v2` at the same path is a `plans/question/v1` whose
   options may carry three typed fields, which owner checks read in place
   of the option's text: `approves`, the `changes/plan/v1` revision choosing
@@ -113,15 +120,18 @@ owner to sign the decision in a round:
 ## A project's plan
 
 The plugin has no plan record. A project with no mounted repository keeps
-its plan in the Markdown body of its project task, a `tasks/task/v2` with
-`kind: project` that
-`board tasks add --title <title> --kind project --text <plan>` writes.
-Its decisions name the task in `refs` and its questions in `blocks`, so
-`board refs <task>` lists them. `board put <task> --expect <blob>` with the
-new Markdown on stdin revises the plan, and git keeps the earlier ones. A
-project task in a mounted notes repository refuses that `put` with
-`board::put::through_mount`; edit it as the tasks skill's Edit steps say. A
-change to a mounted repository keeps its plan as a `changes/plan/v1`.
+its plan in the Markdown body of its `projects/project/v1` record at
+`/projects/<project>.md`, which `board projects new --name <project>
+--title <title> --brief <plan>` writes. Its decisions and questions are the
+records under `/projects/<project>/`, so `board projects show` lists them.
+`board put /projects/<project>.md --expect <blob>` with the new Markdown on
+stdin revises the plan, and git keeps the earlier ones. A change to a
+mounted repository keeps its plan as a `changes/plan/v1`.
+
+On a board that enables projects, `ask` and `decide` warn
+`plans::project::no_record` when `/projects/<project>.md` holds no project
+record, with a hint that names
+`board projects new --name <project> --title '<title>'`, and still write.
 
 ## Capabilities
 
@@ -301,11 +311,14 @@ board, so it cannot attach to a change in a mounted board.
 It writes nothing, and fails with its own code, when the path is not
 `.../questions/<id>` (`plans::answer::not_a_question_path`), nothing there is
 a question (`plans::answer::no_question`), an answer already names the
-question (`plans::answer::already_answered`), the question's status is not
+question at another path, more than one answer names it, or the answer at
+the question's id does not read as an object
+(`plans::answer::already_answered`), the question's status is not
 `open` (`plans::answer::not_open`), the option is not one of the question's
 (`plans::answer::unknown_option`), or the option is `none` without words
-(`plans::answer::words_needed`). A question changed after the read fails with
-`plans::board::refused`, carrying Board's `board::put::stale`. It asks for no
+(`plans::answer::words_needed`). A question, or an answer it replaces,
+changed after the read fails with `plans::board::refused`, carrying Board's
+`board::put::stale`. It asks for no
 Touch ID. The pane keeps the path of each answer it records, and asks the
 owner to sign them all with one `changes.round` when its list empties or he
 presses "Sign answers".

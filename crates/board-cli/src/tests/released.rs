@@ -33,21 +33,25 @@ const SCHEMAS: &[&str] = &["plugins", "crates"];
 /// (released/unstable.md). Each entry is a prefix of a schema file's path or
 /// of a report's `schema`. The changes plugin's records were split as it was
 /// ported, and its types stay unfrozen until that shape has been used, both
-/// in its old directory and in its crate. The map plugin's `map/layout/v1`
-/// gains optional fields in map increments 3 and 4, so it stays unfrozen
-/// until increment 4 lands. `timing check`'s report stays unfrozen while the
+/// in its old directory and in its crate. The projects plugin's `projects/project/v1`
+/// changes in place until Flightdeck's project view reads a real build.
+/// `timing check`'s report stays unfrozen while the
 /// command timing budgets run silently in their first week, because what
 /// that week shows may change the report's fields. `about`'s and `where`'s
 /// reports stay unfrozen until agents have used them at the start of work.
 /// `upgrade check`'s and `upgrade apply`'s reports stay unfrozen until one
-/// release has been applied through them on every machine.
+/// release has been applied through them on every machine. An entry also
+/// matches a capability's `<plugin>.<capability>` name.
 const UNFROZEN: &[&str] = &[
     "plugins/changes/",
     "crates/board-plugin-changes/types/",
-    "crates/board-plugin-map/types/",
+    // owed: /rules/board/projects-types-unfrozen - freeze the projects types once Flightdeck's project view reads a real Board build
+    "crates/board-plugin-projects/types/",
+    // owed: /rules/board/timing-check-report-unfrozen - remove this entry and list its fields in released.json once the budgets leave their silent week
     "board/timing-check-report/v2",
     "board/about-report/v1",
     "board/where-report/v1",
+    // owed: /rules/board/upgrade-reports-unfrozen - remove these two entries and list their fields in released.json once one release is applied on every machine
     "board/upgrade-check-report/v1",
     "board/upgrade-apply-report/v1",
 ];
@@ -668,9 +672,12 @@ fn is_vector(relative: &str) -> bool {
 }
 
 /// Whether the file at `relative` is a built-in plugin's source outside
-/// its tests.
+/// its tests: its Rust, or the starlark code it ships at its crate's root.
 fn is_plugin_source(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
+    if let [_, krate, "main.star"] = parts[..] {
+        return krate.starts_with("board-plugin-");
+    }
     parts.len() > 3
         && parts[1].starts_with("board-plugin-")
         && parts[2] == "src"
@@ -809,6 +816,11 @@ const SHARED: &[(&str, &str, &[&str])] = &[
     (
         "board_refused(",
         "crates/board-ops/src/host/error.rs",
+        &["board::refused"],
+    ),
+    (
+        "include_str!(\"../main.star\")",
+        "crates/board-ops/src/starlark/run.rs",
         &["board::refused"],
     ),
     (
@@ -1058,6 +1070,7 @@ fn samples() -> Vec<(String, Value)> {
         ),
         (&["mount", "update", "/vendor/lib"], b""),
         (&["repo", "add", "crumbkit/board"], b""),
+        (&["id", "show", "--apply"], b""),
         (&["plugin", "list"], b""),
         (&["plugin", "find"], b""),
         (&["plugin", "enable", "tasks"], b""),
@@ -1145,6 +1158,7 @@ fn upgraded(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Out
         refused: vec!["github.migrate: /gh/a/b/pulls/1".to_owned()],
         note: Some("/notes/2026-11-29-board-0.1.10-on-mini.md".to_owned()),
         waiting: vec!["studio".to_owned()],
+        no_board_id: true,
     };
     let words = ["upgrade", "check"];
     vec![
@@ -1221,7 +1235,46 @@ fn rendered() -> Vec<(Vec<&'static str>, Output)> {
     let answer = render::answer(printer(&["answer"]), &answered);
     rendered.push((vec!["answer"], answer));
     rendered.extend(upgraded(&printer));
+    rendered.extend(starlark(&printer));
     rendered
+}
+
+/// The reports of `plugin copy`, `check` and `run`, each holding
+/// every field, from the functions that render them.
+fn starlark(printer: &dyn Fn(&[&str]) -> Printer) -> Vec<(Vec<&'static str>, Output)> {
+    use board_ops::starlark::{CodeChecked, CodeRan, Copied, Hosting};
+    let copied = Copied {
+        name: "count".to_owned(),
+        record: "/plugins/count/plugin".to_owned(),
+        source: "/plugins/count/main.star".to_owned(),
+    };
+    let checked = CodeChecked {
+        name: "count".to_owned(),
+        functions: vec!["count".to_owned()],
+    };
+    let ran = Hosting {
+        returned: CodeRan {
+            name: "count".to_owned(),
+            capability: "count".to_owned(),
+            output: serde_json::json!({"count": 1}),
+        },
+        warnings: Vec::new(),
+    };
+    let words = |verb| vec!["plugin", verb];
+    vec![
+        (
+            words("copy"),
+            render::plugin_copy(printer(&words("copy")), &copied),
+        ),
+        (
+            words("check"),
+            render::plugin_check(printer(&words("check")), &checked),
+        ),
+        (
+            words("run"),
+            render::plugin_run(printer(&words("run")), &ran),
+        ),
+    ]
 }
 
 /// The fields a capability whose schemas are `input` and `output` declares.
@@ -1233,8 +1286,9 @@ fn fields(input: &Value, output: &Value) -> BTreeMap<String, Field> {
     fields
 }
 
-/// Each built-in plugin's capability with the fields its input and output
-/// schemas declare, as `plugin find` lists them in a board.
+/// Each built-in plugin's capability outside [`UNFROZEN`], with the fields
+/// its input and output schemas declare, as `plugin find` lists them in a
+/// board.
 fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
     let board = board();
     let context = Context {
@@ -1264,7 +1318,9 @@ fn capabilities() -> BTreeMap<String, BTreeMap<String, Field>> {
             row["plugin"].as_str().unwrap(),
             row["capability"].as_str().unwrap()
         );
-        capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        if !unfrozen(&name) {
+            capabilities.insert(name, fields(&row["inputSchema"], &row["outputSchema"]));
+        }
     }
     capabilities
 }
@@ -1486,6 +1542,13 @@ fn every_released_type_report_and_code_is_as_it_was_released() {
     assert!(
         check.contains_key("input.path") && check.contains_key("output.measured"),
         "{check:?}"
+    );
+    // The projects plugin's type changes in place until a reader uses a
+    // real build, so a release lists no schema of it.
+    assert!(
+        !(present.types.keys()).any(|path| path.starts_with("crates/board-plugin-projects/")),
+        "{:?}",
+        present.types.keys()
     );
     // Each capability field carries its type, read from the schemas Board
     // serves, so a capability another change adds is listed with no edit here.
@@ -1724,6 +1787,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
         "crates/board-plugin-changes/types/changes/change/v1.schema.json"
     ));
     assert!(!is_schema(".board/types/controls/control/v1.schema.json"));
+    // projects/project/v1 changes in place until a reader uses a real build.
+    assert!(!is_schema(
+        "crates/board-plugin-projects/types/projects/project/v1.schema.json"
+    ));
     assert!(is_plugin_source(
         "crates/board-plugin-runs/src/qualifying.rs"
     ));
@@ -1732,6 +1799,10 @@ fn only_a_shipped_plugins_schemas_and_sources_are_read_and_the_changes_types_are
     ));
     assert!(!is_plugin_source("crates/board-plugin-runs/src/tests.rs"));
     assert!(!is_plugin_source("crates/board-ops/src/check.rs"));
+    assert!(is_plugin_source("crates/board-plugin-tasks/main.star"));
+    assert!(!is_plugin_source(
+        "crates/board-plugin-tasks/types/main.star"
+    ));
 }
 
 #[test]
@@ -2300,5 +2371,5 @@ fn every_schema_released_before_ids_keeps_its_bytes() {
         missing.is_empty(),
         "released.json no longer lists {missing:?}"
     );
-    assert_eq!(pinned.len(), 37);
+    assert_eq!(pinned.len(), 36);
 }

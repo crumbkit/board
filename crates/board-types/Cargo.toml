@@ -8,9 +8,11 @@ publish.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 
-# serde alone, and no other Board crate, so a git dependency on this crate
-# builds nothing else of Board; CI builds it on its own to prove it.
+# serde and crumbkit-client's serde-only core, and no other Board crate, so a
+# git dependency on this crate builds nothing else of Board; CI builds it on
+# its own to prove it.
 [dependencies]
+crumbkit-client.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

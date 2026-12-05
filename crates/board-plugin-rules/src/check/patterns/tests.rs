@@ -1,5 +1,6 @@
 //! What `check` reports for a pattern rule over the files it covers.
 
+use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
 
 use crate::check::check;
@@ -252,5 +253,106 @@ fn a_rule_under_another_path_reads_only_the_files_there() {
     assert_eq!(
         row["findings"],
         json!([{"file": "/other/b.md", "line": 1, "text": "main.rs:2"}])
+    );
+}
+
+/// A `rules/rule/v2` pattern rule on `paths` that leaves out the files
+/// `except` matches.
+fn excepting(paths: &[&str], except: &[&str]) -> String {
+    json!({
+        "$type": "rules/rule/v2",
+        "requirement": "Only the owner cites code by line.",
+        "purpose": "P.",
+        "paths": paths,
+        "checker": {"check": "pattern", "file": "/patterns/lines.txt", "quote": "match-only", "except": except},
+    })
+    .to_string()
+}
+
+#[test]
+fn except_leaves_an_owner_file_out_and_still_catches_the_same_text_elsewhere() {
+    let files = |rule: &str| {
+        recording(&[
+            ("patterns/lines.txt", CITATION),
+            ("rules/lines.json", rule),
+            ("src/owner/reads.rs", "main.rs:1\n"),
+            ("src/other.rs", "main.rs:2\n"),
+        ])
+    };
+    let (_scenario, host) = files(&excepting(&["src/*"], &["src/owner/*"]));
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], false, "{output}");
+    assert_eq!(row(&output)["files"], 1);
+    assert_eq!(
+        row(&output)["findings"],
+        json!([{"file": "/src/other.rs", "line": 1, "text": "main.rs:2"}])
+    );
+    let (_scenario, host) = files(&excepting(&["src/*"], &["src/owner/*", "src/other.rs"]));
+    let output = check(&host, &json!({})).unwrap();
+    assert_eq!(output["passed"], true, "{output}");
+    assert_eq!(row(&output)["files"], 0);
+}
+
+#[test]
+fn a_pattern_rule_without_except_catches_the_owner_file_too() {
+    let (_scenario, host) = recording(&[
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &excepting(&["src/*"], &[])),
+        ("src/owner/reads.rs", "main.rs:1\n"),
+        ("src/other.rs", "main.rs:2\n"),
+    ]);
+    let output = check(&host, &json!({})).unwrap();
+    let files: Vec<&Value> = (row(&output)["findings"].as_array().unwrap().iter())
+        .map(|found| &found["file"])
+        .collect();
+    assert_eq!(
+        files,
+        [&json!("/src/other.rs"), &json!("/src/owner/reads.rs")]
+    );
+}
+
+/// The files of the pattern rule's findings when a mounted board `lib`
+/// holds the rule itself, leaving out the files `except` matches, beside
+/// an owner file and another that both cite code by line.
+fn mounted_findings(except: &[&str]) -> Vec<Value> {
+    let (scenario, host) = recording(&[("patterns/lines.txt", CITATION)]);
+    // The mounted board holds the rule schema, so its own rule reads.
+    let schema = ".board/types/rules/rule/v2.schema.json";
+    let shipped = std::fs::read_to_string(scenario.workdir().join(schema)).unwrap();
+    let library = Scenario::new();
+    let commit = library.commit(&[
+        (".board/board.json", r#"{"$type": "board/config/v1"}"#),
+        (schema, &shipped),
+        ("patterns/lines.txt", CITATION),
+        ("rules/lines.json", &excepting(&["src/*"], except)),
+        ("src/owner/reads.rs", "main.rs:1\n"),
+        ("src/other.rs", "main.rs:2\n"),
+    ]);
+    let pointer = board_scenario::seed::mount_of(&library.path(), commit);
+    scenario.write("repos/lib.json", Item::File(&pointer));
+    let output = check(&host, &json!({"path": "/repos/lib"})).unwrap();
+    let row = row(&output);
+    assert_eq!(row["rule"], "/repos/lib/rules/lines", "{output}");
+    (row["findings"].as_array().unwrap().iter())
+        .map(|found| found["file"].clone())
+        .collect()
+}
+
+#[test]
+fn a_mounted_repositorys_own_pattern_rule_leaves_out_the_files_its_except_names() {
+    assert_eq!(
+        mounted_findings(&["src/owner/*"]),
+        [json!("/repos/lib/src/other.rs")]
+    );
+}
+
+#[test]
+fn a_mounted_repositorys_own_pattern_rule_without_except_catches_its_owner_file() {
+    assert_eq!(
+        mounted_findings(&[]),
+        [
+            json!("/repos/lib/src/other.rs"),
+            json!("/repos/lib/src/owner/reads.rs")
+        ]
     );
 }

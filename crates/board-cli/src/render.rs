@@ -32,6 +32,7 @@ mod page;
 mod plugins;
 mod put;
 mod refs;
+mod starlark;
 mod ui;
 
 pub(crate) use effects::{answer, decide};
@@ -42,6 +43,7 @@ pub(crate) use plugins::{CALL_REPORT, call, plugin_find, plugin_list};
 pub(crate) use put::{mount_add, put};
 use put::{put_data, put_text};
 pub(crate) use refs::{REFS_HELP, refs};
+pub(crate) use starlark::{plugin_check, plugin_copy, plugin_run};
 pub(crate) use ui::{serve, ui_kinds, ui_open, ui_template};
 
 /// The leaf of each command, with the document it prints and its effects.
@@ -68,11 +70,15 @@ pub(crate) const LEAVES: &[Leaf] = &[
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
     Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
+    (Leaf::new(&["id", "show"]).document(crate::run::ID_SHOW)).effects(ADDS.idempotent()),
     (Leaf::new(&["upgrade", "check"]).document(UPGRADE_CHECK)).effects(READS.open_world()),
     (Leaf::new(&["upgrade", "apply"]).document(UPGRADE_APPLY)).effects(ADDS.idempotent()),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
+    starlark::COPY.effects(ADDS),
+    starlark::CHECK.effects(READS),
+    starlark::RUN.effects(CHANGES),
     Leaf::new(&["type", "add"]).document(PUT).effects(ADDS),
     plugins::CALL.effects(CHANGES.open_world()),
     Leaf::new(&["query"]).document(QUERY).effects(READS),
@@ -482,7 +488,9 @@ The URI is board://, the board's git origin as a repo record stores it
 uri take a URI in place of a path, with no plain path, -C or --personal
 beside it, and run as the known board in $XDG_CONFIG_HOME/board/config.json
 whose origin the URI names. A board with no origin is refused with
-board::uri::no_remote.
+board::uri::no_remote. --by-id names the board by its id instead, as
+board://~<id>/<path>, which reads as the known board that holds that id; a
+board with no id is refused with board::uri::no_board_id.
 
 Examples:
   board uri /tasks/fix-login

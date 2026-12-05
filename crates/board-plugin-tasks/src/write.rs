@@ -23,7 +23,7 @@ use crate::dates::horizon;
 use crate::lines::with_fields;
 use crate::listing::{grown, held_by, listing, read, resolve};
 use crate::records::{TaskRecord, V2_TYPE};
-use crate::refs::{local_refs, no_v3_schema, not_v3, v3_held};
+use crate::refs::{local_refs, no_v3_schema, v3_held};
 use crate::task::model;
 use crate::tree::{Forest, descendants};
 use crate::{PLUGIN, caller_origin, hinted, refusal, writer};
@@ -114,39 +114,32 @@ fn dumped(value: &Value) -> String {
 /// remote routes to.
 pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let given: AddInput = PluginError::read_input(PLUGIN, "add", input)?;
+    if given.kind.as_deref() == Some("project") {
+        return Err(added::project_kind(&given.title));
+    }
     let found = listed(host, PLUGIN)?;
-    let standing = given.stands_for.is_some();
     let (remote, repo) = chosen(host, &found, &given)?;
     let reason = (given.reason.as_deref())
         .map(str::trim)
         .filter(|reason| !reason.is_empty());
-    if !standing && given.repo.is_some() && repo.root == "/" && reason.is_none() {
+    if given.repo.is_some() && repo.root == "/" && reason.is_none() {
         return Err(added::reason_needed(host, &found, &given.title));
     }
     let day = day(host);
-    // A project task stays v2 until `board projects migrate` moves it, and
-    // a repo that holds only the v2 schema takes v2 until it gains v3's.
-    let project = given.kind.as_deref() == Some("project");
-    let v3 = !project && v3_held(host, &repo)?;
+    // A repo that holds only the v2 schema takes v2 until it gains v3's.
+    let v3 = v3_held(host, &repo)?;
     let tag = if v3 { TaskRecord::TYPE } else { V2_TYPE };
     let refs = match &given.refs {
-        Some(_) if project => return Err(not_v3("a project task", "add")),
         Some(_) if !v3 => return Err(no_v3_schema(&repo)),
         Some(refs) => Some(local_refs(host, &repo, refs)?),
         None => None,
     };
-    match &given.stands_for {
-        Some(_) if project => return Err(not_v3("a project task", "add")),
-        Some(_) if !v3 => return Err(no_v3_schema(&repo)),
-        _ => {}
-    }
     let mut fields: Vec<(&str, Value)> = vec![
         ("$type", json!(tag)),
         ("title", json!(given.title)),
         ("status", json!("open")),
     ];
     let added = [
-        ("kind", project.then(|| json!("project"))),
         ("brief", given.brief.as_ref().map(|brief| json!(brief))),
         ("parent", given.parent.as_ref().map(|parent| json!(parent))),
         ("due", given.due.as_ref().map(|due| json!(due))),
@@ -181,12 +174,6 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         }
         fields.push((key, value));
     }
-    // The last check: a foreign reference it writes stays when the task
-    // write after it fails, and a second call finds it unchanged.
-    if let Some(target) = &given.stands_for {
-        let reference = added::stand_in(host, &given.title, target)?;
-        fields.push(("stands_for", json!(reference)));
-    }
     fields.push(("reviewed", json!(day.to_string())));
     let mut text = "---\n".to_owned();
     for (key, value) in &fields {
@@ -213,33 +200,17 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     let written = written(&repo, &path, &record, (commit, synced, unpushed), conflicts);
     let route = match given.repo {
         Some(_) => Route::Named,
-        None if standing => Route::Named,
         None => Route::Routed(remote.as_deref()),
     };
     Ok(json!(added::added(host, &repo, written, route, reason)))
 }
 
-/// The remote a new task was routed by, if any, and its repo. A stand-in
-/// task lives in the board's own tree, beside its foreign reference, so it
-/// is not routed and needs no `--reason`, and `--repo` naming a notes repo
-/// is refused.
+/// The remote a new task was routed by, if any, and its repo.
 fn chosen(
     host: &dyn Host,
     found: &[Listed],
     given: &AddInput,
 ) -> Result<(Option<String>, Repo), PluginError> {
-    if given.stands_for.is_some() {
-        return match given.repo.as_deref().map(root) {
-            Some(named) if named != "/" => Err(added::not_local(&named)),
-            _ => Ok((
-                None,
-                Repo {
-                    root: "/".to_owned(),
-                    clone: None,
-                },
-            )),
-        };
-    }
     let remote = match &given.remote {
         Some(remote) => Some(remote.clone()),
         None => origin(host, given, found)?,

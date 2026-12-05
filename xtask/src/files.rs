@@ -114,10 +114,14 @@ impl Root {
         Ok(directories)
     }
 
-    /// Every `.rs` file below the root, skipping `target` and hidden
-    /// directories, in sorted order.
+    /// Every `.rs` file below the root, skipping `target`, hidden
+    /// directories and the third-party crates in the root's `vendor`, in
+    /// sorted order.
     pub(crate) fn rust_sources(&self) -> Result<Vec<PathBuf>, FilesError> {
-        self.sources(|relative| relative.extension().is_some_and(|found| found == "rs"))
+        self.sources(|relative| {
+            relative.extension().is_some_and(|found| found == "rs")
+                && !relative.starts_with("vendor")
+        })
     }
 
     /// Every file below the root whose path relative to it `wanted` admits,

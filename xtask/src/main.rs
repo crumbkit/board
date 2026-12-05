@@ -10,6 +10,7 @@ mod bench;
 mod budgets;
 mod config;
 mod files;
+// owed: /rules/board/migrate-shapes-xtask-deletion - delete this module and its dispatch once every board is migrated
 mod migrate;
 mod process;
 mod profile;

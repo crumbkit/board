@@ -48,6 +48,16 @@ crates/board-cli/src/tests/released/schema-blobs.txt are rewritten. Every
 stored task stays valid. A board whose `.board/types/` holds the 0.1.9
 copy refuses a task that carries `stands_for` until it holds the new one.
 
+After 0.1.9, the projects plugin ships `projects/project/v1` unfrozen:
+crates/board-cli/src/tests/released.rs names
+`crates/board-plugin-projects/types/` in `UNFROZEN`, so the type changes
+in place until Flightdeck's project view reads a real build (the owner's
+decision to leave it unfrozen until then). `projects/proposal/v1`, which
+`projects migrate` writes, sits in the same folder and is unfrozen by the
+same entry. released.json lists the plugin's capabilities and codes, which
+are frozen. The change that freezes the types removes the entry and lists
+their schemas in released.json.
+
 After 0.1.8, `runs/suite/v1` gained an optional `runner` and `standard`,
 and each result of `runs/run/v1` an optional `task`, in place, because the
 release had few users. The suite-loop skill's weekly run reads them. A
@@ -62,16 +72,6 @@ After 0.1.1, the `blocks` of `plans/question/v1` and the `subject` of
 users. A board whose `.board/types/` holds the 0.1.1 copies reports a
 reference to a v3 task as `board::ref::wrong_type` until
 `board plugin enable` replaces them.
-
-The map plugin's `map/layout/v1` changes in place until map increment 4
-lands, because increments 3 and 4 add optional fields to it. The unstable
-list cannot hold it, because the list accepts only the external plugin
-protocol's types, so the released test skips
-`crates/board-plugin-map/types/` through `UNFROZEN` in
-crates/board-cli/src/tests/released.rs, as it skips the changes plugin's
-types. The change that lands increment 4 removes that entry and lists the
-type. `map.check` and the `map::` codes are listed as released, because the
-increments only add capabilities and codes beside them.
 
 After 0.1.5, `rules/rule/v1` gained an optional `judged_by` in place,
 because the release had few users, and released.json's entry for it is
@@ -139,6 +139,13 @@ with `board::plugin::schema_differs` until its copies are replaced. A
 Board older than this change does not read a v2 rule, so its `board check`
 marks the rule degraded.
 
+Before any release shipped them, `rules/rule/v2` gained the contains
+checker, a pattern checker's `except`, a budget's `lines` unit and its
+`per` of `directory`, and `rules/report/v3` gained the `lacking` result,
+each row's `lacking` list and the matching counts, in place. Their
+released.json entries are rewritten, since no release listed the earlier
+shapes.
+
 The `--json` report of `board timing check`, `board/timing-check-report/v2`,
 changes in place while the command timing budgets run silently in their first
 week, because what that week shows may change the report's fields. The
@@ -146,3 +153,20 @@ released test leaves it out through the same `UNFROZEN` list, whose entries
 match a report's `schema` as well as a schema file's path, and released.json
 does not list its fields. The change that ends the silent week removes that
 entry and lists the report.
+
+After 0.1.10, Board no longer ships the map, service-map, places,
+schedules and foreign plugins. released.json drops their types,
+capabilities and codes, and the `UNFROZEN` entries for the map and
+schedules types. `tasks/task/v3` loses `stands_for` and
+`priorities/list/v1` loses `foreign/ref/v1` from `covers`, both in place,
+because no record on any board the owner checked uses either; their
+released.json entries and pinned pre-id blobs are rewritten. `tasks.add`
+loses its `stands_for` input, `tasks.available` and `tasks.tree` lose
+`through`, `priorities.list` loses `resolved`, and `projects.show` loses
+`workspaces` and its task rows' `through`. The codes `tasks::stands_for::*`,
+`tasks::foreign::bad_output` and `projects::stand_in::*` go, and
+`projects::project::collides` is new. A board whose `.board/types/` holds
+the 0.1.10 copies still admits a `stands_for` or a covered foreign
+reference until `board upgrade apply` replaces them, because apply enables
+again each plugin whose stored schemas differ. `board check` marks a record
+of a removed type degraded until it is removed with `board rm`.

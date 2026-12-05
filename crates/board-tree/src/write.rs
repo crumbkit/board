@@ -368,6 +368,13 @@ pub struct Staged {
 /// # Panics
 ///
 /// Never: hashing bytes in memory reads no stream.
+/// The id git gives a blob of `bytes` in a repository of git's default
+/// object format, SHA-1, which `board init` makes. `board plugin list`
+/// outside any board names shipped starlark code by it.
+pub fn default_blob_id(bytes: &[u8]) -> ObjectId {
+    blob_id(gix::hash::Kind::Sha1, bytes)
+}
+
 pub(crate) fn blob_id(kind: gix::hash::Kind, bytes: &[u8]) -> ObjectId {
     let id = gix::objs::compute_hash(kind, gix::objs::Kind::Blob, bytes)
         .expect("hashing bytes in memory reads no stream, so it cannot fail");
@@ -671,7 +678,7 @@ pub enum WriteError {
     },
     /// The board's `min_board` is a value this Board cannot read.
     #[error(
-        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work, and to write it install a newer Board"
+        "`min_board` in `.board/board.json` is a value this Board cannot read ({detail}), so it cannot tell whether this Board may write the board; reads still work; to write it, install a newer Board, or, for a value an edit broke, such as a malformed `board_id`, restore the earlier file: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it"
     )]
     MinBoardUnreadable { detail: String },
     #[error("{path:?} could not be written")]

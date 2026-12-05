@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::Board;
 use crate::board::config_file;
 use crate::check::CheckError;
+use crate::enable::listing::listing;
 use crate::put::{Expect, Failure, PutError, PutReport, Removal, Schemas};
 use crate::query::INNER_QUERY_TIME;
 use crate::snapshot::Need;
@@ -21,7 +22,7 @@ use crate::types::{Held, schema_at, stamp};
 use crate::version::Version;
 
 /// What `plugin enable` wrote: each schema the board lacked or held
-/// otherwise, then `.board/board.json` when it did not name the plugin.
+/// otherwise, then `.board/board.json` when its `plugins` changed.
 #[derive(Debug)]
 pub struct EnableReport {
     pub name: PluginName,
@@ -60,17 +61,17 @@ impl Board {
     /// Enables the plugin `name` installed in `plugins`: writes each schema
     /// it ships to `.board/types/`, removes each schema in its namespace that
     /// it no longer ships, then adds it to `plugins` in `.board/board.json`,
-    /// as one put. Once `min_board` is at or above 0.1.10, each schema
-    /// written is stamped with this Board's release in `x-board-release`.
-    /// A schema the board already holds, stamped or
-    /// not, is left as it is; a different one is replaced, since the
-    /// plugin's copy is the source, unless a newer Board stamped it, which
-    /// refuses the enable. A
-    /// schema to remove that a record in the working tree still names is
-    /// kept, found through the index kept under `cache`, so the record stays
-    /// valid until the plugin migrates it. The board is read under the lock
-    /// the write holds. An alias that is one of `commands`, Board's built-in
-    /// commands, or another enabled plugin's name or alias, is refused.
+    /// as one put, or puts it in place of the former names listed (`listing`).
+    /// Once `min_board` is at or above 0.1.10, each schema written is stamped
+    /// with this Board's release in `x-board-release`. A schema the board
+    /// already holds, stamped or not, is left as it is; a different one is
+    /// replaced, since the plugin's copy is the source, unless a newer Board
+    /// stamped it, which refuses the enable. A schema to remove that a record
+    /// in the working tree still names is kept, found through the index kept
+    /// under `cache`, so the record stays valid until the plugin migrates it.
+    /// The board is read under the lock the write holds. An alias that is one
+    /// of `commands`, Board's built-in commands, or another enabled plugin's
+    /// name or alias, is refused.
     pub fn plugin_enable(
         &self,
         plugins: Option<&Path>,
@@ -150,14 +151,9 @@ impl Board {
         let changed = || EnableError::Changed { name: name.clone() };
         let (blob, mut config, current) =
             config_file(self.repositories()).map_err(|_| changed())?;
-        // A board that lists the plugin by its name or a former name keeps
-        // that one entry.
-        let listed = (found.manifest.as_ref())
-            .is_ok_and(|manifest| manifest.enabling(&current.plugins).is_some());
-        if !listed {
+        let manifest = found.manifest.as_ref().ok();
+        if let Some(enabled) = manifest.and_then(|one| listing(one, name, &current.plugins)) {
             let fields = config.as_object_mut().ok_or_else(changed)?;
-            let mut enabled = current.plugins;
-            enabled.push(name.clone());
             fields.insert("plugins".to_owned(), serde_json::json!(enabled));
             let path = "/.board/board".parse().map_err(|_| changed())?;
             prepared.push(self.prepare(
@@ -398,5 +394,6 @@ impl From<WriteError> for EnableError {
     }
 }
 
+mod listing;
 #[cfg(test)]
 mod tests;

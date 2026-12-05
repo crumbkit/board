@@ -46,7 +46,22 @@ pub(crate) fn expressions(
     rule: &Pattern,
     source: &[u8],
 ) -> Result<Expressions, PluginError> {
-    let file = &rule.file;
+    let numbered = numbered(control, &rule.file, shown(rule), source)?;
+    Ok((numbered.into_iter())
+        .map(|(_, line, expression)| (line, expression))
+        .collect())
+}
+
+/// The expressions in `source`, the bytes of the pattern file `file`, as
+/// [`expressions`] reads them, each with the number of the line it was read
+/// from, from 1; an invalid one quotes its line and the parser's message
+/// only when `quoted`. A contains rule never quotes.
+pub(crate) fn numbered(
+    control: &str,
+    file: &str,
+    quoted: bool,
+    source: &[u8],
+) -> Result<Vec<(usize, String, Regex)>, PluginError> {
     let text = String::from_utf8_lossy(source);
     let mut expressions = Vec::new();
     for (number, line) in (1..).zip(text.lines()) {
@@ -60,7 +75,7 @@ pub(crate) fn expressions(
         let fault = match checked {
             Ok(_) => match RegexBuilder::new(line).multi_line(true).build() {
                 Ok(expression) => {
-                    expressions.push((line.to_owned(), expression));
+                    expressions.push((number, line.to_owned(), expression));
                     continue;
                 }
                 // Past the parser only a size limit is left, which names no column.
@@ -68,7 +83,7 @@ pub(crate) fn expressions(
             },
             Err(error) => syntax(&error),
         };
-        return Err(invalid(control, file, number, shown(rule), line, fault));
+        return Err(invalid(control, file, number, quoted, line, fault));
     }
     Ok(expressions)
 }

@@ -36,7 +36,9 @@ const fn median(budget: Budget, ms: u64) -> Budget {
 /// checks and what a session's start runs, and half the first proposal for
 /// the rest. On 26 November he added the medians, `ls`, `changes.advance`
 /// and `changes.brief` (/projects/board/answers/20261125T0018Z-speed-check-live).
-pub(crate) const BUDGETS: [Budget; 14] = [
+/// `preferences.load` runs at a session's start, so it has the 100 ms that
+/// the other session-start calls have.
+pub(crate) const BUDGETS: [Budget; 15] = [
     budget("get", 25, false),
     budget("put", 150, false),
     budget("query", 100, false),
@@ -45,6 +47,7 @@ pub(crate) const BUDGETS: [Budget; 14] = [
     budget("plans.waiting", 100, true),
     budget("orders.pinned", 100, true),
     budget("rules.check", 100, true),
+    budget("preferences.load", 100, true),
     budget("rules.for-path", 500, false),
     budget("tasks.available", 1_500, false),
     budget("changes.open", 1_500, false),

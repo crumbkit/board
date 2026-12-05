@@ -20,7 +20,7 @@ Board: a fast, validated view of a git tree.
 - [`board sync`](#board-sync): Merge the remote branch and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
-- [`board id`](#board-id): Find records by id
+- [`board id`](#board-id): Record and board ids
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board type`](#board-type): Add types
 - [`board call`](#board-call): Call a plugin's capability
@@ -63,7 +63,7 @@ Make this git repository a board
 
 ### Arguments
 
-- `--personal`: Also enable tasks, runs, evals, rules, plans and share, and name this board as your personal board.
+- `--personal`: Also enable tasks, runs, evals, rules, plans, share and workflow, and name this board as your personal board.
 
   It sets `personal` in `$XDG_CONFIG_HOME/board/config.json`, adds the board to `boards`, and refuses before writing anything when the file names another personal board. The global `board --personal`, given before the command, runs a command as the personal board instead.
 
@@ -169,6 +169,7 @@ Print a record's board:// URI
 ### Arguments
 
 - `<PATH>`: The record's logical path, such as /tasks/a, or a from /tasks. Required.
+- `--by-id`: Name the board by its id, as `board://~<id>/<path>`, in place of its origin
 
 Effects: read-only, closed-world.
 
@@ -289,11 +290,12 @@ Effects: additive, idempotent, closed-world.
 
 ## `board id`
 
-Find records by id
+Record and board ids
 
 ### Commands
 
 - [`board id find`](#board-id-find): Print the path of each record that holds each id
+- [`board id show`](#board-id-show): Print this board's own id, or say it holds none
 
 ## `board id find`
 
@@ -305,6 +307,16 @@ Print the path of each record that holds each id
 
 Effects: read-only, closed-world.
 
+## `board id show`
+
+Print this board's own id, or say it holds none
+
+### Arguments
+
+- `--apply`: Write a fresh id when the board holds none; a board that holds one keeps it
+
+Effects: additive, idempotent, closed-world.
+
 ## `board plugin`
 
 Work with plugins
@@ -314,6 +326,9 @@ Work with plugins
 - [`board plugin list`](#board-plugin-list): List the installed plugins, their capabilities and whether this board enables them
 - [`board plugin find`](#board-plugin-find): List the installed plugins' capabilities, or those that match every filter
 - [`board plugin enable`](#board-plugin-enable): Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
+- [`board plugin copy`](#board-plugin-copy): Copy a built-in plugin's starlark code into the board to customise it
+- [`board plugin check`](#board-plugin-check): Check that a plugin's starlark code parses and defines each capability
+- [`board plugin run`](#board-plugin-run): Run a capability of a board's own plugin
 
 ## `board plugin list`
 
@@ -381,6 +396,38 @@ Enable an installed plugin: write the schemas it ships, then name it in .board/b
 - `<NAME>`: The installed plugin's name, as `board plugin list` shows it. Required.
 
 Effects: additive, idempotent, closed-world.
+
+## `board plugin copy`
+
+Copy a built-in plugin's starlark code into the board to customise it
+
+### Arguments
+
+- `--name <NAME>`: The built-in plugin whose shipped code to copy. Required.
+
+Effects: additive, not idempotent, closed-world.
+
+## `board plugin check`
+
+Check that a plugin's starlark code parses and defines each capability
+
+### Arguments
+
+- `--name <NAME>`: The plugin: the board's copy at `/plugins/<name>/`, else the code Board ships. Required.
+
+Effects: read-only, closed-world.
+
+## `board plugin run`
+
+Run a capability of a board's own plugin
+
+### Arguments
+
+- `--name <NAME>`: The board's plugin at `/plugins/<name>/`. Required.
+- `--capability <CAPABILITY>`: The capability its record offers. Required.
+- `--input <INPUT>`: The capability's input as a JSON object; `{}` when left out. Default: `{}`.
+
+Effects: destructive, not idempotent, closed-world.
 
 ## `board type`
 

@@ -38,7 +38,8 @@ pub(crate) use ahead::{Next, NextInput};
 use moves::latest_reason;
 pub(crate) use moves::{ReopenInput, pause, reopen, resume};
 pub(crate) use observe::{
-    Known, after_review, board_root, fixes, observe, observe_in, observe_known, reviewed,
+    Known, after_review, allowed, board_root, fixes, lifecycle_doc, observe, observe_in,
+    observe_known, reviewed,
 };
 pub(crate) use reflow::{ReflowInput, Reflowed, reflow};
 pub(crate) use target::check_target;

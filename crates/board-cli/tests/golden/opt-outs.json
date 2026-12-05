@@ -39,6 +39,15 @@
     },
     {
       "rule": "effects/yes",
+      "applies_to": "board plugin run",
+      "reason": "the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin",
+      "costs": [
+        "An agent without a terminal cannot run the command, or the command runs without asking anyone."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "effects/yes",
       "applies_to": "board answer",
       "reason": "an approval waits for the owner's Touch ID unless --signature gives a signature made elsewhere, --no-input refuses that wait, and a refusal writes only the answer",
       "costs": [
@@ -153,6 +162,15 @@
       "reason": "an agent that asks for --json gets every field without needing a second flag",
       "costs": [
         "--json prints every field of each row, so the document costs more tokens than the compact columns."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "listings/show-ids",
+      "applies_to": "board id show",
+      "reason": "a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for",
+      "costs": [
+        "An agent runs the command once for each id."
       ],
       "budget": null
     },
@@ -337,6 +355,20 @@
     },
     {
       "rule": "help-budget/command",
+      "applies_to": "board plugin",
+      "reason": "plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
+      "costs": [
+        "Each read of the page can cost 350 bytes more than the default, about 88 tokens."
+      ],
+      "budget": {
+        "bytes": 1150,
+        "default": 800,
+        "extra_bytes": 350,
+        "extra_tokens": 88
+      }
+    },
+    {
+      "rule": "help-budget/command",
       "applies_to": "board skills install",
       "reason": "install says on one page which folders it replaces, removes, keeps and refuses, and shows --plugins, which an installer passes to write only the enabled plugins' skills, in an example of its own.",
       "costs": [
@@ -488,6 +520,11 @@
     },
     {
       "declaration": "document-name",
+      "applies_to": "board id show",
+      "declares": "The command prints board/id-show-report/v1, where its path gives the name id-show."
+    },
+    {
+      "declaration": "document-name",
       "applies_to": "board upgrade check",
       "declares": "The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check."
     },
@@ -520,6 +557,21 @@
       "declaration": "document-name",
       "applies_to": "board plugin enable",
       "declares": "The command prints board/plugin-enable-report/v2, where its path gives the name plugin-enable."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board plugin copy",
+      "declares": "The command prints board/plugin-copy-report/v2, where its path gives the name plugin-copy."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board plugin check",
+      "declares": "The command prints board/plugin-check-report/v2, where its path gives the name plugin-check."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board plugin run",
+      "declares": "The command prints board/plugin-run-report/v2, where its path gives the name plugin-run."
     },
     {
       "declaration": "document-name",

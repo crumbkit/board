@@ -201,3 +201,61 @@ fn a_board_whose_ids_are_on_refuses_writes_by_every_board_built_without_ids_and_
     let since = min_board.gate(&running("0.1.9+0000000", IDS_SINCE));
     assert!(since.is_none(), "{since:?}");
 }
+
+/// The test board, set not to commit, whose `min_board` is `min_board`.
+fn configured(min_board: &str) -> Scenario {
+    let scenario = crate::tests::board();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "min_board": {min_board}}}"#
+    );
+    scenario.write(".board/board.json", Item::File(&config));
+    scenario
+}
+
+fn min_board(scenario: &Scenario) -> serde_json::Value {
+    let bytes = std::fs::read(scenario.workdir().join(".board/board.json")).unwrap();
+    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["min_board"].clone()
+}
+
+#[test]
+fn giving_a_board_with_no_id_its_id_keeps_the_version_and_a_second_run_writes_nothing() {
+    let scenario = configured(r#""0.0.0""#);
+    let given = open(&scenario).give_board_id().unwrap();
+    assert!(given.written);
+    let id = given.board_id.unwrap().to_string();
+    assert_eq!(
+        min_board(&scenario),
+        serde_json::json!({"version": "0.0.0", "board_id": id})
+    );
+    let again = open(&scenario).give_board_id().unwrap();
+    assert!(!again.written);
+    assert_eq!(again.board_id.map(|id| id.to_string()), Some(id.clone()));
+    assert_eq!(
+        crate::board_id_at(scenario.workdir()).map(|id| id.to_string()),
+        Some(id)
+    );
+}
+
+#[test]
+fn giving_a_board_that_holds_an_id_writes_nothing_and_names_the_held_one() {
+    let scenario = configured(&format!(r#"{{"board_id": "{ONE}"}}"#));
+    let before = min_board(&scenario);
+    let given = open(&scenario).give_board_id().unwrap();
+    assert!(!given.written);
+    assert_eq!(
+        given.board_id.map(|id| id.to_string()),
+        Some(ONE.to_owned())
+    );
+    assert_eq!(min_board(&scenario), before);
+}
+
+#[test]
+fn a_board_with_no_min_board_is_given_an_object_that_holds_only_its_id() {
+    // The board commits its puts, so it needs an identity of its own.
+    let scenario = crate::tests::board();
+    scenario.identified();
+    assert_eq!(crate::board_id_at(scenario.workdir()), None);
+    let given = open(&scenario).give_board_id().unwrap();
+    let id = given.board_id.unwrap().to_string();
+    assert_eq!(min_board(&scenario), serde_json::json!({"board_id": id}));
+}

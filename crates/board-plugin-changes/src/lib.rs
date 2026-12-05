@@ -11,6 +11,7 @@ mod ask;
 mod board;
 mod brief;
 mod change;
+pub mod covered;
 mod diff;
 mod fill;
 mod flow;
@@ -242,7 +243,8 @@ const CAPABILITIES: [Capability; 26] = [
         name: "pr",
         description: "Write pr.md in the change's directory, a pull request body that says what \
             changes, why, what the tests prove and do not prove, and the evidence, and return the \
-            gh command that would use it.",
+            gh command that would use it, or the URL of the pull request the change already \
+            records.",
         run: pr::pr,
         input: input::<phases::PathInput>,
         output: output::<pr::Output>,
@@ -626,8 +628,8 @@ fn manifest() -> Value {
         "version": "0.1.0",
         // SKILL.md's description, the callout an agent sees first.
         "description": "Walks one change to a repository from its plan to its pull request and \
-            gathers every record it produces. Use it to start, resume or list work on a \
-            repository the board mounts.",
+            gathers its records. Use it to start, resume or list work on a repository the \
+            board mounts, or for a /flow request.",
         "metadata": {"area": "delivery"},
         "types": [
             amend::AmendmentRecord::TYPE,

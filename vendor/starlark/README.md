@@ -1,0 +1,26 @@
+# Vendored starlark
+
+This folder holds modified copies of two crates from crates.io:
+
+- `starlark-0.14.3/`, starlark 0.14.3
+- `starlark_syntax-0.14.2/`, starlark_syntax 0.14.2
+
+Both are by the Starlark in Rust Authors and Facebook, Inc. and its
+affiliates, from <https://github.com/facebook/starlark-rust>, and are
+licensed under the Apache License, Version 2.0, whose text is in
+[LICENSE](LICENSE). The copyright headers in their source files are kept.
+
+## Modifications
+
+Board changed these copies. Each changed file is one that a patch in
+`patches/` touches, and the patches are the full record of the changes:
+
+- `patches/trim.diff` removes what a plugin must not reach, caps
+  repetition, and adds `starlark::any::HostState` with one
+  `unsafe impl ProvidesStaticType`.
+- `patches/cap.diff` adds `starlark::values::memory_limit`, a byte budget
+  for the thread that evaluates, and charges it at each allocation and
+  insert site.
+
+docs/plugins/starlark/upkeep.md says how the copies are made from the
+crates.io sources and how to port the patches to a new release.

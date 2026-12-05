@@ -169,8 +169,10 @@ fn manifest() -> Value {
                     "answer",
                     "Record the owner's answer to an open question. The answer is what marks the \
                      question answered; the question's content is left unchanged. The same option \
-                     and words again succeed with outcome already_answered and write nothing.",
-                    Effect::AddsOnce,
+                     and words again succeed with outcome already_answered and write nothing. A \
+                     different answer replaces the current answer and keeps it in the record's \
+                     earlier list.",
+                    Effect::OverwritesOnce,
                 ),
                 &[AnswerV2Record::TYPE],
             ),

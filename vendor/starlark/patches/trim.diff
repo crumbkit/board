@@ -1,0 +1,2163 @@
+diff --git c/starlark-0.14.3/Cargo.toml i/starlark-0.14.3/Cargo.toml
+index 95cd480..06f56c2 100644
+--- c/starlark-0.14.3/Cargo.toml
++++ i/starlark-0.14.3/Cargo.toml
+@@ -78,9 +78,6 @@ version = "0.8.1"
+ [dependencies.dashmap]
+ version = "6.1.0"
+ 
+-[dependencies.debugserver-types]
+-version = "0.5.0"
+-
+ [dependencies.derivative]
+ version = "2.2"
+ 
+@@ -146,7 +143,6 @@ features = ["derive"]
+ 
+ [dependencies.serde_json]
+ version = "1.0"
+-features = ["arbitrary_precision"]
+ 
+ [dependencies.starlark_derive]
+ version = "=0.14.2"
+@@ -176,9 +172,6 @@ version = "2.0.18"
+ [dev-dependencies.rand]
+ version = "0.10"
+ 
+-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.rustyline]
+-version = "14.0"
+-
+ [lints.rust.unexpected_cfgs]
+ level = "warn"
+ priority = 0
+diff --git c/starlark-0.14.3/src/any.rs i/starlark-0.14.3/src/any.rs
+index 2b5288f..8aa7d77 100644
+--- c/starlark-0.14.3/src/any.rs
++++ i/starlark-0.14.3/src/any.rs
+@@ -339,3 +339,14 @@ mod tests {
+         struct FooBar<'x, P: My<'x>>(&'x P);
+     }
+ }
++
++/// Host state for `Evaluator::extra` that a crate under
++/// `unsafe_code = "forbid"` can use: any `'static` value, wrapped. Added in
++/// the trimmed copy for Board's edges.
++#[derive(Debug)]
++pub struct HostState<T: 'static>(pub T);
++
++// SAFETY: `T` is `'static`, so `HostState<T>` is its own static type.
++unsafe impl<'a, T: 'static> ProvidesStaticType<'a> for HostState<T> {
++    type StaticType = HostState<T>;
++}
+diff --git c/starlark-0.14.3/src/debug.rs i/starlark-0.14.3/src/debug.rs
+index 520a13e..467f356 100644
+--- c/starlark-0.14.3/src/debug.rs
++++ i/starlark-0.14.3/src/debug.rs
+@@ -16,9 +16,7 @@
+  */
+ 
+ //! Provides debug-related functionality and utilities.
+-mod adapter;
+ 
+ mod evaluate;
+ mod inspect;
+ 
+-pub use adapter::*;
+diff --git c/starlark-0.14.3/src/debug/adapter.rs i/starlark-0.14.3/src/debug/adapter.rs
+deleted file mode 100644
+index 3da6bdd..0000000
+--- c/starlark-0.14.3/src/debug/adapter.rs
++++ /dev/null
+@@ -1,458 +0,0 @@
+-/*
+- * Copyright 2019 The Starlark in Rust Authors.
+- * Copyright (c) Facebook, Inc. and its affiliates.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     https://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-//! Provides utilities useful for implementation of the debug adapter protocol (DAP, see
+-//! <https://microsoft.github.io/debug-adapter-protocol/>), primarily the DapAdapter/DapAdapterEvalHook
+-//! that provide for debugging a starlark Evaluation.
+-
+-use std::fmt::Debug;
+-use std::fmt::Display;
+-
+-use debugserver_types::*;
+-use dupe::Dupe;
+-
+-use crate::codemap::FileSpan;
+-use crate::eval::Evaluator;
+-use crate::syntax::AstModule;
+-use crate::values::dict::DictRef;
+-use crate::values::layout::heap::heap_type::Heap;
+-use crate::values::layout::value::Value;
+-
+-mod implementation;
+-mod tests;
+-
+-/// The DapAdapterClient is implemented by the user and provides functionality required by the DapAdapter.
+-pub trait DapAdapterClient: Debug + Send + Sync + 'static {
+-    /// Indicates that the evaluation stopped at a breakpoint.
+-    fn event_stopped(&self) -> crate::Result<()>;
+-}
+-
+-/// Information about the variables scopes
+-pub struct ScopesInfo {
+-    /// Number of local variables.
+-    pub num_locals: usize,
+-}
+-
+-/// Information about a "structural variable" inspected by a debugger
+-/// this currently has DAP-like semantic meaning that every complex object returned
+-/// by debugger from the stack or from the heap can be broken down into "variables"
+-/// this is how structured data is managed by the debugger.
+-/// Something similar to LLDB's SBValue
+-pub struct Variable {
+-    /// Name of the variable.
+-    pub name: PathSegment,
+-    /// The value as a String.
+-    pub value: String,
+-    /// The variables type.
+-    pub type_: String,
+-    /// Indicates whether there are children available for a given variable.
+-    pub has_children: bool,
+-}
+-
+-/// Represents the scope of a variable.
+-#[derive(Clone, Debug)]
+-pub enum Scope {
+-    /// A local variable's scope, identified by its name.
+-    Local(String),
+-    /// A scope determined by a particular expression.
+-    #[allow(dead_code)]
+-    Expr(String),
+-}
+-
+-/// Represents a variable's "access path" for a local variable or watch expression.
+-///
+-/// # Examples
+-///
+-/// - For path `var1.field1[0]`, the scope is `Local("var1")` and the access path is `["field1", 0]`.
+-/// - For path `someObject.method().something`, the scope is `Expr("someObject.method().something")`. The access path
+-///   includes segments inside the evaluated result of `someObject.method().something` if it returns a complex object.
+-#[derive(Clone, Debug)]
+-pub struct VariablePath {
+-    scope: Scope,
+-    access_path: Vec<PathSegment>,
+-}
+-
+-impl VariablePath {
+-    /// creates new instance of VariablePath from a given expression
+-    pub fn new_expression(expr: impl Into<String>) -> VariablePath {
+-        VariablePath {
+-            scope: Scope::Expr(expr.into()),
+-            access_path: vec![],
+-        }
+-    }
+-
+-    /// creates new instance of VariablePath from a given local variable
+-    pub fn new_local(scope: impl Into<String>) -> VariablePath {
+-        VariablePath {
+-            scope: Scope::Local(scope.into()),
+-            access_path: vec![],
+-        }
+-    }
+-    /// creates a child segment of given access path
+-    pub fn make_child(&self, path: PathSegment) -> VariablePath {
+-        // TODO(vmakaev): figure out if need to optimize memory usage and build persistent data structure
+-        let mut access_path = self.access_path.clone();
+-        access_path.push(path);
+-
+-        Self {
+-            scope: self.scope.clone(),
+-            access_path,
+-        }
+-    }
+-}
+-
+-/// Represents a segment in an access expression.
+-///
+-/// For the given expression `name.field1.array\[0\]`, the segments are "field1", "array", and "0".
+-#[derive(Clone, Debug)]
+-pub enum PathSegment {
+-    /// Represents a path segment that accesses array-like types (i.e., types indexable by numbers).
+-    Index(i32),
+-    /// Represents a path segment that accesses object-like types (i.e., types keyed by strings).
+-    Attr(String),
+-    /// Represents a path segment that accesses dict items by key.
+-    Key(String),
+-}
+-
+-impl Display for PathSegment {
+-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        match self {
+-            PathSegment::Index(x) => write!(f, "{x}"),
+-            PathSegment::Attr(x) => f.write_str(x),
+-            PathSegment::Key(x) => write!(f, "\"{x}\""),
+-        }
+-    }
+-}
+-
+-impl PathSegment {
+-    fn get<'v>(&self, v: &Value<'v>, heap: Heap<'v>) -> crate::Result<Value<'v>> {
+-        match self {
+-            PathSegment::Index(i) => v.at(heap.alloc(*i), heap),
+-            PathSegment::Attr(key) => v.get_attr_error(key.as_str(), heap),
+-            PathSegment::Key(i) => v.at(heap.alloc(i.to_owned()), heap),
+-        }
+-    }
+-}
+-
+-impl Variable {
+-    /// Helper to convert to the DAP Variable type.
+-    pub fn to_dap(self) -> debugserver_types::Variable {
+-        debugserver_types::Variable {
+-            name: self.name.to_string(),
+-            value: self.value,
+-            type_: Some(self.type_),
+-            evaluate_name: None,
+-            indexed_variables: None,
+-            named_variables: None,
+-            presentation_hint: None,
+-            variables_reference: 0,
+-        }
+-    }
+-
+-    fn tuple_value_as_str<'v>(v: Value<'v>) -> String {
+-        match v.length() {
+-            Ok(size) if size > 0 => format!("<tuple, size={size}>"),
+-            _ => "()".to_owned(),
+-        }
+-    }
+-
+-    fn list_value_as_str<'v>(v: Value<'v>) -> String {
+-        match v.length() {
+-            Ok(size) if size > 0 => format!("<list, size={size}>"),
+-            _ => "[]".to_owned(),
+-        }
+-    }
+-
+-    fn dict_value_as_str<'v>(v: Value<'v>) -> String {
+-        match v.length() {
+-            Ok(size) if size > 0 => format!("<dict, size={size}>"),
+-            _ => "{}".to_owned(),
+-        }
+-    }
+-
+-    fn struct_like_value_as_str<'v>(v: Value<'v>) -> String {
+-        let attrs = v.dir_attr();
+-        format!("<type:{}, size={}>", v.get_type(), attrs.len())
+-    }
+-
+-    pub(crate) fn truncate_string(mut str_value: String, mut max_len: usize) -> String {
+-        if str_value.len() > max_len {
+-            // Find a valid UTF-8 cut-off point that's within our max length
+-            while max_len > 0 && !str_value.is_char_boundary(max_len) {
+-                max_len -= 1;
+-            }
+-            if max_len > 0 {
+-                str_value.truncate(max_len);
+-                str_value.push_str("...(truncated)");
+-            }
+-        }
+-        str_value
+-    }
+-
+-    pub(crate) fn value_as_str<'v>(v: &Value<'v>) -> String {
+-        if Self::has_children(v) {
+-            match v.get_type() {
+-                "list" => Self::list_value_as_str(*v),
+-                "tuple" => Self::tuple_value_as_str(*v),
+-                "dict" => Self::dict_value_as_str(*v),
+-                _ => Self::struct_like_value_as_str(*v),
+-            }
+-        } else {
+-            match v.get_type() {
+-                "function" => "<function>".to_owned(),
+-                _ => {
+-                    const MAX_STR_LEN: usize = 10000;
+-                    Self::truncate_string(v.to_str(), MAX_STR_LEN)
+-                }
+-            }
+-        }
+-    }
+-
+-    /// creates a new instance of Variable from a given starlark value
+-    pub fn from_value<'v>(name: PathSegment, v: Value<'v>) -> Self {
+-        Self {
+-            name,
+-            value: Self::value_as_str(&v),
+-            type_: v.get_type().to_owned(),
+-            has_children: Self::has_children(&v),
+-        }
+-    }
+-
+-    pub(crate) fn has_children<'v>(v: &Value<'v>) -> bool {
+-        match v.get_type() {
+-            "function" | "never" | "NoneType" | "bool" | "int" | "float" | "string" => false,
+-            "list" | "tuple" | "dict" => match v.length() {
+-                Ok(length) => length > 0,
+-                _ => false,
+-            },
+-            _ => true,
+-        }
+-    }
+-}
+-
+-/// The kind of debugger step, used for next/stepin/stepout requests.
+-#[derive(Debug, Clone, Dupe, Copy)]
+-pub enum StepKind {
+-    /// Step "into" the statement. This is generally used on a function call to stop in the
+-    /// function call. In practice, this will stop on the next statement.
+-    Into,
+-    /// Step "over" the statement. This will stop on the next statement in the current function
+-    /// after the current one (so will step "over" a function call).
+-    Over,
+-    /// Step "out" of the current function. This will stop on the next statement after this
+-    /// function returns.
+-    Out,
+-}
+-
+-/// Information about variables in scope.
+-pub struct VariablesInfo {
+-    /// Local variables.
+-    pub locals: Vec<Variable>,
+-}
+-
+-/// Information about variable child "sub-values"
+-#[derive(Default)]
+-pub struct InspectVariableInfo {
+-    /// Child variables.
+-    pub sub_values: Vec<Variable>,
+-}
+-
+-/// Information about expression evaluation result
+-pub struct EvaluateExprInfo {
+-    /// The value as a String.
+-    pub result: String,
+-    /// The variables type.
+-    pub type_: String,
+-    /// Indicates whether there are children available for a given variable.
+-    pub has_children: bool,
+-}
+-
+-impl InspectVariableInfo {
+-    fn try_from_dict<'v>(value_dict: DictRef<'v>) -> crate::Result<Self> {
+-        let key_segments = value_dict
+-            .iter()
+-            .map(|(key, value)| (PathSegment::Key(key.to_str()), value))
+-            .collect::<Vec<_>>();
+-
+-        Ok(Self {
+-            sub_values: key_segments
+-                .into_iter()
+-                .map(|(path_segment, value)| Variable::from_value(path_segment, value))
+-                .collect::<Vec<_>>(),
+-        })
+-    }
+-
+-    fn try_from_struct_like<'v>(v: Value<'v>, heap: Heap<'v>) -> crate::Result<Self> {
+-        Ok(Self {
+-            sub_values: v
+-                .dir_attr()
+-                .into_iter()
+-                .map(|child_name| {
+-                    let child_value = v.get_attr_error(&child_name, heap)?;
+-                    let segment = PathSegment::Attr(child_name);
+-                    Ok(Variable::from_value(segment, child_value))
+-                })
+-                .collect::<crate::Result<Vec<_>>>()?,
+-        })
+-    }
+-
+-    fn try_from_array_like<'v>(v: Value<'v>, heap: Heap<'v>) -> crate::Result<Self> {
+-        let len = v.length()?;
+-        Ok(Self {
+-            sub_values: (0..len)
+-                .map(|i| {
+-                    let index = heap.alloc(i);
+-                    v.at(index, heap)
+-                        .map(|v| Variable::from_value(PathSegment::Index(i), v))
+-                })
+-                .collect::<crate::Result<Vec<_>>>()?,
+-        })
+-    }
+-
+-    /// Trying to create InspectVariableInfo from a given starlark value
+-    pub fn try_from_value<'v>(v: Value<'v>, heap: Heap<'v>) -> crate::Result<Self> {
+-        match v.get_type() {
+-            "dict" => Self::try_from_dict(
+-                DictRef::from_value(v).ok_or(anyhow::Error::msg("not a dictionary"))?,
+-            ),
+-            "struct" => Self::try_from_struct_like(v, heap),
+-            "list" | "tuple" => Self::try_from_array_like(v, heap),
+-            "bool" | "int" | "float" | "string" => Ok(Default::default()),
+-            "function" | "never" | "NoneType" => Ok(Default::default()),
+-            // this branch will catch Ty::basic(name)
+-            _ => Self::try_from_struct_like(v, heap),
+-        }
+-    }
+-}
+-
+-impl EvaluateExprInfo {
+-    /// Creating EvaluateExprInfo from a given starlark value
+-    pub fn from_value(v: &Value) -> Self {
+-        Self {
+-            result: Variable::value_as_str(v),
+-            type_: v.get_type().to_owned(),
+-            has_children: Variable::has_children(v),
+-        }
+-    }
+-}
+-
+-/// The DapAdapter accepts DAP requests and updates the hooks in the running evaluator.
+-pub trait DapAdapter: Debug + Send + 'static {
+-    /// Sets multiple breakpoints for a file (and clears existing ones).
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_SetBreakpoints>
+-    fn set_breakpoints(
+-        &self,
+-        source: &str,
+-        breakpoints: &ResolvedBreakpoints,
+-    ) -> anyhow::Result<()>;
+-
+-    /// Gets the top stack frame, may be None if entered from native.
+-    fn top_frame(&self) -> anyhow::Result<Option<StackFrame>>;
+-
+-    /// Gets a stacktrace from the current execution state.
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_StackTrace>
+-    fn stack_trace(&self, args: StackTraceArguments) -> anyhow::Result<StackTraceResponseBody>;
+-
+-    /// Gets the variables scope for a frame.
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Scopes>
+-    fn scopes(&self, frame_id: usize) -> anyhow::Result<ScopesInfo>;
+-
+-    /// Gets variables for the given frame
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Variables>
+-    fn variables(&self, frame_id: usize) -> anyhow::Result<VariablesInfo>;
+-
+-    /// Gets all child variables for the given access path in the given frame
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Variables>
+-    fn inspect_variable(
+-        &self,
+-        frame_id: usize,
+-        path: VariablePath,
+-    ) -> anyhow::Result<InspectVariableInfo>;
+-
+-    /// Resumes execution.
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Continue>
+-    fn continue_(&self) -> anyhow::Result<()>;
+-
+-    /// Continues execution until some condition.
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Next>
+-    /// <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_StepIn>
+-    /// <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_StepOut>
+-    fn step(&self, kind: StepKind) -> anyhow::Result<()>;
+-    /// Evaluates in expression in the context of the top-most frame.
+-    ///
+-    /// See <https://microsoft.github.io/debug-adapter-protocol/specification#Requests_Evaluate>
+-    fn evaluate(&self, expr: &str) -> anyhow::Result<EvaluateExprInfo>;
+-}
+-
+-#[derive(Debug, Clone, Hash, Eq, PartialEq)]
+-pub(crate) struct Breakpoint {
+-    span: FileSpan,
+-    condition: Option<String>,
+-}
+-
+-/// Breakpoints resolved to their spans.
+-#[derive(Debug)]
+-pub struct ResolvedBreakpoints(Vec<Option<Breakpoint>>);
+-
+-impl ResolvedBreakpoints {
+-    /// Converts resolved breakpoints to a SetBreakpointsResponseBody. The breakpoints should've been resolved from the corresponding SetBreakpointsRequest.
+-    pub fn to_response(&self) -> SetBreakpointsResponseBody {
+-        implementation::resolved_breakpoints_to_dap(self)
+-    }
+-}
+-
+-/// Resolves the breakpoints to their FileSpan if possible.
+-pub fn resolve_breakpoints(
+-    args: &SetBreakpointsArguments,
+-    ast: &AstModule,
+-) -> anyhow::Result<ResolvedBreakpoints> {
+-    implementation::resolve_breakpoints(args, ast)
+-}
+-
+-/// This is sort of the evaluation side of the DapAdapter. It's expected that these are on different threads
+-/// (the starlark evaluation is single-threaded, so certainly the DapAdapter itself doesn't do interesting
+-/// things there).
+-pub trait DapAdapterEvalHook: Debug + Send + 'static {
+-    /// Hooks the evaluator for this DapAdapter.
+-    fn add_dap_hooks(self: Box<Self>, eval: &mut Evaluator<'_, '_, '_>);
+-}
+-
+-/// The DAP capabilities that the adapter supports.
+-pub fn dap_capabilities() -> Capabilities {
+-    Capabilities {
+-        supports_configuration_done_request: Some(true),
+-        supports_evaluate_for_hovers: Some(true),
+-        supports_set_variable: Some(true),
+-        supports_step_in_targets_request: Some(true),
+-        supports_conditional_breakpoints: Some(true),
+-        ..Capabilities::default()
+-    }
+-}
+-
+-/// Creates a DapAdapter and corresponding DapAdapterEvalHook.
+-pub fn prepare_dap_adapter(
+-    client: Box<dyn DapAdapterClient>,
+-) -> (impl DapAdapter, impl DapAdapterEvalHook) {
+-    implementation::prepare_dap_adapter(client)
+-}
+diff --git c/starlark-0.14.3/src/debug/adapter/implementation.rs i/starlark-0.14.3/src/debug/adapter/implementation.rs
+deleted file mode 100644
+index a1a5d9f..0000000
+--- c/starlark-0.14.3/src/debug/adapter/implementation.rs
++++ /dev/null
+@@ -1,481 +0,0 @@
+-/*
+- * Copyright 2019 The Starlark in Rust Authors.
+- * Copyright (c) Facebook, Inc. and its affiliates.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     https://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-use std::collections::HashMap;
+-use std::fmt::Debug;
+-use std::sync::Arc;
+-use std::sync::Mutex;
+-use std::sync::atomic::AtomicUsize;
+-use std::sync::atomic::Ordering;
+-use std::sync::mpsc::Receiver;
+-use std::sync::mpsc::Sender;
+-use std::sync::mpsc::channel;
+-
+-use debugserver_types::*;
+-use dupe::Dupe;
+-use starlark_syntax::error::StarlarkResultExt;
+-use starlark_syntax::slice_vec_ext::SliceExt;
+-
+-use super::EvaluateExprInfo;
+-use super::InspectVariableInfo;
+-use super::PathSegment;
+-use super::VariablePath;
+-use crate::codemap::FileSpan;
+-use crate::codemap::FileSpanRef;
+-use crate::codemap::Span;
+-use crate::debug::DapAdapter;
+-use crate::debug::DapAdapterClient;
+-use crate::debug::DapAdapterEvalHook;
+-use crate::debug::ScopesInfo;
+-use crate::debug::StepKind;
+-use crate::debug::Variable;
+-use crate::debug::VariablesInfo;
+-use crate::debug::adapter::Breakpoint;
+-use crate::debug::adapter::ResolvedBreakpoints;
+-use crate::eval::BeforeStmtFuncDyn;
+-use crate::eval::Evaluator;
+-use crate::eval::runtime::before_stmt::BeforeStmtFunc;
+-use crate::syntax::AstModule;
+-use crate::syntax::Dialect;
+-use crate::values::Value;
+-
+-pub(crate) fn prepare_dap_adapter(
+-    client: Box<dyn DapAdapterClient>,
+-) -> (impl DapAdapter, impl DapAdapterEvalHook) {
+-    let (sender, receiver) = std::sync::mpsc::channel::<ToEvalMessage>();
+-    let state = Arc::new(SharedAdapterState {
+-        client,
+-        breakpoints: Arc::new(Mutex::new(BreakpointConfig::new())),
+-        disable_breakpoints: Arc::new(0usize.into()),
+-    });
+-
+-    (
+-        DapAdapterImpl {
+-            state: state.clone(),
+-            sender,
+-        },
+-        DapAdapterEvalHookImpl::new(state, receiver),
+-    )
+-}
+-
+-type ToEvalMessage = Box<dyn Fn(FileSpanRef, &mut Evaluator) -> Next + Send>;
+-
+-/// The DapAdapter allows
+-#[derive(Debug)]
+-struct DapAdapterImpl {
+-    state: Arc<SharedAdapterState>,
+-    sender: Sender<ToEvalMessage>,
+-}
+-
+-struct DapAdapterEvalHookImpl {
+-    state: Arc<SharedAdapterState>,
+-    receiver: Receiver<ToEvalMessage>,
+-    step: Option<(StepKind, usize)>,
+-}
+-
+-fn evaluate_expr<'v>(
+-    state: &SharedAdapterState,
+-    eval: &mut Evaluator<'v, '_, '_>,
+-    expr: String,
+-) -> anyhow::Result<Value<'v>> {
+-    // We don't want to trigger breakpoints during an evaluate,
+-    // not least because we currently don't allow reenterant evaluate
+-    state.disable_breakpoints.fetch_add(1, Ordering::SeqCst);
+-    // Don't use `?`, we need to reset disable_breakpoints.
+-    let ast = AstModule::parse("interactive", expr, &Dialect::AllOptionsInternal);
+-    // This technically loses structured access to the diagnostic information. However, it's
+-    // completely unused, so there's not much point in converting all of this code to using
+-    // `starlark::Error`, only for buck2 to then go and blindly turn it into a `anyhow::Error`
+-    // anyway.
+-    let res = ast
+-        .and_then(|ast| eval.eval_statements(ast))
+-        .into_anyhow_result();
+-    state.disable_breakpoints.fetch_sub(1, Ordering::SeqCst);
+-    res
+-}
+-
+-impl<'e> BeforeStmtFuncDyn<'e> for DapAdapterEvalHookImpl {
+-    fn call<'v>(
+-        &mut self,
+-        span_loc: FileSpanRef,
+-        continued: bool,
+-        eval: &mut Evaluator<'v, '_, 'e>,
+-    ) -> crate::Result<()> {
+-        // The debug adapter should only break on the "initial" instruction that
+-        // makes up any given statement. "Continued" instructions are part of
+-        // the still-executing/previous statement, and should be ignored.
+-        if continued {
+-            return Ok(());
+-        }
+-
+-        let stop = if self.state.disable_breakpoints.load(Ordering::SeqCst) > 0 {
+-            false
+-        } else {
+-            let breaks = self.state.breakpoints.lock().unwrap();
+-            let breakpoint = breaks.at(span_loc);
+-            match breakpoint {
+-                Some(Breakpoint {
+-                    condition: Some(condition),
+-                    ..
+-                }) => match evaluate_expr(&self.state, eval, condition.to_owned()) {
+-                    Ok(v) => v.to_bool(),
+-                    Err(_) => {
+-                        // If failed to evaluate the condition, stop.
+-                        // TODO(nga): print the error.
+-                        true
+-                    }
+-                },
+-                Some(..) => true,
+-                None => false,
+-            }
+-        };
+-
+-        let step_stop = match self.step {
+-            None => false,
+-            Some((StepKind::Into, _)) => true,
+-            // These aren't quite right because we only get called before statements and so we could
+-            // return from the current function and be in an expression that then calls another function
+-            // without hitting a new statement in the outer function.
+-            Some((StepKind::Over, stack_size)) => eval.call_stack_count() <= stack_size,
+-            Some((StepKind::Out, stack_size)) => eval.call_stack_count() < stack_size,
+-        };
+-
+-        if stop || step_stop {
+-            self.step = None;
+-            self.state.client.event_stopped()?;
+-            loop {
+-                let msg = self.receiver.recv();
+-                match msg.map(|msg| msg(span_loc, eval)) {
+-                    Ok(Next::Continue) => break,
+-                    Ok(Next::Step(kind)) => {
+-                        self.step = Some((kind, eval.call_stack_count()));
+-                        break;
+-                    }
+-                    Ok(Next::RemainPaused) => {}
+-                    Err(..) => {
+-                        // DapAdapter has been dropped so we'll continue.
+-                        break;
+-                    }
+-                }
+-            }
+-        }
+-        Ok(())
+-    }
+-}
+-
+-impl Debug for DapAdapterEvalHookImpl {
+-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        f.debug_struct("DapAdapterEvaluationWrapper").finish()
+-    }
+-}
+-
+-impl DapAdapterEvalHookImpl {
+-    fn new(state: Arc<SharedAdapterState>, receiver: Receiver<ToEvalMessage>) -> Self {
+-        Self {
+-            state,
+-            receiver,
+-            step: None,
+-        }
+-    }
+-}
+-
+-impl DapAdapterEvalHook for DapAdapterEvalHookImpl {
+-    fn add_dap_hooks(self: Box<Self>, eval: &mut Evaluator<'_, '_, '_>) {
+-        eval.before_stmt_for_dap(BeforeStmtFunc::from_dyn(self as _));
+-    }
+-}
+-
+-#[derive(Debug)]
+-struct BreakpointConfig {
+-    // maps a source filename to the breakpoint spans for the file
+-    breakpoints: HashMap<String, HashMap<Span, Breakpoint>>,
+-}
+-
+-impl BreakpointConfig {
+-    fn new() -> Self {
+-        Self {
+-            breakpoints: HashMap::new(),
+-        }
+-    }
+-
+-    fn at(&self, span_loc: FileSpanRef) -> Option<&Breakpoint> {
+-        self.breakpoints
+-            .get(span_loc.filename())
+-            .and_then(|file_breaks| file_breaks.get(&span_loc.span))
+-    }
+-
+-    fn set_breakpoints(
+-        &mut self,
+-        source: &str,
+-        breakpoints: &ResolvedBreakpoints,
+-    ) -> anyhow::Result<()> {
+-        if breakpoints.0.is_empty() {
+-            self.breakpoints.remove(source);
+-        } else {
+-            self.breakpoints.insert(
+-                source.to_owned(),
+-                breakpoints
+-                    .0
+-                    .iter()
+-                    .filter_map(|x| x.clone())
+-                    .map(|x| (x.span.span, x))
+-                    .collect(),
+-            );
+-        }
+-        Ok(())
+-    }
+-}
+-
+-#[derive(Debug)]
+-struct SharedAdapterState {
+-    client: Box<dyn DapAdapterClient>,
+-    // These breakpoints must all match statements as per before_stmt.
+-    // Those values for which we abort the execution.
+-    breakpoints: Arc<Mutex<BreakpointConfig>>,
+-    // Set while we are doing evaluate calls (>= 1 means disable)
+-    disable_breakpoints: Arc<AtomicUsize>,
+-}
+-
+-#[derive(Debug, Clone, Copy, Dupe)]
+-enum Next {
+-    Continue,
+-    RemainPaused,
+-    Step(StepKind),
+-}
+-
+-fn convert_frame(id: usize, name: String, location: Option<FileSpan>) -> StackFrame {
+-    let mut s = StackFrame {
+-        id: id as i64,
+-        name,
+-        column: 0,
+-        line: 0,
+-        end_column: None,
+-        end_line: None,
+-        module_id: None,
+-        presentation_hint: None,
+-        source: None,
+-    };
+-    if let Some(loc) = location {
+-        let span = loc.resolve_span();
+-        s.line = span.begin.line as i64 + 1;
+-        s.column = span.begin.column as i64 + 1;
+-        s.end_line = Some(span.end.line as i64 + 1);
+-        s.end_column = Some(span.end.column as i64 + 1);
+-        s.source = Some(Source {
+-            path: Some(loc.filename().to_owned()),
+-            ..Source::default()
+-        })
+-    }
+-    s
+-}
+-
+-impl DapAdapter for DapAdapterImpl {
+-    fn set_breakpoints(
+-        &self,
+-        source: &str,
+-        breakpoints: &ResolvedBreakpoints,
+-    ) -> anyhow::Result<()> {
+-        self.state
+-            .breakpoints
+-            .lock()
+-            .unwrap()
+-            .set_breakpoints(source, breakpoints)
+-    }
+-
+-    fn top_frame(&self) -> anyhow::Result<Option<StackFrame>> {
+-        self.with_ctx(Box::new(|span, eval| {
+-            let frame = eval.call_stack_top_frame();
+-            let name = frame.map_or("".to_owned(), |v| v.name);
+-            Ok(Some(convert_frame(0, name, Some(span.to_file_span()))))
+-        }))?
+-    }
+-
+-    fn stack_trace(&self, _: StackTraceArguments) -> anyhow::Result<StackTraceResponseBody> {
+-        // Our model of a Frame and the debugger model are a bit different.
+-        // We record the location of the call, but DAP wants the location we are at.
+-        // We also have them in the wrong order
+-        self.with_ctx(Box::new(|span, eval| {
+-            let frames = eval.call_stack().into_frames();
+-            let mut next = Some(span.to_file_span());
+-            let mut res = Vec::with_capacity(frames.len() + 1);
+-            for (i, x) in frames.iter().rev().enumerate() {
+-                res.push(convert_frame(i, x.name.clone(), next));
+-                next = x.location.dupe();
+-            }
+-            res.push(convert_frame(frames.len(), "Root".to_owned(), next));
+-            Ok(StackTraceResponseBody {
+-                total_frames: Some(res.len() as i64),
+-                stack_frames: res,
+-            })
+-        }))?
+-    }
+-
+-    fn scopes(&self, frame_id: usize) -> anyhow::Result<ScopesInfo> {
+-        self.with_ctx(Box::new(move |_, eval| {
+-            let vars = eval.local_variables_at_frame(frame_id);
+-            Ok(ScopesInfo {
+-                num_locals: vars.len(),
+-            })
+-        }))?
+-    }
+-
+-    fn variables(&self, frame_id: usize) -> anyhow::Result<VariablesInfo> {
+-        self.with_ctx(Box::new(move |_, eval| {
+-            let vars = eval.local_variables_at_frame(frame_id);
+-            Ok(VariablesInfo {
+-                locals: vars
+-                    .into_iter()
+-                    .map(|(name, value)| Variable::from_value(PathSegment::Attr(name), value))
+-                    .collect(),
+-            })
+-        }))?
+-    }
+-
+-    fn inspect_variable(
+-        &self,
+-        frame_id: usize,
+-        path: VariablePath,
+-    ) -> anyhow::Result<InspectVariableInfo> {
+-        let state = self.state.dupe();
+-        self.with_ctx(Box::new(move |_span, eval| {
+-            let access_path = &path.access_path;
+-            let mut value = match &path.scope {
+-                super::Scope::Local(name) => {
+-                    let mut vars = eval.local_variables_at_frame(frame_id);
+-                    // since vars is owned within this closure scope we can just remove value from the map
+-                    // obtaining owned variable as the rest of the map will be dropped anyway
+-                    vars.shift_remove(name).ok_or_else(|| {
+-                        anyhow::Error::msg(format!("Local variable {name} not found"))
+-                    })
+-                }
+-                super::Scope::Expr(expr) => {
+-                    if frame_id != 0 {
+-                        return Err(anyhow::anyhow!(
+-                            "Expression evaluation is only supported in the top-level frame"
+-                        ));
+-                    }
+-                    evaluate_expr(&state, eval, expr.to_owned())
+-                }
+-            }?;
+-
+-            for p in access_path.iter() {
+-                value = p.get(&value, eval.heap()).into_anyhow_result()?;
+-            }
+-            InspectVariableInfo::try_from_value(value, eval.heap()).into_anyhow_result()
+-        }))?
+-    }
+-
+-    fn continue_(&self) -> anyhow::Result<()> {
+-        self.inject_next(Next::Continue)
+-    }
+-
+-    fn step(&self, kind: StepKind) -> anyhow::Result<()> {
+-        self.inject_next(Next::Step(kind))
+-    }
+-
+-    fn evaluate(&self, expr: &str) -> anyhow::Result<EvaluateExprInfo> {
+-        let state = self.state.dupe();
+-        let expression = expr.to_owned();
+-        self.with_ctx(Box::new(move |_, eval| {
+-            match evaluate_expr(&state, eval, expression.clone()) {
+-                Err(e) => Err(e),
+-                Ok(v) => Ok(EvaluateExprInfo::from_value(&v)),
+-            }
+-        }))?
+-    }
+-}
+-
+-impl DapAdapterImpl {
+-    fn inject<T: 'static + Send>(
+-        &self,
+-        f: Box<dyn Fn(FileSpanRef, &mut Evaluator) -> (Next, T) + Send>,
+-    ) -> anyhow::Result<T> {
+-        let (sender, receiver) = channel();
+-        self.sender
+-            .send(Box::new(move |span, eval| {
+-                let (next, res) = f(span, eval);
+-                // If the receiver was dropped (e.g. the caller gave up), the send fails;
+-                // discard the resulting SendError so the eval loop still proceeds normally.
+-                drop(sender.send(res));
+-                next
+-            }))
+-            .map_err(|_| {
+-                anyhow::anyhow!("Starlark debug session is no longer active (eval loop ended)")
+-            })?;
+-        receiver.recv().map_err(|_| {
+-            anyhow::anyhow!(
+-                "Starlark debug session ended before responding (eval loop dropped without invoking command)"
+-            )
+-        })
+-    }
+-
+-    fn inject_next(&self, next: Next) -> anyhow::Result<()> {
+-        self.inject(Box::new(move |_, _| (next, ())))
+-    }
+-
+-    fn with_ctx<T: 'static + Send>(
+-        &self,
+-        f: Box<dyn Fn(FileSpanRef, &mut Evaluator) -> T + Send>,
+-    ) -> anyhow::Result<T> {
+-        self.inject(Box::new(move |span, eval| {
+-            (Next::RemainPaused, f(span, eval))
+-        }))
+-    }
+-}
+-
+-pub(crate) fn breakpoint(verified: bool) -> debugserver_types::Breakpoint {
+-    debugserver_types::Breakpoint {
+-        column: None,
+-        end_column: None,
+-        end_line: None,
+-        id: None,
+-        line: None,
+-        message: None,
+-        source: None,
+-        verified,
+-    }
+-}
+-
+-pub(crate) fn resolve_breakpoints(
+-    args: &SetBreakpointsArguments,
+-    ast: &AstModule,
+-) -> anyhow::Result<ResolvedBreakpoints> {
+-    let poss: HashMap<usize, FileSpan> = ast
+-        .stmt_locations()
+-        .iter()
+-        .map(|span| (span.resolve_span().begin.line, span.dupe()))
+-        .collect();
+-    Ok(ResolvedBreakpoints(args.breakpoints.as_ref().map_or(
+-        Vec::new(),
+-        |v| {
+-            v.map(|x| {
+-                poss.get(&(x.line as usize - 1)).map(|span| Breakpoint {
+-                    span: span.clone(),
+-                    condition: x.condition.clone(),
+-                })
+-            })
+-        },
+-    )))
+-}
+-
+-pub(crate) fn resolved_breakpoints_to_dap(
+-    breakpoints: &ResolvedBreakpoints,
+-) -> SetBreakpointsResponseBody {
+-    SetBreakpointsResponseBody {
+-        breakpoints: breakpoints.0.map(|x| breakpoint(x.is_some())),
+-    }
+-}
+diff --git c/starlark-0.14.3/src/debug/adapter/tests.rs i/starlark-0.14.3/src/debug/adapter/tests.rs
+deleted file mode 100644
+index 2a05e5e..0000000
+--- c/starlark-0.14.3/src/debug/adapter/tests.rs
++++ /dev/null
+@@ -1,837 +0,0 @@
+-/*
+- * Copyright 2019 The Starlark in Rust Authors.
+- * Copyright (c) Facebook, Inc. and its affiliates.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     https://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-#[cfg(test)]
+-mod t {
+-    use std::collections::HashMap;
+-    use std::hint;
+-    use std::sync::Arc;
+-    use std::sync::atomic::AtomicUsize;
+-    use std::sync::atomic::Ordering;
+-    use std::thread;
+-    use std::thread::ScopedJoinHandle;
+-    use std::time::Duration;
+-    use std::time::Instant;
+-
+-    use debugserver_types::*;
+-    use dupe::Dupe;
+-
+-    use crate::assert::test_functions;
+-    use crate::debug::DapAdapter;
+-    use crate::debug::DapAdapterClient;
+-    use crate::debug::DapAdapterEvalHook;
+-    use crate::debug::StepKind;
+-    use crate::debug::VariablePath;
+-    use crate::debug::adapter::implementation::prepare_dap_adapter;
+-    use crate::debug::adapter::implementation::resolve_breakpoints;
+-    use crate::environment::GlobalsBuilder;
+-    use crate::environment::Module;
+-    use crate::eval::Evaluator;
+-    use crate::eval::ReturnFileLoader;
+-    use crate::syntax::AstModule;
+-    use crate::syntax::Dialect;
+-    use crate::values::OwnedFrozenValue;
+-    use crate::values::layout::heap::heap_type::StarlarkTestHeapName;
+-    use crate::wasm::is_wasm;
+-
+-    #[derive(Debug)]
+-    struct Client {
+-        controller: BreakpointController,
+-    }
+-
+-    impl Client {
+-        pub fn new(controller: BreakpointController) -> Self {
+-            Self { controller }
+-        }
+-    }
+-
+-    impl DapAdapterClient for Client {
+-        fn event_stopped(&self) -> crate::Result<()> {
+-            println!("stopped!");
+-            self.controller.eval_stopped()
+-        }
+-    }
+-
+-    #[derive(Debug, Clone, Dupe)]
+-    struct BreakpointController {
+-        /// The number of breakpoint hits or 999999 if cancelled.
+-        breakpoints_hit: Arc<AtomicUsize>,
+-    }
+-
+-    impl BreakpointController {
+-        fn new() -> Self {
+-            Self {
+-                breakpoints_hit: Arc::new(AtomicUsize::new(0)),
+-            }
+-        }
+-
+-        fn get_client(&self) -> Box<dyn DapAdapterClient> {
+-            Box::new(Client::new(self.dupe()))
+-        }
+-
+-        fn eval_stopped(&self) -> crate::Result<()> {
+-            loop {
+-                let breakpoints_hit = self.breakpoints_hit.load(Ordering::SeqCst);
+-                if breakpoints_hit == 999999 {
+-                    eprintln!("eval_stopped: cancelled");
+-                    return Err(anyhow::anyhow!("cancelled").into());
+-                }
+-                if self.breakpoints_hit.compare_exchange(
+-                    breakpoints_hit,
+-                    breakpoints_hit + 1,
+-                    Ordering::SeqCst,
+-                    Ordering::SeqCst,
+-                ) == Ok(breakpoints_hit)
+-                {
+-                    return Ok(());
+-                }
+-            }
+-        }
+-
+-        fn wait_for_eval_stopped(&self, breakpoint_count: usize, timeout: Duration) {
+-            let now = Instant::now();
+-            loop {
+-                let breakpoints_hit = self.breakpoints_hit.load(Ordering::SeqCst);
+-                assert_ne!(breakpoints_hit, 999999, "cancelled");
+-                assert!(breakpoints_hit <= breakpoint_count);
+-                if breakpoints_hit == breakpoint_count {
+-                    break;
+-                }
+-                if now.elapsed() > timeout {
+-                    panic!("didn't hit expected breakpoint");
+-                }
+-                hint::spin_loop();
+-            }
+-        }
+-    }
+-
+-    struct BreakpointControllerDropGuard {
+-        controller: BreakpointController,
+-    }
+-
+-    impl Drop for BreakpointControllerDropGuard {
+-        fn drop(&mut self) {
+-            eprintln!("dropping controller");
+-            self.controller
+-                .breakpoints_hit
+-                .store(999999, Ordering::SeqCst);
+-        }
+-    }
+-
+-    fn breakpoint(line: i64, condition: Option<&str>) -> SourceBreakpoint {
+-        SourceBreakpoint {
+-            column: None,
+-            condition: condition.map(|v| v.to_owned()),
+-            hit_condition: None,
+-            line,
+-            log_message: None,
+-        }
+-    }
+-
+-    fn breakpoints_args(path: &str, lines: &[(i64, Option<&str>)]) -> SetBreakpointsArguments {
+-        SetBreakpointsArguments {
+-            breakpoints: Some(
+-                lines
+-                    .iter()
+-                    .map(|(line, condition)| breakpoint(*line, condition.as_deref()))
+-                    .collect(),
+-            ),
+-            lines: None,
+-            source: Source {
+-                adapter_data: None,
+-                checksums: None,
+-                name: None,
+-                origin: None,
+-                path: Some(path.to_owned()),
+-                presentation_hint: None,
+-                source_reference: None,
+-                sources: None,
+-            },
+-            source_modified: None,
+-        }
+-    }
+-
+-    fn eval_with_hook(
+-        ast: AstModule,
+-        hook: Box<dyn DapAdapterEvalHook>,
+-    ) -> crate::Result<OwnedFrozenValue> {
+-        let modules = HashMap::new();
+-        let loader = ReturnFileLoader { modules: &modules };
+-        let globals = GlobalsBuilder::extended().with(test_functions).build();
+-        Module::with_temp_heap(|env| {
+-            let res = {
+-                let mut eval = Evaluator::new(&env);
+-                hook.add_dap_hooks(&mut eval);
+-                eval.set_loader(&loader);
+-                eval.eval_module(ast, &globals)?
+-            };
+-
+-            env.set("_", res);
+-            Ok(env
+-                .freeze_named(StarlarkTestHeapName::frozen_heap_name())
+-                .expect("error freezing module")
+-                .get("_")
+-                .unwrap())
+-        })
+-    }
+-
+-    fn join_timeout<T>(waiting: ScopedJoinHandle<T>, timeout: Duration) -> T {
+-        let start = Instant::now();
+-        while !waiting.is_finished() {
+-            if start.elapsed() > timeout {
+-                panic!();
+-            }
+-        }
+-        waiting.join().unwrap()
+-    }
+-
+-    static TIMEOUT: Duration = Duration::from_secs(10);
+-
+-    fn dap_test_template<'env, F, R>(f: F) -> crate::Result<R>
+-    where
+-        F: for<'scope> FnOnce(
+-            &'scope thread::Scope<'scope, 'env>,
+-            BreakpointController,
+-            Box<dyn DapAdapter>,
+-            Box<dyn DapAdapterEvalHook>,
+-        ) -> crate::Result<R>,
+-    {
+-        let controller = BreakpointController::new();
+-
+-        let _guard = BreakpointControllerDropGuard {
+-            controller: controller.dupe(),
+-        };
+-
+-        let (adapter, eval_hook) = prepare_dap_adapter(controller.get_client());
+-        thread::scope(|s| f(s, controller, Box::new(adapter), Box::new(eval_hook)))
+-    }
+-
+-    #[test]
+-    fn test_continue_after_eval_hook_drop_returns_error() -> crate::Result<()> {
+-        let controller = BreakpointController::new();
+-        let (adapter, eval_hook) = prepare_dap_adapter(controller.get_client());
+-
+-        drop(eval_hook);
+-
+-        let err = adapter.continue_().unwrap_err().to_string();
+-        assert!(
+-            err.contains("no longer active"),
+-            "Expected error to indicate session is no longer active, got: {err}"
+-        );
+-
+-        Ok(())
+-    }
+-
+-    #[test]
+-    fn test_breakpoint() -> crate::Result<()> {
+-        if is_wasm() {
+-            // `thread::scope` doesn't work in wasm.
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-x = [1, 2, 3]
+-print(x)
+-        ";
+-        dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(3, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            // TODO(cjhopman): we currently hit breakpoints on top-level statements twice (once for the gc bytecode, once for the actual statement).
+-            adapter.continue_()?;
+-            controller.wait_for_eval_stopped(2, TIMEOUT);
+-
+-            adapter.continue_()?;
+-
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_breakpoint_with_failing_condition() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-x = [1, 2, 3]
+-print(x)
+-        ";
+-        dap_test_template(|s, _, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(3, Some("5 in x"))]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_breakpoint_with_passing_condition() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-x = [1, 2, 3]
+-print(x)
+-        ";
+-        dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(3, Some("2 in x"))]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            adapter.continue_()?;
+-            // TODO(cjhopman): we currently hit breakpoints on top-level statements twice (once for the gc bytecode, once for the actual statement).
+-            controller.wait_for_eval_stopped(2, TIMEOUT);
+-            adapter.continue_()?;
+-
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_step_over() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def adjust(y):
+-    y[0] += 1
+-    y[1] += 1 # line 4
+-    y[2] += 1
+-x = [1, 2, 3]
+-adjust(x) # line 7
+-adjust(x)
+-print(x)
+-        ";
+-        dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(7, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            // TODO(cjhopman): we currently hit breakpoints on top-level statements twice (once for the gc bytecode, once for the actual statement).
+-            adapter.continue_()?;
+-            controller.wait_for_eval_stopped(2, TIMEOUT);
+-
+-            assert_eq!("1", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("2", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("3", adapter.evaluate("x[2]")?.result);
+-            adapter.step(StepKind::Over)?;
+-            controller.wait_for_eval_stopped(3, TIMEOUT);
+-            assert_eq!("2", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("3", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("4", adapter.evaluate("x[2]")?.result);
+-
+-            // TODO(cjhopman): we currently hit breakpoints on top-level statements twice (once for the gc bytecode, once for the actual statement).
+-            adapter.step(StepKind::Over)?;
+-            controller.wait_for_eval_stopped(4, TIMEOUT);
+-            adapter.step(StepKind::Over)?;
+-            controller.wait_for_eval_stopped(5, TIMEOUT);
+-            assert_eq!("3", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("4", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("5", adapter.evaluate("x[2]")?.result);
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_step_into() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def adjust(y):
+-    y[0] += 1
+-    y[1] += 1 # line 4
+-    y[2] += 1
+-x = [1, 2, 3]
+-adjust(x) # line 7
+-adjust(x)
+-print(x)
+-        ";
+-        dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(7, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            // TODO(cjhopman): we currently hit breakpoints on top-level statements twice (once for the gc bytecode, once for the actual statement).
+-            adapter.continue_()?;
+-            controller.wait_for_eval_stopped(2, TIMEOUT);
+-
+-            assert_eq!("1", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("2", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("3", adapter.evaluate("x[2]")?.result);
+-
+-            // into adjust
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(3, TIMEOUT);
+-            assert_eq!("1", adapter.evaluate("y[0]")?.result);
+-            assert_eq!("2", adapter.evaluate("y[1]")?.result);
+-            assert_eq!("3", adapter.evaluate("y[2]")?.result);
+-
+-            // into should go to next line
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(4, TIMEOUT);
+-            assert_eq!("2", adapter.evaluate("y[0]")?.result);
+-            assert_eq!("2", adapter.evaluate("y[1]")?.result);
+-            assert_eq!("3", adapter.evaluate("y[2]")?.result);
+-
+-            // two more intos should get us out of the function call
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(5, TIMEOUT);
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(6, TIMEOUT);
+-            assert_eq!("2", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("3", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("4", adapter.evaluate("x[2]")?.result);
+-
+-            // and once more back into the function
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(7, TIMEOUT);
+-
+-            // TODO(cjhopman): unfortunately, gc being marked as statements causes us to need to step_into again.
+-            adapter.step(StepKind::Into)?;
+-            controller.wait_for_eval_stopped(8, TIMEOUT);
+-
+-            assert_eq!("2", adapter.evaluate("y[0]")?.result);
+-            assert_eq!("3", adapter.evaluate("y[1]")?.result);
+-            assert_eq!("4", adapter.evaluate("y[2]")?.result);
+-
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_step_out() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def adjust(y):
+-    y[0] += 1
+-    y[1] += 1 # line 4
+-    y[2] += 1
+-x = [1, 2, 3]
+-adjust(x) # line 7
+-adjust(x)
+-print(x)
+-        ";
+-        dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(4, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            // should break on the first time hitting line 4
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            assert_eq!("2", adapter.evaluate("y[0]")?.result);
+-            assert_eq!("2", adapter.evaluate("y[1]")?.result);
+-            assert_eq!("3", adapter.evaluate("y[2]")?.result);
+-
+-            // step out should take us to line 8
+-            adapter.step(StepKind::Out)?;
+-            controller.wait_for_eval_stopped(2, TIMEOUT);
+-            assert_eq!("2", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("3", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("4", adapter.evaluate("x[2]")?.result);
+-
+-            // step out should actually hit the breakpoint at 4 first (before getting out)
+-            adapter.step(StepKind::Out)?;
+-            controller.wait_for_eval_stopped(3, TIMEOUT);
+-            assert_eq!("3", adapter.evaluate("y[0]")?.result);
+-            assert_eq!("3", adapter.evaluate("y[1]")?.result);
+-            assert_eq!("4", adapter.evaluate("y[2]")?.result);
+-
+-            // step out should get out to the print
+-            adapter.step(StepKind::Out)?;
+-            controller.wait_for_eval_stopped(4, TIMEOUT);
+-            assert_eq!("3", adapter.evaluate("x[0]")?.result);
+-            assert_eq!("4", adapter.evaluate("x[1]")?.result);
+-            assert_eq!("5", adapter.evaluate("x[2]")?.result);
+-
+-            // one more out should be equivalent to continue
+-            adapter.step(StepKind::Out)?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            Ok(())
+-        })
+-    }
+-
+-    #[test]
+-    fn test_local_variables() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def do():
+-    a = struct(
+-        f1 = \"1\",
+-        f2 = 123,
+-    )
+-    arr = [1, 2, 3, 4, 6, \"234\", 123.32]
+-    t = (1, 2)
+-    d = dict(a = 1, b = \"2\")
+-    empty_dict = {}
+-    empty_list = []
+-    empty_tuple = ()
+-    return d # line 13
+-print(do())
+-        ";
+-        let result = dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(13, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            let result = adapter.variables(0);
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            result.map_err(crate::Error::from)
+-        })?;
+-        // It's easier to handle errors outside of thread::scope block as the test is quite flaky
+-        // and hangs in case error propagates
+-        assert_eq!(
+-            vec![
+-                ("a".to_owned(), String::from("<type:struct, size=2>"), true),
+-                ("arr".to_owned(), String::from("<list, size=7>"), true),
+-                ("t".to_owned(), String::from("<tuple, size=2>"), true),
+-                ("d".to_owned(), String::from("<dict, size=2>"), true),
+-                ("empty_dict".to_owned(), String::from("{}"), false),
+-                ("empty_list".to_owned(), String::from("[]"), false),
+-                ("empty_tuple".to_owned(), String::from("()"), false),
+-            ],
+-            result
+-                .locals
+-                .into_iter()
+-                .map(|v| (v.name.to_string(), v.value, v.has_children))
+-                .collect::<Vec<_>>()
+-        );
+-
+-        Ok(())
+-    }
+-
+-    #[test]
+-    fn test_inspect_variables() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def do():
+-    a = struct(
+-        f1 = \"1\",
+-        f2 = 123,
+-    )
+-    arr = [1, 2, 3, 4, 6, \"234\", 123.32]
+-    t = (1, 2)
+-    d = dict(a = 1, b = \"2\")
+-    empty_dict = {}
+-    empty_list = []
+-    empty_tuple = ()
+-    return d # line 13
+-print(do())
+-        ";
+-        let result = dap_test_template(|s, controller, adapter, eval_hook| {
+-            let mut result = Vec::new();
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(13, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            result.extend([
+-                adapter.inspect_variable(0, VariablePath::new_local("a")),
+-                adapter.inspect_variable(0, VariablePath::new_local("arr")),
+-                adapter.inspect_variable(0, VariablePath::new_local("t")),
+-                adapter.inspect_variable(0, VariablePath::new_local("d")),
+-            ]);
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            crate::Result::Ok(result)
+-        })?
+-        .into_iter()
+-        .collect::<anyhow::Result<Vec<_>>>()?;
+-
+-        // It's easier to handle errors outside of thread::scope block as the test is quite flaky
+-        // and hangs in case error propagates
+-
+-        assert_variable("f1", "1", false, &result[0].sub_values[0]);
+-        assert_variable("f2", "123", false, &result[0].sub_values[1]);
+-        assert_variable("0", "1", false, &result[1].sub_values[0]);
+-        assert_variable("5", "234", false, &result[1].sub_values[5]);
+-        assert_variable("0", "1", false, &result[2].sub_values[0]);
+-        assert_variable("1", "2", false, &result[2].sub_values[1]);
+-        assert_variable("\"a\"", "1", false, &result[3].sub_values[0]);
+-        assert_variable("\"b\"", "2", false, &result[3].sub_values[1]);
+-        Ok(())
+-    }
+-
+-    #[test]
+-    fn test_evaluate_expression() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "
+-def do():
+-    s = struct(
+-        inner = struct(
+-            inner = struct(
+-                value = \"more_inner\"
+-            ),
+-            value = \"inner\",
+-            arr = [dict(a = 1, b = \"2\"), 1337]
+-        )
+-    )
+-    return s # line 12
+-print(do())
+-        ";
+-        let result = dap_test_template(|s, controller, adapter, eval_hook| {
+-            let mut result = Vec::new();
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(12, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-            result.extend([
+-                adapter.evaluate("s.inner.value"),
+-                adapter.evaluate("s.inner.inner.value"),
+-                adapter.evaluate("s.inner.arr[0]"),
+-                adapter.evaluate("s.inner.arr[0][\"a\"]"),
+-                adapter.evaluate("s.inner.arr[1]"),
+-            ]);
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-            crate::Result::Ok(result)
+-        })?
+-        .into_iter()
+-        .collect::<anyhow::Result<Vec<_>>>()?;
+-
+-        // It's easier to handle errors outside of thread::scope block as the test is quite flaky
+-        // and hangs in case error propagates
+-        assert_eq!(
+-            vec![
+-                ("inner", false),
+-                ("more_inner", false),
+-                ("<dict, size=2>", true),
+-                ("1", false),
+-                ("1337", false),
+-            ],
+-            result
+-                .iter()
+-                .map(|v| (v.result.as_str(), v.has_children))
+-                .collect::<Vec<_>>()
+-        );
+-
+-        Ok(())
+-    }
+-
+-    #[test]
+-    fn test_stack_trace() -> crate::Result<()> {
+-        if is_wasm() {
+-            return Ok(());
+-        }
+-
+-        let file_contents = "\
+-def inner(z):
+-    return z + 1
+-
+-def middle(y):
+-    return inner(y * 2)
+-
+-def outer(x):
+-    return middle(x + 1)
+-
+-outer(5)
+-";
+-        let result = dap_test_template(|s, controller, adapter, eval_hook| {
+-            let ast = AstModule::parse(
+-                "test.bzl",
+-                file_contents.to_owned(),
+-                &Dialect::AllOptionsInternal,
+-            )?;
+-            let breakpoints =
+-                resolve_breakpoints(&breakpoints_args("test.bzl", &[(2, None)]), &ast)?;
+-            adapter.set_breakpoints("test.bzl", &breakpoints)?;
+-            let eval_result =
+-                s.spawn(move || -> crate::Result<_> { eval_with_hook(ast, eval_hook) });
+-            controller.wait_for_eval_stopped(1, TIMEOUT);
+-
+-            let stack = adapter.stack_trace(StackTraceArguments {
+-                thread_id: 0,
+-                start_frame: None,
+-                levels: None,
+-                format: None,
+-            })?;
+-
+-            let scopes_0 = adapter.scopes(0)?;
+-            let scopes_1 = adapter.scopes(1)?;
+-            let scopes_2 = adapter.scopes(2)?;
+-
+-            let vars_0 = adapter.variables(0)?;
+-            let vars_1 = adapter.variables(1)?;
+-            let vars_2 = adapter.variables(2)?;
+-
+-            adapter.continue_()?;
+-            join_timeout(eval_result, TIMEOUT)?;
+-
+-            crate::Result::Ok((stack, scopes_0, scopes_1, scopes_2, vars_0, vars_1, vars_2))
+-        })?;
+-
+-        let (stack, scopes_0, scopes_1, scopes_2, vars_0, vars_1, vars_2) = result;
+-
+-        // Verify stack frames: inner, middle, outer, Root
+-        assert_eq!(Some(4), stack.total_frames.map(|v| v as usize));
+-        assert_eq!(4, stack.stack_frames.len());
+-        assert_eq!("inner", stack.stack_frames[0].name);
+-        assert_eq!(2, stack.stack_frames[0].line);
+-        assert_eq!("middle", stack.stack_frames[1].name);
+-        assert_eq!("outer", stack.stack_frames[2].name);
+-        assert_eq!("Root", stack.stack_frames[3].name);
+-
+-        // Verify scopes: num_locals for each frame
+-        assert_eq!(1, scopes_0.num_locals); // inner: z
+-        assert_eq!(1, scopes_1.num_locals); // middle: y
+-        assert_eq!(1, scopes_2.num_locals); // outer: x
+-
+-        // Verify variables in each frame
+-        assert_eq!(1, vars_0.locals.len());
+-        assert_eq!("z", vars_0.locals[0].name.to_string());
+-        assert_eq!("12", vars_0.locals[0].value); // (5+1)*2
+-
+-        assert_eq!(1, vars_1.locals.len());
+-        assert_eq!("y", vars_1.locals[0].name.to_string());
+-        assert_eq!("6", vars_1.locals[0].value); // 5+1
+-
+-        assert_eq!(1, vars_2.locals.len());
+-        assert_eq!("x", vars_2.locals[0].name.to_string());
+-        assert_eq!("5", vars_2.locals[0].value);
+-
+-        Ok(())
+-    }
+-
+-    fn assert_variable(
+-        name: &str,
+-        value: &str,
+-        has_children: bool,
+-        var: &crate::debug::adapter::Variable,
+-    ) {
+-        assert_eq!(
+-            (name.to_owned(), value, has_children),
+-            (var.name.to_string(), var.value.as_str(), var.has_children)
+-        );
+-    }
+-
+-    #[test]
+-    pub fn test_truncate_string() {
+-        assert_eq!(
+-            "Hello",
+-            crate::debug::adapter::Variable::truncate_string("Hello".to_owned(), 10)
+-        );
+-        assert_eq!(
+-            "Hello",
+-            crate::debug::adapter::Variable::truncate_string("Hello".to_owned(), 5)
+-        );
+-        assert_eq!(
+-            "Hello, ...(truncated)",
+-            // A string that should be truncated at a character boundary
+-            crate::debug::adapter::Variable::truncate_string("Hello, 世界".to_owned(), 7)
+-        );
+-        assert_eq!(
+-            "Hello, ...(truncated)",
+-            // A string that would be truncated within a multi-byte character
+-            crate::debug::adapter::Variable::truncate_string("Hello, 世界".to_owned(), 8)
+-        );
+-        assert_eq!(
+-            "Hello, ...(truncated)",
+-            // A string that should be truncated just before a multi-byte character
+-            crate::debug::adapter::Variable::truncate_string("Hello, 世界".to_owned(), 9)
+-        );
+-        assert_eq!(
+-            "Hello, 世...(truncated)",
+-            crate::debug::adapter::Variable::truncate_string("Hello, 世界".to_owned(), 10)
+-        );
+-    }
+-}
+diff --git c/starlark-0.14.3/src/lib.rs i/starlark-0.14.3/src/lib.rs
+index d9ee72a..88ac941 100644
+--- c/starlark-0.14.3/src/lib.rs
++++ i/starlark-0.14.3/src/lib.rs
+@@ -473,7 +473,6 @@ pub mod environment;
+ pub mod errors;
+ pub mod eval;
+ mod private;
+-pub mod read_line;
+ mod sealed;
+ pub mod syntax;
+ pub mod typing;
+diff --git c/starlark-0.14.3/src/read_line.rs i/starlark-0.14.3/src/read_line.rs
+deleted file mode 100644
+index 7508227..0000000
+--- c/starlark-0.14.3/src/read_line.rs
++++ /dev/null
+@@ -1,92 +0,0 @@
+-/*
+- * Copyright 2019 The Starlark in Rust Authors.
+- * Copyright (c) Facebook, Inc. and its affiliates.
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *     https://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-// This is not public API, but it is used by Starlark command line utility.
+-#![doc(hidden)]
+-
+-#[cfg(not(target_arch = "wasm32"))]
+-mod with_or_without_rustyline {
+-    use std::env;
+-    use std::io;
+-
+-    use rustyline::Editor;
+-    use rustyline::error::ReadlineError;
+-    use rustyline::history::DefaultHistory;
+-
+-    /// Wrapper for the readline library, whichever we are using at the moment.
+-    pub struct ReadLine {
+-        editor: Editor<(), DefaultHistory>,
+-        histfile: Option<String>,
+-    }
+-
+-    impl ReadLine {
+-        pub fn new(histfile_env: &str) -> anyhow::Result<ReadLine> {
+-            let mut editor = Editor::new()?;
+-            let histfile = if let Ok(histfile) = env::var(histfile_env) {
+-                if let Err(e) = editor.load_history(&histfile) {
+-                    match e {
+-                        ReadlineError::Io(e) if e.kind() == io::ErrorKind::NotFound => {}
+-                        e => eprintln!("Failed to load history from `{histfile}`: {e}"),
+-                    }
+-                }
+-                Some(histfile)
+-            } else {
+-                None
+-            };
+-            Ok(ReadLine { editor, histfile })
+-        }
+-
+-        /// Read line. Return `None` on EOF or interrupt.
+-        pub fn read_line(&mut self, prompt: &str) -> anyhow::Result<Option<String>> {
+-            match self.editor.readline(prompt) {
+-                Ok(line) => {
+-                    self.editor.add_history_entry(line.as_str())?;
+-                    if let Some(histfile) = &self.histfile {
+-                        if let Err(e) = self.editor.save_history(&histfile) {
+-                            eprintln!("Failed to save history to `{histfile}`: {e}");
+-                        }
+-                    }
+-                    Ok(Some(line))
+-                }
+-                // User pressed EOF - disconnected terminal, or similar
+-                Err(ReadlineError::Interrupted) | Err(ReadlineError::Eof) => Ok(None),
+-                Err(e) => Err(e.into()),
+-            }
+-        }
+-    }
+-}
+-
+-#[cfg(target_arch = "wasm32")]
+-mod with_or_without_rustyline {
+-    #[derive(thiserror::Error, Debug)]
+-    #[error("Rustyline is not supported on wasm32")]
+-    struct NoRustyline;
+-
+-    pub struct ReadLine(());
+-
+-    impl ReadLine {
+-        pub fn new(_histfile_env: &str) -> anyhow::Result<ReadLine> {
+-            Err(NoRustyline.into())
+-        }
+-
+-        pub fn read_line(&mut self, _prompt: &str) -> anyhow::Result<Option<String>> {
+-            Err(NoRustyline.into())
+-        }
+-    }
+-}
+-
+-pub use with_or_without_rustyline::ReadLine;
+diff --git c/starlark-0.14.3/src/stdlib/breakpoint.rs i/starlark-0.14.3/src/stdlib/breakpoint.rs
+index dfa808c..3fe253c 100644
+--- c/starlark-0.14.3/src/stdlib/breakpoint.rs
++++ i/starlark-0.14.3/src/stdlib/breakpoint.rs
+@@ -25,7 +25,6 @@ use thiserror::Error;
+ use crate as starlark;
+ use crate::environment::GlobalsBuilder;
+ use crate::eval::Evaluator;
+-use crate::read_line::ReadLine;
+ use crate::syntax::AstModule;
+ use crate::syntax::Dialect;
+ use crate::values::none::NoneType;
+@@ -41,28 +40,12 @@ pub(crate) trait BreakpointConsole {
+     fn println(&mut self, line: &str);
+ }
+ 
+-/// Breakpoint handler implemented with `rustyline`.
+-pub(crate) struct RealBreakpointConsole {
+-    read_line: ReadLine,
+-}
+-
+-impl BreakpointConsole for RealBreakpointConsole {
+-    fn read_line(&mut self) -> anyhow::Result<Option<String>> {
+-        self.read_line.read_line("$> ")
+-    }
+-
+-    fn println(&mut self, line: &str) {
+-        eprintln!("{line}");
+-    }
+-}
++/// Breakpoint handler with no terminal: the trimmed copy has no rustyline.
++pub(crate) struct RealBreakpointConsole;
+ 
+ impl RealBreakpointConsole {
+     pub(crate) fn factory() -> Box<dyn Fn() -> anyhow::Result<Box<dyn BreakpointConsole>>> {
+-        Box::new(|| {
+-            Ok(Box::new(RealBreakpointConsole {
+-                read_line: ReadLine::new("STARLARK_RUST_DEBUGGER_HISTFILE")?,
+-            }))
+-        })
++        Box::new(|| Err(anyhow::anyhow!("breakpoint() has no terminal console in this build")))
+     }
+ }
+ 
+diff --git c/starlark-0.14.3/src/values.rs i/starlark-0.14.3/src/values.rs
+index f6c7033..0b7f2cf 100644
+--- c/starlark-0.14.3/src/values.rs
++++ i/starlark-0.14.3/src/values.rs
+@@ -117,6 +117,7 @@ pub use crate::values::value_of_unchecked::ValueOfUnchecked;
+ pub use crate::values::value_of_unchecked::ValueOfUncheckedGeneric;
+ 
+ mod alloc_value;
++pub mod repeat_limit;
+ mod comparison;
+ pub(crate) mod demand;
+ pub(crate) mod error;
+diff --git c/starlark-0.14.3/src/values/repeat_limit.rs i/starlark-0.14.3/src/values/repeat_limit.rs
+new file mode 100644
+index 0000000..ff1eaa2
+--- /dev/null
++++ i/starlark-0.14.3/src/values/repeat_limit.rs
+@@ -0,0 +1,25 @@
++//! A cap on the bytes one repetition (`*` on a string, bytes, list or
++//! tuple) may allocate. Added in the trimmed copy for Board's edges: the
++//! heap check in `set_check_cancelled` runs between steps, so one
++//! repetition could otherwise allocate hundreds of megabytes first.
++
++use std::sync::atomic::AtomicUsize;
++use std::sync::atomic::Ordering;
++
++static MAX_REPEAT_BYTES: AtomicUsize = AtomicUsize::new(usize::MAX);
++
++/// Sets the most bytes one repetition may allocate in this process.
++pub fn set_max_repeat_bytes(bytes: usize) {
++    MAX_REPEAT_BYTES.store(bytes, Ordering::Relaxed);
++}
++
++pub(crate) fn check(unit: usize, count: i32) -> crate::Result<()> {
++    let count = count.max(0) as usize;
++    let max = MAX_REPEAT_BYTES.load(Ordering::Relaxed);
++    if unit.saturating_mul(count) > max {
++        return Err(crate::Error::new_other(anyhow::anyhow!(
++            "repetition would allocate more than {max} bytes"
++        )));
++    }
++    Ok(())
++}
+diff --git c/starlark-0.14.3/src/values/types/bytes/value.rs i/starlark-0.14.3/src/values/types/bytes/value.rs
+index 6598442..2a324ff 100644
+--- c/starlark-0.14.3/src/values/types/bytes/value.rs
++++ i/starlark-0.14.3/src/values/types/bytes/value.rs
+@@ -315,6 +315,9 @@ impl<'v> StarlarkValue<'v> for StarlarkBytes {
+             Ok(None) => return None,
+             Err(e) => return Some(Err(e)),
+         };
++        if let Err(e) = crate::values::repeat_limit::check(self.content.len(), l) {
++            return Some(Err(e));
++        }
+         let count = std::cmp::max(0, l) as usize;
+         let result = self.content.repeat(count);
+         Some(Ok(heap.alloc(StarlarkBytes::from_vec(result))))
+diff --git c/starlark-0.14.3/src/values/types/list/value.rs i/starlark-0.14.3/src/values/types/list/value.rs
+index 7a6f38f..8df3a40 100644
+--- c/starlark-0.14.3/src/values/types/list/value.rs
++++ i/starlark-0.14.3/src/values/types/list/value.rs
+@@ -535,6 +535,9 @@ where
+             Ok(None) => return None,
+             Err(e) => return Some(Err(e)),
+         };
++        if let Err(e) = crate::values::repeat_limit::check(self.0.content().len() * 8, l) {
++            return Some(Err(e));
++        }
+         let mut result = Vec::with_capacity(self.0.content().len() * cmp::max(0, l) as usize);
+         for _ in 0..l {
+             result.extend(self.0.content().iter());
+diff --git c/starlark-0.14.3/src/values/types/string/str_type.rs i/starlark-0.14.3/src/values/types/string/str_type.rs
+index fe4b632..2df27ac 100644
+--- c/starlark-0.14.3/src/values/types/string/str_type.rs
++++ i/starlark-0.14.3/src/values/types/string/str_type.rs
+@@ -361,6 +361,9 @@ impl<'v> StarlarkValue<'v> for StarlarkStr {
+             Ok(None) => return None,
+             Err(e) => return Some(Err(e)),
+         };
++        if let Err(e) = crate::values::repeat_limit::check(self.len(), l) {
++            return Some(Err(e));
++        }
+         let mut result = String::with_capacity(self.len() * cmp::max(0, l) as usize);
+         for _i in 0..l {
+             result.push_str(self)
+diff --git c/starlark-0.14.3/src/values/types/tuple/value.rs i/starlark-0.14.3/src/values/types/tuple/value.rs
+index 1eb4186..7821eff 100644
+--- c/starlark-0.14.3/src/values/types/tuple/value.rs
++++ i/starlark-0.14.3/src/values/types/tuple/value.rs
+@@ -240,6 +240,9 @@ where
+             Ok(None) => return None,
+             Err(e) => return Some(Err(e)),
+         };
++        if let Err(e) = crate::values::repeat_limit::check(self.content().len() * 8, l) {
++            return Some(Err(e));
++        }
+         let mut result = Vec::new();
+         for _i in 0..l {
+             result.extend(self.content().iter().map(|e| e.to_value()));
+diff --git c/starlark_syntax-0.14.2/Cargo.toml i/starlark_syntax-0.14.2/Cargo.toml
+index b752d66..7966b02 100644
+--- c/starlark_syntax-0.14.2/Cargo.toml
++++ i/starlark_syntax-0.14.2/Cargo.toml
+@@ -68,9 +68,6 @@ version = "0.9.1"
+ [dependencies.logos]
+ version = "0.15"
+ 
+-[dependencies.lsp-types]
+-version = "0.97.0"
+-
+ [dependencies.memchr]
+ version = "2.8.0"
+ 
+diff --git c/starlark_syntax-0.14.2/src/codemap.rs i/starlark_syntax-0.14.2/src/codemap.rs
+index 33a2322..3f42ddd 100644
+--- c/starlark_syntax-0.14.2/src/codemap.rs
++++ i/starlark_syntax-0.14.2/src/codemap.rs
+@@ -647,14 +647,6 @@ impl Display for ResolvedSpan {
+     }
+ }
+ 
+-impl From<ResolvedSpan> for lsp_types::Range {
+-    fn from(span: ResolvedSpan) -> Self {
+-        lsp_types::Range::new(
+-            lsp_types::Position::new(span.begin.line as u32, span.begin.column as u32),
+-            lsp_types::Position::new(span.end.line as u32, span.end.column as u32),
+-        )
+-    }
+-}
+ 
+ impl ResolvedSpan {
+     /// Check that the given position is contained within this span.
+ starlark-0.14.3/Cargo.toml                         |   7 -
+ starlark-0.14.3/src/any.rs                         |  11 +
+ starlark-0.14.3/src/debug.rs                       |   2 -
+ starlark-0.14.3/src/debug/adapter.rs               | 458 -----------
+ .../src/debug/adapter/implementation.rs            | 481 ------------
+ starlark-0.14.3/src/debug/adapter/tests.rs         | 837 ---------------------
+ starlark-0.14.3/src/lib.rs                         |   1 -
+ starlark-0.14.3/src/read_line.rs                   |  92 ---
+ starlark-0.14.3/src/stdlib/breakpoint.rs           |  23 +-
+ starlark-0.14.3/src/values.rs                      |   1 +
+ starlark-0.14.3/src/values/repeat_limit.rs         |  25 +
+ starlark-0.14.3/src/values/types/bytes/value.rs    |   3 +
+ starlark-0.14.3/src/values/types/list/value.rs     |   3 +
+ .../src/values/types/string/str_type.rs            |   3 +
+ starlark-0.14.3/src/values/types/tuple/value.rs    |   3 +
+ starlark_syntax-0.14.2/Cargo.toml                  |   3 -
+ starlark_syntax-0.14.2/src/codemap.rs              |   8 -
+ 17 files changed, 52 insertions(+), 1909 deletions(-)

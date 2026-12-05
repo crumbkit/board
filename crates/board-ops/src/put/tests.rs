@@ -15,6 +15,7 @@ use crate::put::{Expect, PutReport, Schemas};
 use crate::tests::{MANIFEST, open, task};
 
 mod batch;
+mod board_id;
 pub(crate) mod credential;
 mod file;
 mod fill;
@@ -25,6 +26,7 @@ mod new;
 mod parity;
 mod removing;
 mod through;
+mod trailer;
 mod waiting;
 
 /// The test board, set not to commit: committing is tested on its own,

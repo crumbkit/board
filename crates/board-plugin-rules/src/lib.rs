@@ -9,8 +9,10 @@ mod for_stage;
 mod glob;
 mod index;
 mod judged;
+mod marker;
 mod migrate;
 mod overlap;
+mod owed;
 mod pattern;
 pub mod records;
 mod rename;
@@ -98,11 +100,12 @@ impl Plugin for Rules {
             "evaluate" => evaluate::evaluate(host, &input),
             "from-standards" => standards::from_standards(host, &input),
             "migrate" => migrate::migrate(host, &input),
+            "owed" => owed::owed(host, &input),
             "report" => report::report(host, &input),
             other => Err(PluginError {
                 code: "rules::call::unknown_capability".to_owned(),
                 message: format!(
-                    "rules offers no capability {other}; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
+                    "rules offers no capability {other}; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate, owed and report"
                 ),
                 fields: Map::new(),
                 hint: None,
@@ -124,9 +127,21 @@ fn logical(path: &str) -> Result<LogicalPath, PluginError> {
 const CHECK: &str = "Check the rules under a path, `/` when left out, measuring only the files \
     under it. A rule with no checker is described. `passed` is false when a budget is over, a pin \
     is behind, a pattern matches, a doc is over its tree level's budget, too deep or unreached, a \
-    link is broken, a repository lacks a file an exists rule requires, a file is unreadable or a \
-    zero rule's measures are not all 0 in its suite's latest run; fails when a rule is degraded or \
-    a version checker's capture or pattern is invalid.";
+    link is broken, a repository lacks a file an exists rule requires, a file is unreadable, a \
+    zero rule's measures are not all 0 in its suite's latest run, an owed marker names no \
+    obligation that lists its file, or a file an obligation lists holds no owed marker; fails \
+    when a rule is degraded or a version checker's capture or pattern is invalid.";
+
+/// What the `owed` capability does, as its manifest describes it, with
+/// the commands help shows at its top.
+const OWED: &str = "Each obligation that reaches a file of a mounted repository under a path, \
+    `/` when left out: its summary, owed_by and close line, the file, line and next step of each \
+    marker that names it, and each file it lists that holds no marker, those with an unmarked file \
+    first; then each marker that names no obligation listing its file. A marker is a comment \
+    holding `owed`, a colon, the rule's path, ` - ` and the next step. It exits 0 whatever it \
+    finds; `rules check` fails on a finding. Examples:\n\
+    board rules owed --path /repos/app\n\
+    board rules owed";
 
 /// The record types the plugin ships: its own, then those before the
 /// rename.
@@ -248,7 +263,7 @@ fn manifest() -> Value {
                 "openWorldHint": false,
             },
             "_meta": {},
-        }, report_capability(), for_stage_capability()],
+        }, owed_capability(), report_capability(), for_stage_capability()],
     })
 }
 
@@ -273,6 +288,23 @@ fn for_stage_capability() -> Value {
         "description": FOR_STAGE,
         "inputSchema": schema_of::<for_stage::Input>(SchemaSettings::draft2020_12()),
         "outputSchema": schema_of::<for_stage::Output>(SchemaSettings::draft2020_12().for_serialize()),
+        "annotations": {
+            "readOnlyHint": true,
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": false,
+        },
+        "_meta": {},
+    })
+}
+
+/// The `owed` capability, as the manifest lists it.
+fn owed_capability() -> Value {
+    json!({
+        "name": "owed",
+        "description": OWED,
+        "inputSchema": schema_of::<owed::Input>(SchemaSettings::draft2020_12()),
+        "outputSchema": schema_of::<owed::Output>(SchemaSettings::draft2020_12().for_serialize()),
         "annotations": {
             "readOnlyHint": true,
             "destructiveHint": false,

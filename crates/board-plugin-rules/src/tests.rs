@@ -58,6 +58,7 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
             "evaluate",
             "from-standards",
             "migrate",
+            "owed",
             "report",
             "for-stage"
         ]
@@ -132,6 +133,7 @@ fn the_check_output_schema_admits_a_null_or_string_largest_and_refuses_a_number(
                 "show": "edit",
             }],
             "trees": [],
+            "contains": [],
             "stated": [],
             "read": [],
             "warnings": [],
@@ -548,13 +550,13 @@ fn a_capability_the_plugin_does_not_offer_is_refused_and_check_is_answered() {
     assert_eq!(refused.code, "rules::call::unknown_capability");
     assert_eq!(
         refused.message,
-        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate and report"
+        "rules offers no capability budgets; it offers for-path, for-paths, for-stage, check, evaluate, from-standards, migrate, owed and report"
     );
     let check: CapabilityName = "check".parse().unwrap();
     let answered = Rules.call(&host, &check, json!({})).unwrap();
     assert_eq!(
         answered,
-        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "patterns": [], "trees": [], "stated": [], "read": [], "warnings": []})
+        json!({"passed": true, "measured": [], "versions": [], "zeros": [], "patterns": [], "trees": [], "contains": [], "stated": [], "read": [], "warnings": []})
     );
 }
 
@@ -833,6 +835,64 @@ fn a_tree_and_an_exists_checker_read_as_their_kinds_and_this_board_applies_them(
     let exists = read(json!({"check": "exists"}));
     assert!(matches!(exists, Checker::Exists(_)), "{exists:?}");
     assert!(exists.applies());
-    let later = read(json!({"check": "tree", "unit": "lines", "levels": [1]}));
+    let later = read(json!({"check": "tree", "unit": "pages", "levels": [1]}));
     assert!(!later.applies(), "{later:?}");
+}
+
+#[test]
+fn the_v2_schema_admits_a_contains_rule_except_lines_and_per_directory_and_refuses_bad_twins() {
+    let contains = |fields: &Value| with(json!({"check": "contains", "file": "/p.txt"}), fields);
+    let pattern = |fields: &Value| {
+        with(
+            json!({"check": "pattern", "file": "/p.txt", "quote": "pattern"}),
+            fields,
+        )
+    };
+    let budget = |fields: &Value| {
+        with(
+            json!({"check": "budget", "unit": "words", "max": 5}),
+            fields,
+        )
+    };
+    pairs(
+        &shipped("rules/rule/v2"),
+        &[
+            (
+                ruled_v2(contains(&json!({"each": "yes"}))),
+                ruled_v2(contains(&json!({"each": true}))),
+            ),
+            (
+                ruled_v2(without(contains(&json!({})), "file")),
+                ruled_v2(contains(&json!({}))),
+            ),
+            (
+                ruled_v2(contains(&json!({"quote": "pattern"}))),
+                ruled_v2(contains(&json!({"each": false}))),
+            ),
+            (
+                ruled_v2(pattern(&json!({"except": [""]}))),
+                ruled_v2(pattern(&json!({"except": ["src/owner/*"]}))),
+            ),
+            (
+                ruled_v2(contains(&json!({"except": ["src/owner/*"]}))),
+                ruled_v2(pattern(&json!({"except": ["src/owner/*"]}))),
+            ),
+            (
+                ruled_v2(budget(&json!({"unit": "pages"}))),
+                ruled_v2(budget(&json!({"unit": "lines"}))),
+            ),
+            (
+                ruled_v2(budget(&json!({"per": "folder"}))),
+                ruled_v2(budget(&json!({"per": "directory"}))),
+            ),
+            (
+                ruled_v2(tree(&json!({"unit": "pages"}))),
+                ruled_v2(tree(&json!({"unit": "lines"}))),
+            ),
+        ],
+    );
+    let mut v1 = ruled_v2(contains(&json!({})));
+    v1["$type"] = json!("rules/rule/v1");
+    let refused = shipped("rules/rule/v1").validate(&v1).unwrap_err();
+    assert_eq!(refused.code(), Code::RecordInvalid);
 }

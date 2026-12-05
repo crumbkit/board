@@ -86,6 +86,10 @@ struct Mac {
     /// The gitleaks a real host runs, when the host runs git, nice and
     /// gitleaks for real in place of recording them.
     real: Option<String>,
+    /// The boards the known boards file lists.
+    known: Vec<std::path::PathBuf>,
+    /// The board id each board's settings hold, by its directory.
+    ids: Vec<(std::path::PathBuf, &'static str)>,
 }
 
 impl Mac {
@@ -111,6 +115,8 @@ impl Mac {
             runs: RefCell::default(),
             bootstrap: 0,
             real: None,
+            known: Vec::new(),
+            ids: Vec::new(),
         }
     }
 
@@ -196,6 +202,14 @@ impl Host for Mac {
     }
     fn gitleaks(&self) -> Option<String> {
         self.real.clone()
+    }
+    fn known_boards(&self) -> Vec<std::path::PathBuf> {
+        self.known.clone()
+    }
+    fn board_id_at(&self, root: &Path) -> Option<board_model::BoardId> {
+        (self.ids.iter())
+            .find(|(directory, _)| directory == root)
+            .map(|(_, id)| id.parse().unwrap())
     }
     fn run_hiding(&self, run: &Run<'_>, hidden: &[&str]) -> Result<Exited, ProcessError> {
         let line = std::iter::once(run.program)
@@ -1017,4 +1031,60 @@ fn a_pushed_removal_whose_long_message_holds_a_private_key_is_held_at_every_line
         scan.run(&mac, at, &pushing(&base, &plain)),
         crate::scan::Scanned::Clean
     );
+}
+
+const ID_A: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+const ID_B: &str = "02h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// Two known boards in folders that share the name `board`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes the two folders a person would have cloned"
+)]
+fn two_boards(mac: &mut Mac) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let parent = tempfile::tempdir().unwrap();
+    let (one, two) = (parent.path().join("a/board"), parent.path().join("b/board"));
+    for directory in [&one, &two] {
+        std::fs::create_dir_all(directory).unwrap();
+    }
+    mac.known = vec![one.clone(), two.clone()];
+    (parent, one, two)
+}
+
+#[test]
+fn two_known_boards_with_one_folder_name_are_kept_apart_by_their_board_ids() {
+    let mut mac = Mac::new();
+    let (_parent, one, two) = two_boards(&mut mac);
+    mac.ids = vec![(one, ID_A), (two, ID_B)];
+    let ran = mac.call("run", json!({})).unwrap();
+    let entries: Vec<report::Entry> = serde_json::from_value(ran["boards"].clone()).unwrap();
+    let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+    assert_eq!(names, ["board", "board"]);
+    let ids: Vec<Option<&str>> = (entries.iter())
+        .map(|entry| entry.board_id.as_deref())
+        .collect();
+    assert_eq!(ids, [Some(ID_A), Some(ID_B)]);
+    let status = report::Status::read(&state(mac.home.path()));
+    assert_eq!(
+        status.entry(&entries[1]).unwrap().board_id.as_deref(),
+        Some(ID_B)
+    );
+    assert_eq!(
+        status.entry(&entries[0]).unwrap().board_id.as_deref(),
+        Some(ID_A)
+    );
+}
+
+#[test]
+fn two_known_boards_with_one_folder_name_and_no_ids_are_kept_apart_by_their_paths() {
+    let mut mac = Mac::new();
+    let (_parent, one, two) = two_boards(&mut mac);
+    let ran = mac.call("run", json!({})).unwrap();
+    let entries: Vec<report::Entry> = serde_json::from_value(ran["boards"].clone()).unwrap();
+    let paths: Vec<Option<String>> = entries.iter().map(|entry| entry.path.clone()).collect();
+    let canonical = |path: &Path| path.canonicalize().unwrap().display().to_string();
+    assert_eq!(paths, [Some(canonical(&one)), Some(canonical(&two))]);
+    assert_eq!(entries[0].board_id, None);
+    let status = report::Status::read(&state(mac.home.path()));
+    assert_eq!(status.entry(&entries[1]).unwrap().path, paths[1]);
 }

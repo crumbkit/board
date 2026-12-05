@@ -3,12 +3,27 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::PathBuf;
-use std::time::SystemTime;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use board_plugin::child::{Exited, Process, ProcessError};
 
-use super::Run;
+/// A process a built-in plugin runs through [`Host::run`](super::Host::run):
+/// its program, found on the environment's `PATH`, its arguments, the
+/// directory it runs in, what it reads on stdin, and how long it may run.
+#[derive(Clone, Copy, Debug)]
+pub struct Run<'a> {
+    pub program: &'a str,
+    pub arguments: &'a [String],
+    /// The directory it runs in; none runs it in a new empty temporary
+    /// directory, removed when it exits.
+    pub directory: Option<&'a Path>,
+    pub input: &'a [u8],
+    pub deadline: Duration,
+    /// Variables set for this process alone, over the settings' variables
+    /// of the same names, such as a result a hook the process runs reads.
+    pub added: &'a [(&'a str, &'a str)],
+}
 
 /// What a built-in plugin reads in place of a process plugin's environment.
 #[derive(Clone, Debug)]

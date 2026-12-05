@@ -361,7 +361,9 @@ pub(crate) fn plan(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
     let count = uses.len();
     warnings.extend(text_warnings(&text));
     warnings.extend(heading::check(host, &path, &change.title, &text)?);
-    warnings.extend((flow.as_ref()).and_then(|flow| sections::missing(flow, &text)));
+    warnings.extend(
+        (flow.as_ref()).and_then(|flow| sections::missing(flow, &text, change.route, answers)),
+    );
     let planned = Planned {
         uses,
         paths,

@@ -3,7 +3,17 @@ all-features = true
 
 [advisories]
 # An exception names the advisory id and why it does not apply.
-ignore = []
+ignore = [
+    # The four below come only from the vendored starlark 0.14.3, which only
+    # board-plugin-runtime depends on. Each advisory says its crate is
+    # unmaintained; none reports a vulnerability. Each exception ends when a
+    # starlark release Board vendors drops the crate, or when RustSec reports
+    # a vulnerability in it. The owner chose these exceptions.
+    { id = "RUSTSEC-2023-0089", reason = "atomic-polyfill is unmaintained; starlark's heapless pulls it only on targets without native atomics, which Board does not build for; ends when vendored starlark drops pagable or a vulnerability is reported" },
+    { id = "RUSTSEC-2024-0388", reason = "derivative is an unmaintained build-time derive macro used by starlark; no derivative code runs in Board; ends when vendored starlark drops it or a vulnerability is reported" },
+    { id = "RUSTSEC-2025-0057", reason = "fxhash is unmaintained; starlark_map uses it for the values of a plugin's starlark code, bounded by the per-call heap and deadline limits; ends when vendored starlark drops it or a vulnerability is reported" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained build-time macro used by starlark; no paste code runs in Board; ends when vendored starlark drops it or a vulnerability is reported" },
+]
 yanked = "deny"
 
 [bans]
@@ -17,6 +27,9 @@ deny = [
     { crate = "gix", wrappers = ["board-scenario", "board-tree"] },
     { crate = "rusqlite", wrappers = ["board-index"] },
     { crate = "jsonschema", wrappers = ["board-validate"] },
+    # Only board-plugin-runtime runs a plugin's starlark source, through the
+    # vendored starlark copy (STANDARDS.md 7).
+    { crate = "starlark", wrappers = ["board-plugin-runtime"] },
     # crumbkit reads the terminal width with rustix; Board never asks it to,
     # because it builds every sink with Sink::new over a buffer.
     # board-tree's tests check that a stopped sync leaves no process running;

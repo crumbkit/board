@@ -18,6 +18,8 @@ use super::help::{binary, build};
 use super::plugins::{RESULT, TASKS, answering, lacking_a_schema, shipping};
 use super::*;
 
+mod starlark;
+
 /// Board's failures as crumbkit reads them: each error document, refused
 /// answer and entry with a code, with its string fields, and as steps the
 /// `board` commands its hint names in backticks. It records each `board
@@ -60,8 +62,13 @@ impl BoardReader {
         let call = recovery["call"].as_str().map(|call| format!("`{call}`"));
         let hint = (recovery["text"].as_str().or(value["hint"].as_str())).or(call.as_deref());
         let parts: Vec<&str> = hint.unwrap_or_default().split('`').collect();
+        // `board plugin check` is the check of a plugin's starlark code, as
+        // `board check` is of a file.
         let then_run = (1..parts.len()).step_by(2).filter(|&at| {
-            parts[at - 1].ends_with("then run ") && parts[at].starts_with("board check")
+            parts[at - 1].ends_with("then run ")
+                && ["board check", "board plugin check"]
+                    .iter()
+                    .any(|check| parts[at].starts_with(check))
         });
         let then_run = then_run.map(|at| parts[at].to_owned());
         self.then_run.borrow_mut().extend(then_run);
@@ -1153,6 +1160,8 @@ fn starts(twins: bool) -> Starts {
     installing_skills(&mut starts);
     adding_repositories(&mut starts);
     ids(&mut starts);
+    board_ids(&mut starts);
+    starlark::starlark_plugins(&mut starts);
     starts
 }
 
@@ -1289,6 +1298,39 @@ fn uris(starts: &mut Starts) {
             .map(|kept| Box::new(kept) as Box<dyn std::any::Any>),
     );
 }
+
+/// A board's own id: a put of the configuration that drops it, and `uri
+/// --by-id` in a board that holds none, each on a board of its own because
+/// the hints write an id.
+fn board_ids(starts: &mut Starts) {
+    let config = |min_board: &str| {
+        format!(r#"{{"$type": "board/config/v1", "plugins": [], "min_board": {min_board}}}"#)
+    };
+    let holding = || {
+        let board = enabling("");
+        let held = r#"{"version": "0.0.0", "board_id": "05h8xgjwbwbkphmq0aqfj1kzy6"}"#;
+        board.write(".board/board.json", Item::File(&config(held)));
+        board
+    };
+    let dropped = starts.keep(holding());
+    let dropped = dropped.stdin(config(r#"{"version": "0.0.0"}"#));
+    let line = "put /.board/board";
+    starts.add(&dropped, Code::ConfigBoardIdChanged, line);
+    starts.untwinned(&dropped, Code::ConfigBoardIdChanged, line, BOARD_ID_DROPPED);
+    let (held, none) = (holding(), enabling(""));
+    let line = |board: &Scenario| {
+        let dir = board.workdir().display();
+        format!("-C {dir} uri --by-id /projects/p")
+    };
+    let (refused, admitted) = (line(&none), line(&held));
+    starts.kept.push(Box::new(held));
+    let none = starts.keep(none);
+    starts.add(&none, Code::UriNoBoardId, "uri --by-id /projects/p");
+    starts.pair(&none, Code::UriNoBoardId, &refused, &admitted);
+}
+
+/// Why `config::board_id_changed` has no twin here.
+const BOARD_ID_DROPPED: &str = "the configuration on stdin drops the held id, and no word of the line names the configuration; a_put_of_the_config_that_drops_a_held_board_id_is_refused_and_its_twin_that_keeps_it_is_written in board-ops/src/put/tests/board_id.rs pairs the code";
 
 /// The golden reports of the chains.
 const GOLDENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/recoveries");

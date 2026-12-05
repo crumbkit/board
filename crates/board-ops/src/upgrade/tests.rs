@@ -94,8 +94,17 @@ fn behind(min_board: &str) -> (Scenario, Scenario, PathBuf) {
             "plugins/notes/types/notes/note/v1.schema.json",
             Item::File(SHIPPED),
         );
+    with_workflow(&data);
     let plugins = data.workdir().join("plugins");
     (board, data, plugins)
+}
+
+/// Writes a stand-in workflow plugin, which the 0.1.11 release row enables,
+/// into the plugins directory of `data`.
+fn with_workflow(data: &Scenario) {
+    let manifest = r#"{"$type": "board/plugin-manifest/v1", "name": "workflow", "version": "1.0.0",
+  "description": "Steps.", "run": ["./run"], "types": []}"#;
+    data.write("plugins/workflow/plugin.json", Item::File(manifest));
 }
 
 fn running(board: &Scenario, version: &str) -> Board {
@@ -166,7 +175,7 @@ fn noted() -> (Scenario, Scenario, PathBuf) {
 fn once_apply_raises_min_board_an_older_board_reads_and_its_writes_name_the_install_step() {
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     let older = running(&board, "0.1.9");
     assert!(
         older.get(&"/.board/board".parse().unwrap()).is_ok(),
@@ -194,11 +203,7 @@ fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again()
     }];
     let failed = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap_err();
     assert_eq!(failed.code(), Code::PluginNotInstalled, "{failed}");
-    assert_eq!(
-        config(&board)["min_board"],
-        "0.1.8",
-        "min_board is raised last"
-    );
+    assert_eq!(floor(&board), "0.1.8", "min_board is raised last");
     let manifest = (MANIFEST.replace(r#""name": "notes""#, r#""name": "extra""#))
         .replace("notes/note/v1", "extra/thing/v1");
     data.write("plugins/extra/plugin.json", Item::File(&manifest))
@@ -210,7 +215,39 @@ fn an_enable_that_fails_keeps_min_board_so_a_rerun_takes_the_release_row_again()
     let applied = applied.unwrap();
     assert!(applied.enabled.contains(&"extra".to_owned()), "{applied:?}");
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
+}
+
+#[test]
+fn an_apply_that_enables_a_renamed_plugin_writes_its_name_in_place_of_the_former_one_listed() {
+    let (board, data, plugins) = noted();
+    board.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes", "older"], "min_board": "0.1.8"}"#,
+        ),
+    );
+    let manifest = (MANIFEST.replace(
+        r#""name": "notes""#,
+        r#""name": "extra", "former_names": ["older"]"#,
+    ))
+    .replace("notes/note/v1", "extra/thing/v1");
+    data.write("plugins/extra/plugin.json", Item::File(&manifest))
+        .write(
+            "plugins/extra/types/extra/thing/v1.schema.json",
+            Item::File(SHIPPED),
+        );
+    let rows = [ReleaseRow {
+        release: "0.1.9",
+        enable: &["extra"],
+        migrate: &[],
+    }];
+    let applied = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
+    assert!(applied.enabled.contains(&"extra".to_owned()), "{applied:?}");
+    assert_eq!(
+        config(&board)["plugins"],
+        serde_json::json!(["notes", "extra"])
+    );
 }
 
 #[test]
@@ -231,7 +268,7 @@ fn a_migration_that_fails_is_listed_keeps_min_board_and_runs_again_on_a_rerun() 
         "{applied:?}"
     );
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     let note = applied.note.unwrap();
     assert!(read(&board, &note[1..]).contains("notes.migrate: "));
     let again = apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &rows).unwrap();
@@ -294,7 +331,7 @@ fn a_rerun_after_min_board_was_raised_and_the_note_was_not_written_writes_only_t
     assert_eq!(again.enabled, Vec::<String>::new());
     assert_eq!(again.migrated, Vec::<String>::new());
     assert_eq!(read(&board, SCHEMA_AT), schema);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
 }
 
 #[test]
@@ -331,7 +368,7 @@ fn a_schema_a_newer_board_stamped_is_refused_in_the_list_and_keeps_min_board() {
         "{applied:?}"
     );
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     assert!(applied.note.is_some(), "the note is still written");
 }
 
@@ -437,7 +474,7 @@ fn at_min_board_0_1_10_a_note_naming_a_newer_release_never_stops_apply() {
     assert_eq!(checked.schemas, SchemaState::Older);
     assert!(names_apply(&checked), "{:?}", checked.steps);
     let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
-    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.enabled, ["notes", "workflow"]);
     assert_eq!(applied.refused, Vec::<String>::new());
     assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
     assert_eq!(required(&board), serde_json::json!(["title"]));
@@ -571,7 +608,7 @@ fn a_newer_note_guards_only_the_plugins_it_planned_to_enable() {
     // min_board stays below 0.1.10 while the note guards the board, so the
     // guard still holds for the schemas studio may have written.
     assert_eq!(applied.raised, None);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
 }
 
 #[test]
@@ -664,7 +701,7 @@ fn a_raise_that_finds_min_board_already_at_or_above_the_release_leaves_it() {
     board.write(".board/board.json", Item::File(raised));
     let applied = apply(&opened, &plugins, "laptop").unwrap();
     assert_eq!(applied.raised, None, "{applied:?}");
-    assert_eq!(config(&board)["min_board"], "0.1.11");
+    assert_eq!(floor(&board), "0.1.11");
 }
 
 #[test]
@@ -675,7 +712,7 @@ fn a_raise_that_finds_min_board_still_below_the_release_writes_it() {
     board.write(".board/board.json", Item::File(lower));
     let applied = apply(&opened, &plugins, "laptop").unwrap();
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"), "{applied:?}");
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
 }
 
 fn read(board: &Scenario, path: &str) -> String {
@@ -684,6 +721,15 @@ fn read(board: &Scenario, path: &str) -> String {
 
 fn config(board: &Scenario) -> Value {
     serde_json::from_str(&read(board, ".board/board.json")).unwrap()
+}
+
+/// The version `min_board` names, written as a string or as an object's
+/// `version`.
+fn floor(board: &Scenario) -> Value {
+    match &config(board)["min_board"] {
+        Value::Object(pair) => pair["version"].clone(),
+        other => other.clone(),
+    }
 }
 
 #[test]
@@ -699,7 +745,7 @@ fn apply_raises_min_board_while_another_machine_has_no_note_and_names_it_in_the_
     assert_eq!(applied.waiting, ["mini"]);
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     assert_eq!(applied.enabled, ["notes"]);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     let note = applied.note.unwrap();
     assert_eq!(note, "/notes/2026-11-29-board-0.1.10-on-laptop.md");
     let text = read(&board, &note[1..]);
@@ -725,7 +771,7 @@ fn apply_raising_min_board_to_0_1_10_enables_unstamped_and_a_rerun_writes_nothin
     assert_eq!(applied.waiting, Vec::<String>::new());
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     assert_eq!(applied.enabled, ["notes"]);
-    assert_eq!(config(&board)["min_board"], "0.1.10");
+    assert_eq!(floor(&board), "0.1.10");
     // The enable ran while min_board was 0.1.8, which admits Boards that
     // refuse a stamp, so the stamps start with the next release's apply.
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
@@ -742,7 +788,7 @@ fn with_min_board_at_0_1_10_apply_raises_it_and_enables_with_a_stamp() {
     let (board, _data, plugins) = behind(r#""0.1.10""#);
     let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
     assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
-    assert_eq!(applied.enabled, ["notes"]);
+    assert_eq!(applied.enabled, ["notes", "workflow"]);
     let schema: Value = serde_json::from_str(&read(&board, SCHEMA_AT)).unwrap();
     assert_eq!(schema["x-board-release"], "0.1.11");
     let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
@@ -765,7 +811,21 @@ fn a_release_below_0_1_10_raises_min_board_and_enables_unstamped() {
 }
 
 #[test]
-fn a_machine_with_a_join_or_a_recent_note_is_waited_for_and_one_silent_for_ninety_days_is_not() {
+fn a_machine_with_a_recent_note_is_waited_for_and_one_silent_for_ninety_days_or_with_only_a_places_folder_is_not()
+ {
+    let (board, _data, plugins) = behind(r#""0.1.8""#);
+    board
+        .write(
+            "notes/2026-08-01-board-0.1.5-on-old.md",
+            Item::File("# Board 0.1.5 is installed on old\n"),
+        )
+        .write(
+            "notes/2026-11-28-board-0.1.9-on-studio.md",
+            Item::File("# Board 0.1.9 is installed on studio\n"),
+        );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.waiting, ["studio"]);
+    // A folder the removed places plugin left names no machine.
     let (board, _data, plugins) = behind(r#""0.1.8""#);
     board
         .write(
@@ -776,13 +836,6 @@ fn a_machine_with_a_join_or_a_recent_note_is_waited_for_and_one_silent_for_ninet
             "places/studio/ws/changes/c.json",
             Item::File(r#"{"$type": "places/join/v1"}"#),
         );
-    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
-    assert_eq!(applied.waiting, ["studio"]);
-    let (board, _data, plugins) = behind(r#""0.1.8""#);
-    board.write(
-        "notes/2026-08-01-board-0.1.5-on-old.md",
-        Item::File("# Board 0.1.5 is installed on old\n"),
-    );
     let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
     assert_eq!(applied.waiting, Vec::<String>::new());
 }
@@ -812,8 +865,11 @@ fn raising_min_board_keeps_the_build_date_and_the_ids_key_it_names() {
     let (board, _data, plugins) =
         behind(r#"{"version": "0.1.8", "built": "2026-11-13T10:00:00Z", "ids": true}"#);
     apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    let mut min_board = config(&board)["min_board"].clone();
+    let id = min_board.as_object_mut().unwrap().remove("board_id");
+    assert!(id.is_some(), "the raise writes a board id beside them");
     assert_eq!(
-        config(&board)["min_board"],
+        min_board,
         serde_json::json!({"version": "0.1.10", "built": "2026-11-13T10:00:00Z", "ids": true})
     );
 }
@@ -929,8 +985,140 @@ fn apply_on_an_unnamed_machine_is_refused_before_any_write_and_a_named_one_write
     };
     let refused = opened.upgrade_apply(&applying).unwrap_err();
     assert_eq!(refused.code(), Code::UpgradeMachineUnnamed);
-    assert_eq!(config(&board)["min_board"], "0.1.8");
+    assert_eq!(floor(&board), "0.1.8");
     assert!(!board.workdir().join("notes").exists());
     applying.machine = Some("mini".to_owned());
     assert!(opened.upgrade_apply(&applying).unwrap().note.is_some());
+}
+
+/// The board id `min_board` holds, if it holds one.
+fn board_id(board: &Scenario) -> Option<String> {
+    config(board)["min_board"]["board_id"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+const HELD: &str = "01h8xgjwbwbkphmq0aqfj1kzy6";
+
+#[test]
+fn apply_writes_one_board_id_with_the_raise_and_a_rerun_writes_nothing() {
+    let (board, _data, plugins) = noted();
+    assert_eq!(board_id(&board), None);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    let id = board_id(&board).expect("the raise writes a board id");
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{id}");
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.10", "board_id": id})
+    );
+    let written = read(&board, ".board/board.json");
+    let again = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(again.raised, None);
+    assert_eq!(read(&board, ".board/board.json"), written);
+}
+
+/// A raise on a machine whose random source cannot be read writes no id
+/// and says so in what apply reports; its twin draws one and says nothing.
+#[test]
+fn a_raise_with_an_unreadable_random_source_reports_that_it_wrote_no_board_id() {
+    let (board, _data, plugins) = noted();
+    crate::id::RANDOM_UNREADABLE.set(true);
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop");
+    crate::id::RANDOM_UNREADABLE.set(false);
+    let applied = applied.unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert!(applied.no_board_id);
+    assert_eq!(board_id(&board), None);
+    let (board, _data, plugins) = noted();
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert!(!applied.no_board_id);
+    assert!(board_id(&board).is_some());
+}
+
+#[test]
+fn a_raise_keeps_the_board_id_the_board_holds_and_a_date_it_names() {
+    let (board, _data, plugins) = behind(&format!(
+        r#"{{"version": "0.1.8", "built": "2026-11-01T00:00:00Z", "board_id": "{HELD}"}}"#
+    ));
+    board.write(
+        "notes/2026-11-28-board-0.1.10-on-mini.md",
+        Item::File("# Board 0.1.10 is installed on mini\n"),
+    );
+    let applied = apply(&running(&board, "0.1.10"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
+    assert_eq!(
+        config(&board)["min_board"],
+        serde_json::json!({"version": "0.1.10", "built": "2026-11-01T00:00:00Z", "board_id": HELD})
+    );
+}
+
+#[test]
+fn a_raise_over_a_date_written_as_a_string_keeps_the_date_beside_the_new_board_id() {
+    let (board, _data, plugins) = noted();
+    let dated = r#"{"$type": "board/config/v1", "commit_on_put": false, "plugins": ["notes"], "min_board": "2026-11-01T00:00:00Z"}"#;
+    board.write(".board/board.json", Item::File(dated));
+    apply_rows(&running(&board, "0.1.10"), &plugins, "laptop", &[]).unwrap();
+    let min_board = &config(&board)["min_board"];
+    assert_eq!(min_board["version"], "0.1.10");
+    assert_eq!(min_board["built"], "2026-11-01T00:00:00Z");
+    assert!(board_id(&board).is_some(), "{min_board}");
+}
+
+/// A board at `min_board` `min_board` that enables no plugin and where
+/// laptop has left its note for 0.1.11, with a plugins directory holding a
+/// stand-in workflow plugin.
+fn workflow_board(min_board: &str) -> (Scenario, Scenario, PathBuf) {
+    let board = Scenario::new();
+    let config = format!(
+        r#"{{"$type": "board/config/v1", "commit_on_put": false, "plugins": [], "min_board": "{min_board}"}}"#
+    );
+    board.write(".board/board.json", Item::File(&config)).write(
+        "notes/2026-11-28-board-0.1.11-on-laptop.md",
+        Item::File("# Board 0.1.11 is installed on laptop\n"),
+    );
+    let data = Scenario::new();
+    with_workflow(&data);
+    let plugins = data.workdir().join("plugins");
+    (board, data, plugins)
+}
+
+fn enables(board: &Scenario) -> Value {
+    config(board)["plugins"].clone()
+}
+
+#[test]
+fn apply_at_0_1_11_on_a_board_at_min_board_0_1_10_enables_workflow() {
+    let (board, _data, plugins) = workflow_board("0.1.10");
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, ["workflow"], "{applied:?}");
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    assert_eq!(enables(&board), serde_json::json!(["workflow"]));
+}
+
+#[test]
+fn apply_at_0_1_11_on_a_board_already_at_min_board_0_1_11_enables_nothing() {
+    let (board, _data, plugins) = workflow_board("0.1.11");
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
+    let applied = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(applied.enabled, Vec::<String>::new(), "{applied:?}");
+    assert_eq!(enables(&board), serde_json::json!([]));
+}
+
+#[test]
+fn a_second_apply_after_the_0_1_11_row_enabled_workflow_changes_nothing() {
+    let (board, _data, plugins) = workflow_board("0.1.10");
+    let first = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(first.enabled, ["workflow"]);
+    let written = read(&board, ".board/board.json");
+    let again = apply(&running(&board, "0.1.11"), &plugins, "laptop").unwrap();
+    assert_eq!(again.enabled, Vec::<String>::new(), "{again:?}");
+    assert_eq!((again.note, again.raised), (None, None));
+    assert_eq!(read(&board, ".board/board.json"), written);
+    let checked = check(&running(&board, "0.1.11"), &plugins, "0.1.11");
+    assert!(!names_apply(&checked), "{:?}", checked.steps);
 }

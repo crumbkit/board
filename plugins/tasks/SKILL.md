@@ -96,16 +96,15 @@ such as your session's `local_` id as `--session`, in every call.
 
 ## Keep a project tree
 
-A project is a task with `kind: project`. Each task or project has at most one
-`parent`, so the work forms a tree, and a parent waits on the open tasks under
-it.
+Each task has at most one `parent`, so the work forms a tree, and a parent
+waits on the open tasks under it. A project is a record at
+`/projects/<name>.md` that lists its root tasks; start one with `board
+projects new` (the projects skill), never with `tasks add`, which refuses
+`--kind project` with `tasks::add::project_kind`.
 
 1. When agreed work belongs to a larger goal, add it under that goal:
    `tasks.add --title '<title>' --parent <path>`, with the path as
-   `tasks.tree` lists it. Start a project with `--kind project`, and
-   `--brief <path>` when it has a brief. A project with no mounted
-   repository keeps its plan in its body; `--text` writes the first plan,
-   and the plans skill's "A project's plan" says how to revise it.
+   `tasks.tree` lists it, and `--brief <path>` when it has a brief.
 2. A task that needs a project another task holds lists the project in
    `after`. Never give a task a second parent.
 3. Reshape the tree with `tasks.move --path <task> --parent <task>`, or
@@ -120,10 +119,6 @@ it.
    `--remove <path>` to drop one. A ref names a file in the task's own
    repository only. For something in another board, send an exchange
    message (docs/guide/exchange.md) and name your copy of it.
-6. To track a task in another board here, add a stand-in:
-   `tasks.add --title <your words> --stands-for <its path through a mount>`.
-   Its `through` shows the far task's title and status, and its status
-   follows the far task's until you mark it done or dropped.
 
 ## Edit
 

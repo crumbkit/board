@@ -795,6 +795,7 @@ fn review_statuses(review: &'static str) -> BTreeMap<String, &'static str> {
         ("data-paths", "pass"),
         ("lifecycle-paths", "pass"),
         ("lifecycle-none-paths", "pass"),
+        ("gate-paths", "pass"),
         ("obligations-settled", "pass"),
     ])
 }
@@ -885,8 +886,10 @@ fn the_land_gate_needs_the_test_sections_and_a_pull_request_record_and_done_has_
         statuses(&[
             ("test-sections", "missing"),
             ("pull-request", "missing"),
+            ("review-covered", "missing"),
             ("lifecycle-paths-at-land", "pass"),
             ("lifecycle-none-paths-at-land", "pass"),
+            ("gate-paths-at-land", "pass"),
         ])
     );
     let tested = format!("{PLAN}{TESTS}");
@@ -904,8 +907,10 @@ fn the_land_gate_needs_the_test_sections_and_a_pull_request_record_and_done_has_
         statuses(&[
             ("test-sections", "pass"),
             ("pull-request", "pass"),
+            ("review-covered", "missing"),
             ("lifecycle-paths-at-land", "pass"),
             ("lifecycle-none-paths-at-land", "pass"),
+            ("gate-paths-at-land", "pass"),
         ])
     );
     assert!(gate(&given("done").observed()).is_empty());
@@ -1731,6 +1736,7 @@ fn a_records_check_reads_an_attempt_whichever_type_it_has_and_not_a_record_of_an
 
 mod answers;
 mod closes;
+mod covered;
 mod design;
 mod owner_answers;
 mod rechecks;

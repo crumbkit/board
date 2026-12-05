@@ -36,13 +36,15 @@ fn on(machine: &str, cache: &Scenario, directory: &Path, arguments: &[&str]) -> 
     board_environment(directory, cache, None, environment, arguments, b"")
 }
 
-/// The test board, set not to commit, already upgraded to 0.1.8, so apply
-/// runs no step of that release, whose plugins the test leaves out.
+/// The test board, set not to commit, already upgraded to 0.1.11, so apply
+/// runs no step of 0.1.8 or 0.1.11, whose plugins the test leaves out.
 fn uncommitted() -> Scenario {
     let scenario = board();
     scenario.write(
         ".board/board.json",
-        Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.8"}"#),
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.11"}"#,
+        ),
     );
     scenario
 }
@@ -129,11 +131,49 @@ fn the_0_1_8_release_row_enables_its_plugins_and_runs_its_migration_on_a_board_w
     assert_eq!(applied.raised.as_deref(), Some("0.1.10"));
     let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
-    assert_eq!(config["min_board"], "0.1.10");
+    assert_eq!(config["min_board"]["version"], "0.1.10");
+    let id = config["min_board"]["board_id"].as_str().unwrap();
+    assert!(id.parse::<board_model::BoardId>().is_ok(), "{config}");
     for plugin in ["rules", "changes", "github"] {
         let listed = config["plugins"].as_array().unwrap();
         assert!(listed.contains(&serde_json::json!(plugin)), "{config}");
     }
+}
+
+#[test]
+fn the_0_1_11_release_row_enables_the_built_in_workflow_plugin_on_a_board_at_0_1_10() {
+    let scenario = board();
+    scenario.write(
+        ".board/board.json",
+        Item::File(
+            r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": "0.1.10"}"#,
+        ),
+    );
+    let mut opened = board_ops::Board::open(scenario.workdir(), None).unwrap();
+    opened.build_in(board_plugins::BUILT_IN.0);
+    opened.running("0.1.11", None);
+    let plugins = board_ops::Plugins::default();
+    let applied = opened
+        .upgrade_apply(&Applying {
+            plugins: &plugins,
+            cache: None,
+            commands: &[],
+            machine: Some("studio".to_owned()),
+            today: jiff::Zoned::now().date(),
+            rows: board_ops::RELEASE_ROWS,
+            newest: None,
+        })
+        .unwrap();
+    assert_eq!(applied.refused, Vec::<String>::new());
+    assert_eq!(applied.enabled, ["workflow"]);
+    assert_eq!(applied.raised.as_deref(), Some("0.1.11"));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(
+        config["plugins"],
+        serde_json::json!(["workflow"]),
+        "{config}"
+    );
 }
 
 /// Runs `board` on the machine `studio`, with the cache in `cache` and the
@@ -305,4 +345,49 @@ fn apply_dates_its_note_by_the_utc_day_whatever_the_machines_time_zone() {
     let note = report["data"]["note"].as_str().unwrap().to_owned();
     let utc_day = format!("/notes/{}-board-", now.date());
     assert!(note.starts_with(&utc_day), "{note} for offset {offset}");
+}
+
+/// A fresh board's `min_board` holds only its id, which check prints as
+/// the board's id and no floor, in text and in JSON.
+#[test]
+fn check_on_a_fresh_board_names_its_id_and_no_floor() {
+    let scenario = Scenario::new();
+    let cache = cached("0.1.9");
+    let run = |arguments: &[&str]| on("studio", &cache, scenario.workdir(), arguments);
+    let made = run(&["init"]);
+    assert_eq!(made.code, 0, "{}", text(&made.stderr));
+    let config = std::fs::read_to_string(scenario.workdir().join(".board/board.json")).unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config).unwrap();
+    let id = config["min_board"]["board_id"].as_str().unwrap().to_owned();
+    let expected = format!("no version or build date; board id {id}");
+    let checked = run(&["upgrade", "check"]);
+    assert_eq!(checked.code, 0, "{}", text(&checked.stderr));
+    let printed = text(&checked.stdout);
+    assert!(
+        printed.contains(&format!("min_board: {expected}\n")),
+        "{printed}"
+    );
+    let report = json(&run(&["upgrade", "check", "--json"]));
+    assert_eq!(report["data"]["min_board"], expected.as_str());
+}
+
+/// Apply that raised `min_board` but drew no id says so in a note, and one
+/// that drew it prints no such note.
+#[test]
+fn apply_that_left_the_board_with_no_id_says_so_and_one_that_drew_it_does_not() {
+    let printer = || crate::render::Printer::of(false, usize::MAX, &["upgrade", "apply"]);
+    let applied = |no_board_id| board_ops::Applied {
+        machine: "mini".to_owned(),
+        raised: Some("0.1.10".to_owned()),
+        no_board_id,
+        ..board_ops::Applied::default()
+    };
+    let without = crate::run::upgrade::apply(printer(), &applied(true));
+    assert!(
+        text(&without.stderr).contains("board id show --apply"),
+        "{}",
+        text(&without.stderr)
+    );
+    let drawn = crate::run::upgrade::apply(printer(), &applied(false));
+    assert!(!text(&drawn.stderr).contains("board id show --apply"));
 }

@@ -2,6 +2,7 @@
 // owner read from them. Pure functions, so the tests can pin every word.
 
 import type { Checked, Kind, Rule, StateBadge, Warning } from '../types'
+import { HOW_TO_READ, line, mountsRepositories, nameLine, onRecords } from './lines'
 
 /**
  * The speed check, which session start runs detached: the shell returns at
@@ -62,9 +63,9 @@ function failure(exitCode: number, stdout: string, stderr: string): { code: stri
   return { code: `exit ${exitCode}`, message: text || 'board printed nothing' }
 }
 
-type Stated = { rule: string; requirement: string; kind?: string; state?: string; close?: string }
-type Measured = Stated & { budget: string; used: number; max: number; unreadable?: unknown[] }
-type Pinned = Stated & { at_least: string; behind?: unknown[]; unreadable?: unknown[] }
+type Stated = { rule: string; requirement: string; kind?: string; state?: string; close?: string; paths?: unknown }
+type Measured = Stated & { budget: string; used: number; max: number; files?: unknown; unreadable?: unknown[] }
+type Pinned = Stated & { at_least: string; files?: unknown; behind?: unknown[]; unreadable?: unknown[] }
 type Zeroed = Stated & {
   suite: string
   run: string | null
@@ -74,6 +75,7 @@ type Zeroed = Stated & {
   code?: string
 }
 type Patterned = Stated & { files: number; findings?: unknown[]; omitted?: number | null; unreadable?: unknown[] }
+type Contained = Stated & { files: number; lacking?: unknown[]; omitted?: number | null; missing?: unknown[]; unreadable?: unknown[] }
 type Treed = Stated & {
   check?: string
   repositories?: number
@@ -103,6 +105,19 @@ function matched(p: Patterned): string {
   const files = `${p.files} file${p.files === 1 ? '' : 's'}`
   if (found === 0) return `no match in ${files}`
   return `${found} match${found === 1 ? '' : 'es'} in ${files}`
+}
+
+/**
+ * What a contains rule found, such as `2 expressions lacking in 14 files`,
+ * `missing in 1 repository` or `every expression found in 3 files`.
+ */
+function contained(c: Contained): string {
+  const missing = Array.isArray(c.missing) ? c.missing.length : 0
+  if (missing > 0) return `missing in ${missing === 1 ? '1 repository' : `${missing} repositories`}`
+  const lacking = (Array.isArray(c.lacking) ? c.lacking.length : 0) + (typeof c.omitted === 'number' ? c.omitted : 0)
+  const files = `${c.files} file${c.files === 1 ? '' : 's'}`
+  if (lacking === 0) return `every expression found in ${files}`
+  return `${lacking} expression${lacking === 1 ? '' : 's'} lacking in ${files}`
 }
 
 /** `n` and `word`, made plural with `s` unless `n` is 1. */
@@ -150,15 +165,15 @@ function zeroes(z: Zeroed): string {
   return `${values.join(', ')} in ${z.run}${z.age_s === null ? '' : `, ${age(z.age_s)}`}${stale}`
 }
 
+/** A stated rule's path patterns, when rules.check gives any. */
+function globs(s: Stated): { paths?: string[] } {
+  const paths = Array.isArray(s.paths) ? s.paths.filter((p): p is string => typeof p === 'string') : []
+  return paths.length > 0 ? { paths } : {}
+}
+
 /** An obligation's `close` line, as the rules plugin gives it; nothing for a standing rule. */
 function closing(c: Stated): { close?: string } {
   return typeof c.close === 'string' ? { close: c.close } : {}
-}
-
-/** A rule's line in a list, with an obligation's close line indented beneath it. */
-function line(c: Rule): string {
-  const head = `- ${c.rule}: ${c.requirement}${c.usage ? ` (now ${c.usage})` : ''}${c.described ? ' (described)' : ''}`
-  return c.close ? `${head}\n  ${c.close}` : head
 }
 
 /**
@@ -173,22 +188,26 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
     const zeroList = Array.isArray(found.zeros) ? (found.zeros as Zeroed[]) : []
     const patternList = Array.isArray(found.patterns) ? (found.patterns as Patterned[]) : []
     const treeList = Array.isArray(found.trees) ? (found.trees as Treed[]) : []
+    const containsList = Array.isArray(found.contains) ? (found.contains as Contained[]) : []
     const all = [
       ...(found.measured as Measured[]),
       ...versionList,
       ...zeroList,
       ...patternList,
       ...treeList,
+      ...containsList,
       ...(found.stated as Stated[]),
     ]
     if (!all.every(item => typeof item.rule === 'string')) {
       return { kind: 'failed', root, code: UNREADABLE, message: 'rules.check named a rule in a way this mod does not read; update the mod and Board together' }
     }
+    const mounts = mountsRepositories(all.flatMap(row => [row.paths, (row as { files?: unknown }).files]))
     const measured = (found.measured as Measured[]).map(m => ({
       kind: 'budget' as const,
       rule: m.rule,
       requirement: m.requirement,
       usage: `${m.used} of ${m.max} ${m.budget}${m.used > m.max ? ', over budget' : ''}${unread(m.unreadable)}`,
+      ...onRecords(m.files, mounts),
       ...closing(m),
     }))
     const versions = versionList.map(v => ({
@@ -196,6 +215,7 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       rule: v.rule,
       requirement: v.requirement,
       usage: `${pins(v)}${unread(v.unreadable)}`,
+      ...onRecords(v.files, mounts),
       ...closing(v),
     }))
     const zeros = zeroList.map(z => ({
@@ -219,17 +239,26 @@ export function parseCheck(root: string, exitCode: number, stdout: string, stder
       usage: `${treeFound(t)}${unread(t.unreadable)}`,
       ...closing(t),
     }))
+    const contains = containsList.map(c => ({
+      kind: (c.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
+      rule: c.rule,
+      requirement: c.requirement,
+      usage: `${contained(c)}${unread(c.unreadable)}`,
+      ...closing(c),
+    }))
     const stated = (found.stated as Stated[]).map(s => ({
       kind: (s.kind === 'obligation' ? 'obligation' : 'standing') as Kind,
       rule: s.rule,
       requirement: s.requirement,
       ...(s.state === 'described' ? { described: true } : {}),
+      ...globs(s),
+      ...onRecords(s.paths, mounts),
       ...closing(s),
     }))
     const warnings = (Array.isArray(found.warnings) ? (found.warnings as Warning[]) : []).filter(
       w => typeof w?.code === 'string' && typeof w?.detail === 'string',
     )
-    const rules = [...measured, ...versions, ...zeros, ...patterns, ...trees, ...stated]
+    const rules = [...measured, ...versions, ...zeros, ...patterns, ...trees, ...contains, ...stated]
     return { kind: 'read', root, rules, ...(warnings.length > 0 ? { warnings } : {}) }
   }
   const failed = failure(exitCode, stdout, stderr)
@@ -287,16 +316,14 @@ export function contextText(checked: Checked): string | null {
   }
   const warns = warnings(checked)
   if (checked.rules.length === 0 && warns === '') return null
-  const lines = checked.rules.map(line)
+  const lines = checked.rules.map(nameLine)
   const from =
     checked.at === undefined
       ? ''
       : checked.stale !== undefined
         ? ` ${staleText(checked.root, checked.at, checked.stale)}`
         : ` These are from the check at ${checkedAt(checked.at)}. A fresh check runs now, and this session is told if it finds other rules.`
-  const intro =
-    `The board's rules state requirements on files in ${checked.root}. Follow each one that applies to a ` +
-    `file you change. \`board get <rule>\` shows which files a rule names.${from}`
+  const intro = `The board's rules state requirements on files in ${checked.root}. ${HOW_TO_READ}${from}`
   return paragraphs(intro, lines.join('\n'), warns)
 }
 
@@ -330,9 +357,7 @@ export function freshText(checked: Checked | null, root: string): string {
   }
   return (
     `The rules check for ${root} has answered since this session started, and these rules replace any listed before. ` +
-    paragraphs(
-      'Follow each one that applies to a file you change. `board get <rule>` shows which files a rule names.',
-      checked.rules.map(line).join('\n'),
+    paragraphs(HOW_TO_READ, checked.rules.map(nameLine).join('\n'),
       warnings(checked),
     )
   )
@@ -358,7 +383,9 @@ function isRule(value: unknown): value is Rule {
     KINDS.includes(String(r.kind)) &&
     optional('usage', 'string') &&
     optional('close', 'string') &&
-    optional('described', 'boolean')
+    optional('described', 'boolean') &&
+    optional('records', 'boolean') &&
+    (r.paths === undefined || (Array.isArray(r.paths) && r.paths.every(p => typeof p === 'string')))
   )
 }
 
@@ -413,7 +440,7 @@ export function sections(rules: readonly Rule[]): { heading: string; rules: Rule
 
 /** What the pane says under its sections. */
 export const REMINDER_NOTE =
-  'Editing a file adds a reminder for each rule on that file that this session was not told about.'
+  'Editing a file adds a reminder with the requirement of each rule on that file, once per session.'
 
 /** A state badge the owner configured: its label and the command whose first line of output is its value. */
 export type Configured = { label: string; argv: string[] }

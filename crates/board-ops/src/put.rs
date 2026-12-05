@@ -32,12 +32,15 @@ mod credential;
 mod echo;
 pub(crate) mod fill;
 mod report;
+mod trailer;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
 pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
 pub use report::{PutReport, Removed, Written};
+pub use trailer::PluginTrailer;
 
+// owed: /rules/board/read-only-dependency-gap - let a put line assert a read path's blob without writing it
 /// What a put expects to find where it writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Expect {
@@ -288,14 +291,6 @@ impl Board {
         applied
     }
 
-    /// `message` with this board's `Board-Bulk:` trailer, when it has one.
-    pub(crate) fn marked(&self, message: &str) -> String {
-        match &self.bulk {
-            Some(bulk) => bulk.mark(message),
-            None => message.to_owned(),
-        }
-    }
-
     /// Compares every expect under `lock`, the lock the records were
     /// prepared under, and writes every prepared record in order, then
     /// removes each of `removed`, with one commit when `commit_on_put` is
@@ -338,6 +333,8 @@ impl Board {
                 .collect();
             return Err(Failure::Lines(stale));
         }
+        self.keep_board_id(prepared, removed)
+            .map_err(Failure::Lines)?;
         let written = self.identified(prepared, removed)?;
         let scan = self
             .scan_credentials(prepared, &written, &self.marked(message))

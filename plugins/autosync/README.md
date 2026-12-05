@@ -104,12 +104,19 @@ stops every push with `autosync::scan::fingerprints_too_large`.
 
 - `~/Library/Logs/board-autosync/status.json` holds each board's last
   round: its outcome, code, message and, for findings, each one's rule,
-  commit, file, line and fingerprint, at most 50. `autosync.log` beside it gets one
+  commit, file, line and fingerprint, at most 50. Each entry names its
+  board by `board_id` (docs/architecture/records/ids/board.md) and by
+  `path`, its canonical directory, and a run finds a board's last round by
+  its id, or by its path when it has none, and by its name only in an
+  entry written before boards had ids. `autosync.log` beside it gets one
   line per board per run, rotated above 1 MB.
 - A notification shows when a board's outcome changes.
 - A failing board has one open task in the personal board, written with
   `tasks.add`, rewritten when its outcome or number of findings changes, and
-  closed with `tasks.done` after the next clean round.
+  closed with `tasks.done` after the next clean round. Its text ends with
+  `Board id: <id>`, or `Board path: <path>` for a board with no id, which is
+  how the next run finds it. A task written before that line is found once
+  by its title and rewritten with it.
 - No report holds a secret's text.
 
 ## Limits

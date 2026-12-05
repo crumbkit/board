@@ -125,14 +125,15 @@ fn skill_section(heading: &str) -> String {
 }
 
 #[test]
-fn the_skill_says_a_project_with_no_mounted_repository_keeps_its_plan_in_its_project_tasks_body() {
+fn the_skill_says_a_project_with_no_mounted_repository_keeps_its_plan_in_its_project_records_body()
+{
     let section = skill_section("A project's plan");
     for words in [
-        "A project with no mounted repository keeps its plan in the Markdown body of its project task",
-        "tasks add --title '<project title>' --kind project --text",
-        "board -C <board> get <project task> > plan.md",
-        "board -C <board> put <project task> --expect <blob> < plan.md",
-        "board -C <board> --json get <project task> | jq -r '.data[0].blob'",
+        "A project with no mounted repository keeps its plan in the Markdown body of its project record",
+        "projects new --name <project> --title '<project title>' --brief",
+        "board -C <board> get /projects/<project>.md > plan.md",
+        "board -C <board> put /projects/<project>.md --expect <blob> < plan.md",
+        "board -C <board> --json get /projects/<project>.md | jq -r '.data[0].blob'",
     ] {
         assert!(section.contains(words), "{words:?} not in {section:?}");
     }

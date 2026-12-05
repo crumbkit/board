@@ -29,7 +29,7 @@ import type { Remembered } from '../hooks/rules'
 
 const ROOT = '/work/crumbkit'
 const DOCS = { rule: '/rules/crumbkit/docs-1', requirement: 'AGENTS.md has at most 200 words.', budget: 'words', used: 196, max: 200, files: [] }
-const README = { rule: '/rules/example/readme', kind: 'standing', requirement: 'Keep the usage section of the README current.', files: 3, paths: [], purpose: 'p' }
+const README = { rule: '/rules/example/readme', kind: 'standing', requirement: 'Keep the usage section of the README current.', files: 3, paths: ['README.md', 'docs/*.md'], purpose: 'p' }
 const SWEEP = { rule: '/rules/crumbkit/docs-sweep', kind: 'obligation', requirement: 'Sweep the docs for #12.', files: 1, paths: [], purpose: 'p' }
 const DESCRIBED = { rule: '/rules/example/tone', requirement: 'Write plainly.', purpose: 'p', kind: 'standing', files: 0, paths: [], state: 'described' }
 const PARSER = { rule: '/rules/crumbkit/rust-10', requirement: 'A hand-written parser says what it misses.', purpose: 'p', checker: null }
@@ -188,14 +188,83 @@ async function start($: Engine, clock: MockClock) {
 const edit = ($: Engine, file: string) =>
   $.tool.call({ tool: 'Edit', file_path: `${ROOT}/${file}`, old_string: 'a', new_string: 'b', replace_all: false })
 
-test('the context block lists each rule with its requirement, a budget with its usage and a version rule with its floor', () => {
+const INTRO =
+  `The board's rules state requirements on files in ${ROOT}. Each line names a rule, and the files it covers when the rule ` +
+  'gives path patterns. A rule with neither path patterns nor usage, or one whose files all lie in the board\'s own record ' +
+  'folders, which `board put` writes, gives its requirement in full. Before you edit a file, run `board call rules.for-path --path <file>` in its directory to read the ' +
+  'requirements on it, or `board get <rule>` to read one rule. An edit of a file a rule covers also adds that rule\'s ' +
+  'requirement to this conversation.'
+
+test('the context block names each rule on one line, with its path patterns, a budget\'s usage or a version rule\'s floor', () => {
   const checked = parseCheck(ROOT, 0, report({ measured: [DOCS], versions: [RUST], stated: [README] }), '')
   expect(checked === null ? null : contextText(checked)).toBe(
-    `The board's rules state requirements on files in ${ROOT}. Follow each one that applies to a file you ` +
-      'change. `board get <rule>` shows which files a rule names.\n\n' +
-      '- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words. (now 196 of 200 words)\n' +
-      '- /rules/toolchains/rust: Pin the latest Rust. (now every pin at least 1.99.1)\n' +
-      '- /rules/example/readme: Keep the usage section of the README current.',
+    `${INTRO}\n\n` +
+      '- /rules/crumbkit/docs-1 (now 196 of 200 words)\n' +
+      '- /rules/toolchains/rust (now every pin at least 1.99.1)\n' +
+      '- /rules/example/readme on README.md, docs/*.md',
+  )
+})
+
+test('the context block leaves out the requirement of each rule with path patterns or usage, which rules.for-path gives', () => {
+  const tone = { ...DESCRIBED, paths: ['*.md'] }
+  const checked = parseCheck(ROOT, 0, report({ measured: [DOCS], versions: [RUST], stated: [README, tone] }), '')
+  const text = checked === null ? '' : (contextText(checked) ?? '')
+  for (const rule of [DOCS, RUST, README, tone]) expect(text).not.toContain(rule.requirement)
+  expect(text).toContain('`board call rules.for-path --path <file>`')
+  expect(text).toContain('`board get <rule>`')
+  expect(text).toMatch(/- \/rules\/example\/tone on \*\.md$/)
+})
+
+test('a rule that gives no path patterns keeps its requirement and close line in the block, and its twin with patterns prints one line', () => {
+  const pathless = parseCheck(ROOT, 0, report({ measured: [], stated: [OWED, DESCRIBED] }), '')
+  expect(pathless === null ? null : contextText(pathless)).toContain(
+    `- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n  ${OWED.close}\n` + '- /rules/example/tone: Write plainly. (described)',
+  )
+  const patterned = parseCheck(ROOT, 0, report({ measured: [], stated: [{ ...OWED, paths: ['docs/**'] }, { ...DESCRIBED, paths: ['*.md'] }] }), '')
+  const text = patterned === null ? null : contextText(patterned)
+  expect(text).toContain('- /rules/crumbkit/docs-owed-9 on docs/** (obligation)\n' + '- /rules/example/tone on *.md')
+  expect(text).not.toContain(OWED.close)
+  expect(text).not.toContain('Write plainly.')
+  expect(freshText(pathless, ROOT)).toContain(`- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n  ${OWED.close}`)
+})
+
+// Rules on the board's own record folders, which agents write with board put
+// in a Bash command, and a rule on a mounted repository, which shows the board mounts one.
+const BUDGET = { rule: '/rules/evals/budget', kind: 'standing', requirement: 'An eval that spends money states its budget.', files: 2, paths: ['evals/*.json', 'suites/*.json'], purpose: 'p' }
+const HANDOFF = { rule: '/rules/handoff/lead-handoff-budget', requirement: 'A handoff holds at most 8,000 bytes.', budget: 'bytes', used: 9000, max: 8000, files: ['/projects/lead/handoff.md', '/projects/board/handoff.md'] }
+const MOUNTED = { rule: '/rules/crumbkit/rust-7', kind: 'standing', requirement: 'Unit tests live in tests.rs.', files: 4, paths: ['repos/crumbkit/*.rs'], purpose: 'p' }
+
+test('in a board that mounts repositories a rule whose paths all lie in its record folders keeps its requirement in the block', () => {
+  const checked = parseCheck(ROOT, 0, report({ measured: [HANDOFF], stated: [BUDGET, MOUNTED] }), '')
+  const text = checked === null ? '' : (contextText(checked) ?? '')
+  expect(text).toContain('- /rules/handoff/lead-handoff-budget: A handoff holds at most 8,000 bytes. (now 9000 of 8000 bytes, over budget)\n')
+  expect(text).toContain('- /rules/evals/budget: An eval that spends money states its budget.\n')
+  expect(text).toMatch(/- \/rules\/crumbkit\/rust-7 on repos\/crumbkit\/\*\.rs$/)
+  expect(freshText(checked, ROOT)).toContain('- /rules/evals/budget: An eval that spends money states its budget.')
+})
+
+test('a rule on record folders and a mounted repository, on a script, or in a board that mounts no repository prints one line', () => {
+  const mixed = { ...BUDGET, paths: ['evals/*.json', 'repos/board/evals/*.json'] }
+  const script = { ...BUDGET, rule: '/rules/scripts/tidy', paths: ['scripts/*.sh'] }
+  const mounted = { ...HANDOFF, files: ['/projects/lead/handoff.md', '/repos/board/AGENTS.md'] }
+  const twins = parseCheck(ROOT, 0, report({ measured: [mounted], stated: [mixed, script, MOUNTED] }), '')
+  const short = twins === null ? '' : (contextText(twins) ?? '')
+  expect(short).toContain('- /rules/handoff/lead-handoff-budget (now 9000 of 8000 bytes, over budget)\n')
+  expect(short).toContain('- /rules/evals/budget on evals/*.json, repos/board/evals/*.json\n')
+  expect(short).toContain('- /rules/scripts/tidy on scripts/*.sh\n')
+  for (const rule of [BUDGET, HANDOFF, script]) expect(short).not.toContain(rule.requirement)
+  const unmounted = parseCheck(ROOT, 0, report({ measured: [HANDOFF], stated: [BUDGET, README] }), '')
+  const own = unmounted === null ? '' : (contextText(unmounted) ?? '')
+  expect(own).toContain('- /rules/handoff/lead-handoff-budget (now 9000 of 8000 bytes, over budget)\n')
+  expect(own).toContain('- /rules/evals/budget on evals/*.json, suites/*.json\n')
+})
+
+test('a rule with more than five path patterns shows five and counts the rest', () => {
+  const wide = { ...README, paths: ['a/*', 'b/*', 'c/*', 'd/*', 'e/*', 'f/*', 'g/*'] }
+  const five = { ...README, rule: '/rules/example/five', paths: ['a/*', 'b/*', 'c/*', 'd/*', 'e/*'] }
+  const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [wide, five] }), '')
+  expect(checked === null ? null : contextText(checked)).toContain(
+    '- /rules/example/readme on a/*, b/*, c/*, d/*, e/* and 2 more\n' + '- /rules/example/five on a/*, b/*, c/*, d/*, e/*',
   )
 })
 
@@ -211,14 +280,12 @@ const OWED = {
     "`board rm /rules/crumbkit/docs-owed-9 -m '<message naming the work>'`; merging the work does not clear it.",
 }
 
-test('the context block gives an obligation its close line and a standing rule none', () => {
-  const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [OWED, README] }), '')
-  expect(checked === null ? null : contextText(checked)).toContain(
-    '- /rules/crumbkit/docs-owed-9: The merge of #9 owes a docs sweep.\n' +
-      `  ${OWED.close}\n` +
-      '- /rules/example/readme: Keep the usage section of the README current.',
-  )
-  expect(checked === null ? null : contextText(checked)).toMatch(/current\.$/)
+test('the context block marks an obligation as one and leaves its close line to the edit row', () => {
+  const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [{ ...OWED, paths: ['docs/**'] }, README] }), '')
+  const text = checked === null ? null : contextText(checked)
+  expect(text).toContain('- /rules/crumbkit/docs-owed-9 on docs/** (obligation)\n' + '- /rules/example/readme on README.md, docs/*.md')
+  expect(text).not.toContain(OWED.close)
+  expect(text).toMatch(/docs\/\*\.md$/)
 })
 
 test('a version rule with pins behind and a budget over its max with an unreadable file say so in the block', () => {
@@ -226,8 +293,8 @@ test('a version rule with pins behind and a budget over its max with an unreadab
   const unread = { ...DOCS, used: 300, unreadable: [{ file: '/r/AGENTS.md', code: 'board::path::shadowed' }] }
   const checked = parseCheck(ROOT, 0, report({ passed: false, measured: [unread], versions: [behind], stated: [] }), '')
   expect(checked === null ? null : contextText(checked)).toContain(
-    '- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words. (now 300 of 200 words, over budget, 1 unreadable)\n' +
-      '- /rules/toolchains/rust: Pin the latest Rust. (now 1 older than 1.99.1)',
+    '- /rules/crumbkit/docs-1 (now 300 of 200 words, over budget, 1 unreadable)\n' +
+      '- /rules/toolchains/rust (now 1 older than 1.99.1)',
   )
 })
 
@@ -238,14 +305,13 @@ test('the context block prints each rules.check warning with its code, even besi
   }
   const checked = parseCheck(ROOT, 0, report({ passed: false, measured: [], stated: [README], warnings: [warning] }), '')
   expect(checked === null ? null : contextText(checked)).toContain(
-    '- /rules/example/readme: Keep the usage section of the README current.\n\n' +
+    '- /rules/example/readme on README.md, docs/*.md\n\n' +
       'Board warns about these rules:\n' +
       `- board::ref::unreadable: ${warning.detail}`,
   )
   const alone = parseCheck(ROOT, 0, report({ passed: false, measured: [], stated: [], warnings: [warning] }), '')
   expect(alone === null ? null : contextText(alone)).toBe(
-    `The board's rules state requirements on files in ${ROOT}. Follow each one that applies to a ` +
-      'file you change. `board get <rule>` shows which files a rule names.\n\n' +
+    `${INTRO}\n\n` +
       'Board warns about rules it could not fully check:\n' +
       `- board::ref::unreadable: ${warning.detail}`,
   )
@@ -277,18 +343,17 @@ test('parseCheck shows a zero rule with its measures and run age', () => {
   const missing = zero({ rule: '/rules/old-api', run: null, age_s: null, measures: [{ name: 'remaining', value: null }], state: 'unreadable', code: 'runs::suite::not_found' })
   const checked = parseCheck(ROOT, 0, report({ passed: false, measured: [], zeros: [zero({}), passing, missing], stated: [] }), '')
   expect(checked === null ? null : contextText(checked)).toContain(
-    '- /rules/old-path: Delete the old path once nothing uses it. (now remaining 3, unknown 0 in /suites/old-path-users/runs/7, 20 h old)\n' +
-      '- /rules/old-flag: Delete the old path once nothing uses it. (now remaining 0 in /suites/old-path-users/runs/7, 10 min old)\n' +
-      '- /rules/old-api: Delete the old path once nothing uses it. (now /suites/old-path-users unreadable: runs::suite::not_found)',
+    '- /rules/old-path (now remaining 3, unknown 0 in /suites/old-path-users/runs/7, 20 h old)\n' +
+      '- /rules/old-flag (now remaining 0 in /suites/old-path-users/runs/7, 10 min old)\n' +
+      '- /rules/old-api (now /suites/old-path-users unreadable: runs::suite::not_found)',
   )
 })
 
-test('the context block shows a rule with no checker as described, and a rule with one as plain', () => {
+test('rules.check marks a rule with no checker as described, and rules.for-path, which gives no state, marks none', () => {
+  const rules = parseForPath(0, report({ rules: [DESCRIBED, README] })) ?? []
+  expect(rules.map(r => r.described ?? false)).toEqual([false, false])
   const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [DESCRIBED, README] }), '')
-  expect(checked === null ? null : contextText(checked)).toContain(
-    '- /rules/example/tone: Write plainly. (described)\n' +
-      '- /rules/example/readme: Keep the usage section of the README current.',
-  )
+  expect(checked?.kind === 'read' ? checked.rules.map(r => r.described ?? false) : []).toEqual([true, false])
 })
 
 test('output in the former names is refused: a check without rule fails, and a for-path without rules reads as nothing', () => {
@@ -303,9 +368,7 @@ test('a rule a mounted repository holds and a board rule that shadows one are re
   const shadowing = { ...OWED, shadows: '/repos/crumbkit/rules/docs-owed-9' }
   const checked = parseCheck(ROOT, 0, report({ measured: [], stated: [own, shadowing] }), '')
   expect(checked?.kind).toBe('read')
-  expect(checked === null ? null : contextText(checked)).toContain(
-    '- /repos/crumbkit/rules/readme: Keep the usage section of the README current.',
-  )
+  expect(checked === null ? null : contextText(checked)).toContain('- /repos/crumbkit/rules/readme on README.md, docs/*.md')
   expect(parseForPath(0, report({ rules: [own, shadowing] }))?.map(r => r.rule)).toEqual([
     '/repos/crumbkit/rules/readme',
     '/rules/crumbkit/docs-owed-9',
@@ -466,21 +529,97 @@ test('the row before an edit gives an obligation its close line and a standing r
   ])
 })
 
-test('an edit of a file whose rules the session was told about appends nothing, and a file is asked about once', async ($, on) => {
-  const { clock, events } = engine(on, { forPath: { 'AGENTS.md': [DOCS], 'src/listing.rs': [PARSER] } })
+test('an edit of a file whose rule the block named appends the rule\'s requirement once, and a file is asked about once', async ($, on) => {
+  const { clock, events, appended } = engine(on, { forPath: { 'AGENTS.md': [DOCS], 'src/listing.rs': [PARSER] } })
   await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks[0]?.text).toContain('- /rules/crumbkit/docs-1 (now 196 of 200 words)')
+  await edit($, 'AGENTS.md')
   await edit($, 'AGENTS.md')
   await edit($, 'src/listing.rs')
   await edit($, 'src/listing.rs')
   expect(events).toEqual([
     'check',
     `for-path ${ROOT}/AGENTS.md`,
+    'append',
+    'edit',
     'edit',
     `for-path ${ROOT}/src/listing.rs`,
     'append',
     'edit',
     'edit',
   ])
+  expect(appended[0]).toContain('- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words.')
+})
+
+test('an edit of a file whose rule the block gave in full appends nothing, and its twin whose rule the block named by patterns appends it', async ($, on) => {
+  const { clock, appended } = engine(on, {
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [SWEEP, README] }) },
+    forPath: { 'docs/a.md': [SWEEP], 'README.md': [README] },
+  })
+  await start($, clock)
+  const context = await $.prompt.context({ blocks: [] })
+  expect(context.blocks[0]?.text).toContain('- /rules/crumbkit/docs-sweep: Sweep the docs for #12.')
+  await edit($, 'docs/a.md')
+  expect(appended).toHaveLength(0)
+  await edit($, 'README.md')
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('- /rules/example/readme: Keep the usage section of the README current.')
+})
+
+test('an edit of a board record file whose rule the block gave in full appends nothing, and a NotebookEdit of a ruled file appends its rule', async ($, on) => {
+  const { clock, events, appended } = engine(on, {
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [BUDGET, README, MOUNTED] }) },
+    forPath: { 'evals/trial.json': [BUDGET], 'notes/explore.ipynb': [PARSER] },
+  })
+  await start($, clock)
+  await $.prompt.context({ blocks: [] })
+  await $.tool.call({ tool: 'Write', file_path: `${ROOT}/evals/trial.json`, content: '{}' })
+  expect(appended).toHaveLength(0)
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: `${ROOT}/notes/explore.ipynb`, new_source: 'x' })
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/tmp/scratch.ipynb', new_source: 'x' })
+  expect(appended).toEqual([
+    `This board rule applies to ${ROOT}/notes/explore.ipynb, which you are editing now. Follow each one in this ` +
+      'edit and any that follows.\n\n- /rules/crumbkit/rust-10: A hand-written parser says what it misses.',
+  ])
+  expect(events).toEqual([
+    'check',
+    `for-path ${ROOT}/evals/trial.json`,
+    'edit',
+    `for-path ${ROOT}/notes/explore.ipynb`,
+    'append',
+    'edit',
+    'edit',
+  ])
+})
+
+test('a fresh check after the first message counts a rule it gives in full as told, and a rule it names by patterns as not', async ($, on) => {
+  const { clock, appended } = engine(on, {
+    now: AT,
+    stored: { [REMEMBERED]: { [ROOT]: KEPT } },
+    check: { exitCode: 0, stdout: report({ measured: [], stated: [SWEEP, README] }) },
+    forPath: { 'docs/a.md': [SWEEP], 'README.md': [README] },
+  })
+  await begin($)
+  await $.prompt.context({ blocks: [] })
+  await clock.advance(0)
+  expect(appended).toHaveLength(1)
+  expect(appended[0]).toContain('- /rules/crumbkit/docs-sweep: Sweep the docs for #12.')
+  await edit($, 'docs/a.md')
+  expect(appended).toHaveLength(1)
+  await edit($, 'README.md')
+  expect(appended).toHaveLength(2)
+})
+
+test('a fresh check after the first message does not count its rules as told, so an edit still gives their requirement', async ($, on) => {
+  const { clock, appended } = engine(on, { now: AT, stored: { [REMEMBERED]: { [ROOT]: KEPT } }, forPath: { 'AGENTS.md': [DOCS] } })
+  await begin($)
+  await $.prompt.context({ blocks: [] })
+  await clock.advance(0)
+  expect(appended).toHaveLength(1)
+  await edit($, 'AGENTS.md')
+  expect(appended).toHaveLength(2)
+  expect(appended[1]).toContain('- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words.')
 })
 
 test('the Rules button counts the rules, and a failed check shows its code in red', () => {
@@ -578,7 +717,7 @@ test('the band shows the configured badges, the Board badge and the Rules button
     expect(await pane.find({ text: 'Obligations owed' })).toBeDefined()
     expect(await pane.find({ text: 'None.' })).toBeDefined()
     expect(await pane.find({ text: '/rules/crumbkit/docs-1: AGENTS.md has at most 200 words. (now 196 of 200 words)' })).toBeDefined()
-    expect(await pane.find({ text: 'Editing a file adds a reminder for each rule on that file that this session was not told about.' })).toBeDefined()
+    expect(await pane.find({ text: 'Editing a file adds a reminder with the requirement of each rule on that file, once per session.' })).toBeDefined()
     await pane.unmount()
   }
 })
@@ -665,13 +804,23 @@ test('a for-path run that fails lets the edit run and appends nothing', async ($
 // What the mod remembers across sessions, and the starts that use it.
 
 const AT = Date.UTC(2026, 10, 25, 1, 56)
-const KEPT: Remembered = { at: AT, rules: [{ kind: 'standing', rule: '/rules/example/readme', requirement: 'Keep the usage section of the README current.' }], board: 'team' }
+const KEPT: Remembered = {
+  at: AT,
+  rules: [{ kind: 'standing', rule: '/rules/example/readme', requirement: 'Keep the usage section of the README current.', paths: ['README.md'] }],
+  board: 'team',
+}
 const FAILED = JSON.stringify({ schema: 'board/failure/v1', code: 'board::query::timeout', message: 'the query ran longer than 1s' })
 
 test('only a well-formed entry for the root is recalled, and the 16 newest roots are kept', () => {
   expect(recalled({ [ROOT]: KEPT }, ROOT)).toEqual(KEPT)
   expect(recalled({ [ROOT]: KEPT }, '/work/other')).toBeNull()
   expect(recalled({ [ROOT]: { ...KEPT, rules: [{ rule: 3 }] } }, ROOT)).toBeNull()
+  const older = { ...KEPT, rules: [{ kind: 'standing', rule: '/rules/example/readme', requirement: 'Keep it.' }] }
+  expect(recalled({ [ROOT]: older }, ROOT)).toEqual(older)
+  expect(recalled({ [ROOT]: { ...KEPT, rules: [{ ...KEPT.rules[0], paths: [3] }] } }, ROOT)).toBeNull()
+  const onRecords = { ...KEPT, rules: [{ ...KEPT.rules[0], records: true }] }
+  expect(recalled({ [ROOT]: onRecords }, ROOT)).toEqual(onRecords)
+  expect(recalled({ [ROOT]: { ...KEPT, rules: [{ ...KEPT.rules[0], records: 'yes' }] } }, ROOT)).toBeNull()
   expect(recalled({ [ROOT]: { ...KEPT, at: 'soon' } }, ROOT)).toBeNull()
   expect(recalled('not a map', ROOT)).toBeNull()
   const many = Object.fromEntries(Array.from({ length: REMEMBER_ROOTS }, (_, i) => [`/work/r${i}`, { ...KEPT, at: AT + i }]))
@@ -703,7 +852,8 @@ test('a start with a remembered answer runs no board command before it returns, 
   await begin($)
   expect(events).toEqual([])
   const context = await $.prompt.context({ blocks: [] })
-  expect(context.blocks[0]?.text).toContain('- /rules/example/readme: Keep the usage section of the README current.')
+  expect(context.blocks[0]?.text).toMatch(/- \/rules\/example\/readme on README\.md$/)
+  expect(context.blocks[0]?.text).not.toContain('Keep the usage section')
   expect(context.blocks[0]?.text).toContain('from the check at 2026-11-25 01:56 UTC')
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await band.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['Board', ' team ', '|'])
@@ -722,7 +872,9 @@ test('a fresh answer that names other rules appends one row with them; the same 
   await clock.advance(0)
   expect(appended).toHaveLength(1)
   expect(appended[0]).toContain(`The rules check for ${ROOT} has answered since this session started, and these rules replace any listed before.`)
-  expect(appended[0]).toContain('- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words. (now 196 of 200 words)')
+  expect(appended[0]).toContain('- /rules/crumbkit/docs-1 (now 196 of 200 words)')
+  expect(appended[0]).toContain('`board call rules.for-path --path <file>`')
+  expect(appended[0]).not.toContain('AGENTS.md has at most 200 words.')
   await begin($)
   await $.prompt.context({ blocks: [] })
   await clock.advance(0)
@@ -767,7 +919,7 @@ test('a fresh check that answers while the first block is built is not lost', as
   const context = await building
   await clock.advance(0)
   const told = [context.blocks[0]?.text ?? '', ...appended].join('\n')
-  expect(told).toContain('- /rules/crumbkit/docs-1: AGENTS.md has at most 200 words.')
+  expect(told).toContain('- /rules/crumbkit/docs-1 (now 196 of 200 words)')
 })
 
 test('with nothing remembered a check slower than 5 seconds is said to be running, and its answer follows as one row', async ($, on) => {
@@ -781,7 +933,7 @@ test('with nothing remembered a check slower than 5 seconds is said to be runnin
   release({ exitCode: 0, stdout: CHECK })
   await clock.advance(0)
   expect(appended).toHaveLength(1)
-  expect(appended[0]).toContain('- /rules/example/readme: Keep the usage section of the README current.')
+  expect(appended[0]).toContain('- /rules/example/readme on README.md, docs/*.md')
   expect(Object.keys(store[REMEMBERED] as object)).toEqual([ROOT])
 })
 
