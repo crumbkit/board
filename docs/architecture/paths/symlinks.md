@@ -30,7 +30,7 @@ however many symlinks it reads. Each snapshot lists a directory at most once
 and follows a chain once. This holds for `get`, `refs`, `ls`, `check` (the
 index refresh, the mount pointers, references and Markdown links), finding
 the mounts that hold a directory, the check `put` makes after it writes, and
-the schemas that `put`, `type add` and `plugin enable` read. Tests bound the
+the schemas that `put`, a batch's schema line and `plugin enable` read. Tests bound the
 directories listed by `get` of many symlinks, and by a cold `check`, a warm
 `check` and the mount lookup with many symlinked mount pointers or many
 symlinks the index must parse again. Another test bounds the steps that
@@ -91,10 +91,10 @@ symlink that leads to no file is refused the same way. A put reads a record's
 schema through a symlink as `check` does, so the two agree on it, and a put
 through a mount reads the mounted board's schemas the same way.
 
-`type add`, a batch's schema line and `plugin enable` each compare their
+A batch's schema line and `plugin enable` each compare their
 schema with the one the board holds through a symlink. They write nothing for
 an equal one, so a symlinked schema that is uncommitted stays uncommitted and
 the rest of a batch is written as usual. A different one is
-`board::schema::differs` for `type add` and a batch, and `plugin enable`
+`board::schema::differs` for a batch, and `plugin enable`
 refuses to replace it with `board::put::symlink`. A symlink that leads to no
 schema is refused with its symlink code.

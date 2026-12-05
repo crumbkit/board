@@ -284,7 +284,9 @@ record}`, `{path, expect, text}`, `{path, expect, remove}` or `{new, record}`, w
 takes the lock with the same wait; when no line parses, it is refused without the lock. A line
 holding both `record` and `text`, or neither and no `remove`, is `board::put::invalid`. A
 record line at a schema's path, such as `/.board/types/lr/note/v1.schema`,
-takes no expect and is checked first, as `type add` checks it; an equal schema
+takes no expect and is checked first: its type must be outside the reserved
+`board` namespace, its schema must be JSON that compiles, and a schema that
+differs from the one the board holds is `board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
 lines resolving to one file, one invalid line or one stale expect refuse the

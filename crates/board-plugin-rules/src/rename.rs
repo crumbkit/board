@@ -3,9 +3,7 @@
 //! commit with a `Board-Bulk:` trailer. The plugin's README says what moves,
 //! what is renamed and what is kept.
 //!
-//! Signed records (attention orders and effects) and each order's context
-//! are never rewritten. Only the board's own working tree is read and
-//! written, never a mount. `--apply true` takes the dry run's digest and
+//! Only the board's own working tree is read and written, never a mount. `--apply true` takes the dry run's digest and
 //! refuses with `rules::migrate::stale`, writing nothing, when the writes
 //! differ; each line also expects the blob it read.
 

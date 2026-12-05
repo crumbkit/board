@@ -575,7 +575,7 @@ fn manifest() -> Value {
             if let Some(timeout) = offered.timeout {
                 tool["timeout"] = json!(timeout);
             }
-            // The capabilities `board where change` and `board where plan` name.
+            // The record types `start` and `plan` write, listed in `_meta.writes`.
             let writes = match offered.name {
                 "start" => Some(ChangeRecord::TYPE),
                 "plan" => Some(PlanRecord::TYPE),

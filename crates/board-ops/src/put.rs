@@ -586,7 +586,8 @@ pub enum PutError {
     Write(#[from] WriteError),
     #[error(transparent)]
     Mount(#[from] PinError),
-    /// A schema line of a batch refused as `type add` refuses it.
+    /// A schema line of a batch refused: a reserved type, a schema that is
+    /// not JSON or does not compile, or one that differs from the board's.
     #[error(transparent)]
     Type(Box<TypeError>),
     #[error(transparent)]

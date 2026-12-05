@@ -10,8 +10,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{PLUGIN, refused};
 
-/// The action a crossing names for a review comment.
-pub(crate) const ACTION: &str = "review.post";
+/// The action a crossing names for a review comment: the github plugin's
+/// `comment` action, so a boundary that lists `github.*` or
+/// `github.comment` checks review comments as it checks other comments.
+pub(crate) const ACTION: &str = "github.comment";
 /// The part that holds the comment, as the github plugin's `comment` names
 /// it, so a boundary's checks on comments cover both.
 pub(crate) const PART: &str = "comment.body";

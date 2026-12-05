@@ -143,8 +143,10 @@ subagent, and commit it.
   Every `@` is followed by a zero-width joiner, so text an agent wrote from an
   untrusted diff mentions no one.
 - Has `boundary.check` in the personal board check the comment, as the
-  part `comment.body` of the action `review.post` to
-  `github:<owner>/<repo>` in lower case. A comment the boundary refuses
+  part `comment.body` of the action `github.comment` to
+  `github:<owner>/<repo>` in lower case, the action and part the github
+  plugin's `comment` uses, so a boundary that lists `github.*` checks it.
+  A comment the boundary refuses
   fails with `review::boundary::refused`, which carries the boundary's
   message, fields and hint, with its code in `fields.code`, and gh does not
   run. A personal board that is not named, or that does not enable the

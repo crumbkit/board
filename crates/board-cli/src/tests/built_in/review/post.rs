@@ -62,8 +62,9 @@ impl Repo {
     }
 
     /// A rule in the personal board that refuses `acme-` and three digits,
-    /// and a boundary on o's repositories that checks a review comment
-    /// against it.
+    /// and a boundary on o's repositories that lists only the actions
+    /// `github.*`, as every real boundary does, and checks comments against
+    /// it.
     fn guarded(&self) {
         let personal = &self.personal;
         personal.write("private/names.txt", "acme-\\d{3}\n");
@@ -77,7 +78,7 @@ impl Repo {
         let boundary = json!({
             "$type": "boundary/boundary/v1",
             "to": "github:o/*",
-            "actions": ["review.post"],
+            "actions": ["github.*"],
             "checks": [{"control": "/controls/names", "parts": ["comment.body"]}],
         });
         personal.write("boundaries/o.json", &boundary.to_string());
@@ -231,7 +232,7 @@ fn a_post_whose_comment_the_boundary_refuses_sends_nothing_and_one_it_passes_pos
         .filter(|crossing| crossing.get("result").is_some())
         .collect();
     assert_eq!(passed.len(), 1, "{passed:?}");
-    assert_eq!(passed[0]["action"], "review.post");
+    assert_eq!(passed[0]["action"], "github.comment");
     assert_eq!(passed[0]["to"], "github:o/r");
     assert_eq!(passed[0]["result"], COMMENT_URL);
 }

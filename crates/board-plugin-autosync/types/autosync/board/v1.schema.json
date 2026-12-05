@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "`autosync/board/v1`: one board this Mac keeps in step with its remote,\nat `/autosync/boards/<name>` in the personal board. autosync trusts it\nonly when `signature` is the owner's signature of the other fields.",
+  "description": "`autosync/board/v1`: one board this Mac keeps in step with its remote,\nat `/autosync/boards/<name>` in the personal board. autosync pushes the\nboard only to a remote whose every push URL is one of `origins`.",
   "properties": {
     "$type": {
       "const": "autosync/board/v1",

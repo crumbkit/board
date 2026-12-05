@@ -6,8 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// `autosync/board/v1`: one board this Mac keeps in step with its remote,
-/// at `/autosync/boards/<name>` in the personal board. autosync trusts it
-/// only when `signature` is the owner's signature of the other fields.
+/// at `/autosync/boards/<name>` in the personal board. autosync pushes the
+/// board only to a remote whose every push URL is one of `origins`.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoardRecord {

@@ -226,7 +226,7 @@ pub(crate) enum Held {
     Unparsed(JsonError),
 }
 
-/// A type add that wrote nothing.
+/// A batch's schema line that wrote nothing.
 #[derive(Debug, thiserror::Error)]
 pub enum TypeError {
     #[error("{record_type} is in the `board` namespace, which holds only Board's own types")]
