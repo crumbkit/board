@@ -40,6 +40,9 @@ const SESSION_ID = /^[A-Za-z0-9_-]+$/
 /** A whole number with a comma every three digits: 280,000. */
 const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
+/** When Claude Code says it measured a window, in epoch milliseconds: NaN for a string Date.parse cannot read, undefined when it does not say. */
+const measuredMs = (w: Window): number | undefined => (w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt))
+
 /**
  * The windows a session may act on. Claude Code keeps the last figure it saw for a window, so a window is dropped when
  * its reset time is missing or already past, when its figure is not a percentage from 0 to 100, or when its
@@ -50,7 +53,7 @@ export function freshWindows(windows: readonly Window[], now: number): Window[] 
   return windows.filter(w => {
     const resets = w.resetsAt === undefined ? Number.NaN : Date.parse(w.resetsAt)
     if (!(resets > now) || !Number.isFinite(w.percentUsed) || w.percentUsed < 0 || w.percentUsed > 100) return false
-    const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
+    const measured = measuredMs(w)
     return measured === undefined || (Number.isFinite(measured) && now - measured <= MAX_READING_AGE_MS && measured - now <= MAX_CLOCK_SKEW_MS)
   })
 }
@@ -63,7 +66,7 @@ const minutes = (from: number, to: number) => Math.max(0, Math.round((to - from)
  * read later and so are given the figure's age when the trigger was written.
  */
 function provenance(w: Window, now: number, whose: 'own' | 'shared'): string {
-  const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
+  const measured = measuredMs(w)
   if (whose === 'own') {
     const age = measured === undefined ? 'its age is not reported' : `measured ${minutes(measured, now)} min ago`
     return `Claude Code's rate-limit reading in this session's latest turn, ${age}, window resets ${w.resetsAt}`

@@ -745,3 +745,45 @@ test('a session told through trigger.json learns another session read the figure
   expect(submitted[0]).toContain(`${why}; another session on this account wrote trigger.json at 2026-11-19T08:57:30Z, 3 min ago`)
   expect(submitted[0]).not.toMatch(/this session's latest turn/)
 })
+
+// A seven_day figure of 5% that is past its reset or over 5 minutes old, and the same figure measured a minute ago.
+const sevenAt5 = {
+  'past its reset': { resetsAt: '2026-11-19T08:59:00Z' },
+  'over 5 minutes old': { resetsAt: SEVEN, measuredAt: NOW - 6 * 60_000 },
+  'measured a minute ago': { resetsAt: SEVEN, measuredAt: NOW - 60_000 },
+} as const
+const fresh5 = (name: keyof typeof sevenAt5) => name === 'measured a minute ago'
+
+for (const name of Object.keys(sevenAt5) as (keyof typeof sevenAt5)[]) {
+  const clears = fresh5(name)
+  test(`a seven_day reading of 5% ${name} ${clears ? 'clears' : 'does not clear'} a live seven_day trigger`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
+    const disk = new Map([[`${STATE}/trigger.json`, live]])
+    host(on, 's1', undefined, disk)
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await start($)
+
+    await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'seven_day', percentUsed: 5, ...sevenAt5[name] }] })
+
+    if (clears) expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit fell to 5% used', resetsAt: '2026-11-19T09:00:00Z', at: '2026-11-19T09:00:00Z' })
+    else expect(disk.get(`${STATE}/trigger.json`)).toBe(live)
+  })
+
+  test(`a seven_day reading of 5% ${name}, newer than a live trigger, ${clears ? 'keeps' : 'does not keep'} the trigger from telling the session`, async ($, on) => {
+    const clock = mock.clock(on, { now: NOW })
+    const live = JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 86% used', resetsAt: SEVEN, at: '2026-11-19T08:00:00Z' })
+    // The trigger cannot be cleared, so it stays live and only the session's own reading can keep it from telling s1.
+    const disk = new Map([[`${STATE}/trigger.json`, live]])
+    const { submitted } = host(on, 's1', undefined, disk, new Set([`${STATE}/trigger.json`]))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await start($)
+
+    await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'seven_day', percentUsed: 5, ...sevenAt5[name] }] })
+    await clock.advance(30_000)
+
+    expect(submitted).toHaveLength(clears ? 0 : 1)
+  })
+}

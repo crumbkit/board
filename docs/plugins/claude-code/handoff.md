@@ -62,14 +62,19 @@ and writes a fresh trigger. A session whose reading is older than the trigger,
 such as an idle one, or that has no reading of that window yet, is told, once,
 until the window resets.
 
-The mod acts only on a fresh reading. It drops a window whose reset time is
-missing or already past, or whose figure is not a percentage between 0 and
-100. When the payload carries `measuredAt`, an ISO time or epoch milliseconds,
-it also drops a window measured over 5 minutes ago, measured more than 60
-seconds ahead of the session's clock, or whose `measuredAt` is a string that
-is not a readable time. Claude Code refreshes the figure every turn, so a
-reading older than a few turns is not current. A window the payload leaves out
-is read as no window, so a plan with no five-hour window never crosses one.
+The mod acts only on a fresh reading.
+`plugins/handoff/claude-code/hooks/register.ts::freshWindows` drops a window
+whose reset time is missing or already past, or whose figure is not a
+percentage between 0 and 100. When the payload carries `measuredAt`, an ISO
+time or epoch milliseconds, it also drops a window measured more than
+`MAX_READING_AGE_MS` (5 minutes) ago, measured more than `MAX_CLOCK_SKEW_MS`
+(60 seconds) ahead of the session's clock, or whose `measuredAt` is a string
+that is not a readable time. Claude Code refreshes the figure every turn, so a
+reading older than a few turns is not current. A `measuredAt` up to 60 seconds
+ahead is clock skew between processes, so it is not taken as a bad figure.
+Only fresh windows update the session's own reading of each window and can
+write or clear `trigger.json`. A window the payload leaves out is read as no
+window, so a plan with no five-hour window never crosses one.
 The session's own prompt says the figure came from Claude Code's reading in
 its latest turn and how old that reading is. The `why` in `trigger.json` says
 instead that another session took the reading and how old it was when that
