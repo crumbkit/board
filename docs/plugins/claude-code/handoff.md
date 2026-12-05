@@ -63,13 +63,18 @@ such as an idle one, or that has no reading of that window yet, is told, once,
 until the window resets.
 
 The mod acts only on a fresh reading. It drops a window whose reset time is
-missing or already past, whose figure is not a percentage between 0 and 100,
-or that Claude Code says it measured over 5 minutes ago (`measuredAt`, when
-the payload carries it). A window the payload leaves out is read as no
-window, so a plan with no five-hour window never crosses one. The prompt says
-the figure came from Claude Code's reading in the session's latest turn and
-how old that reading is; a session told through `trigger.json` also learns
-when another session wrote it.
+missing or already past, or whose figure is not a percentage between 0 and
+100. When the payload carries `measuredAt`, an ISO time or epoch milliseconds,
+it also drops a window measured over 5 minutes ago, measured more than 60
+seconds ahead of the session's clock, or whose `measuredAt` is a string that
+is not a readable time. Claude Code refreshes the figure every turn, so a
+reading older than a few turns is not current. A window the payload leaves out
+is read as no window, so a plan with no five-hour window never crosses one.
+The session's own prompt says the figure came from Claude Code's reading in
+its latest turn and how old that reading is. The `why` in `trigger.json` says
+instead that another session took the reading and how old it was when that
+session wrote the trigger, and a session told through the trigger also reads
+when the trigger was written and how many minutes ago.
 
 A usage reset lowers a window's share but keeps its reset time. So when a
 session measures that window 10 points or more under its share, the mod marks

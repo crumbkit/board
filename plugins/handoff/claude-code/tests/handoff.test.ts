@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { crossing, resumeLine } from '../hooks/register'
+import { crossing, freshWindows, resumeLine } from '../hooks/register'
 
 // These prove when a session is told to hand off, what the other sessions on
 // the account are told, and which resume lines are shown. `board` is stood in
@@ -70,7 +70,7 @@ test('crossing names the context limit first, then the first usage window at or 
   const limits = { contextTokens: 280_000, usage: 85 }
   expect(crossing(usage(279_999), limits, NOW)).toBeUndefined()
   expect(crossing(usage(280_000), limits, NOW)).toEqual({ key: 'context-tokens', why: 'its context holds 280,000 tokens, at or over its limit of 280,000' })
-  expect(crossing(usage(10_000, 85), limits, NOW)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 85% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${RESET})`, window: { kind: 'five_hour', resetsAt: RESET } })
+  expect(crossing(usage(10_000, 85), limits, NOW)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 85% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${RESET})`, window: { kind: 'five_hour', resetsAt: RESET, shared: `the five_hour usage limit is 85% used (Claude Code's rate-limit reading in another session's latest turn, its age was not reported, window resets ${RESET})` } })
   expect(crossing(usage(10_000, 84.9, 90), limits, NOW)?.key).toBe('seven_day@2026-11-24T00:00:00Z')
 })
 
@@ -118,7 +118,7 @@ test('a usage window at its share makes the session hand off once and leaves a t
   await $.session.measure(usage(10_000, 87))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 86% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${RESET})`, resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: `the five_hour usage limit is 86% used (Claude Code's rate-limit reading in another session's latest turn, its age was not reported, window resets ${RESET})`, resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
 })
 
 test('every other running session on the account is told within one poll of the trigger', async ($, on) => {
@@ -393,7 +393,7 @@ test('a session whose window fell back under its share is told again when it cro
   await $.session.measure(usage(10_000, 10, 86))
 
   expect(submitted).toHaveLength(2)
-  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: `the seven_day usage limit is 86% used (Claude Code's rate-limit reading in this session's latest turn, its age is not reported, window resets ${SEVEN})`, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
+  expect(trigger(disk)).toEqual({ key: `seven_day@${SEVEN}`, why: `the seven_day usage limit is 86% used (Claude Code's rate-limit reading in another session's latest turn, its age was not reported, window resets ${SEVEN})`, resetsAt: SEVEN, at: '2026-11-19T09:01:00Z' })
 })
 
 test('a reading under the share leaves a trigger for another window alone, and writes nothing when there is no trigger', async ($, on) => {
@@ -650,6 +650,9 @@ test('a 97% five_hour figure that is past its reset, has no reset time, is over 
   await $.session.measure(stale({ resetsAt: RESET, measuredAt: NOW - 5 * 60_000 - 1 }))
   await $.session.measure(stale({ resetsAt: RESET, measuredAt: '2026-11-19T08:00:00Z' }))
   await $.session.measure(stale({ resetsAt: RESET, percentUsed: 197 }))
+  await $.session.measure(stale({ resetsAt: RESET, percentUsed: -1 }))
+  await $.session.measure(stale({ resetsAt: RESET, measuredAt: NOW + 61_000 }))
+  await $.session.measure(stale({ resetsAt: RESET, measuredAt: 'not a time' }))
 
   expect(submitted).toEqual([])
   expect(disk.size).toBe(0)
@@ -669,4 +672,76 @@ test('a window the source does not report is not read as anything, and the same 
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/five_hour usage limit is 97% used \(Claude Code's rate-limit reading in this session's latest turn, measured 2 min ago, window resets 2026-11-19T12:00:00Z\)/)
   expect(disk.has(`${STATE}/trigger.json`)).toBe(true)
+})
+
+test('each dropped window has an admitted twin at its boundary', () => {
+  const at = (window: object) => freshWindows([{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET, ...window }], NOW).length
+  // Age: exactly 5 minutes old is admitted, one millisecond more is dropped.
+  expect(at({ measuredAt: NOW - 5 * 60_000 })).toBe(1)
+  expect(at({ measuredAt: NOW - 5 * 60_000 - 1 })).toBe(0)
+  // Clock skew: up to 60 seconds ahead is admitted, more is dropped.
+  expect(at({ measuredAt: NOW + 60_000 })).toBe(1)
+  expect(at({ measuredAt: NOW + 60_001 })).toBe(0)
+  // A readable ISO time is admitted; one Date.parse cannot read is dropped.
+  expect(at({ measuredAt: '2026-11-19T08:58:00Z' })).toBe(1)
+  expect(at({ measuredAt: 'not a time' })).toBe(0)
+  // Range: 0 and 100 are admitted, below 0 and above 100 are dropped.
+  expect(at({ percentUsed: 0 })).toBe(1)
+  expect(at({ percentUsed: 100 })).toBe(1)
+  expect(at({ percentUsed: -0.1 })).toBe(0)
+  expect(at({ percentUsed: 100.1 })).toBe(0)
+  // Reset: one still ahead is admitted, one at now or past, or missing, is dropped.
+  expect(at({ resetsAt: '2026-11-19T09:00:01Z' })).toBe(1)
+  expect(at({ resetsAt: '2026-11-19T09:00:00Z' })).toBe(0)
+  expect(at({ resetsAt: undefined })).toBe(0)
+})
+
+for (const [name, measuredAt, age] of [
+  ['30 seconds ahead', NOW + 30_000, 0],
+  ['as a readable ISO time', '2026-11-19T08:58:00Z', 2],
+] as const) {
+  test(`a 97% figure measured ${name} tells the session with its age`, async ($, on) => {
+    mock.clock(on, { now: NOW })
+    const { submitted } = host(on, 's1')
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.measure', (_, e) => ({ changed: e.changed }))
+    await start($)
+
+    await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET, measuredAt }] })
+
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0]).toContain(`five_hour usage limit is 97% used (Claude Code's rate-limit reading in this session's latest turn, measured ${age} min ago, window resets ${RESET})`)
+  })
+}
+
+test("a session's own crossing names its own reading, and the trigger it writes names another session's reading for the sessions that read it", async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure({ ...usage(10_000), rateLimits: [{ kind: 'five_hour', percentUsed: 97, resetsAt: RESET, measuredAt: NOW - 2 * 60_000 }] })
+
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toMatch(/reading in this session's latest turn, measured 2 min ago/)
+  expect(submitted[0]).not.toMatch(/another session/)
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).why).toBe(
+    `the five_hour usage limit is 97% used (Claude Code's rate-limit reading in another session's latest turn, measured 2 min before it wrote trigger.json, window resets ${RESET})`,
+  )
+})
+
+test('a session told through trigger.json learns another session read the figure, when it wrote the trigger and how long ago', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const why = `the five_hour usage limit is 97% used (Claude Code's rate-limit reading in another session's latest turn, measured 2 min before it wrote trigger.json, window resets ${RESET})`
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why, resetsAt: RESET, at: '2026-11-19T08:57:30Z' })]])
+  const { submitted } = host(on, 's2', undefined, disk)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await start($, '/work/b')
+
+  await clock.advance(30_000)
+
+  expect(submitted).toHaveLength(1)
+  expect(submitted[0]).toContain(`${why}; another session on this account wrote trigger.json at 2026-11-19T08:57:30Z, 3 min ago`)
+  expect(submitted[0]).not.toMatch(/this session's latest turn/)
 })

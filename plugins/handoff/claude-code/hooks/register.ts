@@ -8,7 +8,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 /** The context limit in tokens, and the share of a usage window, in percent, at which a session is told to hand off. */
 type Limits = { contextTokens: number; usage: number }
-export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined } }
+/** A limit a measurement crosses. A usage window's crossing also carries `shared`, its text as trigger.json gives it to the other sessions. */
+export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined; shared: string } }
 /** One usage window as Claude Code reports it. `measuredAt` is when Claude Code took the figure, an ISO time or epoch milliseconds, when it says. */
 export type Window = { kind: string; percentUsed: number; resetsAt?: string; measuredAt?: string | number }
 type Reading = { context: { tokens?: number }; rateLimits: readonly Window[] }
@@ -28,8 +29,12 @@ const MAX_LINES = 20
 // A window clears its trigger only this many points under its share. Each session's reading comes from its own last
 // response, so one that lags by a point or two must not clear a real crossing; a usage reset falls far below the share.
 const CLEAR_MARGIN = 10
-// A usage figure that Claude Code says it measured longer ago than this is not acted on.
+// A usage figure that Claude Code says it measured longer ago than this is not acted on. Claude Code refreshes the figure
+// every turn, so one older than a few turns is not current, and 5 minutes is too short for a window to rise from well
+// under the share to its limit unnoticed.
 const MAX_READING_AGE_MS = 5 * 60_000
+// A `measuredAt` up to this far ahead of this session's clock is taken as clock skew between processes, not as a bad figure.
+const MAX_CLOCK_SKEW_MS = 60_000
 const SESSION_ID = /^[A-Za-z0-9_-]+$/
 
 /** A whole number with a comma every three digits: 280,000. */
@@ -37,23 +42,34 @@ const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))
 
 /**
  * The windows a session may act on. Claude Code keeps the last figure it saw for a window, so a window is dropped when
- * its reset time is missing or already past, when its figure is not a percentage, or when Claude Code says the figure
- * is over MAX_READING_AGE_MS old. A window the source leaves out is simply absent; nothing stands in for it.
+ * its reset time is missing or already past, when its figure is not a percentage from 0 to 100, or when its
+ * `measuredAt` is over MAX_READING_AGE_MS old, more than MAX_CLOCK_SKEW_MS ahead of this clock, or a string Date.parse
+ * cannot read. A window the source leaves out is simply absent; nothing stands in for it.
  */
 export function freshWindows(windows: readonly Window[], now: number): Window[] {
   return windows.filter(w => {
     const resets = w.resetsAt === undefined ? Number.NaN : Date.parse(w.resetsAt)
     if (!(resets > now) || !Number.isFinite(w.percentUsed) || w.percentUsed < 0 || w.percentUsed > 100) return false
     const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
-    return measured === undefined || (Number.isFinite(measured) && now - measured <= MAX_READING_AGE_MS && measured <= now + 60_000)
+    return measured === undefined || (Number.isFinite(measured) && now - measured <= MAX_READING_AGE_MS && measured - now <= MAX_CLOCK_SKEW_MS)
   })
 }
 
-/** Where a figure came from and how old it is, for the prompt. */
-function provenance(w: Window, now: number): string {
+/** Whole minutes from `from` to `to`, never negative. */
+const minutes = (from: number, to: number) => Math.max(0, Math.round((to - from) / 60_000))
+
+/**
+ * Where a figure came from and how old it is: for this session's own prompt, or for trigger.json, which other sessions
+ * read later and so are given the figure's age when the trigger was written.
+ */
+function provenance(w: Window, now: number, whose: 'own' | 'shared'): string {
   const measured = w.measuredAt === undefined ? undefined : typeof w.measuredAt === 'number' ? w.measuredAt : Date.parse(w.measuredAt)
-  const age = measured === undefined ? 'its age is not reported' : `measured ${Math.max(0, Math.round((now - measured) / 60_000))} min ago`
-  return `Claude Code's rate-limit reading in this session's latest turn, ${age}, window resets ${w.resetsAt}`
+  if (whose === 'own') {
+    const age = measured === undefined ? 'its age is not reported' : `measured ${minutes(measured, now)} min ago`
+    return `Claude Code's rate-limit reading in this session's latest turn, ${age}, window resets ${w.resetsAt}`
+  }
+  const age = measured === undefined ? 'its age was not reported' : `measured ${minutes(measured, now)} min before it wrote trigger.json`
+  return `Claude Code's rate-limit reading in another session's latest turn, ${age}, window resets ${w.resetsAt}`
 }
 
 /** Everything a measurement crosses: the context limit, then each usage window at or over its share. */
@@ -64,7 +80,9 @@ export function crossings(reading: Reading, limits: Limits, now: number): Crossi
     found.push({ key: CONTEXT, why: `its context holds ${count(tokens)} tokens, at or over its limit of ${count(limits.contextTokens)}` })
   }
   for (const w of reading.rateLimits) {
-    if (w.percentUsed >= limits.usage) found.push({ key: `${w.kind}@${w.resetsAt}`, why: `the ${w.kind} usage limit is ${w.percentUsed}% used (${provenance(w, now)})`, window: { kind: w.kind, resetsAt: w.resetsAt } })
+    if (w.percentUsed < limits.usage) continue
+    const used = `the ${w.kind} usage limit is ${w.percentUsed}% used`
+    found.push({ key: `${w.kind}@${w.resetsAt}`, why: `${used} (${provenance(w, now, 'own')})`, window: { kind: w.kind, resetsAt: w.resetsAt, shared: `${used} (${provenance(w, now, 'shared')})` } })
   }
   return found
 }
@@ -260,7 +278,8 @@ export const register: Register = (on) => {
       // the trigger, as an idle session's is, does not hold the trigger back.
       const own = mem.usage.get(kindOf(trigger.key))
       if (own !== undefined && own.at > Date.parse(trigger.at) && own.percent < (await loadLimits($, mem)).usage) return
-      await ask($, mem, [{ key: trigger.key, why: `${trigger.why}; another session on this account wrote this to trigger.json at ${trigger.at}` }])
+      const written = `another session on this account wrote trigger.json at ${trigger.at}, ${minutes(Date.parse(trigger.at), await $.clock.now())} min ago`
+      await ask($, mem, [{ key: trigger.key, why: `${trigger.why}; ${written}` }])
     })
     return next(e)
   })
@@ -281,7 +300,7 @@ export const register: Register = (on) => {
     const fresh = crossings(reading, limits, now).filter(c => !mem.asked.has(c.key))
     for (const c of fresh) {
       if (c.window === undefined) continue
-      const trigger: Trigger = { key: c.key, why: c.why, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }) }
+      const trigger: Trigger = { key: c.key, why: c.window.shared, at: iso(await $.clock.now()), ...(c.window.resetsAt === undefined ? {} : { resetsAt: c.window.resetsAt }) }
       try {
         await $.fs.write(`${await dir($)}/trigger.json`, JSON.stringify(trigger))
       } catch (error) {
