@@ -611,7 +611,12 @@ fn generic(code: Code) -> &'static str {
         | Code::PluginProtected
         | Code::PluginUndeclaredWrite
         | Code::PluginPrinted
-        | Code::PluginCustomised => starlark::starlark(code),
+        | Code::PluginCustomised
+        | Code::PluginUndeclaredProgram
+        | Code::PluginProgramInput
+        | Code::PluginProgramFailed
+        | Code::PluginProgramTimeout
+        | Code::PluginNeedsMissing => starlark::starlark(code),
         Code::PluginTooLarge => {
             "the plugin wrote more than 16 MiB; narrow its input or report it to the plugin's author"
         }

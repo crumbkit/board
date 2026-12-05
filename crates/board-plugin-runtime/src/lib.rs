@@ -23,11 +23,11 @@ mod run;
 mod serve;
 mod time;
 
-pub use limits::{Limits, MAX_DEADLINE};
+pub use limits::{Limits, MAX_CEILING, MAX_DEADLINE};
 pub use program::{CodeError, Program};
 pub use reach::{Reach, ReachError, protected};
 pub use run::{Returned, RunError, Runtime, host};
-pub use serve::{Ask, Ended, Finished, Refusal, Serve, Setup};
+pub use serve::{Ask, Ended, Finished, Refusal, Serve, Setup, ceiling};
 /// The host state a run hands its builtins, as `Evaluator::extra`. The trim
 /// patch adds it so this crate can stay under `unsafe_code = "forbid"`; the
 /// state must be `'static`, so it owns its data or shares it through `Rc`.

@@ -42,5 +42,13 @@ board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }
 board-plugin-workflow = { workspace = true, optional = true }
 
+[build-dependencies]
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true

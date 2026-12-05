@@ -1,0 +1,32 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "sample",
+  "version": "0.1.0",
+  "description": "A sample shipped folder that notes what a program printed.",
+  "types": ["sample/note/v1", "sample/flag/v1"],
+  "needs": ["sweep"],
+  "capabilities": [
+    {
+      "name": "note",
+      "description": "Run echo with the given word and note what it printed.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["word"],
+        "properties": {"word": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["exit", "printed"],
+        "properties": {"exit": {"type": "integer"}, "printed": {"type": "string"}}
+      },
+      "_meta": {"writes": ["sample/note/v1"]}
+    }
+  ],
+  "programs": {
+    "echo-word": {
+      "program": "echo",
+      "args": [{"name": "word", "kind": "pattern", "pattern": "[a-z]+"}]
+    }
+  }
+}

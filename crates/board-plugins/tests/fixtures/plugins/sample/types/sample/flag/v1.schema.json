@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sample/flag/v1",
+  "type": "object",
+  "required": ["$type"],
+  "properties": {
+    "$type": {"const": "sample/flag/v1"}
+  },
+  "additionalProperties": false
+}

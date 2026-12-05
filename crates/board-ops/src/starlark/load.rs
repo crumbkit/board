@@ -11,7 +11,9 @@ use crate::Host;
 /// The starlark code a built-in plugin ships: the plugin it runs for, its
 /// source, what `board plugin copy` writes in its record, the functions
 /// `board plugin check` expects, one for each of the plugin's capabilities,
-/// and the plugin's own record types, which its code may write.
+/// the plugin's own record types, which its code may write, and the
+/// attribute of each program its manifest declares, which its code names
+/// as `programs.<attribute>`.
 #[derive(Debug)]
 pub struct Shipped {
     pub plugin: &'static str,
@@ -19,6 +21,7 @@ pub struct Shipped {
     pub summary: &'static str,
     pub capabilities: &'static [&'static str],
     pub types: &'static [&'static str],
+    pub programs: &'static [&'static str],
 }
 
 /// Where a plugin's starlark code was found.
@@ -37,6 +40,10 @@ pub struct Loaded {
     pub source: String,
     /// The blob of the board's copy of the source; none for shipped code.
     pub blob: Option<String>,
+    /// The attribute of each program the code may run: those its shipped
+    /// plugin declares, and none for a board's copy, since a board's record
+    /// declares no programs.
+    pub programs: Vec<String>,
 }
 
 /// `/plugins/<name>/plugin`, a plugin's record in a board.
@@ -133,6 +140,7 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
         record: read,
         source,
         blob,
+        programs: Vec::new(),
     }))
 }
 
@@ -145,6 +153,9 @@ pub fn shipped_code(shipped: &Shipped) -> Loaded {
         record: PluginRecord::read(&raw).unwrap_or_default(),
         source: shipped.source.to_owned(),
         blob: None,
+        programs: (shipped.programs.iter())
+            .map(|attribute| (*attribute).to_owned())
+            .collect(),
     }
 }
 

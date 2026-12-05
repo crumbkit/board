@@ -26,13 +26,11 @@ mod built;
 mod commit;
 #[path = "build/guide.rs"]
 mod guide;
+#[path = "build/skills.rs"]
+mod skills;
 
 const SOURCE: [&str; 4] = ["crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"];
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-
-/// Documents outside a plugin's directory that its own skill ships: the
-/// plugin, the document's path in the repository and its name in the skill.
-const SHIPPED_DOCS: &[(&str, &str, &str)] = &[("evals", "plugins/runs/README.md", "runs.md")];
 
 fn git(arguments: &[&str]) -> Option<Vec<u8>> {
     let output = std::process::Command::new("git")
@@ -125,108 +123,22 @@ fn main() {
     {
         println!("cargo::rerun-if-changed={watched}");
     }
-    skills();
-}
-
-/// The directory in a plugin whose files its own skill ships, the leaves the
-/// skill sends its reader to.
-const GUIDE: &str = "guide";
-
-/// A skill's default workflow, beside its SKILL.md. The workflow plugin
-/// compiles it in and an agent reaches it only through `board workflow
-/// for-skill`, so no installed skill folder holds it.
-const WORKFLOW: &str = "workflow.json";
-
-/// A file a skill ships: its path within the skill and its path on disk.
-type Shipped = (PathBuf, PathBuf);
-
-/// Each skill the plugins this build enables ship, as its name, its
-/// plugin's directory name, its directory and each file's path within the
-/// skill and path on disk. A plugin's own skill, `plugins/<plugin>/SKILL.md`,
-/// is named after the plugin and ships its `SKILL.md`, its `README.md`,
-/// each leaf `guide::leaves` finds under its `guide/` directory as
-/// `guide/<path>`, and the
-/// plugin's rows of `SHIPPED_DOCS`; a skill in
-/// `plugins/<plugin>/skills/<skill>/` ships every file in its directory but
-/// its `workflow.json`.
-/// A row of `SHIPPED_DOCS` whose document is missing fails the build.
-fn found(plugins: &Path) -> Vec<(String, String, PathBuf, Vec<Shipped>)> {
-    let mut found = Vec::new();
-    for plugin in sorted(plugins) {
-        let Some(name) = plugin.file_name().and_then(OsStr::to_str) else {
-            continue;
-        };
-        let feature = format!("CARGO_FEATURE_{}", name.to_uppercase().replace('-', "_"));
-        if std::env::var_os(feature).is_none() {
-            continue;
-        }
-        if plugin.join("SKILL.md").is_file() {
-            let own = ["SKILL.md", "README.md"].map(|file| (file.into(), plugin.join(file)));
-            let mut files: Vec<Shipped> =
-                own.into_iter().filter(|(_, file)| file.is_file()).collect();
-            for (_, document, shipped) in SHIPPED_DOCS.iter().filter(|row| row.0 == name) {
-                let file = Path::new(ROOT).join(document);
-                if !file.is_file() {
-                    fail(&format!(
-                        "SHIPPED_DOCS ships {document} in the {name} skill as {shipped}, and {document} is not a file"
-                    ));
-                }
-                files.push((shipped.into(), file));
-            }
-            for file in guide::leaves(&plugin.join(GUIDE)) {
-                let within = file.strip_prefix(&plugin).unwrap_or(&file).to_owned();
-                files.push((within, file));
-            }
-            found.push((name.to_owned(), name.to_owned(), plugin.clone(), files));
-        }
-        for skill in sorted(&plugin.join("skills")) {
-            if !skill.join("SKILL.md").is_file() {
-                continue;
-            }
-            let skill_name = skill.file_name().unwrap_or_default().to_string_lossy();
-            let mut files = Vec::new();
-            every_file(&skill, &mut files);
-            let files = files
-                .into_iter()
-                .map(|file| (file.strip_prefix(&skill).unwrap_or(&file).to_owned(), file))
-                .filter(|(within, _)| within != Path::new(WORKFLOW))
-                .collect();
-            found.push((
-                skill_name.into_owned(),
-                name.to_owned(),
-                skill.clone(),
-                files,
-            ));
-        }
-    }
-    found
-}
-
-/// The entries of `directory`, sorted, or none when it cannot be read.
-fn sorted(directory: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(directory).into_iter().flatten();
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-    paths.sort();
-    paths
-}
-
-/// Every file beneath `directory`, in sorted order.
-fn every_file(directory: &Path, files: &mut Vec<PathBuf>) {
-    for path in sorted(directory) {
-        if path.is_dir() {
-            every_file(&path, files);
-        } else if path.is_file() {
-            files.push(path);
-        }
-    }
+    embed_skills();
 }
 
 /// Writes `skills.rs`: `SKILLS`, each skill's name, its plugin and each of
 /// its files' path within the skill and bytes, in name order.
-fn skills() {
+fn embed_skills() {
     let plugins = Path::new(ROOT).join("plugins");
     println!("cargo::rerun-if-changed={}", plugins.display());
-    let mut found = found(&plugins);
+    let enabled = |name: &str| {
+        let feature = format!("CARGO_FEATURE_{}", name.to_uppercase().replace('-', "_"));
+        std::env::var_os(feature).is_some()
+    };
+    let mut found = match skills::found(&plugins, Path::new(ROOT), &enabled) {
+        Ok(found) => found,
+        Err(message) => return fail(&message),
+    };
     found.sort_by(|a, b| a.0.cmp(&b.0));
     let mut source = String::from("&[\n");
     for (name, plugin, directory, files) in found {

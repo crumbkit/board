@@ -67,6 +67,26 @@ impl Agent {
         }
     }
 
+    /// The agent's exit and output, given `prompt` on stdin in a new empty
+    /// directory with the host's variables, through `Host::run`, stopped
+    /// after `timeout` as [`Agent::ask`] says.
+    pub fn run(
+        &self,
+        host: &dyn Host,
+        prompt: &[u8],
+        timeout: Duration,
+    ) -> Result<Exited, ProcessError> {
+        let run = Run {
+            program: &self.argv[0],
+            arguments: &self.argv[1..],
+            directory: None,
+            input: prompt,
+            deadline: timeout,
+            added: &[],
+        };
+        host.run(&run)
+    }
+
     /// What the agent printed on stdout, given `prompt` on stdin in a new
     /// empty directory with the host's variables, through `Host::run`.
     ///
@@ -84,19 +104,11 @@ impl Agent {
         hint: &str,
     ) -> Result<String, PluginError> {
         let program = &self.argv[0];
-        let run = Run {
-            program,
-            arguments: &self.argv[1..],
-            directory: None,
-            input: prompt.as_bytes(),
-            deadline: timeout,
-            added: &[],
-        };
         let Exited {
             code,
             stdout,
             stderr,
-        } = match host.run(&run) {
+        } = match self.run(host, prompt.as_bytes(), timeout) {
             Ok(exited) => exited,
             // Only the program is named: the arguments may hold a credential.
             Err(ProcessError::NotStarted { source }) => {

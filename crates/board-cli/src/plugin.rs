@@ -131,6 +131,17 @@ fn run_code(
     })
 }
 
+/// `output` with a `warning:` line on stderr for each of `warnings`, in
+/// either format, as a call's warnings print.
+fn warned(mut output: Output, warnings: &[String]) -> Output {
+    for line in warnings {
+        output
+            .stderr
+            .extend(format!("warning: {line}\n").into_bytes());
+    }
+    output
+}
+
 /// `board plugin <command>`.
 pub(crate) fn plugin(
     command: PluginCommand,
@@ -144,7 +155,11 @@ pub(crate) fn plugin(
             let commands: Vec<&str> = commands.iter().map(String::as_str).collect();
             let (plugins, cache) = (context.plugins.as_deref(), context.cache.as_deref());
             match board.plugin_enable(plugins, cache, &name, &commands) {
-                Ok(report) => render::plugin_enable(printer, &report),
+                Ok(report) => {
+                    let warnings = (board.plugin_list(plugins).ok())
+                        .map_or_default(|listed| listed.needs_missing(Some(&name)));
+                    warned(render::plugin_enable(printer, &report), &warnings)
+                }
                 Err(error) => render::refused(printer, plain(error.code(), &error)),
             }
         }
@@ -153,7 +168,8 @@ pub(crate) fn plugin(
                 match board.starlark_plugins(plugins) {
                     Ok(starlark_plugins) => {
                         report.coded(starlark_plugins);
-                        render::plugin_list(printer, &report, &page)
+                        let warnings = report.needs_missing(None);
+                        warned(render::plugin_list(printer, &report, &page), &warnings)
                     }
                     Err(refusal) => render::refused(printer, *refusal),
                 }

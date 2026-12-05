@@ -130,6 +130,10 @@
     ],
     "type": "object"
   },
+  "ProgramName": {
+    "pattern": "^([^/\\s]+|/\\S+)$",
+    "type": "string"
+  },
   "Prose": {
     "type": "string",
     "x-board-prose": true

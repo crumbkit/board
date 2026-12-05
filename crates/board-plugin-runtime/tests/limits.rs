@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use board_plugin_runtime::{HostState, Limits, Program, RunError, Runtime};
+use board_plugin_runtime::{HostState, Limits, MAX_CEILING, Program, RunError, Runtime};
 use serde_json::{Value, json};
 
 const PROBES: &str = include_str!("probes.star");
@@ -166,15 +166,30 @@ def f(input):
 }
 
 #[test]
-fn a_capability_timeout_raises_the_deadline_up_to_30_s() {
+fn a_capability_timeout_raises_the_deadline_up_to_30_s_and_sets_the_ceiling_up_to_an_hour() {
     let limits = Limits::default();
-    assert_eq!(limits.deadline, Duration::from_secs(2));
+    assert_eq!(
+        (limits.deadline, limits.wall),
+        (Duration::from_secs(2), Duration::from_secs(30))
+    );
     let raised = Limits::default().with_timeout(Duration::from_secs(10));
-    assert_eq!(raised.deadline, Duration::from_secs(10));
-    let capped = Limits::default().with_timeout(Duration::from_secs(300));
-    assert_eq!(capped.deadline, Duration::from_secs(30));
+    assert_eq!(
+        (raised.deadline, raised.wall),
+        (Duration::from_secs(10), Duration::from_secs(10))
+    );
+    let long = Limits::default().with_timeout(Duration::from_secs(300));
+    assert_eq!(
+        (long.deadline, long.wall),
+        (Duration::from_secs(30), Duration::from_secs(300))
+    );
+    let capped = Limits::default().with_timeout(Duration::from_secs(7200));
+    assert_eq!(capped.wall, MAX_CEILING);
+    assert_eq!(MAX_CEILING, Duration::from_secs(3600));
     let lower = Limits::default().with_timeout(Duration::from_millis(1));
-    assert_eq!(lower.deadline, Duration::from_secs(2));
+    assert_eq!(
+        (lower.deadline, lower.wall),
+        (Duration::from_secs(2), Duration::from_secs(2))
+    );
 }
 
 #[test]

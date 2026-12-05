@@ -40,7 +40,7 @@ pub(super) fn starlark(code: Code) -> &'static str {
             "the plugin's starlark code used more than its 64 MiB heap; narrow its input or read fewer records"
         }
         Code::PluginRunDeadline => {
-            "the plugin's starlark code ran past its deadline, or its whole call past 30 seconds counting the host's answers; narrow its input or ask the host fewer times, or raise its capability's timeout up to 30 seconds"
+            "the plugin's starlark code ran past its deadline, up to 30 seconds of evaluation, or its whole call past its ceiling, counting the host's answers and the programs it ran, which is 30 seconds unless its capability's timeout sets up to an hour; narrow its input or ask the host fewer times, or raise its capability's timeout"
         }
         Code::PluginRunFailed => {
             "fix the plugin's starlark code at the line the message gives, then check it with board plugin check"
@@ -71,6 +71,21 @@ pub(super) fn starlark(code: Code) -> &'static str {
         }
         Code::PluginCustomised => {
             "the board holds its own copy of the plugin's starlark code; `board plugin list` shows its blob, and removing /plugins/<name>/ runs the shipped code again"
+        }
+        Code::PluginUndeclaredProgram => {
+            "the plugin's starlark code passed board.run something other than programs.<name>; declare the program in the plugin's plugin.json under programs and pass programs.<name>"
+        }
+        Code::PluginProgramInput => {
+            "the plugin's starlark code filled a program's placeholders wrongly; give each placeholder its declaration in plugin.json names, once, of its kind: an absolute path, a whole number, or a string its pattern matches whole"
+        }
+        Code::PluginProgramFailed => {
+            "a program the plugin's starlark code runs could not start; install it where PATH finds it, or set the variable an agent declaration names to its argv"
+        }
+        Code::PluginProgramTimeout => {
+            "a program the plugin's starlark code runs passed its timeout and was stopped; raise the declaration's timeout in plugin.json, or give the program less to do"
+        }
+        Code::PluginNeedsMissing => {
+            "the plugin needs another plugin this board does not enable, so its starlark code may fail; run `board plugin enable` with each plugin the warning names"
         }
         _ => "run `board plugin list` to see each plugin's starlark code and its blob",
     }

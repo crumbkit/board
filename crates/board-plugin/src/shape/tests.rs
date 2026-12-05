@@ -257,6 +257,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
             "Pattern",
             "Person",
             "Pinned",
+            "ProgramName",
             "Prose",
             "RecordId",
             "Remote",
@@ -490,6 +491,21 @@ fn a_subject_that_is_neither_a_repository_nor_a_path_is_refused_and_its_twin_is_
         ("crumbkit/board/crates", "/repos/board/crates"),
         ("/", "/repos/board"),
         ("/repos/a b", "nextest-rs/nextest"),
+    ] {
+        assert_eq!((refused, code(json!(refused))), (refused, invalid));
+        assert_eq!((admitted, code(json!(admitted))), (admitted, None));
+    }
+}
+
+/// A program is a bare file name, which `PATH` finds, or an absolute path.
+#[test]
+fn a_program_that_is_a_relative_path_or_holds_a_space_is_refused_and_its_twin_is_admitted() {
+    let code = refusal_of::<ProgramName>();
+    let invalid = Some(board_model::Code::RecordInvalid);
+    for (refused, admitted) in [
+        ("bin/git", "git"),
+        ("git log", "/usr/bin/git"),
+        ("", "gitleaks"),
     ] {
         assert_eq!((refused, code(json!(refused))), (refused, invalid));
         assert_eq!((admitted, code(json!(admitted))), (admitted, None));

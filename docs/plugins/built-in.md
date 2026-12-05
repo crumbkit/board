@@ -9,6 +9,10 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
   of `board-plugins` that board-cli enables by default. It generates its
   capability and record schemas from Rust structs with schemars
   (docs/architecture/records/shapes.md).
+- Or it is a shipped folder, `plugins/<name>/`, behind an empty feature
+  `<name> = []`, whose `plugin.json`, schemas and `main.star` the build
+  embeds as a `board_ops::Folder` (docs/plugins/starlark.md, Shipped
+  folders).
 
 ## The traits
 
@@ -24,10 +28,11 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
     them. The hint becomes the refusal's `hint`, as a process plugin's does.
   - `starlark()` gives the plugin's shipped starlark code as a `Shipped`:
     its source, the summary `board plugin copy` writes, the function for
-    each capability and the plugin's own types. A plugin that gives one
-    calls `board_ops::run_shipped` from `call`, which runs the board's copy
-    when the board holds one, else the shipped code
-    (docs/plugins/starlark.md). No built-in plugin gives one yet.
+    each capability, the plugin's own types and the attribute of each
+    program it declares. A plugin that gives one calls
+    `board_ops::run_shipped` from `call`, which runs the board's copy when
+    the board holds one, else the shipped code (docs/plugins/starlark.md).
+    A shipped folder gives one when it has `main.star`.
 - `Host`, what Board offers during a call:
   - `query(sql, limit)` runs SQL as `board query` does, with the caller's
     index cache. `Limit::rows(n)` takes 1 to 10,000 rows; `Limit::ALL` every

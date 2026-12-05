@@ -471,6 +471,12 @@ patterned! {
 }
 
 patterned! {
+    /// A program a plugin runs: a bare file name, which `PATH` finds, such
+    /// as `git`, or an absolute path, such as `/usr/bin/git`.
+    ProgramName = "^([^/\\s]+|/\\S+)$";
+}
+
+patterned! {
     /// A repository as GitHub names it, `owner/name`, such as
     /// `crumbkit/board`.
     Repository = "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$";
@@ -669,6 +675,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<Pattern>(&mut generator),
         entry::<Person>(&mut generator),
         object::<Pinned>(),
+        entry::<ProgramName>(&mut generator),
         entry::<Prose>(&mut generator),
         entry::<RecordId>(&mut generator),
         entry::<Remote>(&mut generator),

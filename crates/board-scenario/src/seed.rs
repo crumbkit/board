@@ -22,7 +22,7 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 31] = [
+pub const NOT_REPRODUCED: [(Code, &str); 36] = [
     (
         Code::SchemaDiffers,
         "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
@@ -160,6 +160,36 @@ pub const NOT_REPRODUCED: [(Code, &str); 31] = [
          board-cli/src/tests/plugin_starlark.rs runs code that prints",
     ),
     (
+        Code::PluginUndeclaredProgram,
+        "only a shipped plugin's starlark code calling board.run gives it, and the binary ships no \
+         plugin that declares programs; board-plugin-runtime/src/serve/tests/programs.rs passes a \
+         value that is no declared program beside one that is",
+    ),
+    (
+        Code::PluginProgramInput,
+        "only a shipped plugin's starlark code calling board.run gives it, and the binary ships no \
+         plugin that declares programs; board-cli/src/tests/plugin_starlark.rs fills a fixture \
+         folder's placeholder with a value its pattern refuses beside one it admits",
+    ),
+    (
+        Code::PluginProgramFailed,
+        "a shipped plugin's starlark code gets it as board.run's error, which refuses nothing, and \
+         the binary ships no plugin that declares programs; board-ops/src/starlark/programs.rs \
+         gives it",
+    ),
+    (
+        Code::PluginProgramTimeout,
+        "a shipped plugin's starlark code gets it as board.run's error, which refuses nothing; \
+         board-cli/src/tests/plugin_starlark.rs runs a fixture program past its timeout beside one \
+         within it",
+    ),
+    (
+        Code::PluginNeedsMissing,
+        "plugin list and plugin enable print it as a warning and refuse nothing, and no plugin the \
+         binary ships needs another; board-cli/src/tests/plugin_starlark.rs enables a fixture \
+         folder before and after the plugin it needs",
+    ),
+    (
         Code::RmChanged,
         "files must be added beneath an rm -r directory between each of its 3 searches and the lock; \
          board-ops/src/put/tests/removing.rs adds one before every lock and one before the first",
@@ -182,7 +212,7 @@ const URI: &str = "a command given a board:// URI gives it; an entry is named by
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 105] = [
+pub const NOT_CHECKED: [(Code, &str); 110] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -353,6 +383,11 @@ pub const NOT_CHECKED: [(Code, &str); 105] = [
     (Code::PluginUndeclaredWrite, STARLARK),
     (Code::PluginPrinted, STARLARK),
     (Code::PluginCustomised, STARLARK),
+    (Code::PluginUndeclaredProgram, STARLARK),
+    (Code::PluginProgramInput, STARLARK),
+    (Code::PluginProgramFailed, STARLARK),
+    (Code::PluginProgramTimeout, STARLARK),
+    (Code::PluginNeedsMissing, STARLARK),
     (
         Code::CliUsage,
         "the command line is refused before any board is read",
