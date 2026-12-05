@@ -1,11 +1,10 @@
 // The band above the prompt: one row of badges that wraps, which each Board
 // mod adds its own part to. The mods share nothing but this tree. Each mod
-// keeps an identical copy of this file, because a mod installs alone; the
-// mods workflow fails when a copy differs from the attention mod's.
+// keeps an identical copy of this file, because a mod installs alone.
 //
 // A part is a Box keyed `band:<slot>`. The row is the Box keyed `board-band`,
 // the first child of the band's column; any other line a mod draws, such as
-// a request to sign, follows the row in that column. A mod that draws reads
+// a pane's message, follows the row in that column. A mod that draws reads
 // the parts of the mods beneath it from `next(e)`'s tree, adds its own and
 // returns the whole band, so the row holds every installed mod's part, in
 // slot order, whichever mod runs first.
@@ -25,11 +24,9 @@ export const ROW = 'board-band'
  */
 export const SLOT = {
   state: 'band:a1-state',
-  orders: 'band:b1-orders',
   controls: 'band:b2-controls',
   ready: 'band:b3-ready',
   waiting: 'band:b3-waiting',
-  effects: 'band:b4-effects',
 } as const
 
 type Element = RenderElement & { type: 'Box' | 'Text'; props?: Record<string, string | number | boolean>; children?: RenderNode[] }
@@ -39,7 +36,7 @@ const keyOf = (node: RenderNode | undefined) => (isBox(node) ? String(node.props
 const section = (key: string) => key.slice('band:'.length, 'band:'.length + 1)
 
 /** The mods that draw the band. */
-const MODS: readonly string[] = ['board-attention', 'board-effects', 'board-orders', 'board-plans', 'board-rules']
+const MODS: readonly string[] = ['board-plans', 'board-rules']
 
 /** Whether a mod draws its part into the band row the host asks of `plugin`: only a Board mod's row. */
 export const drawsInto = (plugin: string | undefined) => MODS.includes(plugin ?? '')

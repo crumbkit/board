@@ -436,7 +436,7 @@ impl<'k> Resolver<'_, 'k> {
     }
 
     /// How many files this resolver has read to learn what they hold as a
-    /// pointer. Work-count tests and the timing log read it.
+    /// pointer. Work-count tests read it.
     pub fn pointers_read(&self) -> usize {
         self.pointers.read
     }

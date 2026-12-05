@@ -83,19 +83,11 @@ impl Worktree {
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            signer: None,
-            allowed_signers: None,
-            attention_allowed_signers: None,
-            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(PATH.into()),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = [BINARY_NAME, "--json"]

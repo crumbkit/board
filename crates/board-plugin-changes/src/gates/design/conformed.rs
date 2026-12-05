@@ -54,7 +54,7 @@ fn cleared(
         let why = if !owner_gave(observed, path) {
             Some((
                 "changes::ux::question_not_owner",
-                format!("no round the owner signed names {path} with its current content"),
+                format!("{path} does not name the owner in its by.person or written_by"),
             ))
         } else if blocks(observed, question) != Some(observed.path.as_str()) {
             Some((
@@ -191,8 +191,8 @@ fn unaccepted(
     if !owner_gave(observed, path) {
         return Some((
             "changes::ux::acceptance_not_owner",
-            "no round the owner signed names the answer with its current content, so the owner \
-             did not give it; ask the owner to sign it with `board changes round`"
+            "the answer does not name the owner in its by.person or written_by, so the owner \
+             did not give it; ask the owner to answer the question"
                 .to_owned(),
         ));
     }

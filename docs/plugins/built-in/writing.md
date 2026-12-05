@@ -1,19 +1,19 @@
 # Writing a built-in plugin
 
-This file holds detail for docs/plugins/built-in.md. `artifacts`, `attention`, `boundary`,
-`changes`, `evals`, `github`, `handoff`, `jira`, `notes`, `params`, `plans`, `prompts`, `requests`, `review`, `rules`, `runs`,
-`share`, `tasks` and `topics` are built-in crates; `controls`, now `rules`, shows a Python plugin
+This file holds detail for docs/plugins/built-in.md. `artifacts`, `autosync`, `boundary`,
+`changes`, `evals`, `github`, `handoff`, `plans`, `projects`, `prompts`, `review`, `rules`, `runs`,
+`tasks` and `workflow` are built-in crates; `controls`, now `rules`, shows a Python plugin
 ported in #48 with its output, messages and codes unchanged then.
 
 ## What a built-in plugin can do
 
 A built-in plugin reads and writes the board through `Host` and nothing
-else: `query`, `refs`, `get_each`, `put`, `call`, `board`, `decide`,
-`decided` (reads the owner's signed answer and files nothing), `settings`, `caller_remote` and `run` (docs/plugins/built-in.md). It
+else: `query`, `refs`, `get_each`, `put`, `call`, `board`,
+`settings`, `caller_remote` and `run` (docs/plugins/built-in.md). It
 writes records only with `put`, which takes the lines that
 `board put --batch` reads, and maps its error with
 `PluginError::board_refused(<name>, "put --batch", &error.refusal())`; a
-refused `call` or `decide` maps the same way, with `"call"` or `"decide"`.
+refused `call` maps the same way, with `"call"`.
 It starts a process only with `run`, which gives
 the process a deadline, and it cannot read an environment variable of its
 own or write a file outside a put. Clippy's
@@ -129,7 +129,8 @@ in `plugin list` and `plugin find`.
 
 - Keep the schema's bytes. A board that already enables the plugin then
   needs no `plugin enable`. When `schema_of` cannot produce the old bytes,
-  write the type's own generator, as `attention`'s `record_schema` does.
+  ship the committed file as it is, as `tasks` does for `tasks/task/v2`
+  with `V2_SCHEMA`.
   Keeping the bytes may put `$type` after the other
   fields.
 - Keep each capability's output, messages and codes. Drop codes that only a

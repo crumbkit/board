@@ -50,10 +50,6 @@ pub(crate) struct ReleaseCreateInput {
     /// in. Left out, the release has no files.
     #[schemars(length(min = 1))]
     assets: Option<String>,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// The release published: `sent` is its page, `assets` the file names and
@@ -94,7 +90,6 @@ pub(crate) fn release_create(host: &dyn Host, input: &Value) -> Result<Value, Pl
         title,
         notes,
         assets,
-        ask_owner,
     } = PluginError::read_input("github", "release-create", input)?;
     let (directory, names) = match assets {
         Some(directory) => {
@@ -119,7 +114,7 @@ pub(crate) fn release_create(host: &dyn Host, input: &Value) -> Result<Value, Pl
         ("release.notes".to_owned(), notes.clone()),
         ("release.assets".to_owned(), names.join("\n")),
     ]);
-    let passed = place.check_asking("release-create", &parts, ask_owner == Some(true))?;
+    let passed = place.check("release-create", &parts)?;
     let at = Some(place.top.as_path());
     let content = ["--title", &title, "--notes-file", "-"];
     if !resumed {

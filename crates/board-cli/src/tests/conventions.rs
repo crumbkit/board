@@ -25,17 +25,12 @@ const ALLOW: &[Allow] = &[
     Allow::new(
         Rule::Yes,
         "call",
-        "the capability decides what it writes, and a plugin's capability that the owner must admit already waits for the owner through decide",
+        "the capability decides what it writes and asks any question it needs itself",
     ),
     Allow::new(
         Rule::Yes,
         "plugin run",
         "the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin",
-    ),
-    Allow::new(
-        Rule::Yes,
-        "answer",
-        "an approval waits for the owner's Touch ID unless --signature gives a signature made elsewhere, --no-input refuses that wait, and a refusal writes only the answer",
     ),
     Allow::new(
         Rule::Yes,
@@ -54,11 +49,6 @@ const ALLOW: &[Allow] = &[
     Allow::new(Rule::RowsWhole, "query", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin list", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin find", WHOLE),
-    Allow::new(
-        Rule::ShowIds,
-        "id show",
-        "a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for",
-    ),
 ];
 
 /// Why a root command is one word.
@@ -66,14 +56,12 @@ const ROOT: &str = "board's root commands are the verbs an agent types most, eac
 
 /// Board's single-word root commands.
 const ROOT_VERBS: &[&str] = &[
-    "init", "check", "get", "ls", "log", "refs", "uri", "put", "rm", "sync", "call", "decide",
-    "answer", "query", "search", "about", "where", "serve",
+    "init", "check", "get", "ls", "log", "refs", "put", "rm", "sync", "call", "query", "search",
 ];
 
 /// The verbs below a resource that crumbkit's own list does not hold.
 const VERBS: &[&str] = &[
-    "update", "find", "enable", "add", "kinds", "template", "open", "install", "check", "print",
-    "apply", "copy", "review", "run",
+    "update", "find", "enable", "add", "install", "check", "copy", "run",
 ];
 
 /// Why an option takes repeats but not commas.
@@ -94,7 +82,7 @@ fn suite() -> Suite<'static> {
         .skip(Check::Help, "board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted")
         .skip(Check::PathWeights, "no per-path help weight budget is declared; every_help_page_fits_its_size_budget checks each page against BUDGETS in help.rs")
         .skip(Check::HelpGoldens, "the text of a -h page is not pinned by a golden file; the size budgets limit only its bytes and docs/commands.md is rendered from `commands list`")
-        .skip(Check::SchemaGoldens, "no golden file pins the schemas; released.json lists none until a release, and one schema's text is pinned by the example golden for `schemas show board/check-report/v2`")
+        .skip(Check::SchemaGoldens, "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`")
         .skip(Check::OutputBudget, "not adopted: at half its printed bytes, `board check --json` and `board plugin find --meta category=tasks --json` still print their whole result and exit 0")
         .skip(Check::Examples, "the examples test in help.rs runs the examples on a fixture board that it builds and removes")
         .skip(Check::CommandReference, "the command reference test in describe.rs runs it with the binary on a scratch board")

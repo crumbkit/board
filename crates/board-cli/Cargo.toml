@@ -12,33 +12,21 @@ name = "board"
 path = "src/main.rs"
 
 [features]
-default = ["artifacts", "attention", "autosync", "boundary", "changes", "evals", "github", "handoff", "jira", "notes", "orders", "params", "plans", "preferences", "priorities", "projects", "prompts", "requests", "review", "rules", "runs", "share", "tasks", "topics", "workflow"]
+default = ["artifacts", "autosync", "boundary", "changes", "evals", "github", "handoff", "plans", "projects", "prompts", "review", "rules", "runs", "tasks", "workflow"]
 artifacts = ["board-plugins/artifacts"]
-# The orders plugin's skill ships from plugins/attention/ under its former
-# name, so this feature, which ships it, enables the plugin.
-attention = ["orders"]
 autosync = ["board-plugins/autosync"]
 boundary = ["board-plugins/boundary"]
 changes = ["board-plugins/changes"]
 evals = ["board-plugins/evals"]
 github = ["board-plugins/github"]
 handoff = ["board-plugins/handoff"]
-jira = ["board-plugins/jira"]
-notes = ["board-plugins/notes"]
-orders = ["board-plugins/orders"]
-params = ["board-plugins/params"]
 plans = ["board-plugins/plans"]
-preferences = ["board-plugins/preferences"]
-priorities = ["board-plugins/priorities"]
 projects = ["board-plugins/projects"]
 prompts = ["board-plugins/prompts"]
-requests = ["board-plugins/requests"]
 review = ["board-plugins/review"]
 rules = ["board-plugins/rules"]
 runs = ["board-plugins/runs"]
-share = ["board-plugins/share"]
 tasks = ["board-plugins/tasks"]
-topics = ["board-plugins/topics"]
 workflow = ["board-plugins/workflow"]
 
 [dependencies]
@@ -47,20 +35,14 @@ board-ops.workspace = true
 board-plugin.workspace = true
 board-plugins.workspace = true
 board-search.workspace = true
-board-serve.workspace = true
 board-tree.workspace = true
 board-types.workspace = true
 clap.workspace = true
-clap_complete.workspace = true
 crumbkit = { workspace = true, features = ["complete"] }
 jiff.workspace = true
-nix.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-sysctl.workspace = true
 
 [dev-dependencies]
 board-scenario.workspace = true

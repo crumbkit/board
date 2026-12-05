@@ -232,7 +232,6 @@ fn every_command_a_hint_names_parses() {
         )),
         found: Some(board_model::Found::Blob(ObjectId::Sha1([1; 20]))),
         target: Some("../x.json".to_owned()),
-        effect: Some("0123456789abcdef".to_owned()),
         offset: Some(2),
         var: Some("project".to_owned()),
         refusals: Vec::new(),
@@ -291,8 +290,6 @@ fn every_listing_command_takes_limit_and_all() {
         "plugin find",
         "query",
         "search",
-        "about",
-        "ui kinds",
         "commands list",
         "schemas list",
         "skills install",
@@ -301,34 +298,18 @@ fn every_listing_command_takes_limit_and_all() {
     let other = [
         "init",
         "get",
-        "where",
         "put",
         "rm",
         "mount add",
         "mount update",
         "repo add",
-        "id find",
-        "id show",
         "plugin enable",
         "plugin copy",
         "plugin check",
         "plugin run",
-        "upgrade check",
-        "upgrade apply",
-        "type add",
         "call",
         "sync",
-        "decide",
-        "answer",
-        "serve",
-        "ui template",
-        "ui open",
         "schemas show",
-        "uri",
-        "completion check",
-        "completion print",
-        "completion install",
-        "timing check",
     ];
     for (name, command) in leaves() {
         let takes = |flag: &str| {
@@ -496,30 +477,6 @@ fn a_refused_command_line_is_an_error_document_when_json_is_asked_for() {
     let admitted = board_in(scenario.workdir(), &["get", "/projects/p", "--json"]);
     assert_eq!(admitted.code, 0);
     assert_eq!(json(&admitted)["schema"], "board/get-report/v2");
-}
-
-#[test]
-fn an_op_whose_plugin_or_capability_is_not_a_name_is_refused_and_a_plugins_op_is_admitted() {
-    let scenario = board();
-    let decide = |op: &str| {
-        let arguments = [
-            "--json",
-            "decide",
-            "--capability",
-            op,
-            "--path",
-            "/projects/p",
-        ];
-        board_in(scenario.workdir(), &arguments)
-    };
-    for refused in ["Review.comment", "a_b.c", "a.b.c"] {
-        let output = decide(refused);
-        assert_eq!(output.code, 2, "{refused}");
-        assert_eq!(json(&output)["code"], "board::cli::usage", "{refused}");
-    }
-    let admitted = decide("review.comment");
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-    assert_eq!(json(&admitted)["data"]["capability"], "review.comment");
 }
 
 #[test]
@@ -1191,12 +1148,12 @@ fn a_query_with_a_syntax_error_has_a_hint_that_says_to_fix_it_and_a_valid_one_ru
 }
 
 #[test]
-fn version_prints_the_binary_name_and_the_build_the_timing_log_records() {
+fn version_prints_the_binary_name_and_its_build() {
     let output = board_in(Path::new("."), &["--version"]);
     assert_eq!(output.code, 0);
     assert_eq!(
         text(&output.stdout),
-        format!("{BINARY_NAME} {}\n", crate::timing::VERSION)
+        format!("{BINARY_NAME} {}\n", crate::version::VERSION)
     );
     // A build in a git checkout names its commit after a `+`, and the hash of
     // its changes after `.dirty.`; one outside a checkout, such as a mutants
@@ -1207,7 +1164,7 @@ fn version_prints_the_binary_name_and_the_build_the_timing_log_records() {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     };
-    let build = crate::timing::BUILD.strip_prefix(env!("CARGO_PKG_VERSION"));
+    let build = crate::version::BUILD.strip_prefix(env!("CARGO_PKG_VERSION"));
     if let Some(build) = build.unwrap().strip_prefix('+') {
         let (commit, changes) = build
             .split_once(".dirty.")
@@ -1237,7 +1194,7 @@ fn help_says_what_a_record_is_and_that_put_validates_and_commits() {
 }
 
 /// Each `board` command line in a code span of the documents that describe
-/// what exists. PLAN.md describes commands not yet built, so it is left out.
+/// what exists.
 fn documented() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files: Vec<_> = ["AGENTS.md", "README.md", "DOCS.md"]
@@ -1378,25 +1335,6 @@ fn wait_reads_milliseconds_seconds_minutes_and_hours() {
     }
 }
 
-/// The commands in backticks in the hint of `output`, without their redirect.
-fn hinted(output: &Output) -> Vec<(String, Option<String>)> {
-    let hint = hint_of(output);
-    let quoted = hint.split('`').skip(1).step_by(2);
-    quoted
-        .map(|command| match command.split_once(" < ") {
-            Some((command, input)) => (command.to_owned(), Some(input.to_owned())),
-            None => (command.to_owned(), None),
-        })
-        .collect()
-}
-
-/// Runs a hinted `command`, with `stdin` as its input, in `directory`.
-fn run_hinted(directory: &Path, command: &str, stdin: &[u8]) -> Output {
-    let words = words(command);
-    let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
-    board_with(directory, None, &words, stdin)
-}
-
 /// A board whose puts are not committed, so they need no git identity.
 fn uncommitted() -> Scenario {
     let scenario = board();
@@ -1405,75 +1343,6 @@ fn uncommitted() -> Scenario {
         Item::File(r#"{"$type": "board/config/v1", "commit_on_put": false}"#),
     );
     scenario
-}
-
-#[test]
-fn put_given_its_input_as_an_argument_hints_stdin_and_the_hinted_puts_write() {
-    let scenario = uncommitted();
-    let refused = board_in(scenario.workdir(), &["put", "/notes/a.md", "a.md"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    assert!(
-        text(&refused.stderr).starts_with(
-            "error: put was given a.md after its path, but reads what it writes from stdin\n"
-        ),
-        "{}",
-        text(&refused.stderr)
-    );
-    assert_eq!(
-        hint_of(&refused),
-        "pipe a.md to put: run `board put /notes/a.md < a.md`"
-    );
-    let hints = hinted(&refused);
-    assert_eq!(hints.len(), 1);
-    let file = run_hinted(scenario.workdir(), &hints[0].0, b"plan");
-    assert_eq!(file.code, 0, "{}", text(&file.stderr));
-    let got = board_in(scenario.workdir(), &["get", "/notes/a.md"]);
-    assert_eq!(text(&got.stdout), "plan");
-
-    let refused = board_in(scenario.workdir(), &["put", "/projects/q", "q.json"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    let hints = hinted(&refused);
-    assert_eq!(
-        hints[1],
-        (
-            "board put /projects/q".to_owned(),
-            Some("q.json".to_owned())
-        )
-    );
-    let record = run_hinted(
-        scenario.workdir(),
-        &hints[1].0,
-        br#"{"$type": "lr/project/v1"}"#,
-    );
-    assert_eq!(record.code, 0, "{}", text(&record.stderr));
-
-    let refused = board_in(
-        scenario.workdir(),
-        &["put", "/notes/b.md", "--file", "b.md"],
-    );
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    assert_eq!(
-        hint_of(&refused),
-        "pipe b.md to put: run `board put /notes/b.md --file < b.md`"
-    );
-    let hints = hinted(&refused);
-    let file = run_hinted(scenario.workdir(), &hints[0].0, b"b");
-    assert_eq!(file.code, 0, "{}", text(&file.stderr));
-    let document = json(&board_in(
-        scenario.workdir(),
-        &["--json", "put", "/notes/b.md", "b.md"],
-    ));
-    assert_eq!(document["code"], "board::cli::usage");
-    assert_eq!(document["fields"]["value"], "b.md");
 }
 
 #[test]
@@ -1497,115 +1366,6 @@ fn an_unknown_flag_on_put_keeps_claps_refusal_and_the_flag_it_suggests_runs() {
         b"plan",
     );
     assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-/// The code, stdout and stderr of `output`, to compare two runs.
-fn printed(output: &Output) -> (u8, String, String) {
-    (output.code, text(&output.stdout), text(&output.stderr))
-}
-
-#[test]
-fn a_guessed_first_word_runs_the_command_it_means_and_an_unknown_word_is_refused() {
-    let scenario = board();
-    let directory = scenario.workdir();
-    for (guessed, meant) in [
-        (&["cat", "/projects/p"][..], &["get", "/projects/p"][..]),
-        (
-            &["--json", "show", "/projects/p"],
-            &["--json", "get", "/projects/p"],
-        ),
-        (&["list", "/projects"], &["ls", "/projects"]),
-        (&["schema", "list"], &["schemas", "list"]),
-    ] {
-        let ran = board_in(directory, meant);
-        assert_eq!(ran.code, 0, "{meant:?}: {}", text(&ran.stderr));
-        assert_eq!(
-            printed(&board_in(directory, guessed)),
-            printed(&ran),
-            "{guessed:?}"
-        );
-    }
-    let refused = board_in(directory, &["--json", "kat", "/projects/p"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-}
-
-#[test]
-fn a_path_flag_given_to_a_read_command_is_read_as_its_path_and_one_given_to_a_write_is_refused() {
-    let scenario = board();
-    let directory = scenario.workdir();
-    for (flagged, positional) in [
-        (
-            &["get", "--path", "/projects/p"][..],
-            &["get", "/projects/p"][..],
-        ),
-        (&["get", "--path=/projects/p"], &["get", "/projects/p"]),
-        (&["ls", "--path", "/projects"], &["ls", "/projects"]),
-        (&["check", "--path", "/projects"], &["check", "/projects"]),
-        (&["log", "--path", "/projects/p"], &["log", "/projects/p"]),
-        (&["refs", "--path", "/projects/p"], &["refs", "/projects/p"]),
-        (&["uri", "--path", "/projects/p"], &["uri", "/projects/p"]),
-        (
-            &["mount", "update", "--path", "/projects/zz"],
-            &["mount", "update", "/projects/zz"],
-        ),
-    ] {
-        let ran = board_in(directory, positional);
-        assert_ne!(ran.code, 2, "{positional:?}: {}", text(&ran.stderr));
-        assert_eq!(
-            printed(&board_in(directory, flagged)),
-            printed(&ran),
-            "{flagged:?}"
-        );
-    }
-    let repository = directory.display().to_string();
-    for refused in [
-        &["--json", "query", "--path", "/projects"][..],
-        &["--json", "rm", "--path", "/projects/zz", "--ignore-unmatch"],
-        &["--json", "put", "--path", "/projects/q"],
-        &["--json", "mount", "add", &repository, "--path", "/team"],
-    ] {
-        let refused = board_in(directory, refused);
-        assert_eq!(
-            (refused.code, refused.error.as_deref()),
-            (2, Some("board::cli::usage")),
-            "{}",
-            text(&refused.stderr)
-        );
-    }
-    let removed = board_in(directory, &["rm", "/projects/zz", "--ignore-unmatch"]);
-    assert_eq!(removed.code, 0, "{}", text(&removed.stderr));
-}
-
-#[test]
-fn a_built_in_flag_spelled_with_underscores_runs_and_one_with_no_such_flag_is_refused() {
-    let scenario = board();
-    let directory = scenario.workdir();
-    for (guessed, meant) in [
-        (
-            &["--no_input", "ls", "/projects"][..],
-            &["--no-input", "ls", "/projects"][..],
-        ),
-        (
-            &["rm", "/projects/zz", "--ignore_unmatch"],
-            &["rm", "/projects/zz", "--ignore-unmatch"],
-        ),
-    ] {
-        let ran = board_in(directory, meant);
-        assert_eq!(ran.code, 0, "{meant:?}: {}", text(&ran.stderr));
-        assert_eq!(
-            printed(&board_in(directory, guessed)),
-            printed(&ran),
-            "{guessed:?}"
-        );
-    }
-    let refused = board_in(directory, &["--json", "ls", "/projects", "--no_such"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
 }
 
 #[test]
@@ -1656,58 +1416,6 @@ fn ls_of_several_paths_lists_each_in_turn_and_stops_at_one_it_cannot_list() {
 }
 
 #[test]
-fn put_hints_quote_each_word_and_a_second_stray_word_keeps_claps_refusal() {
-    let scenario = uncommitted();
-    let refused = board_in(
-        scenario.workdir(),
-        &["put", "/notes/my plan.txt", "my plan.txt"],
-    );
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    let hints = hinted(&refused);
-    assert_eq!(
-        hints[0],
-        (
-            "board put '/notes/my plan.txt' --file".to_owned(),
-            Some("'my plan.txt'".to_owned())
-        )
-    );
-    let file = run_hinted(scenario.workdir(), &hints[0].0, b"plan");
-    assert_eq!(file.code, 0, "{}", text(&file.stderr));
-
-    let refused = board_in(scenario.workdir(), &["put", "/notes/c.md", "c.md", "d.md"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    assert!(
-        text(&refused.stderr).starts_with("error: unexpected argument 'c.md' found"),
-        "{}",
-        text(&refused.stderr)
-    );
-    assert_eq!(hint_of(&refused), "run `board put -h`");
-}
-
-#[test]
-fn cat_after_a_directory_named_cat_runs_get_and_bare_cat_is_refused_as_bare_get_is() {
-    let scenario = board();
-    scenario.write("cat/README.md", Item::File("a directory named cat"));
-    let directory = scenario.workdir();
-    let ran = board_in(directory, &["-C", "cat", "get", "/projects/p"]);
-    assert_eq!(ran.code, 0, "{}", text(&ran.stderr));
-    let cat = board_in(directory, &["-C", "cat", "cat", "/projects/p"]);
-    assert_eq!(printed(&cat), printed(&ran));
-    let bare = board_in(directory, &["get"]);
-    assert_eq!(
-        (bare.code, bare.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    assert_eq!(printed(&board_in(directory, &["cat"])), printed(&bare));
-}
-
-#[test]
 fn put_new_refuses_a_folder_ending_in_two_slashes_and_admits_one() {
     let scenario = uncommitted();
     let record = br#"{"$type": "lr/project/v1"}"#;
@@ -1728,45 +1436,6 @@ fn put_new_refuses_a_folder_ending_in_two_slashes_and_admits_one() {
         let admitted = board_with(scenario.workdir(), None, &["put", "--new", once], record);
         assert_eq!(admitted.code, 0, "{once}: {}", text(&admitted.stderr));
     }
-}
-
-#[test]
-fn a_put_hint_names_file_before_a_double_dash_and_the_hinted_put_writes() {
-    let scenario = uncommitted();
-    let refused = board_in(scenario.workdir(), &["put", "/notes/b.txt", "--", "b.txt"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    let hints = hinted(&refused);
-    assert_eq!(
-        hints[0],
-        (
-            "board put /notes/b.txt --file --".to_owned(),
-            Some("b.txt".to_owned())
-        )
-    );
-    let file = run_hinted(scenario.workdir(), &hints[0].0, b"b");
-    assert_eq!(file.code, 0, "{}", text(&file.stderr));
-}
-
-#[test]
-fn a_stray_word_beside_new_and_a_path_keeps_claps_refusal_and_one_beside_file_is_hinted() {
-    let scenario = uncommitted();
-    let refused = board_in(scenario.workdir(), &["put", "/notes/a.md", "a.md", "--new"]);
-    assert_eq!(
-        (refused.code, refused.error.as_deref()),
-        (2, Some("board::cli::usage"))
-    );
-    assert_eq!(hint_of(&refused), "run `board put -h`");
-    let hinted_line = board_in(
-        scenario.workdir(),
-        &["put", "/notes/a.md", "a.md", "--file"],
-    );
-    assert_eq!(
-        hint_of(&hinted_line),
-        "pipe a.md to put: run `board put /notes/a.md --file < a.md`"
-    );
 }
 
 #[test]

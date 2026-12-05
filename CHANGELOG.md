@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+- Board no longer signs anything. The changes gates count the owner's
+  answer to a change's approval question, and a decision that names the
+  owner as `person`, without a signature. `changes approve`, `changes
+  round`, `changes signed-rounds`, `board decide`, `board answer`, the
+  orders, effects and attention plugins and the signing vectors are gone.
+  `autosync add` writes an unsigned record, `artifacts agree` needs only
+  the decision it names, and a failed boundary check always refuses.
+- `review post` posts without an approval, but first has the personal
+  board's boundary check the comment as the action `github.comment`, so a
+  boundary that lists `github.*` or `github.comment` covers review comments.
+  It posts nothing when the boundary refuses, and on a personal board that
+  does not enable the boundary plugin it refuses with
+  `review::board::refused`; enable boundary there to post reviews.
+- The share, requests, topics, jira, priorities, params, preferences and
+  notes plugins are gone, and `board check` reports a record of one of
+  their types as an unknown type. `board init --personal` now enables six
+  plugins: tasks, runs, evals, rules, plans and workflow.
+- The tasks plugin now ships `notes/repo/v1`, the `notes-repo.json` record
+  that tasks, prompts and changes route by, with the same fields, so the
+  records boards hold stay valid. It lists `notes` as a former name: a board
+  that still lists `notes` in `.board/board.json` reaches tasks through it.
+  The refusal for an invalid record now says to run `plugin enable tasks`.
+- A change's `tickets` and `changes attach --ticket` accept GitHub issues
+  only. `board check` reports a change whose `tickets` name a
+  `jira/issue/v1` as `board::ref::wrong_type`, and the tickets check and its
+  remedy name only `board github ref`.
+- The web UI, `board top`, and the about, where, id, uri, upgrade, timing,
+  completion, `type add`, serve and ui commands are gone. Board no longer
+  guesses a mistyped command or flag: `cat` and underscore spellings of
+  global flags are refused as usage errors.
+
 ## 0.1.12 (2026-12-05)
 
 - Upgrading: this release needs no step by hand. The first `board upgrade

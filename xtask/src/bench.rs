@@ -34,6 +34,8 @@ const TASK_SCHEMA: &str =
     include_str!("../../crates/board-plugin-tasks/types/tasks/task/v2.schema.json");
 const TASK_SCHEMA_V3: &str =
     include_str!("../../crates/board-plugin-tasks/types/tasks/task/v3.schema.json");
+const NOTES_REPO_SCHEMA: &str =
+    include_str!("../../crates/board-plugin-tasks/types/notes/repo/v1.schema.json");
 
 /// The operation that times a call to the built-in tasks plugin.
 pub(crate) const CALL: &str = "`board call tasks.available --repo /`, warm";
@@ -383,6 +385,7 @@ pub(crate) fn generate(
     )?;
     write(".board/types/tasks/task/v2.schema.json", TASK_SCHEMA)?;
     write(".board/types/tasks/task/v3.schema.json", TASK_SCHEMA_V3)?;
+    write(".board/types/notes/repo/v1.schema.json", NOTES_REPO_SCHEMA)?;
     for task in 0..TASKS {
         let after = if task % 5 == 4 {
             "after: [\"/todo/tasks/t0.md\"]\n"

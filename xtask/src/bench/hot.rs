@@ -21,15 +21,7 @@ const RUNS: usize = 10;
 /// The open changes the generated board holds.
 pub(crate) const CHANGES: usize = 100;
 /// The plugins the hot rows call, which bench enables on the generated board.
-const PLUGINS: [&str; 7] = [
-    "tasks",
-    "plans",
-    "orders",
-    "rules",
-    "changes",
-    "runs",
-    "preferences",
-];
+const PLUGINS: [&str; 5] = ["tasks", "plans", "rules", "changes", "runs"];
 /// The header of budgets.md's Command budgets table.
 const HEADER: &str = "| Command | Budget (p90) | Budget (median) | Session start |";
 

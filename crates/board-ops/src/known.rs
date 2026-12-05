@@ -15,13 +15,12 @@ use board_tree::{Checkout, Matched, Place};
 use crate::checkout::Refused;
 use serde::{Deserialize, Serialize};
 
-use crate::{Asker, Board, OpenError, Signing};
+use crate::{Board, OpenError};
 
 mod personal;
 mod uri;
 
 pub use personal::Naming;
-pub use uri::uri_of;
 
 /// Where the run started, as a logical path in its board, or the refusal of
 /// that path when it is not one.
@@ -173,26 +172,6 @@ impl KnownBoards {
         let refusal = Refusal::new(Code::ConfigNotFound, message, &Fields::default());
         refusal.with_hint(hint)
     }
-}
-
-/// Who asks for an effect: `plugin`, and the personal board `personal`
-/// names when the run writes there, refused unless a board's root is there.
-/// `Some(known)` means this run writes to the personal board; a put passes `None`.
-pub fn asker(
-    plugin: Option<PluginName>,
-    personal: Option<&KnownBoards>,
-    home: Option<PathBuf>,
-    signing: Signing,
-) -> Result<Asker, Box<Refusal>> {
-    let personal = personal.map(|known| known.named(home.as_deref()));
-    Ok(Asker {
-        plugin,
-        personal: personal.transpose()?.flatten(),
-        home,
-        signing,
-        sign_owner_writes: true,
-        credentials: None,
-    })
 }
 
 /// Which commit a run reads the mount holding its directory at.

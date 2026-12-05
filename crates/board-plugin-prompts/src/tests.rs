@@ -143,14 +143,6 @@ impl Host for Nowhere {
     ) -> Result<Box<dyn Host + '_>, Box<board_model::Refusal>> {
         panic!("prompts opens no other board")
     }
-    fn decide(
-        &self,
-        _: &str,
-        _: &board_model::LogicalPath,
-        _: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
-        panic!("prompts asks the owner nothing")
-    }
     fn sync(
         &self,
         _: bool,

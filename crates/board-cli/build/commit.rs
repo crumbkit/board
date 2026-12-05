@@ -1,6 +1,6 @@
 //! The rule for `BOARD_BUILD`, the suffix after Board's version, which
 //! build.rs runs and `tests/build_commit.rs` includes, so that the test runs
-//! the code the build runs (docs/architecture/performance/timing.md).
+//! the code the build runs.
 
 use std::ffi::OsStr;
 

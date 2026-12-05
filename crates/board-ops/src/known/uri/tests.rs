@@ -248,23 +248,3 @@ fn a_uri_by_text_that_is_no_board_id_is_invalid_and_its_twin_with_an_id_is_not()
     let lost = *by_uri(&empty, &format!("board://~{HELD}/tasks/a"), None).unwrap_err();
     assert_eq!(lost.code.as_str(), "board::uri::not_found");
 }
-
-#[test]
-fn a_records_uri_by_id_names_its_board_id_and_a_board_without_one_is_refused() {
-    let held = identified(HELD);
-    let board = crate::Board::open(held.workdir(), None).unwrap();
-    let path = "/tasks/a".parse().unwrap();
-    assert_eq!(
-        board.uri_by_id(&path).unwrap(),
-        format!("board://~{HELD}/tasks/a")
-    );
-    let plain = board_scenario_plain();
-    let board = crate::Board::open(plain.workdir(), None).unwrap();
-    let refused = *board.uri_by_id(&path).unwrap_err();
-    assert_eq!(refused.code.as_str(), "board::uri::no_board_id");
-}
-
-/// A board whose settings hold no id.
-fn board_scenario_plain() -> Scenario {
-    board()
-}

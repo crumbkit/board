@@ -1,4 +1,4 @@
-//! What a refusal, a warning or a pending effect shows in place of a
+//! What a refusal or a warning shows in place of a
 //! credential (docs/architecture/writes/credentials/scan.md, What a
 //! refusal shows): `*` for each span gitleaks finds one in, which
 //! [`crate::gitleaks::Gitleaks::redact`] cuts out, and for a key on a line a
@@ -18,7 +18,7 @@ use crate::gitleaks::Gitleaks;
 /// What a pointer, a path or a message shows in place of a credential.
 pub(crate) const REDACTED: &str = crate::gitleaks::REDACTED;
 
-/// A pointer segment as a refusal or an effect shows it: `*` when the key
+/// A pointer segment as a refusal shows it: `*` when the key
 /// is on a line a gitleaks finding spans, since gitleaks's match may take
 /// in the key, and the key as it is otherwise.
 pub(crate) fn shown_segment(key: &str, spanned: bool) -> String {
@@ -156,7 +156,7 @@ fn by_word(line: &str, shown: impl Fn(&str) -> String) -> String {
 
 /// Calls `each` on every text of `fields` that a refusal could quote from
 /// its input: its paths, the nearest names, its pointer, record type,
-/// schema, directory, target, effect and variable, and each batch line's
+/// schema, directory, target and variable, and each batch line's
 /// message and fields. A path or record type `each` changes is read back,
 /// as the root or none when what is left no longer parses.
 pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)) {
@@ -176,7 +176,6 @@ pub(crate) fn field_texts(fields: &mut Fields, each: &mut dyn FnMut(&mut String)
         &mut fields.schema,
         &mut fields.directory,
         &mut fields.target,
-        &mut fields.effect,
         &mut fields.var,
     ];
     texts.into_iter().flatten().for_each(&mut *each);

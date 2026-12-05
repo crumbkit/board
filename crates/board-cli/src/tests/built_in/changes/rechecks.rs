@@ -55,12 +55,6 @@ pub(super) fn built(points: &[Option<&str>]) -> Changes {
             }),
         ),
     );
-    // The round binds the understanding check the decision signs off, so the
-    // owner signs once it is written. A degraded check cannot be bound, so
-    // `changes round` refuses the decision as unbound and nothing is signed.
-    if board.code(RECORD).is_none() {
-        board.sign(&["/decisions/data"]);
-    }
     board
 }
 

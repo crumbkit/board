@@ -74,7 +74,10 @@ in.
      crash point, and that the landed `doc` matches the record.
 
 `board -C <board> review post --report /reviews/<id>/report --pr <url>`
-comments a report on a pull request once the owner approves the comment.
+comments a report on a pull request once the personal board's boundary
+passes the comment. On `review::boundary::refused` nothing was posted:
+change the report's text that the boundary names, or the rule, and post
+again.
 `board -C <board> review covered --base <commit> --change /changes/<name>`
 checks that the reports the change attaches cover every commit from the
 merge base to the change's head, read from the clone its mount reads.

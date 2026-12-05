@@ -5,15 +5,14 @@ board, validates JSON records against schemas stored in the tree, resolves
 typed references through links and mounts, and gives agents an easy way to
 read and write records. Plugins add higher-level constructs; a new plugin
 is a Rust crate built into Board, never a Python program. DOCS.md is the
-map; PLAN.md says what is being built now.
+map.
 
 ## Gates
 
-Run `bin/lint` and `bin/test` before every push. With no argument they also
-run the ui part, which needs Docker. CI runs the same scripts on
+Run `bin/lint` and `bin/test` before every push. CI runs the same scripts on
 Linux, split across parallel jobs, and runs the tests that spawn git against
-git 2.39 on every pull request. A slow lane runs the scripts on macOS weekly,
-without the ui part, which CI runs on Linux. The slow lane also runs fuzzing,
+git 2.39 on every pull request. A slow lane runs the scripts on macOS weekly.
+The slow lane also runs fuzzing,
 timing and mutants nightly. A scheduled slow-lane job that fails opens or
 comments on its own issue labelled `red-lane`, and the next scheduled run in
 which it passes closes that issue. A release runs CI only.
@@ -40,8 +39,6 @@ under test.
 7. **Pair refusals.** A test that something is refused has an otherwise
    identical twin that is admitted, and asserts the exact code.
 8. **Docs say what exists.** docs/ describes the design and says what is built.
-   PLAN.md and its leaves in plan/ hold what comes next; when a milestone
-   lands, its settled design moves into docs/ and its plan text is deleted.
 9. **The CLI serves agents and people equally.** Output is bounded by default
    and says what it left out. Help lets a reader start from one line per
    command and drill down to examples. Every error carries its code, says what
@@ -61,8 +58,4 @@ the `board` binary and its help.
 
 ## Writing
 
-Use short sentences and plain words. Say each thing once. `lint.toml` sets word
-budgets for this file with everything it imports, for DOCS.md, for docs/,
-for PLAN.md, for each skill and for each mod's context block; `bin/lint` and
-the mod tests fail when one is exceeded. Raise a budget only in a change that
-says why.
+Use short sentences and plain words. Say each thing once.

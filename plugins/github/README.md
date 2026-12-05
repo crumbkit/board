@@ -20,7 +20,7 @@ the boundary plugin passes it. SKILL.md holds the procedure.
 
 - `repository` and `number` are required. `repository` is a reference to
   the repository's `board/repo/v2` record (docs/architecture/paths/repos.md),
-  so `board refs`, `board check` and `share.to` follow it.
+  so `board refs` and `board check` follow it.
 - `title` is the title when the record was written. The plugin keeps no other
   GitHub state and never updates the title.
 - The page, such as `https://github.com/octo/widgets/pull/12`, follows from
@@ -360,9 +360,7 @@ Refusals:
   boundary's code, such as `boundary::check::failed`. The message is the
   boundary's, followed by its `Next:` step, which is also the hint. The
   other fields are the boundary's own, unchanged: `failures`, `digest`,
-  `crossing` and, when the call passed `--ask_owner true`, `effect`; without
-  it no request is filed. `push`, `pr-create`, `pr-edit`, `comment`,
-  `issue-create`, `tag` and `release-create` take `ask_owner`; `merge` and the hook never ask. A code the
+  and `crossing`. A code the
   boundary's refusal carried, such as `rules::rule::not_found` inside
   `boundary::board::refused`, is in `cause`. Nothing is sent.
 - Any other refusal of the check, such as boundary not being enabled in the
@@ -409,19 +407,6 @@ Refusals:
 - `github::merge::change`: `merge` named a `--change` path that is not
   under `/changes/`, such as a change under a mount. The hint names the
   `-C <that board's directory>` form. gh does not run.
-- `github::merge::no_change`: `merge` got no `--change` while the owner's
-  signed-rounds file lists any board or cannot be trusted, so no gate would
-  read the owner's approval
-  (docs/architecture/writes/signed-rounds/README.md). gh does not run.
-- `github::merge::other_pull`: `merge --change` was given a `--number`
-  that none of the change's pull request records names, while the owner's
-  signed-rounds file lists any board or cannot be trusted. gh does not
-  run. Leave `--number` out or attach the pull request to the change.
-- `github::push::default_branch`: `push` or `pr-create` would push GitHub's
-  default branch, of origin's repository or of the one an `insteadOf`
-  rewrite pushes to, or gh or git cannot name it, while the owner's
-  signed-rounds file lists any board or cannot be trusted. git does not
-  push. Push a change branch and land it with `merge --change`.
 - `github::merge::gate`: `merge` named a change that is not in its land
   phase, whose land gate misses a blocking check, or whose run has a stop
   set. `fields.phase` names its phase, `fields.missing` the checks and

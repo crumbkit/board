@@ -104,7 +104,7 @@ fn board(home: &Path, arguments: &[&str]) -> Value {
 }
 
 #[test]
-fn the_pages_blocks_make_a_board_with_seven_plugins_a_project_a_task_a_question_and_an_eval() {
+fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_and_an_eval() {
     let page = page();
     let home = home();
     let sections = [
@@ -130,9 +130,7 @@ fn the_pages_blocks_make_a_board_with_seven_plugins_a_project_a_task_a_question_
     enabled.sort_unstable();
     assert_eq!(
         enabled,
-        [
-            "evals", "plans", "projects", "rules", "runs", "share", "tasks"
-        ]
+        ["evals", "plans", "projects", "rules", "runs", "tasks"]
     );
     board(home.path(), &["check"]);
 
@@ -185,7 +183,15 @@ fn the_pages_blocks_make_a_board_with_seven_plugins_a_project_a_task_a_question_
         "{decisions}"
     );
 
-    let about = board(home.path(), &["evals", "about", "--subject", "/topics/wc"]);
+    let about = board(
+        home.path(),
+        &[
+            "evals",
+            "about",
+            "--subject",
+            "/projects/my-first-project.md",
+        ],
+    );
     let evals = about["data"]["output"]["evals"].as_array().unwrap();
     assert_eq!(evals.len(), 1, "{about}");
     assert_eq!(evals[0]["path"], "/evals/wc-last-line", "{about}");
@@ -315,10 +321,6 @@ fn the_page_says_which_of_the_dmg_and_the_formula_to_install_and_never_both() {
     );
     assert!(choose.contains("never both"), "{choose}");
     assert!(choose.contains("`board skills install`"), "{choose}");
-    assert!(
-        choose.contains("Touch ID signing needs Board.app"),
-        "{choose}"
-    );
 }
 
 /// A failed `put --new` prints no path, so the block must stop before it

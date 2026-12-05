@@ -39,8 +39,6 @@ pub struct Fields {
     pub refusals: Vec<Lined>,
     /// The text of a symlink: the path it names.
     pub target: Option<String>,
-    /// The id of a pending effect that waits for the owner.
-    pub effect: Option<String>,
     /// A byte offset into the input at fault.
     pub offset: Option<usize>,
     /// A placeholder of a type's folder that no `--var` fills, or a
@@ -110,7 +108,6 @@ impl Fields {
             ),
             ("directory", self.directory.clone()),
             ("target", self.target.clone()),
-            ("effect", self.effect.clone()),
             ("var", self.var.clone()),
         ];
         let mut json: Map<String, Value> = strings
@@ -283,7 +280,6 @@ mod tests {
             known: Some(Known::Tables(Vec::new())),
             found: Some(Found::Nothing),
             target: Some("../x.json".to_owned()),
-            effect: Some("0123456789abcdef".repeat(4)),
             offset: Some(2),
             var: Some("project".to_owned()),
             refusals: vec![Lined::new(1, Code::PutInvalid, "no", Fields::default())],

@@ -42,27 +42,6 @@ fn forward_signals() -> io::Result<()> {
     crumbkit_process::forward::install()
 }
 
-/// A flag that SIGINT, SIGTERM and SIGHUP set, for a long-running command
-/// that stops on them and cleans up instead of dying at once. A second
-/// signal, once the flag is set, exits the process at once with status 1,
-/// so a command stuck before it checks the flag can still be stopped.
-#[cfg(unix)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "board-plugin's process module owns signal handling"
-)]
-pub fn stop_on_signals() -> io::Result<std::sync::Arc<std::sync::atomic::AtomicBool>> {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM, SIGHUP] {
-        // Registered first, so it runs before the flag is set and the first
-        // signal never exits.
-        signal_hook::flag::register_conditional_shutdown(signal, 1, std::sync::Arc::clone(&stop))?;
-        signal_hook::flag::register(signal, std::sync::Arc::clone(&stop))?;
-    }
-    Ok(stop)
-}
-
 /// What one run of a plugin may take.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {

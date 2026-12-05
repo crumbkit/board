@@ -78,7 +78,7 @@ or make `/boundaries/` a directory. The capability declares
 which a judged rule reads, and a timeout of 1,800 seconds.
 
 Then it writes the crossing and returns `digest`, `crossing`, `boundaries`,
-`verdicts`, `unchecked`, the parts no check named, `note` and `override`.
+`verdicts`, `unchecked`, the parts no check named, and `note`.
 `note` says why nothing was checked when no boundary matched or no check
 named a part; otherwise it is null. When any verdict failed, the check
 refuses with `boundary::check::failed`. Its message names each failing
@@ -97,43 +97,12 @@ and writes nothing. It refuses with `boundary::boundary::invalid` as `check`
 does. The github plugin's Claude Code mod asks it, through `github.covers`,
 before a raw `git push` or `gh` write.
 
-## Overrides
+## Failures
 
-The owner can let one exact content through a failed check without
-changing a rule. Only a failed check with `ask_owner` true asks; a passing check writes no
-effect. A failed check without it files no request but still honours an
-earlier approval or refusal of the same content. Its hint says no request went
-to the owner and, unless `offer_ask_owner` is false, names `--ask_owner true`.
-`github merge` and the pre-push hook pass `offer_ask_owner` false.
-
-- A failed check with `ask_owner` true asks Board to decide the capability `boundary.override` at
-  `/crossings/<hex>` in the personal board, as plugin `boundary`, showing
-  the owner the action, destination and each part. Board writes a pending
-  effect in the personal board, and the refusal's `effect` field holds its
-  id. The hint ends saying the owner may approve the content with
-  `board answer <effect> approve`, which Board signs with Touch ID.
-  Checking the same content again asks nothing new.
-- Once the owner approves, the same check passes. The crossing records
-  every verdict as it was, and `override`, the approved effect's id. The output's `override` holds the same id; it is null for a
-  check that passed on its own. `boundary.verify` reports the crossing as
-  passed, and `boundary.record` accepts it.
-- The digest covers the action, destination and every part, so an approval
-  admits exactly that content. Any other content has another crossing path
-  and asks again.
-- The text quotes the action, destination and each part name as JSON, and
-  indents every line of a part by two spaces, so no two contents show the
-  same text.
-- When the owner refused the effect, the check still fails. The hint says
-  the owner refused this content, names the effect, and says the owner can
-  ask again by deleting `/effects/seen/<effect>`.
-- Content over 1 MiB as shown cannot be asked. Board refuses the decide
-  with `board::json::too_large`, and the check fails as usual, with no
-  `effect`, its hint ending that the owner cannot approve content this
-  large.
-- The text shows the content, not the failed rules, so an approval keeps
-  covering the content if a later rule also fails it.
-- An approval does not expire and covers one crossing. The owner withdraws
-  one by deleting its seen record from `/effects/seen/`.
+A failed check always refuses, and nothing lets that content through but a
+change to the content or to a rule. A crossing an earlier Board wrote with
+an `override` passes only when no verdict failed, as any other crossing
+does.
 
 `boundary.verify` takes `--digest`, or `action`, `to` and `parts` on stdin,
 and returns `digest`, `crossing` (null when there is none), `passed`,
@@ -158,14 +127,14 @@ and characters unescaped, as Python's
 `json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`
 writes it. The record holds the `digest`, `action`, `to`, `from` when
 given, the matching `boundaries`, each verdict in `verdicts` as
-`rules.evaluate` gave it, renamed, with its nulls left out, `override` when the
-owner's approval let it through, and `result` once recorded. A verdict's
+`rules.evaluate` gave it, renamed, with its nulls left out, `override` when an
+earlier Board's owner approval let it through, and `result` once recorded. A verdict's
 `rule` is the rule's path, and its `checker` is `budget`, `pattern`,
 `judged` or `version`, as the rule's checker names it in `check`. A
 crossing written before the rename names the path `control` and the
 checker `rule`, and reads the same. The record stores no `passed`: `verify` and `record`
-derive it. A crossing passes when no verdict failed, or when it holds an
-`override`. A verdict passes when its status is `passed` or `skipped`. A
+derive it. A crossing passes when no verdict failed; an `override` does
+not change that. A verdict passes when its status is `passed` or `skipped`. A
 verdict whose status is `failed`, `stated` or one this Board does not know
 fails. The crossing holds no part's text, but it keeps each finding's
 quoted text. `from`, `boundaries` and an old verdict's `control` are
@@ -186,4 +155,4 @@ committed goldens, which a test compares with what the structs generate;
 tests of the plugin through the binary are in
 `crates/board-cli/src/tests/built_in/boundary.rs` and the files beside it in
 `boundary/`. They use a personal board named in a temporary known boards
-file and approve an override with `board answer` and the test signer.
+file.

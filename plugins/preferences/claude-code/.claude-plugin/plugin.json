@@ -1,9 +1,0 @@
-{
-  "name": "board-preferences",
-  "version": "0.1.0",
-  "description": "Tells each Claude Code session the owner's preferences that apply to its board, from board preferences load, as one block at session start.",
-  "types": "./types/index.d.ts",
-  "author": {
-    "name": "crumbkit"
-  }
-}

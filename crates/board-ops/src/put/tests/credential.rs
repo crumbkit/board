@@ -1,16 +1,15 @@
 //! The credential scan of a put: the prefilter and the refusal, which
 //! never holds the credential. The scan tests run the real gitleaks on
-//! scratch boards; the signer is a software key in place of Touch ID.
+//! scratch boards.
 
 use std::time::Duration;
 
 use board_model::{Code, LogicalPath, canonical_json, parse_json};
-use board_scenario::signer::Signer;
 use board_scenario::{Item, Scenario};
 use serde_json::json;
 
+use crate::Asker;
 use crate::Board;
-use crate::effects::{Asker, Shown, Signing};
 use crate::gitleaks::Gitleaks;
 use crate::put::credential::{could_hold, held_span, line_pointers};
 use crate::put::{Credentials, Expect, PutError, PutReport};
@@ -93,30 +92,6 @@ fn scanned(scenario: &Scenario) -> Board {
 
 fn put(board: &Board, at: &str, record: &str) -> Result<PutReport, PutError> {
     board.put(&path(at), Expect::Any, record.as_bytes())
-}
-
-thread_local! {
-    static SIGNER: &'static Signer = Box::leak(Box::new(Signer::new()));
-}
-
-fn owner(personal: &Scenario) -> Asker {
-    let signer = SIGNER.with(|signer| *signer);
-    Asker {
-        personal: Some(personal.workdir().to_path_buf()),
-        signing: Signing {
-            signer: Some(signer.program().into_os_string()),
-            allowed: Some(signer.allowed()),
-            cache: Some(signer.directory().join("cache")),
-            ..Signing::default()
-        },
-        ..Asker::default()
-    }
-}
-
-fn personal() -> Scenario {
-    let scenario = Scenario::new();
-    scenario.write(".board/board.json", Item::File(CONFIG));
-    scenario
 }
 
 /// Every file under `directory`, read whole, so a test can show none holds
@@ -368,10 +343,24 @@ fn a_fake_gitleaks_earlier_on_path_is_never_run_and_a_marked_line_is_still_refus
     assert!(!scenario.workdir().join("notes/faked.json").exists());
 }
 
-/// A throwaway private key, the test signer's, made for this run.
+/// A throwaway private key, made for this run by `ssh-keygen`, so no key
+/// is ever written in a test file.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test makes a throwaway key with ssh-keygen"
+)]
 fn private_key() -> String {
-    let signer = Signer::new();
-    std::fs::read_to_string(signer.directory().join("key")).unwrap()
+    let directory = tempfile::tempdir().unwrap();
+    let key = directory.path().join("key");
+    let made = std::process::Command::new("/usr/bin/ssh-keygen")
+        .args([
+            "-q", "-t", "ecdsa", "-b", "256", "-N", "", "-C", "test", "-f",
+        ])
+        .arg(&key)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    std::fs::read_to_string(key).unwrap()
 }
 
 /// What a refusal shows: its message, its hint and its fields.
@@ -456,24 +445,6 @@ fn a_token_in_a_new_path_or_the_bulk_reason_is_refused_without_naming_either() {
     assert_eq!(error.code(), Code::PutCredential, "{error}");
     assert!(!shown(&error).contains(&token), "{}", shown(&error));
     assert!(!scenario.workdir().join("notes").exists());
-}
-
-#[test]
-fn a_plugin_decide_that_shows_a_token_writes_no_pending_effect() {
-    let (mine, token) = (personal(), secret());
-    let scenario = crate::tests::board();
-    scenario.write(".board/board.json", Item::File(CONFIG));
-    let plugin = Asker {
-        plugin: Some("review".parse().unwrap()),
-        ..owner(&mine)
-    };
-    let board = scanning(&scenario, gitleaks(), plugin);
-    let text = Shown::Text(format!("export GH={token}\n").into_bytes());
-    let decided = board.decide_capability("review.comment", &path("/pulls/7"), Some(&text));
-    let error = decided.unwrap_err();
-    assert_eq!(error.code(), Code::PutCredential, "{error}");
-    assert!(!mine.workdir().join("effects/pending").exists());
-    assert!(!holds(&every_byte(mine.workdir()), &token));
 }
 
 #[test]
@@ -626,49 +597,6 @@ fn a_refusal_raised_before_the_scan_never_prints_a_path_that_holds_a_token() {
 }
 
 #[test]
-fn an_owner_write_under_effects_holding_a_token_is_refused_before_any_statement_is_built() {
-    let (scenario, token) = (board(), secret());
-    // The owner's put signs a statement; with no signer, building and
-    // signing it would refuse as unsigned, so a credential refusal shows
-    // the scan ran first.
-    let mut board = scanned(&scenario);
-    board.ask_as(Asker {
-        sign_owner_writes: true,
-        ..Asker::default()
-    });
-    let error = put(&board, "/effects/pending/x", &note(&token, "a")).unwrap_err();
-    assert_eq!(error.code(), Code::PutCredential, "{error}");
-    assert!(!shown(&error).contains(&token));
-    let plain = put(&board, "/effects/pending/y", &note("none", "a")).unwrap_err();
-    assert_eq!(plain.code(), Code::SettingsUnsigned, "{plain}");
-}
-
-#[test]
-fn a_plugin_decide_scans_the_personal_board_when_the_asker_is_set_after_the_scan_as_the_command_line_does()
- {
-    let (mine, token) = (personal(), secret());
-    let scenario = crate::tests::board();
-    scenario.write(".board/board.json", Item::File(CONFIG));
-    // The command line calls scan_with and then ask_as, with an asker
-    // whose own scan may be unset.
-    let mut board = Board::open(scenario.workdir(), None).unwrap();
-    board.scan_with(credentials(&scenario, gitleaks(), Duration::from_secs(30)));
-    board.ask_as(Asker {
-        plugin: Some("review".parse().unwrap()),
-        credentials: None,
-        ..owner(&mine)
-    });
-    let text = Shown::Text(format!("export GH={token}\n").into_bytes());
-    let decided = board.decide_capability("review.comment", &path("/pulls/7"), Some(&text));
-    let error = decided.unwrap_err();
-    assert_eq!(error.code(), Code::PutCredential, "{error}");
-    let hint = error.refusal().hint.unwrap_or_default();
-    assert!(hint.contains("the text the decide shows"), "{hint}");
-    assert!(!mine.workdir().join("effects/pending").exists());
-    assert!(!holds(&every_byte(mine.workdir()), &token));
-}
-
-#[test]
 fn a_token_in_a_new_path_is_refused_with_a_hint_to_remove_it_from_the_path() {
     let (scenario, token) = (board(), secret());
     let error = put(
@@ -722,23 +650,6 @@ fn a_key_that_head_held_on_a_flagged_line_shows_as_a_star_in_a_new_findings_poin
         assert_eq!(error.code(), Code::PutCredential, "{error}");
         assert_eq!(error.fields().pointer.as_deref(), Some(shown), "{error}");
     }
-}
-
-#[test]
-fn an_owner_scan_of_a_new_path_refuses_a_token_in_the_path_and_admits_a_plain_one() {
-    let (scenario, token) = (board(), secret());
-    let board = scanned(&scenario);
-    let at = path(&format!("/effects/pending/{token}"));
-    let file = format!("effects/pending/{token}.json");
-    let error = board
-        .refuse_any_credential(&at, &file, b"{}\n")
-        .unwrap_err();
-    assert_eq!(error.code(), Code::PutCredential, "{error}");
-    assert!(!shown(&error).contains(&token), "{}", shown(&error));
-    let plain = path("/effects/pending/plain");
-    board
-        .refuse_any_credential(&plain, "effects/pending/plain.json", b"{}\n")
-        .unwrap();
 }
 
 #[test]

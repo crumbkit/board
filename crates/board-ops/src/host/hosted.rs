@@ -12,7 +12,7 @@ use board_plugin::{CallReport, Target};
 use serde_json::Value;
 
 use super::Settings;
-use crate::effects::Asker;
+use crate::guard::Asker;
 use crate::plugins::Plugins;
 use crate::put::{PutError, PutReport};
 use crate::{Board, OpenError};
@@ -26,11 +26,8 @@ pub(crate) struct Hosted<'a> {
     /// The plugin a put is checked as, or the `BOARD_PLUGIN` that names
     /// none.
     pub(crate) plugin: Result<PluginName, OsString>,
-    /// The built-in whose code runs, which [`crate::Host::decided`] reads as
-    /// after `plugin`.
-    pub(crate) running: PluginName,
     /// What the plugin's own `board` reads: the caller's plugins directory,
-    /// cache, known boards and signing, and the environment
+    /// cache and known boards, and the environment
     /// `Environment::nested` gives it.
     pub(crate) plugins: Plugins<'a>,
     /// Where a process plugin's `board` runs: the called board's root.

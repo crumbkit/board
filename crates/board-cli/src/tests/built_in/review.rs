@@ -120,7 +120,8 @@ fn approving() -> String {
 }
 
 /// A repository on main with one commit, whose own board enables review,
-/// the owner's personal board, the stand-in agent and the stand-in gh.
+/// the owner's personal board with controls and boundary enabled, the
+/// stand-in agent and the stand-in gh.
 struct Repo {
     board: Scenario,
     agent: Scenario,
@@ -130,11 +131,21 @@ struct Repo {
 
 impl Repo {
     fn new() -> Self {
+        Self::with_personal(&["controls", "boundary"])
+    }
+
+    /// [`Repo::new`] whose personal board enables no plugin, so it has no
+    /// boundary to check a comment.
+    fn without_boundary() -> Self {
+        Self::with_personal(&[])
+    }
+
+    fn with_personal(plugins: &[&str]) -> Self {
         let repo = Self {
             board: Scenario::new(),
             agent: Scenario::new(),
             bin: Scenario::new(),
-            personal: Personal::enabling(&[]),
+            personal: Personal::enabling(plugins),
         };
         let root = repo.root();
         git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
@@ -196,7 +207,7 @@ impl Repo {
     }
 
     /// Runs `board` in the board's root with the personal board, the
-    /// signer, the stand-in gh first on `PATH`, `BOARD_REVIEW_AGENT` naming
+    /// stand-in gh first on `PATH`, `BOARD_REVIEW_AGENT` naming
     /// the stand-in agent, and `extra` among the variables Board inherited.
     /// An empty value in `extra` leaves its variable unset.
     fn run(&self, arguments: &[&str], extra: &[(&str, &str)]) -> Output {
@@ -220,10 +231,6 @@ impl Repo {
             cache: Some(personal.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(personal.xdg.workdir().join("board/config.json")),
-            signer: Some(personal.signer.program().into_os_string()),
-            allowed_signers: Some(personal.signer.allowed()),
-            attention_allowed_signers: Some(personal.signer.allowed()),
-            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(format!("{}:{PATH}", self.bin.workdir().display()).into()),
                 inherited: (inherited.iter())
@@ -231,11 +238,7 @@ impl Repo {
                     .collect(),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = std::iter::once(BINARY_NAME)

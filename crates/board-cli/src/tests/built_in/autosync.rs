@@ -1,17 +1,17 @@
-//! The autosync plugin through the binary, in a personal board with the
-//! test signer's key, over boards cloned from local remotes, with the real
+//! The autosync plugin through the binary, in a personal board, over
+//! boards cloned from local remotes, with the real
 //! git, the real gitleaks named by its fixed path as the command line
 //! names Homebrew's, and a stub `osascript` first on the plugin's PATH. Each
 //! secret is built at run time and never written to a test file. What the
 //! guarded sync refuses is tested in board-tree's
-//! `src/write/sync/guard/tests.rs`; the record's signature, the lock and
-//! the agent in the crate's own tests.
+//! `src/write/sync/guard/tests.rs`; the record, the lock and the agent in
+//! the crate's own tests.
 
 use std::path::PathBuf;
 
 use super::*;
 
-/// The personal board, its known boards file, the test signer, the home
+/// The personal board, its known boards file, the home
 /// autosync keeps its state in, a directory first on the plugin's PATH
 /// holding a stub osascript that logs each notification, and the gitleaks
 /// autosync runs, which Board names by path as the command line names
@@ -109,26 +109,14 @@ impl Mac {
     }
 
     /// Runs `board --json <arguments>` in the personal board, with the
-    /// plugin's PATH `path`, the signer when `signing`, and `inherited`
-    /// among Board's variables.
-    fn run_with(
-        &self,
-        arguments: &[&str],
-        path: &str,
-        signing: bool,
-        inherited: &[(&str, &str)],
-    ) -> (u8, Value) {
-        let signer = &self.personal.signer;
+    /// plugin's PATH `path`, and `inherited` among Board's variables.
+    fn run_with(&self, arguments: &[&str], path: &str, inherited: &[(&str, &str)]) -> (u8, Value) {
         let context = Context {
             start: self.personal.board.workdir().to_path_buf(),
             home: None,
             cache: Some(self.personal.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.personal.xdg.workdir().join("board/config.json")),
-            signer: signing.then(|| signer.program().into_os_string()),
-            allowed_signers: Some(signer.allowed()),
-            attention_allowed_signers: Some(signer.allowed()),
-            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(path.into()),
                 home: Some(self.home.workdir().as_os_str().to_owned()),
@@ -138,11 +126,7 @@ impl Mac {
                 gitleaks: Some(self.gitleaks.clone().into_os_string()),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = [BINARY_NAME, "--json"]
@@ -162,7 +146,7 @@ impl Mac {
     }
 
     fn run(&self, arguments: &[&str]) -> (u8, Value) {
-        self.run_with(arguments, &self.path(), true, &[])
+        self.run_with(arguments, &self.path(), &[])
     }
 
     /// `autosync run`: each board's entry by name, and whether it exited 0.
@@ -374,7 +358,7 @@ fn a_fingerprint_on_this_mac_lets_its_finding_push_and_gitleaks_config_from_the_
     );
     let allow = allow_all.display().to_string();
     let inherited = [("GITLEAKS_CONFIG", allow.as_str())];
-    let (code, _) = mac.run_with(&["autosync", "run"], &mac.path(), true, &inherited);
+    let (code, _) = mac.run_with(&["autosync", "run"], &mac.path(), &inherited);
     assert_ne!(code, 0, "GITLEAKS_CONFIG reached gitleaks");
     // The fingerprint status prints is the line gitleaks ignores, with the
     // whole commit id.
@@ -482,7 +466,7 @@ fn a_board_inside_another_checkout_is_refused_as_nested_and_its_twin_at_the_top_
 }
 
 #[test]
-fn an_unsigned_record_an_agent_puts_leaves_its_board_unsynced() {
+fn a_record_an_agent_puts_syncs_its_board_as_one_add_writes_does() {
     let mac = Mac::new();
     let shared = Shared::new();
     let record = json!({"$type": "autosync/board/v1", "path": shared.clone.path(), "origins": [shared.origin()]});
@@ -495,29 +479,9 @@ fn an_unsigned_record_an_agent_puts_leaves_its_board_unsynced() {
     assert_eq!(put.code, 0, "{}", text(&put.stderr));
     let before = shared.remote_head();
     shared.commit(&[("notes/a.json", "{}")]);
-    let (_, boards) = mac.round();
-    assert_eq!(boards["team"]["code"], "autosync::board::unsigned");
-    assert_eq!(shared.remote_head(), before);
-}
-
-#[test]
-fn add_without_a_signer_is_refused_and_writes_nothing() {
-    let mac = Mac::new();
-    let shared = Shared::new();
-    let path = shared.clone.path();
-    let origin = shared.origin();
-    let arguments = [
-        "autosync", "add", "--name", "team", "--path", &path, "--origin", &origin,
-    ];
-    let (code, refused) = mac.run_with(&arguments, &mac.path(), false, &[]);
-    assert_eq!(
-        (code, &refused["code"]),
-        (1, &json!("autosync::sign::no_signer"))
-    );
-    assert_eq!(mac.personal.record("/autosync/boards/team"), None);
-    let (code, _) = mac.run_with(&arguments, &mac.path(), true, &[]);
-    assert_eq!(code, 0);
-    assert!(mac.personal.record("/autosync/boards/team").is_some());
+    let (synced, boards) = mac.round();
+    assert!(synced, "{boards:?}");
+    assert_ne!(shared.remote_head(), before);
 }
 
 #[test]
@@ -592,7 +556,7 @@ fn without_gitleaks_at_its_fixed_path_a_board_merges_and_pushes_nothing() {
         .remote
         .commit(&[(".board/board.json", CONFIG), ("theirs.json", "{}")]);
     shared.commit(&[("notes/a.json", "{}")]);
-    let (code, report) = mac.run_with(&["autosync", "run"], &path, true, &[]);
+    let (code, report) = mac.run_with(&["autosync", "run"], &path, &[]);
     assert_eq!(code, 1, "{report}");
     let team = &report["fields"]["boards"][0];
     assert_eq!(team["code"], "autosync::scan::scanner_missing", "{team}");
@@ -705,36 +669,6 @@ fn a_dry_run_checks_each_board_and_changes_nothing() {
     assert_eq!(shared.remote_head(), before);
     assert_eq!(shared.clone.head().unwrap().id, mine);
     assert!(!mac.state().join("status.json").exists());
-}
-
-/// The signature `autosync add` writes verifies through Board's host for
-/// its own path; the same record and signature copied to another path do
-/// not, because the signed statement names the path.
-#[test]
-fn the_signature_add_writes_verifies_for_its_path_and_a_copy_elsewhere_does_not() {
-    let (mac, _) = team();
-    let record = mac.personal.record("/autosync/boards/team").unwrap();
-    let directory = mac.personal.board.workdir().to_path_buf();
-    let put = (mac.personal).run_in(
-        &directory,
-        &["put", "/autosync/boards/copy"],
-        &record.to_string(),
-    );
-    assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let (code, report) = mac.run(&["autosync", "run", "--dry-run"]);
-    let boards = if code == 0 {
-        report["data"]["output"]["boards"].clone()
-    } else {
-        report["fields"]["boards"].clone()
-    };
-    let outcome = |name: &str| {
-        (boards.as_array().unwrap().iter())
-            .find(|entry| entry["name"] == name)
-            .map(|entry| entry["code"].clone())
-            .unwrap()
-    };
-    assert_eq!(outcome("copy"), "autosync::board::unsigned", "{boards}");
-    assert_ne!(outcome("team"), "autosync::board::unsigned", "{boards}");
 }
 
 #[test]

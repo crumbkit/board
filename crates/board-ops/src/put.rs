@@ -13,17 +13,16 @@ use board_model::{
 };
 use board_tree::{
     Directory, GitError, LOCK_WAIT, Lock, PinError, Reader, ResolveError, Resolver, Working,
-    WriteError, latest,
+    WriteError,
 };
 use board_validate::Schema;
 
 use crate::board::{Board, OpenError};
 use crate::check::{Detail, Failed, Tally, follow, unresolved};
-use crate::effects::{Change, EffectError, Shape};
+use crate::guard::{Change, EffectError, Shape};
 use crate::refs::RefsError;
 use crate::snapshot::read_type;
 use crate::types::TypeError;
-use crate::ui::fitted;
 use crate::verdict::{self, Admitted, Fault, SchemaFound};
 
 mod bulk;
@@ -263,7 +262,7 @@ impl Board {
         let admitted = admitted.map_err(refuse)?;
         let target = target?;
         let canonical = canonical_json(&admitted.value).into_bytes();
-        let change = Change::Put(&canonical, &admitted, Shape::Record);
+        let change = Change::Put(&admitted, Shape::Record);
         self.gate(&target, change)?;
         Ok(Prepared {
             path: path.clone(),
@@ -474,9 +473,7 @@ impl Board {
             );
             tally.add(&reference.pointer, failure.as_ref());
         }
-        let (binding, repositories) = (item.admitted.binding(), self.repositories());
-        let read = &mut |location: &Location, blob| latest(repositories.read(root, location, blob));
-        (tally.first()).or_else(|| fitted((display, Some(binding?)), read, resolve))
+        tally.first()
     }
 
     /// What `check` finds wrong with `item` when nothing can be resolved
@@ -589,7 +586,8 @@ pub enum PutError {
     Write(#[from] WriteError),
     #[error(transparent)]
     Mount(#[from] PinError),
-    /// A schema line of a batch refused as `type add` refuses it.
+    /// A schema line of a batch refused: a reserved type, a schema that is
+    /// not JSON or does not compile, or one that differs from the board's.
     #[error(transparent)]
     Type(Box<TypeError>),
     #[error(transparent)]

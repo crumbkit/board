@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 
 use board_model::{Code, Fields, LogicalPath, PluginCode, PluginName, Refusal};
 use board_ops::{
-    Absent, DecideReport, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport,
-    PutError, PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings,
-    Shown, SyncError, Synced, Variables,
+    Absent, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport, PutError, PutReport,
+    QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, SyncError, Synced,
+    Variables,
 };
 use board_plugin::{CallReport, Target};
 use board_tree::ResolveError;
@@ -209,15 +209,6 @@ impl Host for Ruled {
 
     fn board(&self, _elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         unreachable!("a gate reading opens no other board")
-    }
-
-    fn decide(
-        &self,
-        _capability: &str,
-        _path: &LogicalPath,
-        _shown: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("a gate reading asks the owner nothing")
     }
 
     fn sync(&self, _push: bool, _deadline: std::time::Duration) -> Result<Synced, SyncError> {

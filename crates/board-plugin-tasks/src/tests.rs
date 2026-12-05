@@ -59,8 +59,8 @@ fn marked(schema: &Value, keyword: &str) -> (Vec<String>, bool) {
 fn the_schemas_mark_parent_alone_as_part_of_and_v3_refs_alone_as_local() {
     let schemas = Tasks.schemas();
     let names: Vec<&str> = schemas.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["tasks/task/v2", "tasks/task/v3"]);
-    for (name, schema) in &schemas {
+    assert_eq!(names, ["tasks/task/v2", "tasks/task/v3", "notes/repo/v1"]);
+    for (name, schema) in &schemas[..2] {
         assert_eq!(
             marked(schema, "x-board-part-of"),
             (vec!["parent".to_owned()], false),
@@ -102,11 +102,12 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
     let manifest = Tasks.manifest();
     assert_eq!(
         (manifest.name.as_str(), manifest.version.as_str()),
-        ("tasks", "0.5.0")
+        ("tasks", "0.6.0")
     );
     assert_eq!(manifest.run, Vec::<String>::new());
     let types: Vec<&str> = manifest.types.iter().map(RecordType::as_str).collect();
-    assert_eq!(types, ["tasks/task/v2", "tasks/task/v3"]);
+    assert_eq!(types, ["tasks/task/v2", "tasks/task/v3", "notes/repo/v1"]);
+    assert_eq!(manifest.former_names, ["notes".parse().unwrap()]);
     let names: Vec<&str> = (manifest.capabilities.iter())
         .map(|capability| capability.name.as_str())
         .collect();
@@ -337,14 +338,6 @@ impl Host for Nowhere {
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         panic!("an unknown capability opens no other board")
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<Refusal>> {
-        panic!("tasks asks the owner nothing")
     }
     fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
         panic!("an unknown capability syncs nothing")

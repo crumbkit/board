@@ -737,28 +737,12 @@ fn a_uri_without_a_remote_and_a_path_is_invalid_and_one_with_both_is_admitted() 
     assert_eq!(path, "/");
 }
 
-#[test]
-fn a_record_uri_is_built_from_the_boards_origin_and_a_board_with_none_is_refused() {
-    let team = originated("git@github.com:acme/team-board.git");
-    let path: LogicalPath = "/tasks/fix-login".parse().unwrap();
-    assert_eq!(
-        uri_in(&team, path.as_str()).unwrap(),
-        "board://acme/team-board/tasks/fix-login"
-    );
-    let alone = board();
-    let refusal = *uri_in(&alone, path.as_str()).unwrap_err();
-    assert_eq!(refusal.code.as_str(), "board::uri::no_remote");
-    assert!(
-        refusal.message.contains(&alone.path()),
-        "{}",
-        refusal.message
-    );
-}
-
-/// The URI `uri_of` gives `path` in `board`.
-fn uri_in(board: &Scenario, path: &str) -> Result<String, Box<Refusal>> {
+/// The URI of the record at `path` in `board`, from the stored form of its
+/// origin.
+fn uri_in(board: &Scenario, path: &str) -> Option<String> {
     let opened = Board::open(board.workdir(), None).unwrap();
-    uri_of(opened.repository(), &path.parse().unwrap())
+    let remote = opened.repository().remote()?;
+    Some(board_model::record_uri(&remote, &path.parse().unwrap()))
 }
 
 #[test]

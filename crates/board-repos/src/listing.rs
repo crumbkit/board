@@ -2,10 +2,8 @@
 //! records cover.
 //!
 //! A notes repo is the board's root or a mount whose tree has a tracked
-//! file under `daily/`, as in Reflect's layout. Its `notes/repo/v1` record,
-//! which the notes plugin ships, names the GitHub repositories whose work
-//! it is about. plugins/notes/README.md, under Routing a note, says how
-//! notes uses them.
+//! file under `daily/`, as in Reflect's layout. Its `notes/repo/v1` record
+//! names the GitHub repositories whose work it is about.
 
 use board_model::github_remote;
 use board_ops::{Host, Limit, PluginError, literal};
@@ -171,7 +169,7 @@ pub fn record(plugin: &str, listed: &Listed) -> Result<Option<Map<String, Value>
     };
     let why = format!(
         "{path} is not a valid {RECORD_TYPE} record (type {}, status {}, code {}), so no call \
-         can route by remote; run `board -C <{clone}> plugin enable notes` so it holds the schema, \
+         can route by remote; run `board -C <{clone}> plugin enable tasks` so it holds the schema, \
          fix the record, then `board mount update {at}`",
         shown(kind),
         shown(status),

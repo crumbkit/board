@@ -311,7 +311,7 @@ fn a_plugins_file_put_where_only_the_owner_writes_uploads_nothing_and_its_twin_u
         ..crate::Asker::default()
     });
     let bytes = b"\xff\xfe";
-    let refused = board.put_file(&path("/effects/no.bin"), Expect::Any, bytes);
+    let refused = board.put_file(&path("/files/n–o.bin"), Expect::Any, bytes);
     assert_eq!(refused.unwrap_err().code(), Code::SettingsFromPlugin);
     assert!(!exists(&scenario, "store"));
     board

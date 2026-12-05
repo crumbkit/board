@@ -125,22 +125,10 @@ decision must be a `plans/decision/v1`, or the agree is refused with
 `artifacts::agree::no_decision`; a superseded artifact is refused with
 `artifacts::state::settled`.
 
-The owner approves each agree with Touch ID through Board's effects. The
-plugin asks Board to decide `artifacts.agree` at the artifact's path, showing
-the artifact record as it would be written. With no answer yet, Board writes
-a pending effect in the personal board and the agree refuses with
-`artifacts::agree::asked`, naming the effect; the owner approves with
-`board answer <effect> approve`. The approval covers that exact record, so it
-admits only the same artifact agreed with the same decision, and a record an
-agent writes cannot stand in for it. When the owner refuses, the agree
-refuses with `artifacts::agree::refused`.
-
 Soft limit: the schema requires only that an agreed artifact names an
 `agreed_by`, so a direct `board put` of the record with `"state": "agreed"`
-marks it agreed without Touch ID and leaves no effect. `artifacts.agree` is
-the only capability that agrees, and a gate that must trust the agreement,
-such as a UX gate that reads `state`, has to check for the owner's approved
-`artifacts.agree` effect at the artifact's path as well as `state`.
+also marks it agreed. A gate that must trust the agreement reads the
+decision `agreed_by` names.
 
 ## Keeping the records current
 

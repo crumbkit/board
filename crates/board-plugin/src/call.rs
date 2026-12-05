@@ -386,7 +386,7 @@ pub(crate) struct Child<'a> {
 /// `pass` cannot replace one. `BOARD_PLUGIN` names the plugin, so a Board it
 /// runs knows who asks, or keeps naming the outer plugin when this Board
 /// already runs inside one, so a plugin cannot shed its name by calling
-/// another (docs/architecture/writes/effects.md).
+/// another.
 fn environment<'a>(
     inherited: &'a Environment,
     pass: &'a [VariableName],

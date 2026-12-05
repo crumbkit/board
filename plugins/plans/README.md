@@ -91,23 +91,13 @@ so it is written at its path. Its schema declares its folder too, so
 Such a stub names its plugin and hook in `written_by`, such as
 `runs/pr-create`, and the agent fills in `why` on its next turn.
 
-On a board whose signed rounds are on, the changes plugin's owner checks
-count an answer or a decision only when the owner signed it, in a round of
-`changes round` that names it with its current content. A signed
-`changes.approve` counts only as the owner's approval of the plan revision
-it names. Any writer can set `by.person` and `written_by`, so no gate there
-reads them. Signed rounds are on only for a board the owner lists in the
-signed-rounds file beside the allowed signers file; on any other board an
-answer with `written_by` or `by.person` and a decision with `by.person`
-count too. The questions
-pane asks one round of the answers it recorded when its list empties or the
-owner presses "Sign answers". An option that names `<change>#<check id>` names a check,
+The changes plugin's owner checks count an answer with `written_by` or
+`by.person`, and a decision with `by.person` that no hook wrote. An option that names `<change>#<check id>` names a check,
 not the change, so it waives that check and asks for no approval. A
 decision approves a change's plan only when its `decides` is the plan
 revision it approves and its `refs` name the change; what its words say never decides
 it. An agent that records an approval the owner gave in chat names the
-owner as `person`, quotes the owner's words in `why`, and then asks the
-owner to sign the decision in a round:
+owner as `person` and quotes the owner's words in `why`:
 
 ```json
 {
@@ -322,10 +312,7 @@ the question's id does not read as an object
 (`plans::answer::unknown_option`), or the option is `none` without words
 (`plans::answer::words_needed`). A question, or an answer it replaces,
 changed after the read fails with `plans::board::refused`, carrying Board's
-`board::put::stale`. It asks for no
-Touch ID. The pane keeps the path of each answer it records, and asks the
-owner to sign them all with one `changes.round` when its list empties or he
-presses "Sign answers".
+`board::put::stale`.
 
 `board plans withdraw --path <question> --reason <text>` withdraws a
 question that no longer matters: it rewrites the question with `status:

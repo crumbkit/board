@@ -33,17 +33,11 @@ judge whether the new one replaces it before you mark it superseded.
 
 ## Record the owner's agreement
 
-Agree an artifact only through `artifacts.agree`, which needs the owner's
-Touch ID. Never write `"state": "agreed"` with `board put`: the schema admits
-it, but it carries no approval, and a gate that checks the owner's approval
-will not count it. When the owner
+Agree an artifact only through `artifacts.agree`, which checks that the
+decision it names is a `plans/decision/v1`. When the owner
 accepts an artifact, record a `plans/decision/v1` that says so, then run:
 
     board --personal artifacts agree --path /artifacts/<id> --decision <decision>
-
-The first run refuses with `artifacts::agree::asked`, writes nothing, and
-names the approval Board waits for. Ask the owner to give it with Touch ID,
-then run the same agree again.
 
 ## artifacts sync
 

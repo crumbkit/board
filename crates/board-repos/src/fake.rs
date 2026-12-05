@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use board_model::{LogicalPath, Refusal};
 use board_ops::{
-    Absent, Board, DecideReport, Elsewhere, GetReport, Host, Limit, PutError, PutReport,
-    QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, Shown, Variables,
+    Absent, Board, Elsewhere, GetReport, Host, Limit, PutError, PutReport, QueryError, QueryReport,
+    ReadError, RefsError, RefsReport, Settings, Variables,
 };
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
@@ -86,14 +86,6 @@ impl Host for Local {
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         panic!("board-repos opens no other board")
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        panic!("board-repos asks the owner nothing")
     }
     fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
         unreachable!("this host syncs nothing")

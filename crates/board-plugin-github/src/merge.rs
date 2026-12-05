@@ -120,9 +120,6 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     {
         return Err(not_a_change(change));
     }
-    if change.is_none() {
-        crate::signed_rounds::merge_names_a_change(host)?;
-    }
     let place = origin(host)?;
     let checkout = place.repository();
     let changed = match change.as_deref() {
@@ -148,8 +145,7 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     };
     let repository = place.repository();
     let board = changed.as_ref().map_or(host, |(_, board)| &**board);
-    let change = changed.as_ref().map(|(change, _)| *change);
-    let number = chosen_pull(host, board, (change, pulls.as_deref()), number, &place)?;
+    let number = chosen_pull(board, pulls.as_deref(), number, &place)?;
     let (subject, body) = commit_text(host, &repository, number, subject, body)?;
     let parts = Parts::from([
         ("pr.merge.subject".to_owned(), subject.clone()),
@@ -424,24 +420,17 @@ fn gate(host: &dyn Host, personal: &dyn Host, path: &str) -> Result<(), PluginEr
     })
 }
 
-/// The pull request to merge: `number` when given, which while the owner's
-/// file binds must be one that `change`'s `pulls` names, else the change's
-/// one pull request of origin's repository ([`only_pull`]).
+/// The pull request to merge: `number` when given, else the change's one
+/// pull request of origin's repository ([`only_pull`]).
 fn chosen_pull(
-    host: &dyn Host,
     board: &dyn Host,
-    (change, pulls): (Option<&str>, Option<&[String]>),
+    pulls: Option<&[String]>,
     number: Option<u64>,
     place: &Origin<'_>,
 ) -> Result<u64, PluginError> {
-    match (number, change) {
-        (Some(number), Some(change)) => {
-            let named = || change_pulls(board, pulls, &place.owner, &place.repo);
-            crate::signed_rounds::merge_names_its_pull(host, change, number, named)?;
-            Ok(number)
-        }
-        (Some(number), None) => Ok(number),
-        (None, _) => only_pull(board, pulls, &place.owner, &place.repo),
+    match number {
+        Some(number) => Ok(number),
+        None => only_pull(board, pulls, &place.owner, &place.repo),
     }
 }
 

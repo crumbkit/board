@@ -31,7 +31,7 @@
     {
       "rule": "effects/yes",
       "applies_to": "board call",
-      "reason": "the capability decides what it writes, and a plugin's capability that the owner must admit already waits for the owner through decide",
+      "reason": "the capability decides what it writes and asks any question it needs itself",
       "costs": [
         "An agent without a terminal cannot run the command, or the command runs without asking anyone."
       ],
@@ -41,15 +41,6 @@
       "rule": "effects/yes",
       "applies_to": "board plugin run",
       "reason": "the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin",
-      "costs": [
-        "An agent without a terminal cannot run the command, or the command runs without asking anyone."
-      ],
-      "budget": null
-    },
-    {
-      "rule": "effects/yes",
-      "applies_to": "board answer",
-      "reason": "an approval waits for the owner's Touch ID unless --signature gives a signature made elsewhere, --no-input refuses that wait, and a refusal writes only the answer",
       "costs": [
         "An agent without a terminal cannot run the command, or the command runs without asking anyone."
       ],
@@ -166,15 +157,6 @@
       "budget": null
     },
     {
-      "rule": "listings/show-ids",
-      "applies_to": "board id show",
-      "reason": "a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for",
-      "costs": [
-        "An agent runs the command once for each id."
-      ],
-      "budget": null
-    },
-    {
       "rule": "suite/skip",
       "applies_to": "Check::Help",
       "reason": "board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted",
@@ -204,7 +186,7 @@
     {
       "rule": "suite/skip",
       "applies_to": "Check::SchemaGoldens",
-      "reason": "no golden file pins the schemas; released.json lists none until a release, and one schema's text is pinned by the example golden for `schemas show board/check-report/v2`",
+      "reason": "no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`",
       "costs": [
         "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
       ],
@@ -327,34 +309,6 @@
     },
     {
       "rule": "help-budget/command",
-      "applies_to": "board decide",
-      "reason": "decide says on one page what the owner's approval, refusal and silence each do, its Effects: line says that it adds, and its global flags line names --no-input, which a program adds to every run.",
-      "costs": [
-        "Each read of the page can cost 60 bytes more than the default, about 15 tokens."
-      ],
-      "budget": {
-        "bytes": 1260,
-        "default": 1200,
-        "extra_bytes": 60,
-        "extra_tokens": 15
-      }
-    },
-    {
-      "rule": "help-budget/command",
-      "applies_to": "board answer",
-      "reason": "answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.",
-      "costs": [
-        "Each read of the page can cost 60 bytes more than the default, about 15 tokens."
-      ],
-      "budget": {
-        "bytes": 1260,
-        "default": 1200,
-        "extra_bytes": 60,
-        "extra_tokens": 15
-      }
-    },
-    {
-      "rule": "help-budget/command",
       "applies_to": "board plugin",
       "reason": "plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.",
       "costs": [
@@ -429,7 +383,7 @@
     },
     {
       "declaration": "root-verbs",
-      "applies_to": "board init, board check, board get, board ls, board log, board refs, board uri, board put, board rm, board sync, board call, board decide, board answer, board query, board search, board about, board where, board serve",
+      "applies_to": "board init, board check, board get, board ls, board log, board refs, board put, board rm, board sync, board call, board query, board search",
       "declares": "Each command sits directly under the root as a verb.",
       "reason": "board's root commands are the verbs an agent types most, each acting on the board or a record, and a resource word before them would lengthen every call"
     },
@@ -480,11 +434,6 @@
     },
     {
       "declaration": "document-name",
-      "applies_to": "board uri",
-      "declares": "The command prints board/uri-report/v2, where its path gives the name uri."
-    },
-    {
-      "declaration": "document-name",
       "applies_to": "board put",
       "declares": "The command prints board/put-report/v2, where its path gives the name put."
     },
@@ -512,26 +461,6 @@
       "declaration": "document-name",
       "applies_to": "board repo add",
       "declares": "The command prints board/repo-add-report/v2, where its path gives the name repo-add."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board id find",
-      "declares": "The command prints board/id-find-report/v2, where its path gives the name id-find."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board id show",
-      "declares": "The command prints board/id-show-report/v1, where its path gives the name id-show."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board upgrade check",
-      "declares": "The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board upgrade apply",
-      "declares": "The command prints board/upgrade-apply-report/v1, where its path gives the name upgrade-apply."
     },
     {
       "declaration": "document-name",
@@ -575,11 +504,6 @@
     },
     {
       "declaration": "document-name",
-      "applies_to": "board type add",
-      "declares": "The command prints board/put-report/v2, where its path gives the name type-add."
-    },
-    {
-      "declaration": "document-name",
       "applies_to": "board call",
       "declares": "The command prints board/call-report/v2, where its path gives the name call."
     },
@@ -597,51 +521,6 @@
       "declaration": "document-name",
       "applies_to": "board search",
       "declares": "The command prints board/search-report/v1, where its path gives the name search."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board about",
-      "declares": "The command prints board/about-report/v1, where its path gives the name about."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board where",
-      "declares": "The command prints board/where-report/v1, where its path gives the name where."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board decide",
-      "declares": "The command prints board/decide-report/v2, where its path gives the name decide."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board answer",
-      "declares": "The command prints board/answer-report/v2, where its path gives the name answer."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board serve",
-      "declares": "The command prints board/serve-report/v2, where its path gives the name serve."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board ui kinds",
-      "declares": "The command prints board/ui-kinds-report/v2, where its path gives the name ui-kinds."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board ui template",
-      "declares": "The command prints board/ui-template-report/v2, where its path gives the name ui-template."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board ui open",
-      "declares": "The command prints board/ui-open-report/v2, where its path gives the name ui-open."
-    },
-    {
-      "declaration": "document-name",
-      "applies_to": "board timing check",
-      "declares": "The command prints board/timing-check-report/v2, where its path gives the name timing-check."
     },
     {
       "declaration": "document-name",

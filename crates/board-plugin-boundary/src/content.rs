@@ -24,24 +24,6 @@ impl Content<'_> {
         let canonical = json!({"action": self.action, "parts": self.parts, "to": self.to});
         Digest::of(canonical.to_string().as_bytes()).to_string()
     }
-
-    /// The content as the owner's approval shows it: the action,
-    /// destination and each part name quoted as JSON, and every line of a
-    /// part indented by two spaces. No part's line starts in the first
-    /// column, and a quoted name holds no line break, so no two contents
-    /// show the same text.
-    pub(crate) fn shown(&self) -> String {
-        let mut lines = vec![
-            format!("action {}", quoted(self.action)),
-            format!("to {}", quoted(self.to)),
-        ];
-        for (name, body) in self.parts {
-            lines.push(String::new());
-            lines.push(format!("part {}", quoted(name)));
-            lines.extend(body.split('\n').map(|line| format!("  {line}")));
-        }
-        lines.join("\n") + "\n"
-    }
 }
 
 /// `text` as a JSON string.
@@ -77,26 +59,6 @@ mod tests {
         assert_eq!(
             content.digest(),
             "sha256:38d2eafae704c1752d244eb85318dbb8bdc10e6702d161c93dc95800bbfd1482"
-        );
-    }
-
-    #[test]
-    fn the_owner_is_shown_each_part_so_that_no_two_contents_show_the_same_text() {
-        let two = parts(&[("pr.body", "Fine.\n\nSee acme-123."), ("pr.title", "T")]);
-        assert_eq!(
-            content("github.pr-create", "github:octo/board", &two).shown(),
-            "action \"github.pr-create\"\nto \"github:octo/board\"\n\npart \"pr.body\"\n  Fine.\n  \n  See acme-123.\n\npart \"pr.title\"\n  T\n"
-        );
-        let split = parts(&[("pr.body", "x"), ("pr.title", "y")]);
-        let split = content("a", "t", &split).shown();
-        for body in ["x\n\npr.title:\ny", "x\n\npart \"pr.title\"\n  y"] {
-            let one = parts(&[("pr.body", body)]);
-            assert_ne!(content("a", "t", &one).shown(), split, "{body:?}");
-        }
-        let one = parts(&[("p", "x")]);
-        assert_ne!(
-            content("a\nto \"t\"", "t", &one).shown(),
-            content("a", "t", &one).shown()
         );
     }
 }

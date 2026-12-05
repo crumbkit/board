@@ -75,6 +75,34 @@ fn ran(tasks: &Tasks, command: &str, caller: &Path) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+/// Enabling tasks alone gives a board the `notes/repo/v1` schema, so
+/// `board check` admits a notes-repo.json at its root, and a notes repo whose
+/// clone enabled only tasks routes a task by its `covers`.
+#[test]
+fn a_board_that_enables_only_tasks_admits_a_notes_repo_record_and_routes_a_task_by_it() {
+    let tasks = Tasks::new();
+    tasks.write(
+        "notes-repo.json",
+        &json!({"$type": "notes/repo/v1", "covers": []}).to_string(),
+    );
+    let report = json(&tasks.run(&["--json", "check", "--healthy", "--all"], 0, None, ""));
+    let entry = (report["data"].as_array().unwrap().iter())
+        .find(|entry| entry["logical"] == "/notes-repo")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(entry.get("code"), None, "{entry}");
+    let plugins = json(&tasks.run(&["--json", "plugin", "list"], 0, None, ""));
+    let enabled: Vec<&Value> = (plugins["data"].as_array().unwrap().iter())
+        .filter(|row| row["enabled"] == true)
+        .map(|row| &row["name"])
+        .collect();
+    assert_eq!(enabled, [&json!("tasks")]);
+    tasks.mounted();
+    let output = tasks
+        .call("add", &["--title", "Routed", "--remote", EXAMPLE_ORG])
+        .unwrap();
+    assert_eq!(output["path"], "/repos/work/tasks/routed.md", "{output}");
+}
+
 #[test]
 fn a_task_pushed_to_a_notes_repo_names_the_remote_and_has_left_this_mac() {
     let tasks = Tasks::new();

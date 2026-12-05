@@ -86,12 +86,11 @@
       ]
     },
     "tickets": {
-      "description": "The Jira or GitHub issues the change works on.",
+      "description": "The GitHub issues the change works on.",
       "items": {
         "format": "board-ref",
         "type": "string",
         "x-board-type": [
-          "jira/issue/v1",
           "github/issue/v1",
           "github/issue/v2"
         ]

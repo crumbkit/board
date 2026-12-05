@@ -12,7 +12,6 @@ use super::*;
 
 mod advance_sync;
 mod amend;
-mod approve;
 mod authoring;
 mod brief;
 mod flows;
@@ -26,7 +25,6 @@ mod prototype;
 mod ready;
 mod rechecks;
 mod run;
-mod signed_rounds;
 mod start;
 mod sync;
 mod wip;
@@ -276,22 +274,6 @@ struct Changes {
     cache: tempfile::TempDir,
     /// The known boards file Board reads, when a test gives one.
     boards: Option<PathBuf>,
-    /// The test signer and a known boards file naming this board as the
-    /// personal one, set up when a test first signs a round, so a board
-    /// that signs none still has no personal board.
-    owner: std::cell::RefCell<Option<Owner>>,
-    /// The approving decision [`Changes::approved`] wrote, which the owner
-    /// signs once `change_at` has written the plan revision it decides, so
-    /// the round can bind that revision.
-    unsigned: std::cell::Cell<bool>,
-}
-
-/// The owner of a [`Changes`] board that signs rounds: the test signer,
-/// whose key the allowed signers file lists, and the directory holding
-/// the known boards file.
-struct Owner {
-    signer: Signer,
-    xdg: Scenario,
 }
 
 impl Changes {
@@ -315,8 +297,6 @@ impl Changes {
             bin: Scenario::new(),
             cache: tempfile::tempdir().unwrap(),
             boards: None,
-            owner: std::cell::RefCell::new(None),
-            unsigned: std::cell::Cell::new(false),
         };
         fixture.write(
             ".board/board.json",
@@ -453,16 +433,12 @@ impl Changes {
             self.delete(&held);
         }
         self.write(file, &change(phase, &Value::Object(kept)));
-        if self.exists("changes/t/plans/1.json") && self.unsigned.replace(false) {
-            self.sign(&[APPROVED]);
-        }
     }
 
     /// Writes the owner's decision whose refs name /changes/t, which decides
     /// its plan revision /changes/t/plans/1 and whose `by` names a person, which the
     /// plan gate's owner-approval check needs, and returns its path for a
-    /// plan record to attach. The owner signs it in a round once the plan
-    /// revision it decides is written, since the round binds that revision.
+    /// plan record to attach.
     fn approved(&self) -> &'static str {
         self.write(
             "changes/t/approved.json",
@@ -474,62 +450,7 @@ impl Changes {
                 }),
             ),
         );
-        if self.exists("changes/t/plans/1.json") {
-            self.sign(&[APPROVED]);
-        } else {
-            self.unsigned.set(true);
-        }
         APPROVED
-    }
-
-    /// Lists this board in the owner's signed-rounds file, so its owner
-    /// checks need signed rounds.
-    fn rounds_on(&self) {
-        self.own();
-        let owner = self.owner.borrow();
-        list_boards(&owner.as_ref().unwrap().signer, &[self.root()]);
-    }
-
-    /// Names this board as the owner's personal one in the known boards
-    /// file Board reads, with the test signer, so the board reads the
-    /// owner's signed-rounds file and is off until it lists the board.
-    fn own(&self) {
-        if self.owner.borrow().is_none() {
-            let xdg = Scenario::new();
-            let known = json!({"personal": self.board.path()}).to_string();
-            xdg.write("board/config.json", Item::File(&known));
-            *self.owner.borrow_mut() = Some(Owner {
-                signer: Signer::new(),
-                xdg,
-            });
-        }
-    }
-
-    /// Asks the owner to sign a round of `records` with `changes.round`,
-    /// and approves it as the owner with `board answer`, which the test
-    /// signer signs in place of Touch ID. The first round names this board
-    /// as the personal one.
-    fn sign(&self, records: &[&str]) {
-        self.own();
-        let mut arguments = vec!["--json", "call", "changes.round"];
-        for each in records {
-            arguments.extend(["--records", each]);
-        }
-        let asked = self.run(&arguments, "");
-        let document = json(&asked);
-        assert_eq!(asked.code, 0, "{document}");
-        let output = &document["data"]["output"];
-        // The same records with the same content were signed already, or
-        // the board's signed rounds are off, so owner checks count the
-        // records by their labels and the round asks nothing.
-        if output["state"] == "approved" || output["state"].is_null() {
-            assert!(output["state"] == "approved" || output["not_required"].is_array());
-            return;
-        }
-        assert_eq!(output["state"], "asked", "{output}");
-        let effect = output["effect"].as_str().unwrap();
-        let answered = self.run(&["answer", effect, "approve"], "");
-        assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
     }
 
     /// The board's root.
@@ -589,20 +510,13 @@ impl Changes {
     ) -> (Output, Ran) {
         let root = self.root().to_path_buf();
         let caller = caller.to_path_buf();
-        let owner = self.owner.borrow();
-        let boards = (self.boards.clone()).or_else(|| {
-            (owner.as_ref()).map(|owner| owner.xdg.workdir().join("board/config.json"))
-        });
+        let boards = self.boards.clone();
         let context = Context {
             start: root.clone(),
             home: None,
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards,
-            signer: (owner.as_ref()).map(|owner| owner.signer.program().into_os_string()),
-            allowed_signers: (owner.as_ref()).map(|owner| owner.signer.allowed()),
-            attention_allowed_signers: None,
-            signed_rounds: (owner.as_ref()).map(|owner| signed_rounds_file(&owner.signer)),
             environment: board_plugin::Environment {
                 path: Some(format!("{}:{PATH}", self.bin.workdir().display()).into()),
                 home: (inherited.iter())
@@ -615,11 +529,7 @@ impl Changes {
                     .collect(),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = std::iter::once(BINARY_NAME)
@@ -992,9 +902,6 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schema_it_ships() {
             "migrate",
             "run",
             "stop",
-            "approve",
-            "round",
-            "signed-rounds",
             "plan-amend"
         ])
     );
@@ -1218,14 +1125,22 @@ fn check_reports_a_ticket_that_reaches_nothing_and_admits_one_that_does() {
         board.code("/changes/t").as_deref(),
         Some("board::ref::dangling")
     );
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     assert_eq!(board.code("/changes/t"), None);
 }
 
 #[test]
 fn check_reports_a_ticket_of_another_type_and_admits_each_issue_type() {
     let board = mounted();
+    // No plugin ships jira/issue/v1 any more, so it is not a ticket.
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "issues/octo-widgets-5.json",
+        &typed("github/issue/v1", &json!({})),
+    );
     board.write(
         "issues/octo-widgets-6.json",
         &typed("github/issue/v2", &json!({})),
@@ -1234,19 +1149,18 @@ fn check_reports_a_ticket_of_another_type_and_admits_each_issue_type() {
         "pulls/octo-widgets-7.json",
         &typed("github/pull/v2", &json!({})),
     );
+    for wrong in ["/pulls/octo-widgets-7", "/tickets/ACME-123"] {
+        board.change_at("changes/t.json", "plan", &json!({"tickets": [wrong]}));
+        assert_eq!(
+            board.code("/changes/t").as_deref(),
+            Some("board::ref::wrong_type"),
+            "{wrong}"
+        );
+    }
     board.change_at(
         "changes/t.json",
         "plan",
-        &json!({"tickets": ["/pulls/octo-widgets-7"]}),
-    );
-    assert_eq!(
-        board.code("/changes/t").as_deref(),
-        Some("board::ref::wrong_type")
-    );
-    board.change_at(
-        "changes/t.json",
-        "plan",
-        &json!({"tickets": ["/tickets/ACME-123", "/issues/octo-widgets-6"]}),
+        &json!({"tickets": ["/issues/octo-widgets-5", "/issues/octo-widgets-6"]}),
     );
     assert_eq!(board.code("/changes/t"), None);
 }
@@ -1258,7 +1172,10 @@ fn check_admits_a_change_whose_task_is_a_v3_task_and_reports_one_naming_a_ticket
         "tasks/v3.md",
         "---\n$type: tasks/task/v3\ntitle: A\nstatus: open\n---\n",
     );
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     board.change_at(
         "changes/t.json",
         "plan",
@@ -1303,7 +1220,10 @@ fn check_reports_a_pull_of_another_type_and_admits_a_pull() {
 #[test]
 fn refs_finds_the_changes_that_reference_a_ticket_and_not_one_that_does_not() {
     let board = mounted();
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     board.change_at(
         "changes/t.json",
         "plan",

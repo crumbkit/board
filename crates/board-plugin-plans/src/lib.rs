@@ -139,8 +139,7 @@ fn capability<I: JsonSchema, O: JsonSchema>(
     })
 }
 
-/// `capability` with `types` as the record types it writes, which
-/// `board where` names it for.
+/// `capability` with `types` as the record types it writes.
 fn writes(mut capability: Value, types: &[&str]) -> Value {
     capability["_meta"][board_plugin::WRITES] = json!(types);
     capability

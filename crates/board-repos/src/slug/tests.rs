@@ -1,5 +1,5 @@
 //! Reflect's slug for a title, against cases from Reflect's own tests.
-//! These were the slug cases of `plugins/notes/tests/test_layout.py`.
+//! These were the slug cases of the former notes plugin's layout tests.
 
 use super::*;
 

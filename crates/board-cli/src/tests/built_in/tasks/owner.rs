@@ -110,8 +110,8 @@ const SESSION: &str = "local_0a1b";
 /// a claim writes as its owner. The claim syncs the clone first, so it
 /// takes a commit another clone pushed, and then refuses as stale before it
 /// writes the task, with a hint that says the clone was synced and how to
-/// migrate it, and no sync code. It proves the claim stops and names the remedy; the migration itself
-/// is the xtask's own tests'.
+/// update it, and no sync code. It proves the claim stops and names the
+/// remedy.
 #[test]
 fn a_claim_in_a_mounted_notes_repo_with_the_old_task_schema_is_refused_as_stale_after_the_sync_and_writes_nothing()
  {
@@ -133,16 +133,7 @@ fn a_claim_in_a_mounted_notes_repo_with_the_old_task_schema_is_refused_as_stale_
     assert_eq!(refused["fields"].get("unsynced"), None, "{refused}");
     let said = refused.to_string();
     assert!(said.contains("the task was not written"), "{said}");
-    for step in [
-        "was synced",
-        "checkout of the Board source",
-        "migrate-shapes",
-        "--map",
-        "--write",
-        "plugin enable",
-        "board check",
-        "mount update",
-    ] {
+    for step in ["was synced", "plugin enable", "board check", "mount update"] {
         assert!(said.contains(step), "{step}: {said}");
     }
     assert_eq!(git(&clone, &["rev-parse", "HEAD"]), pushed);
@@ -152,9 +143,9 @@ fn a_claim_in_a_mounted_notes_repo_with_the_old_task_schema_is_refused_as_stale_
 
 /// A claim whose sync cannot reach the remote checks the schema the clone
 /// already holds, so a stale one is refused. The refusal carries the sync's
-/// code, and its hint says to sync and to migrate only once the sync
-/// reaches the remote and the claim is still refused, so an offline clone
-/// is not migrated a second time.
+/// code, and its hint says to sync and to update the clone only once the
+/// sync reaches the remote and the claim is still refused, so an offline
+/// clone is not updated a second time.
 #[test]
 fn a_claim_whose_sync_fails_in_a_stale_notes_repo_is_refused_with_the_sync_code_and_a_hint_to_sync_first()
  {

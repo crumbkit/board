@@ -95,7 +95,6 @@ test('a call that does not answer in time adds nothing, shows a line naming the 
   expect(loaded.result).toEqual({ success: true, commandName: 'handoff' })
   expect(logs.length).toBe(1)
   expect(logs[0]).toMatch(/^board: no workflow for the handoff skill: board did not answer within 2 s/)
-  expect(logs[0]).toContain('run `board timing check` and follow its report')
   expect(logs[0]).toContain('raise TIMEOUT_MS and SLOW_MS in plugins/workflow/claude-code/hooks/register.ts in crumbkit/board')
 })
 
@@ -144,8 +143,7 @@ test('a call that takes over 1.5 s shows a line naming the 2 s limit and the nex
   expect(logs[0]?.to).not.toBe('debug')
   expect(logs[0]?.text).toBe(
     'board: workflow.for-skill took 1.6 s for the handoff skill; past 2 s the skill loads without its workflow. ' +
-      'Run `board workflow for-skill --skill handoff` to time it, then run `board timing check` and follow its report; ' +
-      'if only this call is slow, raise TIMEOUT_MS and SLOW_MS in plugins/workflow/claude-code/hooks/register.ts ' +
+      'Run `board workflow for-skill --skill handoff` to time it, then raise TIMEOUT_MS and SLOW_MS in plugins/workflow/claude-code/hooks/register.ts ' +
       'in crumbkit/board and reinstall the mod.',
   )
 })

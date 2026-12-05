@@ -11,18 +11,9 @@ runs inside a Claude Code session and writes records only through the `board`
 command, as an agent would. Board itself never runs a mod, and a mod has no
 process of its own. Mods share data only through Board records.
 
-Board's own effects have no plugin, so their mod, `board-effects`, lives in
-`plugins/effects/claude-code/`, where the `mods` workflow and the marketplace
-find it. `plugins/effects/` holds nothing else and is not a Board plugin.
-[effects-claude-code.md](effects-claude-code.md) says what it shows and runs.
 The artifacts mod, `board-artifacts`, records each artifact a session
 publishes or reads; [claude-code/artifacts.md](claude-code/artifacts.md)
 says what it writes.
-The orders plugin's mod, `board-orders`, puts the pinned orders in
-each session and opens the signing window for an order an agent drafted;
-[claude-code/attention.md](claude-code/attention.md) says what it runs.
-[claude-code/preferences/README.md](claude-code/preferences/README.md) says
-what `board-preferences` adds to each session.
 [built-in/workflow/README.md](built-in/workflow/README.md) covers `board-workflow`.
 A change to a mod raises the `version` in its `plugin.json`, because
 `claude plugin update` installs only a new version; the `mods` workflow fails a

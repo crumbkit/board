@@ -1,7 +1,6 @@
 //! `BOARD_BUILD`, the suffix after Board's version, names the commit that
 //! `BOARD_BUILD_COMMIT` gives when it is set, and otherwise the commit git
-//! names; either way the local git says whether the source differs from it
-//! (docs/architecture/performance/timing.md).
+//! names; either way the local git says whether the source differs from it.
 
 #[path = "../build/commit.rs"]
 mod commit;

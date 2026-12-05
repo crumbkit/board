@@ -7,9 +7,9 @@ use std::time::SystemTime;
 
 use board_model::{LogicalPath, Refusal};
 use board_ops::{
-    Absent, Board, DecideReport, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport,
-    PutError, PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings,
-    Shown, SyncError, Synced, Variables,
+    Absent, Board, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport, PutError,
+    PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, SyncError,
+    Synced, Variables,
 };
 use board_scenario::{Item, Scenario};
 use serde_json::{Value, json};
@@ -143,14 +143,6 @@ impl Host for Real {
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         unreachable!("referenced opens no other board")
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("referenced asks the owner nothing")
     }
     fn sync(&self, _: bool, _: std::time::Duration) -> Result<Synced, SyncError> {
         unreachable!("referenced syncs nothing")

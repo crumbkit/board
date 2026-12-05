@@ -24,9 +24,8 @@ defences below go further, but these are known limits, not guarantees:
 Every write that reaches `Board::write_all` is checked for credentials
 before `stage_commit`, so no git object holds a credential Board refused.
 This covers `board put`, `put --file`, `put --batch`, a put through a
-mount, a built-in plugin's `Host::put`, a put through a board that
-`Host::board` opens, and the personal board's writes of pending effects
-and answers. A `put --file` that goes
+mount, a built-in plugin's `Host::put` and a put through a board that
+`Host::board` opens. A `put --file` that goes
 to the board's store as an attachment, because it is over 1 MiB or is
 not UTF-8, sends its bytes to the same scan before they reach the store,
 and any finding refuses it, so nothing is stored. The command line always turns the check on. A run
@@ -116,7 +115,7 @@ opened in a test that names no gitleaks checks nothing.
 
 ### What a refusal shows
 
-No put refusal, warning or pending effect shows a span gitleaks flags.
+No put refusal or warning shows a span gitleaks flags.
 `Gitleaks::redact` sends every text a refusal shows, such as a schema
 refusal's message, its hint, its pointer, a batch line's refusal and a
 dropped or kept field's pointer, to one gitleaks process and shows each
@@ -143,12 +142,6 @@ gitleaks cannot run, each word the prefilter `put::credential::prefilter`
 passes shows as `*` instead; the prefilter is a guess and misses shapes
 gitleaks finds, and it never decides whether a write is scanned.
 
-- An owner's put under `effects/`, which he signs before it is written, is
-  scanned before Board builds the statement, with its path when HEAD lacks
-  the file, and any finding refuses it. The record a built-in plugin asks
-  the owner to sign through `Host::sign_owner_write`, as `autosync add`
-  does, is scanned with its path the same way before the statement is
-  built.
 - Put and autosync's push scan run only the Homebrew gitleaks at
   Homebrew's fixed prefix, `board_ops::gitleaks::TRUSTED`:
   `/opt/homebrew/bin/gitleaks` on an Apple silicon Mac. They never search

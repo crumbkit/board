@@ -19,7 +19,7 @@ use super::new::{Draw, REDRAWS, drawn, folder_text, redrawing, taken, under};
 use super::through::{Crossing, Sent};
 use super::{Expect, Failure, Prepared, PutError, PutReport, Removal, Schemas, Unmatched};
 use crate::board::Board;
-use crate::effects::{Change, Shape};
+use crate::guard::{Change, Shape};
 use crate::types::TypeError;
 
 /// The most lines one batch may hold.
@@ -167,7 +167,7 @@ impl Board {
     /// writes: every line, and every expect and removed blob against the
     /// working tree, with the same refusals; and writes nothing. It takes
     /// the board's lock for the check, and must run as a plugin, as
-    /// [`Board::put_batch`] must, or a gate may ask the owner to sign. A
+    /// [`Board::put_batch`] must. A
     /// batch that crosses a mount is refused, since it would be checked in
     /// the mounted board.
     pub(crate) fn check_batch(&self, input: &mut dyn BufRead) -> Result<(), PutError> {
@@ -470,7 +470,7 @@ impl Board {
             error => PutError::Type(Box::new(error)),
         })?;
         if let Some(prepared) = &prepared {
-            let change = Change::Put(&prepared.canonical, &prepared.admitted, Shape::Schema);
+            let change = Change::Put(&prepared.admitted, Shape::Schema);
             self.gate(&prepared.target, change)?;
         }
         schemas.held.insert(record_type, Ok(compiled));

@@ -3,9 +3,7 @@
 # `cargo auditable` for each target, bin/install-check run from the archives
 # on each platform, and the archives attached to a GitHub release with
 # SHA256SUMS and a build provenance attestation for each archive. The tag is
-# `v<version>`, where <version> is board-cli's version in its Cargo.toml, and
-# released.json must list what the release ships
-# (docs/architecture/released.md).
+# `v<version>`, where <version> is board-cli's version in its Cargo.toml.
 # A pull request that changes this file, and workflow_dispatch, build and
 # install-check every archive and publish nothing. A pull request skips the
 # pull-request lane, which ci.yml already runs on it.
@@ -29,8 +27,7 @@ jobs:
     if: github.event_name != 'pull_request'
     uses: $/.github/workflows/ci.yml
 
-  # The tag names the version the binary prints, and released.json lists
-  # what the release ships.
+  # The tag names the version the binary prints.
   version:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -48,12 +45,6 @@ jobs:
             echo "the tag is ${GITHUB_REF_NAME} and board-cli's Cargo.toml says $version" >&2
             exit 1
           fi
-      - uses: taiki-e/install-action@e407f7bafb71fd004bc5c2da3032e5470cbb6ef0 # v2.87.24
-        with:
-          tool: cargo-nextest@0.9.146
-      - run: cargo nextest run --locked --package board-cli -- released
-        env:
-          RELEASED: all
 
   build:
     needs: version

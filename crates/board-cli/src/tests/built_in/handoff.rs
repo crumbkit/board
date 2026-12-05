@@ -533,7 +533,7 @@ fn adopt_carries_the_fields_the_type_has_no_place_for_into_the_body_and_the_dry_
         "--written",
         "2026-11-20T09:00:00Z",
     ];
-    let dry: Vec<&str> = flags.iter().copied().chain(["--dry-run"]).collect();
+    let dry: Vec<&str> = flags.iter().copied().chain(["--dry_run"]).collect();
     let planned = board.call("handoff.adopt", &dry);
     let notes = planned["files"][0]["notes"].to_string();
     assert!(notes.contains("Next, Status"), "{notes}");
@@ -612,7 +612,7 @@ fn adopt(board: &Fixture, more: &[&str]) -> Value {
 fn adopt_dry_run_writes_nothing_and_says_what_each_file_would_gain() {
     let board = with_plain_files();
     let before = board.head();
-    let dry_run = adopt(&board, &["--role", "lead", "--dry-run"]);
+    let dry_run = adopt(&board, &["--role", "lead", "--dry_run"]);
     assert_eq!(board.head(), before);
     assert_eq!(board.read("projects/lead/handoff.md"), NEW);
     let files = dry_run["files"].as_array().unwrap();
@@ -713,7 +713,7 @@ fn adopt_skips_a_file_whose_subject_its_path_does_not_give() {
     board.write("handoffs/2026-11-20/a.md", "# A\n");
     let output = board.call(
         "handoff.adopt",
-        &["--path", "/handoffs/2026-11-20/a.md", "--dry-run"],
+        &["--path", "/handoffs/2026-11-20/a.md", "--dry_run"],
     );
     let file = &output["files"][0];
     assert_eq!(file["outcome"], json!("skipped"));
@@ -728,7 +728,7 @@ fn adopt_skips_a_file_whose_subject_its_path_does_not_give() {
             "/handoffs/2026-11-20/a.md",
             "--subject",
             "/projects/board",
-            "--dry-run",
+            "--dry_run",
         ],
     );
     let front = &output["files"][0]["frontmatter"];

@@ -22,9 +22,3 @@ with no date, which a date gate admits with a warning, and a build of an old
 branch made after the date. Both predate the `ids` key, read a `min_board`
 that holds it as one they cannot read, and refuse every write with
 `board::config::min_board_unreadable`, so neither can drop `$id`.
-
-Board reads a pending effect or an answer in the personal board without its
-`$id`, so each still reads as its type in an id board. It writes them with
-the index kept in the run's cache, as other puts do
-(crates/board-ops/src/effects.rs::Asker::personal), so a write refreshes a
-warm index rather than building one of the whole board in memory.

@@ -1,7 +1,7 @@
 //! How much of Board a read call uses, counted on a real board: one query
 //! for the repos and the tasks, and one refs only when a task has an
 //! `after` or a `parent`, however many do. The Python plugin counted the
-//! `board` runs it started in Board's timing log (`test_blockers.py` and
+//! `board` runs it started (`test_blockers.py` and
 //! `test_trees.py`); a built-in plugin starts none, so its calls are
 //! counted on the host.
 

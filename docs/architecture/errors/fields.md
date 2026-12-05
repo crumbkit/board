@@ -12,8 +12,8 @@ plugin's own code carries.
 | `ancestor` | string | `path::not_found` | the deepest ancestor of the missing path that exists. The hint lists it, unless the path ends `.json` and the path without `.json` resolves; then the hint names that path |
 | `blob` | string | a code `get` gives for a file whose bytes it read (`json`, `record`, and `schema::invalid` for a schema in the reserved `board` namespace); `put::stale` | the blob the path holds |
 | `pointer` | string | `record::invalid`, `ref::malformed`, `plugin::bad_input`, `put::credential` for a record; `schema::invalid` from `put`, as `/$type` | a JSON pointer into the record or the call's input |
-| `type` | string | `record::unknown_type`, `repo::unreadable` and `schema::invalid` from a `put` whose record's schema is missing, cannot be read or does not compile; `plugin::schema_missing` and `plugin::schema_differs` from `call`; each `type add` or batch schema line refusal but a failed write | the record's type |
-| `schema` | string | as `type`, but `type add` and batch schema lines set it only on `schema::differs` and a `json` code for the board's copy | that type's schema file, by its path from the board's root |
+| `type` | string | `record::unknown_type`, `repo::unreadable` and `schema::invalid` from a `put` whose record's schema is missing, cannot be read or does not compile; `plugin::schema_missing` and `plugin::schema_differs` from `call`; each batch schema line refusal but a failed write | the record's type |
+| `schema` | string | as `type`, but batch schema lines set it only on `schema::differs` and a `json` code for the board's copy | that type's schema file, by its path from the board's root |
 | `directory` | string | a code that a directory has of its own, such as `path::case_collision`, refusing a `put` beneath it | that directory, by its path from the board's root, without a leading `/` |
 | `plugin` | string | `plugin` codes from `call` that name one plugin; every plugin's own code | the plugin |
 | `capability` | string | `plugin::no_capability`, `plugin::ambiguous`, `plugin::bad_input` | the capability called |
@@ -25,7 +25,6 @@ plugin's own code carries.
 | `columns` | object of string arrays | `query::invalid` for a missing column | each table or view the statement names, mapped to its columns; `{}` when it names none |
 | `found` | string or null | `put::stale` | the blob the path holds, or `null` for nothing |
 | `target` | string | a `symlink` code | the symlink's text, cut to 100 characters and its length when longer, with backslashes and the characters a logical path may not hold escaped |
-| `effect` | string | `settings::asked`, `settings::refused` | the pending effect's id, which `board answer` takes |
 | `var` | string | `put::folder_unfilled`, `put::var_unused` | the placeholder, or the `--var` |
 | `offset` | number | `put::nul` | the byte offset of the first NUL in the text, which the hint names |
 | `refusals` | array of objects | `put::invalid` and `put::stale` for a batch | each refused line, in order, with its `line` (from 1), `code`, `message` and, when it names any, its own `fields` |

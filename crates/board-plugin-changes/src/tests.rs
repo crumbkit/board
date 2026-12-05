@@ -110,9 +110,6 @@ fn the_manifest_parses_as_a_built_in_one_with_each_capabilitys_variables_and_tim
                 Some(3600)
             ),
             ("stop", vec![], None),
-            ("approve", vec![], None),
-            ("round", vec![], None),
-            ("signed-rounds", vec![], None),
             ("plan-amend", vec![], None),
         ]
     );
@@ -128,8 +125,6 @@ const OWED_AND_ASK: [&str; 7] = [
     "ask.project",
     "ask.by",
 ];
-/// The input properties of `approve` and `round`.
-const ROUND: [&str; 3] = ["approve.path", "round.records", "round.unsigned"];
 /// The input properties of `next`.
 const NEXT: [&str; 2] = ["next.path", "next.through"];
 /// The input properties of `plan-amend`.
@@ -167,7 +162,7 @@ fn the_plan_amend_input_schema_refuses_a_key_it_does_not_list() {
 fn every_input_property_carries_a_sentence_that_says_what_it_means() {
     let mut described = Vec::new();
     for capability in manifest()["capabilities"].as_array().unwrap() {
-        // A capability that takes no input, such as `signed-rounds`, lists none.
+        // A capability that takes no input lists none.
         let properties = capability["inputSchema"]["properties"].as_object();
         for (name, field) in properties.into_iter().flatten() {
             let description = field["description"].as_str().unwrap_or_default();
@@ -262,7 +257,6 @@ fn every_input_property_carries_a_sentence_that_says_what_it_means() {
     ];
     expected.extend(OWED_AND_ASK);
     expected.extend(PLAN_AMEND);
-    expected.extend(ROUND);
     expected.extend(NEXT);
     expected.sort_unstable();
     assert_eq!(described, expected);

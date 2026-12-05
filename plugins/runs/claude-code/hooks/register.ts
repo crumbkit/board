@@ -27,8 +27,8 @@ type Actor = { session?: string; program?: string; person?: string; agent?: stri
 /**
  * Who acts in this session: Claude Code, and the session by the `local_` id
  * the desktop app names. Outside the desktop app the session's own id names
- * no `local_` session, so it is kept as the agent, as the shapes migration
- * keeps it for older records.
+ * no `local_` session, so it is kept as the agent, as `Actor::from_text`
+ * keeps it for an owner written as text.
  */
 async function actor($: EngineInterface): Promise<Actor> {
   const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')

@@ -150,8 +150,6 @@ jobs:
           path: ~/.cache/install-gitleaks
           key: install-gitleaks-${{ hashFiles('bin/install-gitleaks') }}-go${{ env.GO_VERSION }}-${{ runner.os }}-${{ runner.arch }}
       - run: bin/install-gitleaks
-      # The ui part runs in a Docker container, and macOS runners have no
-      # Docker, so this job skips it. ci.yml runs it on Linux.
       - run: bin/lint rust
       - run: bin/test rust && bin/test doc
 

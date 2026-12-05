@@ -2,8 +2,7 @@
 
 This is the v0 design. Built so far: logical paths, resolution and walking,
 links and mounts, records, schemas and references, the index, canonical form,
-plugins, and the commands under Commands. PLAN.md says what
-comes next.
+plugins, and the commands under Commands.
 
 Board is a fast, validated view of a git tree. Git does history, branching,
 merging and transport. Board indexes what is in a tree, validates the records
@@ -40,8 +39,7 @@ and leaves out a mount beneath a record whose `phase` is `done` or
 `dropped` (architecture/paths/places.md). With exactly one
 match, Board runs as that board, as git runs from a subdirectory. The prefix
 is the mount's path joined with the directory's path beneath the
-repository's root, such as `/repos/crumbkit/docs`, and the timing log
-records it. When no known board has such a mount, a repo record whose
+repository's root, such as `/repos/crumbkit/docs`. When no known board has such a mount, a repo record whose
 `remote` is the repository's origin matches instead, with its own path as
 the prefix (architecture/paths/repos.md). A directory inside the git directory has no prefix and
 matches nothing. No match is `board::config::not_found`. When the file lists
@@ -62,8 +60,7 @@ for one run ([architecture/paths/checkout.md](architecture/paths/checkout.md)).
 
 A path given to `get`, `ls`, `refs`, `check` or `put` that does not start
 with `/` is relative to the prefix. In a board, the prefix is the directory's
-path beneath the board's root, such as `/rules`, and the timing log
-records it. `-C` sets the directory, as in git, so `board -C ~/Code/board ls .`
+path beneath the board's root, such as `/rules`. `-C` sets the directory, as in git, so `board -C ~/Code/board ls .`
 lists `/`. A run with no prefix reads from `/`. `.` and `./` are the prefix
 itself, and `x` and `./x` are `x` beneath it. One trailing `/` on a relative
 or an absolute path, which a shell adds to a directory, is dropped, so
@@ -120,15 +117,15 @@ reads as that file (docs/architecture/paths/symlinks.md). A submodule is degrade
 ## Records
 
 `$type` is `<namespace>/<kind>/v<n>`. Namespace and kind are lowercase ASCII
-letters, digits and hyphens; `n` is a positive integer. The `board` and `ui`
-namespaces are reserved for Board's own documents. A record's schema is
+letters, digits and hyphens; `n` is a positive integer. The `board`
+namespace is reserved for Board's own documents. A record's schema is
 `.board/types/<namespace>/<kind>/v<n>.schema.json` in the same board as the
 record, so a mounted board's records are checked against its own schemas.
 [records/ids.md](architecture/records/ids.md) gives a record's `$id`.
 Schemas are JSON Schema 2020-12. Board's own `board/*` types change in place
 until a release or a second user; afterwards a changed one is a new
-version. A user's type changes when its owner adds the next version with
-`board type add`, or edits its schema file.
+version. A user's type changes when its owner adds the next version's
+schema file with `board put --batch`, or edits its schema file.
 
 Parsing is strict, and the first failure is the entry's code: over 16 MiB
 (`too_large`), not UTF-8, git conflict markers (`merge_conflict`), not JSON
@@ -150,8 +147,7 @@ instance pointer in sorted order.
 
 Board's own documents (`board/*`) refuse unknown fields. User records follow
 their schema. Board knows `board/config/v1`, `board/mount/v1`, `board/repo/v1`, `board/repo/v2`,
-`board/plugin-manifest/v1`, `board/attachment/v1`, `board/conflict/v1`, and the effects types
-`board/effect/v1` and `board/seen/v1` wherever they are stored. A manifest is checked by its content alone; a
+`board/plugin-manifest/v1`, `board/attachment/v1` and `board/conflict/v1`. A manifest is checked by its content alone; a
 broken one is `plugin::bad_manifest`. Any other `board/*` type is
 `record::unknown_type`.
 
@@ -288,7 +284,9 @@ record}`, `{path, expect, text}`, `{path, expect, remove}` or `{new, record}`, w
 takes the lock with the same wait; when no line parses, it is refused without the lock. A line
 holding both `record` and `text`, or neither and no `remove`, is `board::put::invalid`. A
 record line at a schema's path, such as `/.board/types/lr/note/v1.schema`,
-takes no expect and is checked first, as `type add` checks it; an equal schema
+takes no expect and is checked first: its type must be outside the reserved
+`board` namespace, its schema must be JSON that compiles, and a schema that
+differs from the one the board holds is `board::schema::differs`; an equal schema
 is committed if HEAD lacks it, unless a symlink holds it. Every line is checked against one snapshot of
 the working tree, and every expect is compared before any write; two
 lines resolving to one file, one invalid line or one stale expect refuse the
@@ -299,16 +297,6 @@ order, then one commit.
 The report is `board/put-report/v2`, whose `data` holds `writes`, each with its Location, display
 path, `previous` blob (null for a new file), `blob` and `degraded` (as `check`
 reports it, or null); and `commit` (null when none was made).
-
-`board type add <type>` reads a JSON Schema on stdin, compiles it, and writes
-it in canonical form to the type's schema file, taking the lock and committing
-as a put does. A type in the `board` namespace, or a schema that does not
-compile, is `board::schema::invalid`, and a type with a part over 255 bytes is
-`board::path::malformed`. An equal schema already there is left as it is, and
-committed if HEAD lacks it, unless a symlink holds it
-(architecture/paths/symlinks.md). A different one is `board::schema::differs`,
-because a changed type is a new version, and one that is not JSON is refused
-with its `json` code. The report is `board/put-report/v2`.
 
 `board rm <path>` removes one file, or with `-r` every file beneath a
 directory, and commits the removal, and a
@@ -327,10 +315,8 @@ merges this clone's commits with the branch it follows.
 lists every command with its arguments, examples and effects. It is
 generated from the help, and a test fails when the two differ.
 [architecture/index.md](architecture/index.md) says how `refs` reads
-references, Writes covers `put`, `rm` and `type add`, docs/plugins.md
-covers `call`, [architecture/writes/effects.md](architecture/writes/effects.md)
-covers `decide` and `answer`, and [architecture/ui/views.md](architecture/ui/views.md)
-covers `ui`.
+references, Writes covers `put` and `rm`, and docs/plugins.md covers
+`call`.
 
 [architecture/records/get.md](architecture/records/get.md) says how `board get`
 prints several files, its report, and how it bounds its output.
@@ -346,9 +332,6 @@ no directory is `board::cli::usage`, naming where a relative `<dir>` was
 taken from and led. `--personal` starts from the personal
 board's root instead of the current directory.
 
-Tab completion covers commands, flags and logical paths;
-[architecture/paths/completion.md](architecture/paths/completion.md) says how.
-
 `check`, `ls`, `refs`, `plugin list` and `plugin find` show 100 entries unless
 `--limit` or `--all` says otherwise; an entry is a printed line: a `refs`
 pointer, a `plugin list` plugin. Text names an entry by its logical path,
@@ -363,13 +346,12 @@ STANDARDS.md 23 to 26 hold the rules.
 | `board-model` | pure types and decisions: logical paths, Locations, record types, codes and their hints, refusals, canonical JSON, the duplicate-key parse | serde, serde_json, thiserror |
 | `board-tree` | every read and write of git objects and the working tree; resolution; walking a board and every board its mounts reach | board-model, board-plugin, gix |
 | `board-validate` | JSON Schema validation of record bytes against schema bytes | board-model, jsonschema |
-| `board-index` | the index, the timing log and the cache directory | board-model, board-tree, rusqlite |
+| `board-index` | the index and the cache directory | board-model, board-tree, rusqlite |
 | `board-plugin` | manifests, discovery, child processes, signals, schema shapes | board-model, board-validate, schemars, rustix and signal-hook (Unix) |
-| `board-ops` | every operation as a typed function returning its report; opening the board a directory is in, or the known board that mounts it; who asks for an effect; the host of built-in plugins | all of the above |
+| `board-ops` | every operation as a typed function returning its report; opening the board a directory is in, or the known board that mounts it; what a plugin may not write; the host of built-in plugins | all of the above |
 | `board-plugins` | plugins built into the binary, each behind a feature | board-ops, each `board-plugin-<name>` |
 | `board-plugin-<name>` | one built-in plugin, such as rules; [plugins/built-in.md](plugins/built-in.md) lists them | board-model, board-ops, board-plugin, schemars |
-| `board-serve` | the local web server and the app it embeds ([architecture/ui/serve.md](architecture/ui/serve.md)) | board-index, board-model, board-ops, tiny_http |
-| `board-cli` | the `board` binary: arguments (clap), configuration, the one printer | board-model, board-ops, board-plugin, board-plugins, board-serve, board-tree, board-types |
+| `board-cli` | the `board` binary: arguments (clap), configuration, the one printer | board-model, board-ops, board-plugin, board-plugins, board-tree, board-types |
 
 `board-cli` only parses arguments, reads configuration and prints, so a later
 adapter, such as a server, needs no logic of its own. Rust code names the
@@ -389,10 +371,7 @@ lists the codes and the values an error names in text and in
 
 After a release, a changed type is a new version and the old version stays
 readable, a `--json` report keeps every field it had, and a code is never
-renamed or removed. `released.json` at the repository root lists what the
-last release shipped, and a test refuses an in-place change to anything it
-lists. [architecture/released.md](architecture/released.md) states the rule
-and how a release writes the file.
+renamed or removed.
 
 ## Testing
 
@@ -410,9 +389,7 @@ every code except the codes it lists as not reproduced.
 Each operation has a time budget, measured on a generated 10,000-record board,
 and `cargo xtask bench` fails above three times a budget.
 [architecture/performance/budgets.md](architecture/performance/budgets.md)
-lists the budgets and targets. Every `board` run whose command line parses
-appends a record of its phases to a timing log, described in
-[architecture/performance/timing.md](architecture/performance/timing.md).
+lists the budgets and targets.
 The index keeps each source's decision under a key of what it
 depends on, so a warm query reads it instead of deciding again
 ([architecture/performance/warm/decisions.md](architecture/performance/warm/decisions.md)).

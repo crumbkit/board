@@ -225,8 +225,7 @@ project task.
   plugin cannot.
 - `projects::changes::unlinked` and `projects::evals::unlinked`: the code
   of the `changes` and `evals` sections until changes and evals name
-  their project. Both are temporary, so released.json does not freeze
-  them; do not rely on them.
+  their project. Both are temporary; do not rely on them.
 - `projects::name::taken`: a project or pointer already holds the name.
 - `projects::project::collides`: a notes repository's project task shares
   its file name or title with a project of this board that migrate did not
@@ -266,9 +265,8 @@ project task.
 
 ## Limits
 
-- `projects/project/v1` and `projects/proposal/v1` change in place until
-  Flightdeck's project view reads a real build, so released.json does not
-  freeze them yet.
+- `projects/project/v1` and `projects/proposal/v1` may change in place
+  until Flightdeck's project view reads a real build.
 - `migrate` does not delete a pointer; it names the `board rm` that does.
 - `migrate` pairs only folders whose names are slugs.
 - A mount matches a repository only through its clone's origin, so a

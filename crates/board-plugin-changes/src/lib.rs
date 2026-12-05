@@ -6,7 +6,6 @@
 //! through the rules plugin, each by a nested call.
 
 mod amend;
-mod approve;
 mod ask;
 mod board;
 mod brief;
@@ -27,10 +26,8 @@ mod prototype;
 mod ready;
 mod records;
 mod repo;
-mod round;
 mod rules;
 mod run;
-mod signed_rounds;
 mod start;
 mod stop;
 mod surfaced;
@@ -118,7 +115,7 @@ fn output<T: JsonSchema>() -> Value {
 /// Every capability, in the order the manifest lists them. A capability
 /// that rewrites a field of a change, or ends it, is destructive; one that
 /// adds a task or reads GitHub reaches the open world.
-const CAPABILITIES: [Capability; 27] = [
+const CAPABILITIES: [Capability; 24] = [
     Capability {
         name: "start",
         description: "Create a change in the first phase of its flow, its plan to fill in and, \
@@ -460,56 +457,6 @@ const CAPABILITIES: [Capability; 27] = [
         timeout: None,
     },
     Capability {
-        name: "approve",
-        description: "Ask the owner to approve the change's current plan with Touch ID, once an \
-            attached answer chose an option, in its attached question, that names the change. \
-            Writes only the pending effect in the personal board, and returns its id and whether \
-            the owner has approved, refused or not yet answered. The owner-approval check counts \
-            the signed approval.",
-        run: approve::approve,
-        input: input::<phases::PathInput>,
-        output: output::<approve::Output>,
-        hints: [false, false, true, false],
-        env: &[],
-        timeout: None,
-    },
-    Capability {
-        name: "round",
-        description: "Ask the owner to sign, with one Touch ID, a round of at most 20 answers \
-            and decisions, given as records, each a path in this board or through its mounts. \
-            Each item names the board that holds the record, its path there, its type, the \
-            SHA-256 of its canonical JSON and one line the owner reads; the same list asks with \
-            the same effect id. On a board whose signed rounds are on, owner checks count an \
-            answer or a decision only when an approved round names it with its current content, \
-            or a signed approve followed it. A record whose board is off is listed in \
-            not_required and asks nothing. Writes only the pending effect in the personal \
-            board, and refuses a record it cannot read, one that is not an answer or a \
-            decision, an empty list and more than 20. unsigned lists the attached answers and \
-            decisions of this board's open changes that no signature covers, none when the \
-            board is off, and writes nothing.",
-        run: round::round,
-        input: input::<round::Input>,
-        output: output::<round::Output>,
-        hints: [false, false, true, false],
-        env: &[],
-        timeout: None,
-    },
-    Capability {
-        name: "signed-rounds",
-        description: "Say whether this board's owner checks need signed approval rounds, and \
-            why. They are on only for a board the owner lists in .config/board/signed-rounds.json \
-            beside the allowed signers file in the passwd home, and anything Board cannot read \
-            there reads on. Prints this board's entry as one JSON line, which the owner adds to \
-            the file's boards to turn it on, and the listed boards whose folder moved away. \
-            Writes nothing.",
-        run: signed_rounds::signed_rounds,
-        input: input::<signed_rounds::Input>,
-        output: output::<signed_rounds::Output>,
-        hints: [true, false, true, false],
-        env: &[],
-        timeout: None,
-    },
-    Capability {
         name: "plan-amend",
         description: "Write a new plan version that only adds text under the headings What the \
             tests prove and What the tests do not prove of the change's current plan, paths to its \
@@ -628,7 +575,7 @@ fn manifest() -> Value {
             if let Some(timeout) = offered.timeout {
                 tool["timeout"] = json!(timeout);
             }
-            // The capabilities `board where change` and `board where plan` name.
+            // The record types `start` and `plan` write, listed in `_meta.writes`.
             let writes = match offered.name {
                 "start" => Some(ChangeRecord::TYPE),
                 "plan" => Some(PlanRecord::TYPE),

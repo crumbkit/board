@@ -1,25 +1,14 @@
-//! Repository lints that clippy cannot express: the word budgets, the skill
-//! budgets, the agreement of each mod's context budget with lint.toml, the
-//! source file length cap, the `#[expect]` ratchet, the signing literals'
-//! owners, and the budget rules' agreement with lint.toml. `bin/lint` runs it as
-//! `cargo xtask lint`; `lint.toml` holds every number it enforces. It also
-//! times Board, profiles it, migrates question records, and migrates a
-//! board's records to the shared shapes.
+//! Repository lints that clippy cannot express: the source file length cap
+//! and the `#[expect]` ratchet, whose numbers live in the source module.
+//! `bin/lint` runs it as `cargo xtask lint`. It also times Board and
+//! profiles it.
 
 mod bench;
-mod budgets;
-mod config;
 mod files;
-// owed: /rules/board/migrate-shapes-xtask-deletion - delete this module and its dispatch once every board is migrated
-mod migrate;
 mod process;
 mod profile;
-mod questions;
 mod report;
-mod rules;
-mod signing;
 mod source;
-mod words;
 
 #[cfg(test)]
 mod tests;
@@ -28,9 +17,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::bench::against;
-use crate::config::{Config, ConfigError};
 use crate::files::{FilesError, Root};
-use crate::report::{CheckKind, Output, Report};
+use crate::report::{Output, Report};
 
 /// The workspace root: this crate's manifest directory sits one level below it.
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -54,36 +42,10 @@ fn main() -> ExitCode {
             Some(options) => finish(bench(root, &options), bench::BenchError::code),
             None => usage(),
         },
-        Some("migrate-questions") => {
-            let board = arguments.next();
-            let dry_run = match arguments.next().as_deref() {
-                None => false,
-                Some("--dry-run") if arguments.next().is_none() => true,
-                Some(_) => return usage(),
-            };
-            let Some(board) = board else {
-                return usage();
-            };
-            let migrated = questions::migrate(Path::new(&board), dry_run).map(|migrated| {
-                report::emit(&Output::Migrated(&migrated));
-                true
-            });
-            finish(migrated, questions::MigrateError::code)
-        }
         Some("profile") => match profile::Profile::parse(arguments) {
             Some(profile) => finish(
                 profile::run(root, &profile).map(|()| true),
                 profile::ProfileError::code,
-            ),
-            None => usage(),
-        },
-        Some("migrate-shapes") => match migrate::Options::parse(arguments) {
-            Some((board, options)) => finish(
-                migrate::run(&board, &options).map(|migrated| {
-                    report::emit(&Output::MigratedShapes(&migrated));
-                    true
-                }),
-                migrate::MigrateError::code,
             ),
             None => usage(),
         },
@@ -112,27 +74,9 @@ fn finish<E: std::error::Error>(
 /// Runs every check against the repository at `root`.
 fn lint(root: &Path) -> Result<Report, LintError> {
     let root = Root::open(root)?;
-    let config = Config::load(&root)?;
-    let [lines, expects] = source::checks(&root, &config.source, &config.expect)?;
-    let mut checks = vec![
-        budgets::context(&root, &config.context)?,
-        budgets::file(&root, CheckKind::DocsIndex, &config.docs_index)?,
-    ];
-    checks.extend(budgets::docs(&root, &config.docs)?);
-    checks.extend([budgets::file(&root, CheckKind::Plan, &config.plan)?]);
-    checks.extend(budgets::plan_leaves(
-        &root,
-        &config.plan.file,
-        &config.plan_leaves,
-    )?);
-    checks.extend(budgets::skills(&root, &config.skills)?);
-    checks.push(budgets::mod_context(&root, &config.mod_context)?);
-    checks.push(lines);
-    checks.push(expects);
-    checks.push(signing::check(&root, &config.signing)?);
+    let checks = source::checks(&root, source::MAX_LINES, source::EXPECT_COUNT)?;
     Ok(Report {
-        checks,
-        rules: rules::check(&root, &config)?,
+        checks: checks.into(),
     })
 }
 
@@ -216,22 +160,12 @@ fn hot(docs: &str, options: &bench::Options) -> Result<bool, bench::BenchError> 
 enum LintError {
     #[error(transparent)]
     Files(#[from] FilesError),
-    #[error(transparent)]
-    Config(#[from] ConfigError),
-    #[error("{path} is not a rule with a requirement; see rules/rule/v2")]
-    Rule {
-        path: String,
-        #[source]
-        source: serde_json::Error,
-    },
 }
 
 impl LintError {
     fn code(&self) -> &'static str {
         match self {
             Self::Files(error) => error.code(),
-            Self::Config(error) => error.code(),
-            Self::Rule { .. } => "xtask::rule::invalid",
         }
     }
 }

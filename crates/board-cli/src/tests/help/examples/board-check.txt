@@ -1,1 +1,1 @@
-15 entries checked, 0 degraded
+13 entries checked, 0 degraded

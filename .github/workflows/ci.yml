@@ -49,12 +49,6 @@ jobs:
       # builds it without the rest of the workspace.
       - name: board-types builds on its own
         run: cargo build --package board-types --locked
-      # The budget rules only record lint.toml; bin/lint checks they agree.
-      - name: The repository passes board check with the built-in rules plugin
-        run: |
-          cargo build -p board-cli --locked
-          export PATH="$PWD/target/debug:$PATH" XDG_DATA_HOME="$RUNNER_TEMP/data"
-          board check > /dev/null
 
   # The tests are split across six shards by a hash of each test's name, so a
   # test stays in the same shard from run to run. Four cores run each shard's
@@ -133,10 +127,9 @@ jobs:
   # zombie that still counts as running; --init starts one that reaps them.
   # The tests are split across three jobs by a hash of each test's name, as
   # in test, so a test stays in the same job from run to run.
-  # The container's own /tmp is on its overlay file system, whose device and
-  # inode signed rounds do not trust, so a test board there reads on in every
-  # board. /tmp is a tmpfs instead, as on a Linux machine, and allows exec,
-  # because the tests run stub programs from their temporary folders.
+  # /tmp is a tmpfs, as on a Linux machine, in place of the container's
+  # overlay file system, and allows exec, because the tests run stub programs
+  # from their temporary folders.
   git-floor:
     strategy:
       fail-fast: false
@@ -182,18 +175,6 @@ jobs:
         env:
           PARTITION: ${{ matrix.partition }}
           TESTS: package(board-plugin-github) | package(board-tree) | (package(board-cli) & test(/^tests::built_in::(github|changes|review)::/))
-
-  # board-ui builds and its screenshots are compared in the pinned arm64
-  # Playwright image, so this job runs on an arm64 runner.
-  ui:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - run: bin/lint ui
-      - run: bin/test ui
 
   supply-chain:
     runs-on: ubuntu-24.04

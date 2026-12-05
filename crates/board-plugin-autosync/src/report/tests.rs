@@ -240,15 +240,6 @@ impl Host for Holding {
         unreachable!("rewrite opens no other board")
     }
 
-    fn decide(
-        &self,
-        _: &str,
-        _: &board_model::LogicalPath,
-        _: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
-        unreachable!("rewrite asks the owner nothing")
-    }
-
     fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
         unreachable!("rewrite syncs nothing")
     }

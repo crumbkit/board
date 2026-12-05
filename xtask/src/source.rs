@@ -2,16 +2,22 @@
 //! production source only: files named `tests.rs` and files under a `tests`
 //! directory are exempt.
 
+/// The most lines a production source file may hold.
+pub(crate) const MAX_LINES: usize = 800;
+
+/// The exact number of `#[expect]` attributes in production source. Adding
+/// one means raising this in the same change; removing one means lowering it.
+pub(crate) const EXPECT_COUNT: usize = 38;
+
 use std::path::{Component, Path};
 
-use crate::config::{ExpectBudget, SourceBudget};
 use crate::files::{self, FilesError, Root};
 use crate::report::{Check, CheckKind, Limit, Part};
 
 pub(crate) fn checks(
     root: &Root,
-    length: &SourceBudget,
-    expect: &ExpectBudget,
+    max_lines: usize,
+    expect_count: usize,
 ) -> Result<[Check; 2], FilesError> {
     let mut lines = Vec::new();
     let mut expects = Vec::new();
@@ -27,12 +33,8 @@ pub(crate) fn checks(
         }
     }
     Ok([
-        Check::largest(
-            CheckKind::SourceLines,
-            Limit::AtMost(length.max_lines),
-            lines,
-        ),
-        Check::total(CheckKind::Expect, Limit::Exactly(expect.count), expects),
+        Check::largest(CheckKind::SourceLines, Limit::AtMost(max_lines), lines),
+        Check::total(CheckKind::Expect, Limit::Exactly(expect_count), expects),
     ])
 }
 

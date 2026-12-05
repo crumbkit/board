@@ -1,39 +1,19 @@
-//! The commands that read stdin: `put`, `call` and `type add`.
+//! The commands that read stdin: `put` and `call`.
 
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::Path;
 
-use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, PluginName, RecordType, Refusal, Role};
+use board_model::{Code, LogicalPath, MAX_RECORD_BYTES, PluginName, Refusal, Role};
 use board_ops::agent::AGENT_VARIABLE;
 use board_ops::{Board, CallFailed, Expect, KnownBoards, quoted};
 use board_plugin::{CallError, Target};
-use clap::Subcommand;
 use serde_json::{Map, Value};
 
 use crate::config::Context;
 use crate::render::{self, Printer};
 use crate::report::Output;
 use crate::run::{Prefix, Putting, plain, plugins, read_folder};
-
-#[derive(Debug, Subcommand)]
-pub(crate) enum TypeCommand {
-    /// Add a type: compile the JSON Schema on stdin and write it to .board/types/.
-    #[command(after_help = "\
-An equal schema already there is left as it is. One that differs only in
-its top-level `x-board-folder` replaces it. Any other difference is refused,
-because a changed type is a new version. The write is committed unless
-.board/board.json sets `commit_on_put` to false.
-
-Examples:
-  board type add notes/note/v1 < note.schema.json
-  board type add notes/note/v2 --json < note.schema.json")]
-    Add {
-        /// The type, `<namespace>/<kind>/v<n>`, such as notes/note/v1; never in the `board` namespace.
-        #[arg(value_name = "TYPE")]
-        record_type: RecordType,
-    },
-}
 
 /// Where a put writes: each line of a batch, a new name in a folder or in
 /// the folder the record's type declares, or a path.
@@ -69,9 +49,7 @@ pub(crate) fn put(
     let at = match (path, new) {
         _ if batch => Ok(At::Batch),
         (Some(folder), true) => read_folder(prefix, &folder).map(At::New),
-        (Some(path), false) => {
-            crate::mistaken::file_path(prefix, &path, "put", false).map(At::Path)
-        }
+        (Some(path), false) => crate::run::file_path(prefix, &path, "put", false).map(At::Path),
         (None, true) => Ok(At::Declared),
         (None, false) => unreachable!("clap requires a path, --new or --batch"),
     };
@@ -271,7 +249,7 @@ pub(crate) fn call(
         }
     };
     match note {
-        Some(note) => crate::guessed::noted(output, &note),
+        Some(note) => output.noted(&note),
         None => output,
     }
 }
@@ -341,31 +319,6 @@ fn elsewhere(
         quoted(&opened.display().to_string()),
         s = if roots.len() == 1 { "s" } else { "" },
     ))
-}
-
-/// `type add`: the schema on stdin, with a note when the board already
-/// held and committed it.
-pub(crate) fn type_add(
-    command: TypeCommand,
-    board: &Board,
-    printer: Printer,
-    stdin: &mut dyn Read,
-) -> Output {
-    let TypeCommand::Add { record_type } = command;
-    let bytes = match bounded(stdin) {
-        Ok(bytes) => bytes,
-        Err(error) => return render::refused(printer, unreadable(Code::RepoUnreadable, &error)),
-    };
-    match board.type_add(&record_type, &bytes) {
-        Ok(report) => {
-            let held = report.writes.is_empty() && report.commit.is_none();
-            let note = format!(
-                "note: the board already holds this schema for {record_type}, so nothing is written"
-            );
-            render::put(printer, &report, held.then_some(note))
-        }
-        Err(error) => render::refused(printer, error.refusal()),
-    }
 }
 
 /// stdin, read one byte past the record bound so a parse sees input that is
