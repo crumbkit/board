@@ -169,7 +169,7 @@ pub fn record(plugin: &str, listed: &Listed) -> Result<Option<Map<String, Value>
     };
     let why = format!(
         "{path} is not a valid {RECORD_TYPE} record (type {}, status {}, code {}), so no call \
-         can route by remote; run `board -C <{clone}> plugin enable notes` so it holds the schema, \
+         can route by remote; run `board -C <{clone}> plugin enable tasks` so it holds the schema, \
          fix the record, then `board mount update {at}`",
         shown(kind),
         shown(status),

@@ -172,8 +172,9 @@ board --personal plans open --path /projects/my-first-project
 
 ## Test something
 
-- An eval asks a question about a subject, such as `/topics/wc` for a tool
-  with no repository.
+- An eval asks a question about a subject: a repository as `owner/name`, or
+  a board path such as `/projects/my-first-project.md`, the project above,
+  for work with no repository.
 - A `runs/suite/v1` at `/suites/<name>` says how it is tested.
 - Each `runs/run/v1` under `/suites/<name>/runs/` records one run.
 
@@ -183,13 +184,13 @@ Record a test of whether `wc -l` counts a last line that has no newline:
 cd ~/board
 me=$(git config --global user.email)
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-echo '{"$type": "runs/suite/v1", "subjects": ["/topics/wc"], "method": "Count the lines of two lines whose last has no newline.", "cases": [{"id": "no-final-newline"}], "measures": [{"name": "lines", "unit": "lines"}]}' | board --personal put /suites/wc-last-line
-echo '{"$type": "evals/eval/v1", "question": "Does wc -l count a last line that has no newline?", "subjects": ["/topics/wc"], "suites": ["/suites/wc-last-line"], "status": "planned"}' | board --personal put /evals/wc-last-line
+echo '{"$type": "runs/suite/v1", "subjects": ["/projects/my-first-project.md"], "method": "Count the lines of two lines whose last has no newline.", "cases": [{"id": "no-final-newline"}], "measures": [{"name": "lines", "unit": "lines"}]}' | board --personal put /suites/wc-last-line
+echo '{"$type": "evals/eval/v1", "question": "Does wc -l count a last line that has no newline?", "subjects": ["/projects/my-first-project.md"], "suites": ["/suites/wc-last-line"], "status": "planned"}' | board --personal put /evals/wc-last-line
 lines=$(printf 'one\ntwo' | wc -l | tr -d ' ')
 run=$(echo '{"$type": "runs/run/v1", "suite": "/suites/wc-last-line", "by": {"person": "'"$me"'"}, "started": "'"$now"'", "scope": "full", "dirty": false, "results": [{"case": "no-final-newline", "outcome": "pass", "measures": {"lines": '"$lines"'}}]}' | board --personal --json put --new --var suite=wc-last-line | sed -n 's/.*"display":"\([^"]*\)".*/\1/p')
 [ -n "$run" ]
-echo '{"$type": "evals/eval/v1", "question": "Does wc -l count a last line that has no newline?", "subjects": ["/topics/wc"], "suites": ["/suites/wc-last-line"], "runs": ["'"$run"'"], "status": "concluded", "verdict": "refuted", "conclusion": "wc -l counted '"$lines"' for two lines, because it counts newlines."}' | board --personal put /evals/wc-last-line
-board --personal evals about --subject /topics/wc
+echo '{"$type": "evals/eval/v1", "question": "Does wc -l count a last line that has no newline?", "subjects": ["/projects/my-first-project.md"], "suites": ["/suites/wc-last-line"], "runs": ["'"$run"'"], "status": "concluded", "verdict": "refuted", "conclusion": "wc -l counted '"$lines"' for two lines, because it counts newlines."}' | board --personal put /evals/wc-last-line
+board --personal evals about --subject /projects/my-first-project.md
 ```
 
 - The suite goes first, so that the eval's `suites` names a record that

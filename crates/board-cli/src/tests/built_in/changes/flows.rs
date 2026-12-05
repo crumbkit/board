@@ -494,7 +494,7 @@ fn a_change_whose_flow_version_is_gone_is_dangling_and_unreadable_and_reflow_res
 }
 
 #[test]
-fn the_team_flow_leaves_plan_once_the_change_attaches_a_jira_issue_and_not_before() {
+fn the_team_flow_leaves_plan_once_the_change_attaches_a_github_issue_and_not_before() {
     let board = mounted();
     board.write("flows/team.json", TEAM);
     let output = board.call("start", &starting("A", &json!({"flow": "team"})));
@@ -504,8 +504,11 @@ fn the_team_flow_leaves_plan_once_the_change_attaches_a_jira_issue_and_not_befor
     let refused = board.refusal("advance", &path);
     assert_eq!(
         (&refused["code"], &refused["fields"]["missing"]),
-        (&json!("changes::gate::unmet"), &json!(["jira-ticket"]))
+        (&json!("changes::gate::unmet"), &json!(["issue-ticket"]))
     );
+    let said = refused.to_string();
+    assert!(said.contains("board github ref"), "{said}");
+    assert!(!said.contains("jira"), "{said}");
     board.write(
         "gh/o/r/issues/2.json",
         &typed(
@@ -516,18 +519,6 @@ fn the_team_flow_leaves_plan_once_the_change_attaches_a_jira_issue_and_not_befor
     board.call(
         "attach",
         &json!({"path": "/changes/a", "ticket": "/gh/o/r/issues/2"}),
-    );
-    assert_eq!(
-        board.refusal("advance", &path)["fields"]["missing"],
-        json!(["jira-ticket"])
-    );
-    board.write(
-        "jira/T-1.json",
-        &typed("jira/issue/v1", &json!({"key": "T-1"})),
-    );
-    board.call(
-        "attach",
-        &json!({"path": "/changes/a", "ticket": "/jira/T-1"}),
     );
     assert_eq!(board.call("advance", &path)["to"], "build");
 }

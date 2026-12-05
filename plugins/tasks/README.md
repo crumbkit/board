@@ -19,6 +19,17 @@ write v3 there. An installed copy of
 the former Python plugin under `$XDG_DATA_HOME/board/plugins/tasks` must be
 removed, or Board refuses every tasks call with `board::plugin::duplicate`.
 
+Enabling tasks also writes `.board/types/notes/repo/v1.schema.json`, the
+schema of the `notes-repo.json` record by which `add`, `available`, prompts
+and changes route a remote to a notes repo. `covers` lists the GitHub
+repositories the repo's work is about, as `owner/name` or `owner/*`, and
+`personal: true` marks the repo that takes what no other repo covers. The
+notes plugin shipped this type until it was removed, so tasks lists `notes`
+as a former name: a board whose `.board/board.json` still lists `notes`
+reaches tasks through it, and the records it holds stay valid. A notes repo
+needs the schema in its own `.board/types/notes/repo/`, which
+`board -C <clone> plugin enable tasks` writes.
+
 ## The task
 
 A task is a Markdown file under a `tasks/` directory of its repo, such as

@@ -10,6 +10,7 @@ mod dates;
 mod lines;
 mod listing;
 mod migrate;
+pub mod notes_repo;
 pub mod records;
 mod refs;
 mod repeat;
@@ -26,6 +27,7 @@ use board_repos::{Through, Writer};
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
+use notes_repo::RepoRecord;
 use records::{TaskRecord, V2_SCHEMA, V2_TYPE};
 
 /// The plugin's name, which its codes start with.
@@ -119,6 +121,7 @@ impl Plugin for Tasks {
                 serde_json::from_str(V2_SCHEMA).expect("a committed schema; a test reads it"),
             ),
             (name(TaskRecord::TYPE), schema_of::<TaskRecord>(settings())),
+            (name(RepoRecord::TYPE), schema_of::<RepoRecord>(settings())),
         ]
     }
 
@@ -297,13 +300,16 @@ fn manifest() -> Value {
     json!({
         "$type": "board/plugin-manifest/v1",
         "name": PLUGIN,
-        "version": "0.5.0",
+        "version": "0.6.0",
         // SKILL.md's description, the callout an agent sees first.
         "description": "Checks for an open task that covers a bug or feature, then claims and \
             closes it. Use it before that work, to add a task, or when the person asks to sweep \
             or go through their tasks or to-do list.",
+        // The notes plugin, deleted, shipped notes/repo/v1, which tasks
+        // routes by; naming it a former name lets tasks ship that type.
+        "former_names": ["notes"],
         "metadata": {"area": "planning"},
-        "types": records::TASK_TYPES,
+        "types": [records::TASK_TYPES[0], records::TASK_TYPES[1], RepoRecord::TYPE],
         "capabilities": capabilities,
     })
 }

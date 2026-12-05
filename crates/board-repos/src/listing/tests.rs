@@ -143,7 +143,7 @@ fn found() -> Vec<Listed> {
 #[test]
 fn covering_names_the_repos_covering_the_remote_and_the_personal_ones() {
     let (covered, personal) =
-        covering("notes", &found(), Some("git@github.com:acme/x.git")).unwrap();
+        covering("tasks", &found(), Some("git@github.com:acme/x.git")).unwrap();
     assert_eq!(
         (covered, personal),
         (
@@ -151,7 +151,7 @@ fn covering_names_the_repos_covering_the_remote_and_the_personal_ones() {
             vec!["/repos/home".to_owned()]
         )
     );
-    let (covered, _) = covering("notes", &found(), None).unwrap();
+    let (covered, _) = covering("tasks", &found(), None).unwrap();
     assert_eq!(covered, Vec::<String>::new());
 }
 
@@ -200,6 +200,11 @@ fn a_record_that_is_not_valid_is_refused_when_a_remote_routes_and_a_valid_one_ro
     let refused = scope("tasks", &broken, None, Some("acme/x"), None).unwrap_err();
     assert_eq!(refused.code, "tasks::repo::invalid_record");
     assert_eq!(refused.fields["path"], json!("/repos/work/notes-repo"));
+    assert!(
+        (refused.message).contains("plugin enable tasks` so it holds the schema"),
+        "{}",
+        refused.message
+    );
     assert!(scope("tasks", &found(), None, Some("acme/x"), None).is_ok());
 }
 

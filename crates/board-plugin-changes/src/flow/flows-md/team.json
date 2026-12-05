@@ -5,11 +5,11 @@
   "stop": {"through": "plan"},
   "phases": [
     {"name": "plan", "agent": "lead",
-     "instruction": "Find the Jira ticket, record it with `board jira ref --key <KEY> --site <site>` and attach it with --ticket. Write the plan.",
+     "instruction": "Find the GitHub issue, record it with `board github ref` and attach it with --ticket. Write the plan.",
      "checks": [
        {"id": "plan-sections", "kind": "sections", "sections": ["Problem", "Outcome"]},
-       {"id": "jira-ticket", "kind": "field", "field": "tickets", "types": ["jira/issue/v1"], "min": 1,
-        "remedy": "Ask the owner for the ticket key if none is named; record it with `board jira ref` and attach it with `changes.attach --path {change} --ticket <path>`."}
+       {"id": "issue-ticket", "kind": "field", "field": "tickets", "types": ["github/issue/v2"], "min": 1,
+        "remedy": "Ask the owner for the issue if none is named; record it with `board github ref` and attach it with `changes.attach --path {change} --ticket <path>`."}
      ]},
     {"name": "build", "agent": "builder",
      "instruction": "Build test-first and attach a run of {suite} on the head.",

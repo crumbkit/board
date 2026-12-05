@@ -209,7 +209,7 @@ pub(super) fn field_missing(observed: &Observed, each: &flow::Check) -> Option<S
             if held < min {
                 return Some(format!(
                     "the change references {held} tickets, and the flow's check {} needs {min}; \
-                     record a ticket with `board jira ref` or `board github ref` and \
+                     record a GitHub issue with `board github ref` and \
                      attach it with `board changes attach --path {} --ticket <path>`",
                     each.id, observed.path
                 ));

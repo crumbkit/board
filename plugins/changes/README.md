@@ -24,7 +24,7 @@ plans, a prototype's record and its understanding checks. Git history holds earl
   "plan": "/changes/suite-timeout/plans/20261101T120000000000Z",
   "task": "/repos/notes/tasks/suite-timeout.md",
   "head": "a3f9c0d",
-  "tickets": ["/jira/acme/ACME-123"],
+  "tickets": ["/gh/octo/widgets/issues/6"],
   "pulls": ["/gh/octo/widgets/pulls/7"]
 }
 ```
@@ -52,10 +52,9 @@ plans, a prototype's record and its understanding checks. Git history holds earl
   the plan it writes. `board check` reports a reference
   that reaches nothing (`board::ref::dangling`) or a record of another type
   (`board::ref::wrong_type`).
-- `tickets` references the `jira/issue/v1` or `github/issue/v2` records the
-  change works on, and `pulls` its `github/pull/v2` records. The jira and
-  github plugins write those records; `board github ref --ref
-  owner/repo#number` writes a GitHub one. Both lists still accept a
+- `tickets` references the `github/issue/v2` records the change works on,
+  and `pulls` its `github/pull/v2` records. The github plugin writes those
+  records; `board github ref --ref owner/repo#number` writes one. Both lists still accept a
   `github/issue/v1` or `github/pull/v1`, which a change written before
   `board github migrate --apply` names, but the plugin reads only v2, and
   `attach` accepts only v2. A stored flow version whose check names a v1

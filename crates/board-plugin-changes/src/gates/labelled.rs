@@ -16,8 +16,10 @@ use crate::gates::kinds::{ANSWER_TYPE, QUESTION_TYPE};
 use crate::gates::typed::{Meant, is_answer};
 use crate::gates::{DECISION_TYPE, UNDERSTANDING_TYPE, strings};
 
-/// The types whose records an answer or decision binds by content when a
-/// typed field names one; a ref of any other type is bound by path only.
+/// The types whose records an answer or decision counts for only when one
+/// of its typed fields names the record's path; it counts for a ref of any
+/// other type with no such field. Nothing compares content: an edit to an
+/// approved record after the answer keeps the approval.
 const BOUND_TYPES: [&str; 6] = [
     "changes/plan/v1",
     UNDERSTANDING_TYPE,
@@ -27,8 +29,8 @@ const BOUND_TYPES: [&str; 6] = [
     "changes/conformance/v1",
 ];
 
-/// Whether an answer or decision binds a record of type `kind` by its
-/// content when a typed field names one.
+/// Whether an answer or decision counts for a record of type `kind` only
+/// when one of its typed fields names the record's path.
 pub(crate) fn binds_type(kind: &str) -> bool {
     BOUND_TYPES.contains(&kind)
 }

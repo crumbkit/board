@@ -9,7 +9,8 @@ use serde_json::json;
 use super::*;
 
 /// The four flows of the design's flows.md, copied verbatim except that each
-/// pull-request check names github/pull/v2.
+/// pull-request check names github/pull/v2 and the team flow's ticket check
+/// names a github/issue/v2, since no plugin ships a Jira issue any more.
 const DESIGNED: [(&str, &str); 4] = [
     ("development", include_str!("flows-md/development.json")),
     ("small", include_str!("flows-md/small.json")),

@@ -1125,14 +1125,22 @@ fn check_reports_a_ticket_that_reaches_nothing_and_admits_one_that_does() {
         board.code("/changes/t").as_deref(),
         Some("board::ref::dangling")
     );
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     assert_eq!(board.code("/changes/t"), None);
 }
 
 #[test]
 fn check_reports_a_ticket_of_another_type_and_admits_each_issue_type() {
     let board = mounted();
+    // No plugin ships jira/issue/v1 any more, so it is not a ticket.
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "issues/octo-widgets-5.json",
+        &typed("github/issue/v1", &json!({})),
+    );
     board.write(
         "issues/octo-widgets-6.json",
         &typed("github/issue/v2", &json!({})),
@@ -1141,19 +1149,18 @@ fn check_reports_a_ticket_of_another_type_and_admits_each_issue_type() {
         "pulls/octo-widgets-7.json",
         &typed("github/pull/v2", &json!({})),
     );
+    for wrong in ["/pulls/octo-widgets-7", "/tickets/ACME-123"] {
+        board.change_at("changes/t.json", "plan", &json!({"tickets": [wrong]}));
+        assert_eq!(
+            board.code("/changes/t").as_deref(),
+            Some("board::ref::wrong_type"),
+            "{wrong}"
+        );
+    }
     board.change_at(
         "changes/t.json",
         "plan",
-        &json!({"tickets": ["/pulls/octo-widgets-7"]}),
-    );
-    assert_eq!(
-        board.code("/changes/t").as_deref(),
-        Some("board::ref::wrong_type")
-    );
-    board.change_at(
-        "changes/t.json",
-        "plan",
-        &json!({"tickets": ["/tickets/ACME-123", "/issues/octo-widgets-6"]}),
+        &json!({"tickets": ["/issues/octo-widgets-5", "/issues/octo-widgets-6"]}),
     );
     assert_eq!(board.code("/changes/t"), None);
 }
@@ -1165,7 +1172,10 @@ fn check_admits_a_change_whose_task_is_a_v3_task_and_reports_one_naming_a_ticket
         "tasks/v3.md",
         "---\n$type: tasks/task/v3\ntitle: A\nstatus: open\n---\n",
     );
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     board.change_at(
         "changes/t.json",
         "plan",
@@ -1210,7 +1220,10 @@ fn check_reports_a_pull_of_another_type_and_admits_a_pull() {
 #[test]
 fn refs_finds_the_changes_that_reference_a_ticket_and_not_one_that_does_not() {
     let board = mounted();
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     board.change_at(
         "changes/t.json",
         "plan",

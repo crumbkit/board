@@ -19,10 +19,12 @@ use exempt::{Kind, UNSHARED};
 /// The rules a schema may break today, by record type, until the plugin
 /// that ships it is ported. Each entry must still be broken, so a fix
 /// removes its entry.
-const EXEMPT: [(&str, &str); 12] = [
+const EXEMPT: [(&str, &str); 14] = [
     // Ported plugins that ship the schema files the former Python plugins
     // generated with pydantic, unchanged: pydantic titles every
     // property and keeps field meanings in the class docstring.
+    ("notes/repo/v1", "described"),
+    ("notes/repo/v1", "untitled"),
     ("prompts/prompt/v1", "described"),
     ("prompts/prompt/v1", "untitled"),
     ("prompts/repos/v1", "described"),

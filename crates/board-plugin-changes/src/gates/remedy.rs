@@ -240,7 +240,7 @@ fn field(field: Option<Field>) -> String {
         }
         Some(Field::Plan) => "Write the plan with `board changes plan --path {change}`.",
         Some(Field::Tickets) => {
-            "Record the ticket with `board jira ref` or `board github ref` and attach it \
+            "Record the GitHub issue with `board github ref` and attach it \
              with `board changes attach --path {change} --ticket <path>`."
         }
         Some(Field::Pulls) => {

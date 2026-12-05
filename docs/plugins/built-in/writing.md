@@ -1,8 +1,8 @@
 # Writing a built-in plugin
 
-This file holds detail for docs/plugins/built-in.md. `artifacts`, `attention`, `boundary`,
-`changes`, `evals`, `github`, `handoff`, `jira`, `notes`, `params`, `plans`, `prompts`, `requests`, `review`, `rules`, `runs`,
-`share`, `tasks` and `topics` are built-in crates; `controls`, now `rules`, shows a Python plugin
+This file holds detail for docs/plugins/built-in.md. `artifacts`, `autosync`, `boundary`,
+`changes`, `evals`, `github`, `handoff`, `plans`, `projects`, `prompts`, `review`, `rules`, `runs`,
+`tasks` and `workflow` are built-in crates; `controls`, now `rules`, shows a Python plugin
 ported in #48 with its output, messages and codes unchanged then.
 
 ## What a built-in plugin can do
@@ -129,7 +129,8 @@ in `plugin list` and `plugin find`.
 
 - Keep the schema's bytes. A board that already enables the plugin then
   needs no `plugin enable`. When `schema_of` cannot produce the old bytes,
-  write the type's own generator, as `attention`'s `record_schema` does.
+  ship the committed file as it is, as `tasks` does for `tasks/task/v2`
+  with `V2_SCHEMA`.
   Keeping the bytes may put `$type` after the other
   fields.
 - Keep each capability's output, messages and codes. Drop codes that only a

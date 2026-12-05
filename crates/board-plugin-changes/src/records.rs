@@ -18,10 +18,10 @@ pub(crate) use fix::FixRecord;
 pub(crate) use settings::{SETTINGS_PATH, SettingsRecord};
 pub(crate) use understanding::{Subject, UnderstandingRecord};
 
-/// The record types a change's `tickets` may reference; the jira and github
-/// plugins own them. A github/issue/v1 is still accepted, since a change
-/// written before `github migrate` names one.
-pub(crate) const TICKET_TYPES: [&str; 3] = ["jira/issue/v1", "github/issue/v1", ISSUE_TYPE];
+/// The record types a change's `tickets` may reference; the github plugin
+/// owns them. A github/issue/v1 is still accepted, since a change written
+/// before `github migrate` names one.
+pub(crate) const TICKET_TYPES: [&str; 2] = ["github/issue/v1", ISSUE_TYPE];
 /// The record types a change's `pulls` may reference. A github/pull/v1 is
 /// still accepted, since a change written before `github migrate` names one.
 pub(crate) const PULL_TYPES: [&str; 2] = ["github/pull/v1", PULL_TYPE];
@@ -64,7 +64,7 @@ impl Accepts for Task {
     const TYPES: &'static [&'static str] = &TASK_TYPES;
 }
 
-/// A ticket of the jira or github plugin.
+/// A ticket of the github plugin.
 #[derive(Debug)]
 pub(crate) enum Ticket {}
 
@@ -225,7 +225,7 @@ pub(crate) struct ChangeRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<CommitName>")]
     pub(crate) head: Option<String>,
-    /// The Jira or GitHub issues the change works on.
+    /// The GitHub issues the change works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<Ref<Ticket>>>")]
     pub(crate) tickets: Option<Vec<String>>,
@@ -420,7 +420,7 @@ pub(crate) struct ChangeV1 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = "^[0-9a-f]{7,40}$"))]
     pub(crate) head: Option<String>,
-    /// The Jira or GitHub issues the change works on.
+    /// The GitHub issues the change works on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<Ref<Ticket>>>")]
     pub(crate) tickets: Option<Vec<String>>,

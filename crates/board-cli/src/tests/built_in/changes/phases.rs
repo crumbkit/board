@@ -665,7 +665,10 @@ fn a_change_board_marks_degraded_is_refused_and_a_valid_one_is_answered() {
 fn attach_refuses_a_ticket_or_pull_that_reaches_nothing_and_adds_one_that_does_once() {
     let board = Changes::new();
     board.change_at("changes/t.json", "plan", &json!({}));
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     board.write(
         "pulls/octo-widgets-7.json",
         &typed("github/pull/v2", &json!({})),
@@ -701,6 +704,7 @@ fn attach_refuses_a_ticket_or_pull_that_reaches_nothing_and_adds_one_that_does_o
 fn attach_refuses_a_ticket_or_pull_of_another_type_and_adds_each_type_it_accepts() {
     let board = Changes::new();
     board.change_at("changes/t.json", "plan", &json!({}));
+    // No plugin ships jira/issue/v1 any more, so it is not a ticket.
     board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
     board.write(
         "issues/octo-widgets-6.json",
@@ -712,6 +716,7 @@ fn attach_refuses_a_ticket_or_pull_of_another_type_and_adds_each_type_it_accepts
     );
     for (field, target) in [
         ("ticket", "/pulls/octo-widgets-7"),
+        ("ticket", "/tickets/ACME-123"),
         ("pull", "/issues/octo-widgets-6"),
     ] {
         let refused = board.refusal("attach", &at(&json!({field: target})));
@@ -721,16 +726,12 @@ fn attach_refuses_a_ticket_or_pull_of_another_type_and_adds_each_type_it_accepts
             "{field}"
         );
     }
-    board.call("attach", &at(&json!({"ticket": "/tickets/ACME-123"})));
     board.call(
         "attach",
         &at(&json!({"ticket": "/issues/octo-widgets-6", "pull": "/pulls/octo-widgets-7"})),
     );
     let written = board.read("changes/t.json");
-    assert_eq!(
-        written["tickets"],
-        json!(["/tickets/ACME-123", "/issues/octo-widgets-6"])
-    );
+    assert_eq!(written["tickets"], json!(["/issues/octo-widgets-6"]));
     assert_eq!(written["pulls"], json!(["/pulls/octo-widgets-7"]));
 }
 
@@ -739,7 +740,10 @@ fn attach_refuses_a_ticket_that_is_a_markdown_file_and_adds_a_ticket_record() {
     let board = Changes::new();
     board.change_at("changes/t.json", "plan", &json!({}));
     board.write("tickets/ACME-123.md", "# ACME-123\n");
-    board.write("tickets/ACME-123.json", &typed("jira/issue/v1", &json!({})));
+    board.write(
+        "tickets/ACME-123.json",
+        &typed("github/issue/v2", &json!({})),
+    );
     let refused = board.refusal("attach", &at(&json!({"ticket": "/tickets/ACME-123.md"})));
     assert_eq!(
         (&refused["code"], &refused["fields"]["type"]),

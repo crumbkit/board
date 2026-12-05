@@ -104,7 +104,7 @@ pub(crate) struct AttachInput {
     #[schemars(
         regex(pattern = "^/"),
         extend("format" = "board-path"),
-        description = "A ticket the change works on, a jira/issue/v1 or github/issue/v2 record."
+        description = "A ticket the change works on, a github/issue/v2 record."
     )]
     ticket: Option<String>,
     #[schemars(
@@ -522,9 +522,9 @@ fn add(listed: &mut Option<Vec<String>>, reference: &str) {
     }
 }
 
-/// The ticket types attach accepts: those Board reads, so never a
+/// The ticket types attach accepts: the one Board reads, so never a
 /// github/issue/v1, which `github migrate --apply` rewrites as v2.
-const ATTACHED_TICKET_TYPES: [&str; 2] = ["jira/issue/v1", ISSUE_TYPE];
+const ATTACHED_TICKET_TYPES: [&str; 1] = [ISSUE_TYPE];
 
 pub(crate) fn attach(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let asked: AttachInput = PluginError::read_input(PLUGIN, "attach", input)?;

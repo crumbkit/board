@@ -183,7 +183,15 @@ fn the_pages_blocks_make_a_board_with_six_plugins_a_project_a_task_a_question_an
         "{decisions}"
     );
 
-    let about = board(home.path(), &["evals", "about", "--subject", "/topics/wc"]);
+    let about = board(
+        home.path(),
+        &[
+            "evals",
+            "about",
+            "--subject",
+            "/projects/my-first-project.md",
+        ],
+    );
     let evals = about["data"]["output"]["evals"].as_array().unwrap();
     assert_eq!(evals.len(), 1, "{about}");
     assert_eq!(evals[0]["path"], "/evals/wc-last-line", "{about}");

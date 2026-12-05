@@ -535,18 +535,17 @@ fn a_controlled_paths_detail_names_ten_touched_files_and_counts_the_rest() {
 
 #[test]
 fn a_tickets_check_with_types_needs_a_ticket_of_one_of_them() {
-    let list =
-        json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": ["jira/issue/v1"]}]);
-    let mut found = observed(&json!({"tickets": ["/jira/T-1"]}), &[]);
+    let list = json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": ["github/issue/v2"]}]);
+    let mut found = observed(&json!({"tickets": ["/gh/o/r/issues/1"]}), &[]);
     found.ticket_types = vec!["github/issue/v1".to_owned()];
     let check = first(&found, list.clone());
     assert_eq!(check.status, Status::Missing);
     assert_eq!(
         check.detail,
-        "the change references 0 tickets of type jira/issue/v1, and the flow's check ticket \
+        "the change references 0 tickets of type github/issue/v2, and the flow's check ticket \
          needs 1"
     );
-    found.ticket_types = vec!["jira/issue/v1".to_owned()];
+    found.ticket_types = vec!["github/issue/v2".to_owned()];
     assert_eq!(first(&found, list).status, Status::Pass);
 }
 
