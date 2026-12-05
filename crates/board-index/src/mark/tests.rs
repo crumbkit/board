@@ -24,6 +24,7 @@ fn lock(directory: &Path, locked: bool) {
 }
 
 /// Makes the cache root `<cache>/board` and marks it.
+#[cfg(target_os = "macos")]
 fn marked(cache: &Path) {
     let board = cache.join("board");
     std::fs::create_dir_all(&board).unwrap();
