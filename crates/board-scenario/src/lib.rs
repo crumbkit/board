@@ -571,6 +571,10 @@ impl Scenario {
 
     /// Takes an exclusive `flock` on the file at `path`, as a running
     /// process does, and holds it until the file is dropped.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test holds a lock as another process holds it, on the file it is given"
+    )]
     pub fn flocked(&self, path: &str) -> fs::File {
         self.write(path, Item::File(""));
         let file = fs::File::open(self.workdir().join(path)).unwrap();

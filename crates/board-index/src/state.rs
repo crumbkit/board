@@ -7,6 +7,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::Instant;
 
+use crumbkit_durable::Mode;
+
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
 /// its owner can enter, renamed into place so a reader never sees it half
 /// written.
@@ -14,24 +16,28 @@ pub fn write_state(file: &Path, bytes: &[u8]) -> io::Result<()> {
     write_private(file, bytes)
 }
 
-/// Writes `bytes` at `file` with `mode`, through a temporary file in the
-/// same directory renamed into place, and leaves the directory's own mode
-/// as it is, as a file in a shared directory such as `~/Library/LaunchAgents`
-/// needs. A crash before the rename leaves the old file whole.
+/// Writes `bytes` at `file` with `mode` through
+/// `crumbkit_durable::write_atomically`, which syncs the new file, renames
+/// it into place and syncs the directory, so a crash or a power loss leaves
+/// the old bytes or the new ones. It makes the directory when it is missing
+/// and leaves its mode as it is, as a file in a shared directory such as
+/// `~/Library/LaunchAgents` needs.
 #[expect(
     clippy::disallowed_methods,
     reason = "board-index owns the files a plugin keeps outside every board"
 )]
-pub fn replace_file(file: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
-    let directory = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary
-        .as_file()
-        .set_permissions(std::fs::Permissions::from_mode(mode))?;
-    temporary.write_all(bytes)?;
-    temporary.persist(file).map_err(|error| error.error)?;
-    Ok(())
+pub fn replace_file(file: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
+    std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+    write_durably(file, bytes, mode)
+}
+
+/// Replaces `file` with `bytes` through `crumbkit_durable::write_atomically`.
+/// The error has the operating system's kind, and its text gives the
+/// operating system's reason first, such as "Permission denied", as a
+/// warning shows it, then the step that failed and the file.
+pub(crate) fn write_durably(file: &Path, bytes: &[u8], mode: Mode) -> io::Result<()> {
+    crumbkit_durable::write_atomically(file, bytes, mode)
+        .map_err(|error| io::Error::new(error.source.kind(), format!("{}: {error}", error.source)))
 }
 
 /// Appends `line` and a newline to `file`, created readable only by its
@@ -90,17 +96,12 @@ fn private_directory(directory: &Path) -> io::Result<&Path> {
 }
 
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
-/// its owner can enter, renamed into place so a reader never sees it half
-/// written.
+/// its owner can enter, through `crumbkit_durable::write_atomically`, so a
+/// reader, and after a crash or a power loss the file, holds the old bytes
+/// or the new ones.
 fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    let directory = private_directory(file.parent().unwrap_or(Path::new(".")))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary
-        .as_file()
-        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    temporary.write_all(bytes)?;
-    temporary.persist(file).map_err(|error| error.error)?;
-    Ok(())
+    private_directory(file.parent().unwrap_or(Path::new(".")))?;
+    write_durably(file, bytes, Mode::Private)
 }
 
 /// A new directory whose name starts with `prefix` in `parent`, made only

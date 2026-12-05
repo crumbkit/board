@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs::{DirBuilder, OpenOptions, Permissions};
-use std::io::{self, Write as _};
+use std::io;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
@@ -210,12 +210,12 @@ fn directory(file: &Path, reset: bool) -> io::Result<()> {
 )]
 fn tidy(cache: &Path, root: &Path) -> io::Result<()> {
     let directory = board(cache, root);
-    // Renamed into place, so another build never reads it half written.
-    let mut recording = tempfile::NamedTempFile::new_in(&directory)?;
-    recording.write_all(root.as_os_str().as_bytes())?;
-    recording
-        .persist(directory.join("root"))
-        .map_err(|error| error.error)?;
+    // Written atomically, so another build never reads it half written.
+    crate::state::write_durably(
+        &directory.join("root"),
+        root.as_os_str().as_bytes(),
+        crumbkit_durable::Mode::Private,
+    )?;
     let mut older = Vec::new();
     for entry in std::fs::read_dir(&directory)? {
         let path = entry?.path();

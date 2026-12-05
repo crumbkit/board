@@ -32,6 +32,12 @@
   completion, `type add`, serve and ui commands are gone. Board no longer
   guesses a mistyped command or flag: `cat` and underscore spellings of
   global flags are refused as usage errors.
+- Board's machine state files (autosync's launchd agent and status, other
+  plugin state files, the value cache, and the cache's `root` and
+  CACHEDIR.TAG) are synced to disk with their directory when they are
+  replaced, so a power loss leaves the old file or the new one, never an
+  empty or partial one. The lock owner record `board-locks` is written
+  through a temporary file of its own, so two writers never share one.
 
 ## 0.1.12 (2026-12-05)
 

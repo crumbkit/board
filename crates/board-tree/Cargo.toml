@@ -16,13 +16,13 @@ crumbkit-process.workspace = true
 gix.workspace = true
 serde_json.workspace = true
 strsim.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 board-scenario.workspace = true
 proptest.workspace = true
 rustix.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
