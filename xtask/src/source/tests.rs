@@ -26,12 +26,7 @@ fn a_reason_cannot_end_the_attribute_or_fake_an_expect() {
 }
 
 fn run(fixture: &Fixture, max_lines: usize, count: usize) -> [Check; 2] {
-    checks(
-        &fixture.root(),
-        &SourceBudget { max_lines },
-        &ExpectBudget { count },
-    )
-    .unwrap()
+    checks(&fixture.root(), max_lines, count).unwrap()
 }
 
 #[test]

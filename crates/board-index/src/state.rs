@@ -9,8 +9,6 @@ use std::time::Instant;
 
 use crumbkit_durable::Mode;
 
-use crate::server::{private_directory, write_private};
-
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
 /// its owner can enter, renamed into place so a reader never sees it half
 /// written.
@@ -67,8 +65,43 @@ pub fn append_state(file: &Path, line: &str, rotate_above: u64) -> io::Result<()
 }
 
 /// Removes `file`; one already gone is not an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "board-index owns the files a plugin keeps outside every board"
+)]
 pub fn remove_state(file: &Path) -> io::Result<()> {
-    crate::remove_opener(file)
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// A new empty directory in the system's temporary directory, removed when
+/// the value drops, for a process a built-in plugin runs. Soft limit: a
+/// Board that dies on a signal leaves it behind, since it ends before the
+/// value drops; the system's temporary directory is cleaned in time.
+pub fn empty_directory() -> io::Result<tempfile::TempDir> {
+    tempfile::Builder::new().prefix("board-process-").tempdir()
+}
+
+/// Makes `directory` and leaves it enterable only by its owner.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "board-index owns the files a plugin keeps outside every board"
+)]
+fn private_directory(directory: &Path) -> io::Result<&Path> {
+    std::fs::create_dir_all(directory)?;
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    Ok(directory)
+}
+
+/// Writes `bytes` at `file`, readable only by its owner, in a directory only
+/// its owner can enter, through `crumbkit_durable::write_atomically`, so a
+/// reader, and after a crash or a power loss the file, holds the old bytes
+/// or the new ones.
+fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    private_directory(file.parent().unwrap_or(Path::new(".")))?;
+    write_durably(file, bytes, Mode::Private)
 }
 
 /// A new directory whose name starts with `prefix` in `parent`, made only

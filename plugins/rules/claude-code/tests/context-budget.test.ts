@@ -3,13 +3,12 @@ import { expect, test } from 'claude-code/testing'
 import { contextText, parseCheck } from '../hooks/rules'
 import { ITEMS, MAX_WORDS, PER_ITEM_WORDS, measure, overBudget, words } from './context-budget'
 
-// These hold the rules block to lint.toml's [mod_context] budget, measured
+// These hold the rules block to the mod_context budget, measured
 // on five rules of each kind the block lists, as long as a repository's own
 // rules, with a budget that could not read a file, a version rule with a pin
 // behind, a rule with more path patterns than its line shows, an obligation
 // and a described rule that give no patterns and so keep their requirement,
-// and a warning. They also prove how tests/context-budget.ts measures a block, which
-// every mod that adds one keeps an identical copy of.
+// and a warning. They also prove how tests/context-budget.ts measures a block.
 
 const ROOT = '/work/crumbkit'
 const report = (output: object) => JSON.stringify({ schema: 'board/call-report/v2', data: { plugin: 'rules', output } })

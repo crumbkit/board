@@ -62,7 +62,6 @@ impl Board {
             plugins: Plugins {
                 environment: environment.nested_as(&pass, name, root).map_err(refused)?,
                 known: plugins.known,
-                signing: plugins.signing.clone(),
                 leads: plugins.leads || environment.depth().map_err(refused)? == 0,
                 ..*plugins
             },

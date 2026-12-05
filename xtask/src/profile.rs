@@ -2,7 +2,7 @@
 //! `board` in the `profiling` profile, runs it once to warm its index, then
 //! records twenty runs under samply, which opens the Firefox Profiler or,
 //! with `--save`, writes the profile to a file
-//! (docs/architecture/performance/timing.md).
+//! (docs/architecture/performance/budgets.md).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

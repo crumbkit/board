@@ -302,15 +302,6 @@ impl crate::Host for Reading<'_> {
         unreachable!("ensure opens no other board")
     }
 
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&crate::Shown>,
-    ) -> Result<crate::DecideReport, Box<board_model::Refusal>> {
-        unreachable!("ensure asks the owner nothing")
-    }
-
     fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
         unreachable!("ensure syncs nothing")
     }

@@ -1,5 +1,5 @@
 //! The autosync plugin built into Board (plugins/autosync/README.md). It
-//! keeps each board the owner signed a record for in step with its remote,
+//! keeps each board the owner wrote a record for in step with its remote,
 //! one board at a time, and pushes only commits a gitleaks scan passed.
 //! Each capability is listed once in `CAPABILITIES`.
 
@@ -130,8 +130,8 @@ fn output<T: JsonSchema>() -> Value {
 const CAPABILITIES: [Capability; 5] = [
     Capability {
         name: "add",
-        description: "Write the record of a board to keep in step, at /autosync/boards/<name>, \
-            after the owner signs it with Touch ID. The record names the board's directory, its \
+        description: "Write the record of a board to keep in step, at /autosync/boards/<name>. \
+            The record names the board's directory, its \
             branch and every URL it may push to.",
         run: add::add,
         input: input::<add::Input>,
@@ -140,7 +140,7 @@ const CAPABILITIES: [Capability; 5] = [
     },
     Capability {
         name: "run",
-        description: "Sync every board with a signed record, one at a time: check its origins, \
+        description: "Sync every board with a record, one at a time: check its origins, \
             fetch, merge without a conflict, scan exactly the commits to push with gitleaks, and \
             push only a clean scan. With --dry-run it checks each board and changes nothing.",
         run: run::run,

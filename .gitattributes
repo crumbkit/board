@@ -1,3 +1,0 @@
-# The signing vectors are compared byte for byte and by blob id, so git never
-# converts their line endings.
-vectors/** -text

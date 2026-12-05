@@ -1,11 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement } from 'claude-code'
 
-import type { Applied, Checked, Note, Rule, StateBadge, Upgrade } from '../types'
+import type { Checked, Rule, StateBadge } from '../types'
 import type { Configured, Remembered } from './rules'
 import { SLOT, drawsInto, joinBand, keepOneBand } from './band'
 import { toldInFull } from './lines'
-import { UPGRADE_BLOCK, parseApplied, parseUpgrade, shouldApply, unshown, upgradeBlock } from './upgrade'
 import {
   BLOCK,
   REMEMBERED,
@@ -28,17 +27,11 @@ import {
   reminder,
   sections,
   staleText,
-  speedLine,
   stateBadges,
 } from './rules'
 
-// The mod reads the rules plugin and `board upgrade check`. It writes the
-// board through `board upgrade apply`, which the session-start hook runs when
-// check names it on a release build, and through the speed check's run
-// record, which `board timing check --record` writes on its own after the
-// hook returns. Outside the board it
-// keeps the blobs of the notes it has shown in
-// `$XDG_STATE_HOME/board/notes-shown.json`, so each machine shows a note once. It keeps each root's last good check in its own
+// The mod reads the rules plugin and writes nothing to the board. It keeps
+// each root's last good check in its own
 // `$.store`, so a later session starts with those rules at once while a
 // fresh check runs. It shares nothing with other mods but the band, which
 // each mod draws a part of: the session's state badges and the Rules button.
@@ -47,15 +40,10 @@ const checked = atom({ plugin: 'board-rules', key: 'checked' } as const, null as
 const told = atom({ plugin: 'board-rules', key: 'told' } as const, {} as Record<string, string[]>)
 const state = atom({ plugin: 'board-rules', key: 'state' } as const, [] as StateBadge[])
 const sent = atom({ plugin: 'board-rules', key: 'sent' } as const, false as boolean)
-const upgrade = atom({ plugin: 'board-rules', key: 'upgrade' } as const, null as Upgrade | null)
-const upgradeNotes = atom({ plugin: 'board-rules', key: 'upgradeNotes' } as const, [] as Note[])
-const upgradeApplied = atom({ plugin: 'board-rules', key: 'upgradeApplied' } as const, null as Applied | null)
 
 const PATH = '"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
 const CHECK = `PATH=${PATH} exec board --json call rules.check --path .`
 const FOR_PATH = `PATH=${PATH} exec board --json call rules.for-path --path "$1"`
-const UPGRADE = `PATH=${PATH} exec board --json upgrade check < /dev/null`
-const APPLY = `PATH=${PATH} exec board --json upgrade apply < /dev/null`
 // The board that holds the directory names its repository in the listing's summary.
 const WHERE = `PATH=${PATH} exec board --json ls / --limit 1 < /dev/null`
 // A configured badge's command runs with the PATH the board calls use, each
@@ -68,8 +56,6 @@ const PANE = 'board-rules'
 const TIMEOUT_MS = 5000
 // The session-start check runs on past the start, and is stopped after this.
 const CHECK_MS = 120_000
-// The hook runs apply only when at least this long is left of CHECK_MS.
-const APPLY_LEAST_MS = 10_000
 // A configured badge's command gets this long, once, as the session starts.
 const BADGE_MS = 2000
 
@@ -143,17 +129,6 @@ async function readState($: EngineInterface, cwd: string, root: string): Promise
   return board
 }
 
-/** Starts the speed check detached; a check that cannot start is logged and changes nothing else. */
-async function speed($: EngineInterface, root: string) {
-  try {
-    // The desktop app names this session's `local_` id, the form questions use.
-    const host = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-    await $.process.run(['/bin/sh', '-c', speedLine(PATH, host)], { cwd: root, timeoutMs: TIMEOUT_MS })
-  } catch (error) {
-    $.ui.log(`board: the speed check did not start: ${String(error)}`, { to: 'debug' })
-  }
-}
-
 /** The rules the block or a later check's row gives in full. */
 const toldBy = (answer: Checked | null) => (answer?.kind === 'read' ? toldInFull(answer.rules) : [])
 
@@ -164,78 +139,6 @@ async function check($: EngineInterface, root: string): Promise<Checked | null> 
     return parseCheck(root, ran.exitCode, ran.stdout, ran.stderr)
   } catch (error) {
     return { kind: 'failed', root, code: 'not run', message: String(error) }
-  }
-}
-
-// The shown file keeps at most this many blobs, the newest last.
-const SHOWN_KEPT = 200
-
-/** The file of the notes this machine has shown: `$XDG_STATE_HOME/board/notes-shown.json`, or under `~/.local/state`. */
-async function shownFile($: EngineInterface) {
-  const xdg = await $.env.get('XDG_STATE_HOME')
-  return `${xdg !== undefined && xdg !== '' ? xdg : `${(await $.env.get('HOME')) ?? ''}/.local/state`}/board/notes-shown.json`
-}
-
-/** The blobs of the notes this machine has shown; none when the file is missing or unreadable. */
-async function shownBlobs($: EngineInterface): Promise<string[]> {
-  try {
-    const file = await shownFile($)
-    if (!(await $.fs.exists(file))) return []
-    const value: unknown = JSON.parse(await $.fs.read(file))
-    return Array.isArray(value) ? value.filter((blob): blob is string => typeof blob === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-/** Runs `upgrade apply` at the root for at most `timeoutMs`, and reads what it did. */
-async function runApply($: EngineInterface, root: string, timeoutMs: number): Promise<Applied> {
-  try {
-    const ran = await $.process.run(['/bin/sh', '-c', APPLY], { cwd: root, timeoutMs })
-    return parseApplied(ran.exitCode, ran.stdout)
-  } catch (error) {
-    return { kind: 'failed', code: 'not run', message: String(error) }
-  }
-}
-
-/**
- * Runs `upgrade check` at the root, then `upgrade apply` when check names it
- * on a release build and enough of CHECK_MS is left, and keeps their answers
- * and the notes this machine has not shown. When the first message has gone,
- * the block follows as one hidden row.
- */
-async function checkUpgrade($: EngineInterface, root: string) {
-  const started = await $.clock.now()
-  let answer: Upgrade
-  try {
-    const ran = await $.process.run(['/bin/sh', '-c', UPGRADE], { cwd: root, timeoutMs: CHECK_MS })
-    answer = parseUpgrade(ran.exitCode, ran.stdout)
-  } catch (error) {
-    answer = { kind: 'failed', code: 'not run', message: String(error) }
-  }
-  const left = CHECK_MS - ((await $.clock.now()) - started)
-  const applied = shouldApply(answer) && left >= APPLY_LEAST_MS ? await runApply($, root, left) : null
-  const notes = unshown(answer, await shownBlobs($))
-  if (await read($, sent)) {
-    const block = upgradeBlock(answer, notes, applied)
-    if (block === null) return
-    await markShown($, block.shown)
-    await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: block.text }] } })
-    return
-  }
-  await update($, upgradeNotes, () => notes)
-  await update($, upgradeApplied, () => applied)
-  await update($, upgrade, () => answer)
-}
-
-/** Adds the blobs of `notes` to the shown file; a file that cannot be written is logged. */
-async function markShown($: EngineInterface, notes: Note[]) {
-  if (notes.length === 0) return
-  try {
-    const blobs = [...(await shownBlobs($)), ...notes.map(note => note.blob)]
-    await $.fs.write(await shownFile($), JSON.stringify([...new Set(blobs)].slice(-SHOWN_KEPT)))
-  } catch (error) {
-    $.ui.log(`board: the shown notes could not be written: ${String(error)}`, { to: 'debug' })
   }
 }
 
@@ -282,7 +185,7 @@ async function settle($: EngineInterface, root: string, answer: Checked | null) 
   await update($, told, all => ({ ...all, '': [...(all[''] ?? []), ...toldBy(answer)] }))
 }
 
-/** Checks the root, its upgrade and the badges, keeps them for the session, and remembers a good check. */
+/** Checks the root and the badges, keeps them for the session, and remembers a good check. */
 async function refresh($: EngineInterface, cwd: string, root: string) {
   const [answer, board] = await Promise.all([
     check($, root).then(async answer => {
@@ -290,7 +193,6 @@ async function refresh($: EngineInterface, cwd: string, root: string) {
       return answer
     }),
     readState($, cwd, root),
-    checkUpgrade($, root),
   ])
   if (answer === null) await remember($, root, null)
   else if (answer.kind === 'read') await remember($, root, { at: await $.clock.now(), rules: answer.rules, board })
@@ -345,7 +247,6 @@ export const register: Register = on => {
           .finally(resolve)
       })
     })
-    await speed($, root)
     if (remembered === null) {
       let timer: { cancel: () => void } | undefined
       const waited = new Promise<void>(resolve => {
@@ -369,15 +270,9 @@ export const register: Register = on => {
     const answer = await read($, checked)
     await update($, told, all => ({ ...all, '': toldBy(answer) }))
     const text = answer === null ? null : contextText(answer)
-    const upgraded = await read($, upgrade)
-    const notes = await read($, upgradeNotes)
-    const built = upgraded === null ? null : upgradeBlock(upgraded, notes, await read($, upgradeApplied))
-    if (built !== null) await markShown($, built.shown)
-    const upgradeText = built?.text ?? null
-    const blocks = context.blocks.filter(b => b.name !== BLOCK && b.name !== UPGRADE_BLOCK)
-    if (text !== null) blocks.push({ name: BLOCK, text })
-    if (upgradeText !== null) blocks.push({ name: UPGRADE_BLOCK, text: upgradeText })
-    if (text === null && upgradeText === null) return context
+    if (text === null) return context
+    const blocks = context.blocks.filter(b => b.name !== BLOCK)
+    blocks.push({ name: BLOCK, text })
     return { ...context, blocks }
   })
 

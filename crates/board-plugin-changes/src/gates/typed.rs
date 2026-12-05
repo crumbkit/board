@@ -63,17 +63,6 @@ impl<'a> Meant<'a> {
         }
     }
 
-    /// What the option of `question` whose id is `choice` means, reading
-    /// the question's version from its own `$type`, as a round reads a
-    /// record it fetched whole.
-    pub(crate) fn of_body(question: &'a Map<String, Value>, choice: Option<&str>) -> Self {
-        let kind = question
-            .get("$type")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        Self::of(kind, question, choice)
-    }
-
     /// Every path these fields name, each once, in the order named.
     pub(crate) fn paths(&self) -> Vec<&'a str> {
         let mut found: Vec<&str> = Vec::new();
@@ -102,17 +91,18 @@ pub(crate) fn meant<'a>(observed: &'a Observed, answer: &Map<String, Value>) -> 
     Meant::of(kind, asked, answer.get("choice").and_then(Value::as_str))
 }
 
-/// Whether the signature that covers the record at `holder` binds the
-/// record at `path`, so an edit of that record stops the holder counting.
+/// Whether the answer or decision at `holder` names the record at `path`
+/// in one of its typed fields, so the holder counts for that record.
 pub(crate) fn binds(observed: &Observed, holder: &str, path: &str) -> bool {
     (observed.bound.get(holder)).is_some_and(|bound| bound.contains(path))
 }
 
-/// Whether the signature that covers the record at `holder` binds `path`,
-/// a ref to a record of type `kind`, where a round binds records of that
-/// type by their content; a ref of any other type is bound by path only.
+/// Whether the answer or decision at `holder` counts for `path`, a ref to a
+/// record of type `kind`. A ref of a type that `labelled::binds_type`
+/// lists counts only when one of the holder's typed fields names `path`; a
+/// ref of any other type counts by path alone.
 pub(crate) fn binds_ref(observed: &Observed, holder: &str, kind: &str, path: &str) -> bool {
-    !crate::round::binds_type(kind) || binds(observed, holder, path)
+    !super::labelled::binds_type(kind) || binds(observed, holder, path)
 }
 
 /// The id of the revision of the change's plan `path` names exactly: the

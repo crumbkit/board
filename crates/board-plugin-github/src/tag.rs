@@ -37,10 +37,6 @@ pub(crate) struct TagInput {
     /// The tag's message.
     #[schemars(length(min = 1))]
     message: String,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// The tag made: `sent` is its page on GitHub, `object` the tag object's
@@ -66,7 +62,6 @@ pub(crate) fn tag(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         name,
         target,
         message,
-        ask_owner,
     } = PluginError::read_input("github", "tag", input)?;
     let place = origin(host)?;
     let (tagger_name, tagger_email) = tagger(host, &place.top)?;
@@ -113,7 +108,7 @@ pub(crate) fn tag(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
         ("tag.tagger_email".to_owned(), tagger_email.clone()),
         ("tag.target".to_owned(), target.clone()),
     ]);
-    let passed = place.check_asking("tag", &parts, ask_owner == Some(true))?;
+    let passed = place.check("tag", &parts)?;
     let body = json!({
         "tag": name,
         "message": message,

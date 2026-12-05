@@ -105,7 +105,7 @@ fn manifest() -> Value {
     let mut adopt = capability(
         "adopt",
         "Give existing Markdown files the handoff frontmatter where they lie, keeping each body \
-         byte for byte; the newest handoff per subject and role becomes current. --dry-run only \
+         byte for byte; the newest handoff per subject and role becomes current. --dry_run only \
          prints.",
         schema_of::<adopt::Input>(settings()),
         schema_of::<adopt::Output>(settings().for_serialize()),

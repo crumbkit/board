@@ -5,15 +5,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use board_model::{
-    CapabilityName, Fields, LogicalPath, Order, PluginName, RecordId, RecordType, Refusal, Source,
+    CapabilityName, Fields, LogicalPath, PluginName, RecordId, RecordType, Refusal, Source,
 };
 use board_plugin::child::{Exited, ProcessError};
-use board_plugin::{CallReport, Manifest, Signers, Target};
+use board_plugin::{CallReport, Manifest, Target};
 pub use board_tree::Origin;
 use serde_json::Value;
 
 use crate::Located;
-use crate::effects::{DecideReport, OwnerWriteError, Shown, SignOrderError, VerifyOrderError};
 use crate::known::{self, KnownBoards};
 use crate::mount::{MountError, MountUpdateReport};
 use crate::put::{PutError, PutReport};
@@ -112,8 +111,8 @@ pub trait Host {
         paths: &[LogicalPath],
     ) -> Result<Vec<Result<GetReport, ReadError>>, ReadError>;
     /// Writes `lines`, each one line of `board put --batch`, as that
-    /// command does under `BOARD_PLUGIN`: every line checked, the effects
-    /// check run as the plugin, and one commit or nothing.
+    /// command does under `BOARD_PLUGIN`: every line checked, the owner's
+    /// paths checked as the plugin's, and one commit or nothing.
     fn put(&self, lines: &[Value]) -> Result<PutReport, PutError>;
     /// Writes `lines` as [`Host::put`] does, with the trailer
     /// `Board-Bulk: <reason>` that `bulk` gives on its commit. A host that
@@ -165,27 +164,6 @@ pub trait Host {
     /// run reads a mount at a checkout, because `--checkout` names a mount
     /// of the board this run opened and no other.
     fn board(&self, elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>>;
-    /// Whether the plugin may run `capability`, `<plugin>.<capability>`, at `path`,
-    /// showing `shown`, as `board decide` answers under `BOARD_PLUGIN`: the
-    /// owner's signed approval admits it, their refusal refuses it, and with
-    /// no answer the pending effect is written in the personal board and
-    /// it is refused as asked.
-    fn decide(
-        &self,
-        capability: &str,
-        path: &LogicalPath,
-        shown: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>>;
-    /// As [`Host::decide`], but with no answer it writes no pending effect and
-    /// returns `None`. The default says no answer, for a host with no owner.
-    fn decided(
-        &self,
-        _capability: &str,
-        _path: &LogicalPath,
-        _shown: Option<&Shown>,
-    ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        Ok(None)
-    }
     /// Syncs this host's board as `board sync` does, or as `board sync
     /// --no-push` without `push`, within `deadline`: it waits for the board
     /// lock no longer than `board sync` does, and git still fetching or
@@ -340,51 +318,10 @@ pub trait Host {
             None => Ok(()),
         }
     }
-    /// Shows the owner `order`'s statement through the signer, with 10
-    /// minutes to read it and touch the sensor, and returns their armored
-    /// signature once it verifies as `verify_order` checks it. Without one
-    /// it says why: the owner asked for changes, with their words, or
-    /// cancelled; there is no signer; or the signer failed. Only Board's own
-    /// host signs; any other refuses with [`SignOrderError::NotOffered`].
-    fn sign_order(&self, _order: &Order) -> Result<String, SignOrderError> {
-        Err(SignOrderError::NotOffered)
-    }
-    /// `owner`, when Board's allowed signers file, or else the attention
-    /// file with an `orders::signers::legacy` warning, admits the key whose
-    /// `signature` of `order`'s statement verifies, or why not. Only Board's
-    /// own host verifies; any other refuses with `NotOffered`.
-    fn verify_order(&self, _order: &Order, _sig: &str) -> Result<&'static str, VerifyOrderError> {
-        Err(VerifyOrderError::NotOffered)
-    }
-    /// Board's allowed signers file with the attention file's keys merged in
-    /// for orders, read and never written; only Board's own host reads them.
-    fn order_signers(&self) -> Result<Signers, VerifyOrderError> {
-        Err(VerifyOrderError::NotOffered)
-    }
     /// Each board the known boards file lists. A host with no known boards
     /// file, such as a test's, lists none.
     fn known_boards(&self) -> Vec<PathBuf> {
         Vec::new()
-    }
-    /// Shows the owner the statement of their put of `record` at `path` in
-    /// the personal board through the signer, and returns their armored
-    /// signature once it verifies against the allowed signers file. A
-    /// record a plugin trusts only with this signature carries it beside
-    /// these fields. Only Board's own host signs; any other refuses with
-    /// [`OwnerWriteError::NotOffered`].
-    fn sign_owner_write(&self, _path: &str, _record: &Value) -> Result<String, OwnerWriteError> {
-        Err(OwnerWriteError::NotOffered)
-    }
-    /// Checks that `signature` is the owner's signature of their put of
-    /// `record` at `path` in the personal board. Only Board's own host
-    /// verifies; any other refuses with [`OwnerWriteError::NotOffered`].
-    fn verify_owner_write(
-        &self,
-        _path: &str,
-        _record: &Value,
-        _signature: &str,
-    ) -> Result<(), OwnerWriteError> {
-        Err(OwnerWriteError::NotOffered)
     }
 }
 
@@ -527,31 +464,6 @@ impl Host for Hosted<'_> {
         }))
     }
 
-    fn decide(
-        &self,
-        capability: &str,
-        path: &LogicalPath,
-        shown: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        self.memo.forget();
-        (self
-            .asking(capability)?
-            .decide_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
-    }
-
-    fn decided(
-        &self,
-        capability: &str,
-        path: &LogicalPath,
-        shown: Option<&Shown>,
-    ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        (self
-            .asking(capability)?
-            .decided_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
-    }
-
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {
         self.memo.forget();
         self.board.sync(push, deadline)
@@ -622,60 +534,8 @@ impl Host for Hosted<'_> {
         }
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Hosted::sign_order is the one caller of the effects module's order signer"
-    )]
-    fn sign_order(&self, order: &Order) -> Result<String, SignOrderError> {
-        let root = self.board.repository().path();
-        crate::effects::sign_order(&self.plugins.signing, root, order)
-    }
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Hosted::verify_order is the one caller of the effects module's order verifier"
-    )]
-    fn verify_order(
-        &self,
-        order: &Order,
-        signature: &str,
-    ) -> Result<&'static str, VerifyOrderError> {
-        let signing = &self.plugins.signing;
-        let signer = crate::effects::verify_order(signing, order, signature)?;
-        crate::effects::legacy(signing, &signer).inspect(|warning| self.warn(warning));
-        Ok(signer.principal)
-    }
-
-    fn order_signers(&self) -> Result<Signers, VerifyOrderError> {
-        crate::effects::order_signers(&self.plugins.signing)
-    }
-
     fn known_boards(&self) -> Vec<PathBuf> {
         self.plugins.known.map_or_default(KnownBoards::boards)
-    }
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Hosted::sign_owner_write is the one caller of the effects module's write signer"
-    )]
-    fn sign_owner_write(&self, path: &str, record: &Value) -> Result<String, OwnerWriteError> {
-        // A credential in the record or its path refuses before the statement.
-        self.board.refuse_signed_credential(path, record)?;
-        let root = self.board.repository().path();
-        crate::effects::sign_owner_write(&self.plugins.signing, root, path, record)
-    }
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Hosted::verify_owner_write is the one caller of the effects module's write verifier"
-    )]
-    fn verify_owner_write(
-        &self,
-        path: &str,
-        record: &Value,
-        signature: &str,
-    ) -> Result<(), OwnerWriteError> {
-        crate::effects::verify_owner_write(&self.plugins.signing, path, record, signature)
     }
 }
 

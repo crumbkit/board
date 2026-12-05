@@ -416,21 +416,6 @@ board check /symlinked
   fails with board::json::parse
   hint
 
-board check /ui/invalid
-  fails with board::ui::slot_invalid
-  run board ui kinds --long --json
-    exits 0
-
-board check /ui/mismatch
-  fails with board::ui::slot_mismatch
-  run board get /ui/view
-    exits 0
-
-board check /ui/unknown
-  fails with board::ui::unknown_kind
-  run board ui kinds
-    exits 0
-
 board check /mount/m/A
   fails with board::path::case_collision
   hint
@@ -628,24 +613,8 @@ board put --batch
   fails with board::put::invalid
   hint
 
-board put /projects/new
-  fails with board::ui::unknown_kind
-  run board ui kinds
-    exits 0
-
-board ui open /projects/p
-  fails with board::ui::not_a_binding
-  run board ls /bindings
-    fails with board::path::not_found
-    run board ls /
-      exits 0
-
-board type add lr/project/v1
-  fails with board::schema::differs
-  hint
-
-board type add board/note/v1
-  fails with board::schema::invalid
+board plugin enable tasks (with BOARD_PLUGIN=tasks)
+  fails with board::settings::from_plugin
   hint
 
 board put --new
@@ -798,8 +767,6 @@ board tk due
 
 board call journal.due
   fails with board::plugin::schema_differs
-  run board upgrade apply
-    exits 0
   run board plugin enable journal
     exits 0
 
@@ -861,49 +828,6 @@ board rm board://acme/team-board/projects/zz --ignore-unmatch
 
 board get board://acme/team-board/projects/p
   fails with board::uri::ambiguous
-  hint
-
-board uri /projects/p
-  fails with board::uri::no_remote
-  hint
-
-board answer 0000000000000000000000000000000000000000000000000000000000000000 refuse
-  fails with board::settings::not_found
-  run board --personal ls /effects/pending
-    exits 0
-
-board answer 8ad7c232a7b9636598d29eb351cb4c2597255d96dbc5403b535d5f055a6d20fd approve --signature empty.sig
-  fails with board::settings::unsigned
-  hint
-
-board answer 9a44d25ced5cd0ddd2c346de95bdde8f0d3441a73bf9106a8448172d7846e82c refuse (with BOARD_PLUGIN=tasks)
-  fails with board::settings::from_plugin
-  hint
-
-board decide --capability review.comment --path /y (with BOARD_PLUGIN=tasks)
-  fails with board::settings::no_personal
-  run board init --personal
-    fails with board::settings::from_plugin
-    hint
-
-board decide --capability review.comment --path /y (with BOARD_PLUGIN=tasks)
-  fails with board::config::invalid
-  hint
-
-board decide --capability review.comment --path /y --text missing.txt
-  fails with board::cli::usage
-  hint
-
-board decide --capability review.comment --path /y --record list.txt
-  fails with board::record::not_a_record
-  hint
-
-board decide --capability review.comment --path /y --record open.txt
-  fails with board::json::parse
-  hint
-
-board decide --capability review.comment --path /y --text latin1.txt
-  fails with board::json::not_utf8
   hint
 
 board sync
@@ -982,12 +906,7 @@ board check /projects/p
 
 board put /.board/board
   fails with board::config::board_id_changed
-  run board id show
-    exits 0
-
-board uri --by-id /projects/p
-  fails with board::uri::no_board_id
-  run board id show --apply
+  run board get /.board/board
     exits 0
 
 board plugin check --name absent
@@ -1035,6 +954,7 @@ board plugin run --name deep --capability go
   hint
 
 codes that no start provokes:
+  board::schema::differs: only a line of `put --batch` gives it, and the batch then refuses as a whole with board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code
   board::id::exhausted: every fresh id must already be held, and ids come from the system's random source; board-ops/src/put/tests/id.rs draws fixed ids
   board::attachment::missing: the store must lose an object between the put and the fetch; board-ops/src/attachment/tests.rs removes one
   board::attachment::mismatch: the store must hold other bytes under the digest between the put and the fetch; board-ops/src/attachment/tests.rs alters one
@@ -1043,8 +963,6 @@ codes that no start provokes:
   board::config::board_too_old: the running Board must be older than the board's min_board, by version or by build date, which is a build from source's only gate; board-ops/src/version/tests.rs names an older version and date
   board::config::min_board_unreadable: the board's min_board must be a value this Board cannot read, which a newer Board wrote; board-ops/src/version/tests.rs reads a key and a form it does not know
   board::plugin::schema_newer: the board's schema must be stamped with a release newer than the running Board, and the fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and board-ops/src/enable/tests.rs stamp a newer release
-  board::upgrade::release_unreachable: upgrade check must fail to reach github.com with no cache under 7 days old; board-ops/src/upgrade/tests.rs asks offline
-  board::upgrade::machine_unnamed: every source of the machine label must name nothing, and scutil and hostname answer on every Mac; board-ops/src/upgrade/tests.rs applies with no label
   board::put::head_moved: HEAD must move in the middle of a put; board-tree/src/tests/commits.rs moves it between staging and commit
   board::plugin::code_exists: Board must ship starlark code for a built-in plugin, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one and copies it twice
   board::plugin::run_customised: the board's copy must customise a built-in plugin that ships starlark code, and no built-in plugin does; board-cli/src/tests/plugin_starlark.rs registers one, copies it and runs the copy
@@ -1056,19 +974,10 @@ codes that no start provokes:
   board::sync::kept: a file must be edited inside the sync's integrate step, between its check and its write; board-ops/src/sync/tests.rs holds the write at an earlier file with a FIFO
   board::sync::busy: a second sync must start while the first holds sync.lock; board-ops/src/sync/tests.rs holds a fetch open
   board::plugin::timeout: the CLI's 30-second plugin limit is too slow for a test; board-ops/src/call/tests.rs uses a 500 ms limit
-  board::ui::open_failed: ui open must fail to start a server or a browser, and a test must not start one; board-serve/src/tests.rs pairs a binary that cannot start with a running server
   board::sync::other_branch: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
   board::sync::staged: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
   board::sync::conflicted: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
   board::sync::held: only a guarded sync, which the autosync plugin asks for, refuses with it; board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted
-  board::serve::host: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::origin: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::token: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::code_unknown: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::code_used: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::code_expired: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::unknown_route: the server gives it to an HTTP request, never to a command line; board-serve/src/tests.rs pairs each refused request with an admitted twin
-  board::serve::failed: serve fails only when the system refuses a port, a file or random bytes; board-serve/src/tests.rs runs the server
   board::plugin::former_name: a call prints it as a warning beside its output and refuses nothing; board-cli/src/tests/aliases.rs runs a former name and the plugin's own name
   board::cache::unmarked: a run prints it as a warning and refuses nothing; board-cli/src/tests.rs runs ls under an unwritable cache root and a writable one
   board::rm::referenced_softly: rm prints it as a warning as it removes, and refuses nothing; board-cli/src/tests/removing.rs removes a record a Markdown link names and one nothing names
@@ -1076,7 +985,5 @@ codes that no start provokes:
   board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
-  board::settings::asked: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
-  board::settings::refused: its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again
 
 codes whose recoveries the check did not follow, because no declared code spells them: 0

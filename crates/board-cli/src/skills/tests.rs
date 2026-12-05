@@ -505,9 +505,8 @@ fn plugins_must_each_be_known_and_name_at_least_one_and_one_with_no_skill_select
     }
 }
 
-/// A skill names its plugin by the directory that ships it, which may be a
-/// built-in plugin's former name, as plugins/attention/ ships the orders
-/// plugin's skill until Board drops the name attention.
+/// A skill names its plugin by the directory that ships it, which is a
+/// built-in plugin's name or one of its former names.
 #[test]
 fn every_embedded_skills_plugin_is_built_in() {
     let built_in: BTreeSet<String> = (board_plugins::BUILT_IN.0.iter())

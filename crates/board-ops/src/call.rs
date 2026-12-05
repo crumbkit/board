@@ -199,7 +199,6 @@ impl Board {
             plugins: Plugins {
                 environment: environment.nested(chosen, root)?,
                 known: plugins.known,
-                signing: plugins.signing.clone(),
                 // This Board leads its plugins' groups, and the built-in
                 // runs in it, so a process plugin it calls leads its own.
                 leads: plugins.leads || environment.depth()? == 0,

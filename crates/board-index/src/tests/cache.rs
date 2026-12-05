@@ -73,7 +73,7 @@ fn creating_an_index_deletes_a_cache_directory_whose_recorded_root_is_gone() {
 }
 
 #[test]
-fn creating_an_index_keeps_the_timing_logs_beside_a_cache_directory_it_deletes() {
+fn creating_an_index_keeps_the_files_beside_a_cache_directory_it_deletes() {
     let cache = tempfile::tempdir().unwrap();
     let other = cache.path().join("board/other");
     put(&other.join("root"), b"/no/such/board");

@@ -14,6 +14,12 @@ pub(crate) struct Output {
 }
 
 impl Output {
+    /// This output with `note` before what it printed on stderr.
+    pub(crate) fn noted(mut self, note: &str) -> Self {
+        self.stderr.splice(0..0, note.bytes());
+        self
+    }
+
     /// This output, with a warning on stderr for each board the run wrote,
     /// the root, one through a mount, the personal board or one a hosted
     /// plugin opened, whose `min_board` names a build date that this build,

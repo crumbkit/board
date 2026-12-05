@@ -20,15 +20,12 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
     ("ls", &[], &[]),
     ("log", &[], &[]),
     ("refs", &[], &["/projects/p"]),
-    ("uri", &[], &["/projects/p"]),
     ("put", &[], &["/tasks/a"]),
     ("rm", &[], &["/tasks/a"]),
     ("sync", &[], &[]),
     ("mount add", &[], &["/team", "~/team-board"]),
     ("mount update", &[], &["/vendor/lib"]),
     ("repo add", &[], &["crumbkit/board"]),
-    ("id find", &[], &["01h8xgjwbwbkphmq0aqfj1kzy6"]),
-    ("id show", &[], &[]),
     ("plugin list", &[], &[]),
     ("plugin find", &[], &[]),
     ("plugin enable", &[], &["tasks"]),
@@ -39,40 +36,14 @@ const LINES: &[(&str, &[&str], &[&str])] = &[
         &["--name", "count", "--capability", "count"],
         &[],
     ),
-    ("type add", &[], &["notes/note/v1"]),
     ("call", &[], &["tasks.available"]),
-    (
-        "decide",
-        &["--capability", "review.comment", "--path", "/reviews/r1"],
-        &[],
-    ),
-    (
-        "answer",
-        &[],
-        &[
-            "4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a",
-            "approve",
-        ],
-    ),
     ("query", &[], &["SELECT 1"]),
     ("search", &[], &["budget"]),
-    ("about", &[], &["board"]),
-    ("where", &[], &["decision"]),
-    ("serve", &[], &[]),
-    ("ui kinds", &[], &[]),
-    ("ui template", &[], &["markdown"]),
-    ("ui open", &[], &["/bindings/review"]),
-    ("upgrade check", &[], &[]),
-    ("upgrade apply", &[], &[]),
     ("skills install", &[], &[]),
     ("skills list", &[], &[]),
-    ("completion install", &[], &[]),
-    ("completion check", &[], &[]),
-    ("completion print", &[], &[]),
     ("commands list", &[], &[]),
     ("schemas list", &[], &[]),
     ("schemas show", &[], &["board/check-report/v2"]),
-    ("timing check", &[], &[]),
 ];
 
 /// The leaves whose JSON already holds every field, because they print
@@ -84,36 +55,21 @@ const WHOLE: &[&str] = &[
     "get",
     "ls",
     "refs",
-    "uri",
     "put",
     "rm",
     "sync",
     "mount add",
     "mount update",
     "repo add",
-    "id find",
-    "id show",
     "plugin list",
     "plugin find",
     "plugin enable",
     "plugin copy",
     "plugin check",
     "plugin run",
-    "type add",
     "call",
-    "decide",
-    "answer",
     "query",
     "search",
-    "about",
-    "where",
-    "serve",
-    "ui template",
-    "ui open",
-    "upgrade check",
-    "upgrade apply",
-    "completion print",
-    "timing check",
 ];
 
 /// The command line of the leaf at `path` as a program builds it: the
@@ -203,7 +159,6 @@ fn commands_list_runs_outside_a_board_and_lists_every_command_with_its_effects()
     assert_eq!(effect("board put"), (false, true));
     assert_eq!(effect("board rm"), (false, true));
     assert_eq!(effect("board call"), (false, true));
-    assert_eq!(effect("board type add"), (false, false));
     let grouped = (crate::render::GOALS.goals().iter()).flat_map(crumbkit::help::Goal::commands);
     let mut grouped: Vec<&str> = grouped.copied().collect();
     grouped.sort_unstable();

@@ -908,7 +908,7 @@ fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
     let unagreed = brief(&board);
     assert_eq!(unagreed["mockups"], json!([MOCKUP]), "{unagreed}");
     let detail = format!(
-        "these mockups have neither an attached plans/decision/v1 the owner signed whose \
+        "these mockups have neither an attached plans/decision/v1 from the owner whose \
          decides names a version of them, nor an attached answer from the owner whose chosen \
          option's refs name one: {MOCKUP}"
     );
@@ -916,8 +916,6 @@ fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
     assert!(spent(&unagreed) <= BRIEF_WORDS, "{unagreed}");
     board.write("decisions/ux.json", &agreeing(&board));
     board.call("attach", &json!({"path": CHANGE, "ref": "/decisions/ux"}));
-    assert_eq!(not_agreed(&brief(&board)), Some(json!(detail)));
-    board.sign(&["/decisions/ux"]);
     let agreed = brief(&board);
     assert_eq!(agreed["mockups"], json!([MOCKUP]), "{agreed}");
     assert_eq!(not_agreed(&agreed), None, "{agreed}");

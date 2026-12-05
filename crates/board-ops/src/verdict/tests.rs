@@ -224,25 +224,6 @@ fn a_pointer_and_boards_own_types_are_admitted_without_a_schema_and_their_broken
 }
 
 #[test]
-fn an_effects_record_is_admitted_without_a_schema_and_its_twin_with_a_bad_field_is_refused() {
-    let seen = r#"{"$type": "board/seen/v1", "effect": "sha256:0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a", "answer": "approve"}"#;
-    assert_eq!(code(Role::Json, seen), None);
-    assert_eq!(
-        code(Role::Json, &seen.replace("approve", "yes")),
-        Some(Code::RecordInvalid)
-    );
-    let effect = r#"{"$type": "board/effect/v1", "board": "/b", "plugin": "tasks", "op": "put", "path": "/x"}"#;
-    assert_eq!(code(Role::Json, effect), None);
-    assert_eq!(
-        code(
-            Role::Json,
-            &effect.replace("\"path\"", "\"authority\": \"ask\", \"path\"")
-        ),
-        Some(Code::RecordInvalid)
-    );
-}
-
-#[test]
 fn plain_json_is_not_a_record_and_its_typed_twin_is_admitted() {
     let plain = record(Role::Json.classify(Some(b"{}")), |_| {
         Err(SchemaFound::Missing)

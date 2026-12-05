@@ -83,7 +83,7 @@ checked-out branch, with `repo` absolute unless it starts with `~/`.
 `board mount update` advances `commit`, which Board reads, to what `follow`
 names. A URL is `board::mount::remote_unsupported`. A mount's `repo` is a
 local path, read from `~/` or relative to the board; without a clone it
-degrades to `board::mount::repo_missing` until M8 (PLAN.md) adds remotes.
+degrades to `board::mount::repo_missing`.
 
 A pointer at `dir/name.json` makes `/dir/name` its point: resolution continues
 through it. Only a plain `.json` record file is a pointer; a schema under

@@ -1,9 +1,7 @@
 //! A plugin run gives its child's exit within its limits, stops the
-//! processes its scope names, and stops on signals when asked.
+//! processes its scope names.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
-use std::sync::atomic::Ordering;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -207,80 +205,4 @@ fn a_plugin_run_in_a_group_leads_its_own_and_one_run_as_a_process_stays_in_board
     };
     assert_ne!(group, shell_pid);
     assert_eq!(group, rustix::process::getpgrp().as_raw_nonzero().get());
-}
-
-/// Set in the child this test starts, which stops on signals and then
-/// never stops, as a command stuck before it checks the flag would.
-const CHILD: &str = "BOARD_PLUGIN_STUCK_CHILD";
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the child writes to stdout, the only way to show the test what a signal did"
-)]
-fn stuck_child() {
-    let stop = stop_on_signals().unwrap();
-    let mut out = std::io::stdout().lock();
-    writeln!(out, "ready").unwrap();
-    out.flush().unwrap();
-    while !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    writeln!(out, "stopping").unwrap();
-    out.flush().unwrap();
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-    }
-}
-
-#[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test starts itself as a child process that writes to stdout, the only way to show what a signal does to a process"
-)]
-fn a_first_signal_sets_the_flag_and_a_second_exits_a_process_stuck_before_it_checks_it() {
-    if std::env::var_os(CHILD).is_some() {
-        stuck_child();
-    }
-    for signal in [Signal::INT, Signal::TERM, Signal::HUP] {
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "process::tests::a_first_signal_sets_the_flag_and_a_second_exits_a_process_stuck_before_it_checks_it",
-                "--exact",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let pid = Pid::from_child(&child);
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut wait_for = |wanted: &str| {
-            let found = lines
-                .by_ref()
-                .map_while(Result::ok)
-                .any(|line| line == wanted);
-            assert!(found, "{signal:?}: the child never printed {wanted}");
-        };
-        wait_for("ready");
-        kill_process(pid, signal).unwrap();
-        wait_for("stopping");
-        std::thread::sleep(Duration::from_millis(200));
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "{signal:?}: the first signal exited the process"
-        );
-        kill_process(pid, signal).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if Instant::now() > deadline {
-                let _ = child.kill();
-                panic!("{signal:?}: the second signal did not exit the process");
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        assert_eq!(status.code(), Some(1), "{signal:?}: {status}");
-    }
 }

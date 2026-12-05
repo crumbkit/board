@@ -24,7 +24,7 @@ pub(crate) struct ClaimInput {
     #[schemars(
         length(min = 1),
         description = "Who holds the task, as one text in place of session, program, person and \
-                       agent, read as the shapes migration reads an old owner: a local_ id in it \
+                       agent, read as Board reads an owner written as text: a local_ id in it \
                        is the session, Codex or Claude the program, the owner's own name the person, \
                        and the text the agent's name."
     )]
@@ -109,8 +109,7 @@ pub(crate) fn claim(host: &dyn Host, input: &Value) -> Result<Value, PluginError
 
 /// The owner that `owner` or the parts `[session, program, person, agent]`
 /// name, or none when they name nobody. `owner` is the one text a released
-/// Board took, read as [`Actor::from_text`] reads it, so it names the owner
-/// the shapes migration made of the same text. It is refused beside any
+/// Board took, read as [`Actor::from_text`] reads it. It is refused beside any
 /// part, since the two would name the owner twice.
 pub(crate) fn owner(
     owner: Option<String>,
@@ -141,7 +140,7 @@ pub(crate) fn owner(
 /// shape the plugin ships, or that it lacks: tasks/task/v2, which every
 /// notes repo holds, and tasks/task/v3 when it holds it. `put` checks a
 /// task against the schemas stored where the task lives, so a copy from
-/// before the shapes migration, whose `owner` is text, refuses every claim.
+/// before owners became actors, whose `owner` is text, refuses every claim.
 /// It reads every schema in one `get_each`, at the mount's current pin.
 /// The board's own tree is left out, since `board call` checks its schemas.
 fn stale_schema(host: &dyn Host, repo: &Repo) -> Result<Option<String>, PluginError> {
@@ -208,8 +207,9 @@ fn without_descriptions(schema: &mut Value) {
 /// The refusal of a claim on `logical` in `repo`, whose clone stores
 /// `schema` older than the plugin's after the claim's sync, whose code is
 /// `unsynced` when it did not reach the remote. A synced clone needs the
-/// shapes migration of docs/plugins/lifecycle/updating.md; an unsynced one
-/// may lack a migration another clone pushed, so it is synced first.
+/// plugin's schemas enabled again and its old records rewritten; an
+/// unsynced one may lack an update another clone pushed, so it is synced
+/// first.
 fn schema_stale(repo: &Repo, logical: &str, schema: &str, unsynced: Option<&str>) -> PluginError {
     let clone = repo.clone.as_deref().unwrap_or_default();
     let mount = &repo.root;
@@ -217,20 +217,20 @@ fn schema_stale(repo: &Repo, logical: &str, schema: &str, unsynced: Option<&str>
         "{logical} is in {clone}, whose {schema}.json predates the owner the plugin writes, so \
          `put` would refuse the claim; the task was not written"
     );
-    let migrate = format!(
-        "from a checkout of the Board source, run `cargo xtask migrate-shapes {clone}`, read \
-         what it could not map and write a `--map <file>`, run it again with `--write` and the \
-         map, then in {clone} run `board plugin enable <name>` for each enabled plugin and \
-         `board check`, commit and push, then `board mount update {mount}`, and claim again"
+    let update = format!(
+        "in {clone} run `board plugin enable <name>` for each enabled plugin so the clone \
+         stores the schemas this Board ships, rewrite each record `board check` then refuses to \
+         the shape its schema names, commit and push, then `board mount update {mount}`, and \
+         claim again"
     );
     let hint = match unsynced {
-        None => format!(
-            "the clone was synced and still stores the old schema, so migrate it: {migrate}"
-        ),
+        None => {
+            format!("the clone was synced and still stores the old schema, so update it: {update}")
+        }
         Some(code) => format!(
             "the sync before the claim did not reach the remote ({code}), so the clone may lack \
-             a migration another clone pushed: run `board -C {clone} sync`, and once it reaches \
-             the remote, claim again; only if the claim is still refused, migrate it: {migrate}"
+             an update another clone pushed: run `board -C {clone} sync`, and once it reaches \
+             the remote, claim again; only if the claim is still refused, update it: {update}"
         ),
     };
     let mut fields = vec![

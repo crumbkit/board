@@ -8,9 +8,9 @@ use std::time::{Duration, SystemTime};
 
 use board_model::{LogicalPath, Refusal};
 use board_ops::{
-    Absent, DecideReport, Elsewhere, GetReport, Limit, MountError, MountUpdateReport, PutError,
-    PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, Shown,
-    SyncError, Synced, Variables,
+    Absent, Elsewhere, GetReport, Limit, MountError, MountUpdateReport, PutError, PutReport,
+    QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, SyncError, Synced,
+    Variables,
 };
 use board_plugin::shape::Record;
 use board_plugin::{CallReport, Target};
@@ -174,21 +174,8 @@ impl Host for Holding {
         unreachable!("owing calls no plugin")
     }
 
-    /// Names no personal board, so no round the owner signed covers
-    /// anything here.
     fn board(&self, _elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        let none = board_model::Code::SettingsNoPersonal;
-        let fields = board_model::Fields::default();
-        Err(Box::new(Refusal::new(none, "no personal board", &fields)))
-    }
-
-    fn decide(
-        &self,
-        _capability: &str,
-        _path: &LogicalPath,
-        _shown: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("owing asks the owner nothing")
+        unreachable!("owing opens no other board")
     }
 
     fn sync(&self, _push: bool, _deadline: Duration) -> Result<Synced, SyncError> {

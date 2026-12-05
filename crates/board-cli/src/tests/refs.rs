@@ -413,9 +413,9 @@ fn a_check_that_cannot_run_refuses_the_whole_run_and_a_path_refused_alone_does_n
 
 /// `board refs /projects/p /hub --field /status` in `format`, where
 /// `change`, when set, changes /projects/p, the target of /hub's first
-/// reference, after the first answer and so after the check. With the timing
-/// record the run would append.
-fn changed_between(change: bool, format: bool) -> (Output, serde_json::Value) {
+/// reference, after the first answer and so after the check. With the
+/// board's trace of the run.
+fn changed_between(change: bool, format: bool) -> (Output, board_ops::Trace) {
     let scenario = hub();
     let board = board_ops::Board::open(scenario.workdir(), None).unwrap();
     let paths = paths(&["/projects/p", "/hub"]);
@@ -440,22 +440,7 @@ fn changed_between(change: bool, format: bool) -> (Output, serde_json::Value) {
         Some(1),
         &std::convert::identity,
     );
-    let ran = crate::timing::Ran {
-        command: Some("refs".to_owned()),
-        trace: board.take_trace(),
-        root: None,
-        prefix: None,
-    };
-    let record = crate::timing::record(
-        std::time::Instant::now(),
-        &ran,
-        &output,
-        0,
-        crate::timing::Machine::default(),
-        false,
-    )
-    .unwrap();
-    (output, record)
+    (output, board.take_trace())
 }
 
 #[test]
@@ -472,7 +457,7 @@ fn a_target_changed_after_the_check_prints_target_changed_without_values_and_its
             )
         )
     );
-    assert_eq!(record["work"]["target_changed"], 1);
+    assert_eq!(record.work.get("target_changed"), Some(&1));
     let (unchanged, record) = changed_between(false, false);
     assert_eq!(
         (unchanged.code, text(&unchanged.stdout)),
@@ -484,7 +469,7 @@ fn a_target_changed_after_the_check_prints_target_changed_without_values_and_its
             )
         )
     );
-    assert_eq!(record["work"].get("target_changed"), None);
+    assert_eq!(record.work.get("target_changed"), None);
     assert_eq!(
         Code::RefsTargetChanged.hint(&Fields::default()),
         "the target's file changed during this run, so its values were not read; \

@@ -17,7 +17,7 @@ code. `refs` reads exactly the blob that the walk listed, or that a kept
 row holds for a source the run did not walk
 ([decisions.md](../performance/warm/decisions.md)), and that the code was
 decided for. A target that resolved to another blob, or whose file changed
-after the check, has `refs::target_changed` and no `values`, and the run counts it as `target_changed` in the timing log; run
+after the check, has `refs::target_changed` and no `values`, and the run counts it as `target_changed` in its trace; run
 `refs` again. `get` instead reads a file that changed during its run as it
 is now, with the blob of the bytes it read. A pointer that is not RFC
 6901 refuses the run as `board::cli::usage`. `tasks.available` asks for `/status`

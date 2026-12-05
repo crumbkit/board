@@ -8,17 +8,14 @@ use super::{Cli, Command};
 
 impl Cli {
     /// Which commit this run reads the mount holding its directory at.
-    /// `--checkout` refuses a command that opens no board or serves one
-    /// past this run, and one that reads each mount at a commit's pin;
+    /// `--checkout` refuses `init`, which opens no board, and a command
+    /// that reads each mount at a commit's pin;
     /// `--board` refuses a command it does not apply to.
     pub(super) fn mounts_at(&self) -> Result<MountsAt, Box<Refusal>> {
         self.through_applies()?;
         let command = match (self.checkout, &self.command) {
             (false, _) => return Ok(MountsAt::Pins),
             (true, Command::Init(_)) => "init",
-            (true, Command::Answer(_)) => "answer",
-            (true, Command::Serve { .. }) => "serve",
-            (true, Command::Ui(_)) => "ui",
             (true, Command::Get { at: Some(_), .. }) => {
                 return Err(CheckoutRefused::AtCommit("get --at").refusal());
             }
@@ -29,8 +26,7 @@ impl Cli {
     }
 
     /// The refusal of `--board` for a command it does not apply to: `init`
-    /// makes a board in the directory Board starts in, and `answer` writes
-    /// to the board each effect's asker names.
+    /// makes a board in the directory Board starts in.
     fn through_applies(&self) -> Result<(), Box<Refusal>> {
         if self.through.is_none() {
             return Ok(());
@@ -39,10 +35,6 @@ impl Cli {
             Command::Init(_) => (
                 "init",
                 "init makes a board in the directory Board starts in, which -C chooses",
-            ),
-            Command::Answer(_) => (
-                "answer",
-                "answer writes to the board each effect's asker names",
             ),
             _ => return Ok(()),
         };

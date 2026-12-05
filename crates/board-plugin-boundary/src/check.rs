@@ -1,10 +1,9 @@
 //! `check`: evaluate content against every boundary that covers it, write
-//! its crossing, and refuse on a failure the owner has not approved.
+//! its crossing, and refuse on a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use board_model::{Code, LogicalPath};
-use board_ops::{Host, PluginError, Shown};
+use board_ops::{Host, PluginError};
 use board_plugin::Target;
 use board_plugin::shape::{Digest, Open, Ref, Tag};
 use schemars::JsonSchema;
@@ -26,12 +25,6 @@ const NO_CHECKER: &str = "this rule has no checker, so it cannot check content; 
                           checker, or remove it from the boundary";
 const GIVE_CHECKER: &str =
     "give each rule without a checker a checker, or remove it from the boundary";
-/// The capability the owner approves to let one failed crossing through, and how
-/// Board refuses a decide it has not admitted.
-const OVERRIDE: &str = "boundary.override";
-const ASKED: &str = Code::SettingsAsked.as_str();
-const REFUSED: &str = Code::SettingsRefused.as_str();
-const TOO_LARGE: &str = Code::JsonTooLarge.as_str();
 
 /// Check the parts against every boundary that matches the action,
 /// destination and checkout.
@@ -50,24 +43,10 @@ pub(crate) struct Input {
     /// Each part of the content, by its name, such as pr.body.
     #[schemars(extend("minProperties" = 1))]
     parts: BTreeMap<String, String>,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    #[serde(default)]
-    ask_owner: bool,
-    /// Whether a refusal that filed no request names `ask_owner` as the way to
-    /// ask; false for a caller that cannot pass it.
-    #[serde(default = "offered")]
-    offer_ask_owner: bool,
-}
-
-/// `offer_ask_owner` when the caller leaves it out.
-fn offered() -> bool {
-    true
 }
 
 /// The crossing written, the boundaries that matched, and every verdict;
-/// each check passed or was overridden.
+/// each check passed.
 #[derive(Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "CheckOutput")]
@@ -86,25 +65,6 @@ pub(crate) struct Output {
     unchecked: Vec<String>,
     /// Why nothing was checked, or null.
     note: Option<String>,
-    /// The id of the owner's approved effect that let this content through
-    /// its failed checks, or null.
-    #[serde(rename = "override")]
-    #[schemars(with = "Option<Digest>")]
-    overridden: Option<String>,
-}
-
-/// How the owner answered letting a failed crossing through.
-enum Answer {
-    /// Approved, by this effect.
-    Approved(String),
-    /// Not answered yet; this effect asks.
-    Asked(String),
-    /// Refused, by the answer to this effect.
-    Refused(String),
-    /// Not answered, and the caller did not ask the owner.
-    NotAsked,
-    /// Too large to show, so it cannot be asked.
-    TooLarge,
 }
 
 /// Evaluate the parts against each matching boundary's rules, write the
@@ -115,8 +75,6 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         to,
         from,
         parts,
-        ask_owner,
-        offer_ask_owner,
     } = PluginError::read_input("boundary", "check", input)?;
     let personal = personal(host)?;
     let personal = &*personal;
@@ -135,18 +93,6 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         parts: &parts,
     };
     let digest = content.digest();
-    // Only a failure asks the owner, and only when the caller says so, so a
-    // passing crossing writes no effect.
-    let answer = if failed.is_empty() {
-        None
-    } else {
-        let path = crossing::path(&digest);
-        Some(ask(personal, &path, &content, ask_owner)?)
-    };
-    let overridden = match &answer {
-        Some(Answer::Approved(effect)) => Some(format!("sha256:{effect}")),
-        _ => None,
-    };
     let paths: Vec<String> = matched
         .iter()
         .map(|boundary| boundary.path.clone())
@@ -161,7 +107,7 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         boundaries: paths.clone(),
         verdicts: verdicts.clone(),
         result: None,
-        overridden: overridden.clone(),
+        overridden: None,
     };
     let passed = crossing.passed();
     // A re-check that still passes keeps what the destination returned.
@@ -173,13 +119,8 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         &crossing,
         prior.as_ref().map(|(_, blob)| blob.as_str()),
     )?;
-    if let Some(answer) = answer.filter(|_| !passed) {
-        return Err(refusal(
-            &action,
-            &digest,
-            &failed,
-            (&answer, offer_ask_owner),
-        ));
+    if !passed {
+        return Err(refusal(&action, &digest, &failed));
     }
     let note = if matched.is_empty() {
         let from = from.map_or_else(String::new, |from| format!(" from {from}"));
@@ -201,7 +142,6 @@ pub(crate) fn check(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         verdicts,
         unchecked,
         note,
-        overridden,
     }))
 }
 
@@ -265,56 +205,9 @@ fn evaluate(
     Ok((verdicts, unchecked))
 }
 
-/// How the owner answered letting the failed crossing at `path` through.
-///
-/// The owner is shown the content, so the signed approval names what it
-/// lets through, and the path's digest binds the approval to that content.
-/// Board refuses to show more than 1 MiB, so such content cannot be
-/// overridden (a soft limit; showing only the parts the checks failed on
-/// would raise it).
-fn ask(
-    host: &dyn Host,
-    path: &str,
-    content: &Content<'_>,
-    file: bool,
-) -> Result<Answer, PluginError> {
-    let path: LogicalPath = path
-        .parse()
-        .expect("/crossings/<hex digest> is a logical path");
-    let shown = Shown::Text(content.shown().into_bytes());
-    let decided = if file {
-        host.decide(OVERRIDE, &path, Some(&shown)).map(Some)
-    } else {
-        host.decided(OVERRIDE, &path, Some(&shown))
-    };
-    let refusal = match decided {
-        Ok(Some(report)) => {
-            let effect = (report.effect)
-                .expect("Host asks as the plugin, so Board names the effect it admits");
-            return Ok(Answer::Approved(effect));
-        }
-        Ok(None) => return Ok(Answer::NotAsked),
-        Err(refusal) => refusal,
-    };
-    let effect = (refusal.fields.get("effect").and_then(Value::as_str)).map(str::to_owned);
-    match (refusal.code.as_str(), effect) {
-        (ASKED, Some(effect)) => Ok(Answer::Asked(effect)),
-        (REFUSED, Some(effect)) => Ok(Answer::Refused(effect)),
-        (TOO_LARGE, _) => Ok(Answer::TooLarge),
-        _ => Err(refused("decide", &refusal)),
-    }
-}
-
 /// `boundary::check::failed`, naming each failing rule, part and line,
-/// with the next step and what the owner may do about it.
-/// `offer` is whether the hint names `--ask_owner`, which only a caller that can
-/// pass it wants.
-fn refusal(
-    action: &str,
-    digest: &str,
-    failed: &[&Verdict],
-    (answer, offer): (&Answer, bool),
-) -> PluginError {
+/// with the next step.
+fn refusal(action: &str, digest: &str, failed: &[&Verdict]) -> PluginError {
     let mut failures = Vec::new();
     let mut named = Vec::new();
     let no_checker = [Finding {
@@ -374,15 +267,11 @@ fn refusal(
             parts.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    let (owner, effect) = owner(answer, offer);
-    let mut fields = Map::from_iter([
+    let fields = Map::from_iter([
         ("digest".to_owned(), json!(digest)),
         ("crossing".to_owned(), json!(crossing::path(digest))),
         ("failures".to_owned(), Value::Array(failures)),
     ]);
-    if let Some(effect) = effect {
-        fields.insert("effect".to_owned(), json!(effect));
-    }
     PluginError {
         code: "boundary::check::failed".to_owned(),
         message: format!(
@@ -393,43 +282,9 @@ fn refusal(
         fields,
         hint: Some(format!(
             "Next: {}. Then run `board {}` again, or \
-             `board --personal boundary check` with the changed parts on stdin. {owner}",
+             `board --personal boundary check` with the changed parts on stdin.",
             steps.join("; "),
             action.replacen('.', " ", 1)
         )),
-    }
-}
-
-/// What the owner may do about the failed content, given how they answered,
-/// and the effect that asks or refused.
-fn owner(answer: &Answer, offer: bool) -> (String, Option<&String>) {
-    match answer {
-        Answer::TooLarge => (
-            "This content is over 1 MiB as the owner would see it, so the owner cannot approve \
-             it; shorten it."
-                .to_owned(),
-            None,
-        ),
-        Answer::NotAsked if offer => (
-            "No request went to the owner. If this exact content must go as it is, run the same \
-             command again with `--ask_owner true`, which asks the owner once."
-                .to_owned(),
-            None,
-        ),
-        Answer::NotAsked => ("No request went to the owner.".to_owned(), None),
-        Answer::Refused(effect) => (
-            format!(
-                "The owner refused to let this exact content through ({effect}); the owner can \
-                 ask again by deleting /effects/seen/{effect} in the personal board."
-            ),
-            Some(effect),
-        ),
-        Answer::Asked(effect) | Answer::Approved(effect) => (
-            format!(
-                "The owner may approve this exact content instead with \
-                 `board answer {effect} approve`; then check again."
-            ),
-            Some(effect),
-        ),
     }
 }

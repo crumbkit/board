@@ -152,18 +152,14 @@ fn a_built_in_command_wins_over_an_alias_of_the_same_word() {
 }
 
 #[test]
-fn an_alias_named_cat_runs_its_plugin_and_without_it_cat_runs_get() {
+fn an_alias_named_cat_runs_its_plugin_and_without_it_cat_is_refused() {
     for enabled in [&["tasks"][..], &[][..]] {
         let (board, data) = aliased(enabled, "cat");
         let output = run_in(&board, &data, &["--json", "cat", "due"]);
         assert_eq!(taken(&data).is_some(), !enabled.is_empty(), "{enabled:?}");
         if enabled.is_empty() {
-            let got = run_in(&board, &data, &["--json", "get", "due"]);
-            assert_ne!(got.code, 2, "{}", text(&got.stderr));
-            assert_eq!(
-                (output.code, text(&output.stdout)),
-                (got.code, text(&got.stdout))
-            );
+            assert_eq!(output.code, 2, "{}", text(&output.stdout));
+            assert_eq!(code(&output), "board::cli::usage");
         } else {
             assert_eq!(output.code, 0, "{}", text(&output.stderr));
         }
@@ -254,18 +250,11 @@ fn run_known(start: &Path, data: &Scenario, xdg: &Scenario, arguments: &[&str]) 
         cache: None,
         plugins: Some(data.workdir().join("plugins")),
         boards: Some(xdg.workdir().join("board/config.json")),
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -595,72 +584,6 @@ fn offered(plugins: &[(&str, &[&str])]) -> (Scenario, Scenario) {
 }
 
 #[test]
-fn a_guessed_plugin_word_runs_the_capability_it_means_and_notes_what_ran() {
-    let (board, data) = offered(&[
-        ("changes", &["next", "open"]),
-        ("tasks", &["available"]),
-        ("plans", &["open"]),
-        ("evals", &["open"]),
-    ]);
-    for &(plugin, word, target) in crate::guessed::CAPABILITIES {
-        let lines: [(&[&str], &[&str], String); 2] = [
-            (
-                &["--json", plugin, word, "--path", "/changes/x"],
-                &["--json", plugin, target, "--path", "/changes/x"],
-                format!("note: board {plugin} {word} is board {plugin} {target}\n"),
-            ),
-            (
-                &[
-                    "--json",
-                    "call",
-                    &format!("{plugin}.{word}"),
-                    "--path",
-                    "/changes/x",
-                ],
-                &[
-                    "--json",
-                    "call",
-                    &format!("{plugin}.{target}"),
-                    "--path",
-                    "/changes/x",
-                ],
-                format!("note: board call {plugin}.{word} is board call {plugin}.{target}\n"),
-            ),
-        ];
-        for (guessed, meant, note) in lines {
-            let through_guess = run_in(&board, &data, guessed);
-            let sent = taken_by(&data, plugin);
-            let through_meant = run_in(&board, &data, meant);
-            assert_eq!(
-                through_guess.code,
-                0,
-                "{guessed:?}: {}",
-                text(&through_guess.stderr)
-            );
-            assert_eq!(through_guess.code, through_meant.code, "{guessed:?}");
-            assert_eq!(
-                text(&through_guess.stdout),
-                text(&through_meant.stdout),
-                "{guessed:?}"
-            );
-            assert_eq!(
-                text(&through_guess.stderr),
-                format!("{note}{}", text(&through_meant.stderr)),
-                "{guessed:?}"
-            );
-            let (request, _) = sent.clone().unwrap();
-            assert_eq!(request["capability"], target, "{guessed:?}");
-            assert_eq!(
-                request["input"],
-                json!({"path": "/changes/x"}),
-                "{guessed:?}"
-            );
-            assert_eq!(sent, taken_by(&data, plugin), "{guessed:?}");
-        }
-    }
-}
-
-#[test]
 fn a_plugin_that_offers_a_guessed_word_runs_its_own_and_one_lacking_the_target_is_refused() {
     let (board, data) = offered(&[("changes", &["show", "next"]), ("tasks", &["due"])]);
     for words in [&["changes", "show"][..], &["call", "changes.show"]] {
@@ -762,33 +685,4 @@ fn a_mapped_word_that_is_no_call_target_is_sent_as_given() {
         text(&output.stderr)
     );
     assert_eq!(taken_by(&data, "plans"), None);
-}
-
-#[cfg(all(
-    feature = "changes",
-    feature = "tasks",
-    feature = "plans",
-    feature = "evals"
-))]
-#[test]
-fn each_mapped_word_reaches_a_capability_the_shipped_plugin_offers_and_the_word_is_none() {
-    let built_in = board_plugins::BUILT_IN;
-    for &(plugin, word, target) in crate::guessed::CAPABILITIES {
-        let manifest = (built_in.0.iter().map(|built| built.manifest()))
-            .find(|manifest| manifest.name.as_str() == plugin)
-            .unwrap_or_else(|| panic!("{plugin} is built in"));
-        let offers = |name: &str| {
-            (manifest.capabilities.iter()).any(|offered| offered.name.as_str() == name)
-        };
-        assert!(offers(target), "{plugin} offers {target}");
-        assert!(!offers(word), "{plugin} does not offer {word}");
-        let line: Vec<OsString> = [BINARY_NAME, "call", &format!("{plugin}.{word}")]
-            .map(OsString::from)
-            .to_vec();
-        let called = crate::guessed::called(&line, built_in, None).unwrap();
-        let meant: Vec<OsString> = [BINARY_NAME, "call", &format!("{plugin}.{target}")]
-            .map(OsString::from)
-            .to_vec();
-        assert_eq!(called.line, meant, "{plugin} {word}");
-    }
 }

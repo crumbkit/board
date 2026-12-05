@@ -1,5 +1,5 @@
-//! Where one run spends its time and how much work it does, for the timing
-//! log (docs/architecture/performance/timing.md). Nothing here changes an answer.
+//! Where one run spends its time and how much work it does, which tests
+//! read to check the work a run did. Nothing here changes an answer.
 
 use std::collections::BTreeMap;
 use std::path::Path;

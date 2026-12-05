@@ -6,8 +6,7 @@ does. `plugins/rules/README.md` says how to install it.
 
 A session that edits a file a rule governs should know the rule before
 the edit. The rules skill asks the agent to run `rules.check` itself,
-and agents forget. The mod runs the check, and says when a Board upgrade
-waits ([claude-code/upgrade.md](claude-code/upgrade.md)).
+and agents forget. The mod runs the check.
 
 ## At session start
 

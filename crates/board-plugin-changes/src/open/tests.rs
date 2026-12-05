@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use board_model::{LogicalPath, Refusal};
 use board_ops::{
-    Absent, DecideReport, Elsewhere, GetReport, Limit, MountError, MountUpdateReport, PutError,
-    PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, Shown,
-    SyncError, Synced, Variables,
+    Absent, Elsewhere, GetReport, Limit, MountError, MountUpdateReport, PutError, PutReport,
+    QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, SyncError, Synced,
+    Variables,
 };
 use board_plugin::shape::Record;
 use board_plugin::{CallReport, Target};
@@ -142,15 +142,6 @@ impl Host for Holding {
 
     fn board(&self, _elsewhere: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         unreachable!("open opens no other board")
-    }
-
-    fn decide(
-        &self,
-        _capability: &str,
-        _path: &LogicalPath,
-        _shown: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("open asks the owner nothing")
     }
 
     fn sync(&self, _push: bool, _deadline: Duration) -> Result<Synced, SyncError> {

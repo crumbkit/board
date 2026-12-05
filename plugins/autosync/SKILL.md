@@ -18,14 +18,10 @@ description: 'Keeps each board the owner listed in step with its remote on an in
 ## Add a board
 
 - Only the owner adds a board. `board --personal autosync add --name <name>
-  --path <directory> --origin '<url> <url>'` shows the owner the record and asks for
-  Touch ID. Never write an `autosync/board/v1` record with `board put`:
-  autosync refuses a record without the owner's signature.
+  --path <directory> --origin '<url> <url>'` writes the record.
 
 ## Codes
 
-- `autosync::board::unsigned`: the record has no good signature. The owner
-  runs `autosync add` again.
 - `autosync::origin::not_allowed`: the board would push to a URL its record
   does not list. Tell the owner the URL.
 - `autosync::board::nested`, `autosync::board::missing`: the record's path

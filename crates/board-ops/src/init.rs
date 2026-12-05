@@ -11,9 +11,7 @@ use crate::board::read_config;
 
 /// The plugins `board init --personal` enables, in this order: those the
 /// first shareable Board ships (docs/architecture/paths/personal.md).
-pub const PERSONAL_PLUGINS: [&str; 7] = [
-    "tasks", "runs", "evals", "rules", "plans", "share", "workflow",
-];
+pub const PERSONAL_PLUGINS: [&str; 6] = ["tasks", "runs", "evals", "rules", "plans", "workflow"];
 
 /// The board `init` made, or found already made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,8 +20,7 @@ pub struct InitReport {
     /// Whether `init` wrote `.board/board.json`; false when one was there.
     pub created: bool,
     /// Whether the board `init` made holds no id, because the system's
-    /// random source could not be read; `board id show --apply` gives it
-    /// one later.
+    /// random source could not be read.
     pub no_board_id: bool,
 }
 
@@ -59,8 +56,7 @@ pub fn init(start: &Path) -> Result<InitReport, InitError> {
     let target = repositories.target(&path, false).map_err(write)?;
     // A new board holds its id from the start
     // (docs/architecture/records/ids/board.md); the rare machine whose random
-    // source cannot be read makes one without, says so in its report, and
-    // `board id show --apply` repairs it.
+    // source cannot be read makes one without and says so in its report.
     let drawn = crate::id::draw_board_id();
     let config = match &drawn {
         Some(id) => {

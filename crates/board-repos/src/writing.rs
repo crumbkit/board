@@ -1,6 +1,5 @@
 //! Writing a file of a notes repo, the refusals a write retries on, and
-//! the sync and pin that land it. plugins/notes/README.md says how a
-//! note's write is retried.
+//! the sync and pin that land it.
 
 use std::cell::RefCell;
 use std::path::Path;

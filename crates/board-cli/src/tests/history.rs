@@ -8,11 +8,9 @@ use board_scenario::seed::mount_of;
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
-use super::{answers, board_cached, board_with, json, text};
+use super::{Ran, answers, board_cached, board_with, json, run, text};
 use crate::config::Context;
 use crate::report::Output;
-use crate::run::run;
-use crate::timing::Ran;
 
 /// The first commit's time; each later commit is a minute after the one
 /// before, so a walk's order is fixed.
@@ -192,15 +190,8 @@ impl Mounted {
             cache: None,
             plugins: None,
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            signer: None,
-            allowed_signers: None,
-            attention_allowed_signers: None,
             environment: board_plugin::Environment::default(),
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_ops::BuiltIn::default(),
         };
         let arguments = std::iter::once(BINARY_NAME)

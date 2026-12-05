@@ -1,8 +1,0 @@
-{
-  "$type": "rules/rule/v1",
-  "paths": [
-    "plugins/*/claude-code/hooks/*"
-  ],
-  "purpose": "The block a mod adds to a session's context is paid in every session that runs the mod, so it says what an agent needs at the start and leaves the rest behind a command. This records lint.toml's mod_context budget. Each mod's tests measure its block on a fixture, and cargo xtask lint fails when their copy of the numbers, or this record, disagrees with lint.toml.",
-  "requirement": "The block a Board mod adds to a session's context with prompt.context holds at most 400 words of fixed text, and each item it lists adds at most 60 words. A block over budget moves detail behind a command the agent runs when it needs it. Raise the budget only in a change that says why."
-}

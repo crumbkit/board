@@ -23,7 +23,7 @@ next step. The leaves in `guide/` beside this file hold the detail.
 | --- | --- |
 | Writing or amending the plan | `guide/plan.md` |
 | Starting a builder, attaching records, the write guard | `guide/build.md` |
-| An approval, a signature, a waiver or a recheck | `guide/owner.md` |
+| An approval, a waiver or a recheck | `guide/owner.md` |
 | Advancing, merging, syncing, the work-in-progress limit, ending a change | `guide/land.md` |
 
 ## Steps

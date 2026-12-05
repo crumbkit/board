@@ -7,8 +7,8 @@ use std::convert::Infallible;
 
 use board_index::{IndexError, Reached, Resolved, ValidationFact, Writer};
 use board_model::{
-    BINDING_TYPE, Board, Change, Classified, Code, Content, Digest, Kind, Location, LogicalPath,
-    Object, ObjectId, REPO_TYPE, REPOSITORY_TYPE, RecordType, Repo, RepositoryRecord, Role, Source,
+    Board, Change, Classified, Code, Content, Digest, Kind, Location, LogicalPath, Object,
+    ObjectId, REPO_TYPE, REPOSITORY_TYPE, RecordType, Repo, RepositoryRecord, Role, Source,
     classify,
 };
 use board_tree::{
@@ -18,7 +18,6 @@ use board_tree::{
 use super::{Facts, Need};
 use crate::check::{Checked, Detail, Failure, Tally, follow, unresolved};
 use crate::index::{Indexed, schema_of, schema_type};
-use crate::ui::fitted;
 use crate::verdict::{Fault, SchemaFound};
 
 /// Why the symlink `entry` leads to no file, when `code` says it does not.
@@ -324,7 +323,7 @@ impl Decide<'_> {
             Kind::Record => {
                 let judged = self.record(fact, schema, reached)?;
                 let links = self.links(entry, &fact.fact.links, reached);
-                Ok(judged.map(|failure| failure.or_else(|| self.fitted(entry, fact)).or(links)))
+                Ok(judged.map(|failure| failure.or(links)))
             }
             Kind::File => Ok(Ok(self.links(entry, &fact.fact.links, reached))),
             Kind::Schema | Kind::Json => Ok(Ok(None)),
@@ -635,17 +634,6 @@ impl Decide<'_> {
 
     fn read_type(&self, location: &Location, blob: ObjectId) -> Option<RecordType> {
         type_of(&location.path, &self.read(location, blob).ok()??)
-    }
-
-    /// The first way `entry`, when it is a binding, does not fit its view,
-    /// read in the source being checked.
-    fn fitted(&self, entry: &Entry, record: &Indexed) -> Option<Failure> {
-        (record.fact.record_type.as_ref()?.as_str() == BINDING_TYPE).then_some(())?;
-        let path = entry.logical.as_ref()?;
-        let resolve = &mut |path: &LogicalPath| self.resolve(path);
-        let read = &mut |location: &Location, blob| self.read(location, blob);
-        let fitted = fitted((path, None), read, resolve);
-        fitted.map(|(code, detail)| (code, Some(detail)))
     }
 }
 

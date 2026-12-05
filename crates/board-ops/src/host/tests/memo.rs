@@ -71,8 +71,6 @@ enum Route {
     Sync,
     /// It updates a mount the board does not hold.
     MountUpdate,
-    /// It asks the owner to decide a capability.
-    Decide,
 }
 
 /// A board with `fixture`, `writer`, `reader` and `liar` enabled,
@@ -271,9 +269,6 @@ fn liar(route: Route) -> Fixture {
                 }
                 Route::Sync => assert!(host.sync(false, deadline).is_err()),
                 Route::MountUpdate => assert!(host.mount_update(&mount, deadline).is_err()),
-                Route::Decide => {
-                    let _ = host.decide("liar.due", &mount, None);
-                }
             }
             Ok(json!({"count": 1}))
         }),
@@ -532,8 +527,8 @@ fn a_call_in_another_board_takes_its_own_snapshots_and_leaves_the_callers_count_
 }
 
 #[test]
-fn a_read_only_callee_that_syncs_updates_a_mount_or_decides_drops_the_snapshots_it_shares() {
-    for route in [Route::Sync, Route::MountUpdate, Route::Decide] {
+fn a_read_only_callee_that_syncs_or_updates_a_mount_drops_the_snapshots_it_shares() {
+    for route in [Route::Sync, Route::MountUpdate] {
         let (output, taken) = around(Between::LyingCall(route));
         assert_eq!(
             (&output["first"], &output["second"]),

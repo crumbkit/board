@@ -8,7 +8,7 @@ import { begin, countCallsForList, end, isDue, REFRESH_MS, schedule, tickIsDue }
 import type { Counted, Schedule } from './refresh'
 import { unseen, whenChanged } from './stamp'
 import type { Seen } from './stamp'
-import { answerText, blocking, countBadge, failure, parseAnswered, parseOpen, parseRound, parseRows, parseWaiting, plain, project, refused, report, REPORT_LIMIT, REPORT_SQL, roundCommand, roundText, WRITTEN_BY } from './plans'
+import { answerText, blocking, countBadge, failure, parseAnswered, parseOpen, parseRows, parseWaiting, plain, project, refused, report, REPORT_LIMIT, REPORT_SQL, WRITTEN_BY } from './plans'
 
 // The mod reads the owner's open questions from Board, draws their count in
 // the band above the prompt and lists them in a pane, where the owner answers
@@ -16,9 +16,7 @@ import { answerText, blocking, countBadge, failure, parseAnswered, parseOpen, pa
 // that wait only on the owner, draws their count just before Waiting and lists
 // them in a pane of their own. /yesterday shows the morning report in a
 // second pane. An answer goes through `board call plans.answer`; it is the
-// owner's own press, so nothing gates it. The pane keeps the answers it
-// recorded, and asks the owner to sign them all at once with `changes.round`
-// when its list empties or he presses "Sign answers".
+// owner's own press, so nothing gates it.
 
 const open = atom({ plugin: 'board-plans', key: 'open' } as const, null as Open | null)
 const morning = atom({ plugin: 'board-plans', key: 'report' } as const, null as string | null)
@@ -48,24 +46,6 @@ const READY_STALE_MS = 3_600_000
 const ANSWER_MS = 15_000
 // The pane lists this many questions; the band counts them all.
 const LISTED = 100
-// changes.round names at most this many answers.
-const ROUND_MOST = 20
-// The code changes.round refuses a round with when its lines are too long for the owner to read.
-const TOO_LONG = 'changes::round::too_long'
-// The codes changes.round refuses one answer with that asking again cannot fix: the answer
-// itself is too long, holds a hidden character, names a record its board does not hold,
-// answers a question with a repeated option id, is gone or cannot be read (unread), or is no
-// longer an answer or decision (not_owner_record). A busy board can also give unread; the
-// answer it drops then stays uncovered, and `changes round --unsigned true` lists it again.
-const UNSIGNABLE = [
-  TOO_LONG,
-  'changes::round::hidden_character',
-  'changes::round::unbound',
-  'changes::round::repeated_option',
-  'changes::round::unread',
-  'changes::round::not_owner_record',
-]
-
 type Ran = { exitCode: number; stdout: string; stderr: string }
 
 /** The configured board's directory; empty for the personal board. */
@@ -187,8 +167,7 @@ async function refreshOpen($: EngineInterface, options: PluginOptions): Promise<
  * stamp the last read that worked saw, one for the questions and one for the
  * changes ready to land, and when the last changes.ready read that worked began.
  */
-// `unsigned` holds the paths of the answers the pane recorded that no round it asked names yet.
-type Local = { absent: boolean; readyAbsent: boolean; readying: boolean; schedule: Schedule; seen: Seen; readySeen: Seen; readyAt: number; unsigned: string[] }
+type Local = { absent: boolean; readyAbsent: boolean; readying: boolean; schedule: Schedule; seen: Seen; readySeen: Seen; readyAt: number }
 
 /**
  * Starts a read of the changes ready to land without waiting for it, so no
@@ -314,9 +293,8 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
           : `No answer was recorded: ${why}`,
       )
     }
-    const left = await update($, open, found => found && { questions: found.questions.filter(o => o.path !== q.path), total: found.total - 1 })
+    await update($, open, found => found && { questions: found.questions.filter(o => o.path !== q.path), total: found.total - 1 })
     const answered = parseAnswered(ran.stdout)
-    if (answered.answer !== undefined && !local.unsigned.includes(answered.answer)) local.unsigned.push(answered.answer)
     const text = answerText(q.path, answered.answer, choice, words)
     const send = async (to: string) => {
       try {
@@ -333,61 +311,17 @@ async function answer($: EngineInterface, options: PluginOptions, local: Local, 
     const [sent] = await Promise.all([asker, ...others.map(send)])
     const { attached } = answered
     const unattached = attached?.refused === undefined ? null : `not attached to ${attached.change}: ${attached.refused}`
-    // The answer that empties the list asks for one signature over every answer the pane recorded.
-    const round = left !== null && left.total <= 0 ? await signRound($, options, local) : ''
     $.ui.toast(
-      (sent === null
-        ? `Answered and recorded in Board${unattached === null ? '' : `, but ${unattached}`}; ${q.person ?? 'the asker'} asked without a Claude Code session, so ${others.length === 0 ? 'nothing was sent' : `it was sent to ${listed(others)}, which asked the same`}${round === '' ? '.' : ''}`
+      sent === null
+        ? `Answered and recorded in Board${unattached === null ? '' : `, but ${unattached}`}; ${q.person ?? 'the asker'} asked without a Claude Code session, so ${others.length === 0 ? 'nothing was sent' : `it was sent to ${listed(others)}, which asked the same`}.`
         : sent
           ? `Answered, and sent to ${q.session}${unattached === null ? '' : `. The answer is recorded but was ${unattached}`}`
-          : `Answered and recorded in Board${unattached === null ? '' : `, but ${unattached}`}. The message to ${q.session} was not delivered`) + round,
+          : `Answered and recorded in Board${unattached === null ? '' : `, but ${unattached}`}. The message to ${q.session} was not delivered`,
     )
     // The answer changes what waits, so the count and the list are read again.
     await refreshBoth($, options, local)
   } catch (error) {
     $.ui.toast(`No answer was recorded: ${String(error)}`)
-  }
-}
-
-/**
- * Asks the owner, through `changes.round`, to sign with one Touch ID the
- * answers the pane recorded, at most ROUND_MOST of them, since only a signed
- * round proves he gave them. The toast's sentence about it; empty when the
- * pane recorded none. The answers stay listed for the next round when Board
- * did not ask. A round of several answers that changes.round refuses for a
- * reason asking again cannot fix is asked again with half of them, and an
- * answer refused on its own for such a reason leaves the queue, so the
- * answers after it are still asked, and the toast names it.
- */
-async function signRound($: EngineInterface, options: PluginOptions, local: Local): Promise<string> {
-  let records = local.unsigned.slice(0, ROUND_MOST)
-  const dropped: string[] = []
-  const said = () => dropped.map(each => `; ${each}`).join('')
-  for (;;) {
-    if (records.length === 0) return said() === '' ? '' : `.${said().slice(1)}`
-    const ran = await board($, options, ['call', 'changes.round', ...records.map(r => `--records=${r}`)], ANSWER_MS).catch(() => null)
-    if (ran?.exitCode === 0) {
-      local.unsigned = local.unsigned.filter(r => !records.includes(r))
-      const left = local.unsigned.length
-      return roundText(records, parseRound(ran.stdout)) + (left === 0 ? '' : `; ${left === 1 ? '1 more answer waits' : `${left} more answers wait`} for the next round`) + said()
-    }
-    const why = ran === null ? 'board did not finish' : failure(ran.exitCode, ran.stdout, ran.stderr)
-    const code = ran === null ? undefined : refused(ran.stdout)?.split(' ')[0]
-    // A round of several answers refused for a reason asking again cannot fix asks for half as many answers, so the answer at fault
-    // is found and leaves the queue; the rest wait for the next round.
-    if (records.length > 1 && code !== undefined && UNSIGNABLE.includes(code)) {
-      records = records.slice(0, Math.ceil(records.length / 2))
-      continue
-    }
-    // One answer no round can name leaves the queue, and the next round asks the answers after it.
-    if (records.length === 1 && code !== undefined && UNSIGNABLE.includes(code)) {
-      const [answer] = records
-      local.unsigned = local.unsigned.filter(r => r !== answer)
-      dropped.push(`${answer} cannot be signed in a round (${why}), so it left the queue`)
-      records = local.unsigned.slice(0, ROUND_MOST)
-      continue
-    }
-    return `. No round was asked (${why}); run ${roundCommand(records)}` + said()
   }
 }
 
@@ -400,7 +334,7 @@ const age = (asked: string, now: number) => {
 }
 
 export const register: Register = (on, options) => {
-  const local: Local = { absent: false, readyAbsent: false, readying: false, schedule: schedule(), seen: unseen(), readySeen: unseen(), readyAt: 0, unsigned: [] }
+  const local: Local = { absent: false, readyAbsent: false, readying: false, schedule: schedule(), seen: unseen(), readySeen: unseen(), readyAt: 0 }
   const mode = failingMode(options.failing)
 
   // The minute's refresh starts with the first band drawn, which a `-p` run
@@ -550,23 +484,16 @@ export const register: Register = (on, options) => {
       unread === null ? null : (
         <Text color="red">{plain(`The open questions could not be read: ${unread}.${found === null ? '' : ' This list is from the last read that worked.'}`)}</Text>
       )
-    // A round that failed or was never asked leaves answers to sign, so the button stays until one is asked.
-    const sign =
-      local.unsigned.length === 0 ? null : (
-        <Button key="sign" label={`Sign answers (${local.unsigned.length})`} variant="primary" onPress={async () => $.ui.toast((await signRound($, options, local)).slice(2))} />
-      )
     if (found === null || found.questions.length === 0)
       return (
         <Box flexDirection="column">
           {problem ?? <Text dimColor>No open questions.</Text>}
-          {sign}
         </Box>
       )
     const more = found.total - found.questions.length
     return (
       <Box flexDirection="column">
         {problem}
-        {sign}
         {found.questions.map(q => (
           <Box key={q.path} flexDirection="column" marginBottom={1}>
             <Text dimColor>

@@ -1,7 +1,7 @@
 //! A binary declares the build it is once, and every board opened after that
 //! gates its writes as that build, including a board that no command opens
-//! through the binary's own open path, such as the personal board an answer
-//! or a held effect writes (docs/architecture/writes/minimum.md). This file
+//! through the binary's own open path, such as the personal board a
+//! built-in plugin's request opens (docs/architecture/writes/minimum.md). This file
 //! is a process of its own, so the declaration reaches only these tests.
 #![cfg(test)]
 

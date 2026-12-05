@@ -35,7 +35,8 @@ pub(crate) enum Outcome {
     Checked,
     /// In the known boards file with no record, so never synced.
     NotSynced,
-    Unsigned,
+    /// A record that is not an autosync board record.
+    Invalid,
     Missing,
     Nested,
     OriginNotAllowed,
@@ -69,7 +70,9 @@ impl Outcome {
             Self::Synced => "is in step with its remote",
             Self::Checked => "was checked and nothing changed",
             Self::NotSynced => "has no autosync record, so it is not synced",
-            Self::Unsigned => "has a record without the owner's signature, so it was not synced",
+            Self::Invalid => {
+                "has a record that is not an autosync board record, so it was not synced"
+            }
             Self::Missing => "is not at the path its record names",
             Self::Nested => "is inside another checkout, so it was not synced",
             Self::OriginNotAllowed => "pushes to a URL its record does not allow",

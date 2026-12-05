@@ -1,8 +1,8 @@
 # Owner checks
 
 Owner checks (`owner-approval`, `data-signed`, `mockups` and waivers) count
-only attached answers and decisions the owner signed. `by` and `written_by`
-are claims any writer can make, so no gate reads them.
+an attached answer whose `written_by` or `by.person` is set, and an
+attached decision whose `by.person` is set and that no hook wrote.
 
 ## Asking for approval
 
@@ -11,15 +11,7 @@ file the approval question with `board -C <board> changes ask`, whose
 approving option passes `owner-approval`, `data-signed` and `mockups`
 together, and attach the question and the answer. Record the owner's reply
 with `plans answer`, never as a decision. Record an approval he gave in chat
-as the plans skill says, then put the decision in a round.
-
-## Signing
-
-`board --personal changes round --records <answer>...` asks him to sign up
-to 20 answers and decisions with one Touch ID, and `changes round
---unsigned true` lists those no signature covers yet. A record edited after
-its round stops counting, and so does one whose plan revision or other
-bound record is edited.
+as the plans skill says.
 
 ## When an approval lapses
 
@@ -36,7 +28,7 @@ README's approval and waiver paragraphs under "Flows" give the exact rules.
 
 ## Rechecks
 
-Agents record `rechecks`; no signature covers them. After a change lands,
+Agents record `rechecks`. After a change lands,
 `changes owed` lists the rechecks it still owes, and `changes ready` lists
 the changes that wait only on the owner.
 

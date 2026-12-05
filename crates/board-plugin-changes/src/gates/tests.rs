@@ -69,14 +69,16 @@ struct Given {
     /// The records Board reads at the paths a difference's `accepted`
     /// names, attached or not.
     accepted: Records,
-    /// The answers and decisions a round the owner signed covers; none
-    /// covers every attached or accepted answer and decision, as once the
-    /// owner signs them.
+    /// The answers and decisions owner checks count as the owner's; none
+    /// counts every attached or accepted answer and decision, and
+    /// `labelled` counts those `gates::labelled` labels the owner's.
     covered: Option<Vec<&'static str>>,
-    /// What the round covering each record binds; none binds, for each
-    /// covered record, every path its typed fields name, as a round the
-    /// owner signed in this board does.
+    /// What each counted record binds; none binds, for each counted
+    /// record, every path its typed fields name.
     bound: Option<Vec<(&'static str, Vec<&'static str>)>>,
+    /// Whether owner checks count what `gates::labelled` labels the
+    /// owner's, as observe does.
+    labelled: bool,
 }
 
 /// The version of the development flow shipped before plans gave typed
@@ -116,6 +118,7 @@ fn given(phase: &'static str) -> Given {
         accepted: Vec::new(),
         covered: None,
         bound: None,
+        labelled: false,
     }
 }
 
@@ -157,22 +160,28 @@ impl Given {
         self
     }
 
-    /// A round the owner signed covers only `paths`.
+    /// Owner checks count only `paths` as the owner's.
     fn covered(mut self, paths: Vec<&'static str>) -> Self {
         self.covered = Some(paths);
         self
     }
 
-    /// The round covering each of `bound`'s records binds only the paths
-    /// listed with it.
+    /// Each of `bound`'s records binds only the paths listed with it.
     fn bound(mut self, bound: Vec<(&'static str, Vec<&'static str>)>) -> Self {
         self.bound = Some(bound);
         self
     }
 
-    /// No round the owner signed covers any record.
+    /// Owner checks count no record as the owner's.
     fn uncovered(self) -> Self {
         self.covered(Vec::new())
+    }
+
+    /// Owner checks count what `gates::labelled` labels the owner's, as
+    /// observe does.
+    fn labelled(mut self) -> Self {
+        self.labelled = true;
+        self
     }
 
     fn plan(mut self, plan: Option<&str>) -> Self {
@@ -265,16 +274,8 @@ impl Given {
                 ((*rule).to_owned(), Some(files))
             })
             .collect();
-        observed.covered = match &self.covered {
-            Some(paths) => paths.iter().map(|each| (*each).to_owned()).collect(),
-            None => (self.records.iter().chain(&self.accepted))
-                .filter(|(_, (kind, _))| {
-                    ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"].contains(kind)
-                })
-                .map(|(path, _)| (*path).to_owned())
-                .collect(),
-        };
-        observed.bound = self.bound_of(&observed.covered);
+        observed.covered = self.covered_in(&observed);
+        observed.bound = self.bound_of(&observed);
         observed.revisions = self.revisions.clone().unwrap_or_else(|| {
             let attached: Vec<&str> = self.records.iter().map(|(path, _)| *path).collect();
             let record = json!({
@@ -290,28 +291,47 @@ impl Given {
         observed
     }
 
-    /// What each covered record's round binds: `bound` when given, and
-    /// otherwise every path its typed fields name.
-    fn bound_of(
-        &self,
-        covered: &std::collections::BTreeSet<String>,
-    ) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
-        match &self.bound {
-            Some(bound) => (bound.iter())
+    /// The records owner checks count as the owner's: `covered` when
+    /// given, what `gates::labelled` labels when `labelled`, and otherwise
+    /// every attached or accepted answer and decision.
+    fn covered_in(&self, observed: &Observed) -> BTreeSet<String> {
+        match &self.covered {
+            None if self.labelled => {
+                crate::gates::labelled::labelled(&observed.records, &observed.accepted)
+                    .into_iter()
+                    .map(|(path, _)| path)
+                    .collect()
+            }
+            Some(paths) => paths.iter().map(|each| (*each).to_owned()).collect(),
+            None => (self.records.iter().chain(&self.accepted))
+                .filter(|(_, (kind, _))| {
+                    ["plans/answer/v1", "plans/answer/v2", "plans/decision/v1"].contains(kind)
+                })
+                .map(|(path, _)| (*path).to_owned())
+                .collect(),
+        }
+    }
+
+    /// What each covered record binds: `bound` when given, and otherwise
+    /// the paths its typed fields name as `gates::labelled` reads them,
+    /// which observe binds for a record it labels the owner's.
+    fn bound_of(&self, observed: &Observed) -> BTreeMap<String, BTreeSet<String>> {
+        if let Some(bound) = &self.bound {
+            return (bound.iter())
                 .map(|(path, paths)| {
                     let paths = paths.iter().map(|each| (*each).to_owned()).collect();
                     ((*path).to_owned(), paths)
                 })
-                .collect(),
-            None => (covered.iter())
-                .map(|path| {
-                    (
-                        path.clone(),
-                        typed_paths(&self.records, &self.accepted, path),
-                    )
-                })
-                .collect(),
+                .collect();
         }
+        let (records, accepted) = (&observed.records, &observed.accepted);
+        (observed.covered.iter())
+            .filter_map(|path| {
+                let (kind, body) = records.get(path).or_else(|| accepted.get(path))?;
+                let named = crate::gates::labelled::named(records, accepted, kind, body);
+                Some((path.clone(), named.into_iter().collect()))
+            })
+            .collect()
     }
 
     /// The remedy the gate gives for the check `id`.
@@ -358,46 +378,6 @@ impl Given {
     }
 }
 
-/// Every path the typed fields of the record at `path` name: a decision's
-/// `decides` and `refs`, and for an answer to a `plans/question/v2` the
-/// `approves`, each `clears` record and the `refs` of the option it chose.
-fn typed_paths(records: &Records, accepted: &Records, path: &str) -> BTreeSet<String> {
-    let find = |at: &str| (records.iter().chain(accepted)).find(|(each, _)| *each == at);
-    let Some((_, (kind, body))) = find(path) else {
-        return BTreeSet::new();
-    };
-    let strings = |value: &Value| -> Vec<String> {
-        (value.as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
-    if *kind == "plans/decision/v1" {
-        let mut found: BTreeSet<String> = strings(&body["refs"]).into_iter().collect();
-        found.extend(body["decides"].as_str().map(str::to_owned));
-        // A round binds the revision record beside a plan's `.md` text too.
-        let records: Vec<String> = (found.iter())
-            .filter_map(|path| Some(path.strip_suffix(".md")?.to_owned()))
-            .collect();
-        found.extend(records);
-        return found;
-    }
-    let Some((_, (asked, question))) = body["question"].as_str().and_then(find) else {
-        return BTreeSet::new();
-    };
-    let chose = body["choice"].as_str();
-    let option = (question["options"].as_array().into_iter().flatten())
-        .find(|option| option["id"].as_str() == chose);
-    let Some(option) = option.filter(|_| *asked == "plans/question/v2") else {
-        return BTreeSet::new();
-    };
-    let mut found: BTreeSet<String> = strings(&option["refs"]).into_iter().collect();
-    found.extend(option["approves"].as_str().map(str::to_owned));
-    let clears = option["clears"].as_array().into_iter().flatten();
-    found.extend(clears.filter_map(|each| each["conformance"].as_str().map(str::to_owned)));
-    found
-}
-
 /// A revision of the fixture change's plan at `path`, with `record` and
 /// `text`.
 fn revision(path: &str, record: &Value, text: Option<&str>) -> Revision {
@@ -419,9 +399,9 @@ pub(crate) const PERSON: &str = "pat";
 
 /// The four ways a decision says who wrote it: a `by` of a program and
 /// session only, an empty person, a hook's stub that names a person, and
-/// the owner's. Each is a claim any writer can make, so an owner check
-/// counts each alike once a round the owner signed covers it, as the
-/// fixture's does, and none that no round covers.
+/// the owner's. The fixture counts every attached decision as the owner's,
+/// so a check that reads only what the fixture counts treats each alike;
+/// which of them `gates::labelled` counts is tested in `owner_answers`.
 fn signers() -> [(&'static str, Value, bool); 4] {
     [
         (
@@ -449,9 +429,9 @@ pub(crate) fn judged(counts: impl Fn(&Value) -> bool) -> [Vec<(&'static str, boo
     compared(signers(), counts)
 }
 
-/// The ways an answer says who wrote it. Each is a claim any writer can
-/// make, so an owner check counts each alike once a round the owner signed
-/// covers it, as the fixture's does.
+/// The ways an answer says who wrote it. The fixture counts every attached
+/// answer as the owner's, so a check that reads only what the fixture
+/// counts treats each alike.
 fn answerers() -> [(&'static str, Value, bool); 8] {
     [
         (
@@ -510,9 +490,7 @@ fn compared<const N: usize>(
 const UNMET: &str = "no plans/decision/v1 whose refs name /changes/t and whose decides names a \
      revision of the plan, such as /changes/t/plans/1, is attached, nor an answer whose chosen \
      option, in an attached question blocking /changes/t, names a revision of the plan in its \
-     approves, as the question `board changes ask` files does, that a round the owner signed \
-     names with its current content and binds, nor the owner's Touch ID approval of \
-     changes.approve for the current plan";
+     approves, as the question `board changes ask` files does, from the owner";
 
 /// `body` with each of `fields` over it.
 pub(crate) fn by(mut body: Value, fields: &Value) -> Value {
@@ -522,7 +500,7 @@ pub(crate) fn by(mut body: Value, fields: &Value) -> Value {
     body
 }
 
-/// A decision the owner signed whose refs name the change's plan.
+/// A decision from the owner whose refs name the change's plan.
 fn approval() -> (&'static str, (&'static str, Value)) {
     (
         "/d/plan",
@@ -1050,7 +1028,7 @@ fn a_mockup_with_no_decision_deciding_a_version_of_it_is_not_agreed_and_one_deci
     let plan = planned_ux(&format!("{}\n{NEIGHBOURS}", mockups_list()));
     assert_eq!(
         detail(&plan, "mockups", agreed(&[MOCKUP])),
-        "these mockups have neither an attached plans/decision/v1 the owner signed whose decides \
+        "these mockups have neither an attached plans/decision/v1 from the owner whose decides \
          names a version of them, nor an attached answer from the owner whose chosen option's refs \
          name one: /artifacts/m2"
     );
@@ -1131,11 +1109,10 @@ fn data_that_is_not_none_needs_a_decision_referencing_this_changes_understanding
     );
     assert_eq!(
         detail(&plan, "data-signed", Vec::new()),
-        "no attached plans/decision/v1 that a round the owner signed names decides an attached \
+        "no attached plans/decision/v1 from the owner decides an attached \
          changes/understanding/v1 of this change's data, nor does such an answer choose an option \
          whose refs name that record; run the understanding-check skill, then have the owner \
-         answer the question `board changes ask` files and sign the answer with `board changes \
-         round`"
+         answer the question `board changes ask` files"
     );
     let routed = (given("plan").prose().plan(Some(&plan))).with(json!({"route": "owner"}));
     assert_eq!(routed.code("data-signed"), "changes::data::not_signed");
@@ -1754,7 +1731,7 @@ fn the_land_test_sections_remedy_names_plan_amend_and_the_plan_sections_remedy_n
     let land = given("land").remedy("test-sections");
     assert!(
         land.contains(
-            "`board changes plan-amend --path /changes/t --proves <text> --does-not-prove <text>`"
+            "`board changes plan-amend --path /changes/t --proves <text> --does_not_prove <text>`"
         ),
         "{land}"
     );

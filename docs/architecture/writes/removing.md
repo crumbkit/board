@@ -24,8 +24,6 @@ removes every file beneath a directory.
   check. [removing/README.md](removing/README.md) says how.
 - A removal line of `put --batch` is checked as rm checks a file, but
   without the referrer search ([removing/README.md](removing/README.md)).
-- It passes the effects check as op `rm`; see
-  [effects.md](effects.md).
 - It commits as a put does, only the removed path, with the message
   `-m <message>` gives, kept as written, or `board rm <path>` without
   `-m`. An empty or blank `-m` is refused with `board::cli::usage`.
@@ -37,7 +35,9 @@ removes every file beneath a directory.
 - A symlink beneath refuses the whole removal with `board::put::symlink`. A
   name beneath with no logical path refuses it with
   `board::path::malformed`.
-- Each file passes the effects check as op `rm`.
+- Under `BOARD_PLUGIN`, each file passes the plugin write check as a
+  removal: a file in `.board/`, a path that is not ASCII, or a link or mount
+  refuses the whole removal with `board::settings::from_plugin`.
 - `-r` takes no `--expect`.
 
 ## Unmatched paths

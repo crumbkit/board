@@ -33,41 +33,33 @@ deny = [
     # crumbkit reads the terminal width with rustix; Board never asks it to,
     # because it builds every sink with Sink::new over a buffer.
     # board-tree's tests check that a stopped sync leaves no process running;
-    # board-plugin's sign module checks who owns the allowed signers file.
     # board-index excludes the cache root from Time Machine on macOS.
     # crumbkit-process starts, signals and reaps every child Board runs.
-    # crossterm, under board-top's ratatui, puts the terminal in raw mode.
-    { crate = "rustix", wrappers = ["board-index", "board-plugin", "board-tree", "crossterm", "crumbkit", "crumbkit-durable", "crumbkit-process", "gix-index", "tempfile"] },
-    # board-plugin's process module sets the flag `board ui` stops on, and
+    { crate = "rustix", wrappers = ["board-index", "board-plugin", "board-tree", "crumbkit", "crumbkit-durable", "crumbkit-process", "gix-index", "tempfile"] },
     # crumbkit-process's forward feature forwards stop signals to every
     # child group Board runs.
-    # crossterm and its signal-hook-mio read the terminal resize signal for
-    # board-top.
-    { crate = "signal-hook", wrappers = ["board-plugin", "crossterm", "crumbkit-process", "signal-hook-mio"] },
-    # board-cli's config module reads the passwd entry's home. process-wrap,
-    # crumbkit-process's dependency on Windows only, runs a child in a job
-    # object.
-    { crate = "nix", wrappers = ["board-cli", "process-wrap"] },
+    { crate = "signal-hook", wrappers = ["crumbkit-process"] },
+    # process-wrap, crumbkit-process's dependency on Windows only, runs a
+    # child in a job object.
+    { crate = "nix", wrappers = ["process-wrap"] },
     # board-cli's config module reads the local time zone, and gix dates
     # commits; a plugin gets the UTC offset in Settings. board-ops parses and
     # prints the build timestamps of a board's min_board. board-model writes and
     # reads the RFC 3339 times of records. xtask stamps the start and finish of
     # a hot bench run.
     { crate = "jiff", wrappers = ["board-cli", "board-model", "board-ops", "crumbkit", "gix-date", "xtask"] },
-    { crate = "tiny_http", wrappers = ["board-serve"] },
     # board-plugin's process module runs plugin, signer and built-in children
     # and forwards signals through crumbkit-process; board-tree's transport
     # module runs git through it.
     { crate = "crumbkit-process", wrappers = ["board-plugin", "board-tree"] },
     { crate = "jsonschema-regex", wrappers = ["board-validate", "jsonschema"] },
-    # Signatures are checked only by /usr/bin/ssh-keygen, through
-    # board-plugin's sign module (STANDARDS.md 29), so no crate may sign or
-    # verify in process.
-    { crate = "ssh-key", reason = "signatures are verified only by ssh-keygen" },
-    { crate = "ssh-encoding", reason = "signatures are verified only by ssh-keygen" },
-    { crate = "p256", reason = "signatures are verified only by ssh-keygen" },
-    { crate = "ecdsa", reason = "signatures are verified only by ssh-keygen" },
-    { crate = "openssl", reason = "signatures are verified only by ssh-keygen" },
+    # Board signs and verifies nothing, so no crate that signs or verifies
+    # may enter the graph.
+    { crate = "ssh-key", reason = "Board signs and verifies nothing" },
+    { crate = "ssh-encoding", reason = "Board signs and verifies nothing" },
+    { crate = "p256", reason = "Board signs and verifies nothing" },
+    { crate = "ecdsa", reason = "Board signs and verifies nothing" },
+    { crate = "openssl", reason = "Board signs and verifies nothing" },
 ]
 
 [licenses]

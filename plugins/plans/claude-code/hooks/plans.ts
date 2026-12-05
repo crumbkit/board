@@ -36,36 +36,6 @@ export function parseAnswered(stdout: string): Answered {
   return typeof output === 'object' && output !== null ? output : {}
 }
 
-/** What `board --json call changes.round` returned: the owner's answer so far, and the effect that asks. */
-export type Round = { state?: 'asked' | 'approved' | 'refused'; effect?: string }
-
-/** Reads `board --json call changes.round`'s output; empty when it printed no call report. */
-export function parseRound(stdout: string): Round {
-  const output = (parseJson(stdout)?.data as { output?: Round } | undefined)?.output
-  return typeof output === 'object' && output !== null ? output : {}
-}
-
-/** `n` answers, in words. */
-const answers = (n: number) => (n === 1 ? '1 answer' : `${n} answers`)
-
-/** The command that asks the owner to sign a round of `records`. */
-export const roundCommand = (records: string[]) => ['board changes round', ...records.map(r => `--records ${r}`)].join(' ')
-
-/** The toast's sentence about the round of `records`, by the state changes.round returned. */
-export function roundText(records: string[], round: Round): string {
-  const named = answers(records.length)
-  switch (round.state) {
-    case 'asked':
-      return `. The round of ${named} waits for one Touch ID in the effects band`
-    case 'approved':
-      return `. The owner has already signed the round of ${named}`
-    case 'refused':
-      return `. The owner refused the round of ${named} earlier; delete /effects/seen/${round.effect ?? '<effect>'} in the personal board to ask again`
-    default:
-      return `. changes.round gave no state for the round of ${named}; run ${roundCommand(records)}`
-  }
-}
-
 /** Reads `board --json call plans.open`; null when it printed no call report. */
 export function parseOpen(stdout: string): Open | null {
   const report = parseJson(stdout)

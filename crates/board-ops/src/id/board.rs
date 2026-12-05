@@ -4,17 +4,14 @@
 
 use std::path::Path;
 
-use board_model::{BOARD_ID_KEY, BoardId, Code, LogicalPath, canonical_json, parse_json};
+use board_model::{BOARD_ID_KEY, BoardId, Code, parse_json};
 use serde_json::{Map, Value};
 
-use crate::board::{Board, config_file, read_config};
-use crate::put::{Expect, Prepared, PutError, Removal};
+use crate::board::{Board, read_config};
+use crate::put::{Prepared, PutError, Removal};
 
 /// The configuration's path in a board's working tree.
 const CONFIG_FILE: &str = ".board/board.json";
-
-/// The configuration's logical path.
-const CONFIG_PATH: &str = "/.board/board";
 
 #[cfg(test)]
 thread_local! {
@@ -85,15 +82,6 @@ fn changed(held: &BoardId, given: Option<&str>) -> PutError {
     }
 }
 
-/// What `board id show` found or wrote.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BoardIdReport {
-    /// The board's id, if it holds one now.
-    pub board_id: Option<BoardId>,
-    /// Whether this run wrote it.
-    pub written: bool,
-}
-
 impl Board {
     /// The board's id as the configuration it opened with holds it.
     pub fn board_id(&self) -> Option<&BoardId> {
@@ -134,44 +122,5 @@ impl Board {
         } else {
             Err(refused)
         }
-    }
-
-    /// `board id show --apply`: writes a fresh id into the configuration's
-    /// `min_board` when it holds none, expecting the blob it read, and
-    /// writes nothing when it holds one. It is for repair, such as a board
-    /// an older Board made; `board upgrade apply` and `board init` write the
-    /// id otherwise.
-    pub fn give_board_id(&self) -> Result<BoardIdReport, PutError> {
-        let stale = || PutError::Line {
-            code: Code::PutStale,
-            reason:
-                "the board's .board/board.json changed or could not be read; run the command again"
-                    .to_owned(),
-        };
-        let (blob, mut config, read) = config_file(self.repositories()).map_err(|_| stale())?;
-        if let Some(held) = read.board_id() {
-            return Ok(BoardIdReport {
-                board_id: Some(held.clone()),
-                written: false,
-            });
-        }
-        let id = draw_board_id().ok_or_else(|| PutError::Line {
-            code: Code::PutFailed,
-            reason: "the system's random source could not be read, so no board id was drawn"
-                .to_owned(),
-        })?;
-        let fields = config.as_object_mut().ok_or_else(stale)?;
-        let min_board = with_board_id(fields.get("min_board"), &id);
-        fields.insert("min_board".to_owned(), min_board);
-        let path: LogicalPath = CONFIG_PATH.parse().map_err(|_| stale())?;
-        self.put(
-            &path,
-            Expect::Blob(blob),
-            canonical_json(&config).as_bytes(),
-        )?;
-        Ok(BoardIdReport {
-            board_id: Some(id),
-            written: true,
-        })
     }
 }

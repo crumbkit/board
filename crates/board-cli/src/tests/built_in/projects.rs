@@ -246,8 +246,8 @@ impl Boards {
             .collect()
     }
 
-    /// Turns record ids on in the personal board, as `board id backfill
-    /// --apply` does, and gives each record of `files` an id. This test's
+    /// Turns record ids on in the personal board's `min_board`, and gives
+    /// each record of `files` an id. This test's
     /// process runs as a Board built at `IDS_SINCE`, which such a board
     /// admits.
     fn ids_on(&self, files: &[&str]) {

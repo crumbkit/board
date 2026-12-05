@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Observed, objects};
+use super::{DECISION_TYPE, Observed, objects};
 use crate::flow::{self, Kind as CheckKind};
 
 /// Whether `each` counts what the owner gave: a waivable check, an
@@ -18,31 +18,22 @@ pub(super) fn owner_check(each: &flow::Check) -> bool {
         )
 }
 
-/// Whether owner checks count the answer or decision at `path`: an approved
-/// round names it with the digest of its current content. A signed
-/// `changes.approve` covers no answer, since its statement shows none of the
-/// answer's typed fields; owner-approval, and any other check
-/// `kinds::owners_judged` judges such as flow-authoring's owner-confirms,
-/// counts it on its own as the owner's approval of the plan. `by.person`
-/// and `written_by` are claims any writer can make, so no owner check reads
-/// them.
-// owed: /rules/board/signing-optional-replan-after-signed-rounds - count an unsigned answer only while signing is off, in the rebased signing-optional change
+/// Whether owner checks count the answer or decision at `path` as the
+/// owner's: a labelled answer or decision (`labelled`).
 pub(crate) fn owner_gave(observed: &Observed, path: &str) -> bool {
     observed.covered.contains(path)
 }
 
-/// What a missing owner check's detail adds when Board could not read the
-/// owner's rounds: why, so the reader fixes the board rather than ask again.
-pub(crate) fn rounds_unread(observed: &Observed) -> String {
-    (observed.covered_unread.as_ref()).map_or_else(String::new, |why| {
-        format!("; Board could not read the owner's rounds: {why}")
-    })
+/// The attached decisions owner checks count as the owner's, by path.
+pub(crate) fn signed_decisions(
+    observed: &Observed,
+) -> impl Iterator<Item = (&str, &Map<String, Value>)> {
+    (observed.records.of_type(DECISION_TYPE)).filter(|(path, _)| owner_gave(observed, path))
 }
 
 /// The option of `question` whose `id` is `choice`, when the question gives
 /// that id to one option only. A question that repeats an option id has no
-/// chosen option, so no gate reads one option while the owner's round shows
-/// another.
+/// chosen option.
 pub(crate) fn option_of<'a>(
     question: &'a Map<String, Value>,
     choice: &str,

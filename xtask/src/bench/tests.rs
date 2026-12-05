@@ -155,15 +155,16 @@ fn a_generated_mounted_board_mounts_each_repository_at_its_pinned_commit_and_eve
         "SELECT source, count(*) FROM entries WHERE source != 'worktree' GROUP BY source ORDER BY source",
     );
     // Each repository: 25 tasks, 100 projects, 100 of the plugin's tasks,
-    // 100 source files, its config and four schemas.
+    // 100 source files, its config and the five schemas: two of the bench's
+    // own, and the tasks plugin's two task schemas and its notes repo one.
     let mut expected: Vec<_> = (pinned.iter())
-        .map(|commit| vec![json!(commit), json!(330)])
+        .map(|commit| vec![json!(commit), json!(331)])
         .collect();
     expected.sort_by_key(|row| row[0].to_string());
     assert_eq!(sources, expected);
     assert_eq!(
         query("SELECT count(*), count(code) FROM entries"),
-        [[json!(1_067), json!(0)]]
+        [[json!(1_070), json!(0)]]
     );
     let across = "SELECT count(*) FROM records WHERE type = 'bench/task/v1' \
         AND json_extract(body, '$.project') LIKE '/repos/r01/projects/%' AND code IS NULL";

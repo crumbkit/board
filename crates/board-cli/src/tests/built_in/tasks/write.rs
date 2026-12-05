@@ -577,12 +577,13 @@ fn a_task_in_a_mount_that_is_not_a_notes_repo_is_refused_and_one_in_a_notes_repo
     tasks.mounted();
     let chore = open("Chore", json!({}));
     let plain = tasks.notes_repo("plain", None, &[("chore", &chore)], false);
+    let before = git(&plain, &["rev-list", "--count", "HEAD"]);
     let refused = tasks.refused("done", &["--path", "/repos/plain/tasks/chore.md"]);
     assert_eq!(refused["code"], "tasks::repo::not_found");
     assert_eq!(refused["fields"]["path"], "/repos/plain/tasks/chore.md");
     assert_eq!(git(&plain, &["status", "--porcelain"]), "");
     let commits = git(&plain, &["rev-list", "--count", "HEAD"]);
-    assert_eq!(commits, "1", "nothing was committed in the plain clone");
+    assert_eq!(commits, before, "nothing was committed in the plain clone");
     let output = tasks
         .call("done", &["--path", "/repos/work/tasks/report.md"])
         .unwrap();

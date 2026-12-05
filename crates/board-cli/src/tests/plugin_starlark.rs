@@ -7,7 +7,6 @@
 use board_model::{CapabilityName, RecordType};
 use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
-use board_scenario::signer::Signer;
 
 use super::*;
 
@@ -131,11 +130,10 @@ impl Plugin for Sweep {
 static PLUGINS: &[&dyn Plugin] = &[&Sweep];
 
 /// The personal board, committing each put as a test identity, with the
-/// sweep plugin enabled, the test signer and an index cache.
+/// sweep plugin enabled and an index cache.
 struct Code {
     board: Scenario,
     xdg: Scenario,
-    signer: Signer,
     cache: tempfile::TempDir,
 }
 
@@ -144,7 +142,6 @@ impl Code {
         let code = Self {
             board: Scenario::new(),
             xdg: Scenario::new(),
-            signer: Signer::new(),
             cache: tempfile::tempdir().unwrap(),
         };
         code.board.identified().write(
@@ -174,18 +171,11 @@ impl Code {
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            signer: Some(self.signer.program().into_os_string()),
-            allowed_signers: Some(self.signer.allowed()),
-            attention_allowed_signers: Some(self.signer.allowed()),
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: BuiltIn(PLUGINS),
         };
         let arguments = std::iter::once(BINARY_NAME)

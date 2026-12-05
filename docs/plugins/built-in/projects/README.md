@@ -72,6 +72,4 @@ that removes a pointer, so the row names the `board rm` the owner runs.
 ## Unfrozen until a reader uses it
 
 `projects/project/v1` and `projects/proposal/v1` change in place until
-Flightdeck's project view reads a real build. crates/board-cli/src/tests/released.rs names its
-types folder in `UNFROZEN`, and the change that freezes it removes that
-entry and lists the schema in released.json.
+Flightdeck's project view reads a real build.

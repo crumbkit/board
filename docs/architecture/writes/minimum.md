@@ -38,7 +38,7 @@ build is refused when it is older than the version named, or when its date is
 before the timestamp named. A build with no date is judged by the version
 alone, and writes a board with a date gate anyway. It prints a warning on
 stderr when it does, whichever board it wrote: the root, one through a mount,
-the personal board that `board answer` writes, or one that a built-in
+or one that a built-in
 plugin's request opens in the same process. The warning says that it could not
 check the date.
 
@@ -95,6 +95,6 @@ refuses with the first such board's own code.
 
 The binary declares its build once, at the start of every run
 (`board_ops::declare_build`), and every board opened after that gates its
-writes as that build, including the personal board that an answer or a held
-effect writes and a mounted board reached through a put. A process that never
+writes as that build, including a board that a built-in plugin's request
+opens and a mounted board reached through a put. A process that never
 declares runs as `board-ops`' own version with no date.

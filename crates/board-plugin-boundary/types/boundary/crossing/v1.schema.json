@@ -174,7 +174,7 @@
       "type": "string"
     },
     "override": {
-      "description": "The id of the owner's approved effect that let this content through\nits failed checks.",
+      "description": "The id of the owner's approved effect that let this content through\nits failed checks, kept so a crossing an earlier Board wrote still\nreads. Nothing writes it now, and [`CrossingRecord::passed`] ignores\nit.",
       "pattern": "^sha256:[0-9a-f]{64}$",
       "type": "string"
     },

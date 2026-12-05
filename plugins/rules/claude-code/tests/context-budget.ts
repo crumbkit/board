@@ -1,8 +1,5 @@
-// lint.toml's [mod_context] budget for the block a mod adds to a session's
-// context. A mod's tests cannot read lint.toml, so each mod that adds a block
-// keeps this file, and `cargo xtask lint` fails when a copy differs from
-// another or sets other numbers than lint.toml. Change lint.toml and every
-// copy together, in a change that says why.
+// The mod_context budget for the block a mod adds to a session's context.
+// This file is the budget's only home. Change it in a change that says why.
 
 /** The most words a block's fixed text may hold. */
 export const MAX_WORDS = 400
@@ -45,6 +42,6 @@ export function overBudget(measured: Measured): string | null {
   if (over.length === 0) return null
   return (
     `${over.join('; ')}. Move detail behind a command the agent runs when it needs it, ` +
-    'or raise the budget in lint.toml and tests/context-budget.ts in a change that says why.'
+    'or raise the budget in tests/context-budget.ts in a change that says why.'
   )
 }

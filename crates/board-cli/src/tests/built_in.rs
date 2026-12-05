@@ -4,8 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use board_scenario::signer::Signer;
-
 use super::plugins::{TASKS, installed};
 use super::*;
 
@@ -50,9 +48,6 @@ fn cached_with(
         cache: cache.map(Path::to_path_buf),
         plugins: data.map(|data| data.workdir().join("plugins")),
         boards: None,
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment {
             path: Some(path.into()),
             inherited: (inherited.iter())
@@ -60,11 +55,7 @@ fn cached_with(
                 .collect(),
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -288,76 +279,6 @@ fn call_plans_answer_help_lists_its_input_as_flags() {
     ] {
         assert!(help.contains(flag), "{flag}: {help}");
     }
-}
-
-/// A board that enables requests, holding a pending effect at `/x` asked at
-/// `asked`, showing `text`; returns its id.
-fn request(board: &Scenario, text: &str, asked: &str) -> String {
-    let mut effect = board_model::Effect::new(
-        "/b".to_owned(),
-        "review".parse().unwrap(),
-        "review.comment".to_owned(),
-        "/x".to_owned(),
-    )
-    .showing(None, Some(text.to_owned()));
-    effect.asked = Some(asked.to_owned());
-    let id = effect.id();
-    let effect = serde_json::to_string(&effect).unwrap();
-    board.write(&format!("effects/pending/{id}.json"), Item::File(&effect));
-    id
-}
-
-#[test]
-fn call_requests_thread_answers_from_a_warm_index_as_from_a_cold_one_after_a_new_version_and_reply()
-{
-    let board = Scenario::new();
-    let config = r#"{"$type": "board/config/v1", "commit_on_put": false}"#;
-    board.write(".board/board.json", Item::File(config));
-    let (output, _) = built_in(board.workdir(), None, &["plugin", "enable", "requests"]);
-    assert_eq!(output.code, 0, "{}", text(&output.stderr));
-    let first = request(&board, "one\n", "2026-10-30T09:00:00.000000Z");
-    let cache = tempfile::tempdir().unwrap();
-    let answer = |cache: Option<&Path>| {
-        let arguments = ["--json", "call", "requests.thread", "--effect", &first];
-        let (output, ran) = cached(board.workdir(), None, cache, &arguments);
-        assert_eq!(output.code, 0, "{}", text(&output.stdout));
-        assert_eq!(ran.trace.work.get("started"), Some(&0));
-        json(&output)["data"]["output"].clone()
-    };
-    let before = answer(Some(cache.path()));
-    let second = request(&board, "two\n", "2026-10-30T10:00:00.000000Z");
-    let reply = json!({"$type": "requests/reply/v1", "effect": format!("sha256:{first}"), "text": "Shorter."});
-    let path = format!("requests/replies/{first}/20261030T093000Z.json");
-    board.write(&path, Item::File(&reply.to_string()));
-    let warm = answer(Some(cache.path()));
-    assert_ne!(warm, before, "the change is seen");
-    assert_eq!(warm["versions"][1]["id"], json!(second));
-    assert_eq!(warm["replies"][0]["text"], "Shorter.");
-    assert_eq!(warm, answer(None));
-}
-
-#[test]
-fn call_requests_thread_and_threads_read_an_effect_and_its_reply_alike_when_they_hold_ids() {
-    let board = Fixture::enabling(&["requests"]);
-    let first = request(&board.board, "one\n", "2026-10-30T09:00:00.000000Z");
-    let reply = json!({"$type": "requests/reply/v1", "effect": format!("sha256:{first}"), "text": "Shorter."});
-    let replied = format!("requests/replies/{first}/20261030T093000Z.json");
-    board.write(&replied, &reply.to_string());
-    let effect = format!("effects/pending/{first}.json");
-    let answer = || {
-        json!([
-            board.call("requests.thread", &["--effect", &first]),
-            board.call("requests.threads", &[]),
-        ])
-    };
-    alike_with_ids(
-        &[&effect, &replied],
-        |file| board.read(file),
-        |file, text| {
-            board.write(file, text);
-        },
-        answer,
-    );
 }
 
 /// An eval about gix in `status`, as its schema admits it.
@@ -816,13 +737,12 @@ fn mount(fixture: &Fixture, path: &str, repository: &Scenario, commit: ObjectId)
 }
 
 /// The owner's personal board, which does not commit, named in a known
-/// boards file, with the test signer, whose key the allowed signers file
-/// holds, and an index cache. The boundary and artifacts modules use it.
+/// boards file, and an index cache. The boundary and artifacts modules use
+/// it.
 struct Personal {
     board: Scenario,
     xdg: Scenario,
-    signer: Signer,
-    /// The index cache, where the signer also keeps its statements.
+    /// The index cache.
     cache: tempfile::TempDir,
 }
 
@@ -832,7 +752,6 @@ impl Personal {
         let personal = Self {
             board: uncommitted(),
             xdg: Scenario::new(),
-            signer: Signer::new(),
             cache: tempfile::tempdir().unwrap(),
         };
         let known = json!({"personal": personal.board.path()}).to_string();
@@ -849,8 +768,8 @@ impl Personal {
         }
     }
 
-    /// Runs `board` in `directory` with the known boards file, the signer
-    /// and the allowed signers file, and `stdin` as its standard input.
+    /// Runs `board` in `directory` with the known boards file, and `stdin`
+    /// as its standard input.
     fn run_in(&self, directory: &Path, arguments: &[&str], stdin: &str) -> Output {
         self.run_as(None, directory, arguments, stdin)
     }
@@ -864,27 +783,34 @@ impl Personal {
         arguments: &[&str],
         stdin: &str,
     ) -> Output {
-        let context = Context {
+        self.run_adjusted(plugin, directory, arguments, stdin, &|_| {})
+    }
+
+    /// [`Personal::run_as`] with the context `adjust` changes, as a caller
+    /// who sets `HOME`, an XDG variable or another cache runs it.
+    fn run_adjusted(
+        &self,
+        plugin: Option<&str>,
+        directory: &Path,
+        arguments: &[&str],
+        stdin: &str,
+        adjust: &dyn Fn(&mut Context),
+    ) -> Output {
+        let mut context = Context {
             start: directory.to_path_buf(),
             home: None,
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            signer: Some(self.signer.program().into_os_string()),
-            allowed_signers: Some(self.signer.allowed()),
-            attention_allowed_signers: Some(self.signer.allowed()),
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 plugin: plugin.map(OsString::from),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
+        adjust(&mut context);
         let arguments = std::iter::once(BINARY_NAME)
             .chain(arguments.iter().copied())
             .map(OsString::from);
@@ -912,46 +838,6 @@ impl Personal {
         let text = std::fs::read_to_string(file).ok()?;
         Some(serde_json::from_str(&text).unwrap())
     }
-
-    /// The ids of the pending effects, sorted.
-    fn pending(&self) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(self.board.workdir().join("effects/pending")) else {
-            return Vec::new();
-        };
-        let mut ids: Vec<String> = (entries.map(|entry| entry.unwrap().path()))
-            .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
-            .collect();
-        ids.sort();
-        ids
-    }
-
-    /// `board answer <effect> <answer>`, as the owner, whose approval the
-    /// test signer signs.
-    fn answer(&self, effect: &str, answer: &str) {
-        let answered = self.run(&["answer", effect, answer]);
-        assert_eq!(answered.code, 0, "{}", text(&answered.stderr));
-    }
-
-    /// Asks the owner to sign a round of `records` with `changes.round`,
-    /// and approves it as the owner: the round's effect id.
-    fn sign(&self, records: &[&str]) -> String {
-        // The `=` form, which the plans pane passes for each answer.
-        let flags: Vec<String> = records
-            .iter()
-            .map(|each| format!("--records={each}"))
-            .collect();
-        let mut arguments = vec!["--json", "call", "changes.round"];
-        arguments.extend(flags.iter().map(String::as_str));
-        let asked = self.run(&arguments);
-        let document = json(&asked);
-        assert_eq!(asked.code, 0, "{document}");
-        let effect = document["data"]["output"]["effect"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        self.answer(&effect, "approve");
-        effect
-    }
 }
 
 /// A board that does not commit.
@@ -963,7 +849,6 @@ fn uncommitted() -> Scenario {
 }
 
 mod artifacts;
-mod attention;
 mod autosync;
 mod boundary;
 mod changes;
@@ -971,19 +856,13 @@ mod evals;
 mod github;
 mod handoff;
 mod init;
-mod jira;
 mod not_enabled;
-mod notes;
-mod params;
 mod plans;
-mod preferences;
-mod priorities;
 mod projects;
 mod prompts;
 mod review;
 mod rules;
 mod runs;
-mod share;
 mod tasks;
 mod workflow;
 
@@ -1102,15 +981,8 @@ fn personal_without_a_board(arguments: &[&str]) -> Output {
         cache: None,
         plugins: None,
         boards: Some(xdg.workdir().join("board/config.json")),
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment::default(),
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)

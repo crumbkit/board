@@ -11,10 +11,10 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             "run `board plugin enable {plugin}`, which writes the schemas the plugin ships and adds it to `plugins` in `.board/board.json`"
         ),
         Code::PluginSchemaDiffers => format!(
-            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable {plugin}` replaces this one plugin's copy"
+            "run `board plugin enable {plugin}`, which replaces the board's copy of the plugin's schemas"
         ),
         Code::PluginSchemaNewer => format!(
-            "a newer Board wrote the board's copy of the {plugin} plugin's schema; run `board upgrade check`, which prints the step that installs it"
+            "a newer Board wrote the board's copy of the {plugin} plugin's schema; install that Board or a later one"
         ),
         Code::PluginAmbiguous => format!(
             "name the plugin as well, as in `board call {plugin}.{0}`; `board plugin find --capability {0}` lists the plugins that offer it",

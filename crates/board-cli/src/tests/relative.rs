@@ -99,18 +99,11 @@ fn relative_into(
         cache: cache.map(Path::to_path_buf),
         plugins: Some(data.workdir().join("plugins")),
         boards: Some(xdg.workdir().join("board/config.json")),
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment {
             path: Some("/usr/bin:/bin".into()),
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -120,7 +113,7 @@ fn relative_into(
 }
 
 /// Runs `arguments` as `relative` does, without stdin or a cache, and
-/// returns what the run recorded for the timing log.
+/// returns what the run recorded.
 fn recorded(directory: &Path, fixture: &(Scenario, Scenario), arguments: &[&str]) -> (Output, Ran) {
     let mut ran = Ran::default();
     let output = relative_into(directory, fixture, None, arguments, "", &mut ran);

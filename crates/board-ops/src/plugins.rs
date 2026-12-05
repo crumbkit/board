@@ -11,7 +11,7 @@ use board_tree::Reader;
 use serde_json::Value;
 
 use crate::types::Held;
-use crate::{Board, BuiltIn, KnownBoards, Signing};
+use crate::{Board, BuiltIn, KnownBoards};
 
 /// Where plugins are installed, what they inherit and what a run may take.
 #[derive(Clone, Debug, Default)]
@@ -21,11 +21,9 @@ pub struct Plugins<'a> {
     pub limits: Limits,
     /// Where a built-in plugin's queries keep the index.
     pub cache: Option<&'a Path>,
-    /// The known boards, which a built-in plugin's `--personal` and
-    /// `decide` read as the plugin's own `board` would; none names none.
+    /// The known boards, which a built-in plugin's `--personal` reads as
+    /// the plugin's own `board` would; none names none.
     pub known: Option<&'a KnownBoards>,
-    /// How the owner's approval of a built-in plugin's decide is checked.
-    pub signing: Signing,
     /// Whether a process plugin a nested call starts leads its own process
     /// group, as `board_plugin::Context::leads` says.
     pub leads: bool,
@@ -143,7 +141,7 @@ impl SchemaProblem {
     /// The warning a call that runs anyway prints, for `plugin`.
     pub(crate) fn warning(&self, plugin: &PluginName) -> String {
         format!(
-            "{}: the board holds the {plugin} plugin's {} at {} as Board {} wrote it, which is newer than this Board, so the call ran against the board's copy; run `board upgrade check`, which prints the step that installs the newer Board",
+            "{}: the board holds the {plugin} plugin's {} at {} as Board {} wrote it, which is newer than this Board, so the call ran against the board's copy; install that Board or a later one",
             self.code.as_str(),
             self.record_type,
             self.path,

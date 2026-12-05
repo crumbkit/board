@@ -26,7 +26,7 @@ export const SLOW_MS = 1500
 // crumbkit/board spells it out. The line names both steps, because the mod
 // is installed from the marketplace and the README is not at hand.
 const NEXT =
-  'run `board timing check` and follow its report; if only this call is slow, raise TIMEOUT_MS and SLOW_MS in ' +
+  'raise TIMEOUT_MS and SLOW_MS in ' +
   'plugins/workflow/claude-code/hooks/register.ts in crumbkit/board and reinstall the mod'
 
 /** One run of the call for `skill`. Never throws. */

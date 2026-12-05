@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::report::Data;
 
-/// The data of a `board/put-report/v2`, which `put`, `rm` and `type add`
-/// print. `plugin enable` prints `board/plugin-enable-report/v2`, which this
-/// type does not read.
+/// The data of a `board/put-report/v2`, which `put` and `rm` print.
+/// `plugin enable` prints `board/plugin-enable-report/v2`, which this type
+/// does not read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PutReport {
     /// The paths a removal that ignores what names nothing found absent.

@@ -113,7 +113,7 @@ fn is_artifact(mockup: &str, artifact: &str) -> bool {
 }
 
 /// Each agreement of `mockup` by the owner, read only from typed fields: an
-/// attached decision the owner signed whose `decides` names a version of
+/// attached decision from the owner whose `decides` names a version of
 /// it, or an attached answer the owner gave whose chosen option's `refs`
 /// names one, each bound by the signature that covers it. The version an
 /// agreement names is the one in that path; no text is read.
@@ -211,7 +211,7 @@ pub(crate) fn ux_missing(observed: &Observed, found: &BTreeMap<String, String>) 
     let mut said = Vec::new();
     if !unagreed.is_empty() {
         said.push(format!(
-            "these mockups have neither an attached plans/decision/v1 the owner signed whose \
+            "these mockups have neither an attached plans/decision/v1 from the owner whose \
              decides names a version of them, nor an attached answer from the owner whose chosen \
              option's refs name one: {}",
             unagreed.join(", ")

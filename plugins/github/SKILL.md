@@ -56,8 +56,7 @@ add `--personal` after `board`.
 
 On `github::boundary::refused`, nothing was sent. Change what the message
 names and run the action again. A boundary is a record the owner keeps, so
-ask before you change one. Pass `--ask_owner true` only when the exact
-content must go as it is.
+ask before you change one.
 
 ## Record a passing CI run
 

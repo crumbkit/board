@@ -39,8 +39,8 @@ fn observed(fields: &Value, records: &[(&str, &str, Value)]) -> Observed {
     let mut found = Observed::new(PATH, change, Kind::Build, records);
     found.plan = Some("# T\n\n## UX\n\nNo UI change: it is headless.\n".to_owned());
     found.plan_file = Some("/changes/t/plans/1.md".to_owned());
-    // A round the owner signed covers every answer and decision attached,
-    // and binds each record its typed fields name.
+    // Owner checks count every answer and decision attached as the
+    // owner's, each binding the records its typed fields name.
     found.covered = (records_of(&found).into_iter()).collect();
     found.bound = (found.covered.iter())
         .map(|path| (path.clone(), bound_by(&found, path)))
@@ -218,16 +218,16 @@ fn records_whose_refs_must_name_an_attached_type_and_be_owner_signed() {
     uncovered.covered.clear();
     assert_eq!(
         run(&uncovered, list).remove(0).2,
-        "no plans/decision/v1 that a round the owner signed names whose refs name an attached \
-         evals/eval/v1 is attached"
+        "no plans/decision/v1 from the owner whose refs name an attached evals/eval/v1 is \
+         attached"
     );
 }
 
 /// Plan test 2: a decision naming the owner in `by.person` fails a check
 /// whose `where` names `owner_signed`, such as flow-authoring's owner
-/// confirmation, until a round the owner signed covers it.
+/// confirmation, unless owner checks count it as the owner's.
 #[test]
-fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_it() {
+fn a_decision_naming_the_owner_fails_an_owner_signed_check_unless_it_counts_as_the_owners() {
     let list = json!([{
         "id": "adopted", "kind": "records", "type": "plans/decision/v1",
         "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}
@@ -245,13 +245,11 @@ fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_
     assert_eq!(run(&found, list)[0].1, Status::Missing);
 }
 
-/// Review sec-l's first medium: a covered decision whose signature binds
-/// none of the flow draft and the eval its refs name, as a round binds
-/// nothing for a decision held in a mounted board, does not adopt them, so
-/// a rewrite of the draft after the signature cannot change what the owner
-/// adopted; the twin whose round binds both passes.
+/// Review sec-l's first medium: a decision counted as the owner's that binds
+/// none of the flow draft and the eval its refs name does not adopt them;
+/// the twin that binds both passes.
 #[test]
-fn an_owner_signed_decision_counts_only_for_refs_its_signature_binds() {
+fn an_owners_decision_counts_only_for_refs_it_binds() {
     let list = json!([{
         "id": "adopted", "kind": "records", "type": "plans/decision/v1",
         "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}
@@ -303,19 +301,19 @@ fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_he
     let refused = [
         (
             json!({"owner_signed": true, "refs": ["evals/eval/v1"]}),
-            "no plans/decision/v1 that a round the owner signed names whose refs name an \
-             attached evals/eval/v1 is attached"
+            "no plans/decision/v1 from the owner whose refs name an attached evals/eval/v1 \
+             is attached"
                 .to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": []}),
-            "no plans/decision/v1 that a round the owner signed names is attached".to_owned(),
+            "no plans/decision/v1 from the owner is attached".to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": ["plan", "change"], "at_head": "range"}),
             format!(
-                "no attached plans/decision/v1 that a round the owner signed names covers \
-                 {HEAD} whose refs name the plan or the change and the change"
+                "no attached plans/decision/v1 from the owner covers {HEAD} whose refs name the \
+                 plan or the change and the change"
             ),
         ),
     ];
@@ -535,18 +533,17 @@ fn a_controlled_paths_detail_names_ten_touched_files_and_counts_the_rest() {
 
 #[test]
 fn a_tickets_check_with_types_needs_a_ticket_of_one_of_them() {
-    let list =
-        json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": ["jira/issue/v1"]}]);
-    let mut found = observed(&json!({"tickets": ["/jira/T-1"]}), &[]);
+    let list = json!([{"id": "ticket", "kind": "field", "field": "tickets", "types": ["github/issue/v2"]}]);
+    let mut found = observed(&json!({"tickets": ["/gh/o/r/issues/1"]}), &[]);
     found.ticket_types = vec!["github/issue/v1".to_owned()];
     let check = first(&found, list.clone());
     assert_eq!(check.status, Status::Missing);
     assert_eq!(
         check.detail,
-        "the change references 0 tickets of type jira/issue/v1, and the flow's check ticket \
+        "the change references 0 tickets of type github/issue/v2, and the flow's check ticket \
          needs 1"
     );
-    found.ticket_types = vec!["jira/issue/v1".to_owned()];
+    found.ticket_types = vec!["github/issue/v2".to_owned()];
     assert_eq!(first(&found, list).status, Status::Pass);
 }
 

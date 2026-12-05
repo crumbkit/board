@@ -9,7 +9,8 @@ use serde_json::json;
 use super::*;
 
 /// The four flows of the design's flows.md, copied verbatim except that each
-/// pull-request check names github/pull/v2.
+/// pull-request check names github/pull/v2 and the team flow's ticket check
+/// names a github/issue/v2, since no plugin ships a Jira issue any more.
 const DESIGNED: [(&str, &str); 4] = [
     ("development", include_str!("flows-md/development.json")),
     ("small", include_str!("flows-md/small.json")),
@@ -1055,6 +1056,48 @@ fn every_board_command_in_a_shipped_flow_names_a_command_that_exists() {
         }
     }
     assert_eq!(unknown, Vec::<String>::new());
+}
+
+/// The hyphenated long flags in `text`, other than Board's global
+/// `--no-input`. A plugin command's flags are its input properties, which
+/// Board spells with underscores, and Board refuses a hyphenated spelling.
+fn hyphenated_flags(text: &str) -> Vec<String> {
+    let flag = regex::Regex::new(r"--[a-z][a-z0-9]*(?:-[a-z0-9]+)+").unwrap();
+    (flag.find_iter(text))
+        .map(|each| each.as_str().to_owned())
+        .filter(|each| each != "--no-input")
+        .collect()
+}
+
+#[test]
+fn hyphenated_flags_finds_a_plugin_flag_spelled_with_hyphens_and_passes_underscores() {
+    let text = "Run `board changes plan-amend --does-not-prove <text> --no-input`.";
+    assert_eq!(hyphenated_flags(text), ["--does-not-prove"]);
+    let twin = "Run `board changes plan-amend --does_not_prove <text> --no-input`.";
+    assert_eq!(hyphenated_flags(twin), Vec::<String>::new());
+}
+
+/// No shipped flow's instructions, nor the remedy any of its checks
+/// prints, name a plugin flag with hyphens, which Board would refuse.
+#[test]
+fn no_shipped_flow_names_a_hyphenated_flag_board_would_refuse() {
+    let values = crate::gates::remedy::PLACEHOLDERS.map(|name| (name, None));
+    let mut found = Vec::new();
+    for (name, _) in SHIPPED {
+        let flow = shipped(name).unwrap();
+        for phase in &flow.phases {
+            for flag in hyphenated_flags(&phase.instruction) {
+                found.push(format!("{name} {} instruction: {flag}", phase.name));
+            }
+            for check in &phase.checks {
+                let remedy = crate::gates::remedy::of(check, &values);
+                for flag in hyphenated_flags(&remedy) {
+                    found.push(format!("{name} {} {}: {flag}", phase.name, check.id));
+                }
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new());
 }
 
 /// The stored version changes started before plans answered `gates`

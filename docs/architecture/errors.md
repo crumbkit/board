@@ -13,7 +13,6 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `record` | `bad_type`, `unknown_type`, `invalid`, `not_a_record` |
 | `id` | `malformed`, `missing`, `duplicate`, `changed`, `taken`, `exhausted` |
 | `config` | `not_found`, `invalid`, `ambiguous`, `personal_elsewhere`, `board_id_changed` (a put or sync would change the board's id; cannot write) |
-| `uri` | `no_board_id` (`--by-id` on a board without one; cannot write) |
 | `schema` | `invalid`, `differs` |
 | `ref` | `malformed`, `dangling`, `unreadable`, `wrong_type` |
 | `path` | `malformed`, `shadowed`, `case_collision`, `not_found` |
@@ -31,12 +30,9 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `attachment` | `missing`: `get --fetch` found nothing at the record's location; `mismatch`: the bytes there hash to another digest |
 | `skills` | see docs/plugins.md |
 | `plugin` | see docs/plugins.md; for a plugin's starlark code: harmful, so always refused: `protected` (a read or write under `.board/`, or under `effects/` or `orders/` at the root or a mount's root), `undeclared_write` (a type the plugin does not declare), `code_exists` (a copy would replace the board's own); cannot write: `code_invalid`, `code_missing`, `run_memory`, `run_deadline`, `run_failed`, `run_output`, `run_host_data`, `run_writes`, `run_depth`, `run_customised`; warns: `printed`, `customised`; see docs/plugins/starlark.md |
-| `changes::round` | `empty`, `too_many`, `unread`, `not_owner_record`, `repeated_option`, `too_long`, `hidden_character`, `unbound`; each refuses before anything is written (cannot write); see docs/architecture/writes/rounds/README.md |
-| `changes::approve` | `too_long`, `hidden_character`: the answer the approval follows cannot be read whole; `unshown`: its option sets `clears`, or `refs` naming a record the statement does not list; each refuses before the owner is asked (cannot write); see docs/architecture/writes/rounds/README.md |
-| `share::to` | `other_board` (cannot write); see plugins/share/README.md |
+| `github::merge`, `github::push` | `no_change`, `other_pull`, `default_branch`; each refuses before gh or git sends (cannot write) |
 | `plans::ask` | `unread_reference`, `wrong_reference`, `unknown_difference`, `repeated_difference`: an option's `approves`, `clears` or `refs` names no record, a record of another type, a difference id its conformance record does not list, or one it gives to two differences; refuses before writing (cannot write); see plugins/plans/README.md |
-| `settings` | `asked`, `refused`, `from_plugin`, `no_personal`, `not_found`, `unsigned`; see docs/architecture/writes/effects.md |
-| `ui`, `serve` | see docs/architecture/ui/views.md and serve.md |
+| `settings` | `from_plugin`: a plugin's write reaches `.board/`, a non-ASCII path, a link or a mount; harmful, so always refused |
 | `output` | `over_budget`: the output reached 64 MiB, or `BOARD_OUTPUT_BUDGET` bytes when that variable is smaller. `get` and `refs` leave the paths in `left_out` unanswered and exit 1. `query` stops before the next row, carries this code beside its rows and exits 0; it refuses a first row or one value longer than the budget and exits 1. Any other result that is not a listing that can be cut to fit is refused and exits 1 |
 | `cli` | `usage`: the command line was refused, exit 2 |
 

@@ -353,15 +353,6 @@ impl Host for Racing {
         unreachable!("a crossing's write opens no other board")
     }
 
-    fn decide(
-        &self,
-        _op: &str,
-        _path: &board_model::LogicalPath,
-        _shown: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<Refusal>> {
-        unreachable!("a crossing's write asks the owner nothing")
-    }
-
     fn sync(
         &self,
         _: bool,
@@ -459,4 +450,25 @@ fn a_degraded_record_at_the_path_is_overwritten_and_refused_as_stale_when_anothe
             assert_eq!(landed[0][0]["expect"], DEGRADED, "{}", landed[0][0]);
         }
     }
+}
+
+/// A crossing an earlier Board let through with the owner's `override`
+/// reads, but only its verdicts decide whether it passed.
+#[test]
+fn a_crossing_with_a_failed_verdict_and_an_override_does_not_pass_and_its_twin_with_no_failure_does()
+ {
+    let crossing = |status: &str| -> CrossingRecord {
+        serde_json::from_value(json!({
+            "$type": "boundary/crossing/v1",
+            "digest": format!("sha256:{}", "ab".repeat(32)),
+            "action": "github.pr-create",
+            "to": "github:octo/board",
+            "boundaries": ["/boundaries/octo"],
+            "verdicts": [{"rule": "/rules/names", "part": "pr.body", "checker": "pattern", "status": status, "findings": []}],
+            "override": format!("sha256:{}", "cd".repeat(32)),
+        }))
+        .unwrap()
+    };
+    assert!(!crossing("failed").passed());
+    assert!(crossing("passed").passed());
 }

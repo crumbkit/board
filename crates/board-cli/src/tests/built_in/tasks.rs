@@ -26,8 +26,6 @@ mod write;
 const SCHEMA: &str = include_str!("../../../../board-plugin-tasks/types/tasks/task/v2.schema.json");
 const SCHEMA_V3: &str =
     include_str!("../../../../board-plugin-tasks/types/tasks/task/v3.schema.json");
-const NOTES_SCHEMA: &str =
-    include_str!("../../../../board-plugin-notes/types/notes/repo/v1.schema.json");
 
 /// Runs git in `directory` and returns what it printed, trimmed.
 #[expect(
@@ -221,19 +219,17 @@ impl Tasks {
                 ".board/board.json",
                 Item::Fresh(r#"{"$type": "board/config/v1"}"#),
             )
-            .write(
-                ".board/types/tasks/task/v2.schema.json",
-                Item::Fresh(SCHEMA),
-            )
-            .write(
-                ".board/types/tasks/task/v3.schema.json",
-                Item::Fresh(SCHEMA_V3),
-            )
-            .write(
-                ".board/types/notes/repo/v1.schema.json",
-                Item::Fresh(NOTES_SCHEMA),
-            )
             .write("repo.txt", Item::Fresh(name));
+        // The clone holds the schemas of its tasks and its notes-repo.json
+        // because enabling tasks wrote and committed them, as on a person's
+        // notes repo.
+        let enabled = self.run_typed(
+            &[BINARY_NAME, "plugin", "enable", "tasks"],
+            0,
+            root.clone(),
+            "",
+        );
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
         if daily {
             clone.write("daily/.gitkeep", Item::Fresh(""));
         }
@@ -338,20 +334,13 @@ impl Tasks {
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.config.workdir().join("board/config.json")),
-            signer: None,
-            allowed_signers: None,
-            attention_allowed_signers: None,
             environment: board_plugin::Environment {
                 path: Some(PATH.into()),
                 caller: Some(start.into_os_string()),
                 utc_offset: offset,
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let mut ran = Ran::default();

@@ -1,4 +1,4 @@
-board has 29 opt-outs from the conventions and sets 11 budgets.
+board has 27 opt-outs from the conventions and sets 9 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -13,15 +13,11 @@ effects/yes: board mount update
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board call
-  Reason: the capability decides what it writes, and a plugin's capability that the owner must admit already waits for the owner through decide
+  Reason: the capability decides what it writes and asks any question it needs itself
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board plugin run
   Reason: the plugin's starlark code decides what it writes within its declared types, it was reviewed before it was written to the board, and its writes land in one commit that names the plugin
-  Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
-
-effects/yes: board answer
-  Reason: an approval waits for the owner's Touch ID unless --signature gives a signature made elsewhere, --no-input refuses that wait, and a refusal writes only the answer
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board skills install
@@ -74,10 +70,6 @@ documents/rows-whole: board plugin find
   Reason: an agent that asks for --json gets every field without needing a second flag
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
-listings/show-ids: board id show
-  Reason: a board holds one id of its own, so the command shows that one and takes no ids; crumbkit prints one cost line for every show-ids opt-out, and it does not apply here, because no agent has a second board id to ask this board for
-  Cost: An agent runs the command once for each id.
-
 suite/skip: Check::Help
   Reason: board check and board refs print rows that the help rules' column and Bytes-field checks do not match, and the call example in the help is not adopted
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
@@ -91,7 +83,7 @@ suite/skip: Check::HelpGoldens
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
 
 suite/skip: Check::SchemaGoldens
-  Reason: no golden file pins the schemas; released.json lists none until a release, and one schema's text is pinned by the example golden for `schemas show board/check-report/v2`
+  Reason: no golden file pins the schemas; one schema's text is pinned by the example golden for `schemas show board/check-report/v2`
   Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
 
 suite/skip: Check::Examples
@@ -139,16 +131,6 @@ help-budget/command: board search
   Reason: search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.
   Cost: Each read of the page can cost 500 bytes more than the default, about 125 tokens.
 
-help-budget/command: board decide
-  Budget: 1260 bytes, where the default is 1200 bytes.
-  Reason: decide says on one page what the owner's approval, refusal and silence each do, its Effects: line says that it adds, and its global flags line names --no-input, which a program adds to every run.
-  Cost: Each read of the page can cost 60 bytes more than the default, about 15 tokens.
-
-help-budget/command: board answer
-  Budget: 1260 bytes, where the default is 1200 bytes.
-  Reason: answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.
-  Cost: Each read of the page can cost 60 bytes more than the default, about 15 tokens.
-
 help-budget/command: board plugin
   Budget: 1150 bytes, where the default is 800 bytes.
   Reason: plugin has six commands, three for installed plugins (list, find, enable) and three for a plugin's starlark code (copy, check, run), and the group's help must show an example of each, which every_command_group_ends_its_help_in_examples_of_its_commands_that_parse checks.
@@ -175,12 +157,12 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 46 declarations.
+board has 31 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
 
-root-verbs: board init, board check, board get, board ls, board log, board refs, board uri, board put, board rm, board sync, board call, board decide, board answer, board query, board search, board about, board where, board serve
+root-verbs: board init, board check, board get, board ls, board log, board refs, board put, board rm, board sync, board call, board query, board search
   Declares: Each command sits directly under the root as a verb.
   Reason: board's root commands are the verbs an agent types most, each acting on the board or a record, and a resource word before them would lengthen every call
 
@@ -211,9 +193,6 @@ text-line: board log
 document-name: board refs
   Declares: The command prints board/refs-report/v2, where its path gives the name refs.
 
-document-name: board uri
-  Declares: The command prints board/uri-report/v2, where its path gives the name uri.
-
 document-name: board put
   Declares: The command prints board/put-report/v2, where its path gives the name put.
 
@@ -231,18 +210,6 @@ document-name: board mount update
 
 document-name: board repo add
   Declares: The command prints board/repo-add-report/v2, where its path gives the name repo-add.
-
-document-name: board id find
-  Declares: The command prints board/id-find-report/v2, where its path gives the name id-find.
-
-document-name: board id show
-  Declares: The command prints board/id-show-report/v1, where its path gives the name id-show.
-
-document-name: board upgrade check
-  Declares: The command prints board/upgrade-check-report/v1, where its path gives the name upgrade-check.
-
-document-name: board upgrade apply
-  Declares: The command prints board/upgrade-apply-report/v1, where its path gives the name upgrade-apply.
 
 document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.
@@ -268,9 +235,6 @@ document-name: board plugin check
 document-name: board plugin run
   Declares: The command prints board/plugin-run-report/v2, where its path gives the name plugin-run.
 
-document-name: board type add
-  Declares: The command prints board/put-report/v2, where its path gives the name type-add.
-
 document-name: board call
   Declares: The command prints board/call-report/v2, where its path gives the name call.
 
@@ -282,33 +246,6 @@ text-line: board query
 
 document-name: board search
   Declares: The command prints board/search-report/v1, where its path gives the name search.
-
-document-name: board about
-  Declares: The command prints board/about-report/v1, where its path gives the name about.
-
-document-name: board where
-  Declares: The command prints board/where-report/v1, where its path gives the name where.
-
-document-name: board decide
-  Declares: The command prints board/decide-report/v2, where its path gives the name decide.
-
-document-name: board answer
-  Declares: The command prints board/answer-report/v2, where its path gives the name answer.
-
-document-name: board serve
-  Declares: The command prints board/serve-report/v2, where its path gives the name serve.
-
-document-name: board ui kinds
-  Declares: The command prints board/ui-kinds-report/v2, where its path gives the name ui-kinds.
-
-document-name: board ui template
-  Declares: The command prints board/ui-template-report/v2, where its path gives the name ui-template.
-
-document-name: board ui open
-  Declares: The command prints board/ui-open-report/v2, where its path gives the name ui-open.
-
-document-name: board timing check
-  Declares: The command prints board/timing-check-report/v2, where its path gives the name timing-check.
 
 document-name: board skills install
   Declares: The command prints board/skills-install-report/v2, where its path gives the name skills-install.

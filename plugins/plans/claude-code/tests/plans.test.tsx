@@ -4,7 +4,7 @@ import type { Engine } from 'claude-code/testing'
 
 import { bandRows } from '../hooks/band'
 import { begin, countCallsForList, end, isDue, LOST_MS, schedule, tickIsDue } from '../hooks/refresh'
-import { blocking, countBadge, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, roundText, waitingLabel } from '../hooks/plans'
+import { blocking, countBadge, NAMES, parseWaiting, questionsLabel, report, REPORT_SQL, waitingLabel } from '../hooks/plans'
 
 // These prove what the band and the panes draw, which `board` commands the
 // mod runs with which flags, and what the asking sessions are sent. `board`
@@ -62,8 +62,6 @@ type Answers = {
   waiting?: () => { exitCode: number; stdout: string }
   /** What plans.answer answers, or `timeout` when its run rejects; by default it records the answer. */
   answer?: () => { exitCode: number; stdout: string } | 'timeout'
-  /** What changes.round answers; by default it asks the owner. */
-  round?: (records: string[]) => { exitCode: number; stdout: string }
   /** What changes.ready answers; by default the board has no changes plugin. */
   ready?: () => { exitCode: number; stdout: string }
   delivered?: boolean
@@ -108,9 +106,6 @@ function engine(on: On, answers: Answers = {}) {
       if (result === 'timeout') throw new Error('timed out after 15000 ms')
       if (result.exitCode === 0) questions = questions.filter(q => q.path !== MERGE.path)
       return { value: { ...result, ...whole } }
-    }
-    if (args[1] === 'changes.round') {
-      return { value: { ...(answers.round?.(args.slice(2)) ?? { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }), ...whole } }
     }
     if (args[0] === 'call') return { value: { ...(answers.open?.() ?? { exitCode: 0, stdout: opened(questions) }), ...whole } }
     return { value: { exitCode: 0, stdout: answers.report ?? rows(['kind', 'path', 'at', 'title', 'detail'], [['since', null, '2026-10-24 07:00:00', null, null]]), ...whole } }
@@ -490,8 +485,7 @@ test('an answer whose attach was refused says it is recorded but not attached, a
   const elsewhere = '/vendor/projects/home/answers/20261024T1830Z-k3'
   const cases = [
     { attached: { change: '/changes/fix-the-sync', refused: 'changes::attach::no_plan' }, toast: 'Answered, and sent to local_ab12. The answer is recorded but was not attached to /changes/fix-the-sync: changes::attach::no_plan' },
-    // The twin empties the list, so it asks the round of the one answer path both answers returned.
-    { attached: { change: '/changes/fix-the-sync' }, toast: 'Answered, and sent to local_ab12. The round of 1 answer waits for one Touch ID in the effects band' },
+    { attached: { change: '/changes/fix-the-sync' }, toast: 'Answered, and sent to local_ab12' },
   ]
   let attached: object = cases[0]?.attached ?? {}
   const { sent, toasts } = engine(on, { answer: () => ({ exitCode: 0, stdout: answered(elsewhere, attached) }) })
@@ -604,9 +598,7 @@ function three() {
   }
 }
 
-const rounds = (ran: string[][]) => ran.filter(r => r[2] === 'changes.round')
-
-test('three answers lead to one changes.round call and no changes.approve call', async ($, on) => {
+test('answering every open question records each answer and asks the owner for no signature', async ($, on) => {
   mock.clock(on, { now: NOW })
   const queue = three()
   const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer })
@@ -616,152 +608,11 @@ test('three answers lead to one changes.round call and no changes.approve call',
     await ui.press({ key: `${path}#a` })
     await ui.unmount()
   }
-  expect(rounds(ran)).toEqual([['--personal', 'call', 'changes.round', '--records=/projects/home/answers/a1', '--records=/projects/home/answers/a2', '--records=/projects/home/answers/a3']])
-  expect(ran.filter(r => r[2] === 'changes.approve')).toEqual([])
-  expect(toasts).toEqual(['Answered, and sent to local_ab12', 'Answered, and sent to local_ab12', 'Answered, and sent to local_ab12. The round of 3 answers waits for one Touch ID in the effects band'])
-})
-
-test('an answer that leaves questions open asks no round, and pressing Sign answers asks one for the answers recorded', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { ran, toasts } = engine(on)
-  await start($)
-  const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await ui.press({ key: `${MERGE.path}#a` })
-  await ui.unmount()
-  expect(rounds(ran)).toEqual([])
-  expect(toasts.pop()).toBe('Answered, and sent to local_ab12')
-  // The twin: the button asks for the one answer the pane recorded.
-  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await again.press({ key: 'sign' })
-  expect(rounds(ran)).toEqual([['--personal', 'call', 'changes.round', `--records=${ANSWER}`]])
-  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
-})
-
-test('a changes.round that fails keeps the answers for the next round, and the toast says no round was asked and how to ask', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  // A refusal asking again can fix, such as a board another writer holds; an
-  // unsignable code instead drops the answer (the tests below).
-  const refusal = JSON.stringify({ schema: 'board/failure/v1', code: 'board::put::locked', message: 'the board is busy' })
-  let round = { exitCode: 1, stdout: refusal }
-  const { ran, toasts } = engine(on, { open: () => ({ exitCode: 0, stdout: opened([MERGE]) }), round: () => round })
-  await start($)
-  const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await ui.press({ key: `${MERGE.path}#a` })
-  await ui.unmount()
-  expect(toasts.pop()).toBe(`Answered, and sent to local_ab12. No round was asked (board::put::locked the board is busy); run board changes round --records ${ANSWER}`)
-  // The twin: once Board asks, the same answer goes in the round the button asks.
-  round = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
-  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await again.press({ key: 'sign' })
-  expect(rounds(ran)).toHaveLength(2)
-  expect(rounds(ran)[1]).toEqual(['--personal', 'call', 'changes.round', `--records=${ANSWER}`])
-  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
-})
-
-test('a round too long for the owner to read asks again for half the answers, and the rest wait for the next round', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const queue = three()
-  const tooLong = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::too_long', message: 'the lines of this round hold 1500 characters' })
-  const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
-  const round = (records: string[]) => (records.length > 2 ? { exitCode: 1, stdout: tooLong } : asked)
-  const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
-  await start($)
-  for (const path of queue.first) {
-    const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-    await ui.press({ key: `${path}#a` })
-    await ui.unmount()
-  }
-  const a = (n: number) => `--records=/projects/home/answers/a${n}`
-  expect(rounds(ran)).toEqual([
-    ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
-    ['--personal', 'call', 'changes.round', a(1), a(2)],
-  ])
-  expect(toasts.pop()).toBe('Answered, and sent to local_ab12. The round of 2 answers waits for one Touch ID in the effects band; 1 more answer waits for the next round')
-  // The twin: the button asks a round of the answer left over.
-  const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-  await again.press({ key: 'sign' })
-  expect(rounds(ran)).toHaveLength(3)
-  expect(rounds(ran)[2]).toEqual(['--personal', 'call', 'changes.round', a(3)])
-  expect(toasts.pop()).toBe('The round of 1 answer waits for one Touch ID in the effects band')
-})
-
-test('an answer too long to sign on its own leaves the queue, and the answers after it are asked in the next round', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const queue = three()
-  const tooLong = JSON.stringify({ schema: 'board/failure/v1', code: 'changes::round::too_long', message: 'the words of /projects/home/answers/a1 hold 900 characters' })
-  const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
-  const a = (n: number) => `--records=/projects/home/answers/a${n}`
-  // The first answer alone is too long; any round that names it is refused.
-  const round = (records: string[]) => (records.includes(a(1)) ? { exitCode: 1, stdout: tooLong } : asked)
-  const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
-  await start($)
-  for (const path of queue.first) {
-    const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-    await ui.press({ key: `${path}#a` })
-    await ui.unmount()
-  }
-  expect(rounds(ran)).toEqual([
-    ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
-    ['--personal', 'call', 'changes.round', a(1), a(2)],
-    ['--personal', 'call', 'changes.round', a(1)],
-    ['--personal', 'call', 'changes.round', a(2), a(3)],
-  ])
-  expect(toasts.pop()).toBe(
-    'Answered, and sent to local_ab12. The round of 2 answers waits for one Touch ID in the effects band; /projects/home/answers/a1 cannot be signed in a round (changes::round::too_long the words of /projects/home/answers/a1 hold 900 characters), so it left the queue',
-  )
-  // The answers after it were asked, so nothing is left for a Sign answers button to ask.
+  expect(ran.filter(r => r[2] === 'plans.answer')).toHaveLength(3)
+  expect(ran.filter(r => r[2]?.startsWith('changes.'))).toEqual([])
+  expect(toasts).toEqual(['Answered, and sent to local_ab12', 'Answered, and sent to local_ab12', 'Answered, and sent to local_ab12'])
   const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
   await expect(again.press({ key: 'sign' })).rejects.toThrow('no Button')
-  expect(rounds(ran)).toHaveLength(4)
-})
-
-// Reviews sec-k and sec-l: a round of several answers refused for any reason
-// asking again cannot fix is halved as one refused as too long is, so the bad
-// answer is found and leaves the queue and the answers after it are asked.
-// Reviews sec-m and sec-n: an answer removed, withdrawn or replaced by a record
-// of another type before the round (unread, not_owner_record) leaves the queue
-// the same way, instead of stalling every later round.
-for (const code of [
-  'changes::round::hidden_character',
-  'changes::round::unbound',
-  'changes::round::repeated_option',
-  'changes::round::unread',
-  'changes::round::not_owner_record',
-]) {
-  test(`a round of several answers refused as ${code} drops the one answer at fault and asks the rest`, async ($, on) => {
-    mock.clock(on, { now: NOW })
-    const queue = three()
-    const bad = JSON.stringify({ schema: 'board/failure/v1', code, message: 'the words of /projects/home/answers/a1 cannot be signed' })
-    const asked = { exitCode: 0, stdout: JSON.stringify({ schema: 'board/call-report/v2', data: { output: { state: 'asked' } } }) }
-    const a = (n: number) => `--records=/projects/home/answers/a${n}`
-    // The first answer cannot be signed; any round that names it is refused.
-    const round = (records: string[]) => (records.includes(a(1)) ? { exitCode: 1, stdout: bad } : asked)
-    const { ran, toasts } = engine(on, { open: queue.open, answer: queue.answer, round })
-    await start($)
-    for (const path of queue.first) {
-      const ui = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-      await ui.press({ key: `${path}#a` })
-      await ui.unmount()
-    }
-    expect(rounds(ran)).toEqual([
-      ['--personal', 'call', 'changes.round', a(1), a(2), a(3)],
-      ['--personal', 'call', 'changes.round', a(1), a(2)],
-      ['--personal', 'call', 'changes.round', a(1)],
-      ['--personal', 'call', 'changes.round', a(2), a(3)],
-    ])
-    expect(toasts.pop()).toContain('The round of 2 answers waits for one Touch ID in the effects band; /projects/home/answers/a1 cannot be signed in a round')
-    // Nothing is left for a Sign answers button to ask.
-    const again = await $.ui.mount({ ...pane('questions'), surface: 'terminal' })
-    await expect(again.press({ key: 'sign' })).rejects.toThrow('no Button')
-  })
-}
-
-test('the toast words the round by the state changes.round returns', () => {
-  const two = ['/a/1', '/a/2']
-  expect(roundText(two, { state: 'asked' })).toBe('. The round of 2 answers waits for one Touch ID in the effects band')
-  expect(roundText(two, { state: 'approved' })).toBe('. The owner has already signed the round of 2 answers')
-  expect(roundText(two, { state: 'refused', effect: 'e1' })).toBe('. The owner refused the round of 2 answers earlier; delete /effects/seen/e1 in the personal board to ask again')
-  expect(roundText(two, {})).toBe('. changes.round gave no state for the round of 2 answers; run board changes round --records /a/1 --records /a/2')
 })
 
 // When the count and the list are read again. A draw here mounts the band and

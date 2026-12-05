@@ -2,9 +2,6 @@
 //! as that board, with the directory's logical path as the prefix, as git
 //! runs from a subdirectory (docs/architecture.md, Boards and entries).
 
-use board_model::Effect;
-use board_scenario::signer::Signer;
-
 use super::*;
 
 /// A repository with a commit and a `docs` directory, to mount.
@@ -46,7 +43,7 @@ fn naming(personal: &Scenario) -> Scenario {
 }
 
 /// Runs `board` in `directory` with `xdg`'s known boards file and `cache`,
-/// and the logical path it started in, which the timing record holds.
+/// and the logical path it started in.
 fn known(
     directory: &Path,
     xdg: &Scenario,
@@ -82,18 +79,11 @@ fn inside(
         cache: cache.map(Path::to_path_buf),
         plugins: None,
         boards: Some(xdg.workdir().join("board/config.json")),
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment {
             plugin,
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -101,17 +91,7 @@ fn inside(
         .map(OsString::from);
     let mut ran = Ran::default();
     let output = run(arguments, &context, &mut &stdin[..], &mut ran);
-    let started = std::time::Instant::now();
-    let record = crate::timing::record(
-        started,
-        &ran,
-        &output,
-        0,
-        crate::timing::Machine::default(),
-        false,
-    )
-    .unwrap();
-    (output, record["prefix"].clone())
+    (output, json!(ran.prefix))
 }
 
 /// A board whose puts do not commit, so a test needs no git identity.
@@ -215,126 +195,6 @@ fn personal_puts_to_the_personal_board_from_inside_another_board_an_unmounted_re
 }
 
 #[test]
-fn a_plugins_decide_is_refused_when_the_known_boards_file_cannot_be_read_and_the_owners_is_admitted()
- {
-    let board = uncommitted();
-    let broken = config(Some("{"));
-    let decide = |plugin: Option<&str>| {
-        let (output, _) = inside(
-            plugin.map(OsString::from),
-            board.workdir(),
-            &broken,
-            None,
-            &[
-                "decide",
-                "--capability",
-                "review.comment",
-                "--path",
-                "/notes/n",
-            ],
-            b"",
-        );
-        output
-    };
-    assert_eq!(code(&decide(Some("tasks"))), "board::config::invalid");
-    let admitted = decide(None);
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-/// `board decide --capability review.comment --path /notes/n` with `extra`, as the
-/// owner, with `stdin`.
-fn decide_showing(board: &Scenario, extra: &[&str], stdin: &[u8]) -> Output {
-    let arguments = [
-        "decide",
-        "--capability",
-        "review.comment",
-        "--path",
-        "/notes/n",
-    ];
-    let arguments: Vec<&str> = arguments.iter().chain(extra).copied().collect();
-    inside(
-        None,
-        board.workdir(),
-        &config(None),
-        None,
-        &arguments,
-        stdin,
-    )
-    .0
-}
-
-#[test]
-fn a_decide_given_both_text_and_a_record_is_refused_as_usage_and_one_given_text_is_admitted() {
-    let board = uncommitted();
-    let arguments = [
-        "--json",
-        "decide",
-        "--capability",
-        "a.b",
-        "--path",
-        "/n",
-        "--text",
-        "-",
-        "--record",
-        "-",
-    ];
-    let both = board_with(board.workdir(), None, &arguments, b"{}");
-    assert_eq!(both.code, 2);
-    assert_eq!(json(&both)["code"], "board::cli::usage");
-    let admitted = decide_showing(&board, &["--text", "-"], b"{}");
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-#[test]
-fn a_decide_whose_text_file_cannot_be_read_is_refused_as_usage_and_text_on_stdin_is_admitted() {
-    let board = uncommitted();
-    let missing = decide_showing(&board, &["--text", "missing.md"], b"");
-    assert_eq!(code(&missing), "board::cli::usage");
-    let stderr = text(&missing.stderr);
-    assert!(
-        stderr.contains("the text in missing.md cannot be read"),
-        "{stderr}"
-    );
-    let admitted = decide_showing(&board, &["--text", "-"], b"t\n");
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-#[test]
-fn a_plugins_decide_showing_text_writes_a_pending_effect_that_get_shows_with_its_digest() {
-    let (board, personal) = (uncommitted(), uncommitted());
-    let xdg = naming(&personal);
-    let arguments = [
-        "--json",
-        "decide",
-        "--capability",
-        "review.comment",
-        "--path",
-        "/notes/n",
-        "--text",
-        "-",
-    ];
-    let plugin = Some(OsString::from("review"));
-    let (asked, _) = inside(plugin, board.workdir(), &xdg, None, &arguments, b"hi\n");
-    let asked = json(&asked);
-    assert_eq!(asked["code"], "board::settings::asked");
-    let id = asked["fields"]["effect"].as_str().unwrap();
-    let pending = format!("/effects/pending/{id}");
-    let (got, _) = known(
-        board.workdir(),
-        &xdg,
-        None,
-        &["--personal", "get", &pending, "--json"],
-    );
-    assert_eq!(got.code, 0, "{}", text(&got.stderr));
-    let record = &json(&got)["data"][0]["record"];
-    assert_eq!(record["text"], "hi\n");
-    assert_eq!(
-        record["digest"],
-        board_model::Digest::of(b"hi\n").to_string()
-    );
-}
-
-#[test]
 fn a_plugin_name_that_is_empty_not_utf8_or_not_a_name_is_refused_and_a_name_is_admitted() {
     use std::os::unix::ffi::OsStringExt;
     let board = uncommitted();
@@ -371,11 +231,10 @@ fn a_write_command_the_put_check_does_not_cover_is_refused_under_a_plugin_and_ad
  {
     let board = uncommitted();
     let empty = config(None);
-    let schema = br#"{"type": "object"}"#;
-    let run = |plugin: Option<&str>, arguments: &[&str], stdin: &[u8]| {
+    let run_in = |directory: &Path, plugin: Option<&str>, arguments: &[&str], stdin: &[u8]| {
         inside(
             plugin.map(OsString::from),
-            board.workdir(),
+            directory,
             &empty,
             None,
             arguments,
@@ -383,18 +242,17 @@ fn a_write_command_the_put_check_does_not_cover_is_refused_under_a_plugin_and_ad
         )
         .0
     };
-    let add = ["type", "add", "lr/kind/v1"];
-    let refused = run(Some("tasks"), &add, schema);
+    let run = |plugin: Option<&str>, arguments: &[&str], stdin: &[u8]| {
+        run_in(board.workdir(), plugin, arguments, stdin)
+    };
+    let fresh = Scenario::new();
+    let refused = run_in(fresh.workdir(), Some("tasks"), &["init"], b"");
     assert_eq!(code(&refused), "board::settings::from_plugin");
-    assert!(text(&refused.stderr).contains("run board type add"));
-    assert!(!board.workdir().join(".board/types/lr/kind").exists());
-    assert_eq!(text(&run(None, &add, schema).stderr), "");
-    assert!(
-        board
-            .workdir()
-            .join(".board/types/lr/kind/v1.schema.json")
-            .exists()
-    );
+    assert!(text(&refused.stderr).contains("run board init"));
+    assert!(!fresh.workdir().join(".board/board.json").exists());
+    let admitted = run_in(fresh.workdir(), None, &["init"], b"");
+    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
+    assert!(fresh.workdir().join(".board/board.json").exists());
     // A plugin's sync runs as the owner's does, and this board follows no
     // remote: sync moves commits the put check already saw.
     let sync = ["sync", "--no-push"];
@@ -403,202 +261,6 @@ fn a_write_command_the_put_check_does_not_cover_is_refused_under_a_plugin_and_ad
         "board::sync::no_remote"
     );
     assert_eq!(code(&run(None, &sync, b"")), "board::sync::no_remote");
-}
-
-/// A personal board holding one pending effect, the known boards file that
-/// names it, the effect and the file that holds it.
-fn one_pending() -> (Scenario, Scenario, Effect, String) {
-    let personal = uncommitted();
-    let effect = Effect::new(
-        "/b".into(),
-        "tasks".parse().unwrap(),
-        "put".into(),
-        "/x".into(),
-    );
-    let pending = format!("effects/pending/{}.json", effect.id());
-    let text = serde_json::to_string(&effect).unwrap();
-    personal.write(&pending, Item::File(&text));
-    let xdg = naming(&personal);
-    (personal, xdg, effect, pending)
-}
-
-/// `board answer <arguments>` with `xdg`'s known boards file and `signer`'s
-/// allowed signers file, and no signer to run.
-fn answering(xdg: &Scenario, signer: &Signer, arguments: &[&str], stdin: &[u8]) -> Output {
-    let context = Context {
-        start: xdg.workdir().to_path_buf(),
-        home: None,
-        cache: None,
-        plugins: None,
-        boards: Some(xdg.workdir().join("board/config.json")),
-        signer: None,
-        allowed_signers: Some(signer.allowed()),
-        attention_allowed_signers: Some(signer.allowed()),
-        environment: board_plugin::Environment::default(),
-        complete: None,
-        terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
-        built_in: board_ops::BuiltIn::default(),
-    };
-    let arguments = [BINARY_NAME, "answer"]
-        .iter()
-        .chain(arguments)
-        .map(OsString::from);
-    run(arguments, &context, &mut &stdin[..], &mut Ran::default())
-}
-
-/// Approves a fresh pending effect with `--signature refused.sig`, holding
-/// what `refused` makes of the owner's signature of it, or no such file for
-/// `None`. That is refused with `code` and writes nothing. Then approves it
-/// with `--signature -` and what `admitted` makes on stdin, which writes
-/// the seen record with those bytes and removes the effect. The refusal's
-/// stderr is returned.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "it signs the pending effect's approval with the test key, as a phone would"
-)]
-fn approve_twins(
-    code_wanted: &str,
-    refused: impl FnOnce(&str) -> Option<Vec<u8>>,
-    admitted: impl FnOnce(&str) -> Vec<u8>,
-) -> String {
-    let (personal, xdg, effect, pending) = one_pending();
-    let (id, signer) = (effect.id(), Signer::new());
-    let signature = signer.sign(&effect.approval());
-    if let Some(bytes) = refused(&signature) {
-        signer.write("refused.sig", Item::Bytes(&bytes));
-    }
-    let file = signer.directory().join("refused.sig");
-    let approve = [
-        id.as_str(),
-        "approve",
-        "--signature",
-        file.to_str().unwrap(),
-    ];
-    let refusal = answering(&xdg, &signer, &approve, b"");
-    assert_eq!(code(&refusal), code_wanted);
-    assert!(personal.workdir().join(&pending).exists());
-    let bytes = admitted(&signature);
-    let approve = [id.as_str(), "approve", "--signature", "-"];
-    let approved = answering(&xdg, &signer, &approve, &bytes);
-    assert_eq!(text(&approved.stderr), "");
-    let seen = personal.workdir().join(format!("effects/seen/{id}.json"));
-    let seen: Value = serde_json::from_slice(&std::fs::read(seen).unwrap()).unwrap();
-    assert_eq!(seen["signature"].as_str().unwrap().as_bytes(), &bytes[..]);
-    assert!(!personal.workdir().join(&pending).exists());
-    text(&refusal.stderr)
-}
-
-#[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "it signs the approval with another key"
-)]
-fn approving_with_a_signature_by_another_key_is_refused_as_unsigned_with_its_own_hint_and_the_owners_is_written_without_a_signer()
- {
-    let stderr = approve_twins(
-        "board::settings::unsigned",
-        |_| Some(Signer::new().sign(&one_pending().2.approval()).into_bytes()),
-        |signature| signature.as_bytes().to_vec(),
-    );
-    assert!(stderr.contains("the signature given with --signature did not verify"));
-    assert!(!stderr.contains("list the owner's key as `owner`"));
-}
-
-#[test]
-fn approving_with_an_empty_signature_file_is_refused_as_unsigned_and_a_full_one_is_admitted() {
-    approve_twins(
-        "board::settings::unsigned",
-        |_| Some(Vec::new()),
-        |signature| signature.as_bytes().to_vec(),
-    );
-}
-
-#[test]
-fn approving_with_a_signature_file_that_does_not_exist_is_refused_as_usage_and_one_that_does_is_admitted()
- {
-    let stderr = approve_twins(
-        "board::cli::usage",
-        |_| None,
-        |signature| signature.as_bytes().to_vec(),
-    );
-    assert!(stderr.contains("refused.sig cannot be read"), "{stderr}");
-}
-
-#[test]
-fn approving_with_a_signature_that_is_not_utf8_is_refused_as_usage_and_the_same_in_utf8_is_admitted()
- {
-    let stderr = approve_twins(
-        "board::cli::usage",
-        |signature| Some([signature.as_bytes(), b"\xff"].concat()),
-        |signature| [signature.as_bytes(), b" "].concat(),
-    );
-    assert!(stderr.contains("is not UTF-8"), "{stderr}");
-}
-
-#[test]
-fn approving_with_a_signature_over_the_limit_is_refused_as_usage_and_one_at_the_limit_is_admitted()
-{
-    let padded = |signature: &str, length: usize| {
-        let mut bytes = signature.as_bytes().to_vec();
-        bytes.resize(length, b'\n');
-        bytes
-    };
-    let limit = crate::effects::MAX_SIGNATURE_BYTES;
-    let stderr = approve_twins(
-        "board::cli::usage",
-        |signature| Some(padded(signature, limit + 1)),
-        |signature| padded(signature, limit),
-    );
-    assert!(
-        stderr.contains(&format!("refused.sig is over {limit} bytes")),
-        "{stderr}"
-    );
-}
-
-#[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "it signs the approval with the test key, as a phone would"
-)]
-fn approving_with_no_input_and_no_signature_is_refused_as_usage_and_with_a_signature_is_admitted() {
-    let (personal, xdg, effect, pending) = one_pending();
-    let (id, signer) = (effect.id(), Signer::new());
-    let signature = signer.sign(&effect.approval());
-    let refused = answering(&xdg, &signer, &[&id, "approve", "--no-input"], b"");
-    assert_eq!(refused.code, 2);
-    assert_eq!(code(&refused), "board::cli::usage");
-    assert!(
-        text(&refused.stderr).contains("pass it with --signature <FILE>"),
-        "{}",
-        text(&refused.stderr)
-    );
-    assert!(personal.workdir().join(&pending).exists());
-    let approve = [id.as_str(), "approve", "--no-input", "--signature", "-"];
-    let admitted = answering(&xdg, &signer, &approve, signature.as_bytes());
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-    assert!(!personal.workdir().join(&pending).exists());
-}
-
-#[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "it signs the approval with the test key"
-)]
-fn refusing_with_a_signature_is_refused_as_usage_and_refusing_without_one_is_admitted() {
-    let (personal, xdg, effect, pending) = one_pending();
-    let (id, signer) = (effect.id(), Signer::new());
-    let signature = signer.sign(&effect.approval());
-    let refuse = [id.as_str(), "refuse", "--signature", "-"];
-    let refused = answering(&xdg, &signer, &refuse, signature.as_bytes());
-    assert_eq!(code(&refused), "board::cli::usage");
-    assert!(text(&refused.stderr).contains("a refusal is unsigned"));
-    assert!(personal.workdir().join(&pending).exists());
-    let admitted = answering(&xdg, &signer, &[&id, "refuse"], b"");
-    assert_eq!(text(&admitted.stderr), "");
-    assert!(!personal.workdir().join(&pending).exists());
 }
 
 /// A board whose `origin` is `url`, holding /projects/p.
@@ -612,23 +274,6 @@ fn originated(url: &str) -> Scenario {
 const URI: &str = "board://acme/team-board/projects/p";
 
 #[test]
-fn uri_prints_a_records_uri_from_the_boards_origin_and_a_board_with_none_is_refused() {
-    let team = originated("git@github.com:acme/team-board.git");
-    let xdg = config(None);
-    let (printed, _) = known(team.workdir(), &xdg, None, &["uri", "/projects/p"]);
-    assert_eq!(text(&printed.stderr), "");
-    assert_eq!(text(&printed.stdout), format!("{URI}\n"));
-    let projects = team.workdir().join("projects");
-    let (relative, _) = known(&projects, &xdg, None, &["uri", "p", "--json"]);
-    assert_eq!(json(&relative)["data"]["uri"], URI);
-    assert_eq!(json(&relative)["data"]["path"], "/projects/p");
-    let alone = uncommitted();
-    let (refused, _) = known(alone.workdir(), &xdg, None, &["uri", "/projects/p"]);
-    assert_eq!(refused.code, 1);
-    assert_eq!(code(&refused), "board::uri::no_remote");
-}
-
-#[test]
 fn a_uri_reads_the_known_board_with_its_remote_from_anywhere_and_an_unknown_remote_is_not_found() {
     let team = originated("https://github.com/acme/team-board.git");
     let elsewhere = Scenario::new();
@@ -638,7 +283,6 @@ fn a_uri_reads_the_known_board_with_its_remote_from_anywhere_and_an_unknown_remo
         vec!["ls", "board://acme/team-board/projects"],
         vec!["check", "board://acme/team-board/projects"],
         vec!["refs", URI],
-        vec!["uri", URI],
     ] {
         let (read, prefix) = known(elsewhere.workdir(), &xdg, None, &command);
         assert_eq!(read.code, 0, "{command:?}: {}", text(&read.stderr));
@@ -790,23 +434,4 @@ fn a_uri_read_inside_a_clone_of_its_remote_reads_that_clone_and_inside_a_clone_o
     let other = originated("git@github.com:acme/other-board.git");
     let (lost, _) = known(other.workdir(), &xdg, None, &["get", URI]);
     assert_eq!(code(&lost), "board::uri::not_found");
-}
-
-#[test]
-fn an_undated_answer_through_the_run_warns_once_that_it_wrote_a_date_gated_personal_board() {
-    let (personal, xdg, effect, _) = one_pending();
-    let gated = r#"{"$type": "board/config/v1", "commit_on_put": false, "min_board": {"built": "2026-11-13T00:00:00Z"}}"#;
-    personal.write(".board/board.json", Item::File(gated));
-    // Each test runs in its own process, so the build declared here binds
-    // only this test.
-    board_ops::declare_build("0.0.0+abc", None);
-    let refused = answering(&xdg, &Signer::new(), &[&effect.id(), "refuse"], b"");
-    assert_eq!(refused.code, 0, "{}", text(&refused.stderr));
-    let stderr = text(&refused.stderr);
-    assert_eq!(stderr.matches("warning: ").count(), 1, "{stderr}");
-    assert!(stderr.contains("no build date"), "{stderr}");
-    let seen = personal
-        .workdir()
-        .join(format!("effects/seen/{}.json", effect.id()));
-    assert!(seen.exists());
 }

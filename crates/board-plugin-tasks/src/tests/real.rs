@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use board_model::{LogicalPath, Object, Refusal};
 use board_ops::{
-    Absent, Board, DecideReport, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport,
-    PutError, PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings,
-    Shown, SyncError, Synced, Variables,
+    Absent, Board, Elsewhere, GetReport, Host, Limit, MountError, MountUpdateReport, PutError,
+    PutReport, QueryError, QueryReport, ReadError, RefsError, RefsReport, Settings, SyncError,
+    Synced, Variables,
 };
 use board_repos::Clones;
 use board_scenario::{Item, Scenario};
@@ -216,14 +216,6 @@ impl Host for Real {
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         Ok(Box::new(Cloned(self)))
     }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        panic!("tasks asks the owner nothing")
-    }
     fn sync(&self, _: bool, _: Duration) -> Result<Synced, SyncError> {
         panic!("a call through this host syncs through `Pinning`")
     }
@@ -291,14 +283,6 @@ impl Host for Cloned<'_> {
         panic!("only a sync is asked of the clone")
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
-        panic!("only a sync is asked of the clone")
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
         panic!("only a sync is asked of the clone")
     }
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {

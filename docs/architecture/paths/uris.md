@@ -9,19 +9,16 @@ record's logical path, such as `board://acme/team-board/tasks/fix-login`.
 The stored form is the one repo records use (architecture/paths/repos.md):
 `owner/name` for GitHub, and otherwise the URL without its user and
 password, with a relative URL made absolute. Two clones of one board
-therefore give the same URI. `board uri` keeps the origin's own spelling.
-Board does not percent-decode a URI: each character is matched as written.
-`board uri <path>` prints it for a record in the current board. A board
-with no origin is refused with `board::uri::no_remote`.
+therefore give the same URI. Board does not percent-decode a URI: each
+character is matched as written.
 
-`board uri --by-id` prints `board://~<id>/<path>`, which names the board by
-its id (docs/architecture/records/ids/board.md, URIs by id). A board that
-holds no id is refused with `board::uri::no_board_id`.
+`board://~<id>/<path>` names the board by its id
+(docs/architecture/records/ids/board.md, URIs by id).
 
 ## Resolution
 
-Only `check`, `get`, `ls`, `refs` and `uri` take a URI in place of a path.
-`ui open`, `decide --path` and plugin path flags do not. Board reads the known boards file (docs/architecture.md, Boards and
+Only `check`, `get`, `ls` and `refs` take a URI in place of a path.
+Plugin path flags do not. Board reads the known boards file (docs/architecture.md, Boards and
 entries), and computes the stored form of each known board's origin. The
 board whose origin is the longest prefix of what follows `board://`, ending
 at a `/`, is the run's board, and the rest of the URI is the record's path,
@@ -56,9 +53,6 @@ Board reads the clone as it is on disk and never fetches. A record the clone
 lacks is `board::path::not_found`, and when the path came from a URI its
 hint adds that the clone may be behind and names
 `board -C <clone> sync --no-push`.
-
-`share.to` prints the URI of each record it copies, in `uris`, when the
-destination has an origin.
 
 Both `not_found` and `ambiguous` name any board that could not be opened,
 and any board whose mounts could not be read.

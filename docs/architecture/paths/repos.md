@@ -7,8 +7,8 @@ names a repository.
 
 A repository has one record, at `/repositories/<remote>`, in each board
 whose records name it. A record that names a repository holds a typed
-reference to that path, `"x-board-type": "board/repo/v2"`, so `board refs`,
-`board check` and `share.to` see it.
+reference to that path, `"x-board-type": "board/repo/v2"`, so `board refs`
+and `board check` see it.
 
 ```json
 {"$type": "board/repo/v2", "remote": "crumbkit/board"}
@@ -64,9 +64,7 @@ there is no line when the record is there. Anything else at the path, such
 as a hand-edited record that is invalid or names another repository, is
 refused with `board::repo::invalid` or `board::repo::path_mismatch`. Two writers
 that race leave one record, and the second batch is `board::put::stale`.
-`share.to` copies a repository record through the reference, as it copies
-any referenced record; the bytes are the same in every board, so the
-destination's copy counts as present. A built-in plugin reads the board
+A built-in plugin reads the board
 through its host, so it adds the line `board_ops::repo::ensure_through`
 gives, which reads the path with `Host::get_each` and is otherwise
 `ensure`.

@@ -50,8 +50,8 @@ pub struct Kept {
 impl Board {
     /// Whether `plugin enable` stamps a schema with its release: the
     /// board's `min_board` admits only Boards that tolerate a newer stamped
-    /// schema. The configuration is read fresh, so a `min_board` that
-    /// `upgrade apply` raised in this run decides.
+    /// schema. The configuration is read fresh, so a `min_board` written
+    /// in this run decides.
     fn stamps(&self) -> bool {
         (config_file(self.repositories()).ok())
             .and_then(|(_, _, current)| current.min_board)
@@ -83,7 +83,7 @@ impl Board {
     }
 
     /// `plugin_enable`, stamping each schema it writes when `stamps` is
-    /// true, as `upgrade apply` decides before it raises `min_board`.
+    /// true.
     pub(crate) fn plugin_enable_with(
         &self,
         plugins: Option<&Path>,
@@ -336,7 +336,7 @@ pub enum EnableError {
         record_type: RecordType,
     },
     #[error(
-        "the board holds the {name} plugin's {record_type} at {} as Board {release} wrote it, which is newer than this Board, so nothing was written; run `board upgrade check`, which prints the step that installs the newer Board",
+        "the board holds the {name} plugin's {record_type} at {} as Board {release} wrote it, which is newer than this Board, so nothing was written; install that Board or a later one",
         record_type.schema_path()
     )]
     Newer {

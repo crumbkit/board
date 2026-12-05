@@ -72,9 +72,9 @@ board handoff write --kind handoff --subject /projects/lead --role lead \
 
 ### Adopt plain files
 
-`board handoff adopt --path <file> --dry-run` prints the frontmatter each
+`board handoff adopt --path <file> --dry_run` prints the frontmatter each
 file would gain and the records each commit would mark superseded, and
-writes nothing. Run it without `--dry-run` once the owner agrees. Repeat
+writes nothing. Run it without `--dry_run` once the owner agrees. Repeat
 `--path` for several files.
 
 - Each file keeps its body byte for byte and stays where it lies. Each

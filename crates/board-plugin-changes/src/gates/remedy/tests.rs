@@ -52,13 +52,12 @@ fn a_flows_remedy_wins_over_its_kinds_and_a_waivable_check_says_how_to_waive_it(
         "The owner may waive this check with a plans/decision/v1 whose refs name /changes/t#t, \
              or with a plans/answer/v1 whose chosen option, in its attached question, names \
              /changes/t#t; attach the decision, or the answer and its question, with `board \
-             changes attach --path /changes/t --ref <path>`, and ask the owner to sign it with \
-             `board --personal changes round --records <path>`."
+             changes attach --path /changes/t --ref <path>`."
     ));
 }
 
 #[test]
-fn the_mockups_remedy_asks_for_a_decision_or_answer_the_owner_signs_in_a_round() {
+fn the_mockups_remedy_asks_for_a_decision_or_answer_from_the_owner() {
     let mockups = check(serde_json::json!({"id": "m", "kind": "mockups"}));
     let said = of(&mockups, &values(None));
     assert!(
@@ -67,8 +66,8 @@ fn the_mockups_remedy_asks_for_a_decision_or_answer_the_owner_signs_in_a_round()
     );
     assert!(
         said.contains(
-            "or a plans/answer/v1 and its plans/question/v1 whose chosen option names each, that \
-             the owner signs with `board --personal changes round`"
+            "or a plans/answer/v1 and its plans/question/v1 whose chosen option names each, from \
+             the owner"
         ),
         "{said}"
     );
@@ -112,13 +111,9 @@ fn an_owner_approval_check_says_to_attach_the_owners_answer_and_one_with_type_re
         "Ask the owner with the question `board changes ask` files, which blocks /changes/t \
          and whose `approve` option names its current plan revision /changes/t/plans/1; only \
          an answer choosing that option approves the plan. Then attach the question and the owner's \
-         answer, each with `board changes attach --path /changes/t --ref <path>`, and ask the \
-         owner to sign the answer with `board --personal changes round --records <path>`. A \
-         plans/decision/v1 whose refs name /changes/t and whose `decides` is the plan revision \
-         it approves, such as /changes/t/plans/1, also counts once a round the owner signed \
-         names it. The owner's Touch ID approval of changes.approve for the current plan also \
-         counts: run `board call changes.approve --path /changes/t` and approve the effect it \
-         names."
+         answer, each with `board changes attach --path /changes/t --ref <path>`. A \
+         plans/decision/v1 from the owner whose refs name /changes/t and whose `decides` is \
+         the plan revision it approves, such as /changes/t/plans/1, also counts."
     );
     let typed = of(
         &approval(serde_json::json!(["evals/eval/v1"])),

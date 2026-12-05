@@ -67,7 +67,7 @@ pub(crate) fn remove(
         message,
         wait,
     } = asked;
-    let path = match crate::mistaken::file_path(prefix, &path, "rm", recursive) {
+    let path = match crate::run::file_path(prefix, &path, "rm", recursive) {
         Ok(path) => path,
         Err(refusal) => return render::refused(printer, *refusal),
     };

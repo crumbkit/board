@@ -9,11 +9,6 @@ use super::*;
 mod list;
 mod schema;
 
-/// The notes plugin's `notes/repo/v1` schema, which a notes repo holds so
-/// its `notes-repo.json` reads as valid.
-const NOTES_SCHEMA: &str =
-    include_str!("../../../../board-plugin-notes/types/notes/repo/v1.schema.json");
-
 /// A board that enables prompts, keeping each repo it mounts.
 struct Board {
     fixture: Fixture,
@@ -105,19 +100,12 @@ fn call_from(
         cache: Some(fixture.cache.path().to_path_buf()),
         plugins: None,
         boards: None,
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment {
             path: Some(PATH.into()),
             caller: caller.map(|caller| caller.as_os_str().to_owned()),
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)
@@ -144,16 +132,16 @@ fn get_code(fixture: &Fixture, stdin: &str) -> Option<String> {
     (!passed).then(|| answer["code"].as_str().unwrap().to_owned())
 }
 
-/// A repo beside the board holding `files`, with the notes schema and,
-/// with `schema`, the prompt schema, and the commit it was given.
+/// A repo beside the board that enables tasks, which ships the
+/// `notes/repo/v1` schema, holding `files`, with the prompt schema when it
+/// also enables prompts under `schema`, and the commit it was given.
 fn repo(files: &[(&str, String)], schema: bool) -> (Scenario, ObjectId) {
-    let plugins: &[&str] = if schema { &["prompts"] } else { &[] };
-    let mut every = vec![(
-        ".board/types/notes/repo/v1.schema.json",
-        NOTES_SCHEMA.to_owned(),
-    )];
-    every.extend(files.iter().cloned());
-    repository(plugins, &every)
+    let plugins: &[&str] = if schema {
+        &["tasks", "prompts"]
+    } else {
+        &["tasks"]
+    };
+    repository(plugins, files)
 }
 
 /// Adds `roots` to the board's `/prompts/repos.json`, the list of the

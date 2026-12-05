@@ -1,9 +1,8 @@
 # Built-in plugins
 
 This file holds detail for docs/plugins.md about how Board calls compiled-in
-plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, `plans`, `evals`, `runs`,
-`github`, [`handoff`](built-in/handoff.md), `jira`, `notes`, `params`, [`preferences`](built-in/preferences/README.md), [`priorities`](built-in/priorities.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, [`share`](share.md), `tasks`, [`topics`](built-in/topics.md), [`workflow`](built-in/workflow/README.md), `changes` and
-[`requests`](built-in/requests.md) are built in.
+plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `evals`, `runs`,
+`github`, [`handoff`](built-in/handoff.md), [`projects`](built-in/projects/README.md), `prompts`, `review`, `rules`, `tasks`, [`workflow`](built-in/workflow/README.md) and `changes` are built in.
 [built-in/writing.md](built-in/writing.md) says how to write one.
 
 - A built-in plugin is a crate, `board-plugin-<name>`, behind a Cargo feature
@@ -42,13 +41,14 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, 
     values, as that command does under `BOARD_PLUGIN`: the same checks,
     `expect`, refusals and report, one commit or nothing. It is checked as
     the plugin `BOARD_PLUGIN` names, else the called one, so it is refused
-    what only the owner writes (docs/architecture/writes/effects.md).
+    what only a person writes: `.board/`, a path that is not ASCII, and a
+    link or mount.
     `put_bulk(lines, bulk)` writes them as `board put --batch --bulk`
     does, ending the commit's message in the `Board-Bulk:` trailer, and
     `put_traced` ends it in the `Board-Plugin:` trailer of starlark code.
-  - `call`, `board`, `decide`, `sync` and `mount_update` act as the
-    plugin's own `board call`, `board --personal`, `board -C`, `board
-    decide`, `board sync` and `board mount update` do
+  - `call`, `board`, `sync` and `mount_update` act as the plugin's own
+    `board call`, `board --personal`, `board -C`, `board sync` and `board
+    mount update` do
     ([built-in/elsewhere.md](built-in/elsewhere.md)).
   - `warn(refusal)` says a walk over many records passed over a path. Board
     prints each distinct warning on stderr after the call, whether it
@@ -66,11 +66,6 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `orders`, `boundary`, 
     config through board-tree, so no process starts. It is `Outside`
     without a caller or a repository, `Url`, or `Unread` with why the
     repository gave none.
-  - `sign_order(order)` shows the owner an order's statement through the
-    signer and returns their signature, or why there is none;
-    `verify_order(order, signature)` returns `owner` or why the signature
-    does not verify. Only Board's own host offers them; any other
-    refuses (docs/architecture/writes/signing.md).
   - `run(process)` starts a program; `run_hiding`, which implementors
     override, starts one without some variables; `places` names a
     directory's mounts and `board_root` the board's own; and `cached` and
@@ -98,5 +93,5 @@ limit and never gives `not_started`, `failed`, `timeout` or `too_large`.
 Its capability's `timeout` is not enforced; each process it runs has its
 own deadline. It must not panic: a panic ends Board's run instead of
 refusing the call. Its refusal carries an empty `stderr`. The `plugin.call`
-phase of the timing log includes the queries it makes and the processes it
+phase of a run's trace includes the queries it makes and the processes it
 runs, and `started` counts none of those processes.

@@ -113,7 +113,7 @@ verdict.
    evidence, write `evals/eval/v1` with `board put /evals/<name> < eval.json`.
    Give the question, the subjects and `status: planned`. Each subject is a
    repository as `owner/name`, such as `clap-rs/clap`, or a board path, such
-   as `/topics/<name>` for a tool or model with no repository. The schema
+   as `/repos/<name>`. The schema
    refuses a bare name such as `clap` with `board::record::invalid`, but
    `board evals about --subject clap` still finds `clap-rs/clap`. In a board
    that mounts repositories, put `mounts: ["/repos/<name>"]` with the mount

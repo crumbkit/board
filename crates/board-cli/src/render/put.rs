@@ -1,4 +1,4 @@
-//! `put`'s report, which `mount add`, `type add` and `plugin enable` print
+//! `put`'s report, which `mount add` and `plugin enable` print
 //! too: each write, removal and commit, and a warning for each field a
 //! command-line put dropped.
 

@@ -87,18 +87,11 @@ impl Checkout {
             cache: (!cold).then(|| self.board.cache.path().to_path_buf()),
             plugins: Some(self.data.workdir().join("plugins")),
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            signer: None,
-            allowed_signers: None,
-            attention_allowed_signers: None,
             environment: board_plugin::Environment {
                 path: Some(PATH.into()),
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let arguments = [BINARY_NAME, "--json"]
@@ -303,28 +296,15 @@ fn checkout_with_a_process_plugin_is_refused_and_the_same_call_without_it_is_adm
 }
 
 #[test]
-fn checkout_with_init_answer_serve_or_ui_is_refused_and_each_without_it_is_admitted() {
+fn checkout_with_init_is_refused_and_init_without_it_is_admitted() {
     let checkout = Checkout::new();
-    let id = "0".repeat(64);
-    let refused: [&[&str]; 4] = [
-        &["init"],
-        &["answer", &id, "refuse"],
-        &["serve"],
-        &["ui", "kinds"],
-    ];
-    for command in refused {
-        let arguments: Vec<&str> = std::iter::once("--checkout")
-            .chain(command.iter().copied())
-            .collect();
-        let output = checkout.run_in(&checkout.linked, &arguments, false);
-        assert_eq!(refused_code(&output), "board::cli::usage", "{command:?}");
-        let hint = json(&output)["recovery"]["text"].to_string();
-        assert!(hint.contains("without --checkout"), "{command:?}: {hint}");
-    }
-    let kinds = checkout.run_in(&checkout.linked, &["ui", "kinds"], false);
-    assert_eq!(kinds.code, 0, "{}", text(&kinds.stdout));
     let fresh = Scenario::new();
     fresh.commit(&[("README.md", "x")]);
+    let refused = checkout.run_in(fresh.workdir(), &["--checkout", "init"], false);
+    assert_eq!(refused_code(&refused), "board::cli::usage");
+    let hint = json(&refused)["recovery"]["text"].to_string();
+    assert!(hint.contains("without --checkout"), "{hint}");
+    assert!(!fresh.workdir().join(".board").exists());
     let init = checkout.run_in(fresh.workdir(), &["init"], false);
     assert_eq!(init.code, 0, "{}", text(&init.stdout));
     let alone = checkout.run_in(&checkout.linked, &["--checkout", "ls", "."], false);
@@ -519,7 +499,7 @@ fn board_with_personal_is_refused_and_board_alone_is_admitted() {
 }
 
 #[test]
-fn board_with_init_or_answer_is_refused_and_each_without_it_is_admitted() {
+fn board_with_init_is_refused_and_init_without_it_is_admitted() {
     let checkout = Checkout::new();
     let root = checkout.board.board.path();
     let fresh = Scenario::new();
@@ -531,23 +511,6 @@ fn board_with_init_or_answer_is_refused_and_each_without_it_is_admitted() {
     assert!(!fresh.workdir().join(".board").exists());
     let init = checkout.run_in(fresh.workdir(), &["init"], false);
     assert_eq!(init.code, 0, "{}", text(&init.stdout));
-    let id = "0".repeat(64);
-    let answer = ["answer", id.as_str(), "refuse"];
-    let with: Vec<&str> = ["--board", root.as_str()]
-        .into_iter()
-        .chain(answer)
-        .collect();
-    let refused = checkout.run_in(&checkout.linked, &with, false);
-    assert_eq!(refused_code(&refused), "board::cli::usage");
-    let hint = json(&refused)["recovery"]["text"].to_string();
-    assert!(hint.contains("without --board"), "{hint}");
-    let without = checkout.run_in(&checkout.linked, &answer, false);
-    assert_ne!(
-        json(&without)["code"],
-        "board::cli::usage",
-        "{}",
-        text(&without.stdout)
-    );
 }
 
 #[test]

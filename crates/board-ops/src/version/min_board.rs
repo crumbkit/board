@@ -47,11 +47,6 @@ impl MinBoard {
         }
     }
 
-    /// Whether this Board can read this `min_board`.
-    pub(crate) fn readable(&self) -> bool {
-        matches!(self.0, Reading::Named { .. })
-    }
-
     /// Whether every Board this `min_board` admits as a writer tolerates a
     /// schema stamped by a newer release.
     pub(crate) fn admits_stamps(&self) -> bool {
@@ -69,21 +64,6 @@ impl MinBoard {
         match &self.0 {
             Reading::Named { board_id, .. } => board_id.as_ref(),
             Reading::Unreadable(_) => None,
-        }
-    }
-
-    /// This `min_board` as `board upgrade check` names it: the floor, or
-    /// that it names none, and the board's id when it holds one.
-    pub(crate) fn described(&self) -> String {
-        let floor = self.to_string();
-        let floor = if floor.is_empty() {
-            "no version or build date".to_owned()
-        } else {
-            floor
-        };
-        match self.board_id() {
-            Some(id) => format!("{floor}; board id {id}"),
-            None => floor,
         }
     }
 

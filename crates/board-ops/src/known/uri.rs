@@ -5,51 +5,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use board_model::{
-    BoardId, Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote, record_uri,
-};
-use board_tree::Repository;
+use board_model::{BoardId, Code, Fields, LogicalPath, Refusal, URI_SCHEME, github_remote};
 
 use super::{KnownBoards, against, shown};
 use crate::Board;
-
-/// The URI of the record at `path` in `repository`'s board, from the stored
-/// form of its `origin`, or `board::uri::no_remote` when it has none.
-pub fn uri_of(repository: &Repository, path: &LogicalPath) -> Result<String, Box<Refusal>> {
-    let Some(remote) = repository.remote() else {
-        let message = format!(
-            "the board at {} has no origin git can read, so its records have no URI",
-            repository.path().display()
-        );
-        return Err(Box::new(Refusal::new(
-            Code::UriNoRemote,
-            message,
-            &Fields::default(),
-        )));
-    };
-    Ok(record_uri(&remote, path))
-}
-
-impl Board {
-    /// The URI of the record at `path` by this board's id,
-    /// `board://~<id><path>`, or `board::uri::no_board_id` when the board
-    /// holds none. A `~` begins no GitHub owner and no host name, so it never
-    /// reads as an origin.
-    pub fn uri_by_id(&self, path: &LogicalPath) -> Result<String, Box<Refusal>> {
-        let Some(id) = self.board_id() else {
-            let message = format!(
-                "the board at {} holds no board id, so its records have no URI by id",
-                self.repository().path().display()
-            );
-            return Err(Box::new(Refusal::new(
-                Code::UriNoBoardId,
-                message,
-                &Fields::default(),
-            )));
-        };
-        Ok(format!("{URI_SCHEME}~{id}{path}"))
-    }
-}
 
 /// What follows `remote` in `rest` when `rest` begins with it and then a
 /// `/`. A GitHub remote, `owner/name`, matches in any case, as GitHub does.

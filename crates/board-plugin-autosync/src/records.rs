@@ -6,8 +6,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// `autosync/board/v1`: one board this Mac keeps in step with its remote,
-/// at `/autosync/boards/<name>` in the personal board. autosync trusts it
-/// only when `signature` is the owner's signature of the other fields.
+/// at `/autosync/boards/<name>` in the personal board. autosync pushes the
+/// board only to a remote whose every push URL is one of `origins`.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BoardRecord {
@@ -26,8 +26,8 @@ pub struct BoardRecord {
     /// its branch follows must be one of them.
     #[schemars(length(min = 1))]
     pub origins: Vec<String>,
-    /// The owner's armored SSH signature of their put of this record
-    /// without this field, made with Touch ID by `autosync add`.
+    /// A signature an earlier Board wrote. Board no longer reads it; the
+    /// field stays so those records remain valid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
 }

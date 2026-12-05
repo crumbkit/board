@@ -7,7 +7,6 @@ use board_ops::{Host, PluginError};
 use board_plugin::shape::Record;
 use serde_json::Value;
 
-use crate::approve::approval;
 use crate::board::{self, get_text};
 use crate::change::{
     NOT_FOUND, Referenced, attached, current, kind_of, listed, plan_at, pull_of, referenced,
@@ -17,13 +16,13 @@ use crate::diff::{Step, accepted, after, edited, mounted, outside};
 use crate::flow::{self, Kind as CheckKind, of_change};
 use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
+use crate::gates::labelled;
 use crate::gates::remedy::{fill, unfilled, values};
 use crate::gates::revision::carried::carried;
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
 use crate::repo::check_suite;
-use crate::round::{self, Rounds};
 use crate::rules::{
     Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
     on_plan,
@@ -157,7 +156,6 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Approval) {
         found.revisions = revisions(host, path)
             .map_err(|refusal| format!("{} {}", refusal.code.as_str(), refusal.message));
-        found.approval = approval(host, &found)?;
     }
     if wanted.contains(&Read::AfterReview) {
         let checks = found.checks();
@@ -167,7 +165,7 @@ pub(crate) fn observe_known(
         found.accepted = accepted_answers(host, &found.records)?;
     }
     if wanted.contains(&Read::Covered) {
-        covered(host, &mut found)?;
+        covered(&mut found);
     }
     if wanted.contains(&Read::ReviewCovered) {
         found.review_covered = Some(crate::covered::observe(host, &found)?);
@@ -175,29 +173,18 @@ pub(crate) fn observe_known(
     Ok(found)
 }
 
-/// Adds to `found` the answers and decisions the owner signed: those an
-/// approved round in the personal board names with their current content,
-/// or why Board could not read the rounds. A signed `changes.approve`
-/// covers no answer here: its statement shows none of the typed fields of
-/// the answer it followed, so it counts only as the owner's approval of the
-/// revision it names (`gates::revision::approvals`).
-fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
-    let root = match (host.board_root(), &found.board) {
-        (None, Some(root)) => round::root_of(std::path::Path::new(root)),
-        _ => round::host_root(host)?,
-    };
-    match Rounds::read(host) {
-        Ok(rounds) => {
-            let covered = round::signed(host, &root, &found.records, &found.accepted, &rounds);
-            found.covered = covered.paths;
-            found.bound = covered.bound;
-            if !covered.skipped.is_empty() {
-                found.covered_unread = Some(covered.skipped.join("; "));
-            }
-        }
-        Err(why) => found.covered_unread = Some(why),
+/// Adds to `found` the answers and decisions owner checks count as the
+/// owner's, with the records their typed fields name, and marks each
+/// labelled answer to a `plans/question/v1` as untyped
+/// (`gates::labelled`).
+fn covered(found: &mut Observed) {
+    for path in labelled::untyped(&found.records, &found.accepted) {
+        found.untyped.insert(path);
     }
-    Ok(())
+    for (path, named) in labelled::labelled(&found.records, &found.accepted) {
+        found.covered.insert(path.clone());
+        found.bound.entry(path).or_default().extend(named);
+    }
 }
 
 /// What Board reads at each path a difference of a conformance record in

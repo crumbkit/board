@@ -1,15 +1,13 @@
-//! `add`: builds a board's record, has the owner sign it with Touch ID
-//! through Board's signer, and writes it with the signature. Without a
-//! signature nothing is written.
+//! `add`: builds a board's record and writes it.
 
-use board_ops::{Host, OwnerWriteError, PluginError};
+use board_ops::{Host, PluginError};
 use board_plugin::shape::{Record, Slug};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+use crate::PLUGIN;
 use crate::records::{BOARDS, BoardRecord};
-use crate::{PLUGIN, refusal};
 
 /// The board to add.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -45,47 +43,8 @@ pub(crate) fn add(host: &dyn Host, input: &Value) -> Result<Value, PluginError> 
     if let Some(branch) = given.branch {
         record["branch"] = json!(branch);
     }
-    let signature = (host.sign_owner_write(&path, &record)).map_err(|error| unsigned(&error))?;
-    record["signature"] = json!(signature);
     let line = json!({"path": path, "record": record});
     (host.put(&[line]))
         .map_err(|error| PluginError::board_refused(PLUGIN, "put --batch", &error.refusal()))?;
     Ok(json!(Output { path }))
-}
-
-/// The refusal of a record the owner did not sign, by why.
-fn unsigned(error: &OwnerWriteError) -> PluginError {
-    let (code, hint) = match error {
-        OwnerWriteError::Credential { source } => {
-            return PluginError::board_refused(PLUGIN, "put --batch", &source.refusal());
-        }
-        OwnerWriteError::NoSigner | OwnerWriteError::NotOffered => (
-            "autosync::sign::no_signer",
-            "run `board --personal autosync add` from a release build of board on the owner's \
-             Mac, where the signer shows the record for Touch ID",
-        ),
-        OwnerWriteError::Changes { .. } => (
-            "autosync::sign::declined",
-            "change the record as the owner asked, then run `board --personal autosync add` again",
-        ),
-        OwnerWriteError::Cancelled => (
-            "autosync::sign::cancelled",
-            "run `board --personal autosync add` again when the owner is ready to sign",
-        ),
-        OwnerWriteError::NoCache
-        | OwnerWriteError::NoneNamed
-        | OwnerWriteError::Unwritten { .. }
-        | OwnerWriteError::Failed { .. }
-        | OwnerWriteError::Bad { .. } => (
-            "autosync::sign::failed",
-            "check that the signer and the allowed signers file are installed, then run \
-             `board --personal autosync add` again",
-        ),
-    };
-    refusal(
-        code,
-        format!("the record was not written: {error}"),
-        Map::new(),
-        hint,
-    )
 }

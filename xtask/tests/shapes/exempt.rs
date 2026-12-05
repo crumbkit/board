@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 143] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),
@@ -46,9 +46,6 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 143] = [
     ("autosync/board/v1", "/origins/-", Local, "a git remote URL in any form git takes, which only autosync compares once normalised"),
     ("autosync/board/v1", "/path", Local, "a directory on the owner's Mac, absolute or under the home, which only autosync opens"),
     ("autosync/board/v1", "/signature", Local, "SSH signature armor, which only the signing owner names"),
-    // The order type is named through its owner's constant (STANDARDS.md 29).
-    (board_model::ORDER_TYPE, "/order", UntilAdopted, "Prose, which changes the schema's bytes"),
-    (board_model::ORDER_TYPE, "/signature", Local, "SSH signature armor, which only the signing owner names"),
     ("boundary/crossing/v1", "/action", Local, "the action that sends content names itself, and only boundaries match it"),
     ("boundary/crossing/v1", "/to", Local, "a destination is named by the action that sends to it, and only boundaries match it"),
     ("boundary/crossing/v1", "/verdicts/-/part", Local, "a part is named by the action that sends it, and only boundaries match it"),
@@ -64,9 +61,6 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 143] = [
     ("github/pull/v1", "/owner", Local, "a GitHub repository owner is the github plugin's own identifier"),
     ("github/pull/v1", "/repo", Local, "a GitHub repository name is the github plugin's own identifier"),
     ("github/pull/v1", "/url", UntilAdopted, "Url, when that shape lands"),
-    ("jira/issue/v1", "/key", Local, "a Jira issue key is the jira plugin's own identifier"),
-    ("jira/issue/v1", "/site", Local, "a Jira site name is the jira plugin's own identifier"),
-    ("jira/issue/v1", "/url", UntilAdopted, "Url, when that shape lands"),
     ("notes/repo/v1", "/covers/-", UntilAdopted, "RemotePattern (audit row 43)"),
     ("plans/answer/v1", "/answered", UntilAdopted, "Timestamp (audit row 38)"),
     ("plans/answer/v1", "/choice", UntilAdopted, "Slug, when option ids are (audit row 34)"),
@@ -114,7 +108,6 @@ pub(super) const UNSHARED: [(&str, &str, Kind, &str); 143] = [
     ("prompts/prompt/v1", "/runs_in/remote", UntilAdopted, "Remote, or an input placeholder (audit row 22)"),
     ("prompts/prompt/v1", "/title", UntilAdopted, "Prose"),
     ("prompts/repos/v1", "/mounts/-", UntilAdopted, "Ref<Mount> (audit row 28)"),
-    ("requests/reply/v1", "/text", UntilAdopted, "Prose"),
     ("review/brief/v1", "/focus", UntilAdopted, "Prose"),
     ("review/brief/v1", "/questions/-", UntilAdopted, "Prose"),
     ("review/brief/v1", "/range", UntilAdopted, "CommitRange (audit row 4)"),

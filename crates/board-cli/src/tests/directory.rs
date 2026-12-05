@@ -215,15 +215,8 @@ fn a_directory_that_is_not_utf8_still_prints_a_groups_help() {
         cache: None,
         plugins: None,
         boards: None,
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
         environment: board_plugin::Environment::default(),
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_ops::BuiltIn::default(),
     };
     let arguments = [
@@ -241,28 +234,6 @@ fn a_directory_that_is_not_utf8_still_prints_a_groups_help() {
     );
     let utf8 = board_in(scenario.workdir(), &["-C", "projects", "plugin"]);
     assert!(text(&utf8.stdout).contains("\nNext: board plugin <COMMAND> -h\n"));
-}
-
-#[test]
-fn a_long_listing_outside_a_board_fails_as_not_found_and_inside_one_lists() {
-    let scenario = board();
-    let outside = elsewhere();
-    let arguments = ["--long", "ui", "kinds"];
-    let lost = board_in(outside.workdir(), &arguments);
-    assert_eq!(lost.code, 1, "{}", text(&lost.stderr));
-    assert!(lost.stdout.is_empty(), "{}", text(&lost.stdout));
-    assert!(
-        text(&lost.stderr).contains("\n  code:  board::config::not_found\n"),
-        "{}",
-        text(&lost.stderr)
-    );
-    let found = board_in(scenario.workdir(), &arguments);
-    assert_eq!(found.code, 0, "{}", text(&found.stderr));
-    assert!(
-        text(&found.stdout).starts_with("NAME"),
-        "{}",
-        text(&found.stdout)
-    );
 }
 
 #[test]

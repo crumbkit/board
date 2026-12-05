@@ -64,12 +64,7 @@ needs to know.
     list, such as `tasks/task/v2`'s `parent`. A type whose records go with
     a whole they name carries `"x-board-goes-with-whole": true` at its top
     level, such as `plans/decision/v1` and `plans/question/v1`. Neither
-    keyword changes any record's validity. A type whose records never go
-    with a shared record that they name carries
-    `"x-board-goes-with-share": false` at its top level, such as
-    `priorities/list/v1`. The share plugin reads these keywords to find a
-    shared record's wholes, the records each brings and the back-refs it
-    leaves out (plugins/share/README.md), and never infers one from a name.
+    keyword changes any record's validity.
 
 16. A reference field that must name a file in the record's own board
     carries `"x-board-local": true` beside `format: board-ref`, on `items`
@@ -110,12 +105,9 @@ The test fails on a subschema under a keyword it does not read, and on a
 
 ## Changing a folder
 
-`board type add` replaces a held schema that differs only in its top-level
-`x-board-folder`, since the folder changes no record's validity. Any other
-difference, including an `x-board-type`, is `board::schema::differs`, since
-a changed type is a new version. A schema held through a symlink is not
-replaced; the put is refused with `board::put::symlink`. `board plugin
-enable` replaces a plugin's changed schema either way.
+A schema put that differs from the held one is `board::schema::differs`,
+since a changed type is a new version. `board plugin enable` replaces a
+plugin's changed schema.
 
 ## Generating schemas in Rust
 
@@ -127,7 +119,7 @@ Built-in plugins generate schemas from structs with schemars, through
   out. Both are always inlined.
 - `Prose`, `Date`, `Timestamp`, `Url`, `Digest`, `Glob`, `LogicalGlob`, `Summary`,
   `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `Subject`, `TypeName`,
-  `PathKey`, `PathTemplate` and `Pattern` are shared string
+  `PathKey`, `PathTemplate`, `Pattern` and `HostPath` are shared string
   shapes, and `Actor` and `Pinned` are shared object shapes. A `String` field takes one with
   `#[schemars(with = "Prose")]`, and a `urls` field with `#[schemars(with = "Vec<Url>")]`. `Digest` is `sha256:` and 64
   lowercase hex digits, such as an effect's id in a record. `Glob` is an SQLite GLOB pattern, which a

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     Given, PATH, PERSON, PLAN, Records, STORES, UNDERSTOOD, approving, revision, understanding,
 };
-use crate::gates::{Approval, Status, gate};
+use crate::gates::{Status, gate};
 
 /// The earlier revision the fixture approvals approve.
 const EARLIER: &str = "/changes/t/plans/0";
@@ -90,18 +90,12 @@ fn answered_earlier(text: &str, answers: &Value, fields: &Value) -> Given {
     )
 }
 
-/// The status and detail of the owner-approval check, with `approval` read.
-fn approval(given: &Given, approval: Approval) -> (Status, String) {
-    let mut observed = given.observed();
-    observed.approval = approval;
-    let check = (gate(&observed).into_iter())
+/// The status and detail of the owner-approval check.
+fn owner_approval(given: &Given) -> (Status, String) {
+    let check = (gate(&given.observed()).into_iter())
         .find(|each| each.check == "owner-approval")
         .unwrap();
     (check.status, check.detail)
-}
-
-fn owner_approval(given: &Given) -> (Status, String) {
-    approval(given, Approval::None)
 }
 
 #[test]
@@ -112,8 +106,7 @@ fn a_revision_that_changes_the_outcome_makes_the_answer_lapse_and_names_the_revi
     assert_eq!(
         detail,
         "the owner approved plans/0 in /a/1, and the current plan changes its Outcome section; \
-         ask the owner again with the question `board changes ask` files, or with `board \
-         changes approve` and Touch ID"
+         ask the owner again with the question `board changes ask` files"
     );
 }
 
@@ -443,8 +436,7 @@ fn an_approval_naming_a_revision_board_cannot_read_lapses_and_its_twin_passes() 
         (
             Status::Missing,
             "the owner approved plans/gone in /d/1, which Board can no longer read; ask the \
-             owner again with the question `board changes ask` files, or with `board changes \
-             approve` and Touch ID"
+             owner again with the question `board changes ask` files"
                 .to_owned()
         )
     );
@@ -465,65 +457,6 @@ fn a_refused_listing_of_the_revisions_leaves_the_check_missing_with_the_refusal(
              which one the owner approved: changes::board::refused: query failed"
                 .to_owned()
         )
-    );
-}
-
-#[test]
-fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapses_on_ux() {
-    let none = revised(
-        Vec::new(),
-        &[],
-        PLAN,
-        PLAN,
-        &stores(),
-        &json!({"paths": ["/repos/x/tests/a.rs"]}),
-    );
-    let signed = || Approval::Signed {
-        revision: EARLIER.to_owned(),
-    };
-    assert_eq!(
-        approval(&none, signed()),
-        (
-            Status::Pass,
-            "the owner approved plans/0 with Touch ID, and the current plan changes only its \
-             `paths` since, which needs no new approval"
-                .to_owned()
-        )
-    );
-    let text = PLAN.replace("suites run headless", "suites show a spinner");
-    let ux = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
-    let (status, detail) = approval(&ux, signed());
-    assert_eq!(status, Status::Missing);
-    assert!(
-        detail.starts_with(
-            "the owner approved plans/0 with Touch ID, and the current plan changes its UX section;"
-        ),
-        "{detail}"
-    );
-    let current = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
-    assert_eq!(
-        approval(
-            &current,
-            Approval::Signed {
-                revision: CURRENT.to_owned(),
-            }
-        ),
-        (Status::Pass, String::new())
-    );
-}
-
-#[test]
-fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
-    let text = PLAN.replace("A suite stops.", "A suite stops and retries.");
-    let given = answered_earlier(&text, &stores(), &json!({}));
-    assert_eq!(
-        approval(
-            &given,
-            Approval::Signed {
-                revision: CURRENT.to_owned(),
-            }
-        ),
-        (Status::Pass, String::new())
     );
 }
 
@@ -619,8 +552,7 @@ fn an_added_source_path_makes_the_answer_lapse_and_a_removed_path_does_not() {
         detail,
         "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, adding \
          /repos/x/src/main.rs, which is not a test, doc or CHANGELOG path; ask the owner again \
-         with the question `board changes ask` files, or with `board changes approve` and \
-         Touch ID"
+         with the question `board changes ask` files"
     );
     let mut earlier = record(EARLIER, &stores(), &json!({}), &["/q/1", "/a/1"]);
     earlier["paths"] = json!(["/repos/x/src/main.rs", "/repos/x/src/lib.rs"]);

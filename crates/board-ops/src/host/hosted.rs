@@ -7,13 +7,12 @@ use std::ops::Deref;
 use std::path::Path;
 use std::rc::Rc;
 
-use board_model::{Code, Fields, LogicalPath, PluginName, Refusal};
+use board_model::{Fields, LogicalPath, PluginName, Refusal};
 use board_plugin::{CallReport, Target};
 use serde_json::Value;
 
 use super::Settings;
-use crate::effects::Asker;
-use crate::known::{self, KnownBoards};
+use crate::guard::Asker;
 use crate::plugins::Plugins;
 use crate::put::{PutError, PutReport};
 use crate::{Board, OpenError};
@@ -28,7 +27,7 @@ pub(crate) struct Hosted<'a> {
     /// none.
     pub(crate) plugin: Result<PluginName, OsString>,
     /// What the plugin's own `board` reads: the caller's plugins directory,
-    /// cache, known boards and signing, and the environment
+    /// cache and known boards, and the environment
     /// `Environment::nested` gives it.
     pub(crate) plugins: Plugins<'a>,
     /// Where a process plugin's `board` runs: the called board's root.
@@ -165,33 +164,4 @@ pub(super) fn prefixes(places: &[board_tree::Place]) -> Result<Vec<LogicalPath>,
 
 pub(super) fn opened(error: &OpenError) -> Refusal {
     Refusal::new(error.code(), error, &error.fields())
-}
-
-impl Hosted<'_> {
-    /// Opens the board again asking as the plugin, with the personal
-    /// board and signing `board decide` reads.
-    pub(super) fn asking(&self, capability: &str) -> Result<Board, Box<Refusal>> {
-        if !matches!(capability.parse(), Ok(Target::Named { .. })) {
-            let message = format!(
-                "the capability {capability:?} to decide must be `<plugin>.<capability>`, such as review.comment"
-            );
-            let refusal = Refusal::new(Code::CliUsage, message, &Fields::default());
-            return Err(Box::new(refusal.with_hint(
-                "name the capability as the plugin's name, a dot and the capability, as `board decide --capability` takes it",
-            )));
-        }
-        let plugin = self.plugin().map_err(|error| Box::new(error.refusal()))?;
-        let default = KnownBoards::default();
-        let known = self.plugins.known.unwrap_or(&default);
-        let home = self.board.repositories().home().map(Path::to_path_buf);
-        let asker = known::asker(
-            Some(plugin),
-            Some(known),
-            home,
-            self.plugins.signing.clone(),
-        )?;
-        let mut board = self.again().map_err(|error| Box::new(opened(&error)))?;
-        board.ask_as(asker);
-        Ok(board)
-    }
 }

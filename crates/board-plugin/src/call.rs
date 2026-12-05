@@ -143,6 +143,11 @@ impl Inherited {
     pub fn get(&self, name: &str) -> Option<&OsString> {
         self.0.get(name)
     }
+
+    /// The names of the variables Board inherited.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
 }
 
 impl fmt::Debug for Inherited {
@@ -381,7 +386,7 @@ pub(crate) struct Child<'a> {
 /// `pass` cannot replace one. `BOARD_PLUGIN` names the plugin, so a Board it
 /// runs knows who asks, or keeps naming the outer plugin when this Board
 /// already runs inside one, so a plugin cannot shed its name by calling
-/// another (docs/architecture/writes/effects.md).
+/// another.
 fn environment<'a>(
     inherited: &'a Environment,
     pass: &'a [VariableName],

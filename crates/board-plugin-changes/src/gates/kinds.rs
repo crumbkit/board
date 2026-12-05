@@ -6,10 +6,10 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 use super::remedy::{Values, fill, unfilled};
-use super::revision::{self, NONE, Standing, TOUCH_ID, meeting};
+use super::revision::{self, NONE, Standing, meeting};
 use super::typed;
 use super::{
-    Approval, DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, option_of, owner_gave,
+    DECISION_TYPE, NO_HEAD, Observed, UNDERSTANDING_TYPE, objects, option_of, owner_gave,
     reviewed_head, route_missing, same_commit, signed_decisions, strings, task_missing, unset,
 };
 use board_plugin::shape::Record;
@@ -209,7 +209,7 @@ pub(super) fn field_missing(observed: &Observed, each: &flow::Check) -> Option<S
             if held < min {
                 return Some(format!(
                     "the change references {held} tickets, and the flow's check {} needs {min}; \
-                     record a ticket with `board jira ref` or `board github ref` and \
+                     record a GitHub issue with `board github ref` and \
                      attach it with `board changes attach --path {} --ticket <path>`",
                     each.id, observed.path
                 ));
@@ -371,8 +371,7 @@ fn not_after(observed: &Observed, each: &flow::Check, rules: &Where) -> String {
 }
 
 /// The text of the option `answer` chose, when its `approves` names a
-/// revision of the change's plan, which `changes.approve` follows whether
-/// or not a signature covers the answer yet.
+/// revision of the change's plan.
 pub(crate) fn approving_text<'a>(
     observed: &'a Observed,
     answer: &Map<String, Value>,
@@ -411,10 +410,10 @@ fn answered_refs<'a>(observed: &'a Observed, path: &'a str) -> impl Iterator<Ite
 }
 
 /// Each attached answer from the owner, by path, with the text of the
-/// option it chose.
+/// option it chose, leaving out each in `Observed::untyped`.
 pub(super) fn owner_choices(observed: &Observed) -> impl Iterator<Item = (&str, &str)> {
     (observed.records.of_type(ANSWER_TYPE))
-        .filter(|(path, _)| owner_gave(observed, path))
+        .filter(|(path, _)| owner_gave(observed, path) && !observed.untyped.contains(*path))
         .filter_map(|(path, body)| Some((path, chosen_option(observed, body)?)))
 }
 
@@ -490,8 +489,7 @@ fn counted<'a>(
 
 /// For a check that counts the owner's answers, what its detail says when
 /// it passes, or what is missing: at least `min` explicit approvals, each
-/// from a different actor when it names `distinct`, with the owner's Touch
-/// ID approval counted once, and none whose plan revision the current plan
+/// from a different actor when it names `distinct`, and none whose plan revision the current plan
 /// changes in substance or that Board no longer reads. None for any other
 /// check.
 pub(super) fn owners_judged(
@@ -510,9 +508,6 @@ pub(super) fn owners_judged(
         |path: &str| (judged.iter()).any(|(by, standing)| by == path && !standing.counts());
     let passing = meeting(observed, each, rules, None).filter(|(path, _, _)| !lapsed(path));
     let count = counted(passing, each);
-    // The owner's Touch ID approval counts once.
-    let signed = matches!(observed.approval, Approval::Signed { .. }) && !lapsed(TOUCH_ID);
-    let count = count + usize::from(signed);
     let min = each.min.map_or(1, |min| min as usize);
     if count >= min {
         let counted: Vec<(String, Standing)> = (judged.into_iter())
@@ -568,7 +563,7 @@ fn records_detail(
         format!(" whose refs name {}", targets.join(" and "))
     };
     let signed = if rules.owner_signed == Some(true) {
-        " that a round the owner signed names"
+        " from the owner"
     } else {
         ""
     };
@@ -651,14 +646,12 @@ pub(super) fn understood_missing(observed: &Observed, each: &flow::Check) -> Opt
         || (understood.iter()).any(|(path, _)| answered_refs(observed, path).next().is_some());
     if !signed && !answered() {
         return Some(format!(
-            "no attached plans/decision/v1 that a round the owner signed names decides an \
-             attached {UNDERSTANDING_TYPE} of this change's {}, nor does such an answer choose \
-             an option whose refs name that record{}{}; run the understanding-check skill, then \
-             have the owner answer the question `board changes ask` files and sign the answer \
-             with `board changes round`",
+            "no attached plans/decision/v1 from the owner decides an attached \
+             {UNDERSTANDING_TYPE} of this change's {}, nor does such an answer choose an option \
+             whose refs name that record{}; run the understanding-check skill, then have the \
+             owner answer the question `board changes ask` files",
             subject_word(subject),
             unnamed_records(observed, &understood),
-            super::rounds_unread(observed)
         ));
     }
     let wanted = each.rechecks? as usize;
