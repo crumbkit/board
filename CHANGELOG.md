@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The board-handoff mod, at 0.1.6, tells a session to hand off when an
+  account usage window reaches 97%, as the removed params value did. Since
+  the params plugin went it had used its built-in 85%.
 - Board no longer signs anything. The changes gates count the owner's
   answer to a change's approval question, and a decision that names the
   owner as `person`, without a signature. `changes approve`, `changes

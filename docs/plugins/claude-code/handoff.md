@@ -27,16 +27,16 @@ account usage earlier. A count back under the limit, as after `/compact`,
 re-arms the prompt.
 
 The limit is a token count, so it does not depend on the size of the window
-the model reports. Both limits, 280,000 tokens and 85% usage, are fixed in
+the model reports. Both limits, 280,000 tokens and 97% usage, are fixed in
 the mod's `DEFAULTS`; version 0.1.5 stopped reading them from the board.
 
 ## Account usage
 
-When a rate-limit window reaches 85% usage, the mod submits the
+When a rate-limit window reaches 97% usage, the mod submits the
 same kind of prompt, once, and writes `trigger.json` in `board-handoff/` under
 the account's Claude config directory. Every session on that account checks
 the file every 30 seconds. A session whose own latest reading of that window
-is under 85% and newer than the trigger is not told, because
+is under 97% and newer than the trigger is not told, because
 the trigger is stale for it. Its next reading at or over the share tells it
 and writes a fresh trigger. A session whose reading is older than the trigger,
 such as an idle one, or that has no reading of that window yet, is told, once,
