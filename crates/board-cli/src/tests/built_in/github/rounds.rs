@@ -5,7 +5,7 @@
 //! board listed, merge reads the gate as before.
 
 use super::desk::Desk;
-use super::merge::{CHANGE, HEAD, TESTED, change, merging};
+use super::merge::{CHANGE, HEAD, REPO, TESTED, change, merging};
 use super::*;
 
 /// A change in plan in the desk's personal board whose plan stores data,
@@ -296,7 +296,11 @@ fn while_any_board_is_listed_merge_without_a_change_refuses_before_gh_and_with_n
         }
         let (ran, document) = desk.call(
             "merge",
-            &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+            &merging(
+                "Add a lever",
+                "Levers lift.",
+                &["--head", HEAD, "--repo", REPO],
+            ),
         );
         assert_eq!(ran.code, 1, "{listing}: {document}");
         assert_eq!(document["code"], "github::merge::no_change", "{document}");
@@ -307,7 +311,11 @@ fn while_any_board_is_listed_merge_without_a_change_refuses_before_gh_and_with_n
     twin.list_boards(&[]);
     let (ran, document) = twin.call(
         "merge",
-        &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+        &merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", HEAD, "--repo", REPO],
+        ),
     );
     assert_eq!(ran.code, 0, "{document}");
     assert!(twin.gh_calls() > 0, "{document}");
