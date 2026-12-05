@@ -665,7 +665,7 @@ fn git_hooks_never_see_the_model_credentials_or_gh_tokens_gh_sees_only_its_token
     assert_eq!(ran.code, 0, "{document}");
     let url = "https://github.com/Octo/Widgets/issues/7#issuecomment-1";
     desk.gh_answers(&json!({"html_url": url}), 0, "");
-    let flags = ["--number", "7", "--body", "Fine."];
+    let flags = ["--number", "7", "--body", "Fine.", "--repo", "octo/widgets"];
     let (ran, document) = desk.call_at(None, false, "comment", &flags, &keys);
     assert_eq!(ran.code, 0, "{document}");
     let hooked = std::fs::read_to_string(&seen).unwrap();
@@ -841,6 +841,8 @@ fn only_the_calls_that_take_ask_owner_name_it_in_a_refusal_so_merge_does_not_and
         "Levers lift.",
         "--head",
         "0123456789abcdef0123456789abcdef01234567",
+        "--repo",
+        "octo/widgets",
     ];
     let (ran, merged) = desk.call("merge", &merge);
     assert_eq!(ran.code, 1, "{merged}");

@@ -1592,8 +1592,9 @@ digits.
   `gh pr create` would open a second pull request. `pr.md` is still
   written, with the same body as before the pull request existed. Send it
   to the open pull request with
-  `board github pr-edit --number <n> --body "$(cat <file>)"`, which passes
-  the boundary check; `<file>` is pr.md on disk.
+  `board github pr-edit --number <n> --change <change> --body "$(cat <file>)"`,
+  which passes the boundary check and refuses a checkout of another
+  repository than the change's; `<file>` is pr.md on disk.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
 

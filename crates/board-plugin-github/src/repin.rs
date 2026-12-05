@@ -70,6 +70,16 @@ impl Mount {
             board: "board --personal".to_owned(),
         }
     }
+
+    /// The mount's path, when one is known.
+    pub(crate) fn path(&self) -> Option<&str> {
+        self.path.as_deref().ok()
+    }
+
+    /// The front of a `board` command that reaches the board holding it.
+    pub(crate) fn board(&self) -> &str {
+        &self.board
+    }
 }
 
 /// After a merge, moves `mount`, held in `board`. A merge GitHub only

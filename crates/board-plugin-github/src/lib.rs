@@ -3,6 +3,7 @@
 //! through `gh`, every git command through `git`, and every call to the
 //! boundary through `crossing`.
 
+mod aimed;
 mod attach;
 mod ci;
 mod crossing;
