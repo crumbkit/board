@@ -52,3 +52,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# build/folders.rs uses serde_json, and both build.rs and tests/folders.rs
+# include it through `#[path]`, which cargo-shear does not follow.
+[package.metadata.cargo-shear]
+ignored = ["serde_json"]
