@@ -45,7 +45,7 @@ const CASES: usize = 20;
 /// request with that body; the plugin never runs it. `pr.md` is written in
 /// every case that returns. When the change already records a pull request,
 /// `command` is null and `pull_request` holds its URL; send the body to it
-/// with `board github pr-edit --number <n> --body "$(cat <file>)"`.
+/// with `board github pr-edit --number <n> --change <change> --body "$(cat <file>)"`.
 /// `unreadable` lists the references that reach nothing or that Board marks
 /// degraded.
 #[derive(Debug, Serialize, JsonSchema)]

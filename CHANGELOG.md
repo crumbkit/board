@@ -9,6 +9,20 @@
   file or the new one, never an empty or partial one. The lock owner record
   `board-locks` is written through a temporary file of its own, so two
   writers never share one.
+- `github pr-edit`, `github comment` and `github merge` must name the
+  repository they mean, with `--change /changes/<name>`, a new
+  `--repo <owner>/<name>`, or both. A call with neither is refused with
+  `github::repo::required`. A call whose change's mount checks out,
+  or whose `--repo` names, another GitHub repository than the checkout the
+  command runs in is refused with `github::repo::differs`, naming
+  both repositories; `github ci --change` is refused the same way. Both
+  refusals come before the boundary check and before anything reaches
+  GitHub. Before, these routes always used the checkout's repository, so a
+  call from the wrong directory could edit, comment on or merge a pull
+  request with the same number in another repository. Scripts that call
+  `pr-edit`, `comment` or `merge` with neither flag must add one. When the
+  change's mount cannot be read, the call warns with
+  `github::repo::unchecked` and goes on.
 - CI and the release's install check run a gitleaks built from the pinned
   8.30.1 source with Go's own regexp, as Homebrew builds it, in place of
   gitleaks' release archive. The archive's build runs RE2 compiled to

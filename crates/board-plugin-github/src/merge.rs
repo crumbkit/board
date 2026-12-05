@@ -8,15 +8,17 @@ use std::path::PathBuf;
 use board_model::LogicalPath;
 use board_ops::{Elsewhere, Host, PluginError};
 use board_plugin::Target;
+use board_plugin::shape::Repository;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::aimed::{self, Aim};
 use crate::gh;
 use crate::parts::Parts;
 use crate::records::Named;
 use crate::repin::{Mount, Moved, Warning, repin};
-use crate::send::{Delivered, after_sent, origin, output};
+use crate::send::{Delivered, Origin, after_sent, origin, output};
 
 /// The phase a change must be in before its pull request merges.
 const LAND: &str = "land";
@@ -48,6 +50,11 @@ pub(crate) struct MergeInput {
     /// the commit merged, and it moves to its next phase after the merge.
     #[schemars(regex(pattern = "^/"))]
     change: Option<String>,
+    /// The repository the pull request is in, as `<owner>/<name>`. The
+    /// call needs it or `change`, and is refused when this checkout is not
+    /// of that repository.
+    #[schemars(with = "Option<Repository>")]
+    repo: Option<String>,
     /// The full 40-hex commit the pull request's head must be at. With
     /// `change` it must equal the change's head; without it, it is
     /// required.
@@ -104,22 +111,24 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
         subject,
         body,
         change,
+        repo,
         head,
     } = PluginError::read_input("github", "merge", input)?;
+    let aim = Aim::new(change.as_deref(), repo.as_deref());
     if let Some(change) = change.as_deref()
         && !change.starts_with(CHANGES)
     {
         return Err(not_a_change(change));
     }
     let place = origin(host)?;
+    let checkout = place.repository();
     let changed = match change.as_deref() {
         Some(path) => Some((path, own(host)?)),
-        None => None,
+        None => aimed::guard(host, "merge", aim, &checkout).map(|()| None)?,
     };
     let (head, pulls, mounted) = match &changed {
         Some((change, board)) => {
-            gate(&**board, &*place.personal, change)?;
-            let (recorded, pulls, mounted, _) = recorded_change(&**board, change)?;
+            let (recorded, pulls, mounted, _) = gated_change(host, &**board, &place, change, aim)?;
             (change_head(change, recorded, head)?, Some(pulls), mounted)
         }
         None => (
@@ -472,6 +481,29 @@ fn only_pull(
         fields,
         hint: Some("pass --number <n>, the pull request's number".to_owned()),
     })
+}
+
+/// The change at `path` once the repository its mount checks out is the
+/// checkout's and its land gate passes. The repository check comes first,
+/// so a change of another repository is refused as such; a change `board`
+/// does not hold is left to the gate, whose refusal says where to look.
+fn gated_change(
+    host: &dyn Host,
+    board: &dyn Host,
+    place: &Origin<'_>,
+    path: &str,
+    aim: Aim<'_>,
+) -> Result<Recorded, PluginError> {
+    let recorded = match recorded_change(board, path) {
+        Ok(found) => found,
+        Err(error) => {
+            gate(board, &*place.personal, path)?;
+            return Err(error);
+        }
+    };
+    aimed::of_change(host, board, "merge", aim, &recorded.2, &place.repository())?;
+    gate(board, &*place.personal, path)?;
+    Ok(recorded)
 }
 
 /// What a change records that merge and ci read: its head commit, if any,
