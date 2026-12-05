@@ -79,7 +79,7 @@ fn marked(root: &Path) -> io::Result<()> {
         Ok(()) | Err(rustix::io::Errno::NOTSUP) => {}
         Err(error) => return Err(error.into()),
     }
-    crate::state::replace_file(&tag, TAG, 0o644)
+    crate::state::replace_file(&tag, TAG, crumbkit_durable::Mode::Umask)
 }
 
 /// Takes the cache roots this thread could not mark since the last call.

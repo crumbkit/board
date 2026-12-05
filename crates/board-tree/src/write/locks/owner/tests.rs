@@ -130,3 +130,51 @@ fn a_recorded_lock_file_that_cannot_be_removed_is_named_in_the_refusal() {
         "{error:?}"
     );
 }
+
+#[test]
+fn a_file_at_the_old_temporary_name_is_left_untouched_and_the_record_is_written() {
+    let (scenario, repository) = leftover(false);
+    let other = repository.git_dir().join("board-locks.tmp");
+    std::fs::write(&other, "another writer's bytes").unwrap();
+    let record = repository.git_dir().join("board-locks");
+    let owned = super::Owned::claim(&record, &[&repository.git_dir().join("index.lock")]);
+    assert_eq!(
+        std::fs::read_to_string(&other).unwrap(),
+        "another writer's bytes"
+    );
+    let text = std::fs::read_to_string(&record).unwrap();
+    assert!(text.ends_with("/.git/index.lock\n"), "{text}");
+    drop(owned);
+    assert!(scenario.workdir().join(".git/index.lock").exists());
+}
+
+/// Makes the git directory refuse a new file when `refused`, and accept one
+/// otherwise.
+fn refuse_new_files(repository: &Repository, refused: bool) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bits = if refused { 0o500 } else { 0o755 };
+    std::fs::set_permissions(repository.git_dir(), std::fs::Permissions::from_mode(bits)).unwrap();
+}
+
+#[test]
+fn a_record_whose_directory_refuses_a_new_file_keeps_its_old_entries_and_one_that_accepts_it_is_written()
+ {
+    let (_scenario, repository) = leftover(true);
+    let record = repository.git_dir().join("board-locks");
+    let old = std::fs::read_to_string(&record).unwrap();
+    let packed = repository.git_dir().join("packed-refs.lock");
+    std::fs::write(&packed, "").unwrap();
+
+    refuse_new_files(&repository, true);
+    let owned = super::Owned::claim(&record, &[&packed]);
+    refuse_new_files(&repository, false);
+    assert_eq!(std::fs::read_to_string(&record).unwrap(), old);
+    std::mem::forget(owned);
+
+    std::mem::forget(super::Owned::claim(&record, &[&packed]));
+    let text = std::fs::read_to_string(&record).unwrap();
+    assert!(
+        text.starts_with(&old) && text.ends_with("/.git/packed-refs.lock\n"),
+        "{text}"
+    );
+}
