@@ -9,6 +9,7 @@ use board_model::{
     Refusal,
 };
 pub(crate) use board_ops::entered;
+use board_ops::signed_rounds::SignedRoundsFile;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
@@ -38,6 +39,9 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
         cache: context.cache.as_deref(),
         known: None,
         signing: effects::signing(context),
+        // A loader variable in Board's own environment reads every board on.
+        signed_rounds: SignedRoundsFile::at(context.signed_rounds.clone())
+            .loaded_by(context.environment.inherited.names()),
         leads: false,
     }
 }

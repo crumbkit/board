@@ -420,6 +420,9 @@ macro_rules! patterned {
     )+};
 }
 
+mod host;
+pub use host::{HostPath, host_path};
+
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
     /// `local_84ccdcef-4c52-487a-9ac6-ebf2f157e440`.
@@ -657,6 +660,7 @@ pub fn registry() -> Map<String, Value> {
         object::<DifferenceRef>(),
         entry::<DottedVersion>(&mut generator),
         entry::<Glob>(&mut generator),
+        entry::<HostPath>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<BoardId>(&mut generator),
         entry::<ObjectId>(&mut generator),

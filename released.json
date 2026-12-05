@@ -8193,6 +8193,16 @@
           "string"
         ]
       },
+      "output.not_required": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.not_required[]": {
+        "type": [
+          "string"
+        ]
+      },
       "output.state": {
         "type": [
           "string"
@@ -8680,6 +8690,103 @@
         ]
       },
       "output.worktree": {
+        "type": [
+          "string"
+        ]
+      }
+    },
+    "changes.signed-rounds": {
+      "input": {
+        "type": [
+          "object"
+        ]
+      },
+      "output": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "stale",
+            "state",
+            "why"
+          ]
+        ]
+      },
+      "output.entry": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "device",
+            "inode",
+            "path"
+          ]
+        ]
+      },
+      "output.entry.device": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.entry.inode": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.entry.path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.line": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.stale": {
+        "type": [
+          "array"
+        ]
+      },
+      "output.stale[]": {
+        "type": [
+          "object"
+        ],
+        "requires": [
+          [
+            "device",
+            "inode",
+            "path"
+          ]
+        ]
+      },
+      "output.stale[].device": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.stale[].inode": {
+        "type": [
+          "integer"
+        ]
+      },
+      "output.stale[].path": {
+        "type": [
+          "string"
+        ]
+      },
+      "output.state": {
+        "type": [
+          "string"
+        ],
+        "enum": [
+          "on",
+          "off"
+        ]
+      },
+      "output.why": {
         "type": [
           "string"
         ]
@@ -9865,9 +9972,19 @@
           "string"
         ]
       },
+      "input.change": {
+        "type": [
+          "string"
+        ]
+      },
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "output": {
@@ -10115,6 +10232,11 @@
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "input.subject": {
@@ -10580,9 +10702,19 @@
           "string"
         ]
       },
+      "input.change": {
+        "type": [
+          "string"
+        ]
+      },
       "input.number": {
         "type": [
           "integer"
+        ]
+      },
+      "input.repo": {
+        "type": [
+          "string"
         ]
       },
       "input.title": {
@@ -24187,6 +24319,8 @@
     "changes::sandbox::no_change",
     "changes::sandbox::resume",
     "changes::sandbox::setup",
+    "changes::signed_rounds::moved",
+    "changes::signed_rounds::unreadable",
     "changes::stop::question_unlinked",
     "changes::sync::gh_failed",
     "changes::sync::no_pull_request",
@@ -24244,11 +24378,14 @@
     "github::merge::gate",
     "github::merge::head",
     "github::merge::mount",
+    "github::merge::no_change",
     "github::merge::number",
+    "github::merge::other_pull",
     "github::merge::pull",
     "github::merge::unreadable",
     "github::migrate::over_budget",
     "github::push::binary_skipped",
+    "github::push::default_branch",
     "github::push::failed",
     "github::push::lfs",
     "github::push::not_commit",
@@ -24266,7 +24403,10 @@
     "github::remote::not_github",
     "github::remote::split",
     "github::remote::unknown",
+    "github::repo::differs",
     "github::repo::occupied",
+    "github::repo::required",
+    "github::repo::unchecked",
     "github::repo::unnamed",
     "github::tag::exists",
     "github::tag::no_tagger",

@@ -903,6 +903,7 @@ fn a_ui_brief_lists_its_mockups_and_warns_until_a_decision_names_each_one() {
             .map(|warning| warning["detail"].clone())
     };
     let board = Changes::new();
+    board.rounds_on();
     let mockups = format!("### Mockups\n\n- {MOCKUP}\n\n### Neighbours\n\n- /changes/other\n");
     planned_change(&board, &ux_plan(&mockups, "None."), "mockups", "none");
     let unagreed = brief(&board);

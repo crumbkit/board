@@ -160,6 +160,13 @@ pub(crate) struct Observed {
     /// Why Board could not read the owner's rounds, which a missing owner
     /// check's detail names.
     pub(crate) covered_unread: Option<String>,
+    /// Labelled answers to a `plans/question/v1` no round covers, which waive nothing.
+    pub(crate) untyped: BTreeSet<String>,
+    /// Whether the board's signed rounds are on, read with the rounds.
+    pub(crate) signed_rounds: Option<board_ops::signed_rounds::SignedRounds>,
+    /// Whether `changes round` asks nothing for this board's records while
+    /// a sending effect reads it on (`signed_rounds::rounds_ask_nothing`).
+    pub(crate) rounds_ask_nothing: bool,
     /// Whether reports cover each commit of the change, or why its commits
     /// cannot be read, which a `covered` check reads.
     pub(crate) review_covered: Option<Result<crate::covered::Coverage, String>>,
@@ -227,6 +234,9 @@ impl Observed {
             covered: BTreeSet::new(),
             bound: BTreeMap::new(),
             covered_unread: None,
+            untyped: BTreeSet::new(),
+            signed_rounds: None,
+            rounds_ask_nothing: false,
             review_covered: None,
         }
     }
@@ -417,7 +427,9 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    revision::carried::after(observed, interpret(observed, observed.checks()))
+    let mut checks = revision::carried::after(observed, interpret(observed, observed.checks()));
+    checks.extend(revision::signed::checks(observed));
+    checks
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.
@@ -486,6 +498,7 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                 let said = remedy::fill(remedy::ANSWER, &values);
                 ("changes::plan::no_answers", Actor::Agent, said)
             };
+            let (detail, said) = owner::stated(observed, each, status, detail, said);
             Some(Check {
                 check: each.id.clone(),
                 code,
@@ -690,11 +703,6 @@ fn verdict_missing(observed: &Observed) -> String {
     )
 }
 
-/// The attached decisions the owner signed, by path.
-fn signed_decisions(observed: &Observed) -> impl Iterator<Item = (&str, &Map<String, Value>)> {
-    (observed.records.of_type(DECISION_TYPE)).filter(|(path, _)| owner_gave(observed, path))
-}
-
 /// The strings of the list at `key`, ignoring anything else.
 pub(crate) fn strings<'a>(
     body: &'a Map<String, Value>,
@@ -762,7 +770,7 @@ pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
 mod owner;
 use owner::owner_check;
-pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread};
+pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread, signed_decisions};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;

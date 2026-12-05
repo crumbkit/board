@@ -34,7 +34,11 @@ add `--personal` after `board`.
   `--change` names. When the output has `change_note`, it attached none;
   run the command the note gives.
 - Change a pull request, comment or open an issue: `pr-edit`, `comment`,
-  `issue-create`.
+  `issue-create`. `pr-edit`, `comment` and `merge` need `--change
+  /changes/<name>` or `--repo <owner>/<name>`; without either they refuse
+  with `github::repo::required`. From a checkout of another
+  repository than the one named, they refuse with
+  `github::repo::differs`; run them again from the right checkout.
 - Tag a release once it is approved and merged: `board github tag`. It
   never moves or deletes a tag, so a tag that exists means releasing the
   next version under a new name. Then run `git fetch origin tag <name>`.
@@ -49,6 +53,11 @@ add `--personal` after `board`.
   `queued` is true, a merge queue holds the pull request: after it merges,
   run `board changes advance --path <change>` in the same board, then the
   `mount_warning` command, if any.
+
+While the owner's signed-rounds file lists any board, push only a change
+branch and merge only with `--change`: `github::push::default_branch` and
+`github::merge::no_change` refuse the rest, and `signed-approval` in a
+merge's missing checks waits on the owner's signed approval of the plan.
 
 On `github::boundary::refused`, nothing was sent. Change what the message
 names and run the action again. A boundary is a record the owner keeps, so

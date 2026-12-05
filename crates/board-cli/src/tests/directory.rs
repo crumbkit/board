@@ -218,6 +218,7 @@ fn a_directory_that_is_not_utf8_still_prints_a_groups_help() {
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment::default(),
         complete: None,
         terminal: false,

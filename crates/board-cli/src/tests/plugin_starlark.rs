@@ -177,6 +177,7 @@ impl Code {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
+            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 ..board_plugin::Environment::default()

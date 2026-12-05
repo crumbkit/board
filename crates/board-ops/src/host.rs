@@ -20,8 +20,10 @@ use crate::put::{PutError, PutReport};
 use crate::query::{QueryError, QueryReport};
 use crate::read::{GetReport, ReadError};
 use crate::refs::{Absent, RefsError, RefsReport};
+use crate::signed_rounds::SignedRoundsFile;
 use crate::sync::{Guard, SyncError, Synced};
 
+mod asking;
 mod built_in;
 mod error;
 mod hosted;
@@ -177,7 +179,11 @@ pub trait Host {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>>;
     /// As [`Host::decide`], but with no answer it writes no pending effect and
-    /// returns `None`. The default says no answer, for a host with no owner.
+    /// returns `None`. It reads the answer to the effect the calling plugin
+    /// asked and to the effect the built-in whose code runs asked, such as a
+    /// round `changes.next` reads inside `github merge`: a refusal of either
+    /// refuses, and else either approval is found. The default says no
+    /// answer, for a host with no owner.
     fn decided(
         &self,
         _capability: &str,
@@ -361,6 +367,11 @@ pub trait Host {
     fn order_signers(&self) -> Result<Signers, VerifyOrderError> {
         Err(VerifyOrderError::NotOffered)
     }
+    /// The owner's signed-rounds file (docs/architecture/writes/signed-rounds/README.md);
+    /// a host that names none reads every board on.
+    fn signed_rounds_file(&self) -> SignedRoundsFile {
+        SignedRoundsFile::default()
+    }
     /// Each board the known boards file lists. A host with no known boards
     /// file, such as a test's, lists none.
     fn known_boards(&self) -> Vec<PathBuf> {
@@ -516,11 +527,14 @@ impl Host for Hosted<'_> {
         board.running_as(self.board.running.clone());
         board.scan_like(&self.board);
         let memo = Memo::opened(&self.memo, &self.board, &board);
+        let repository = board.repository();
+        let plugins = (self.plugins).on_board(repository.path(), repository.common_dir());
         Ok(Box::new(Hosted {
             board: HostBoard::Opened(Box::new(board)),
             settings: self.settings.clone(),
             plugin: self.plugin.clone(),
-            plugins: self.plugins.clone(),
+            running: self.running.clone(),
+            plugins,
             root: self.root,
             warnings: self.warnings,
             memo,
@@ -534,10 +548,10 @@ impl Host for Hosted<'_> {
         shown: Option<&Shown>,
     ) -> Result<DecideReport, Box<Refusal>> {
         self.memo.forget();
-        (self
-            .asking(capability)?
-            .decide_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
+        let asked = self
+            .asking(capability, None)?
+            .decide_capability(capability, path, shown);
+        asked.map_err(|error| Box::new(error.refusal()))
     }
 
     fn decided(
@@ -546,10 +560,7 @@ impl Host for Hosted<'_> {
         path: &LogicalPath,
         shown: Option<&Shown>,
     ) -> Result<Option<DecideReport>, Box<Refusal>> {
-        (self
-            .asking(capability)?
-            .decided_capability(capability, path, shown))
-        .map_err(|error| Box::new(error.refusal()))
+        self.answered(capability, path, shown)
     }
 
     fn sync(&self, push: bool, deadline: Duration) -> Result<Synced, SyncError> {
@@ -652,6 +663,10 @@ impl Host for Hosted<'_> {
 
     fn known_boards(&self) -> Vec<PathBuf> {
         self.plugins.known.map_or_default(KnownBoards::boards)
+    }
+
+    fn signed_rounds_file(&self) -> SignedRoundsFile {
+        self.plugins.signed_rounds.clone()
     }
 
     #[expect(

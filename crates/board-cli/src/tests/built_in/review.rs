@@ -223,6 +223,7 @@ impl Repo {
             signer: Some(personal.signer.program().into_os_string()),
             allowed_signers: Some(personal.signer.allowed()),
             attention_allowed_signers: Some(personal.signer.allowed()),
+            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(format!("{}:{PATH}", self.bin.workdir().display()).into()),
                 inherited: (inherited.iter())

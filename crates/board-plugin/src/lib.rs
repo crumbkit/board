@@ -4,6 +4,8 @@
 mod call;
 pub mod child;
 mod choose;
+#[cfg(unix)]
+pub mod descriptor;
 mod former;
 mod installed;
 mod manifest;

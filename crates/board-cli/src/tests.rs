@@ -103,6 +103,7 @@ pub(crate) fn context_in(directory: &Path) -> Context {
         signer: None,
         allowed_signers: None,
         attention_allowed_signers: None,
+        signed_rounds: None,
         environment: board_plugin::Environment::default(),
         complete: None,
         terminal: false,

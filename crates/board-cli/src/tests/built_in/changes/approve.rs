@@ -4,18 +4,26 @@
 
 use super::*;
 
-const QUESTION: &str = "/projects/a/questions/q";
+pub(super) const QUESTION: &str = "/projects/a/questions/q";
 /// Where `plans.answer` records the answer to [`QUESTION`].
-const ANSWER: &str = "/projects/a/answers/q";
+pub(super) const ANSWER: &str = "/projects/a/answers/q";
 
-/// The owner's personal board, enabling plans and changes, holding the
-/// change /changes/t in plan with its plan, which stores data so it needs
+/// The owner's personal board, enabling plans and changes, with signed
+/// rounds on, holding the change /changes/t in plan with its plan, which stores data so it needs
 /// the owner's approval, and an open question that
 /// blocks it whose option `approve` says `approve` and, when that text ends
 /// with a plan revision's path, approves that revision in its typed
 /// `approves`. The question is attached to the change, as the asking
 /// session attaches it.
 fn asked(approve: &str) -> Personal {
+    let personal = asked_off(approve);
+    personal.rounds_on();
+    personal
+}
+
+/// [`asked`] on a board whose signed rounds are off, as a board with no
+/// `/settings/signed-rounds` is.
+pub(super) fn asked_off(approve: &str) -> Personal {
     let personal = Personal::enabling(&["plans", "changes"]);
     let change = json!({
         "$type": "changes/change/v1", "title": "T", "mount": "/", "phase": "plan",
@@ -68,7 +76,7 @@ fn stores() -> Value {
 
 /// `board --json call <capability>` with `flags` in the personal board: its
 /// exit code and its one document.
-fn called(personal: &Personal, capability: &str, flags: &[&str]) -> (u8, Value) {
+pub(super) fn called(personal: &Personal, capability: &str, flags: &[&str]) -> (u8, Value) {
     let arguments: Vec<&str> = ["--json", "call", capability]
         .into_iter()
         .chain(flags.iter().copied())
@@ -78,7 +86,7 @@ fn called(personal: &Personal, capability: &str, flags: &[&str]) -> (u8, Value) 
 }
 
 /// Answers the question with option `approve`, with `flags` added.
-fn answered(personal: &Personal, flags: &[&str]) -> Value {
+pub(super) fn answered(personal: &Personal, flags: &[&str]) -> Value {
     let mut given = vec!["--path", QUESTION, "--option", "approve"];
     given.extend(flags);
     let (code, document) = called(personal, "plans.answer", &given);
@@ -87,7 +95,7 @@ fn answered(personal: &Personal, flags: &[&str]) -> Value {
 }
 
 /// The status and detail of the change's owner-approval check.
-fn approval(personal: &Personal) -> (String, String) {
+pub(super) fn approval(personal: &Personal) -> (String, String) {
     approval_of(personal, "/changes/t")
 }
 

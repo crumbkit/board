@@ -100,7 +100,9 @@ github migrate --apply`.
 - `ci --change <path>` records CI on a change's head as a run of the
   change's suite. It reads the change's `head`, a full 40-hex commit, and
   `suite` in the board the command runs in, and the repository from the
-  checkout's origin. It runs `gh api` once each on the head's
+  checkout's origin, which must be the repository the change's mount
+  checks out (see `github::repo::differs`). A change on no mount is
+  not checked. It runs `gh api` once each on the head's
   `check-runs`, `check-suites` and `status`, each with `?per_page=100`,
   under `repos/<owner>/<repo>/commits/<head>/`. GitHub answers with the
   latest check run of each name. A job that waits on another has no check
@@ -183,10 +185,27 @@ result it recorded.
   open. `--path <path>`, which every changes command takes, is read as
   `--change <path>`, with `note: github pr-create reads --path as --change`
   on stderr; a line that gives both is refused.
-- `pr-edit --number <n> [--title <t>] [--body <b>]` changes the title, the
-  body or both through `gh api`. Board refuses a call with neither as
-  `board::plugin::bad_input`.
-- `comment --number <n> --body <b>` comments on a pull request or issue.
+- `pr-edit --number <n> (--change <path> | --repo <owner>/<name>) [--title <t>] [--body <b>]`
+  changes the title, the body or both through `gh api`. Board refuses a
+  call with neither title nor body as `board::plugin::bad_input`.
+- `comment --number <n> (--change <path> | --repo <owner>/<name>) --body <b>`
+  comments on a pull request or issue.
+- `pr-edit`, `comment` and `merge` name a pull request by number alone and
+  send it to the checkout's repository, so each call names the repository
+  it means with `--change`, `--repo` or both. A call with neither is
+  refused with `github::repo::required`. With `--change`, the route
+  reads the change's mount in the board the command runs in, and the
+  GitHub repository of that mount's checkout; with `--repo`, it takes that
+  repository; given both, they must name the same one. When the repository
+  named is not the checkout's, the route refuses with
+  `github::repo::differs`. Both refusals come before the boundary
+  check and before gh runs. A change with no mount, or on `/`, names no
+  repository, so it needs `--repo`. When the mount cannot be read here, or
+  its origin is not on GitHub, the call warns with
+  `github::repo::unchecked` and goes on, checking `--repo` when it
+  is given. `ci` always takes `--change` and refuses with `differs` in the
+  same way. Owner and name are compared without regard to case, so a fork
+  or a renamed repository is refused even when GitHub would redirect.
 - `issue-create --title <t> --body <b>` opens an issue, writes its
   `github/issue/v2` record, and the repository's record when the board
   lacks it, and returns `number` and `path`.
@@ -223,7 +242,7 @@ result it recorded.
   - It returns `tag`, `assets` and `resumed`. `sent` is the release's page.
   - A draft left by an abandoned run is visible to the repository's
     writers. A rerun publishes it; `gh release delete <tag>` removes it.
-- `merge [--change <path>] [--number <n>] [--subject <s>] [--body <b>] [--head <sha>]`
+- `merge (--change <path> | --repo <owner>/<name>) [--number <n>] [--subject <s>] [--body <b>] [--head <sha>]`
   squash-merges a pull request with `gh pr merge --squash
   --match-head-commit <sha>`, so GitHub refuses it when the pull request's
   head has moved. A left-out `--subject` is the pull request's title and
@@ -369,9 +388,40 @@ Refusals:
   repository.
 - `github::push::failed`: git refused the push, such as a branch that is
   behind. The crossing passed and keeps no result.
+- `github::repo::required`: `pr-edit`, `comment` or `merge` was
+  given neither `--change` nor `--repo`, or a change on no mount and no
+  `--repo`, so Board cannot tell which repository the pull request is in.
+  `fields` names the `capability` and the `change`; the hint says to pass
+  `--change /changes/<name>` or `--repo <owner>/<name>`. Nothing reaches
+  GitHub.
+- `github::repo::differs`: `pr-edit`, `comment`, `merge` or `ci`
+  was given a change whose mount checks out, or a `--repo` that names,
+  another GitHub repository than the checkout Board started in, or a
+  change and a `--repo` that name different repositories. `fields` names
+  the `change`, the `repo`, the change's `mount`, the `checkout`'s
+  repository and the `expected` one; the hint says to run the command
+  again from a checkout of the expected repository, and names the mount's
+  directory when it is known. Nothing reaches GitHub.
+- `github::repo::unchecked`: a warning, never a refusal. The
+  change's mount could not be read here, or its origin is not on GitHub,
+  so the call went on, checking only `--repo` when it was given. The hint
+  names the `board ls` that shows the mount and says `--repo` avoids it.
 - `github::merge::change`: `merge` named a `--change` path that is not
   under `/changes/`, such as a change under a mount. The hint names the
   `-C <that board's directory>` form. gh does not run.
+- `github::merge::no_change`: `merge` got no `--change` while the owner's
+  signed-rounds file lists any board or cannot be trusted, so no gate would
+  read the owner's approval
+  (docs/architecture/writes/signed-rounds/README.md). gh does not run.
+- `github::merge::other_pull`: `merge --change` was given a `--number`
+  that none of the change's pull request records names, while the owner's
+  signed-rounds file lists any board or cannot be trusted. gh does not
+  run. Leave `--number` out or attach the pull request to the change.
+- `github::push::default_branch`: `push` or `pr-create` would push GitHub's
+  default branch, of origin's repository or of the one an `insteadOf`
+  rewrite pushes to, or gh or git cannot name it, while the owner's
+  signed-rounds file lists any board or cannot be trusted. git does not
+  push. Push a change branch and land it with `merge --change`.
 - `github::merge::gate`: `merge` named a change that is not in its land
   phase, whose land gate misses a blocking check, or whose run has a stop
   set. `fields.phase` names its phase, `fields.missing` the checks and

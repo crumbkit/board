@@ -2,7 +2,7 @@
 //! the boundary passes what it would send.
 
 use super::desk::{Desk, executable, put_bytes, put_file, remove};
-use super::merge::{CHANGE, HEAD, TESTED, change};
+use super::merge::{CHANGE, HEAD, REPO, TESTED, change};
 use super::*;
 
 const PULL_URL: &str = "https://github.com/Octo/Widgets/pull/12";
@@ -118,10 +118,23 @@ fn pr_create_with_a_private_body_pushes_nothing_and_runs_no_gh_and_a_clean_body_
 fn pr_edit_sends_only_the_fields_given_and_a_private_title_is_refused() {
     let desk = Desk::new();
     desk.refuse(&["pr.title"], "github.*");
-    refused(desk.call("pr-edit", &["--number", "12", "--title", "acme-123 levers"]));
+    refused(desk.call(
+        "pr-edit",
+        &[
+            "--number",
+            "12",
+            "--title",
+            "acme-123 levers",
+            "--repo",
+            REPO,
+        ],
+    ));
     assert_eq!(desk.gh_calls(), 0);
     desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
-    let result = desk.output("pr-edit", &["--number", "12", "--title", "Levers"]);
+    let result = desk.output(
+        "pr-edit",
+        &["--number", "12", "--title", "Levers", "--repo", REPO],
+    );
     assert_eq!(
         desk.gh_argv(),
         [
@@ -142,11 +155,14 @@ fn pr_edit_sends_only_the_fields_given_and_a_private_title_is_refused() {
 fn pr_edit_without_a_title_or_body_is_refused_by_board_and_with_a_body_is_sent() {
     let desk = Desk::new();
     assert_eq!(
-        failed(desk.call("pr-edit", &["--number", "12"])),
+        failed(desk.call("pr-edit", &["--number", "12", "--repo", REPO])),
         (1, json!("board::plugin::bad_input"))
     );
     desk.gh_answers(&json!({"html_url": PULL_URL, "number": 12}), 0, "");
-    desk.output("pr-edit", &["--number", "12", "--body", "Levers lift."]);
+    desk.output(
+        "pr-edit",
+        &["--number", "12", "--body", "Levers lift.", "--repo", REPO],
+    );
     let sent: Value = serde_json::from_str(&desk.gh_file("gh-stdin.txt")).unwrap();
     assert_eq!(sent, json!({"body": "Levers lift."}));
 }
@@ -155,11 +171,17 @@ fn pr_edit_without_a_title_or_body_is_refused_by_board_and_with_a_body_is_sent()
 fn a_comment_is_checked_then_posted_and_a_private_one_is_not() {
     let desk = Desk::new();
     desk.refuse(&["comment.body"], "github.*");
-    refused(desk.call("comment", &["--number", "7", "--body", "Ask acme-123."]));
+    refused(desk.call(
+        "comment",
+        &["--number", "7", "--body", "Ask acme-123.", "--repo", REPO],
+    ));
     assert_eq!(desk.gh_calls(), 0);
     let url = format!("{ISSUE_URL}#issuecomment-1");
     desk.gh_answers(&json!({"html_url": url, "id": 1}), 0, "");
-    let result = desk.output("comment", &["--number", "7", "--body", "Looks good."]);
+    let result = desk.output(
+        "comment",
+        &["--number", "7", "--body", "Looks good.", "--repo", REPO],
+    );
     assert_eq!(
         desk.gh_argv(),
         [
@@ -278,7 +300,7 @@ fn a_boundary_naming_a_missing_control_passes_on_the_controls_code_and_with_the_
     let file = desk.personal.workdir().join("controls/names.json");
     let control = std::fs::read_to_string(&file).unwrap();
     remove(&file);
-    let flags = ["--number", "7", "--body", "Fine."];
+    let flags = ["--number", "7", "--body", "Fine.", "--repo", REPO];
     let (ran, failure) = desk.call("comment", &flags);
     assert_eq!(
         (ran.code, &failure["code"]),
@@ -326,7 +348,7 @@ fn a_crossing_that_cannot_be_completed_after_a_comment_is_posted_says_it_was_sen
     desk.gh_answers(&json!({"html_url": url, "id": 1}), 0, "");
     let crossings = desk.personal.workdir().join("crossings");
     desk.gh_also(&format!("rm -rf '{}'", crossings.display()));
-    let flags = ["--number", "7", "--body", "Looks good."];
+    let flags = ["--number", "7", "--body", "Looks good.", "--repo", REPO];
     let (ran, failure) = desk.call("comment", &flags);
     assert_eq!(ran.code, 1, "{failure}");
     assert_eq!(failure["fields"]["sent"], url);
@@ -482,7 +504,7 @@ fn pr_create_reads_path_as_change_with_a_note_and_both_given_are_refused() {
     assert_eq!(document["code"], "board::cli::usage");
     assert!(!String::from_utf8_lossy(&ran.stderr).contains("note:"));
     assert_eq!(desk.gh_calls(), 0);
-    // pr-edit offers no `change`, so `--path` stays refused there.
+    // Only pr-create reads `--path` as `--change`, so pr-edit refuses it.
     let (ran, document) = desk.call("pr-edit", &["--number", "12", "--path", CHANGE]);
     assert_eq!(ran.code, 2, "{document}");
     assert_eq!(document["code"], "board::cli::usage");

@@ -1178,6 +1178,37 @@ check that counts that approval, such as flow-authoring's owner-confirms.
 docs/architecture/writes/rounds/README.md says how a round is read. A decision's
 `by.person` and an answer's `written_by` are labels no gate reads. A record
 edited after its round stops counting until a new round names it.
+
+That rule holds on a board whose signed rounds are on: a board the owner
+lists in `.config/board/signed-rounds.json` beside the allowed signers file
+in the passwd home. On any other board, an attached answer whose
+`written_by` or `by.person` is set, and a decision whose `by.person` is set
+and that no hook wrote, also count, for every record their typed fields
+name; signed rounds still count. A missing owner check's detail and remedy
+say which state the board is in. `signed-rounds` says the state and why,
+the stale entries, and the line the owner adds to the file to turn the
+board on; it writes nothing. The owner runs `board -C <the board's
+canonical root> changes signed-rounds` after the edit and checks that it
+reads on by device and inode. A linked worktree of a listed board, and a
+folder whose `.git` file names its git directory, read on. A file Board
+cannot read, a run that finds no owner's home in the passwd entry, a run
+whose environment sets a `DYLD_` variable, `LD_PRELOAD`, `LD_AUDIT` or
+`LD_LIBRARY_PATH`, a home, `.config` or `.config/board` on another device
+than the folder above it, and a change reached through a mount while the
+file lists any board, read on. When the folder at the board's
+root path, or the board that holds the change, is not the same at the
+call's start and after the gates' last read, they refuse with
+`changes::signed_rounds::moved`. Another folder at the path at any other
+moment, including when the call writes, is not caught. A copy or clone of
+a listed board with its own git directory reads off outside `board github
+push`, `pr-create` and `merge`. While the file lists any board, those three
+read every board on: in `merge` the carried owner-approval check counts only
+signed approvals, and the gate also holds a `signed-approval` check, whatever
+the change's flow declares, that passes only once the owner signed an
+approval of the current plan revision or of an earlier one its lapse rules
+keep. `merge` then needs `--change`, and `push` and `pr-create` push no
+default branch.
+docs/architecture/writes/signed-rounds/README.md has the detail.
 A check reads only attached records, the paths in the `records` field of the
 change's plans; a decision the plan lists only in `uses` signs nothing.
 
@@ -1561,8 +1592,9 @@ digits.
   `gh pr create` would open a second pull request. `pr.md` is still
   written, with the same body as before the pull request existed. Send it
   to the open pull request with
-  `board github pr-edit --number <n> --body "$(cat <file>)"`, which passes
-  the boundary check; `<file>` is pr.md on disk.
+  `board github pr-edit --number <n> --change <change> --body "$(cat <file>)"`,
+  which passes the boundary check and refuses a checkout of another
+  repository than the change's; `<file>` is pr.md on disk.
 - `unreadable`: the references that reach nothing or that Board marks
   degraded.
 

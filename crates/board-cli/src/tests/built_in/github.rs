@@ -527,6 +527,7 @@ fn ref_answers_from_a_warm_index_as_from_a_cold_one_after_the_record_changes() {
     assert_eq!(board.gh_calls(), 0);
 }
 
+mod aimed;
 mod ci;
 mod desk;
 mod hook;
@@ -535,6 +536,7 @@ mod migrate;
 mod push;
 mod release;
 mod repin;
+mod rounds;
 mod send;
 
 #[test]

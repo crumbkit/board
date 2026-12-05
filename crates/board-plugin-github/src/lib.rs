@@ -3,6 +3,7 @@
 //! through `gh`, every git command through `git`, and every call to the
 //! boundary through `crossing`.
 
+mod aimed;
 mod attach;
 mod ci;
 mod crossing;
@@ -19,6 +20,7 @@ mod release;
 mod remote;
 mod repin;
 mod send;
+mod signed_rounds;
 mod tag;
 
 use board_model::{CapabilityName, RecordType};

@@ -11,6 +11,7 @@ fn an_approval_and_an_order_trust_the_signer_and_their_allowed_signers_files_in_
             signer: OsString::from("/Users/o/.local/bin/attention-sign"),
             allowed: PathBuf::from("/Users/o/.config/board/allowed_signers"),
             attention_allowed: PathBuf::from("/Users/o/.config/attention/allowed_signers"),
+            signed_rounds: PathBuf::from("/Users/o/.config/board/signed-rounds.json"),
         }
     );
 }
@@ -48,5 +49,21 @@ fn a_debug_build_names_no_signer_so_no_test_runs_the_owners() {
         Context::read().signer,
         None,
         "the tests must run a debug build of board, which runs no signer"
+    );
+}
+
+/// The owner's signed-rounds file sits beside the allowed signers file in
+/// the passwd home, so neither `HOME` nor an XDG variable moves it.
+#[test]
+fn the_signed_rounds_file_is_beside_the_allowed_signers_file_in_the_passwd_home() {
+    let home = owner_home().expect("the test runs as a user with a passwd entry");
+    let context = Context::read();
+    assert_eq!(
+        context.signed_rounds,
+        Some(home.join(".config/board/signed-rounds.json"))
+    );
+    assert_eq!(
+        context.signed_rounds.as_deref().and_then(Path::parent),
+        context.allowed_signers.as_deref().and_then(Path::parent)
     );
 }

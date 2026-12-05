@@ -131,6 +131,28 @@ impl Desk {
         self.write("repos/team.json", &mount.to_string());
     }
 
+    /// Writes the owner's signed-rounds file, which the desk's runs read,
+    /// listing each folder at `roots` by its canonical path, device and
+    /// inode. Until then there is no file, so every board reads off, as on
+    /// a Mac whose owner listed none.
+    pub(super) fn list_boards(&self, roots: &[&Path]) {
+        let boards: Vec<Value> = (roots.iter())
+            .map(|root| {
+                let canonical = root.canonicalize().unwrap();
+                let found = board_plugin::descriptor::identity(&canonical).unwrap();
+                json!({"path": canonical, "device": found.device, "inode": found.inode})
+            })
+            .collect();
+        let file = json!({"$type": "changes/signed-rounds/v1", "boards": boards});
+        self.signer
+            .write(SIGNED_ROUNDS, Item::File(&file.to_string()));
+    }
+
+    /// The owner's signed-rounds file the desk's runs read.
+    pub(super) fn signed_rounds(&self) -> PathBuf {
+        signed_rounds_file(&self.signer)
+    }
+
     pub(super) fn home(&self) -> PathBuf {
         self.root.path().join("home")
     }
@@ -138,6 +160,27 @@ impl Desk {
     pub(super) fn checkout(&self) -> PathBuf {
         // Canonical, as git names a checkout's root, so /tmp and /private/tmp agree.
         self.root.path().canonicalize().unwrap().join("widgets")
+    }
+
+    /// A second checkout, of octo/gadgets, mounted at /repos/gadgets in
+    /// the personal board. Returns its root.
+    pub(super) fn gadgets(&self) -> PathBuf {
+        let checkout = self.root.path().canonicalize().unwrap().join("gadgets");
+        std::fs::create_dir_all(&checkout).unwrap();
+        self.git(&checkout, &["init", "-q", "-b", "main"]);
+        let origin = "https://github.com/octo/gadgets.git";
+        self.git(&checkout, &["remote", "add", "origin", origin]);
+        put_file(&checkout.join("gadget.txt"), "Gadget\n");
+        self.git(&checkout, &["add", "gadget.txt"]);
+        self.git(&checkout, &["commit", "-q", "-m", "Start"]);
+        let mount = json!({
+            "$type": "board/mount/v1",
+            "repo": checkout,
+            "follow": "origin/main",
+            "commit": self.git(&checkout, &["rev-parse", "HEAD"]),
+        });
+        self.write("repos/gadgets.json", &mount.to_string());
+        checkout
     }
 
     pub(super) fn remote(&self) -> PathBuf {
@@ -295,6 +338,7 @@ impl Desk {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
+            signed_rounds: Some(self.signed_rounds()),
             environment: board_plugin::Environment {
                 path: Some(self.path().into()),
                 home: Some(home.clone().into_os_string()),

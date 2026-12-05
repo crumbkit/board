@@ -133,6 +133,7 @@ impl Personal {
             signer: Some(self.signer.program().into_os_string()),
             allowed_signers: Some(self.signer.allowed()),
             attention_allowed_signers: Some(self.signer.allowed()),
+            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some("/usr/bin:/bin".into()),
                 caller: Some(directory.as_os_str().to_owned()),

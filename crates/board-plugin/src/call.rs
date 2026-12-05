@@ -143,6 +143,11 @@ impl Inherited {
     pub fn get(&self, name: &str) -> Option<&OsString> {
         self.0.get(name)
     }
+
+    /// The names of the variables Board inherited.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
 }
 
 impl fmt::Debug for Inherited {

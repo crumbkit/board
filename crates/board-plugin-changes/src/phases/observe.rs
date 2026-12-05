@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use board_ops::signed_rounds::SignedRounds;
 use board_ops::{Host, PluginError};
 use board_plugin::shape::Record;
 use serde_json::Value;
@@ -19,6 +20,7 @@ use crate::gates::design::CONFORMANCE_TYPE;
 use crate::gates::kinds::named_rules;
 use crate::gates::remedy::{fill, unfilled, values};
 use crate::gates::revision::carried::carried;
+use crate::gates::revision::signed;
 use crate::gates::{Observed, Read, objects, reads, reviewed_head, same_commit};
 use crate::lifecycle::LifecycleRecord;
 use crate::records::{ChangeRecord, FixRecord, Kind, PlanRecord};
@@ -28,6 +30,7 @@ use crate::rules::{
     Found, current as current_rule, either_place, held_at, listed_by, names, obligations_in,
     on_plan,
 };
+use crate::signed_rounds;
 
 use super::plan_file;
 
@@ -60,6 +63,9 @@ pub(crate) struct Known {
     pub(crate) cited: Vec<String>,
     /// What Board reads of each of `cited`.
     pub(crate) records: Referenced,
+    /// Whether the signed rounds of the board that holds the change are
+    /// on, as the caller read it; none to read it here.
+    pub(crate) signed_rounds: Option<SignedRounds>,
 }
 
 /// The board's root, or none when Board names none. It costs a `refs`
@@ -97,6 +103,19 @@ pub(crate) fn observe_known(
     if known.is_none() {
         wanted.extend(reads(&carried(flow.as_ref(), &change.phase)));
     }
+    // In a sending effect the gate may hold the signed-approval check,
+    // whatever the flow declares, so it reads what that check needs.
+    if known.is_none() && host.signed_rounds_file().sending.is_some() {
+        wanted.extend(reads(std::slice::from_ref(signed::check())));
+    }
+    // The setting judges the root's identity taken when the host was made,
+    // before any record was read, so the check after the gates' reads sees
+    // a folder that took the root path's place in between.
+    let reading = match known.as_ref().and_then(|known| known.signed_rounds.clone()) {
+        Some(reading) => Some(reading),
+        None if wanted.contains(&Read::Covered) => Some(signed_rounds::reading(host, path)?),
+        None => None,
+    };
     let mut found = match known {
         Some(known) => given(host, path, change, flow, &wanted, known)?,
         None => unknown(host, path, change, flow, &wanted)?,
@@ -166,8 +185,8 @@ pub(crate) fn observe_known(
     if wanted.contains(&Read::Accepted) {
         found.accepted = accepted_answers(host, &found.records)?;
     }
-    if wanted.contains(&Read::Covered) {
-        covered(host, &mut found)?;
+    if let Some(reading) = reading.filter(|_| wanted.contains(&Read::Covered)) {
+        covered(host, &mut found, reading)?;
     }
     if wanted.contains(&Read::ReviewCovered) {
         found.review_covered = Some(crate::covered::observe(host, &found)?);
@@ -177,11 +196,18 @@ pub(crate) fn observe_known(
 
 /// Adds to `found` the answers and decisions the owner signed: those an
 /// approved round in the personal board names with their current content,
-/// or why Board could not read the rounds. A signed `changes.approve`
+/// or why Board could not read the rounds. On a board whose signed rounds
+/// `reading` says are off, the labelled answers and decisions count too
+/// (`signed_rounds::apply`). It refuses when the board's root changed since
+/// `reading` opened it (`signed_rounds::confirm`). A signed `changes.approve`
 /// covers no answer here: its statement shows none of the typed fields of
 /// the answer it followed, so it counts only as the owner's approval of the
 /// revision it names (`gates::revision::approvals`).
-fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
+fn covered(
+    host: &dyn Host,
+    found: &mut Observed,
+    reading: SignedRounds,
+) -> Result<(), PluginError> {
     let root = match (host.board_root(), &found.board) {
         (None, Some(root)) => round::root_of(std::path::Path::new(root)),
         _ => round::host_root(host)?,
@@ -197,6 +223,9 @@ fn covered(host: &dyn Host, found: &mut Observed) -> Result<(), PluginError> {
         }
         Err(why) => found.covered_unread = Some(why),
     }
+    signed_rounds::confirm(host, &found.path, &reading)?;
+    found.rounds_ask_nothing = signed_rounds::rounds_ask_nothing(host, &found.path, &reading)?;
+    signed_rounds::apply(found, reading);
     Ok(())
 }
 

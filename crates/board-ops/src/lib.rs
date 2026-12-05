@@ -30,6 +30,7 @@ mod read;
 mod refs;
 pub mod repo;
 mod search;
+pub mod signed_rounds;
 mod snapshot;
 pub mod starlark;
 mod sync;
