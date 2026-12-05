@@ -101,7 +101,8 @@ before a raw `git push` or `gh` write.
 
 A failed check always refuses, and nothing lets that content through but a
 change to the content or to a rule. A crossing an earlier Board wrote with
-an `override` still passes.
+an `override` passes only when no verdict failed, as any other crossing
+does.
 
 `boundary.verify` takes `--digest`, or `action`, `to` and `parts` on stdin,
 and returns `digest`, `crossing` (null when there is none), `passed`,
@@ -132,8 +133,8 @@ earlier Board's owner approval let it through, and `result` once recorded. A ver
 `judged` or `version`, as the rule's checker names it in `check`. A
 crossing written before the rename names the path `control` and the
 checker `rule`, and reads the same. The record stores no `passed`: `verify` and `record`
-derive it. A crossing passes when no verdict failed, or when it holds an
-`override`. A verdict passes when its status is `passed` or `skipped`. A
+derive it. A crossing passes when no verdict failed; an `override` does
+not change that. A verdict passes when its status is `passed` or `skipped`. A
 verdict whose status is `failed`, `stated` or one this Board does not know
 fails. The crossing holds no part's text, but it keeps each finding's
 quoted text. `from`, `boundaries` and an old verdict's `control` are

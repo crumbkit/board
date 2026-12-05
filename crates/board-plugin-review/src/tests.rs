@@ -48,11 +48,7 @@ fn the_manifest_parses_as_a_built_in_one_with_its_capabilitys_variables_and_skil
         found,
         [
             ("run", run::ENV.to_vec(), Some(1800)),
-            (
-                "post",
-                vec!["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"],
-                Some(60)
-            ),
+            ("post", post::ENV.to_vec(), Some(1860)),
             ("covered", vec![], None),
         ]
     );
@@ -217,4 +213,16 @@ fn a_report_with_a_verdict_and_severity_this_board_does_not_know_posts_them_like
             "{text}"
         );
     }
+}
+
+#[test]
+fn a_pull_request_url_names_its_repository_in_lower_case_as_the_boundarys_destination() {
+    assert_eq!(
+        boundary::destination("https://github.com/Octo/Widgets/pull/7"),
+        "github:octo/widgets"
+    );
+    assert_eq!(
+        boundary::destination("https://github.com/o/r/pull/12"),
+        "github:o/r"
+    );
 }

@@ -127,10 +127,9 @@ jobs:
   # zombie that still counts as running; --init starts one that reaps them.
   # The tests are split across three jobs by a hash of each test's name, as
   # in test, so a test stays in the same job from run to run.
-  # The container's own /tmp is on its overlay file system, whose device and
-  # inode signed rounds do not trust, so a test board there reads on in every
-  # board. /tmp is a tmpfs instead, as on a Linux machine, and allows exec,
-  # because the tests run stub programs from their temporary folders.
+  # /tmp is a tmpfs, as on a Linux machine, in place of the container's
+  # overlay file system, and allows exec, because the tests run stub programs
+  # from their temporary folders.
   git-floor:
     strategy:
       fail-fast: false

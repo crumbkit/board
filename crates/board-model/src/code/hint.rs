@@ -178,7 +178,7 @@ fn identified(code: Code, fields: &Fields) -> Option<String> {
             fields.path.as_ref()?
         ),
         Code::IdTaken => format!(
-            "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed",
+            "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record",
             fields.target.as_ref()?
         ),
         _ => return None,
@@ -316,7 +316,7 @@ fn generic(code: Code) -> &'static str {
             "leave `$id` out, or send the id the record holds, which `board get <path>` prints as `id`; a record's id never changes"
         }
         Code::IdTaken => {
-            "leave `$id` out to give the record a new id, or remove the path that holds the id in the same `board put --batch`, which moves the record; board id find, given the id, names that path. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed"
+            "leave `$id` out to give the record a new id, or remove the path that holds the id in the same `board put --batch`, which moves the record; the refusal's `target` field names that path"
         }
         Code::IdExhausted => "run the put again, which draws new ids",
         Code::ConfigNotFound => {

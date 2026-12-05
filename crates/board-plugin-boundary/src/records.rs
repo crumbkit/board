@@ -100,7 +100,9 @@ pub struct CrossingRecord {
     #[schemars(with = "Option<Prose>")]
     pub result: Option<String>,
     /// The id of the owner's approved effect that let this content through
-    /// its failed checks.
+    /// its failed checks, kept so a crossing an earlier Board wrote still
+    /// reads. Nothing writes it now, and [`CrossingRecord::passed`] ignores
+    /// it.
     #[serde(rename = "override", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Digest>")]
     pub overridden: Option<String>,
@@ -111,10 +113,10 @@ impl Record for CrossingRecord {
 }
 
 impl CrossingRecord {
-    /// Whether the content may cross: no verdict failed, or the owner
-    /// approved an override.
+    /// Whether the content may cross: no verdict failed. An `override` an
+    /// earlier Board wrote lets nothing through.
     pub fn passed(&self) -> bool {
-        self.overridden.is_some() || !self.verdicts.iter().any(Verdict::failed)
+        !self.verdicts.iter().any(Verdict::failed)
     }
 }
 

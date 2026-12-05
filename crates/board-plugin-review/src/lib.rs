@@ -4,6 +4,7 @@
 //! `covered` checks that reports cover a pull request's commits. Every git
 //! command goes through `git`.
 
+mod boundary;
 mod covered;
 mod fill;
 mod post;
@@ -74,8 +75,9 @@ const CAPABILITIES: [Capability; 3] = [
     },
     Capability {
         name: "post",
-        description: "Comment a report on a GitHub pull request with gh, and set the report's \
-            source to the comment's URL. A report whose source is set is skipped.",
+        description: "Comment a report on a GitHub pull request with gh once the personal \
+            board's boundary passes the comment, and set the report's source to the comment's \
+            URL. A report whose source is set is skipped.",
         run: post::post,
         input: input::<post::Input>,
         output: output::<post::Output>,

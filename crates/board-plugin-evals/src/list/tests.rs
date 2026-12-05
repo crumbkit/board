@@ -143,8 +143,8 @@ fn listed(
     (paths.collect(), output)
 }
 
-/// Each capability asks for every eval once with no row limit, and `about`
-/// by subject also asks for every topic once.
+/// Each capability asks for every eval once with no row limit, and for
+/// nothing else.
 #[test]
 fn each_capability_asks_for_every_eval_once_with_no_row_limit() {
     for capability in [about, open] {
@@ -154,16 +154,16 @@ fn each_capability_asks_for_every_eval_once_with_no_row_limit() {
         let asked = host.asked.take();
         assert_ne!(asked, Vec::new());
         assert!(
-            asked.iter().all(|asked| [EVALS, TOPICS, SOURCES]
+            asked
                 .iter()
-                .any(|sql| *asked == ((*sql).to_owned(), Limit::ALL))),
+                .all(|asked| *asked == (EVALS.to_owned(), Limit::ALL)),
             "{asked:?}"
         );
     }
     let host = host(Vec::new());
     about(&host, &json!({"subject": "o/gix"})).unwrap();
     let asked: Vec<String> = host.asked.take().into_iter().map(|(sql, _)| sql).collect();
-    assert_eq!(asked, [TOPICS, EVALS]);
+    assert_eq!(asked, [EVALS]);
 }
 
 #[test]

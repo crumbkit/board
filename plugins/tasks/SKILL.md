@@ -72,7 +72,7 @@ the person should see off this Mac goes to the personal notes repo, such as
 Mac; use it only for tasks that belong with the board, such as queue items.
 Read `about` in the output, which says where the task went, and tell the
 person when it did not leave this Mac. To point someone else at a task in a
-shared board, give the URI `board -C <board> uri <path>` prints.
+shared board, give the task's path and name the board that holds it.
 
 ## Sweep as a lead
 

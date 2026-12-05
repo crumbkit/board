@@ -272,7 +272,7 @@ refused. `claim` with `--session`,
 `--program`, `--person` or `--agent` sets `owner` to the actor they name,
 refusing `tasks::claim::no_owner` when they name nobody. `--owner`, the
 one flag a released Board took, names the owner in a single text, read as
-the shapes migration read old owners: a `local_` id in it is the session,
+Board reads an owner written as text: a `local_` id in it is the session,
 Codex or Claude the program, the owner's own name the person, and the
 whole text the agent's name unless it is only one of those, so `lead-1` is
 the agent `lead-1`. `--owner` beside any of the other four is refused with
@@ -282,20 +282,19 @@ sessions match, and refuses one another owner holds with
 `tasks::task::held`, whose `owner` field names the holder.
 
 In a mounted notes repo, `claim` syncs the clone and updates the mount
-before it reads the task schemas the clone stores, so a repo migrated and
+before it reads the task schemas the clone stores, so a repo updated and
 pushed from another clone is claimed. When the synced clone stores a
 tasks/task/v2 or v3 schema whose `owner` differs from the plugin's, or no
 v2 schema, `claim` refuses with `tasks::repo::schema_stale` and the task is
 not written, since `put` would refuse the owner it writes. The refusal
-names the task, the clone, the mount and the schema, and its hint gives the
-shapes migration in docs/plugins/lifecycle/updating.md: from a checkout of
-the Board source, `cargo xtask migrate-shapes <clone>`, a `--map` for what
-it could not map, the same with `--write`, `board plugin enable` for each
-enabled plugin and `board check` in the clone, a commit and a push, then
+names the task, the clone, the mount and the schema, and its hint says how
+to update the clone: `board plugin enable` for each enabled plugin in the
+clone, so it stores the schemas this Board ships, a rewrite of each record
+`board check` then refuses, a commit and a push, then
 `board mount update <mount>`. When the sync did not reach the remote, the
 refusal's `unsynced` field holds the sync's code, and the hint says to run
-`board -C <clone> sync` and to migrate only if the claim is still refused
-once the sync reaches the remote.
+`board -C <clone> sync` and to update the clone only if the claim is still
+refused once the sync reaches the remote.
 
 `done`, `defer`, `drop` and `reviewed` leave `owner` as it is, so a
 finished task still says who held it. No call clears `owner`; edit the task

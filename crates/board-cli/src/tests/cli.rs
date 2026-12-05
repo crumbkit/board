@@ -1194,7 +1194,7 @@ fn help_says_what_a_record_is_and_that_put_validates_and_commits() {
 }
 
 /// Each `board` command line in a code span of the documents that describe
-/// what exists. PLAN.md describes commands not yet built, so it is left out.
+/// what exists.
 fn documented() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files: Vec<_> = ["AGENTS.md", "README.md", "DOCS.md"]

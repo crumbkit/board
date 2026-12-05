@@ -54,8 +54,7 @@ An eval is a file `/evals/<name>.json`. Its evidence sits beside it, in
 ## Capabilities
 
 `board evals about --subject gix` returns the evals that name that
-subject, or name a topic whose title or alias is that subject, whatever
-their status. `board evals about --mount /repos/board`
+subject, whatever their status. `board evals about --mount /repos/board`
 returns the evals whose `mounts` include that exact path, and the
 evals stored in that mounted board, whose paths start with `/repos/board/`.
 Board refuses input with both or neither as `board::plugin::bad_input`.

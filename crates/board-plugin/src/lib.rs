@@ -4,7 +4,6 @@
 mod call;
 pub mod child;
 mod choose;
-#[cfg(unix)]
 mod former;
 mod installed;
 mod manifest;

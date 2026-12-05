@@ -24,8 +24,6 @@ removes every file beneath a directory.
   check. [removing/README.md](removing/README.md) says how.
 - A removal line of `put --batch` is checked as rm checks a file, but
   without the referrer search ([removing/README.md](removing/README.md)).
-- It passes the effects check as op `rm`; see
-  [effects.md](effects.md).
 - It commits as a put does, only the removed path, with the message
   `-m <message>` gives, kept as written, or `board rm <path>` without
   `-m`. An empty or blank `-m` is refused with `board::cli::usage`.
