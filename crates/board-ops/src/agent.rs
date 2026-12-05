@@ -76,6 +76,18 @@ impl Agent {
         prompt: &[u8],
         timeout: Duration,
     ) -> Result<Exited, ProcessError> {
+        self.run_hiding(host, prompt, timeout, &[])
+    }
+
+    /// [`Agent::run`] without the variables `hidden` names, as
+    /// [`Host::run_hiding`] drops them.
+    pub fn run_hiding(
+        &self,
+        host: &dyn Host,
+        prompt: &[u8],
+        timeout: Duration,
+        hidden: &[&str],
+    ) -> Result<Exited, ProcessError> {
         let run = Run {
             program: &self.argv[0],
             arguments: &self.argv[1..],
@@ -84,7 +96,7 @@ impl Agent {
             deadline: timeout,
             added: &[],
         };
-        host.run(&run)
+        host.run_hiding(&run, hidden)
     }
 
     /// What the agent printed on stdout, given `prompt` on stdin in a new

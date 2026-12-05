@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use super::served::refusal;
 use crate::Host;
 use crate::agent::Agent;
+use crate::gitleaks::HIDDEN;
 use crate::host::Run;
 
 /// The program that runs the running Board, which `BOARD_BIN` names.
@@ -51,7 +52,10 @@ fn deadline(declared: &Declaration) -> Duration {
 }
 
 /// The answer to `board.run(programs.<attribute>, ...)` for the plugin
-/// `plugin` declaring `programs`: `[out, null]` with the exit and output,
+/// `plugin` declaring `programs`. Every program runs without gitleaks'
+/// config variables, as the trusted gitleaks must, and `board` runs in the
+/// calling board's root unless its declaration names a directory, so it
+/// reads that board. The answer is `[out, null]` with the exit and output,
 /// `[null, error]` when the program could not start or passed its timeout,
 /// or the refusal that ends the run, when the attribute is no declared
 /// program or the placeholders do not fill it.
@@ -91,15 +95,19 @@ pub(super) fn ran(
                     format!("Board knows no trusted path for {program}, so {name} cannot start");
                 return Ok(board_failed(Code::PluginProgramFailed, &message));
             };
+            let root = match program.as_str() {
+                BOARD => host.board_root(),
+                _ => None,
+            };
             let run = Run {
                 program: &path,
                 arguments: &filled.arguments,
-                directory: filled.directory.as_deref(),
+                directory: filled.directory.as_deref().or(root),
                 input,
                 deadline,
                 added: &[],
             };
-            (program.to_string(), host.run(&run))
+            (program.to_string(), host.run_hiding(&run, &HIDDEN))
         }
         Runs::Agent(variable) => {
             let value = (settings.environment.get(variable.as_str())).map(OsString::from);
@@ -111,7 +119,7 @@ pub(super) fn ran(
             };
             // Only the variable is named: the argv may hold a credential.
             let shown = format!("the agent {} names", variable.as_str());
-            (shown, agent.run(host, input, deadline))
+            (shown, agent.run_hiding(host, input, deadline, &HIDDEN))
         }
     };
     Ok(match exited {

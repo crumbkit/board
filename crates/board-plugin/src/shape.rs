@@ -422,6 +422,8 @@ macro_rules! patterned {
 
 mod host;
 pub use host::{HostPath, host_path};
+mod program;
+pub use program::ProgramName;
 
 patterned! {
     /// A Claude Code session's id: `local_` and a lowercase uuid, such as
@@ -468,12 +470,6 @@ patterned! {
     /// A version as numbers separated by dots, such as `1.99.1` or
     /// `0.1`, with no prefix or suffix.
     DottedVersion = "^[0-9]+(\\.[0-9]+)*$";
-}
-
-patterned! {
-    /// A program a plugin runs: a bare file name, which `PATH` finds, such
-    /// as `git`, or an absolute path, such as `/usr/bin/git`.
-    ProgramName = "^([^/\\s]+|/\\S+)$";
 }
 
 patterned! {

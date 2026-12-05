@@ -12,9 +12,16 @@
   program fails when the code loads. A refused call ends with
   `board::plugin::undeclared_program` or `program_input`; a program that
   cannot start or passes its timeout comes back to the code as
-  `program_failed` or `program_timeout`.
+  `program_failed` or `program_timeout`. A placeholder whose pattern admits
+  a value starting with `-` still refuses it, so code cannot pass an
+  option. Every declared program runs without `GITLEAKS_CONFIG` and
+  `GITLEAKS_CONFIG_TOML`, and `board` runs in the calling board's root
+  unless its declaration names a directory.
 - A capability's `timeout` now sets its whole call's ceiling, up to an
-  hour, so a starlark call can wait on a long program. Evaluation still
+  hour, so a starlark call can wait on a long program. A `timeout` under 30
+  seconds lowers the ceiling to that timeout, but not below the 2-second
+  evaluation deadline: a `timeout` of 10 gives a 10-second ceiling where it
+  was 30. Evaluation still
   stops at 30 seconds. An error at a starlark module's top level is now
   `board::plugin::code_invalid`, as a syntax error is.
 - `plugin.json` can list `needs`, the plugins a plugin needs enabled.

@@ -165,6 +165,32 @@ fn a_pattern_placeholder_refuses_a_partial_match_and_admits_a_whole_one() {
     );
 }
 
+/// A pattern as broad as `.+` cannot pass the program an option, such as
+/// git's `--upload-pack`, since no pattern value may start with `-`.
+#[test]
+fn a_pattern_value_starting_with_a_dash_is_refused_whatever_the_pattern_and_its_twin_is_admitted() {
+    let programs = read(&json!({
+        "fetch": {
+            "program": "git",
+            "args": ["fetch", {"name": "remote", "kind": "pattern", "pattern": ".+"}],
+        }
+    }))
+    .unwrap();
+    let (_, declared) = programs.attribute("fetch").unwrap();
+    for (refused, admitted) in [
+        ("--upload-pack=touch /tmp/x", "origin"),
+        ("-c", "c"),
+        ("-", "origin-2"),
+    ] {
+        let error = declared
+            .fill(&given(&json!({"remote": refused})))
+            .unwrap_err();
+        assert!(error.to_string().contains("not start with -"), "{error}");
+        let filled = declared.fill(&given(&json!({"remote": admitted}))).unwrap();
+        assert_eq!(filled.arguments, ["fetch", admitted]);
+    }
+}
+
 #[test]
 fn an_agent_declaration_names_its_variable_and_takes_no_arguments_or_directory() {
     let programs =

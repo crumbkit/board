@@ -140,7 +140,8 @@ Built-in plugins generate schemas from structs with schemars, through
   may hold `{name}` placeholders, which its reader fills in. `Pattern` is a regular
   expression in Rust's regex syntax, which only its reader compiles.
   `ProgramName` is a program a plugin declares: a file name `PATH` finds,
-  such as `git`, or an absolute path. `Remote` is a
+  such as `git`, other than `.` and `..`, or an absolute path other than
+  `/`; a manifest parses its `program` through the same type. `Remote` is a
   repository's identity form, as a `board/repo/v2` record holds it, such as
   `crumbkit/board` or `gitlab.com/example-org/app`.
 - `Actor` is who wrote or acted: `{session, program, person, agent}`, each part

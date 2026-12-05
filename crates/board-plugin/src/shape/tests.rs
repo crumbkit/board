@@ -502,14 +502,35 @@ fn a_subject_that_is_neither_a_repository_nor_a_path_is_refused_and_its_twin_is_
 fn a_program_that_is_a_relative_path_or_holds_a_space_is_refused_and_its_twin_is_admitted() {
     let code = refusal_of::<ProgramName>();
     let invalid = Some(board_model::Code::RecordInvalid);
-    for (refused, admitted) in [
-        ("bin/git", "git"),
-        ("git log", "/usr/bin/git"),
-        ("", "gitleaks"),
-    ] {
+    for (refused, admitted) in PROGRAM_CASES {
         assert_eq!((refused, code(json!(refused))), (refused, invalid));
         assert_eq!((admitted, code(json!(admitted))), (admitted, None));
     }
+}
+
+/// Each program name the shape refuses, beside a twin it admits.
+const PROGRAM_CASES: [(&str, &str); 7] = [
+    ("bin/git", "git"),
+    ("git log", "/usr/bin/git"),
+    ("", "gitleaks"),
+    (".", ".git-hook"),
+    ("..", "..x"),
+    ("/", "/bin/sh"),
+    ("git\u{0}", "git-lfs"),
+];
+
+/// A manifest's program parses through the shape's own type, so the
+/// schema and the parser refuse and admit the same names.
+#[test]
+fn the_program_name_type_refuses_and_admits_exactly_what_its_schema_does() {
+    for (refused, admitted) in PROGRAM_CASES {
+        assert!(refused.parse::<ProgramName>().is_err(), "{refused:?}");
+        let parsed: ProgramName = admitted.parse().unwrap();
+        assert_eq!(parsed.as_str(), admitted);
+    }
+    // The manifest's `board_plugin::ProgramName` is this type.
+    let manifest: crate::ProgramName = "git".parse::<ProgramName>().unwrap();
+    assert_eq!(manifest.to_string(), "git");
 }
 
 /// A repository is `owner/name`, as GitHub names it.

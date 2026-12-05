@@ -4,9 +4,7 @@
 //! code fills only its typed placeholders, and no shell runs.
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::PathBuf;
-use std::str::FromStr;
 use std::time::Duration;
 
 use board_model::CapabilityName;
@@ -14,53 +12,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{ManifestError, Timeout, VariableName};
-
-/// A program as a declaration names it: a bare file name, looked up on
-/// `PATH`, or an absolute path. The shared shape
-/// [`crate::shape::ProgramName`] gives its schema.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub struct ProgramName(String);
-
-impl ProgramName {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for ProgramName {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Self, String> {
-        let plain = !text.is_empty()
-            && !text
-                .bytes()
-                .any(|byte| byte == 0 || byte.is_ascii_whitespace());
-        let bare = !text.contains('/') && text != "." && text != "..";
-        let absolute = text.starts_with('/');
-        if plain && (bare || absolute) {
-            Ok(Self(text))
-        } else {
-            Err(format!(
-                "{text:?} is not a program: name a file on PATH, such as git, or an absolute path, such as /usr/bin/git"
-            ))
-        }
-    }
-}
-
-impl FromStr for ProgramName {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, String> {
-        Self::try_from(text.to_owned())
-    }
-}
-
-impl fmt::Display for ProgramName {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
+pub use crate::shape::ProgramName;
 
 /// What a declaration runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +31,9 @@ pub enum Kind {
     Path,
     /// A whole number.
     Integer,
-    /// A string the regex matches whole.
+    /// A string the regex matches whole that does not start with `-`, so
+    /// code cannot pass the program an option, such as git's
+    /// `--upload-pack`, whatever the pattern admits.
     Pattern(regex::Regex),
 }
 
@@ -154,11 +108,13 @@ impl Kind {
             }
             (Self::Integer, _) => Err("a whole number"),
             (Self::Pattern(regex), Value::String(text))
-                if !text.contains('\0') && regex.is_match(text) =>
+                if !text.contains('\0') && !text.starts_with('-') && regex.is_match(text) =>
             {
                 Ok(text.clone())
             }
-            (Self::Pattern(_), _) => Err("a string its pattern matches whole"),
+            (Self::Pattern(_), _) => {
+                Err("a string its pattern matches whole that does not start with -")
+            }
         }
     }
 }

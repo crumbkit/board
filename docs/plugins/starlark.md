@@ -78,13 +78,14 @@ declares no programs.
 | --- | --- |
 | `program` | a file name `PATH` finds, or an absolute path; `board` runs the running Board (`BOARD_BIN`), and `gitleaks` the trusted gitleaks, never one on `PATH` |
 | `agent` | in place of `program`: the variable holding an agent's argv as a JSON array, which `board_ops::agent` reads; the agent gets `stdin` as its prompt and takes no `args` or `directory` |
-| `args` | each a literal string, or a placeholder `{name, kind}`: `path` (absolute, with no `.` or `..` segment), `integer`, or `pattern` with a `pattern` the whole value must match |
-| `directory` | the `path` placeholder naming the working directory; without it, the program runs in a new empty directory |
+| `args` | each a literal string, or a placeholder `{name, kind}`: `path` (absolute, with no `.` or `..` segment), `integer`, or `pattern` with a `pattern` the whole value must match; a `pattern` value never starts with `-`, so code cannot pass an option |
+| `directory` | the `path` placeholder naming the working directory; without it, `board` runs in the calling board's root, so it reads that board, and any other program runs in a new empty directory |
 | `timeout` | seconds, 1 to 3,600 |
 
 Board runs the program through `Host::run`, with no shell, in its own
 process group, and with only Board's passed variables and the capability's
-`env`. The capability must list an agent's variable in its `env`. `out` is
+`env`, never `GITLEAKS_CONFIG` or `GITLEAKS_CONFIG_TOML`, even when `env`
+lists them. The capability must list an agent's variable in its `env`. `out` is
 `{exit, stdout, stderr}`, and a non-zero exit is still `out`. Code parses
 JSON output with `json.decode`.
 
