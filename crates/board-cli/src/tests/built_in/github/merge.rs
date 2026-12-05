@@ -8,6 +8,8 @@ use super::*;
 const PULL_URL: &str = "https://github.com/octo/widgets/pull/12";
 pub(super) const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 pub(super) const CHANGE: &str = "/changes/lever";
+/// The repository of the checkout every test runs in.
+pub(super) const REPO: &str = "octo/widgets";
 pub(super) const TESTED: &str = "# Lever\n\n## What the tests prove\n\nIt lands.\n\n## What the tests do not prove\n\nRetries.\n";
 /// A plan that also has the section the team board's flow asks for.
 pub(super) const TEAM_TESTED: &str = "# Lever\n\n## What the tests prove\n\nIt lands.\n\n## What the tests do not prove\n\nRetries.\n\n## Team tests\n\nThe team ran it.\n";
@@ -327,7 +329,10 @@ fn merge_with_a_private_subject_or_body_is_refused_and_a_clean_one_is_sent() {
         ("Fix acme-123", "Levers lift.", "pr.merge.subject"),
         ("Add a lever", "For acme-123.", "pr.merge.body"),
     ] {
-        let (ran, document) = desk.call("merge", &merging(subject, body, &["--head", HEAD]));
+        let (ran, document) = desk.call(
+            "merge",
+            &merging(subject, body, &["--head", HEAD, "--repo", REPO]),
+        );
         assert_eq!(ran.code, 1, "{document}");
         assert_eq!(document["code"], "github::boundary::refused");
         let parts: Vec<&Value> = (document["fields"]["failures"].as_array().unwrap().iter())
@@ -340,7 +345,11 @@ fn merge_with_a_private_subject_or_body_is_refused_and_a_clean_one_is_sent() {
     desk.gh_answers(&json!(""), 0, "");
     let result = desk.output(
         "merge",
-        &merging("Add a lever", "Levers lift.", &["--head", HEAD]),
+        &merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", HEAD, "--repo", REPO],
+        ),
     );
     assert_eq!(
         (&result["sent"], result.get("phase")),
@@ -352,7 +361,10 @@ fn merge_with_a_private_subject_or_body_is_refused_and_a_clean_one_is_sent() {
 fn merge_names_the_head_it_matches_and_refuses_a_head_the_change_does_not_record() {
     let desk = Desk::new();
     assert_eq!(
-        failed(desk.call("merge", &merging("Add a lever", "Levers lift.", &[]))),
+        failed(desk.call(
+            "merge",
+            &merging("Add a lever", "Levers lift.", &["--repo", REPO])
+        )),
         (1, json!("github::merge::head"))
     );
     change(&desk, "land", HEAD, TESTED);
@@ -386,7 +398,11 @@ fn merge_of_a_change_with_no_head_or_a_short_one_is_refused_and_runs_no_gh() {
     assert_eq!(desk.gh_calls(), 0);
     let (ran, document) = desk.call(
         "merge",
-        &merging("Add a lever", "Levers lift.", &["--head", "0123456"]),
+        &merging(
+            "Add a lever",
+            "Levers lift.",
+            &["--head", "0123456", "--repo", REPO],
+        ),
     );
     assert_eq!(
         (ran.code, &document["code"]),
@@ -691,7 +707,7 @@ fn a_change_with_no_pull_or_two_pulls_in_the_repository_needs_number_and_with_it
     assert_eq!(desk.output("merge", &["--change", CHANGE])["phase"], "done");
     // Without a change, the number is required too.
     assert_eq!(
-        refusal(&desk, &["--head", HEAD]),
+        refusal(&desk, &["--head", HEAD, "--repo", REPO]),
         (
             number(),
             "merge needs the pull request to merge; pass --change /changes/<name> or --number <n>"
@@ -907,4 +923,56 @@ fn merge_refuses_a_head_no_attached_report_covers_and_merges_once_one_covers_it(
     desk.gh_answers(&json!(""), 0, "");
     desk.output("merge", &flags);
     assert_eq!(merges(&desk), 1);
+}
+
+#[test]
+fn merge_of_a_change_of_another_repository_is_refused_and_runs_no_gh_and_one_of_this_repository_merges()
+ {
+    let desk = Desk::new();
+    desk.gadgets();
+    change(&desk, "land", HEAD, TESTED);
+    let mut record = desk.record(CHANGE).unwrap();
+    record["mount"] = json!("/repos/gadgets");
+    desk.write("changes/lever.json", &record.to_string());
+    pulls(&desk, true);
+    let flags = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(
+        (&document["code"], &document["fields"]["expected"]),
+        (&json!("github::repo::differs"), &json!("octo/gadgets")),
+        "{document}"
+    );
+    assert_eq!(desk.gh_calls(), 0);
+
+    record["mount"] = json!("/repos/widgets");
+    desk.write("changes/lever.json", &record.to_string());
+    desk.gh_answers(&json!(""), 0, "");
+    let result = desk.output("merge", &flags);
+    assert_eq!(result["phase"], "done");
+    assert_eq!(merges(&desk), 1);
+}
+
+#[test]
+fn merge_of_a_change_of_another_repository_whose_gate_would_refuse_is_refused_differs_first_and_one_of_this_repository_meets_the_gate()
+ {
+    let desk = Desk::new();
+    desk.gadgets();
+    change(&desk, "build", HEAD, TESTED);
+    let mut record = desk.record(CHANGE).unwrap();
+    record["mount"] = json!("/repos/gadgets");
+    desk.write("changes/lever.json", &record.to_string());
+    pulls(&desk, true);
+    let flags = merging("Add a lever", "Levers lift.", &["--change", CHANGE]);
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::repo::differs", "{document}");
+    assert_eq!(desk.gh_calls(), 0);
+
+    record["mount"] = json!("/repos/widgets");
+    desk.write("changes/lever.json", &record.to_string());
+    let (ran, document) = desk.call("merge", &flags);
+    assert_eq!(ran.code, 1, "{document}");
+    assert_eq!(document["code"], "github::merge::gate", "{document}");
+    assert_eq!(desk.gh_calls(), 0);
 }
