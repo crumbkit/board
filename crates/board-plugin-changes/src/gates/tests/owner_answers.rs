@@ -127,59 +127,46 @@ fn a_labelled_answer_passes_owner_approval_and_one_naming_only_a_session_does_no
     );
 }
 
-/// An unlabelled answer counts once a round the owner signed covers it,
-/// since only the signature says the owner gave it.
-#[test]
-fn an_unlabelled_answer_a_round_covers_passes_owner_approval_and_uncovered_does_not() {
-    let unnamed = json!({"by": {"session": "local_1"}});
-    let change = || {
-        (approving("plan").with(json!({"route": "owner"})))
-            .records(answer(PATH, "approve", &unnamed))
-    };
-    assert_eq!(
-        change().covered(vec!["/a/1"]).check("owner-approval").0,
-        "pass"
-    );
-    assert_eq!(change().uncovered().check("owner-approval").0, "missing");
-}
-
 /// A decision that names the owner in `by.person` and decides the plan
-/// passes owner-approval only when a round covers it.
+/// passes owner-approval unsigned, and its twin that names only a session
+/// leaves it missing.
 #[test]
-fn a_decision_naming_the_owner_passes_owner_approval_only_when_a_round_covers_it() {
-    let body = json!({
-        "refs": [PATH], "decides": "/changes/t/plans/1", "by": {"person": PERSON},
-    });
-    let change = || {
+fn a_decision_naming_the_owner_passes_owner_approval_and_one_naming_only_a_session_does_not() {
+    let change = |by: serde_json::Value| {
+        let body = json!({"refs": [PATH], "decides": "/changes/t/plans/1", "by": by});
         (approving("plan").with(json!({"route": "owner"})))
-            .records(vec![("/d", ("plans/decision/v1", body.clone()))])
+            .records(vec![("/d", ("plans/decision/v1", body))])
+            .labelled()
     };
-    assert_eq!(change().uncovered().check("owner-approval").0, "missing");
-    assert_eq!(
-        change().covered(vec!["/d"]).check("owner-approval").0,
-        "pass"
-    );
+    let owner = change(json!({"person": PERSON}));
+    assert_eq!(owner.check("owner-approval").0, "pass");
+    let session = change(json!({"session": "local_1"}));
+    assert_eq!(session.check("owner-approval").0, "missing");
 }
 
 /// One combined answer approving the plan, whose `refs` name its
-/// understanding check and a version of each mockup, passes none of the three owner checks until a round covers
-/// it, and all three once it does.
+/// understanding check and a version of each mockup, passes all three
+/// owner checks when it names the owner, and none when it names only a
+/// session.
 #[test]
-fn an_uncovered_combined_answer_passes_none_of_the_owner_checks_and_covered_passes_all() {
-    let checks = combined(&all_refs()).uncovered().statuses();
-    for id in ["owner-approval", "data-signed", "mockups"] {
-        assert_eq!(checks[id], "missing", "{id}: {checks:?}");
-    }
-    let checks = combined(&all_refs()).covered(vec!["/a/1"]).statuses();
+fn a_combined_answer_naming_the_owner_passes_all_owner_checks_and_one_naming_a_session_passes_none()
+{
+    let checks = combined(&all_refs()).labelled().statuses();
     for id in ["owner-approval", "data-signed", "mockups"] {
         assert_eq!(checks[id], "pass", "{id}: {checks:?}");
     }
+    let mut session = combined(&all_refs());
+    session.records[2].1.1["by"] = json!({"session": "local_1"});
+    let checks = session.labelled().statuses();
+    for id in ["owner-approval", "data-signed", "mockups"] {
+        assert_eq!(checks[id], "missing", "{id}: {checks:?}");
+    }
 }
 
-/// Owner checks read the owner's rounds, and a check that counts nothing
-/// the owner gave does not.
+/// Owner checks read which answers and decisions are labelled the
+/// owner's, and a check that counts nothing the owner gave does not.
 #[test]
-fn every_owner_check_reads_the_rounds_and_a_check_of_the_agents_does_not() {
+fn every_owner_check_reads_the_owners_labels_and_a_check_of_the_agents_does_not() {
     let observed = given("plan").observed();
     assert!(reads(observed.checks()).contains(&Read::Covered));
     let checks: Vec<crate::flow::Check> = serde_json::from_value(json!([

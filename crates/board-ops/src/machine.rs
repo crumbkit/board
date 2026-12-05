@@ -1,8 +1,7 @@
 //! The machine label: the name of the machine Board runs on, as a slug.
-//! Places names each join's path with it, and `upgrade` names each note it
-//! writes with it. It is read from the sources the personal board's runbook
-//! script reads, in the same order, and made into a slug the same way, so
-//! both print the same label.
+//! A Starlark plugin reads it as its context's `machine`. It is read from
+//! the sources the personal board's runbook script reads, in the same
+//! order, and made into a slug the same way, so both print the same label.
 
 use std::iter::once_with;
 use std::path::Path;

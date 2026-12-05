@@ -334,7 +334,7 @@ fn the_owners_answer_to_the_builders_question_clears_that_difference() {
 }
 
 /// The table of who wrote an answer, run through the answer that clears
-/// a difference: once a round the owner signed covers it, any label
+/// a difference: once owner checks count it as the owner's, any label
 /// clears it.
 #[test]
 fn an_answer_from_any_surface_of_the_owners_clears_the_difference_it_answers() {
@@ -950,9 +950,8 @@ fn a_question_board_does_not_read_names_boards_code() {
 }
 
 /// A waiver decision the owner's words name, an answer that clears a
-/// difference, and an acceptance, each labelled as the owner's: no round
-/// the owner signed covers them, so they count for nothing, and covered
-/// each passes.
+/// difference, and an acceptance, each labelled as the owner's: uncounted
+/// as the owner's they count for nothing, and counted each passes.
 #[test]
 fn an_uncovered_waiver_clearance_or_acceptance_counts_for_nothing_and_a_covered_one_passes() {
     let waiver = (
@@ -1002,7 +1001,7 @@ fn an_uncovered_waiver_clearance_or_acceptance_counts_for_nothing_and_a_covered_
 }
 
 /// The owner's answer agreeing the mockup, with `by.person` set, agrees
-/// nothing until a round the owner signed covers it.
+/// nothing until owner checks count it as the owner's.
 #[test]
 fn an_uncovered_answer_agreeing_the_mockup_agrees_nothing_and_a_covered_one_agrees_it() {
     let version = listed_version();

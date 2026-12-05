@@ -397,7 +397,7 @@ fn typed_paths(records: &Records, accepted: &Records, path: &str) -> BTreeSet<St
     if *kind == "plans/decision/v1" {
         let mut found: BTreeSet<String> = strings(&body["refs"]).into_iter().collect();
         found.extend(body["decides"].as_str().map(str::to_owned));
-        // A round binds the revision record beside a plan's `.md` text too.
+        // A decision binds the revision record beside a plan's `.md` text too.
         let records: Vec<String> = (found.iter())
             .filter_map(|path| Some(path.strip_suffix(".md")?.to_owned()))
             .collect();
@@ -441,9 +441,9 @@ pub(crate) const PERSON: &str = "pat";
 
 /// The four ways a decision says who wrote it: a `by` of a program and
 /// session only, an empty person, a hook's stub that names a person, and
-/// the owner's. Each is a claim any writer can make, so an owner check
-/// counts each alike once a round the owner signed covers it, as the
-/// fixture's does, and none that no round covers.
+/// the owner's. The fixture counts every attached decision as the owner's,
+/// so a check that reads only what the fixture counts treats each alike;
+/// which of them `gates::labelled` counts is tested in `owner_answers`.
 fn signers() -> [(&'static str, Value, bool); 4] {
     [
         (
@@ -471,9 +471,9 @@ pub(crate) fn judged(counts: impl Fn(&Value) -> bool) -> [Vec<(&'static str, boo
     compared(signers(), counts)
 }
 
-/// The ways an answer says who wrote it. Each is a claim any writer can
-/// make, so an owner check counts each alike once a round the owner signed
-/// covers it, as the fixture's does.
+/// The ways an answer says who wrote it. The fixture counts every attached
+/// answer as the owner's, so a check that reads only what the fixture
+/// counts treats each alike.
 fn answerers() -> [(&'static str, Value, bool); 8] {
     [
         (
@@ -1773,7 +1773,7 @@ fn the_land_test_sections_remedy_names_plan_amend_and_the_plan_sections_remedy_n
     let land = given("land").remedy("test-sections");
     assert!(
         land.contains(
-            "`board changes plan-amend --path /changes/t --proves <text> --does-not-prove <text>`"
+            "`board changes plan-amend --path /changes/t --proves <text> --does_not_prove <text>`"
         ),
         "{land}"
     );

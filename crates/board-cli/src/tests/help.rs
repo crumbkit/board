@@ -136,20 +136,6 @@ fn every_help_example_runs_on_a_fixture_board_and_prints_its_golden_output() {
         .write("tasks/b.json", Item::File(&task("b")))
         .write("tasks/c.json", Item::File(&task("c")))
         .write("README.md", Item::File("# A fixture board\n"))
-        // The plans types, so `where decision` and `where question` print
-        // the typed answer the docs show.
-        .write(
-            ".board/types/plans/question/v1.schema.json",
-            Item::File(include_str!(
-                "../../../board-plugin-plans/types/plans/question/v1.schema.json"
-            )),
-        )
-        .write(
-            ".board/types/plans/decision/v1.schema.json",
-            Item::File(include_str!(
-                "../../../board-plugin-plans/types/plans/decision/v1.schema.json"
-            )),
-        )
         .write(
             "notes/plan.md",
             Item::File("Do [a](../tasks/a.json), then [b](/tasks/b#title).\n"),

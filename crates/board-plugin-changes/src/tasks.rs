@@ -72,7 +72,7 @@ pub(crate) fn routing(
                 "changes::task::unrouted",
                 format!(
                     "{why}, so the notes repo for the change's task is not known; name an \
-                     existing task with --task, or the repo to add one to with --task-repo"
+                     existing task with --task, or the repo to add one to with --task_repo"
                 ),
                 [("origin_unread", json!(why))],
             ));

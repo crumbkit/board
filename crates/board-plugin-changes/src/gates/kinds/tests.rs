@@ -39,8 +39,8 @@ fn observed(fields: &Value, records: &[(&str, &str, Value)]) -> Observed {
     let mut found = Observed::new(PATH, change, Kind::Build, records);
     found.plan = Some("# T\n\n## UX\n\nNo UI change: it is headless.\n".to_owned());
     found.plan_file = Some("/changes/t/plans/1.md".to_owned());
-    // A round the owner signed covers every answer and decision attached,
-    // and binds each record its typed fields name.
+    // Owner checks count every answer and decision attached as the
+    // owner's, each binding the records its typed fields name.
     found.covered = (records_of(&found).into_iter()).collect();
     found.bound = (found.covered.iter())
         .map(|path| (path.clone(), bound_by(&found, path)))
@@ -225,9 +225,9 @@ fn records_whose_refs_must_name_an_attached_type_and_be_owner_signed() {
 
 /// Plan test 2: a decision naming the owner in `by.person` fails a check
 /// whose `where` names `owner_signed`, such as flow-authoring's owner
-/// confirmation, until a round the owner signed covers it.
+/// confirmation, unless owner checks count it as the owner's.
 #[test]
-fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_it() {
+fn a_decision_naming_the_owner_fails_an_owner_signed_check_unless_it_counts_as_the_owners() {
     let list = json!([{
         "id": "adopted", "kind": "records", "type": "plans/decision/v1",
         "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}
@@ -245,13 +245,11 @@ fn a_decision_naming_the_owner_fails_an_owner_signed_check_until_a_round_covers_
     assert_eq!(run(&found, list)[0].1, Status::Missing);
 }
 
-/// Review sec-l's first medium: a covered decision whose signature binds
-/// none of the flow draft and the eval its refs name, as a round binds
-/// nothing for a decision held in a mounted board, does not adopt them, so
-/// a rewrite of the draft after the signature cannot change what the owner
-/// adopted; the twin whose round binds both passes.
+/// Review sec-l's first medium: a decision counted as the owner's that binds
+/// none of the flow draft and the eval its refs name does not adopt them;
+/// the twin that binds both passes.
 #[test]
-fn an_owner_signed_decision_counts_only_for_refs_its_signature_binds() {
+fn an_owners_decision_counts_only_for_refs_it_binds() {
     let list = json!([{
         "id": "adopted", "kind": "records", "type": "plans/decision/v1",
         "where": {"owner_signed": true, "refs": ["changes/flow/v1", "evals/eval/v1"]}

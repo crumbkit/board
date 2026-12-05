@@ -65,54 +65,22 @@ So may each item of a list flag whose `items` have that format, and Board
 refuses such an item that holds a comma, with a hint to repeat the flag, so
 `--after /tasks/a.md,/tasks/b.md` is refused instead of sent as one path.
 
-## Guessed words
+## Refused words and flags
 
-Board runs the command an agent meant when clap refuses a line and only one
-command fits. A first word `cat` or `show` runs `get`, `list` runs `ls`, and
-`schema` runs `schemas`, unless an enabled plugin's name or alias is that
-word. A long flag spelled with hyphens where the flag has underscores, or the
-reverse, such as `--task-repo` for `--task_repo`, runs with the flag's own
-spelling when clap names that flag as the similar one. A `--path` given to
-`get`, `ls`, `check`, `log`, `refs`, `uri` or `mount update`, such as
-`board get --path /a`, is read as the path; each only reads and takes the
-path as its one positional argument, so `put`, `rm` and `mount add` still
-refuse it. Words after `--` are never changed. Any other refused line
-keeps clap's refusal.
+Board runs a line only as it is given and never guesses the command an
+agent meant. A plugin's flags are its input properties, spelled as the
+schema spells them, so `--task_repo` runs and `--task-repo` is refused
+with `board::cli::usage`. Clap's refusal names the similar flag or
+subcommand when it finds one, such as `a similar argument exists:
+'--does_not_prove'`.
 
 A word after a plugin's name, or after `board call <plugin>.`, that the
-plugin does not offer runs the capability below with the same flags, when
-the plugin offers that capability:
-
-| Plugin | Word | Runs |
-| --- | --- | --- |
-| changes | `show`, `status` | `next` |
-| changes | `list` | `open` |
-| tasks | `list` | `available` |
-| plans | `list` | `open` |
-| evals | `list` | `open` |
-
-A plugin that offers the word itself runs its own capability. Each such run
-prints one line on stderr, such as
-`note: board changes show is board changes next`, and its stdout is what
-the capability prints. Only the target of `call`, or the word right after a
-plugin's name, is read this way; the same words as a flag's value or after
-`--` are sent as given. Any other word is still refused with
-`board::plugin::no_capability`. `runs run` and `runs record` are refused
-too, with a hint that a suite run is a `runs/run/v1` written with
-`board put --new --var suite=<name>` and attached with
-`board changes attach --ref`.
-
-A flag that clap refuses, given to a capability below, runs as the
-capability's own flag, when the capability offers that flag and not the
-one given:
-
-| Plugin | Capability | Flag | Runs as |
-| --- | --- | --- | --- |
-| github | `pr-create` | `--path` | `--change` |
-
-Each such run prints one line on stderr, such as
-`note: github pr-create reads --path as --change`. A line that gives the
-flag twice, or gives both flags, keeps clap's refusal.
+plugin does not offer is refused with `board::plugin::no_capability`. The
+refusal's `fields.offered` lists the capabilities the plugin offers, and
+its hint says to run `board plugin find` to see which plugin offers the
+word. `runs run` and `runs record` get a hint that a suite run is a
+`runs/run/v1` written with `board put --new --var suite=<name>` and
+attached with `board changes attach --ref`.
 
 ## Renamed plugins
 

@@ -354,7 +354,7 @@ fn resolving_from_every_link_of_a_chain_parses_each_pointer_once() {
             assert_eq!(location.pointers.len(), hops - start);
         }
         // Each pointer and the record at the end, not one read per hop of
-        // every resolution, and the trace's count says the same.
+        // every resolution, and the pointer cache counts the same reads.
         assert_eq!(tree.reads, hops + 1, "{hops} hops");
         assert_eq!(pointers.read, tree.reads, "{hops} hops");
     }

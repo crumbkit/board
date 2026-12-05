@@ -315,7 +315,7 @@ of `changes` still fails `review`.
 
 ## Capabilities
 
-- `start --mount (/repos/<name> | /) --title '<title>' [--task <path> | --task-repo <repo>] [--name <name>] [--handle @<you>] [--flow <name or path>] [--suite <path>]`
+- `start --mount (/repos/<name> | /) --title '<title>' [--task <path> | --task_repo <repo>] [--name <name>] [--handle @<you>] [--flow <name or path>] [--suite <path>]`
   creates the change in the first phase of its flow, and a plan with an
   empty section for each heading the flow's `plan-sections` check names. A
   flow with no such check, such as `small`, gets Problem, Outcome, Out of
@@ -335,7 +335,7 @@ of `changes` still fails `review`.
   names it and its phases. `--task` names the task the change
   does, and must be a `tasks/task/v2` or `tasks/task/v3` (`changes::ref::wrong_type`). Without
   it, `start` adds a task titled as the change through `board
-  tasks add`, in `--task-repo` or, when that is left out, in the repo the
+  tasks add`, in `--task_repo` or, when that is left out, in the repo the
   caller's git remote routes to. A caller in a git repository with no
   `origin` is refused with `changes::task::unrouted`. It reads `CODEOWNERS`
   (`.github/`, root, `docs/`, the first found) to set the route and list
@@ -698,7 +698,7 @@ of `changes` still fails `review`.
   separated by whitespace. The `uses` limit comes from
   `/evals/board-standards-selection` in the owner's board: agents that chose
   standards from each directory's `index.md` stayed within it.
-- `plan-amend --path /changes/<name> [--proves <text>] [--does-not-prove <text>] [--paths <path>]...`
+- `plan-amend --path /changes/<name> [--proves <text>] [--does_not_prove <text>] [--paths <path>]...`
   writes a new plan version that only adds text under the
   headings "What the tests prove" (`proves`) and "What the tests do not
   prove" (`does_not_prove`) of the change's current plan, paths to its
