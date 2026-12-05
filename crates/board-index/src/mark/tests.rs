@@ -9,7 +9,7 @@ use std::path::Path;
 use board_model::Code;
 
 use super::*;
-use crate::{Index, Storage, append_timing, location};
+use crate::{Index, Storage, location};
 
 const SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55\n";
 
@@ -23,8 +23,11 @@ fn lock(directory: &Path, locked: bool) {
     std::fs::set_permissions(directory, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
-fn digest(log: &[u8], _: &[u8]) -> Vec<u8> {
-    log.to_vec()
+/// Makes the cache root `<cache>/board` and marks it.
+fn marked(cache: &Path) {
+    let board = cache.join("board");
+    std::fs::create_dir_all(&board).unwrap();
+    mark(&board);
 }
 
 #[test]
@@ -53,13 +56,6 @@ fn opening_an_index_leaves_an_existing_tag_byte_for_byte_unchanged() {
     std::fs::write(cache.path().join("board/CACHEDIR.TAG"), &mine).unwrap();
     drop(Index::open(Some(cache.path()), root.path()).unwrap());
     assert_eq!(tag(cache.path()), mine.as_bytes());
-}
-
-#[test]
-fn appending_a_timing_line_in_a_new_cache_root_tags_the_root_as_a_cache() {
-    let cache = tempfile::tempdir().unwrap();
-    append_timing(cache.path(), b"{}\n", &digest).unwrap();
-    assert!(tag(cache.path()).starts_with(SIGNATURE.as_bytes()));
 }
 
 /// Opens an index for a board whose cache directory exists, under a cache
@@ -96,32 +92,6 @@ fn a_writable_cache_root_gives_no_warning() {
     let (storage, warned) = opened_warnings(false);
     assert!(matches!(storage, Storage::File(_)), "{storage:?}");
     assert!(warned.is_empty(), "{warned:?}");
-}
-
-/// Appends a timing line to a log that exists, under a cache root that is
-/// unwritable when `locked`, and gives what was warned.
-fn appended_warnings(locked: bool) -> Vec<Unmarked> {
-    let cache = tempfile::tempdir().unwrap();
-    let board = cache.path().join("board");
-    std::fs::create_dir_all(&board).unwrap();
-    std::fs::write(board.join("timings.jsonl"), b"").unwrap();
-    lock(&board, locked);
-    append_timing(cache.path(), b"{}\n", &digest).unwrap();
-    lock(&board, false);
-    assert_eq!(std::fs::read(board.join("timings.jsonl")).unwrap(), b"{}\n");
-    take_unmarked()
-}
-
-#[test]
-fn an_unwritable_cache_root_warns_once_and_the_timing_line_is_still_appended() {
-    let warned = appended_warnings(true);
-    assert_eq!(warned.len(), 1, "{warned:?}");
-    assert_eq!(warned[0].code(), Code::CacheUnmarked);
-}
-
-#[test]
-fn a_writable_cache_root_appends_without_a_warning() {
-    assert!(appended_warnings(false).is_empty());
 }
 
 #[test]
@@ -171,7 +141,7 @@ mod time_machine {
             .tempdir_in(env!("CARGO_MANIFEST_DIR"))
             .unwrap();
         std::fs::create_dir(cache.path().join("twin")).unwrap();
-        append_timing(cache.path(), b"{}\n", &digest).unwrap();
+        marked(cache.path());
         assert!(excluded(&cache.path().join("board")));
         assert!(!excluded(&cache.path().join("twin")));
     }
@@ -179,7 +149,7 @@ mod time_machine {
     #[test]
     fn the_exclusion_is_the_bytes_tmutil_addexclusion_writes() {
         let cache = tempfile::tempdir().unwrap();
-        append_timing(cache.path(), b"{}\n", &digest).unwrap();
+        marked(cache.path());
         let by_tmutil = tempfile::tempdir().unwrap();
         let status = Command::new("tmutil")
             .arg("addexclusion")

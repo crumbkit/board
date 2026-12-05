@@ -6,10 +6,8 @@ passed. plugins/autosync/README.md has the commands and codes.
 
 - Each board is an `autosync/board/v1` record at `/autosync/boards/<name>`
   in the personal board, with its path, branch and allowed push URLs.
-- `add` signs the record with Touch ID through `Host::sign_owner_write`, the
-  `board/write/v1` statement of a put by the owner
-  ([signing](../../architecture/writes/signing.md)). `run` checks it with
-  `Host::verify_owner_write` and skips a record that does not verify.
+- `add` writes the record. `run` skips a record that does not read as an
+  `autosync/board/v1` record, with `autosync::board::invalid`.
 - A run takes `run.lock` in `~/Library/Logs/board-autosync`, then for each
   board:
   - Checks that the path is its own checkout and that every push URL is

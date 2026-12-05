@@ -353,15 +353,6 @@ impl Host for Racing {
         unreachable!("a crossing's write opens no other board")
     }
 
-    fn decide(
-        &self,
-        _op: &str,
-        _path: &board_model::LogicalPath,
-        _shown: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<Refusal>> {
-        unreachable!("a crossing's write asks the owner nothing")
-    }
-
     fn sync(
         &self,
         _: bool,

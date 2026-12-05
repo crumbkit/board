@@ -1,5 +1,4 @@
-//! A path on this computer, as the owner's signed-rounds file names a
-//! board's root.
+//! A path on this computer, such as a board's root.
 
 use std::borrow::Cow;
 

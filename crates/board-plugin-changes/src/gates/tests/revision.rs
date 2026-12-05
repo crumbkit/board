@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     Given, PATH, PERSON, PLAN, Records, STORES, UNDERSTOOD, approving, revision, understanding,
 };
-use crate::gates::{Approval, Status, gate};
+use crate::gates::{Status, gate};
 
 /// The earlier revision the fixture approvals approve.
 const EARLIER: &str = "/changes/t/plans/0";
@@ -90,18 +90,12 @@ fn answered_earlier(text: &str, answers: &Value, fields: &Value) -> Given {
     )
 }
 
-/// The status and detail of the owner-approval check, with `approval` read.
-fn approval(given: &Given, approval: Approval) -> (Status, String) {
-    let mut observed = given.observed();
-    observed.approval = approval;
-    let check = (gate(&observed).into_iter())
+/// The status and detail of the owner-approval check.
+fn owner_approval(given: &Given) -> (Status, String) {
+    let check = (gate(&given.observed()).into_iter())
         .find(|each| each.check == "owner-approval")
         .unwrap();
     (check.status, check.detail)
-}
-
-fn owner_approval(given: &Given) -> (Status, String) {
-    approval(given, Approval::None)
 }
 
 #[test]
@@ -112,8 +106,7 @@ fn a_revision_that_changes_the_outcome_makes_the_answer_lapse_and_names_the_revi
     assert_eq!(
         detail,
         "the owner approved plans/0 in /a/1, and the current plan changes its Outcome section; \
-         ask the owner again with the question `board changes ask` files, or with `board \
-         changes approve` and Touch ID"
+         ask the owner again with the question `board changes ask` files"
     );
 }
 
@@ -443,8 +436,7 @@ fn an_approval_naming_a_revision_board_cannot_read_lapses_and_its_twin_passes() 
         (
             Status::Missing,
             "the owner approved plans/gone in /d/1, which Board can no longer read; ask the \
-             owner again with the question `board changes ask` files, or with `board changes \
-             approve` and Touch ID"
+             owner again with the question `board changes ask` files"
                 .to_owned()
         )
     );
@@ -465,65 +457,6 @@ fn a_refused_listing_of_the_revisions_leaves_the_check_missing_with_the_refusal(
              which one the owner approved: changes::board::refused: query failed"
                 .to_owned()
         )
-    );
-}
-
-#[test]
-fn a_touch_id_approval_of_the_earlier_revision_survives_a_path_rewrite_and_lapses_on_ux() {
-    let none = revised(
-        Vec::new(),
-        &[],
-        PLAN,
-        PLAN,
-        &stores(),
-        &json!({"paths": ["/repos/x/tests/a.rs"]}),
-    );
-    let signed = || Approval::Signed {
-        revision: EARLIER.to_owned(),
-    };
-    assert_eq!(
-        approval(&none, signed()),
-        (
-            Status::Pass,
-            "the owner approved plans/0 with Touch ID, and the current plan changes only its \
-             `paths` since, which needs no new approval"
-                .to_owned()
-        )
-    );
-    let text = PLAN.replace("suites run headless", "suites show a spinner");
-    let ux = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
-    let (status, detail) = approval(&ux, signed());
-    assert_eq!(status, Status::Missing);
-    assert!(
-        detail.starts_with(
-            "the owner approved plans/0 with Touch ID, and the current plan changes its UX section;"
-        ),
-        "{detail}"
-    );
-    let current = revised(Vec::new(), &[], PLAN, &text, &stores(), &json!({}));
-    assert_eq!(
-        approval(
-            &current,
-            Approval::Signed {
-                revision: CURRENT.to_owned(),
-            }
-        ),
-        (Status::Pass, String::new())
-    );
-}
-
-#[test]
-fn an_approval_of_the_current_revision_counts_though_another_lapsed() {
-    let text = PLAN.replace("A suite stops.", "A suite stops and retries.");
-    let given = answered_earlier(&text, &stores(), &json!({}));
-    assert_eq!(
-        approval(
-            &given,
-            Approval::Signed {
-                revision: CURRENT.to_owned(),
-            }
-        ),
-        (Status::Pass, String::new())
     );
 }
 
@@ -619,8 +552,7 @@ fn an_added_source_path_makes_the_answer_lapse_and_a_removed_path_does_not() {
         detail,
         "the owner approved plans/0 in /a/1, and the current plan changes its `paths`, adding \
          /repos/x/src/main.rs, which is not a test, doc or CHANGELOG path; ask the owner again \
-         with the question `board changes ask` files, or with `board changes approve` and \
-         Touch ID"
+         with the question `board changes ask` files"
     );
     let mut earlier = record(EARLIER, &stores(), &json!({}), &["/q/1", "/a/1"]);
     earlier["paths"] = json!(["/repos/x/src/main.rs", "/repos/x/src/lib.rs"]);
@@ -810,78 +742,6 @@ fn an_added_source_path_lapses_the_approval_and_an_added_test_doc_or_changelog_p
     }
     for given in [built(&kept), built(&kept).uncovered()] {
         assert_eq!(owner_check(&given), None);
-    }
-}
-
-/// A reading of the board's signed rounds: `on` or off, taken in the
-/// sending effect `sending` when one is named.
-fn reading(on: bool, sending: Option<&str>) -> board_ops::signed_rounds::SignedRounds {
-    let mut reading = board_ops::signed_rounds::SignedRounds::default();
-    reading.on = on;
-    reading.listed = on;
-    reading.why = "the fixture's reading".to_owned();
-    reading.sending = sending.map(str::to_owned);
-    reading
-}
-
-/// The fixture change in land with the owner's answer approving the
-/// current plan attached, covered by a signed round or `uncovered`.
-fn landing(uncovered: bool) -> Given {
-    let mut given = revised(
-        owners_answer(CURRENT),
-        &[],
-        PLAN,
-        PLAN,
-        &stores(),
-        &json!({}),
-    );
-    given.phase = "land";
-    if uncovered { given.uncovered() } else { given }
-}
-
-/// The owner's answer approve-and-close-carried: while `github push`,
-/// `pr-create` or `merge` runs and the owner's file lists any board, the
-/// carried owner-approval check counts only approvals the owner signed, so
-/// an attached answer no signed round covers leaves the change waiting on
-/// the owner.
-#[test]
-fn a_carried_check_in_a_sending_effect_with_boards_listed_refuses_an_unsigned_approval() {
-    for sending in ["github push", "github pr-create", "github merge"] {
-        let given = landing(true).reading(reading(true, Some(sending)));
-        let (status, detail) = owner_check(&given).expect("the carried check");
-        assert_eq!(status, Status::Missing, "{sending}");
-        assert!(
-            detail.starts_with("no plans/decision/v1 whose refs name"),
-            "{detail}"
-        );
-        assert!(
-            detail.contains("signed rounds are on in this board"),
-            "{detail}"
-        );
-    }
-}
-
-/// The admitted twins: in a sending effect with boards listed, a signed
-/// carried approval passes, whether a round covers the answer or the owner
-/// signed changes.approve; outside a sending effect, or in one while the
-/// file lists no board, an unsigned approval still carries as before.
-#[test]
-fn a_carried_check_passes_a_signed_approval_in_a_sending_effect_and_an_unsigned_one_outside_it() {
-    let merging = || reading(true, Some("github merge"));
-    assert_eq!(owner_check(&landing(false).reading(merging())), None);
-    let mut observed = landing(true).reading(merging()).observed();
-    observed.approval = Approval::Signed {
-        revision: CURRENT.to_owned(),
-    };
-    let carried = (gate(&observed).into_iter()).find(|each| each.check == "owner-approval");
-    assert!(carried.is_none(), "{carried:?}");
-    for unsigned in [
-        landing(true),
-        landing(true).reading(reading(true, None)),
-        landing(true).reading(reading(false, None)),
-        landing(true).reading(reading(false, Some("github merge"))),
-    ] {
-        assert_eq!(owner_check(&unsigned), None);
     }
 }
 
@@ -1089,89 +949,4 @@ fn a_later_phase_waits_on_the_owner_when_a_revision_turns_gates_to_tightens() {
         "{:?}",
         rewritten.statuses()
     );
-}
-
-/// The shipped small flow, which has no owner check.
-const SMALL: &str = include_str!("../../flow/flows-md/small.json");
-
-/// The status and detail of the `signed-approval` check in `observed`'s
-/// gate, none when the gate holds none.
-fn signed_approval(observed: &crate::gates::Observed) -> Option<(Status, String)> {
-    (gate(observed).into_iter())
-        .find(|each| each.check == "signed-approval")
-        .map(|each| (each.status, each.detail))
-}
-
-/// `given` observed on the shipped small flow.
-fn on_small(given: &Given) -> crate::gates::Observed {
-    let mut observed = given.observed();
-    observed.flow = Some(serde_json::from_str(SMALL).unwrap());
-    observed
-}
-
-/// Reviewer B5's high: a change on a flow with no owner check, such as the
-/// shipped small flow, a reflow to it, or a stored flow version without
-/// owner-approval, merged with no owner approval at all while a board was
-/// listed. In a sending effect that reads on, the gate holds a
-/// `signed-approval` check whatever its flow declares, missing while no
-/// signed approval of the current plan exists. The twins: with the owner's
-/// Touch ID approval of the current revision, or a round covering his
-/// answer, it passes; outside a sending effect, or in one with no board
-/// listed, the gate holds no such check.
-#[test]
-fn in_a_sending_effect_with_boards_listed_a_change_on_a_flow_without_an_owner_check_needs_a_signed_approval()
- {
-    let merging = || reading(true, Some("github merge"));
-    for observed in [
-        on_small(&landing(true).reading(merging())),
-        landing(true).reading(merging()).observed(),
-    ] {
-        let (status, detail) = signed_approval(&observed).expect("the signed-approval check");
-        assert_eq!(status, Status::Missing, "{detail}");
-        assert!(
-            detail.starts_with("no plans/decision/v1 whose refs name"),
-            "{detail}"
-        );
-    }
-    let mut touched = on_small(&landing(true).reading(merging()));
-    touched.approval = Approval::Signed {
-        revision: CURRENT.to_owned(),
-    };
-    assert_eq!(
-        signed_approval(&touched).map(|(status, _)| status),
-        Some(Status::Pass)
-    );
-    let covered = on_small(&landing(false).reading(merging()));
-    assert_eq!(
-        signed_approval(&covered).map(|(status, _)| status),
-        Some(Status::Pass)
-    );
-    for outside in [
-        on_small(&landing(true)),
-        on_small(&landing(true).reading(reading(true, None))),
-        on_small(&landing(true).reading(reading(false, Some("github merge")))),
-    ] {
-        assert_eq!(signed_approval(&outside), None);
-    }
-}
-
-/// A signed approval of an earlier revision counts only while the plan
-/// phase's lapse rules keep it: a later revision that rewrites the Outcome
-/// lapses it, and one that only adds a test section keeps it.
-#[test]
-fn a_signed_approval_of_a_revision_whose_outcome_changed_since_is_refused_and_one_with_only_tests_added_passes()
- {
-    let merging = || reading(true, Some("github merge"));
-    let outcome = PLAN.replace("A suite stops.", "A suite stops and retries.");
-    let tests = format!("{PLAN}\n## What the tests prove\n\nThat suites stop.\n");
-    let earlier = |text: &str| {
-        let mut given = approved_before(&stores(), PLAN, &stores(), text).reading(merging());
-        given.phase = "land";
-        on_small(&given)
-    };
-    let (status, detail) = signed_approval(&earlier(&outcome)).unwrap();
-    assert_eq!(status, Status::Missing, "{detail}");
-    assert!(detail.contains("changes its Outcome section"), "{detail}");
-    let (status, detail) = signed_approval(&earlier(&tests)).unwrap();
-    assert_eq!(status, Status::Pass, "{detail}");
 }

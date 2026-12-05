@@ -1,6 +1,5 @@
 //! Marks the cache root, `<cache>/board`, as a cache when an index is
-//! opened or a timing line is appended, so backups leave it out
-//! (docs/architecture/performance/timing.md). The tag's presence means
+//! opened, so backups leave it out. The tag's presence means
 //! marked, so a marked root costs one stat.
 
 use std::cell::RefCell;

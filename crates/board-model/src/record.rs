@@ -11,13 +11,11 @@ use serde_json::Value;
 use crate::attachment::ATTACHMENT_TYPE;
 use crate::code::Code;
 use crate::conflict::CONFLICT_TYPE;
-use crate::effect::EFFECT_TYPES;
 use crate::frontmatter::frontmatter;
 use crate::id::{RecordId, take_id};
 use crate::json::{JsonError, parse_commented_json, parse_json};
 use crate::pointer::{POINTER_TYPE, Pointer, pointer_from_value};
 use crate::repo::{REPO_TYPE, REPOSITORY_TYPE};
-use crate::ui::{BINDING_TYPE, DERIVED_TYPE, VIEW_TYPE};
 
 /// The `$type` of `.board/board.json`.
 pub const CONFIG_TYPE: &str = "board/config/v1";
@@ -35,7 +33,7 @@ pub const TYPES_DIRECTORY: &str = ".board/types/";
 
 /// The namespaces of Board's own record types, in which no board or plugin
 /// may define a type.
-pub const RESERVED_NAMESPACES: [&str; 2] = ["board", "ui"];
+pub const RESERVED_NAMESPACES: [&str; 1] = ["board"];
 
 /// A record's `$type`: `<namespace>/<kind>/v<n>`, where namespace and kind
 /// are lowercase ASCII letters, digits and hyphens, and `n` is a positive
@@ -49,8 +47,8 @@ impl RecordType {
         &self.0
     }
 
-    /// Whether the type is in a namespace reserved for Board's own records:
-    /// `board`, or `ui` for the pages `board serve` draws.
+    /// Whether the type is in the namespace reserved for Board's own
+    /// records, `board`.
     pub fn is_reserved(&self) -> bool {
         RESERVED_NAMESPACES.contains(&self.namespace())
     }
@@ -69,12 +67,9 @@ impl RecordType {
                 | PLUGIN_TYPE
                 | ATTACHMENT_TYPE
                 | CONFLICT_TYPE
-                | VIEW_TYPE
-                | BINDING_TYPE
-                | DERIVED_TYPE
                 | REPO_TYPE
                 | REPOSITORY_TYPE
-        ) || EFFECT_TYPES.contains(&self.0.as_str())
+        )
     }
 
     /// Where a board holds this type's schema, relative to its root.

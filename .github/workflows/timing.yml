@@ -7,8 +7,7 @@
 #
 # On each push to main the hot job instead times each budgeted command of the
 # Command budgets table on Linux, on a generated board with 100 open
-# changes, and uploads the run as the artifact board-speed-run, which
-# `board timing check --record` imports into /suites/board-speed-ci. It only
+# changes, and uploads the run as the artifact board-speed-run. It only
 # reports: it passes whatever the times, and blocks no merge. A newer push
 # cancels an older run, which then uploads nothing.
 name: timing

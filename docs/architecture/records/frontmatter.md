@@ -65,8 +65,3 @@ unknown type, and a record its schema refuses are each refused with their
 code, and nothing is written. A dangling reference or link is written and
 reported, as for a JSON record. Board writes the bytes as given and never
 rewrites the YAML, so comments and key order stay as the writer left them.
-
-## Share
-
-[docs/plugins/share.md](../../plugins/share.md) says what a share copies from
-a Markdown record.

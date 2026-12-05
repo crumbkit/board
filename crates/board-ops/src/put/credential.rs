@@ -276,37 +276,6 @@ impl Board {
         Ok(Scan { found })
     }
 
-    /// Refuses `bytes`, all of what a put lands at `file`, which `path`
-    /// names, when gitleaks finds a credential in them that HEAD's blob
-    /// did not already hold, or in `path` when HEAD has no `file`. An owner
-    /// write under
-    /// `effects/` runs this before it builds the statement the owner
-    /// signs, so no credential reaches that statement.
-    pub(crate) fn refuse_any_credential(
-        &self,
-        path: &LogicalPath,
-        file: &str,
-        bytes: &[u8],
-    ) -> Result<(), PutError> {
-        let Some(credentials) = &self.credentials else {
-            return Ok(());
-        };
-        let old =
-            (self.repository().head_bytes(file)).map_err(|error| PutError::Write(error.into()))?;
-        let names = if old.is_none() {
-            format!("{path}\n{file}\n")
-        } else {
-            String::new()
-        };
-        let files = [Scanning {
-            path,
-            file,
-            bytes,
-            old,
-        }];
-        refuse_first(&credentials.gitleaks, &files, &names)
-    }
-
     /// Refuses `bytes`, a `put --file` at `path` that goes to the board's
     /// store as an attachment, when gitleaks finds a credential in them,
     /// so no credential reaches the store. The attachment record the put then writes is scanned as any
@@ -327,31 +296,6 @@ impl Board {
             old: None,
         }];
         refuse_first(&credentials.gitleaks, &files, "")
-    }
-
-    /// Refuses `record`, which the owner is asked to sign as a put at
-    /// `path`, when gitleaks finds a credential in its canonical JSON or
-    /// in `path`, so no statement the owner signs holds one. A board with
-    /// no [`Credentials`] scans nothing.
-    pub(crate) fn refuse_signed_credential(
-        &self,
-        path: &str,
-        record: &serde_json::Value,
-    ) -> Result<(), PutError> {
-        let Some(credentials) = &self.credentials else {
-            return Ok(());
-        };
-        let shown: LogicalPath = path.parse().unwrap_or_else(|_| LogicalPath::root());
-        let bytes = board_model::canonical_json(record).into_bytes();
-        let file = format!("{}.json", path.trim_start_matches('/'));
-        let files = [Scanning {
-            path: &shown,
-            file: &file,
-            bytes: &bytes,
-            old: None,
-        }];
-        let names = format!("{path}\n");
-        refuse_first(&credentials.gitleaks, &files, &names)
     }
 
     /// `error`, a refusal of a put to `path` raised before the scan, or
@@ -411,8 +355,7 @@ impl Board {
     }
 
     /// Scans this board's writes for credentials with `credentials`, and
-    /// the personal board's writes this board makes, such as a pending
-    /// effect, with the same scan.
+    /// the writes this board makes through a mount with the same scan.
     pub fn scan_with(&mut self, credentials: Credentials) {
         self.asker.credentials = Some(credentials.clone());
         self.credentials = Some(credentials);

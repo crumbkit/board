@@ -1,6 +1,6 @@
 //! The review plugin built into Board (plugins/review/README.md): `run`
 //! reviews a brief with a clean-context agent and records the report,
-//! `post` comments a report on a pull request once the owner approves, and
+//! `post` comments a report on a pull request, and
 //! `covered` checks that reports cover a pull request's commits. Every git
 //! command goes through `git`.
 
@@ -74,9 +74,8 @@ const CAPABILITIES: [Capability; 3] = [
     },
     Capability {
         name: "post",
-        description: "Comment a report on a GitHub pull request with gh, once the owner approves \
-            the whole comment through `board decide`, and set the report's source to the \
-            comment's URL. A report whose source is set is skipped.",
+        description: "Comment a report on a GitHub pull request with gh, and set the report's \
+            source to the comment's URL. A report whose source is set is skipped.",
         run: post::post,
         input: input::<post::Input>,
         output: output::<post::Output>,

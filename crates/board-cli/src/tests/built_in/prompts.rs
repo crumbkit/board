@@ -11,8 +11,7 @@ mod schema;
 
 /// The notes plugin's `notes/repo/v1` schema, which a notes repo holds so
 /// its `notes-repo.json` reads as valid.
-const NOTES_SCHEMA: &str =
-    include_str!("../../../../board-plugin-notes/types/notes/repo/v1.schema.json");
+const NOTES_SCHEMA: &str = include_str!("notes-repo-v1.schema.json");
 
 /// A board that enables prompts, keeping each repo it mounts.
 struct Board {
@@ -105,20 +104,12 @@ fn call_from(
         cache: Some(fixture.cache.path().to_path_buf()),
         plugins: None,
         boards: None,
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
-        signed_rounds: None,
         environment: board_plugin::Environment {
             path: Some(PATH.into()),
             caller: caller.map(|caller| caller.as_os_str().to_owned()),
             ..board_plugin::Environment::default()
         },
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_plugins::BUILT_IN,
     };
     let arguments = std::iter::once(BINARY_NAME)

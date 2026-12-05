@@ -82,8 +82,6 @@ The mod waits at most 2 seconds for the call; past that the skill loads
 without its workflow. It shows a line in the session when the call takes
 over 1.5 seconds, and when it runs out of time. When you see either line:
 
-1. Run `board timing check`. If the board's hot commands are over budget
-   too, follow what its report says.
-2. If the call alone is slow, raise `TIMEOUT_MS` in
-   claude-code/hooks/register.ts, and `SLOW_MS` with it, and reinstall the
-   mod; a skill's result then waits longer for its workflow.
+raise `TIMEOUT_MS` in claude-code/hooks/register.ts, and `SLOW_MS` with
+it, and reinstall the mod; a skill's result then waits longer for its
+workflow.

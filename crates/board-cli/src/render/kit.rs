@@ -204,32 +204,22 @@ pub(crate) struct Printer {
 }
 
 impl Printer {
-    /// A printer for `words`, the whole command line, that prints JSON when
-    /// `json` is set and prints by `tool`.
-    pub(crate) fn new(
-        json: bool,
-        tool: &Tool,
-        words: impl IntoIterator<Item = impl Into<std::ffi::OsString>>,
-    ) -> Self {
+    /// A printer for `words`, the command line after `board`, that prints
+    /// JSON when `json` is set and has `budget` bytes.
+    #[cfg(test)]
+    pub(crate) fn of(json: bool, budget: usize, words: &[&str]) -> Self {
         use clap::CommandFactory as _;
+        let args = std::iter::once("board").chain(words.iter().copied());
         let view = crumbkit::Run::new_to(
             &mut Sink::new(std::io::sink(), std::io::sink()),
             crumbkit::ViewFlags::new().json(json),
             crumbkit::DryRun::default(),
             crate::run::Cli::command(),
-            tool,
-            words,
+            &tool(budget),
+            args,
         )
         .expect("crumbkit refuses only --full without --json or --fields with --long or --full, and these flags set neither");
         Self { view }
-    }
-
-    /// A printer for `words`, the command line after `board`, that prints
-    /// JSON when `json` is set and has `budget` bytes.
-    #[cfg(test)]
-    pub(crate) fn of(json: bool, budget: usize, words: &[&str]) -> Self {
-        let args = std::iter::once("board").chain(words.iter().copied());
-        Self::new(json, &tool(budget), args)
     }
 
     pub(crate) const fn json(&self) -> bool {

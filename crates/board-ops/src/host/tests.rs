@@ -942,14 +942,6 @@ impl Host for Caller {
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         unreachable!("caller_remote opens no board")
     }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("caller_remote asks no owner")
-    }
     fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
         unreachable!("this host syncs nothing")
     }
@@ -1065,9 +1057,7 @@ fn a_cache_place_is_plain_names_under_the_cache_home_and_none_without_one() {
 }
 
 mod call;
-mod decide;
 mod memo;
-mod order;
 mod put;
 mod query;
 mod run;

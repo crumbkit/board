@@ -38,7 +38,7 @@ build is refused when it is older than the version named, or when its date is
 before the timestamp named. A build with no date is judged by the version
 alone, and writes a board with a date gate anyway. It prints a warning on
 stderr when it does, whichever board it wrote: the root, one through a mount,
-the personal board that `board answer` writes, or one that a built-in
+or one that a built-in
 plugin's request opens in the same process. The warning says that it could not
 check the date.
 

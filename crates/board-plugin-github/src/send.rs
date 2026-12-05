@@ -42,33 +42,16 @@ impl Origin<'_> {
         format!("github:{}", self.repository())
     }
 
-    /// The boundary's check of the parts of `github.<action>`, which never
-    /// asks the owner.
+    /// The boundary's check of the parts of `github.<action>`.
     pub(crate) fn check(&self, action: &str, parts: &Parts) -> Result<Passed, PluginError> {
-        self.crossed(action, parts, None)
+        self.crossed(action, parts)
     }
 
-    /// [`Origin::check`] for a call that offers `--ask_owner`, which asks the
-    /// owner on a failure when `ask_owner`.
-    pub(crate) fn check_asking(
-        &self,
-        action: &str,
-        parts: &Parts,
-        ask_owner: bool,
-    ) -> Result<Passed, PluginError> {
-        self.crossed(action, parts, Some(ask_owner))
-    }
-
-    fn crossed(
-        &self,
-        action: &str,
-        parts: &Parts,
-        ask_owner: Option<bool>,
-    ) -> Result<Passed, PluginError> {
+    fn crossed(&self, action: &str, parts: &Parts) -> Result<Passed, PluginError> {
         let action = format!("github.{action}");
         let to = self.to();
         let from = self.mount.as_deref();
-        crossing::check(&*self.personal, &action, &to, from, parts, ask_owner)
+        crossing::check(&*self.personal, &action, &to, from, parts)
     }
 
     /// Records `result` on the crossing, and returns the output every action
@@ -216,15 +199,13 @@ fn pushed(
     head: &str,
     action: Pushing,
     extra: Parts,
-    ask_owner: bool,
 ) -> Result<Push, PluginError> {
     let (host, top) = (place.host, &place.top);
-    crate::signed_rounds::push_off_default(host, top, &place.repository(), &branch)?;
     let have = git::advertised(host, top, "origin")?;
     let (commits, mut parts, binary_skipped) = push_parts(host, top, &branch, head, &have)?;
     parts.extend(extra.clone());
     let passed = place
-        .check_asking(action.capability(), &parts, ask_owner)
+        .check(action.capability(), &parts)
         .map_err(|mut refusal| {
             // So the person sees what was not scanned beside what failed.
             refusal.fields.insert(
@@ -267,17 +248,12 @@ fn pushed(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PushInput")]
-pub(crate) struct PushInput {
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
-}
+pub(crate) struct PushInput {}
 
 /// Pushes the branch checked out, once the boundary passes its name and
 /// each commit it would send.
 pub(crate) fn push(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
-    let PushInput { ask_owner } = PluginError::read_input("github", "push", input)?;
+    let PushInput {} = PluginError::read_input("github", "push", input)?;
     let (place, branch, head) = branched(host)?;
     let Push {
         passed,
@@ -285,14 +261,7 @@ pub(crate) fn push(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         commits,
         binary_skipped,
         line,
-    } = pushed(
-        &place,
-        branch,
-        &head,
-        Pushing::Push,
-        Parts::new(),
-        ask_owner == Some(true),
-    )?;
+    } = pushed(&place, branch, &head, Pushing::Push, Parts::new())?;
     Ok(output(&Pushed {
         digest: passed.digest,
         crossing: passed.crossing,
@@ -325,10 +294,6 @@ pub(crate) struct PrCreateInput {
     /// on the checkout's mount named after the branch, if there is one.
     #[schemars(regex(pattern = "^/changes/"))]
     change: Option<String>,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// Pushes the branch and opens a pull request from it, once the boundary
@@ -340,7 +305,6 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         base,
         draft,
         change,
-        ask_owner,
     } = PluginError::read_input("github", "pr-create", input)?;
     let (place, branch, head) = branched(host)?;
     let extra = Parts::from([
@@ -353,14 +317,7 @@ pub(crate) fn pr_create(host: &dyn Host, input: &Value) -> Result<Value, PluginE
         commits,
         binary_skipped,
         ..
-    } = pushed(
-        &place,
-        branch,
-        &head,
-        Pushing::PrCreate,
-        extra,
-        ask_owner == Some(true),
-    )?;
+    } = pushed(&place, branch, &head, Pushing::PrCreate, extra)?;
     let repository = place.repository();
     let mut arguments: Vec<String> = ["pr", "create", "--repo", &repository, "--head", &branch]
         .into_iter()
@@ -442,10 +399,6 @@ pub(crate) struct PrEditInput {
     /// of that repository.
     #[schemars(with = "Option<Repository>")]
     repo: Option<String>,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// Changes a pull request's title or body, once the boundary passes the new
@@ -457,7 +410,6 @@ pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         body,
         change,
         repo,
-        ask_owner,
     } = PluginError::read_input("github", "pr-edit", input)?;
     let place = origin(host)?;
     let aim = Aim::new(change.as_deref(), repo.as_deref());
@@ -470,7 +422,7 @@ pub(crate) fn pr_edit(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
             fields.insert(name.to_owned(), Value::from(text));
         }
     }
-    let passed = place.check_asking("pr-edit", &parts, ask_owner == Some(true))?;
+    let passed = place.check("pr-edit", &parts)?;
     let endpoint = format!("repos/{}/pulls/{number}", place.repository());
     let (_, url) = gh::send_json(host, "PATCH", &endpoint, &Value::Object(fields))?;
     Ok(output(&place.sent(passed, url)?))
@@ -499,10 +451,6 @@ pub(crate) struct CommentInput {
     /// not of that repository.
     #[schemars(with = "Option<Repository>")]
     repo: Option<String>,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// Comments on a pull request or issue, once the boundary passes the
@@ -513,13 +461,12 @@ pub(crate) fn comment(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
         body,
         change,
         repo,
-        ask_owner,
     } = PluginError::read_input("github", "comment", input)?;
     let place = origin(host)?;
     let aim = Aim::new(change.as_deref(), repo.as_deref());
     aimed::guard(host, "comment", aim, &place.repository())?;
     let parts = Parts::from([("comment.body".to_owned(), body.clone())]);
-    let passed = place.check_asking("comment", &parts, ask_owner == Some(true))?;
+    let passed = place.check("comment", &parts)?;
     let endpoint = format!("repos/{}/issues/{number}/comments", place.repository());
     let (_, url) = gh::send_json(host, "POST", &endpoint, &json!({"body": body}))?;
     Ok(output(&place.sent(passed, url)?))
@@ -535,26 +482,19 @@ pub(crate) struct IssueCreateInput {
     title: String,
     /// The issue's body, in Markdown.
     body: String,
-    /// Ask the owner to let this exact content through when a check fails,
-    /// which files one request the owner answers; left out, an earlier answer
-    /// still applies but no request is filed.
-    ask_owner: Option<bool>,
 }
 
 /// Opens an issue, once the boundary passes its title and body, and writes
 /// its record.
 pub(crate) fn issue_create(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
-    let IssueCreateInput {
-        title,
-        body,
-        ask_owner,
-    } = PluginError::read_input("github", "issue-create", input)?;
+    let IssueCreateInput { title, body } =
+        PluginError::read_input("github", "issue-create", input)?;
     let place = origin(host)?;
     let parts = Parts::from([
         ("issue.title".to_owned(), title.clone()),
         ("issue.body".to_owned(), body.clone()),
     ]);
-    let passed = place.check_asking("issue-create", &parts, ask_owner == Some(true))?;
+    let passed = place.check("issue-create", &parts)?;
     let endpoint = format!("repos/{}/issues", place.repository());
     let body = json!({"title": title, "body": body});
     let (answer, url) = gh::send_json(host, "POST", &endpoint, &body)?;

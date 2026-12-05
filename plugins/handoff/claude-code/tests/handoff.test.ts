@@ -4,8 +4,8 @@ import type { On } from 'claude-code'
 import { crossing, resumeLine } from '../hooks/register'
 
 // These prove when a session is told to hand off, what the other sessions on
-// the account are told, and which resume lines are shown. `board` is stood in
-// by a process.run hook that answers `params.get`, and the disk by a map, so
+// the account are told, and which resume lines are shown. The disk is stood
+// in by a map, so
 // the tests prove the mod's logic and its files' contents, not that Claude
 // Code runs `session.measure` at those moments or that the model obeys the
 // row; /evals/session-usage-for-handoff says what was checked in a real session.
@@ -168,21 +168,6 @@ test('when the asked turn ends the session shows one resume line, and /handoff-l
   expect(out.text).toBe(`cd /work/z && claude --resume s0  # handoff: /changes/z — resume: board changes next --path /changes/z\n${line}`)
 })
 
-test('the built-in defaults apply when the board gives no value, and the mod says so once', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const { submitted, logs } = host(on, 's1', 'refused')
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(279_999, 84.9))
-  expect(submitted).toEqual([])
-  expect(logs).toEqual(['handoff: params unreadable, using 280,000 context tokens and 85% usage'])
-  await clock.advance(10 * 60_000)
-  await $.session.measure(usage(280_000))
-  expect(submitted).toHaveLength(1)
-  expect(logs).toHaveLength(1)
-})
-
 test('a session that reloads does not get the prompt again for a crossing it was already asked', async ($, on) => {
   mock.clock(on, { now: NOW })
   const disk = new Map([[`${STATE}/sessions/s1.json`, JSON.stringify({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })]])
@@ -246,16 +231,6 @@ test('a trigger with no reset time stops telling sessions five hours after it wa
   expect(submitted).toEqual([])
 })
 
-test('a failing params call leaves the defaults and does not stop the measure', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { submitted } = host(on, 's1', 'throws')
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(300_000))
-  expect(submitted).toHaveLength(1)
-})
-
 test('a directory with a space is quoted in the resume line', () => {
   expect(resumeLine('s1', "/work/it's here")).toBe("cd '/work/it'\\''s here' && claude --resume s1")
   expect(resumeLine('s1', '/work/a')).toBe('cd /work/a && claude --resume s1')
@@ -307,16 +282,6 @@ test('a trigger with no reset time still tells sessions while it is under five h
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
   await clock.advance(30_000)
-  expect(submitted).toHaveLength(1)
-})
-
-test('the usage share comes from params', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { submitted } = host(on, 's1', { tokens: 280_000, usage: 50 })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(10_000, 55))
   expect(submitted).toHaveLength(1)
 })
 
@@ -527,41 +492,6 @@ test('a second measurement under the share after a clear leaves the trigger as i
   expect(disk.get(`${STATE}/trigger.json`)).toBe(cleared)
 })
 
-test('a handoff-context-tokens value from params overrides the default', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  const { submitted } = host(on, 's1', { tokens: 150_000, usage: 85 })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(149_999))
-  expect(submitted).toEqual([])
-  await $.session.measure(usage(150_000))
-  expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/150,000 tokens, at or over its limit of 150,000/)
-})
-
-test('a changed limit applies once the copy is over 5 minutes old, without a restart, and not before', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const shares = { tokens: 300_000, usage: 85 }
-  const { submitted, calls } = host(on, 's1', shares)
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(250_000))
-  shares.tokens = 200_000
-
-  await clock.set(NOW + 300_000)
-  await $.session.measure(usage(250_000))
-  expect(submitted).toEqual([])
-  expect(calls).toEqual(['handoff-context-tokens', 'handoff-usage-share'])
-
-  await clock.set(NOW + 300_001)
-  await $.session.measure(usage(250_000))
-  expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/limit of 200,000/)
-  expect(calls).toHaveLength(4)
-})
-
 test('a session told about seven_day usage is still told when it reaches the context limit', async ($, on) => {
   mock.clock(on, { now: NOW })
   const { submitted, disk } = host(on, 's1')
@@ -617,22 +547,3 @@ test('a session whose own reading under the share is older than a fresh trigger 
   expect(submitted[0]).toMatch(/seven_day usage limit is 86% used/)
 })
 
-test('a failed params refresh keeps the last good value, so the session is not re-armed and told twice', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const shares: { tokens?: number; usage?: number } = { tokens: 150_000, usage: 85 }
-  const { submitted } = host(on, 's1', shares)
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  await start($)
-  await $.session.measure(usage(200_000))
-  expect(submitted).toHaveLength(1)
-
-  shares.tokens = undefined
-  await clock.advance(300_001)
-  await $.session.measure(usage(200_000))
-  shares.tokens = 150_000
-  await clock.advance(300_001)
-  await $.session.measure(usage(200_000))
-
-  expect(submitted).toHaveLength(1)
-})

@@ -338,14 +338,6 @@ impl Host for Nowhere {
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         panic!("an unknown capability opens no other board")
     }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<Refusal>> {
-        panic!("tasks asks the owner nothing")
-    }
     fn sync(&self, _: bool, _: Duration) -> Result<board_ops::Synced, board_ops::SyncError> {
         panic!("an unknown capability syncs nothing")
     }

@@ -11,8 +11,24 @@ use serde_json::{Value, json};
 
 use crate::config::Context;
 use crate::report::Output;
-use crate::run::run;
-use crate::timing::Ran;
+
+/// What a test run recorded: the logical path it started in and the trace
+/// of the board it opened.
+pub(crate) type Ran = crate::run::Traced;
+
+/// Runs `arguments` as the binary does, and records in `ran` what the run
+/// recorded.
+pub(crate) fn run(
+    arguments: impl IntoIterator<Item = OsString>,
+    context: &Context,
+    stdin: &mut dyn std::io::Read,
+    ran: &mut Ran,
+) -> Output {
+    crate::run::TRACE.with_borrow_mut(|traced| *traced = Ran::default());
+    let output = crate::run::run(arguments, context, stdin);
+    *ran = crate::run::TRACE.with_borrow_mut(std::mem::take);
+    output
+}
 
 const CONFIG: &str = r#"{"$type": "board/config/v1"}"#;
 const TASK_SCHEMA: &str = r#"{
@@ -100,16 +116,8 @@ pub(crate) fn context_in(directory: &Path) -> Context {
         cache: None,
         plugins: None,
         boards: None,
-        signer: None,
-        allowed_signers: None,
-        attention_allowed_signers: None,
-        signed_rounds: None,
         environment: board_plugin::Environment::default(),
-        complete: None,
         terminal: false,
-        browser: None,
-        binary: None,
-        cursor: None,
         built_in: board_ops::BuiltIn::default(),
     }
 }
@@ -2447,43 +2455,6 @@ fn board_built_in(directory: &Path, arguments: &[&str]) -> Output {
     run(arguments, &context, &mut &b""[..], &mut Ran::default())
 }
 
-#[test]
-fn share_writes_through_a_mount_that_mount_add_wrote_with_its_default_follow() {
-    let team = Scenario::new();
-    let config = r#"{"$type": "board/config/v1", "commit_on_put": true}"#;
-    team.write(".board/board.json", Item::File(config));
-    let first = team.commit(&[(".board/board.json", config)]);
-    team.track(first).identified();
-    let personal = uncommitting();
-    let enabled = board_built_in(personal.workdir(), &["plugin", "enable", "share"]);
-    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
-    let added = board_in(personal.workdir(), &["mount", "add", "/team", &team.path()]);
-    assert_eq!(added.code, 0, "{}", text(&added.stderr));
-    let shared = board_built_in(
-        personal.workdir(),
-        &[
-            "call",
-            "share.to",
-            "--path",
-            "/projects/p",
-            "--to",
-            "/team",
-            "--yes",
-        ],
-    );
-    assert_eq!(shared.code, 0, "{}", text(&shared.stderr));
-    let head = team.head().unwrap();
-    assert!(
-        head.files.contains_key("projects/p.json"),
-        "{:?}",
-        head.files.keys()
-    );
-    assert_eq!(
-        pointer_at(&personal, "team.json")["commit"],
-        head.id.to_string()
-    );
-}
-
 /// A board that commits each put as a test identity.
 fn committing() -> Scenario {
     let scenario = board();
@@ -2491,134 +2462,14 @@ fn committing() -> Scenario {
     scenario
 }
 
-#[test]
-fn type_add_writes_and_commits_the_schema_then_a_record_of_the_type_puts() {
-    let scenario = committing();
-    let schema = br#"{"type": "object", "required": ["title"]}"#;
-    let run =
-        |arguments: &[&str], stdin: &[u8]| board_with(scenario.workdir(), None, arguments, stdin);
-    let added = run(&["type", "add", "notes/note/v1"], schema);
-    assert_eq!(added.code, 0, "{}", text(&added.stderr));
-    let blob =
-        scenario.blob("{\n  \"required\": [\n    \"title\"\n  ],\n  \"type\": \"object\"\n}\n");
-    let head = scenario.head().unwrap();
-    assert_eq!(
-        text(&added.stdout),
-        format!(
-            "wrote /.board/types/notes/note/v1.schema {blob}\ncommitted {}\n",
-            head.id
-        )
-    );
-    let record = br#"{"$type": "notes/note/v1", "title": "a"}"#;
-    let put = run(&["put", "/notes/a"], record);
-    assert_eq!(put.code, 0, "{}", text(&put.stderr));
-    let again = run(&["type", "add", "notes/note/v1"], schema);
-    assert_eq!(again.code, 0, "{}", text(&again.stderr));
-    assert_eq!(text(&again.stdout), "");
-    assert_eq!(
-        text(&again.stderr),
-        "note: the board already holds this schema for notes/note/v1, so nothing is written\n"
-    );
-    let batch = run(&["put", "--batch"], b"");
-    assert_eq!(text(&batch.stderr), "", "{}", text(&batch.stdout));
-    let json = json(&run(&["type", "add", "notes/note/v1", "--json"], schema));
-    assert_eq!(json["schema"], "board/put-report/v2");
-    assert_eq!(json["data"]["writes"], json!([]));
-    assert_eq!(json["data"]["commit"], Value::Null);
-}
-
-#[test]
-fn type_add_commits_an_uncommitted_equal_schema_without_saying_the_board_held_it() {
-    let scenario = committing();
-    let schema = "{\n  \"type\": \"object\"\n}\n";
-    scenario.write(".board/types/notes/note/v1.schema.json", Item::File(schema));
-    let added = board_with(
-        scenario.workdir(),
-        None,
-        &["type", "add", "notes/note/v1"],
-        schema.as_bytes(),
-    );
-    assert_eq!(added.code, 0, "{}", text(&added.stderr));
-    let head = scenario.head().unwrap();
-    assert_eq!(text(&added.stdout), format!("committed {}\n", head.id));
-    assert_eq!(text(&added.stderr), "");
-}
-
-#[test]
-fn type_add_reads_a_schema_of_the_record_limit_and_refuses_one_byte_more() {
-    let scenario = committing();
-    let sized = |bytes: usize| {
-        let padding = bytes - r#"{"description": ""}"#.len();
-        format!(r#"{{"description": "{}"}}"#, "a".repeat(padding))
-    };
-    let run = |record_type: &str, schema: &str| {
-        board_with(
-            scenario.workdir(),
-            None,
-            &["type", "add", record_type],
-            schema.as_bytes(),
-        )
-    };
-    let over = run("notes/note/v1", &sized(board_model::MAX_RECORD_BYTES + 1));
-    assert_eq!(over.code, 1);
-    assert!(
-        text(&over.stderr).ends_with("\n  code:  board::json::too_large\n"),
-        "{}",
-        text(&over.stderr)
-    );
-    let at = run("notes/note/v1", &sized(board_model::MAX_RECORD_BYTES));
-    assert_eq!(at.code, 0, "{}", text(&at.stderr));
-}
-
-#[test]
-fn type_add_refuses_a_changed_schema_and_admits_it_as_the_next_version() {
-    let scenario = committing();
-    let changed = br#"{"type": "object", "required": ["body"]}"#;
-    let run = |arguments: &[&str]| board_with(scenario.workdir(), None, arguments, changed);
-    let refused = run(&["type", "add", "lr/task/v1"]);
-    assert_eq!(refused.code, 1);
-    assert_eq!(
-        text(&refused.stderr),
-        "error: the board already holds another schema for lr/task/v1 at \
-         .board/types/lr/task/v1.schema.json\n  help:  a changed type is a new version: add this \
-         schema as the next one, such as v2 after v1, and move its records there; a type not yet \
-         released may instead be edited by hand\n  code:  \
-         board::schema::differs\n"
-    );
-    let admitted = run(&["type", "add", "lr/task/v2"]);
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-#[test]
-fn type_add_refuses_the_board_namespace_and_a_malformed_type() {
-    let scenario = committing();
-    let schema = br#"{"type": "object"}"#;
-    let run = |arguments: &[&str]| board_with(scenario.workdir(), None, arguments, schema);
-    let reserved = run(&["type", "add", "board/note/v1"]);
-    assert_eq!(reserved.code, 1);
-    assert!(
-        text(&reserved.stderr).contains("\n  code:  board::schema::invalid\n"),
-        "{}",
-        text(&reserved.stderr)
-    );
-    let malformed = run(&["type", "add", "Notes/note/v1"]);
-    assert_eq!(malformed.code, 2, "{}", text(&malformed.stderr));
-    let admitted = run(&["type", "add", "notes/note/v1"]);
-    assert_eq!(admitted.code, 0, "{}", text(&admitted.stderr));
-}
-
-mod about;
 mod aliases;
 mod built_in;
 mod cli;
-mod complete;
 mod consistency;
 mod conventions;
 mod credential;
-mod decide;
 mod describe;
 mod directory;
-mod effects_mod;
 mod flags;
 mod get;
 mod help;
@@ -2634,10 +2485,8 @@ mod recoveries;
 mod refs;
 mod refused;
 mod relative;
-mod released;
 mod removing;
 mod repo;
 mod search;
 mod sync;
 mod types;
-mod upgrade;

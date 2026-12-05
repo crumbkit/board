@@ -17,10 +17,6 @@
       "source": "./plugins/plans/claude-code"
     },
     {
-      "name": "board-effects",
-      "source": "./plugins/effects/claude-code"
-    },
-    {
       "name": "board-artifacts",
       "source": "./plugins/artifacts/claude-code"
     },
@@ -33,20 +29,8 @@
       "source": "./plugins/github/claude-code"
     },
     {
-      "name": "board-attention",
-      "source": "./plugins/attention/claude-code"
-    },
-    {
       "name": "board-handoff",
       "source": "./plugins/handoff/claude-code"
-    },
-    {
-      "name": "board-orders",
-      "source": "./plugins/orders/claude-code"
-    },
-    {
-      "name": "board-preferences",
-      "source": "./plugins/preferences/claude-code"
     },
     {
       "name": "board-workflow",

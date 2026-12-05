@@ -5,9 +5,8 @@
 //! it approves in a typed field: a decision whose refs name the change and
 //! whose `decides` names a revision; an answer whose chosen option, in a
 //! `plans/question/v2` blocking the change, names a revision in its
-//! `approves`; or a Touch ID approval of the revision it signed. The
-//! signature that covers the decision or answer must bind that revision.
-//! Any other decision or answer approves nothing, whatever its text says.
+//! `approves`. The decision or answer must name that revision in its typed
+//! fields. Any other decision or answer approves nothing, whatever its text says.
 //! An approval of a revision Board no longer reads lapses. The plan
 //! differs in substance when its typed answers differ (a `gates` answer
 //! left out reads as none), the text of its Outcome, Out of scope, UX,
@@ -19,20 +18,17 @@ use serde_json::{Map, Value};
 
 use super::kinds::{ANSWER_TYPE, answers_count, meets};
 use super::typed::{binds, meant, revision_of};
-use super::{Approval, Observed, Revision};
+use super::{Observed, Revision};
 use crate::flow::{self, Where};
 
 pub(crate) mod carried;
 mod differences;
-pub(crate) mod signed;
 
 use differences::differences;
 
 /// The id of the option that approves the plan in the question `changes
 /// ask` files.
 pub(crate) const APPROVE: &str = "approve";
-/// What a detail names the owner's Touch ID approval by.
-pub(crate) const TOUCH_ID: &str = "Touch ID";
 
 /// Where one approval stands against the current plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,13 +167,9 @@ fn short<'a>(observed: &Observed, revision: &'a str) -> &'a str {
 }
 
 /// How a detail says where the approval `by` is: in the record that holds
-/// it, or with Touch ID.
+/// it.
 fn source(by: &str) -> String {
-    if by == TOUCH_ID {
-        "with Touch ID".to_owned()
-    } else {
-        format!("in {by}")
-    }
+    format!("in {by}")
 }
 
 /// The `where` of a check that names none.
@@ -218,9 +210,8 @@ pub(super) fn meeting<'a>(
 }
 
 /// Where each approval a check that counts the owner's answers reads
-/// stands against the current plan, by the record that holds it or
-/// [`TOUCH_ID`]: each record that meets its `where`, and the owner's Touch
-/// ID approval.
+/// stands against the current plan, by the record that holds it: each
+/// record that meets its `where`.
 pub(super) fn approvals(
     observed: &Observed,
     each: &flow::Check,
@@ -228,41 +219,24 @@ pub(super) fn approvals(
     head: Option<&str>,
 ) -> Vec<(String, Standing)> {
     let signed = rules.owner_signed == Some(true);
-    let mut judged: Vec<(String, Standing)> = meeting(observed, each, rules, head)
+    meeting(observed, each, rules, head)
         .filter_map(|(path, body, answer)| {
             let revision = approved(observed, path, body, answer, signed)?;
             Some((path.to_owned(), standing(observed, revision)))
         })
-        .collect();
-    if let Approval::Signed { revision, .. } = &observed.approval {
-        let standing = standing(observed, revision.clone());
-        judged.push((TOUCH_ID.to_owned(), standing));
-    }
-    judged
+        .collect()
 }
 
 /// What a missing check that counts the owner's answers says when no
-/// approval lapsed: the explicit approvals it counts, with why Board could
-/// not read the Touch ID approval.
+/// approval lapsed: the explicit approvals it counts.
 pub(super) fn unmet(observed: &Observed) -> String {
     let path = &observed.path;
     let plan = (observed.change.plan.clone()).unwrap_or_else(|| format!("{path}/plans/<id>"));
-    let unread = match &observed.approval {
-        Approval::Unread(refusal) => format!(
-            "; Board could not read that approval: {} {}",
-            refusal.code.as_str(),
-            refusal.message
-        ),
-        Approval::None | Approval::Signed { .. } => String::new(),
-    };
-    let rounds = super::rounds_unread(observed);
     format!(
         "no plans/decision/v1 whose refs name {path} and whose decides names a revision of the \
          plan, such as {plan}, is attached, nor an answer whose chosen option, in an attached \
          question blocking {path}, names a revision of the plan in its approves, as the question \
-         `board changes ask` files does, that a round the owner signed names with its current \
-         content and binds, nor the owner's Touch ID approval of changes.approve for the current \
-         plan{unread}{rounds}"
+         `board changes ask` files does, from the owner"
     )
 }
 
@@ -334,8 +308,7 @@ pub(crate) fn lapsed(observed: &Observed, judged: &[(String, Standing)]) -> Opti
     said.sort_by(|one, other| other.0.cmp(one.0));
     let sentences: Vec<String> = said.into_iter().map(|(_, sentence)| sentence).collect();
     Some(format!(
-        "{}; ask the owner again with the question `board changes ask` files, or with `board \
-         changes approve` and Touch ID",
+        "{}; ask the owner again with the question `board changes ask` files",
         sentences.join("; ")
     ))
 }

@@ -2,33 +2,26 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::time::{Duration, Instant};
 
 use board_model::{
     BINARY_NAME, CapabilityName, Code, DISPLAY_NAME, Fields, LogicalPath, Malformation, PathError,
     Refusal,
 };
 pub(crate) use board_ops::entered;
-use board_ops::signed_rounds::SignedRoundsFile;
 use board_ops::{Board, DEFAULT_LIMIT, MAX_LIMIT, Plugins, PutError};
 use board_plugin::{Limits, Target};
 
-mod about;
 mod checkout;
 mod history;
-mod id;
 mod lookup;
 mod mount;
-mod placing;
 mod putting;
 mod remove;
 mod repo;
 mod reread;
 mod search;
 mod syncing;
-pub(crate) mod upgrade;
 mod uri;
-mod watched;
 
 /// What a plugin run gets from this command line's context.
 pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
@@ -38,10 +31,6 @@ pub(crate) fn plugins(context: &Context) -> Plugins<'_> {
         limits: Limits::default(),
         cache: context.cache.as_deref(),
         known: None,
-        signing: effects::signing(context),
-        // A loader variable in Board's own environment reads every board on.
-        signed_rounds: SignedRoundsFile::at(context.signed_rounds.clone())
-            .loaded_by(context.environment.inherited.names()),
         leads: false,
     }
 }
@@ -49,18 +38,13 @@ use clap::{CommandFactory, Parser, Subcommand};
 use crumbkit::{Sink, Unparsed};
 
 use crate::config::Context;
+use crate::graft;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::stdin::{Input, TypeCommand, call, put};
-use crate::timing::Ran;
-use crate::values::duration;
-use crate::{effects, graft};
-pub(crate) use id::{ID_SHOW, IdCommand};
+use crate::stdin::{Input, call, put};
 use mount::MountCommand;
 use repo::RepoCommand;
 use reread::{ask, reread};
-pub(crate) use upgrade::NO_BOARD_ID;
-use upgrade::UpgradeCommand;
 
 const ROOT_EXAMPLES: &str = "\
 Start here:
@@ -74,14 +58,12 @@ Start here:
 A path is logical and omits .json; without a leading / it is relative to
 the current directory.
 A record is a JSON object whose `$type`, such as runs/suite/v1, names its
-schema at .board/types/runs/suite/v1.schema.json.
-
-Tab completion: run `board completion install` once.";
+schema at .board/types/runs/suite/v1.schema.json.";
 
 #[derive(Debug, Parser)]
 #[command(
     name = BINARY_NAME,
-    version = crate::timing::VERSION,
+    version = crate::version::VERSION,
     about = format!("{DISPLAY_NAME}: a fast, validated view of a git tree."),
     after_help = ROOT_EXAMPLES,
 )]
@@ -96,17 +78,17 @@ pub(crate) struct Cli {
     personal: bool,
     /// Read the mount holding this directory at its checkout's HEAD commit, not the commit it pins.
     ///
-    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+    /// Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init and process plugins. Off by default.
     #[arg(long, conflicts_with = "personal", hide_short_help = true)]
     checkout: bool,
     /// Read through the board whose root is this directory, when more than one known board mounts the repository.
     ///
-    /// Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init and answer.
+    /// Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init.
     #[arg(long = "board", value_name = "DIR", conflicts_with = "personal", hide_short_help = true, value_hint = clap::ValueHint::DirPath, value_parser = clap::builder::OsStringValueParser::new())]
     through: Option<OsString>,
     #[command(flatten)]
     view: crumbkit::ViewFlags,
-    /// Fail instead of asking. Only `answer approve` asks, for Touch ID.
+    /// Fail instead of asking. No command asks yet.
     #[command(flatten)]
     no_input: crumbkit::NoInput,
     #[command(subcommand)]
@@ -129,11 +111,7 @@ impl Cli {
 /// How many entries a listing shows (STANDARDS.md 23).
 pub(crate) type Page = crumbkit::Page<DEFAULT_LIMIT, MAX_LIMIT>;
 
-pub(crate) use about::ABOUT;
-#[cfg(test)]
-pub(crate) use about::unanswered as about_unanswered;
 pub(crate) use board_ops::Prefix;
-pub(crate) use placing::WHERE;
 pub(crate) use putting::{Putting, credentials};
 pub(crate) use search::SEARCH;
 #[cfg(test)]
@@ -155,7 +133,7 @@ enum Command {
     #[command(after_help = "\
 It writes a minimal .board/board.json, or leaves an existing one as it is,
 and commits nothing. --personal also enables seven plugins, one commit
-each: tasks, runs, evals, rules, plans, share and workflow. It names the
+each: tasks, runs, evals, rules, plans and workflow. It names the
 board in the known boards file.
 
 Examples:
@@ -219,15 +197,6 @@ Examples:
     /// List each entry's references and what reaches it.
     #[command(after_help = render::REFS_HELP)]
     Refs(lookup::Refs),
-    /// Print a record's board:// URI.
-    #[command(after_help = render::URI_HELP)]
-    Uri {
-        /// The record's logical path, such as /tasks/a, or a from /tasks.
-        path: Given,
-        /// Name the board by its id, as `board://~<id>/<path>`, in place of its origin.
-        #[arg(long)]
-        by_id: bool,
-    },
     /// Write the record on stdin, or a file, at a path.
     #[command(after_help = "\
 The record must satisfy .board/types/<namespace>/<kind>/v<n>.schema.json, the
@@ -277,9 +246,6 @@ Examples:
     /// Work with repository records.
     #[command(subcommand, after_help = repo::HELP)]
     Repo(RepoCommand),
-    /// Record and board ids.
-    #[command(subcommand, after_help = id::HELP)]
-    Id(IdCommand),
     /// Work with plugins.
     #[command(
         subcommand,
@@ -293,12 +259,6 @@ Examples:
   board plugin run --name count --capability count"
     )]
     Plugin(crate::plugin::PluginCommand),
-    /// Add types.
-    #[command(
-        subcommand,
-        after_help = "Examples:\n  board type add notes/note/v1 < note.schema.json"
-    )]
-    Type(TypeCommand),
     /// Call a plugin's capability.
     #[command(
         group = clap::ArgGroup::new("callee").required(true).args(["target", "capability"]),
@@ -322,37 +282,6 @@ Examples:
         #[arg(long)]
         capability: Option<CapabilityName>,
     },
-    /// Ask the owner to admit a plugin's capability.
-    #[command(after_help = "\
-Decide asks for the plugin BOARD_PLUGIN names. The owner's approval admits it;
-a refusal refuses it with board::settings::refused. With no answer it
-writes a pending effect in the personal board and refuses with
-board::settings::asked; the owner answers with board answer. With
-BOARD_PLUGIN unset, the owner's call is admitted.
-
---text or --record shows the owner what it writes; approval admits
-only those bytes.
-
-Examples:
-  board decide --capability review.comment --path /reviews/r1
-  board decide --capability review.comment --path /reviews/r1 --text - < comment.md
-  board decide --capability review.comment --path /reviews/r1 --json")]
-    Decide(effects::Deciding),
-    /// Answer a pending effect.
-    #[command(after_help = "\
-`board --personal ls /effects/pending` lists the pending effects. An answer
-moves one to /effects/answered/ as it writes the seen record. A plugin may
-not answer.
-
-An approval runs ~/.local/bin/attention-sign, which signs after Touch ID,
-and checks it against ~/.config/board/allowed_signers, in the passwd home.
---signature skips the signer and checks the signature given.
-
-Examples:
-  board answer 4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a approve
-  board answer 4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a refuse --reason 'not this week'
-  board answer 4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a approve --signature phone.sig")]
-    Answer(effects::Answering),
     /// Run one read-only SQL statement over the index.
     #[command(after_help = render::QUERY_EXAMPLES)]
     Query {
@@ -364,95 +293,40 @@ Examples:
     /// Find the records a query matches.
     #[command(after_help = search::SEARCH_HELP)]
     Search(search::Searching),
-    /// Print what is open on a subject.
-    #[command(after_help = about::ABOUT_HELP)]
-    About(about::Abouting),
-    /// Print where a kind of record goes and what writes it.
-    #[command(after_help = placing::WHERE_HELP)]
-    Where(placing::Placing),
-    /// Serve this board's pages on 127.0.0.1.
-    #[command(after_help = crate::ui::SERVE_HELP)]
-    Serve {
-        /// How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h.
-        #[arg(long, value_name = "DURATION", value_parser = duration, default_value = "30m")]
-        idle: Duration,
-    },
-    /// List kinds, print a slot, or open a page.
-    #[command(subcommand, after_help = crate::ui::UI_HELP)]
-    Ui(crate::ui::UiCommand),
-    /// Check and apply releases.
-    #[command(subcommand, after_help = upgrade::HELP)]
-    Upgrade(UpgradeCommand),
     /// Install or list the skills Board ships.
     #[command(subcommand, after_help = crate::skills::HELP)]
     Skills(crate::skills::SkillsCommand),
-    /// Set up Board's completion in a shell.
-    #[command(subcommand, after_help = crate::completion::HELP)]
-    Completion(crate::completion::CompletionCommand),
     /// Describe Board's commands.
     #[command(subcommand, after_help = crate::describe::COMMANDS_HELP)]
     Commands(crate::describe::CommandsCommand),
     /// Describe the JSON documents that Board prints.
     #[command(subcommand, after_help = crate::describe::SCHEMAS_HELP)]
     Schemas(crate::describe::SchemasCommand),
-    /// Time hot commands against their budgets.
-    #[command(
-        subcommand,
-        after_help = "\
-Examples:
-  board timing check
-  board timing check --record"
-    )]
-    Timing(crate::timing::TimingCommand),
 }
 
 impl Command {
-    /// Whether the command writes where the put check does not reach, so
-    /// only the owner runs it.
-    fn owner_only(&self) -> bool {
-        matches!(
-            self,
-            Command::Init(_)
-                | Command::Type(_)
-                | Command::Plugin(crate::plugin::PluginCommand::Enable { .. })
-                | Command::Skills(crate::skills::SkillsCommand::Install { .. })
-                | Command::Upgrade(UpgradeCommand::Apply)
-        )
+    /// The command, when it writes where the put check does not reach, so
+    /// only a person runs it.
+    fn owner_only(&self) -> Option<&'static str> {
+        match self {
+            Command::Init(_) => Some("init"),
+            Command::Plugin(crate::plugin::PluginCommand::Enable { .. }) => Some("plugin enable"),
+            Command::Skills(crate::skills::SkillsCommand::Install { .. }) => Some("skills install"),
+            _ => None,
+        }
     }
 }
 
 /// Runs one command line against the board found from `context`, reading a
-/// record from `stdin` when the command takes one, and traces it in `ran`.
+/// record from `stdin` when the command takes one.
 pub(crate) fn run(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
     stdin: &mut dyn Read,
-    ran: &mut Ran,
-) -> Output {
-    run_typed(arguments, None, context, stdin, ran)
-}
-
-/// [`run`] for a `board call` line that `typed`, a plugin's name or alias
-/// given as the first word, stands for, when there is one, so a note on a
-/// guessed word names the line as given.
-pub(super) fn run_typed(
-    arguments: impl IntoIterator<Item = OsString>,
-    typed: Option<&str>,
-    context: &Context,
-    stdin: &mut dyn Read,
-    ran: &mut Ran,
 ) -> Output {
     // Every exit prints the warnings for the undated writes it made.
     board_ops::take_undated_gate_notes();
-    let arguments: Vec<OsString> = arguments.into_iter().collect();
-    let plugins = context.plugins.as_deref();
-    let output = match crate::guessed::called(&arguments, context.built_in, plugins) {
-        Some(called) => {
-            let note = called.note(typed);
-            crate::guessed::noted(run_command(called.line, context, stdin, ran), &note)
-        }
-        None => run_command(arguments, context, stdin, ran),
-    };
+    let output = run_command(arguments, context, stdin);
     shown(context, output.warned())
 }
 
@@ -477,16 +351,11 @@ fn run_command(
     arguments: impl IntoIterator<Item = OsString>,
     context: &Context,
     stdin: &mut dyn Read,
-    ran: &mut Ran,
 ) -> Output {
     // The one place the binary names its build: every board opened after
     // this, by whatever code, gates its writes as it.
-    board_ops::declare_build(crate::timing::BUILD, crate::timing::built());
+    board_ops::declare_build(crate::version::BUILD, crate::version::built());
     let mut arguments: Vec<OsString> = arguments.into_iter().collect();
-    if let Some(completed) = crate::complete::complete(&arguments, context) {
-        return completed;
-    }
-    let parsing = Instant::now();
     let root = crate::alias::before(&mut arguments, context, Cli::command());
     let found = graft::find(&arguments, context.built_in, context.plugins.as_deref());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
@@ -497,12 +366,11 @@ fn run_command(
         &graft::tool(found.as_slice()),
         arguments.clone(),
     );
-    ran.trace.add("parse", parsing);
     let (graft::Parsed { mut cli, grafted }, view) = match parsed {
         Ok(parsed) => parsed,
         Err(unparsed) => {
             if let Unparsed::Refused(refused) = &unparsed
-                && let Some(output) = reread(&arguments, context, stdin, ran, refused)
+                && let Some(output) = reread(&arguments, context, stdin, refused)
             {
                 return output;
             }
@@ -516,18 +384,16 @@ fn run_command(
             };
         }
     };
-    let words = arguments.get(1..).unwrap_or_default();
-    ran.command = Some(watched::watched(words, &cli.command, grafted.as_ref()));
     if let Command::Commands(_) | Command::Schemas(_) = cli.command {
-        return describe(&arguments, context, &cli, view, ran);
+        return describe(&arguments, context, &cli, view);
     }
     let printer = Printer { view };
-    if cli.command.owner_only()
-        && let Some(refusal) = effects::from_plugin(context, ran)
+    if let Some(command) = cli.command.owner_only()
+        && let Some(refusal) = crate::asker::from_plugin(context, command)
     {
         return render::refused(printer, *refusal);
     }
-    if let Command::Completion(_) | Command::Skills(_) | Command::Timing(_) = cli.command {
+    if let Command::Skills(_) = cli.command {
         return unopened(&cli, context, printer, None);
     }
     let base = cli.personal.then(|| context.personal());
@@ -543,14 +409,8 @@ fn run_command(
     if let Command::Init(initing) = &cli.command {
         return crate::init::init(printer, context, &start, initing);
     }
-    if let Command::Answer(answering) = cli.command {
-        let no_input = printer.view.no_input();
-        return effects::answer(context, printer, answering, no_input, stdin);
-    }
-    let opening = Instant::now();
     let through = (cli.through.as_ref()).map(|root| context.start.join(root));
     let opened = context.open_through(&start, at, through.as_deref());
-    ran.trace.add("open", opening);
     let (mut board, prefix) = match opened {
         Ok(opened) => opened,
         Err(refusal) => return unopened(&cli, context, printer, Some(*refusal)),
@@ -559,10 +419,12 @@ fn run_command(
     if let Err(refusal) = ask(&mut board, context, &cli.command) {
         return render::refused(printer, *refusal);
     }
-    ran.root = Some(board.repository().path().to_path_buf());
-    ran.prefix = prefix.as_ref().map(|prefix| match prefix {
-        Ok(path) => path.to_string(),
-        Err(PathError::Malformed { path, .. }) => path.clone(),
+    #[cfg(test)]
+    TRACE.with_borrow_mut(|traced| {
+        traced.prefix = prefix.as_ref().map(|prefix| match prefix {
+            Ok(path) => path.to_string(),
+            Err(PathError::Malformed { path, .. }) => path.clone(),
+        });
     });
     let prefix = prefix.as_ref();
     let from = (clone.as_deref(), cli.unchosen(&start));
@@ -573,25 +435,35 @@ fn run_command(
             let calling = (&target, from.1);
             call(&board, context, printer, calling, Some(flags), input)
         }
-        None => match cli.command {
-            Command::Decide(deciding) => effects::decide(&board, printer, prefix, &deciding, stdin),
-            command => self::command(command, &board, context, printer, prefix, from, stdin),
-        },
+        None => command(cli.command, &board, context, printer, prefix, from, stdin),
     };
-    ran.trace.extend(board.take_trace());
+    #[cfg(test)]
+    TRACE.with_borrow_mut(|traced| traced.trace = board.take_trace());
     output
 }
 
-/// Runs completion, skills and timing, which open no board first, and
+/// What the last run on this thread recorded, which the tests read: the
+/// logical path it started in and the trace of the board it opened.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct Traced {
+    pub(crate) prefix: Option<String>,
+    pub(crate) trace: board_ops::Trace,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TRACE: std::cell::RefCell<Traced> = std::cell::RefCell::default();
+}
+
+/// Runs skills, which opens no board first, and
 /// `plugin list`, `find` and `search` once opening the board was `refused`,
 /// which any other command prints.
 fn unopened(cli: &Cli, context: &Context, printer: Printer, refused: Option<Refusal>) -> Output {
     match (&cli.command, refused) {
-        (Command::Completion(command), _) => crate::completion::completion(command, printer),
         (Command::Skills(command), _) => {
             crate::skills::skills(command, context, printer, cli.chooses_board())
         }
-        (Command::Timing(command), _) => crate::timing::timing(command, context, printer),
         (Command::Plugin(command), Some(refused)) => {
             crate::plugin::unopened(command, context, printer, refused)
         }
@@ -599,24 +471,17 @@ fn unopened(cli: &Cli, context: &Context, printer: Printer, refused: Option<Refu
             search::unopened(asked, context, printer, refused)
         }
         (_, Some(refused)) => render::refused(printer, refused),
-        (_, None) => unreachable!("only completion and skills run without a board"),
+        (_, None) => unreachable!("only skills runs without a board"),
     }
 }
 
 /// `board commands` and `board schemas`, which in a board also describe
 /// the capabilities of the plugins it enables.
-fn describe(
-    arguments: &[OsString],
-    context: &Context,
-    cli: &Cli,
-    view: crumbkit::Run,
-    ran: &mut Ran,
-) -> Output {
+fn describe(arguments: &[OsString], context: &Context, cli: &Cli, view: crumbkit::Run) -> Output {
     let base = cli.personal.then(|| context.personal());
     let base = base.unwrap_or_else(|| Ok(context.start.clone()));
     let start = base.and_then(|base| entered(&base, &cli.directories));
-    let (tool, notes, view) =
-        crate::describe::grafted(arguments, context, start, view, &mut ran.trace);
+    let (tool, notes, view) = crate::describe::grafted(arguments, context, start, view);
     let printer = Printer { view };
     match &cli.command {
         Command::Commands(command) => crate::describe::commands(printer, &tool, command, notes),
@@ -656,16 +521,10 @@ fn command(
         };
     }
     match command {
-        // `run` takes these before this match: init, answer, completion and skills open
-        // no board, and decide is matched there to keep this function short.
-        Command::Init(_)
-        | Command::Answer(_)
-        | Command::Decide(_)
-        | Command::Commands(_)
-        | Command::Schemas(_)
-        | Command::Completion(_)
-        | Command::Skills(_)
-        | Command::Timing(_) => unreachable!(),
+        // `run` takes these before this match: init and skills open no board.
+        Command::Init(_) | Command::Commands(_) | Command::Schemas(_) | Command::Skills(_) => {
+            unreachable!()
+        }
         Command::Check {
             path,
             healthy,
@@ -691,15 +550,9 @@ fn command(
         Command::Sync(asked) => syncing::run(board, printer, &asked),
         Command::Mount(asked) => mount::run(board, printer, &context.start, asked),
         Command::Repo(asked) => repo::run(board, printer, &context.start, asked),
-        Command::Id(asked) => id::run(board, printer, cache, asked),
-        Command::Upgrade(asked) => upgrade::run(board, context, printer, &asked),
         Command::Refs(asked) => {
             let paths = or_refuse!(at(&asked.paths, "refs"));
             lookup::refs(printer, board, context, &asked, &paths, &behind)
-        }
-        Command::Uri { path, by_id } => {
-            let path = or_refuse!(read(prefix, &path, "uri"));
-            uri::print(board, printer, &path, by_id)
         }
         Command::Query { sql, page } => {
             let budget = Some(render::rows_budget(printer.view.budget()));
@@ -710,9 +563,6 @@ fn command(
             }
         }
         Command::Search(asked) => search::search(board, context, printer, &asked),
-        Command::About(asked) => about::about(board, context, printer, &asked),
-        Command::Where(asked) => placing::place(board, context, printer, &asked),
-        Command::Type(command) => crate::stdin::type_add(command, board, printer, stdin),
         Command::Plugin(command) => crate::plugin::plugin(command, board, context, printer),
         Command::Call { target, capability } => {
             let target = match (target, capability) {
@@ -723,8 +573,6 @@ fn command(
             let calling = (&target, unchosen);
             call(board, context, printer, calling, None, Input::Stdin(stdin))
         }
-        Command::Serve { idle } => crate::ui::serve(board, context, printer, idle),
-        Command::Ui(command) => crate::ui::ui(command, board, context, printer, prefix),
         Command::Ls { paths, page } => {
             let mut paths = or_refuse!(at(&paths, "ls"));
             if paths.is_empty() {
@@ -796,4 +644,30 @@ fn climbed(from: &LogicalPath, text: &str) -> Option<LogicalPath> {
 /// A refusal with the hint for its code.
 pub(crate) fn plain(code: Code, message: &dyn std::fmt::Display) -> Refusal {
     Refusal::new(code, message, &Fields::default())
+}
+
+/// The file `given` names for `name`, put or rm, read from `prefix`, or a
+/// refusal when it ends in `/`, which names a folder. `rm -r` removes a
+/// folder, so with `recursive` a trailing `/` is read as any path's is.
+pub(crate) fn file_path(
+    prefix: Option<&Prefix>,
+    given: &Given,
+    name: &str,
+    recursive: bool,
+) -> Result<LogicalPath, Box<Refusal>> {
+    let Some(folder) = given.0.strip_suffix('/').filter(|_| !recursive) else {
+        return read(prefix, given, name);
+    };
+    let message = format!("{name}'s path {} ends in /, which names a folder", given.0);
+    let hint = if name == "rm" {
+        format!(
+            "leave out the slash to remove a file, or run `board rm -r {folder}` to remove a folder"
+        )
+    } else {
+        format!(
+            "use `--new {}` to add a record in it, or leave out the slash to write a file",
+            given.0
+        )
+    };
+    Err(Box::new(plain(Code::CliUsage, &message).with_hint(hint)))
 }

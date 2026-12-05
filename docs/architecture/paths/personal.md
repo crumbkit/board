@@ -18,7 +18,7 @@ refuses with `board::config::invalid` when the file is not a list of known
 boards, and with `board::config::personal_elsewhere` when `personal` names
 another directory; the hint says to edit `personal` by hand to move it.
 Neither refusal writes anything. It then makes the repository a board as
-`board init` does, and enables tasks, runs, evals, rules, plans, share and
+`board init` does, and enables tasks, runs, evals, rules, plans and
 workflow in that order, as `board plugin enable` does, one commit each. A plugin already
 enabled with the same schemas writes nothing. Last, it sets `personal` to the
 board's root and adds the root to `boards` unless `boards` lists it, keeping

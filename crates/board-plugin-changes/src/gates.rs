@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use board_model::Refusal;
 use board_plugin::shape::Open;
 use regex::Regex;
 use schemars::JsonSchema;
@@ -134,8 +133,6 @@ pub(crate) struct Observed {
     pub(crate) on_planned_unread: Option<String>,
     /// Which rules a `planned-rule-paths` check names the board holds.
     pub(crate) held: BTreeSet<String>,
-    /// The owner's Touch ID approval of `changes.approve` for the change.
-    pub(crate) approval: Approval,
     /// Each revision of the change's plan, oldest first, or Board's refusal
     /// to list them, which a check that counts the owner's approval reads.
     pub(crate) revisions: Result<Vec<Revision>, String>,
@@ -149,41 +146,17 @@ pub(crate) struct Observed {
     pub(crate) amended: Vec<crate::amend::Amended>,
     /// What Board reads at each path an attached conformance difference names as `accepted`.
     pub(crate) accepted: Referenced,
-    /// The attached or accepted answers and decisions the owner signed: each
-    /// that an approved round names with its current digest. Owner checks
-    /// count only these; a signed `changes.approve` counts only through
-    /// `approval`, in the checks `kinds::owners_judged` judges.
+    /// The attached or accepted answers and decisions owner checks count as
+    /// the owner's (`labelled`).
     pub(crate) covered: BTreeSet<String>,
-    /// For each path in `covered`, the records its covering signature binds;
-    /// a typed field counts only for a record bound here.
+    /// For each path in `covered`, the records its typed fields name; a
+    /// typed field counts only for a record named here.
     pub(crate) bound: BTreeMap<String, BTreeSet<String>>,
-    /// Why Board could not read the owner's rounds, which a missing owner
-    /// check's detail names.
-    pub(crate) covered_unread: Option<String>,
-    /// Labelled answers to a `plans/question/v1` no round covers, which waive nothing.
+    /// Labelled answers to a `plans/question/v1`, which waive nothing.
     pub(crate) untyped: BTreeSet<String>,
-    /// Whether the board's signed rounds are on, read with the rounds.
-    pub(crate) signed_rounds: Option<board_ops::signed_rounds::SignedRounds>,
-    /// Whether `changes round` asks nothing for this board's records while
-    /// a sending effect reads it on (`signed_rounds::rounds_ask_nothing`).
-    pub(crate) rounds_ask_nothing: bool,
     /// Whether reports cover each commit of the change, or why its commits
     /// cannot be read, which a `covered` check reads.
     pub(crate) review_covered: Option<Result<crate::covered::Coverage, String>>,
-}
-
-/// What `Host::decided` found of the owner's approval of `changes.approve`
-/// for one revision of the plan: none, the owner's signed approval of that
-/// revision, or Board's refusal to read it. The approval approves only the
-/// revision its statement names and covers no answer for any other check.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) enum Approval {
-    #[default]
-    None,
-    Signed {
-        revision: String,
-    },
-    Unread(Box<Refusal>),
 }
 
 /// One revision of the change's plan: its path, its record as Board holds
@@ -226,17 +199,13 @@ impl Observed {
             on_planned: Vec::new(),
             on_planned_unread: None,
             held: BTreeSet::new(),
-            approval: Approval::None,
             revisions: Ok(Vec::new()),
             after_review: BTreeMap::new(),
             amended: Vec::new(),
             accepted: Referenced::default(),
             covered: BTreeSet::new(),
             bound: BTreeMap::new(),
-            covered_unread: None,
             untyped: BTreeSet::new(),
-            signed_rounds: None,
-            rounds_ask_nothing: false,
             review_covered: None,
         }
     }
@@ -338,7 +307,8 @@ pub(crate) enum Read {
     Approval,
     AfterReview,
     Accepted,
-    /// The owner's signed rounds, which every owner check reads.
+    /// The answers and decisions owner checks count, which every owner
+    /// check reads.
     Covered,
     /// Whether reports cover each commit of the change, for a `covered` check.
     ReviewCovered,
@@ -427,9 +397,7 @@ pub(crate) fn gate(observed: &Observed) -> Vec<Check> {
             code: "changes::prototype::never_lands",
         }];
     }
-    let mut checks = revision::carried::after(observed, interpret(observed, observed.checks()));
-    checks.extend(revision::signed::checks(observed));
-    checks
+    revision::carried::after(observed, interpret(observed, observed.checks()))
 }
 
 /// Each of `checks` whose `when` holds, evaluated by its kind, in order.
@@ -498,7 +466,6 @@ pub(crate) fn interpret(observed: &Observed, checks: &[flow::Check]) -> Vec<Chec
                 let said = remedy::fill(remedy::ANSWER, &values);
                 ("changes::plan::no_answers", Actor::Agent, said)
             };
-            let (detail, said) = owner::stated(observed, each, status, detail, said);
             Some(Check {
                 check: each.id.clone(),
                 code,
@@ -539,7 +506,7 @@ pub(crate) fn not_required(observed: &Observed, checks: &[flow::Check]) -> Vec<S
         .collect()
 }
 
-/// The attached decision the owner signed whose refs name
+/// The attached decision from the owner whose refs name
 /// `<change>#<id>`, or else the owner's attached answer whose chosen option
 /// names it, when the check is waivable.
 fn waived_by<'a>(observed: &'a Observed, each: &flow::Check) -> Option<&'a str> {
@@ -768,9 +735,10 @@ mod covered;
 pub(crate) mod design;
 pub(crate) use design::{mockups, ux_missing};
 pub(crate) mod kinds;
+pub(crate) mod labelled;
 mod owner;
 use owner::owner_check;
-pub(crate) use owner::{option_of, owner_gave, repeated_option, rounds_unread, signed_decisions};
+pub(crate) use owner::{option_of, owner_gave, signed_decisions};
 mod paths;
 pub(crate) mod remedy;
 pub(crate) mod revision;

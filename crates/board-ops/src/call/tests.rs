@@ -508,7 +508,7 @@ fn a_schema_a_newer_board_stamped_is_called_with_a_warning_and_an_older_stamp_is
         (called.warnings.iter()).any(|warning| warning
             .starts_with("board::plugin::schema_newer: ")
             && warning.contains("9.0.0")
-            && warning.contains("board upgrade check")),
+            && warning.contains("install that Board or a later one")),
         "{:?}",
         called.warnings
     );

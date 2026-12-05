@@ -12,46 +12,41 @@ fn check(kind: CheckKind, limit: Limit, amounts: &[usize]) -> Check {
 #[test]
 fn a_passing_line_shows_usage_and_the_largest_parts_first() {
     let report = Report {
-        checks: vec![check(CheckKind::Docs, Limit::AtMost(10), &[2, 5])],
-        rules: Vec::new(),
+        checks: vec![check(CheckKind::Expect, Limit::Exactly(7), &[2, 5])],
     };
     let text = render(&report);
-    assert!(text.starts_with("pass  docs"), "{text}");
-    assert!(text.contains("7 / 10"), "{text}");
+    assert!(text.starts_with("pass  expect"), "{text}");
+    assert!(text.contains("7 = 7"), "{text}");
     assert!(text.contains("f1 5, f0 2"), "{text}");
 }
 
 #[test]
 fn a_failing_line_names_its_code_and_what_to_change() {
     let report = Report {
-        checks: vec![check(CheckKind::DocsIndex, Limit::AtMost(1), &[2])],
-        rules: Vec::new(),
+        checks: vec![check(CheckKind::SourceLines, Limit::AtMost(1), &[2])],
     };
     let text = render(&report);
     assert!(text.starts_with("FAIL"), "{text}");
-    assert!(text.contains("xtask::budget::over_limit"), "{text}");
-    assert!(text.contains("docs_index.max_words"), "{text}");
+    assert!(text.contains("xtask::source::too_long"), "{text}");
+    assert!(text.contains("split the files above"), "{text}");
 }
 
 #[test]
 fn an_expect_count_above_or_below_says_which_way_to_move_it() {
     let above = render(&Report {
         checks: vec![check(CheckKind::Expect, Limit::Exactly(1), &[2])],
-        rules: Vec::new(),
     });
     let below = render(&Report {
         checks: vec![check(CheckKind::Expect, Limit::Exactly(1), &[])],
-        rules: Vec::new(),
     });
-    assert!(above.contains("set expect.count = 2"), "{above}");
-    assert!(below.contains("lower expect.count to 0"), "{below}");
+    assert!(above.contains("set EXPECT_COUNT = 2"), "{above}");
+    assert!(below.contains("lower EXPECT_COUNT to 0"), "{below}");
 }
 
 #[test]
 fn a_long_list_of_parts_is_summarised() {
     let report = Report {
-        checks: vec![check(CheckKind::Docs, Limit::AtMost(100), &[1; 7])],
-        rules: Vec::new(),
+        checks: vec![check(CheckKind::Expect, Limit::Exactly(7), &[1; 7])],
     };
     assert!(render(&report).contains("and 2 more"));
 }

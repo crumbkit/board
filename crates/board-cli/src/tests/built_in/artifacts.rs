@@ -809,20 +809,9 @@ fn state(personal: &Personal) -> Value {
 }
 
 #[test]
-fn agree_asks_the_owner_and_agrees_the_artifact_only_once_the_owner_approves() {
+fn agree_agrees_the_artifact_with_the_decision_it_names() {
     let personal = decided();
-    let (ran, asked) = agree(&personal, "/projects/a/decisions/steps");
-    assert_ne!(ran.code, 0);
-    assert_eq!(asked["code"], "artifacts::agree::asked", "{asked}");
-    let effect = asked["fields"]["effect"].as_str().unwrap();
-    assert_eq!(personal.pending(), [effect]);
-    let hint = asked["recovery"]["text"].as_str().unwrap();
-    assert!(
-        hint.contains(&format!("board answer {effect} approve")),
-        "{hint}"
-    );
     assert_eq!(state(&personal), "shown");
-    personal.answer(effect, "approve");
     let (ran, agreed) = agree(&personal, "/projects/a/decisions/steps");
     assert_eq!(ran.code, 0, "{agreed}");
     assert_eq!(
@@ -837,33 +826,7 @@ fn agree_asks_the_owner_and_agrees_the_artifact_only_once_the_owner_approves() {
 }
 
 #[test]
-fn agree_leaves_the_artifact_unagreed_when_the_owner_refuses() {
-    let personal = decided();
-    let (_, asked) = agree(&personal, "/projects/a/decisions/steps");
-    let effect = asked["fields"]["effect"].as_str().unwrap();
-    personal.answer(effect, "refuse");
-    let (ran, refused) = agree(&personal, "/projects/a/decisions/steps");
-    assert_ne!(ran.code, 0);
-    assert_eq!(refused["code"], "artifacts::agree::refused", "{refused}");
-    assert_eq!(refused["fields"]["effect"], effect);
-    assert_eq!(state(&personal), "shown");
-}
-
-#[test]
-fn an_approval_of_one_decision_does_not_admit_an_agree_with_another() {
-    let personal = decided();
-    let (_, asked) = agree(&personal, "/projects/a/decisions/steps");
-    let approved = asked["fields"]["effect"].as_str().unwrap().to_owned();
-    personal.answer(&approved, "approve");
-    let (ran, other) = agree(&personal, "/projects/a/decisions/other");
-    assert_ne!(ran.code, 0);
-    assert_eq!(other["code"], "artifacts::agree::asked", "{other}");
-    assert_ne!(other["fields"]["effect"], approved.as_str());
-    assert_eq!(state(&personal), "shown");
-}
-
-#[test]
-fn agree_refuses_a_decision_that_is_missing_or_not_a_decision_without_asking_the_owner() {
+fn agree_refuses_a_decision_that_is_missing_or_not_a_decision_and_agrees_with_a_decision() {
     let personal = decided();
     let answer = json!({
         "$type": "plans/answer/v1",
@@ -881,13 +844,13 @@ fn agree_refuses_a_decision_that_is_missing_or_not_a_decision_without_asking_the
         );
         assert_eq!(failure["fields"]["decision"], decision);
     }
-    assert_eq!(personal.pending(), Vec::<String>::new());
-    let (_, asked) = agree(&personal, "/projects/a/decisions/steps");
-    assert_eq!(asked["code"], "artifacts::agree::asked", "{asked}");
+    assert_eq!(state(&personal), "shown");
+    let (ran, agreed) = agree(&personal, "/projects/a/decisions/steps");
+    assert_eq!(ran.code, 0, "{agreed}");
 }
 
 #[test]
-fn agree_refuses_a_superseded_artifact_without_asking_the_owner_and_asks_for_a_shown_one() {
+fn agree_refuses_a_superseded_artifact_and_agrees_a_shown_one() {
     let personal = decided();
     personal.write(
         "artifacts/B.json",
@@ -908,9 +871,8 @@ fn agree_refuses_a_superseded_artifact_without_asking_the_owner_and_asks_for_a_s
     let failure = json(&ran);
     assert_eq!(failure["code"], "artifacts::state::settled", "{failure}");
     assert_eq!(failure["fields"]["path"], "/artifacts/B");
-    assert_eq!(personal.pending(), Vec::<String>::new());
-    let (_, asked) = agree(&personal, "/projects/a/decisions/steps");
-    assert_eq!(asked["code"], "artifacts::agree::asked", "{asked}");
+    let (ran, agreed) = agree(&personal, "/projects/a/decisions/steps");
+    assert_eq!(ran.code, 0, "{agreed}");
 }
 
 /// A mounted board can hold an artifact whose state, and a version whose

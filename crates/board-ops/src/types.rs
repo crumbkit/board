@@ -1,17 +1,19 @@
-//! Writing a type's schema: `board type add`, which adds a type to a board
-//! from its schema (docs/architecture.md, Writes), and the schema writes
-//! `plugin enable` makes.
+//! Writing a type's schema: a schema line in `board put --batch`
+//! (docs/architecture.md, Writes), and the schema writes `plugin enable`
+//! makes.
 
 use board_model::{
     Code, Fields, JsonError, LogicalPath, PathError, RecordType, Refusal, canonical_json,
     parse_json,
 };
-use board_tree::{LOCK_WAIT, Lock, Reader, Resolver, Working, WriteError};
+use board_tree::{Lock, Reader, Resolver, Working, WriteError};
 use board_validate::{Schema, SchemaError};
 use serde_json::Value;
 
 use crate::Board;
-use crate::put::{Expect, Failure, Prepared, PutError, PutReport};
+use crate::put::{Expect, Prepared, PutError};
+#[cfg(test)]
+use crate::put::{Failure, PutReport};
 use crate::verdict::Admitted;
 use crate::version::Version;
 
@@ -22,9 +24,15 @@ impl Board {
     /// unless a symlink holds it. One that differs only in its top-level
     /// `x-board-folder` replaces it, since the folder changes no record's
     /// validity; any other difference is refused, since a changed type is a
-    /// new version.
-    pub fn type_add(&self, record_type: &RecordType, bytes: &[u8]) -> Result<PutReport, TypeError> {
-        let lock = self.repositories().lock(LOCK_WAIT)?;
+    /// new version. Only the tests add a type alone; a put adds one through
+    /// `prepare_type`.
+    #[cfg(test)]
+    pub(crate) fn type_add(
+        &self,
+        record_type: &RecordType,
+        bytes: &[u8],
+    ) -> Result<PutReport, TypeError> {
+        let lock = self.repositories().lock(board_tree::LOCK_WAIT)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let reader = &mut self.repository().reader();
         let (Some(prepared), _) = Self::prepare_type(

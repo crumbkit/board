@@ -65,12 +65,6 @@ pub(super) fn build() -> (Command, Tool) {
 /// The fixture board does not enable tasks, whose sweep needs notes repos
 /// the fixture does not hold.
 const NO_CALL: &str = "the fixture board does not enable the tasks plugin";
-/// A pending effect's id hashes the directory of the board that asked, so
-/// no fixture holds one with the id an example names.
-const NO_ANSWER: &str = "a pending effect's id hashes the asking board's directory, so no fixture holds the example's id";
-/// `serve` runs until it is idle, and `ui open` starts a server and a
-/// browser; board-serve/src/tests.rs and the ui tests here run both.
-const SERVES: &str = "the command starts a server that outlives the example's time limit";
 /// The fixture board has no commit of its own, so that `sync` has a commit
 /// to check out and each `put` makes the first.
 const NO_COMMIT: &str = "the fixture board has no commit of its own, so its sync example checks one out; history.rs in these tests pins log's output on a board with history";
@@ -83,15 +77,7 @@ const LOCAL_ORIGIN: &str = "the fixture board's clone has a local path as its or
 /// No built-in plugin ships starlark code, so `plugin copy` has nothing to
 /// copy; `plugin_starlark.rs` registers a shipped plugin and copies it.
 const NO_SHIPPED_CODE: &str = "no built-in plugin ships starlark code, so the copy refuses; plugin_starlark.rs copies a shipped plugin it registers";
-/// `upgrade check` asks github.com for the newest release, and both name
-/// this machine and today; tests/upgrade.rs here runs them with a fixed
-/// machine and a release cache.
-const UPGRADES: &str = "the command names this machine and today, and check asks github.com for the newest release; tests/upgrade.rs runs both with a fixed machine and a release cache";
 const ALLOW: &[Allow] = &[
-    Allow::example("upgrade check", &[], UPGRADES),
-    Allow::example("upgrade check", &["--json"], UPGRADES),
-    Allow::example("upgrade apply", &[], UPGRADES),
-    Allow::example("upgrade apply", &["--json"], UPGRADES),
     Allow::example("repo add", &["--from", "."], LOCAL_ORIGIN),
     Allow::example("mount add", &["/team", "~/team-board"], NO_HOME),
     Allow::example(
@@ -101,63 +87,12 @@ const ALLOW: &[Allow] = &[
     ),
     Allow::example("log", &["/tasks/a"], NO_COMMIT),
     Allow::example("log", &["/tasks/a", "--limit", "1", "--json"], NO_COMMIT),
-    Allow::example(
-        "answer",
-        &[
-            "4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a",
-            "approve",
-        ],
-        NO_ANSWER,
-    ),
-    Allow::example(
-        "answer",
-        &[
-            "4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a",
-            "refuse",
-            "--reason",
-            "not this week",
-        ],
-        NO_ANSWER,
-    ),
-    Allow::example(
-        "answer",
-        &[
-            "4b2e0c8a9d1f37b6e5a0c2d84f9b1e7a3c6d0f8b2a5e9c1d4f7a0b3e6c9d2f5a",
-            "approve",
-            "--signature",
-            "phone.sig",
-        ],
-        NO_ANSWER,
-    ),
-    Allow::example(
-        "uri",
-        &["/tasks/fix-login"],
-        "the fixture's origin is a temporary directory, so no golden output can pin its URI",
-    ),
-    Allow::example(
-        "timing check",
-        &[],
-        "the check reads the personal board and this machine's timing log, which the fixture does not hold",
-    ),
-    Allow::example(
-        "timing check",
-        &["--record"],
-        "the check reads the personal board and this machine's timing log, which the fixture does not hold",
-    ),
-    Allow::example(
-        "timing check",
-        &["--record", "--session", "local_0a1b-2c3d"],
-        "the check reads the personal board and this machine's timing log, which the fixture does not hold",
-    ),
     Allow::example("plugin copy", &["--name", "tasks"], NO_SHIPPED_CODE),
     Allow::example(
         "plugin copy",
         &["--name", "tasks", "--json"],
         NO_SHIPPED_CODE,
     ),
-    Allow::example("serve", &[], SERVES),
-    Allow::example("serve", &["--idle", "2m"], SERVES),
-    Allow::example("ui open", &["/bindings/review"], SERVES),
     Allow::example("call", &["tasks.available"], NO_CALL),
     Allow::example("call", &["tasks.add"], NO_CALL),
     Allow::example("call", &["--capability", "available"], NO_CALL),
@@ -304,12 +239,12 @@ const LONGEST_PLUGINS: [&str; 10] = [
     "autosync",
     "boundary",
     "changes",
-    "priorities",
-    "requests",
+    "handoff",
+    "projects",
+    "prompts",
     "review",
     "rules",
-    "runs",
-    "share",
+    "workflow",
 ];
 
 /// The suite's pages come from a fixture board with no plugins, so the
@@ -327,7 +262,7 @@ fn the_root_page_fits_its_budget_on_a_board_whose_plugin_line_is_longest() {
     let help = run(arguments, &context, &mut &b""[..], &mut Ran::default());
     assert_eq!(help.code, 0, "{}", text(&help.stderr));
     let page = text(&help.stdout);
-    let line = "Plugins: artifacts, autosync, boundary, changes, priorities, requests and 4 more;";
+    let line = "Plugins: artifacts, autosync, boundary, changes, handoff, projects and 4 more;";
     assert!(page.contains(line), "{page}");
     let bytes = u64::try_from(page.len()).unwrap();
     assert!(
@@ -363,16 +298,6 @@ pub(super) const BUDGETS: Budgets = Budgets::new()
             "search",
             1_700,
             "search shows on one page each part of the query syntax with an example, the ten short type names, what from:me reads, that words match by substring and the order results come in, so a reader can write a query without opening docs/commands/search.md.",
-        ),
-        Budget::new(
-            "decide",
-            1_260,
-            "decide says on one page what the owner's approval, refusal and silence each do, its Effects: line says that it adds, and its global flags line names --no-input, which a program adds to every run.",
-        ),
-        Budget::new(
-            "answer",
-            1_260,
-            "answer says on one page how an approval is signed and checked, its Effects: line says that it is destructive, and its global flags line names --no-input, which a program adds to every run.",
         ),
         Budget::new(
             "plugin",

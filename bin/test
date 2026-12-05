@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Every test gate. Nextest does not run doctests, so they run separately.
 # With no argument it runs every part. CI runs one part per job:
-# `bin/test rust [nextest options]`, `bin/test doc` and `bin/test ui`.
+# `bin/test rust [nextest options]` and `bin/test doc`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 part=${1:-all}
-case $part in all | rust | doc | ui) ;; *) echo "usage: bin/test [rust [nextest options]|doc|ui]" >&2; exit 2 ;; esac
+case $part in all | rust | doc) ;; *) echo "usage: bin/test [rust [nextest options]|doc]" >&2; exit 2 ;; esac
 shift || true
 
 # A test that runs board must give it a cache directory of its own, or its
-# runs write their index and timing log into the developer's ~/.cache. Here
+# runs write their index into the developer's ~/.cache. Here
 # the tests inherit an empty cache directory instead. If board writes there,
 # a test let it inherit the cache, and the gate fails. Other tools, such as
 # mise, may write their own directories there.
@@ -31,10 +31,5 @@ fi
 
 if [ "$part" = all ] || [ "$part" = doc ]; then
   cargo test --workspace --all-features --locked --doc
-fi
-
-# board-ui's stories, each compared with its golden screenshot in both themes.
-if [ "$part" = all ] || [ "$part" = ui ]; then
-  bin/ui-goldens
 fi
 

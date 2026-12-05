@@ -26,7 +26,7 @@
       "type": "string"
     },
     "signature": {
-      "description": "The owner's armored SSH signature of their put of this record\nwithout this field, made with Touch ID by `autosync add`.",
+      "description": "A signature an earlier Board wrote. Board no longer reads it; the\nfield stays so those records remain valid.",
       "type": "string"
     }
   },

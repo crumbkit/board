@@ -7,8 +7,6 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::Instant;
 
-use crate::server::{private_directory, write_private};
-
 /// Writes `bytes` at `file`, readable only by its owner, in a directory only
 /// its owner can enter, renamed into place so a reader never sees it half
 /// written.
@@ -61,8 +59,48 @@ pub fn append_state(file: &Path, line: &str, rotate_above: u64) -> io::Result<()
 }
 
 /// Removes `file`; one already gone is not an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "board-index owns the files a plugin keeps outside every board"
+)]
 pub fn remove_state(file: &Path) -> io::Result<()> {
-    crate::remove_opener(file)
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// A new empty directory in the system's temporary directory, removed when
+/// the value drops, for a process a built-in plugin runs. Soft limit: a
+/// Board that dies on a signal leaves it behind, since it ends before the
+/// value drops; the system's temporary directory is cleaned in time.
+pub fn empty_directory() -> io::Result<tempfile::TempDir> {
+    tempfile::Builder::new().prefix("board-process-").tempdir()
+}
+
+/// Makes `directory` and leaves it enterable only by its owner.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "board-index owns the files a plugin keeps outside every board"
+)]
+fn private_directory(directory: &Path) -> io::Result<&Path> {
+    std::fs::create_dir_all(directory)?;
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    Ok(directory)
+}
+
+/// Writes `bytes` at `file`, readable only by its owner, in a directory only
+/// its owner can enter, renamed into place so a reader never sees it half
+/// written.
+fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    let directory = private_directory(file.parent().unwrap_or(Path::new(".")))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
+    temporary
+        .as_file()
+        .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    temporary.write_all(bytes)?;
+    temporary.persist(file).map_err(|error| error.error)?;
+    Ok(())
 }
 
 /// A new directory whose name starts with `prefix` in `parent`, made only

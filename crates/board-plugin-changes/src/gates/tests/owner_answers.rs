@@ -1,22 +1,18 @@
-//! The owner-approval check counts an answer or a decision only when a
-//! round the owner signed covers it, whatever its `by.person` and
-//! `written_by` claim, and the owner's Touch ID approval of
-//! `changes.approve` for the current plan. Each refusal has an admitted
-//! twin.
+//! The owner-approval check counts an answer or a decision only when it is
+//! labelled the owner's, by its `by.person` or `written_by`. Each refusal
+//! has an admitted twin.
 
-use board_model::{Code, Fields, Refusal};
 use serde_json::json;
 
 use super::{PATH, PERSON, UNMET, answer, approving, given};
-use crate::gates::{Approval, Read, Status, gate, reads};
+use crate::gates::{Read, Status, gate, reads};
 
 /// The status and detail of the fixture change's owner-approval check at
-/// plan, with `records` attached and `approval` read.
-fn approval_with(records: super::Records, approval: Approval) -> (Status, String) {
-    let mut observed = (approving("plan").with(json!({"route": "owner"})))
+/// plan, with `records` attached.
+fn approval_with(records: super::Records) -> (Status, String) {
+    let observed = (approving("plan").with(json!({"route": "owner"})))
         .records(records)
         .observed();
-    observed.approval = approval;
     let found = gate(&observed);
     let check = found
         .into_iter()
@@ -26,58 +22,11 @@ fn approval_with(records: super::Records, approval: Approval) -> (Status, String
 }
 
 #[test]
-fn the_owners_signed_approval_passes_owner_approval_and_no_approval_does_not() {
-    assert_eq!(
-        approval_with(
-            Vec::new(),
-            Approval::Signed {
-                revision: "/changes/t/plans/1".to_owned(),
-            }
-        ),
-        (Status::Pass, String::new())
-    );
-    assert_eq!(
-        approval_with(Vec::new(), Approval::None),
-        (Status::Missing, UNMET.to_owned())
-    );
-}
-
-#[test]
-fn an_approval_board_could_not_read_does_not_pass_and_the_detail_says_why() {
-    let refusal = Refusal::new(
-        Code::SettingsUnsigned,
-        "the signature is bad",
-        &Fields::default(),
-    );
-    assert_eq!(
-        approval_with(Vec::new(), Approval::Unread(Box::new(refusal))),
-        (
-            Status::Missing,
-            format!(
-                "{UNMET}; Board could not read that approval: board::settings::unsigned the \
-                 signature is bad"
-            )
-        )
-    );
-}
-
-#[test]
-fn only_a_check_that_counts_answers_reads_the_signed_approval() {
-    let observed = given("plan").observed();
-    assert!(reads(observed.checks()).contains(&Read::Approval));
-    let built = given("build").observed();
-    assert!(!reads(built.checks()).contains(&Read::Approval));
-}
-
-#[test]
 fn an_answer_naming_a_check_after_the_change_does_not_approve_its_plan_and_the_bare_path_does() {
     let owner = json!({"by": {"person": PERSON}});
-    let anchored = approval_with(
-        answer("/changes/t#design-conformance", "approve", &owner),
-        Approval::None,
-    );
+    let anchored = approval_with(answer("/changes/t#design-conformance", "approve", &owner));
     assert_eq!(anchored, (Status::Missing, UNMET.to_owned()));
-    let bare = approval_with(answer(PATH, "approve", &owner), Approval::None);
+    let bare = approval_with(answer(PATH, "approve", &owner));
     assert_eq!(bare, (Status::Pass, String::new()));
 }
 
@@ -142,39 +91,40 @@ fn an_option_without_the_understanding_checks_path_fails_data_signed_and_names_i
         detail.ends_with(&format!(
             "; the owner's answer /a/1 approves the plan of {PATH} but its refs do not name {}; \
              run the understanding-check skill, then have the owner answer the question `board \
-             changes ask` files and sign the answer with `board changes round`",
+             changes ask` files",
             super::UNDERSTOOD
         )),
         "{detail}"
     );
 }
 
-/// The review's exploit: an approving answer labelled as written through
-/// the owner's pane, or naming the owner in `by.person`, with no round the
-/// owner signed, leaves owner-approval missing; in a signed round it passes.
+/// An approving answer labelled as written through the owner's pane, or
+/// naming the owner in `by.person`, passes owner-approval unsigned, and
+/// its twin that names only a session leaves it missing.
 #[test]
-fn a_labelled_answer_no_round_covers_leaves_owner_approval_missing_and_a_covered_one_passes() {
+fn a_labelled_answer_passes_owner_approval_and_one_naming_only_a_session_does_not() {
     let labels = [
         json!({"by": {"session": "local_1"}, "written_by": "plans/pane-answer"}),
         json!({"by": {"person": PERSON}}),
         json!({"by": {"person": PERSON}, "written_by": "claude-code/ask"}),
     ];
+    let change = |label: &serde_json::Value| {
+        (approving("plan").with(json!({"route": "owner"})))
+            .records(answer(PATH, "approve", label))
+            .labelled()
+    };
     for label in labels {
-        let change = || {
-            (approving("plan").with(json!({"route": "owner"})))
-                .records(answer(PATH, "approve", &label))
-        };
         assert_eq!(
-            change().uncovered().check("owner-approval"),
-            ("missing", UNMET.to_owned()),
-            "{label}"
-        );
-        assert_eq!(
-            change().covered(vec!["/a/1"]).check("owner-approval"),
+            change(&label).check("owner-approval"),
             ("pass", String::new()),
             "{label}"
         );
     }
+    let session = json!({"by": {"session": "local_1"}});
+    assert_eq!(
+        change(&session).check("owner-approval"),
+        ("missing", UNMET.to_owned())
+    );
 }
 
 /// An unlabelled answer counts once a round the owner signed covers it,
@@ -245,32 +195,6 @@ fn every_owner_check_reads_the_rounds_and_a_check_of_the_agents_does_not() {
     assert!(reads(&waivable).contains(&Read::Covered));
 }
 
-/// Why Board could not read the rounds is named in the missing check.
-#[test]
-fn a_missing_owner_approval_names_why_board_could_not_read_the_rounds() {
-    let mut observed = (approving("plan").with(json!({"route": "owner"})))
-        .records(answer(PATH, "approve", &json!({"by": {"person": PERSON}})))
-        .uncovered()
-        .observed();
-    observed.covered_unread = Some("board::query::refused the index is busy".to_owned());
-    let check = (gate(&observed).into_iter())
-        .find(|each| each.check == "owner-approval")
-        .unwrap();
-    assert_eq!(check.status, Status::Missing);
-    assert!(
-        check.detail.ends_with(
-            "; Board could not read the owner's rounds: board::query::refused the index is busy"
-        ),
-        "{}",
-        check.detail
-    );
-}
-
-/// Review D's repeated option id: the question's two options share the id
-/// `approve`, the first about lunch and the second approving the change.
-/// The round's line would show the first, so no owner check reads either:
-/// owner-approval, a waiver and a mockup agreement stay missing though a
-/// round covers the answer. The same question with distinct ids passes.
 #[test]
 fn a_question_that_repeats_an_option_id_approves_nothing_and_its_twin_with_distinct_ids_does() {
     let approves = format!("Approve {PATH} as planned in {PATH}/plans/1.");
@@ -287,16 +211,13 @@ fn a_question_that_repeats_an_option_id_approves_nothing_and_its_twin_with_disti
         ]
     };
     assert_eq!(
-        approval_with(records("approve"), Approval::None),
+        approval_with(records("approve")),
         (Status::Missing, UNMET.to_owned())
     );
     // With distinct ids the answer chose the lunch option, which approves
     // nothing; choosing the approving option passes.
-    assert_eq!(
-        approval_with(records("other"), Approval::None).0,
-        Status::Missing
-    );
+    assert_eq!(approval_with(records("other")).0, Status::Missing);
     let mut chose = records("approve");
     chose[0].1.1["options"][0]["id"] = json!("lunch");
-    assert_eq!(approval_with(chose, Approval::None).0, Status::Pass);
+    assert_eq!(approval_with(chose).0, Status::Pass);
 }

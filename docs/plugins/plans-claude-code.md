@@ -61,11 +61,7 @@ The answer carries `written_by: "plans/pane-answer"`. In the desktop app the
 mod also passes `--session` with this session's id from
 `CLAUDE_CODE_HOST_SESSION_ID`, so the answer's `by` is
 `{"session": <local_ id>}`. Elsewhere no
-`local_` id names the session, so `by` is left out. Answering needs no Touch
-ID; the owner later signs the pane's answers in a round
-(docs/architecture/writes/rounds/README.md). An answer `changes.round`
-refuses alone leaves the queue with a toast, a `not_required` one
-silently.
+`local_` id names the session, so `by` is left out.
 
 The answer is recorded in Board whether or not the asking session hears of
 it. After the write, the mod sends the asking session, and each session in

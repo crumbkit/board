@@ -32,7 +32,7 @@ const SYNC_TIME: Duration = Duration::from_secs(60);
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "RunInput")]
 pub(crate) struct Input {
-    /// Checks each board's signature and origins and prints the range a
+    /// Checks each board's origins and prints the range a
     /// push would scan; fetches, merges, pushes and writes nothing.
     #[serde(default, rename = "dry-run")]
     pub(crate) dry_run: bool,
@@ -231,36 +231,26 @@ impl Round<'_> {
         }
     }
 
-    /// One board's round, and its directory once its record verified.
+    /// One board's round, and its directory once its record reads.
     fn board(&self, name: &str, path: &str, body: &Value) -> (Entry, Option<PathBuf>) {
-        let unsigned = |why: &str| {
-            let message = format!("the record at {path} {why}, so the board was not fetched");
-            self.entry(
-                name,
-                Outcome::Unsigned,
-                Some("autosync::board::unsigned"),
-                message,
-            )
-        };
         let Ok(record) = serde_json::from_value::<BoardRecord>(body.clone()) else {
-            return (unsigned("is not an autosync board record"), None);
+            let message = format!(
+                "the record at {path} is not an autosync board record, so the board was not fetched"
+            );
+            let entry = self.entry(
+                name,
+                Outcome::Invalid,
+                Some("autosync::board::invalid"),
+                message,
+            );
+            return (entry, None);
         };
-        let Some(signature) = &record.signature else {
-            return (unsigned("has no signature"), None);
-        };
-        let mut fields = body.clone();
-        if let Some(object) = fields.as_object_mut() {
-            object.remove("signature");
-        }
-        if let Err(error) = self.host.verify_owner_write(path, &fields, signature) {
-            return (unsigned(&format!("has no good signature: {error}")), None);
-        }
         let directory = self.directory(&record.path);
         let entry = self.checked(name, &directory, &record);
         (entry, Some(directory))
     }
 
-    /// The round of a board whose record verified.
+    /// The round of a board whose record reads.
     fn checked(&self, name: &str, directory: &Path, record: &BoardRecord) -> Entry {
         if !directory.is_dir() {
             let message = format!("{} is not a directory", directory.display());
@@ -316,11 +306,11 @@ impl Round<'_> {
             git(self.host, directory, &["rev-list", "--count", &range]).filter(origin::Ran::ok);
         let message = match counted {
             Some(ran) => format!(
-                "signature and origins check; a push would scan {} commits, {range}",
+                "origins check; a push would scan {} commits, {range}",
                 ran.stdout.trim()
             ),
-            None => "signature and origins check; the remote branch is not fetched yet, so a \
-                     push would scan every commit"
+            None => "origins check; the remote branch is not fetched yet, so a push would scan \
+                     every commit"
                 .to_owned(),
         };
         self.entry(name, Outcome::Checked, None, message)

@@ -446,17 +446,22 @@ fn writing(starts: &mut Starts, fixture: &RuntimePlace) {
     for (code, line, admitted) in pairs {
         starts.pair(&own, code, line, admitted);
     }
-    let schema = starts.seed().stdin(r#"{"type": "array"}"#);
-    let (line, admitted) = ("type add lr/project/v1", "type add lr/project/v2");
-    starts.pair(&schema, Code::SchemaDiffers, line, admitted);
+    // Under `BOARD_PLUGIN` only a person runs `plugin enable`.
+    let plugged = starts.seed().env("BOARD_PLUGIN", "tasks");
+    starts.variable(
+        &plugged,
+        Code::SettingsFromPlugin,
+        "plugin enable tasks",
+        "BOARD_PLUGIN",
+    );
 }
 
-/// Puts and type adds the seed board refuses, none of whose hints writes.
+/// Puts the seed board refuses, none of whose hints writes.
 fn refused_puts(starts: &mut Starts, fixture: &RuntimePlace) {
     let task = |fields: &str| format!(r#"{{"$type": "lr/task/v1", "title": "t"{fields}}}"#);
     let project = r#"{"$type": "lr/project/v1"}"#;
     let new = "put /projects/new";
-    let puts: [(Code, &str, &str); 16] = [
+    let puts: [(Code, &str, &str); 15] = [
         (Code::PutNul, "put /notes/n.md --file", "a\0b"),
         (Code::PathCaseCollision, "put /projects/P", project),
         (Code::PutNotAFile, "put /projects/p --file", project),
@@ -484,26 +489,14 @@ fn refused_puts(starts: &mut Starts, fixture: &RuntimePlace) {
             "put --batch",
             &format!("{}\n{{\n", task("")),
         ),
-        (
-            Code::UiUnknownKind,
-            new,
-            r#"{"$type": "ui/view/v1", "slots": [{"name": "s", "kind": "chart"}]}"#,
-        ),
     ];
     for (code, line, stdin) in puts {
         let place = fixture.clone().stdin(stdin);
         starts.add(&place, code, line);
     }
-    starts.add(fixture, Code::UiNotABinding, "ui open /projects/p");
-    starts.untwinned(
-        fixture,
-        Code::UiNotABinding,
-        "ui open /projects/p",
-        NOT_A_BINDING,
-    );
-    let schema = fixture.clone().stdin(r#"{"type": "array"}"#);
-    starts.add(&schema, Code::SchemaDiffers, "type add lr/project/v1");
-    starts.add(&schema, Code::SchemaInvalid, "type add board/note/v1");
+    // Under `BOARD_PLUGIN` only a person runs `plugin enable`.
+    let plugged = fixture.clone().env("BOARD_PLUGIN", "tasks");
+    starts.add(&plugged, Code::SettingsFromPlugin, "plugin enable tasks");
 }
 
 /// Directories Board cannot open a board in, a new one for each command,
@@ -1014,105 +1007,6 @@ fn known_boards(starts: &mut Starts) {
     );
 }
 
-/// Effects a plugin asks for: a decide the owner has not answered or
-/// refused, answers to pending effects in the personal board, a decide
-/// when no personal board is named or the known boards file cannot be read,
-/// and a decide shown content it cannot show.
-fn effects(starts: &mut Starts) {
-    let board = board();
-    identified(&board)
-        .write("empty.sig", Item::File(""))
-        .write("list.txt", Item::File("[]"))
-        .write("open.txt", Item::File("{"))
-        .write("latin1.txt", Item::Bytes(b"caf\xe9"));
-    let effect = |board: &str, plugin: &str, op: &str, path: &str| {
-        let effect = board_model::Effect::new(
-            board.to_owned(),
-            plugin.parse().unwrap(),
-            op.to_owned(),
-            path.to_owned(),
-        );
-        (effect.id(), serde_json::to_string(&effect).unwrap())
-    };
-    // An answer removes its pending effect, so each admitted answer has its
-    // own.
-    let personal = enabling("");
-    let [exact, plugged, unsigned] = ["/x", "/v", "/u"].map(|path| {
-        let (id, text) = effect("/b", "tasks", "put", path);
-        personal.write(&format!("effects/pending/{id}.json"), Item::File(&text));
-        id
-    });
-    // The owner refused the plugin's comment on /r in this board.
-    let root = board.workdir().canonicalize().unwrap();
-    let (refused, _) = effect(&root.display().to_string(), "tasks", "review.comment", "/r");
-    let seen = json!({"$type": "board/seen/v1", "effect": format!("sha256:{refused}"), "answer": "refuse"});
-    personal.write(
-        &format!("effects/seen/{refused}.json"),
-        Item::File(&seen.to_string()),
-    );
-    let xdg = Scenario::new();
-    let known = json!({"boards": [personal.path()], "personal": personal.path()});
-    xdg.write(
-        "xdg/config/board/config.json",
-        Item::File(&known.to_string()),
-    );
-    let answering = starts.keep(board).xdg(xdg.workdir().join("xdg"));
-    let place = answering.clone().env("BOARD_PLUGIN", "tasks");
-    let unnamed = place.clone().xdg_option(None);
-    let broken = Scenario::new();
-    broken.write("xdg/config/board/config.json", Item::File("{"));
-    let unreadable = place.clone().xdg(broken.workdir().join("xdg"));
-    // Each message names the pending effect's id, so neither starts a chain.
-    for (code, line) in [
-        (
-            Code::SettingsAsked,
-            "decide --capability review.comment --path /y",
-        ),
-        (
-            Code::SettingsRefused,
-            "decide --capability review.comment --path /r",
-        ),
-    ] {
-        starts.variable(&place, code, line, "BOARD_PLUGIN");
-    }
-    // A debug build runs no signer, but these runs take the allowed signers
-    // file from the passwd home, which is the developer's. So the only
-    // approval here gives an empty signature file, and only a refusal is
-    // admitted.
-    let unknown = format!("answer {} refuse", "0".repeat(64));
-    starts.add(&answering, Code::SettingsNotFound, &unknown);
-    let admitted = format!("answer {exact} refuse");
-    starts.pair(&answering, Code::SettingsNotFound, &unknown, &admitted);
-    let approving = format!("answer {unsigned} approve --signature empty.sig");
-    starts.add(&answering, Code::SettingsUnsigned, &approving);
-    starts.untwinned(&answering, Code::SettingsUnsigned, &approving, UNSIGNED);
-    let line = format!("answer {plugged} refuse");
-    starts.add(&place, Code::SettingsFromPlugin, &line);
-    starts.variable(&place, Code::SettingsFromPlugin, &line, "BOARD_PLUGIN");
-    let line = "decide --capability review.comment --path /y";
-    starts.add(&unnamed, Code::SettingsNoPersonal, line);
-    starts.variable(&unnamed, Code::SettingsNoPersonal, line, "BOARD_PLUGIN");
-    starts.add(&unreadable, Code::ConfigInvalid, line);
-    starts.variable(&unreadable, Code::ConfigInvalid, line, "BOARD_PLUGIN");
-    for (code, refused, admitted) in [
-        (Code::CliUsage, "--text missing.txt", "--text list.txt"),
-        (
-            Code::RecordNotARecord,
-            "--record list.txt",
-            "--text list.txt",
-        ),
-        (Code::JsonParse, "--record open.txt", "--text open.txt"),
-        (Code::JsonNotUtf8, "--text latin1.txt", "--text list.txt"),
-    ] {
-        let (refused, admitted) = (format!("{line} {refused}"), format!("{line} {admitted}"));
-        starts.add(&answering, code, &refused);
-        starts.pair(&answering, code, &refused, &admitted);
-    }
-    starts
-        .kept
-        .extend([personal, xdg, broken].map(|kept| Box::new(kept) as Box<dyn std::any::Any>));
-}
-
 /// `skills install` into a directory with a folder that is not Board's at a
 /// skill's name, and into a file, each in a home of its own, since the
 /// admitted twin writes there.
@@ -1155,7 +1049,6 @@ fn starts(twins: bool) -> Starts {
     at_commits(&mut starts);
     known_boards(&mut starts);
     uris(&mut starts);
-    effects(&mut starts);
     syncing(&mut starts);
     installing_skills(&mut starts);
     adding_repositories(&mut starts);
@@ -1243,8 +1136,8 @@ const NO_ORIGIN: &str = "the clone's git config, which no word of the line names
 const URI_AMBIGUOUS: &str = "the known boards file, which no word of the line names, lists two clones of one remote; two_known_boards_with_one_remote_are_ambiguous_for_a_uri_and_one_is_admitted in board-ops/src/known/tests.rs pairs the code";
 
 /// URIs read from an unrelated repository: one whose remote no known board
-/// has, one two known boards have, a malformed one and one given to `rm`,
-/// and `uri` in a board with no origin.
+/// has, one two known boards have, a malformed one,
+/// and a URI given to `rm`.
 fn uris(starts: &mut Starts) {
     let originated = |url: &str| {
         let board = enabling("");
@@ -1255,7 +1148,6 @@ fn uris(starts: &mut Starts) {
     };
     let team = originated("git@github.com:acme/team-board.git");
     let twin = originated("https://github.com/acme/team-board.git");
-    let alone = enabling("");
     let elsewhere = Scenario::new();
     let config = |boards: &[&Scenario]| {
         let xdg = Scenario::new();
@@ -1285,23 +1177,15 @@ fn uris(starts: &mut Starts) {
     let place = at(elsewhere.workdir(), &two);
     starts.add(&place, Code::UriAmbiguous, uri);
     starts.untwinned(&place, Code::UriAmbiguous, uri, URI_AMBIGUOUS);
-    let place = at(alone.workdir(), &one);
-    starts.add(&place, Code::UriNoRemote, "uri /projects/p");
-    let line = |dir: &Path| format!("-C {} uri /projects/p", dir.display());
-    let (refused, admitted) = (line(alone.workdir()), line(team.workdir()));
-    starts.pair(&place, Code::UriNoRemote, &refused, &admitted);
     starts
         .shared
         .extend([team.workdir().to_path_buf(), twin.workdir().to_path_buf()]);
     starts.kept.extend(
-        [team, twin, alone, elsewhere, one, two]
-            .map(|kept| Box::new(kept) as Box<dyn std::any::Any>),
+        [team, twin, elsewhere, one, two].map(|kept| Box::new(kept) as Box<dyn std::any::Any>),
     );
 }
 
-/// A board's own id: a put of the configuration that drops it, and `uri
-/// --by-id` in a board that holds none, each on a board of its own because
-/// the hints write an id.
+/// A board's own id: a put of the configuration that drops it.
 fn board_ids(starts: &mut Starts) {
     let config = |min_board: &str| {
         format!(r#"{{"$type": "board/config/v1", "plugins": [], "min_board": {min_board}}}"#)
@@ -1317,16 +1201,6 @@ fn board_ids(starts: &mut Starts) {
     let line = "put /.board/board";
     starts.add(&dropped, Code::ConfigBoardIdChanged, line);
     starts.untwinned(&dropped, Code::ConfigBoardIdChanged, line, BOARD_ID_DROPPED);
-    let (held, none) = (holding(), enabling(""));
-    let line = |board: &Scenario| {
-        let dir = board.workdir().display();
-        format!("-C {dir} uri --by-id /projects/p")
-    };
-    let (refused, admitted) = (line(&none), line(&held));
-    starts.kept.push(Box::new(held));
-    let none = starts.keep(none);
-    starts.add(&none, Code::UriNoBoardId, "uri --by-id /projects/p");
-    starts.pair(&none, Code::UriNoBoardId, &refused, &admitted);
 }
 
 /// Why `config::board_id_changed` has no twin here.
@@ -1353,14 +1227,12 @@ const ALLOW: &[Allow] = &[
 
 /// Why each code without a twin has none.
 const ALIAS_CONFLICT: &str = "an alias is no command of Board's own tree, so the refused line runs no command and a twin one word apart runs none either; an_alias_two_enabled_plugins_share_is_refused_and_one_alone_runs in board-cli/src/tests/aliases.rs pairs the code with the same line on a board enabling one of the two";
-const NOT_A_BINDING: &str = "the admitted twin would start a server and a browser; a_page_for_a_record_that_is_not_a_binding_is_refused_and_one_for_a_binding_is_drawn in board-ops/src/ui/tests.rs pairs the code";
 const PUT_FAILED: &str = "init fails because a directory stands where board.json goes, and no word of the line names that; init_refuses_a_directory_where_board_json_goes_and_admits_a_file in board-ops/src/init/tests.rs pairs the code";
 const PUT_INVALID: &str = "the record on stdin has no $type, and no word of the line names the record; input_that_is_not_one_object_with_a_type_is_refused_and_its_twin_is_admitted in board-ops/src/put/tests.rs pairs the code";
 const PUT_NUL: &str = "the text on stdin holds NUL, and no word of the line names the text; a_text_holding_nul_is_refused_naming_its_offset_and_the_same_text_without_it_is_admitted in board-ops/src/put/tests/file.rs pairs the code";
 const PUT_LOCKED: &str = "a merge is under way in the repository, and no word of the line names that; a_commit_during_a_merge_or_rebase_is_refused_and_a_clean_one_is_admitted in board-tree/src/tests/commits.rs pairs the code";
 const NOT_ANCESTOR: &str = "the mounted repository's HEAD does not descend from the pin, and no word of the line names that; a_mounted_head_that_does_not_descend_from_the_pin_is_refused_and_one_that_does_is_admitted in board-ops/src/put/tests/through.rs pairs the code";
 const MOUNT_STALE: &str = "the record changed in the mounted repository since the pin, and no word of the line names that; a_record_changed_in_the_mounted_repository_since_the_pin_is_refused_and_an_unchanged_one_is_admitted in board-ops/src/put/tests/through.rs pairs the code";
-const UNSIGNED: &str = "a good signature needs a key the developer's allowed signers file lists, and these runs must not reach their signer; the approving_with_ tests in board-cli/src/tests/known.rs pair the code with a test key";
 const SCHEMA_MISSING: &str = "the board lacks an enabled plugin's schema, and no word of the line names the board's files; an_enabled_plugin_whose_schema_is_missing_is_degraded_and_one_holding_it_is_not in board-ops/src/plugins/tests.rs pairs the code";
 
 /// Board's codes, as crumbkit's, and why each one that no command line in
@@ -1372,10 +1244,6 @@ fn declared() -> (Vec<crumbkit::Code<'static>>, Vec<Unprovoked<'static>>) {
     (codes, unprovoked.collect())
 }
 
-/// Why the chains start from no line that gives `settings::asked` or
-/// `settings::refused`, though a twin gives each.
-const NAMES_AN_ID: &str = "its message names the pending effect's id, which hashes the board's temporary directory, so a golden chain cannot pin it; an_approved_effect_admits_the_same_decide_and_a_refused_one_is_refused_naming_it in board-ops/src/effects/tests.rs answers the effect the hint names and decides again";
-
 /// Follows the hints from `starts`, which must provoke each declared code
 /// that a test can, pins the chains in `GOLDENS`, and returns each `board
 /// check` a hint says to run after a fix.
@@ -1385,10 +1253,7 @@ fn recover(starts: &[Failing<'_>]) -> BTreeSet<String> {
         .env(ENV)
         .allow(ALLOW)
         .failure_reader(&reader);
-    let (codes, mut unprovoked) = declared();
-    for code in [Code::SettingsAsked, Code::SettingsRefused] {
-        unprovoked.push(Unprovoked::new(crumbkit_code(code), NAMES_AN_ID));
-    }
+    let (codes, unprovoked) = declared();
 
     let recoveries = Recoveries::new(examples, &codes)
         .starts(starts)

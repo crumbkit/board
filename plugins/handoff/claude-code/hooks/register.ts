@@ -13,12 +13,10 @@ type Reading = { context: { tokens?: number }; rateLimits: readonly { kind: stri
 type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: string }
 type Session = { cwd: string; asked: string[]; status: 'asked' | 'handed-off'; line?: string }
 
-// Used when the board gives no value; the calibrated values replace them.
+// The limits every session uses.
 export const DEFAULTS: Limits = { contextTokens: 280_000, usage: 85 }
 // The key a context crossing is asked under. 0.1.1 and earlier used `context` for a share of the window, which load() drops.
 const CONTEXT = 'context-tokens'
-// One `params.get` takes about 0.36 seconds, too slow for every turn, so the values are read again only once this old.
-const PARAMS_MS = 5 * 60_000
 const POLL_MS = 30_000
 // A trigger whose window gave no reset time stops telling sessions after the longest window.
 const NO_RESET_MS = 5 * 3_600_000
@@ -67,10 +65,6 @@ type Mem = {
   id: string | undefined
   loading: Promise<void> | undefined
   polling: boolean
-  /** The limits in force and when they were read; read again once older than PARAMS_MS. */
-  limits: { value: Promise<Limits>; at: number } | undefined
-  /** Whether the session was told that the params are unreadable; it is told once. */
-  paramsLogged: boolean
   /** The session's own latest reading of each usage window kind: its percentUsed and when it was measured, held in memory only. */
   usage: Map<string, { percent: number; at: number }>
   cwd: string
@@ -90,40 +84,6 @@ async function readJson<T>($: EngineInterface, path: string): Promise<T | undefi
   } catch {
     return undefined
   }
-}
-
-async function readParam($: EngineInterface, name: string): Promise<number | undefined> {
-  try {
-    const ran = await $.process.run(['board', '--personal', '--json', 'call', 'params.get', '--name', name])
-    const value = Number(JSON.parse(ran.stdout)?.data?.output?.value)
-    if (ran.exitCode === 0 && Number.isFinite(value) && value > 0) return value
-  } catch {
-    // fall through to the default
-  }
-  return undefined
-}
-
-// Reads the calibrated values again once the copy is over PARAMS_MS old, so a changed value reaches a running session
-// without a restart; the defaults stand in for one the board lacks.
-// A value that cannot be read keeps the last one read, and the default stands in only before any was read.
-async function loadLimits($: EngineInterface, mem: Mem): Promise<Limits> {
-  const now = await $.clock.now()
-  if (mem.limits === undefined || now - mem.limits.at > PARAMS_MS) {
-    const last = mem.limits?.value ?? Promise.resolve(DEFAULTS)
-    mem.limits = {
-      at: now,
-      value: (async () => {
-        const [contextTokens, usage] = await Promise.all([readParam($, 'handoff-context-tokens'), readParam($, 'handoff-usage-share')])
-        const before = await last
-        if ((contextTokens === undefined || usage === undefined) && !mem.paramsLogged) {
-          mem.paramsLogged = true
-          $.ui.log(`handoff: params unreadable, using ${count(before.contextTokens)} context tokens and ${before.usage}% usage`)
-        }
-        return { contextTokens: contextTokens ?? before.contextTokens, usage: usage ?? before.usage }
-      })(),
-    }
-  }
-  return mem.limits.value
 }
 
 async function save($: EngineInterface, mem: Mem) {
@@ -207,8 +167,6 @@ export const register: Register = (on) => {
     id: undefined,
     loading: undefined,
     polling: false,
-    limits: undefined,
-    paramsLogged: false,
     usage: new Map(),
     cwd: '',
     asked: new Set(),
@@ -234,7 +192,7 @@ export const register: Register = (on) => {
       // is stale for it. Its next reading at or over the share tells it and writes a fresh trigger. A reading older than
       // the trigger, as an idle session's is, does not hold the trigger back.
       const own = mem.usage.get(kindOf(trigger.key))
-      if (own !== undefined && own.at > Date.parse(trigger.at) && own.percent < (await loadLimits($, mem)).usage) return
+      if (own !== undefined && own.at > Date.parse(trigger.at) && own.percent < DEFAULTS.usage) return
       await ask($, mem, [{ key: trigger.key, why: trigger.why }])
     })
     return next(e)
@@ -242,7 +200,7 @@ export const register: Register = (on) => {
 
   on('session.measure', async ($, e, next) => {
     await sync($, mem)
-    const limits = await loadLimits($, mem)
+    const limits = DEFAULTS
     const now = await $.clock.now()
     for (const w of e.rateLimits) mem.usage.set(w.kind, { percent: w.percentUsed, at: now })
     // Claude Code leaves `context.tokens` out only before the session has used any input tokens, such as just after

@@ -25,7 +25,6 @@ plugin's own code carries.
 | `columns` | object of string arrays | `query::invalid` for a missing column | each table or view the statement names, mapped to its columns; `{}` when it names none |
 | `found` | string or null | `put::stale` | the blob the path holds, or `null` for nothing |
 | `target` | string | a `symlink` code | the symlink's text, cut to 100 characters and its length when longer, with backslashes and the characters a logical path may not hold escaped |
-| `effect` | string | `settings::asked`, `settings::refused` | the pending effect's id, which `board answer` takes |
 | `var` | string | `put::folder_unfilled`, `put::var_unused` | the placeholder, or the `--var` |
 | `offset` | number | `put::nul` | the byte offset of the first NUL in the text, which the hint names |
 | `refusals` | array of objects | `put::invalid` and `put::stale` for a batch | each refused line, in order, with its `line` (from 1), `code`, `message` and, when it names any, its own `fields` |

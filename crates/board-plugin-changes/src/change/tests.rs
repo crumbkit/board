@@ -93,15 +93,6 @@ impl Host for Stopping {
         unreachable!("referenced opens no other board")
     }
 
-    fn decide(
-        &self,
-        _op: &str,
-        _path: &LogicalPath,
-        _shown: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
-        unreachable!("referenced asks the owner nothing")
-    }
-
     fn sync(
         &self,
         _: bool,

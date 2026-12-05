@@ -1,7 +1,6 @@
 //! The manifest parses as Board reads it, the committed schema is what the
-//! record struct generates, only a record the owner signed is trusted, a
-//! run refuses while another holds the lock, `add` writes only a signed
-//! record, and the agent's plist and launchctl calls. The rounds over real
+//! record struct generates, a run refuses while another holds the lock,
+//! `add` writes the record, and the agent's plist and launchctl calls. The rounds over real
 //! boards, git and gitleaks are in board-cli's
 //! `src/tests/built_in/autosync.rs`.
 
@@ -12,9 +11,9 @@ use std::time::{Duration, SystemTime};
 
 use board_model::{LogicalPath, Refusal, canonical_json};
 use board_ops::{
-    Absent, DecideReport, Elsewhere, GetReport, Limit, MountError, MountUpdateReport,
-    OwnerWriteError, PutError, PutReport, QueryError, QueryReport, ReadError, RefsError,
-    RefsReport, Run, Settings, Shown, SyncError, Synced, Variables,
+    Absent, Elsewhere, GetReport, Limit, MountError, MountUpdateReport, PutError, PutReport,
+    QueryError, QueryReport, ReadError, RefsError, RefsReport, Run, Settings, SyncError, Synced,
+    Variables,
 };
 use board_plugin::child::{Exited, ProcessError};
 use serde_json::json;
@@ -70,15 +69,10 @@ fn the_manifest_parses_as_a_built_in_one_and_describes_the_plugin_with_the_skill
 
 /// A host over nothing but a home directory: its queries answer `rows`,
 /// its puts are recorded, its processes are recorded, `launchctl
-/// bootstrap` exits with `bootstrap` and every other `launchctl` with 0,
-/// and it signs and verifies as a stand-in signer when it has one.
-/// The stand-in's signature names the signer, the path and the record, so
-/// the tests check what the plugin asks to sign and verify; real signing
-/// is tested in board-ops' effects module and through the binary.
+/// bootstrap` exits with `bootstrap` and every other `launchctl` with 0.
 struct Mac {
     home: tempfile::TempDir,
     settings: Settings,
-    signer: Option<&'static str>,
     rows: Vec<Vec<Value>>,
     puts: RefCell<Vec<Value>>,
     runs: RefCell<Vec<String>>,
@@ -109,7 +103,6 @@ impl Mac {
         Self {
             home,
             settings,
-            signer: Some(OWNER),
             rows: Vec::new(),
             puts: RefCell::default(),
             runs: RefCell::default(),
@@ -123,17 +116,7 @@ impl Mac {
     fn call(&self, capability: &str, input: Value) -> Result<Value, PluginError> {
         Autosync.call(self, &capability.parse().unwrap(), input)
     }
-
-    /// The stand-in signature by `signer` of the owner's put of `record`
-    /// at `path`.
-    fn signed(signer: &str, path: &str, record: &Value) -> String {
-        let record = canonical_json(record);
-        format!("{signer} {path} {}", record.as_str())
-    }
 }
-
-/// The signer the stand-in host trusts.
-const OWNER: &str = "owner";
 
 impl Host for Mac {
     fn query(&self, sql: &str, _: Limit) -> Result<QueryReport, QueryError> {
@@ -182,14 +165,6 @@ impl Host for Mac {
     }
     fn board(&self, _: &Elsewhere) -> Result<Box<dyn Host + '_>, Box<Refusal>> {
         panic!("a board on this host is never reached")
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        panic!("autosync asks for no approval")
     }
     fn sync(&self, _: bool, _: Duration) -> Result<Synced, SyncError> {
         panic!("autosync syncs only guarded")
@@ -240,23 +215,6 @@ impl Host for Mac {
             source: std::io::Error::from(std::io::ErrorKind::NotFound),
         })
     }
-    fn sign_owner_write(&self, path: &str, record: &Value) -> Result<String, OwnerWriteError> {
-        let signer = self.signer.ok_or(OwnerWriteError::NoSigner)?;
-        Ok(Self::signed(signer, path, record))
-    }
-    fn verify_owner_write(
-        &self,
-        path: &str,
-        record: &Value,
-        signature: &str,
-    ) -> Result<(), OwnerWriteError> {
-        let signer = self.signer.ok_or(OwnerWriteError::NoneNamed)?;
-        if signature == Self::signed(signer, path, record) {
-            Ok(())
-        } else {
-            Err(OwnerWriteError::NotOffered)
-        }
-    }
 }
 
 #[test]
@@ -271,8 +229,8 @@ fn a_run_while_another_holds_the_lock_is_refused_at_once_and_one_after_it_runs()
     assert_eq!(ran["boards"], json!([]));
 }
 
-/// A record for a board whose directory is missing, so a record whose
-/// signature verifies goes on to be refused as missing.
+/// A record for a board whose directory is missing, so a record that reads
+/// goes on to be refused as missing.
 fn record() -> Value {
     json!({"$type": "autosync/board/v1", "path": "/nowhere/at/all", "origins": ["/nowhere/remote"]})
 }
@@ -289,41 +247,22 @@ fn outcomes(mac: &Mac) -> Vec<(String, String)> {
 }
 
 #[test]
-fn only_a_record_the_owner_signed_for_its_own_path_is_trusted() {
+fn a_record_that_reads_is_checked_and_one_that_does_not_is_invalid_and_never_fetched() {
     let mut mac = Mac::new();
-    let owner = OWNER;
-    let stranger = "stranger";
     let at = |name: &str| format!("/autosync/boards/{name}");
-    let with = |mut record: Value, signature: String| {
-        record["signature"] = json!(signature);
-        record
-    };
-    let signed = with(record(), Mac::signed(owner, &at("signed"), &record()));
-    let mut edited = with(record(), Mac::signed(owner, &at("edited"), &record()));
-    edited["origins"] = json!(["git@evil.example:o/r.git"]);
-    let copied = with(record(), Mac::signed(owner, &at("signed"), &record()));
-    let theirs = with(record(), Mac::signed(stranger, &at("theirs"), &record()));
-    mac.rows = [
-        ("signed", signed),
-        ("unsigned", record()),
-        ("edited", edited),
-        ("copied", copied),
-        ("theirs", theirs),
-    ]
-    .into_iter()
-    .map(|(name, body)| vec![json!(at(name)), body])
-    .collect();
+    let mut unread = record();
+    unread["origins"] = json!("not a list");
+    mac.rows = [("reads", record()), ("unread", unread)]
+        .into_iter()
+        .map(|(name, body)| vec![json!(at(name)), body])
+        .collect();
     let mut found = outcomes(&mac);
     found.sort();
-    let unsigned = "autosync::board::unsigned".to_owned();
     assert_eq!(
         found,
         [
-            ("copied".to_owned(), unsigned.clone()),
-            ("edited".to_owned(), unsigned.clone()),
-            ("signed".to_owned(), "autosync::board::missing".to_owned()),
-            ("theirs".to_owned(), unsigned.clone()),
-            ("unsigned".to_owned(), unsigned),
+            ("reads".to_owned(), "autosync::board::missing".to_owned()),
+            ("unread".to_owned(), "autosync::board::invalid".to_owned()),
         ]
     );
     let git: Vec<String> = (mac.runs.borrow().iter())
@@ -334,25 +273,15 @@ fn only_a_record_the_owner_signed_for_its_own_path_is_trusted() {
 }
 
 #[test]
-fn add_without_a_signer_writes_nothing_and_with_one_writes_the_signed_record() {
+fn add_writes_the_record_at_its_name_with_no_signature() {
     let input = json!({"name": "team", "path": "~/team", "origin": "git@example.com:t/b.git"});
-    let mut mac = Mac::new();
-    mac.signer = None;
-    let refused = mac.call("add", input.clone()).unwrap_err();
-    assert_eq!(refused.code, "autosync::sign::no_signer");
-    assert_eq!(*mac.puts.borrow(), Vec::<Value>::new());
     let mac = Mac::new();
     let added = mac.call("add", input).unwrap();
     assert_eq!(added["path"], "/autosync/boards/team");
     let put = mac.puts.borrow()[0].clone();
-    let mut record = put["record"].clone();
-    let signature = record.as_object_mut().unwrap().remove("signature").unwrap();
-    mac.verify_owner_write(
-        "/autosync/boards/team",
-        &record,
-        signature.as_str().unwrap(),
-    )
-    .unwrap();
+    assert_eq!(put["path"], "/autosync/boards/team");
+    assert_eq!(put["record"]["$type"], "autosync/board/v1");
+    assert_eq!(put["record"].get("signature"), None);
 }
 
 #[test]

@@ -259,15 +259,6 @@ impl Host for Real {
         panic!("the URL rule opens no board")
     }
 
-    fn decide(
-        &self,
-        _op: &str,
-        _path: &board_model::LogicalPath,
-        _shown: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<board_model::Refusal>> {
-        panic!("the URL rule asks the owner nothing")
-    }
-
     fn sync(
         &self,
         _: bool,

@@ -11,8 +11,8 @@ commit, never uncommitted edits. Run from a board's own tree, such as a
 clone of a board, it reads that tree through the known board that mounts
 its repository, as from any mounted clone. Run from a board's own tree no
 known board mounts, from a clone matched only by origin or a repo record,
-from a checkout whose HEAD names no commit, or with `--personal`, `init`,
-`answer`, `serve`, `ui` or a process plugin's capability, it is refused with
+from a checkout whose HEAD names no commit, or with `--personal`, `init`
+or a process plugin's capability, it is refused with
 `board::cli::usage`, and the hint says what to run instead. Only built-in
 plugins run under it, because a process plugin's own `board` runs would read
 the pins. Two pointers that mount the repository are refused with

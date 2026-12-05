@@ -5,8 +5,7 @@ A Board plugin for code review, built into Board as
 `review.run` gives the brief and the diff to an agent that has not seen the
 change, and records what it found as a report. A brief can instead name a
 record pinned by its blob, such as a plan, and the agent reviews that record.
-`review.post` comments a report on a pull request once the owner approves the
-comment. `review.covered` checks that a committed report covers a pull
+`review.post` comments a report on a pull request. `review.covered` checks that a committed report covers a pull
 request's commits, so CI can require a review of each pull request, or that
 the reports a change attaches cover the commits of the repository it changes.
 
@@ -133,8 +132,8 @@ subagent, and commit it.
 - `--pr` is the pull request's full URL, `https://github.com/<owner>/<repo>/pull/<n>`.
 - Reads the report from the board's own tree. A report that is not there,
   or that its schema refuses, fails with `review::report::not_found` before
-  anything is asked.
-- Skips a report whose `source` is set, without asking or posting, and
+  gh runs.
+- Skips a report whose `source` is set, without posting, and
   returns that URL as `comment` with `posted: false`. A posted report, or
   one recorded from a GitHub review, has one. A report is posted once, to
   the pull request its `source` names.
@@ -143,21 +142,12 @@ subagent, and commit it.
   and the report it follows. A footer names the report and the pull request.
   Every `@` is followed by a zero-width joiner, so text an agent wrote from an
   untrusted diff mentions no one.
-- Asks the owner with `board decide --capability review.post --path <report> --text -`,
-  showing the whole comment. Until the owner approves, it fails with
-  `review::board::refused` carrying Board's `board::settings::asked` or
-  `board::settings::refused`, its message and the `effect` id. The effect's
-  id covers the text, and the footer puts the pull request in the text, so
-  an approval admits only that comment on that pull request. A changed
-  report, or another pull request, asks again.
-- Once approved, runs `gh pr comment <url> --body-file -` with the comment on
+- Runs `gh pr comment <url> --body-file -` with the comment on
   stdin, then sets the report's `source` to the URL gh printed, and returns
   it as `comment` with `posted: true`. gh reads its login from its own
   config, or `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` when Board has
   them. Commit the report afterwards; `review.covered` skips a commit that
   only sets, changes or removes a report's `source`.
-- The approval stays, so a re-run of a report that has no `source` posts
-  again without asking.
 - Fails with `review::gh::failed` when gh cannot start, runs past 40
   seconds, exits non-zero, or prints something other than a comment URL on
   the pull request. The message carries gh's stderr. The report is
@@ -271,7 +261,6 @@ both with `board::plugin::duplicate`.
 `board` binary in process against a board in a git repository. They are the
 former pytest suite: briefs, runs, subjects, posting and coverage, including
 coverage of a change's mounted repository. They start a stand-in agent
-script, never a model, and a stand-in gh, never GitHub. The owner approves
-a post with `board answer`, which the test signer signs. The crate's own
+script, never a model, and a stand-in gh, never GitHub. The crate's own
 tests check that the committed schemas are what the record structs generate,
 which are the bytes the Python plugin shipped. No test signs in to a model.

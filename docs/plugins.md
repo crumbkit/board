@@ -1,7 +1,6 @@
 # Plugins
 
-This is the v0 design. docs/architecture.md says what is built, and PLAN.md
-says what comes next.
+This is the v0 design. docs/architecture.md says what is built.
 
 The external plugin protocol is unstable in 0.1.0 and frozen in 0.2.0: its
 four types and six of its codes may change, so an external plugin written
@@ -230,7 +229,7 @@ folder.
 
 A new plugin is a built-in crate, never a Python program
 ([plugins/built-in/writing.md](plugins/built-in/writing.md)). Each `plugins/<name>/` README describes its records and
-capabilities. [plugins/share.md](plugins/share.md) explains `share`, and
+capabilities.
 [plugins/claude-code.md](plugins/claude-code.md) covers Claude Code mods,
 with [the rules mod](plugins/rules-claude-code.md) and
 [the plans mod](plugins/plans-claude-code.md).

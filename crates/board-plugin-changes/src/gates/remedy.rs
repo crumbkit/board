@@ -109,8 +109,7 @@ pub(crate) fn of(each: &flow::Check, values: &Values) -> String {
             " The owner may waive this check with a plans/decision/v1 whose refs name \
              {{change}}#{id}, or with a plans/answer/v1 whose chosen option, in its attached \
              question, names {{change}}#{id}; attach the decision, or the answer and its \
-             question, with `board changes attach --path {{change}} --ref <path>`, and ask the \
-             owner to sign it with `board --personal changes round --records <path>`.",
+             question, with `board changes attach --path {{change}} --ref <path>`.",
             id = each.id
         );
         said.push_str(&fill(&waiver, values));
@@ -150,12 +149,8 @@ fn default(each: &flow::Check) -> String {
              changes ask` files, which blocks {change} and whose `approve` option names its \
              current plan revision {plan}; only an answer choosing that option approves the \
              plan. Then attach the question and the owner's answer, each with `board changes attach --path \
-             {change} --ref <path>`, and ask the owner to sign the answer with `board --personal \
-             changes round --records <path>`. A plans/decision/v1 whose refs name {change} and \
-             whose `decides` is the plan revision it approves, such as {plan}, also counts once \
-             a round the owner signed names it. The owner's Touch ID approval of changes.approve \
-             for the current plan also counts: run `board call changes.approve --path {change}` \
-             and approve the effect it names."
+             {change} --ref <path>`. A plans/decision/v1 from the owner whose refs name {change} \
+             and whose `decides` is the plan revision it approves, such as {plan}, also counts."
             .to_owned(),
         Kind::Records => format!("{ask}write the record the detail describes and {ATTACH}."),
         Kind::Run => "Once CI has passed on {head}, record its check runs as a run of {suite} with \
@@ -183,15 +178,14 @@ fn default(each: &flow::Check) -> String {
              recheck a `point`; a recheck that asks a missed point again takes the same `point`."
         ),
         Kind::Understood => format!(
-            "{ask}run the understanding-check skill with the owner, {ATTACH}, and ask the owner to \
-             sign, with `board --personal changes round`, a plans/decision/v1 whose refs name it."
+            "{ask}run the understanding-check skill with the owner, {ATTACH}, and attach a \
+             plans/decision/v1 from the owner whose refs name it."
         ),
         Kind::Mockups => format!(
             "{ask}list each mockup by URL or board path under ### Mockups in UX, with a ### \
              Neighbours list, and attach a plans/decision/v1 that names each in its urls or refs, \
-             or a plans/answer/v1 and its plans/question/v1 whose chosen option names each, that \
-             the owner signs with `board --personal changes round`; or start UX with No UI change \
-             and a reason."
+             or a plans/answer/v1 and its plans/question/v1 whose chosen option names each, from \
+             the owner; or start UX with No UI change and a reason."
         ),
         Kind::Considered => {
             "Cite each surfaced record you build on in the plan's uses, list the rest in its \

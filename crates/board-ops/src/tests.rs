@@ -999,9 +999,7 @@ fn check_says_why_a_file_or_schema_is_degraded_and_a_healthy_one_has_no_reason()
     let reason = |path: &str| detail(&scenario, path).map(|(_, reason, _)| reason);
     assert_eq!(
         reason(".board/types/board/x/v1.schema.json").as_deref(),
-        Some(
-            "is in a namespace Board reserves, board or ui, so a board cannot define a schema in it"
-        )
+        Some("is in the namespace Board reserves, board, so a board cannot define a schema in it")
     );
     assert_eq!(
         reason(".board/types/board/y/v1.schema.json").as_deref(),

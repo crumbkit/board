@@ -8,12 +8,12 @@ ported in #48 with its output, messages and codes unchanged then.
 ## What a built-in plugin can do
 
 A built-in plugin reads and writes the board through `Host` and nothing
-else: `query`, `refs`, `get_each`, `put`, `call`, `board`, `decide`,
-`decided` (reads the owner's signed answer and files nothing), `settings`, `caller_remote` and `run` (docs/plugins/built-in.md). It
+else: `query`, `refs`, `get_each`, `put`, `call`, `board`,
+`settings`, `caller_remote` and `run` (docs/plugins/built-in.md). It
 writes records only with `put`, which takes the lines that
 `board put --batch` reads, and maps its error with
 `PluginError::board_refused(<name>, "put --batch", &error.refusal())`; a
-refused `call` or `decide` maps the same way, with `"call"` or `"decide"`.
+refused `call` maps the same way, with `"call"`.
 It starts a process only with `run`, which gives
 the process a deadline, and it cannot read an environment variable of its
 own or write a file outside a put. Clippy's

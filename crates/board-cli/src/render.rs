@@ -24,7 +24,6 @@ pub(crate) use kit::Note;
 use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Printer, TOOL};
 
-mod effects;
 mod get;
 mod kit;
 mod log;
@@ -33,9 +32,7 @@ mod plugins;
 mod put;
 mod refs;
 mod starlark;
-mod ui;
 
-pub(crate) use effects::{answer, decide};
 pub(crate) use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
 use page::Shown;
@@ -44,7 +41,6 @@ pub(crate) use put::{mount_add, put};
 use put::{put_data, put_text};
 pub(crate) use refs::{REFS_HELP, refs};
 pub(crate) use starlark::{plugin_check, plugin_copy, plugin_run};
-pub(crate) use ui::{serve, ui_kinds, ui_open, ui_template};
 
 /// The leaf of each command, with the document it prints and its effects.
 /// `call` may write and may reach other systems, as the capability it runs
@@ -58,7 +54,6 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["ls"]).document(LS).effects(READS),
     log::LEAF.effects(READS),
     refs::LEAF.effects(READS),
-    Leaf::new(&["uri"]).document(URI).effects(READS),
     Leaf::new(&["put"])
         .document(PUT)
         .effects(CHANGES.open_world()),
@@ -69,38 +64,17 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["mount", "add"]).document(PUT).effects(ADDS),
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
-    Leaf::new(&["id", "find"]).document(ID_FIND).effects(READS),
-    (Leaf::new(&["id", "show"]).document(crate::run::ID_SHOW)).effects(ADDS.idempotent()),
-    (Leaf::new(&["upgrade", "check"]).document(UPGRADE_CHECK)).effects(READS.open_world()),
-    (Leaf::new(&["upgrade", "apply"]).document(UPGRADE_APPLY)).effects(ADDS.idempotent()),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
     starlark::COPY.effects(ADDS),
     starlark::CHECK.effects(READS),
     starlark::RUN.effects(CHANGES),
-    Leaf::new(&["type", "add"]).document(PUT).effects(ADDS),
     plugins::CALL.effects(CHANGES.open_world()),
     Leaf::new(&["query"]).document(QUERY).effects(READS),
     (Leaf::new(&["search"]).document(crate::run::SEARCH)).effects(READS),
-    (Leaf::new(&["about"]).document(crate::run::ABOUT)).effects(READS),
-    (Leaf::new(&["where"]).document(crate::run::WHERE)).effects(READS),
-    Leaf::new(&["decide"])
-        .document(effects::DECIDE)
-        .effects(ADDS.idempotent()),
-    Leaf::new(&["answer"])
-        .document(effects::ANSWER)
-        .effects(CHANGES),
-    ui::LEAVES[0].effects(READS),
-    ui::LEAVES[1].effects(READS),
-    ui::LEAVES[2].effects(READS),
-    ui::LEAVES[3].effects(READS.open_world()),
-    (Leaf::new(&["timing", "check"]).document(TIMING_CHECK)).effects(ADDS.open_world()),
     crate::skills::INSTALL.effects(CHANGES.idempotent()),
     crate::skills::LIST.effects(READS),
-    crate::completion::INSTALL,
-    crate::completion::CHECK,
-    crate::completion::PRINT,
     Leaf::new(&["commands", "list"])
         .document(COMMANDS_LIST)
         .effects(READS),
@@ -142,19 +116,14 @@ const CHANGES: Effects = Effects::destructive();
 pub(crate) const GOALS: Group = Group::new(
     &[],
     &[
-        Goal::new(
-            "These commands make and check a board",
-            &["init", "check", "timing"],
-        ),
+        Goal::new("These commands make and check a board", &["init", "check"]),
         Goal::new(
             "These commands read files and records",
-            &[
-                "get", "ls", "log", "refs", "search", "about", "where", "query", "uri", "id",
-            ],
+            &["get", "ls", "log", "refs", "search", "query"],
         ),
         Goal::new(
             "These commands write files, records and types",
-            &["put", "rm", "type"],
+            &["put", "rm"],
         ),
         Goal::new(
             "These commands follow remotes and mounts",
@@ -162,14 +131,8 @@ pub(crate) const GOALS: Group = Group::new(
         ),
         Goal::new(
             "These commands find and run plugins and install skills",
-            &["plugin", "call", "skills", "upgrade"],
+            &["plugin", "call", "skills"],
         ),
-        Goal::new(
-            "These commands ask the owner and record the answer",
-            &["decide", "answer"],
-        ),
-        Goal::new("These commands show the board's pages", &["serve", "ui"]),
-        Goal::new("These commands set up Tab completion", &["completion"]),
         Goal::new(
             "These commands describe Board's commands and documents",
             &["commands", "schemas"],
@@ -197,32 +160,11 @@ const PUT: Document<Answer> = prose(
     "What each write wrote or removed, and its commit.",
 );
 const ENABLE: Document<Answer> = prose("plugin-enable-report", "What enabling a plugin wrote.");
-pub(crate) const UPGRADE_CHECK: Document<Answer> = Document::new(
-    "board",
-    "upgrade-check-report",
-    1,
-    "What this machine's Board and the board's plugin schemas need, the steps to take, and the recent notes.",
-);
-pub(crate) const UPGRADE_APPLY: Document<Answer> = Document::new(
-    "board",
-    "upgrade-apply-report",
-    1,
-    "What applying a release to the board raised, enabled, ran and wrote, and the machines it waits for.",
-);
 const MOUNT_UPDATE: Document<Answer> =
     prose("mount-update-report", "Where a mount moved from and to.");
 const REPO_ADD: Document<Answer> = prose(
     "repo-add-report",
     "The repository record's path and remote, whether it was written, and its commit.",
-);
-const URI: Document<Answer> = prose("uri-report", "A record's board:// URI and its path.");
-const ID_FIND: Document<Answer> = prose(
-    "id-find-report",
-    "Each record id asked for, with the paths that hold it.",
-);
-pub(crate) const TIMING_CHECK: Document<Answer> = prose(
-    "timing-check-report",
-    "Each hot command's p50 and p90 against its budgets and its mode, the commands live, the speed run recorded, if any, and any warnings.",
 );
 /// The sync report is at version 3: `replayed` gave way to `merged`,
 /// `conflicts`, `pins` and `failing`. Nothing reads version 2.
@@ -480,45 +422,6 @@ pub(crate) fn ls(printer: Printer, report: &LsReport, page: &crate::run::Page) -
 const LS: Document<Listing<Whole, Said>> =
     Document::new("board", "ls-report", 2, "The entries of one directory.")
         .when_empty("the directory is empty");
-
-/// `board uri --help` after its options.
-pub(crate) const URI_HELP: &str = "\
-The URI is board://, the board's git origin as a repo record stores it
-(owner/name for GitHub), and the record's path. check, get, ls, refs and
-uri take a URI in place of a path, with no plain path, -C or --personal
-beside it, and run as the known board in $XDG_CONFIG_HOME/board/config.json
-whose origin the URI names. A board with no origin is refused with
-board::uri::no_remote. --by-id names the board by its id instead, as
-board://~<id>/<path>, which reads as the known board that holds that id; a
-board with no id is refused with board::uri::no_board_id.
-
-Examples:
-  board uri /tasks/fix-login
-  board get board://acme/team-board/tasks/fix-login";
-
-/// `uri`: as text, the URI.
-pub(crate) fn uri(printer: Printer, uri: &str, path: &LogicalPath) -> Output {
-    let value = json!({"uri": uri, "path": path.to_string()});
-    printer.print(URI, Ok(said(value, format!("{uri}\n"))))
-}
-
-/// `id find`: as text, a line per path that holds each id, or that none
-/// does.
-pub(crate) fn id_find(printer: Printer, located: &[board_ops::Located]) -> Output {
-    let mut text = String::new();
-    for found in located {
-        if found.paths.is_empty() {
-            let _ = writeln!(text, "{} not found", found.id);
-        }
-        for path in &found.paths {
-            let _ = writeln!(text, "{} {path}", found.id);
-        }
-    }
-    let found: Vec<Value> = (located.iter())
-        .map(|found| json!({"id": found.id.as_str(), "paths": found.paths}))
-        .collect();
-    printer.print(ID_FIND, Ok(said(json!({"found": found}), text)))
-}
 
 /// `mount update`: as text, what the mount moved from and to, or that it
 /// was already there.

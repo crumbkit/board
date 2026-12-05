@@ -26,8 +26,7 @@ mod write;
 const SCHEMA: &str = include_str!("../../../../board-plugin-tasks/types/tasks/task/v2.schema.json");
 const SCHEMA_V3: &str =
     include_str!("../../../../board-plugin-tasks/types/tasks/task/v3.schema.json");
-const NOTES_SCHEMA: &str =
-    include_str!("../../../../board-plugin-notes/types/notes/repo/v1.schema.json");
+const NOTES_SCHEMA: &str = include_str!("notes-repo-v1.schema.json");
 
 /// Runs git in `directory` and returns what it printed, trimmed.
 #[expect(
@@ -338,21 +337,13 @@ impl Tasks {
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.config.workdir().join("board/config.json")),
-            signer: None,
-            allowed_signers: None,
-            attention_allowed_signers: None,
-            signed_rounds: None,
             environment: board_plugin::Environment {
                 path: Some(PATH.into()),
                 caller: Some(start.into_os_string()),
                 utc_offset: offset,
                 ..board_plugin::Environment::default()
             },
-            complete: None,
             terminal: false,
-            browser: None,
-            binary: None,
-            cursor: None,
             built_in: board_plugins::BUILT_IN,
         };
         let mut ran = Ran::default();

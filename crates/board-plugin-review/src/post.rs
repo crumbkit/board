@@ -1,10 +1,8 @@
-//! `post`: comment a report on a pull request with gh, once the owner
-//! approves the exact comment.
+//! `post`: comment a report on a pull request with gh.
 
 use std::time::Duration;
 
-use board_model::LogicalPath;
-use board_ops::{Host, PluginError, Run, Shown};
+use board_ops::{Host, PluginError, Run};
 use board_plugin::child::ProcessError;
 use board_plugin::shape::{Open, Record};
 use schemars::JsonSchema;
@@ -16,8 +14,7 @@ use crate::{PLUGIN, read_record, refusal, refused};
 
 /// What `post` passes gh: its token, or the directory that holds its login.
 pub(crate) const ENV: [&str; 3] = ["GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"];
-/// How long `post` may take, in seconds: one decide and one `gh pr
-/// comment`.
+/// How long `post` may take, in seconds: one `gh pr comment`.
 pub(crate) const TIMEOUT: u64 = 60;
 /// How long gh may run: less than the capability's timeout, so the plugin
 /// can report a stopped gh.
@@ -25,8 +22,7 @@ const GH_TIMEOUT: Duration = Duration::from_secs(TIMEOUT - 20);
 /// How much of gh's stderr a failure's message carries.
 const TAIL: usize = 1000;
 
-/// Post a report as a comment on a pull request, once the owner approves
-/// the comment.
+/// Post a report as a comment on a pull request.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PostInput")]
@@ -54,12 +50,10 @@ pub(crate) struct Output {
     pub(crate) posted: bool,
 }
 
-/// Ask the owner with the whole comment, then post it with `gh pr comment`
-/// and set the report's `source`.
+/// Post the comment with `gh pr comment` and set the report's `source`.
 ///
 /// A report whose `source` is set has been posted, or came from GitHub, so
-/// it is skipped without asking. The comment names the pull request, so an
-/// approval admits only that text on that pull request.
+/// it is skipped.
 pub(crate) fn post(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let given: Input = PluginError::read_input(PLUGIN, "post", input)?;
     let (path, pr) = (given.report, given.pr);
@@ -81,10 +75,6 @@ pub(crate) fn post(host: &dyn Host, input: &Value) -> Result<Value, PluginError>
         return Ok(output(source.clone(), false));
     }
     let text = comment(&path, &pr, &report);
-    let logical: LogicalPath = (path.parse()).expect("the input schema admits only a logical path");
-    let shown = Shown::Text(text.clone().into_bytes());
-    (host.decide("review.post", &logical, Some(&shown)))
-        .map_err(|refusal| refused("decide", &refusal))?;
     let url = gh(host, &pr, &text)?;
     body["source"] = json!(url);
     let line = json!({"path": path, "expect": blob, "record": body});
@@ -223,8 +213,7 @@ fn gh(host: &dyn Host, pr: &str, text: &str) -> Result<String, PluginError> {
         "review::gh::failed",
         format!(
             "`gh pr comment {pr}` {why}; check gh on PATH and `gh auth status`, and look for the \
-             comment on {pr} before posting again, since the approval admits the same comment \
-             again without asking"
+             comment on {pr} before posting again, since a second post comments again"
         ),
         [("pull_request", json!(pr)), ("exit", json!(exit))],
     ))

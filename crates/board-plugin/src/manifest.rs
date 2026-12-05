@@ -294,14 +294,12 @@ pub struct Capability {
     pub timeout: Option<Duration>,
     /// The variables of Board's environment that a call also receives.
     pub env: Vec<VariableName>,
-    /// The record types `_meta.writes` lists, which `board where` names
-    /// the capability for.
+    /// The record types `_meta.writes` lists.
     pub writes: Vec<RecordType>,
 }
 
 /// The key of a capability's `_meta` that lists the record types it writes,
-/// such as `["plans/question/v1"]` for `plans.ask`, which `board where`
-/// names as the command that writes a type.
+/// such as `["plans/question/v1"]` for `plans.ask`.
 pub const WRITES: &str = "writes";
 
 impl Capability {

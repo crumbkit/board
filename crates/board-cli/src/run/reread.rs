@@ -9,43 +9,25 @@ use board_ops::{Board, Bulk};
 
 use super::mount::MountCommand;
 use super::putting::{Checking, credentials, mending};
-use super::{Command, Putting, run, run_typed};
+use super::{Command, Putting, run};
 use crate::config::Context;
-use crate::effects;
 use crate::render::{self, Printer};
 use crate::report::Output;
-use crate::timing::Ran;
 
 /// The output of a refused command line that Board reads again: one that
-/// gives too many paths, starts with an alias, guesses a word or a flag's
-/// spelling, or makes a known mistake.
+/// gives too many paths or starts with an alias.
 pub(super) fn reread(
     arguments: &[OsString],
     context: &Context,
     stdin: &mut dyn Read,
-    ran: &mut Ran,
     refused: &crumbkit::Refused,
 ) -> Option<Output> {
     if let Some(output) = render::too_many_paths(refused) {
         return Some(output);
     }
-    let Some(resolved) = crate::alias::after(arguments, context, refused) else {
-        let plugins = context.plugins.as_deref();
-        if let Some(meant) = crate::guessed::meant(arguments, refused, context.built_in, plugins) {
-            let output = run(meant.line, context, stdin, ran);
-            return Some(match meant.note {
-                Some(note) => crate::guessed::noted(output, &note),
-                None => output,
-            });
-        }
-        return crate::mistaken::hinted(arguments, refused);
-    };
+    let resolved = crate::alias::after(arguments, context, refused)?;
     Some(match resolved {
-        Ok(called) => {
-            let typed = crate::alias::first_word(arguments)
-                .and_then(|(at, _)| arguments.get(at)?.to_str().map(str::to_owned));
-            run_typed(called, typed.as_deref(), context, stdin, ran)
-        }
+        Ok(called) => run(called, context, stdin),
         Err(refusal) => {
             let printer = Printer {
                 view: refused.run().clone(),
@@ -55,10 +37,9 @@ pub(super) fn reread(
     })
 }
 
-/// Lets `board` ask the owner to admit what `command` writes, marks a
+/// Tells `board` who writes what `command` writes, marks a
 /// `put --bulk` as a bulk commit, refusing a reason a trailer cannot hold,
 /// and makes a put without `--strict` fill and drop fields.
-/// Only a plugin's decide writes in the personal board.
 pub(super) fn ask(
     board: &mut Board,
     context: &Context,
@@ -80,14 +61,12 @@ pub(super) fn ask(
     {
         board.mend(mending(context));
     }
-    let personal = match command {
-        Command::Put(_)
-        | Command::Rm(_)
-        | Command::Mount(MountCommand::Add { .. })
-        | Command::Repo(_) => false,
-        Command::Decide(_) => context.environment.plugin.is_some(),
-        _ => return Ok(()),
-    };
-    board.ask_as(effects::asker(context, personal)?);
+    if let Command::Put(_)
+    | Command::Rm(_)
+    | Command::Mount(MountCommand::Add { .. })
+    | Command::Repo(_) = command
+    {
+        board.ask_as(crate::asker::asker(context)?);
+    }
     Ok(())
 }

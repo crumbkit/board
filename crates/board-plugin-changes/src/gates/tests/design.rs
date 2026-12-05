@@ -439,7 +439,7 @@ fn the_owners_answer_whose_chosen_option_refs_name_the_mockup_version_agrees_it(
     let unagreed = (
         "missing",
         format!(
-            "these mockups have neither an attached plans/decision/v1 the owner signed whose \
+            "these mockups have neither an attached plans/decision/v1 from the owner whose \
              decides names a version of them, nor an attached answer from the owner whose chosen \
              option's refs name one: {MOCKUP}"
         ),

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Board no longer signs anything. The changes gates count the owner's
+  answer to a change's approval question, and a decision that names the
+  owner as `person`, without a signature. `changes approve`, `changes
+  round`, `changes signed-rounds`, `board decide`, `board answer`, the
+  orders, effects and attention plugins and the signing vectors are gone.
+  `autosync add` writes an unsigned record, `review post` posts without an
+  approval, `artifacts agree` needs only the decision it names, and a
+  failed boundary check always refuses.
+- The share, requests, topics, jira, priorities, params, preferences and
+  notes plugins are gone, and `board check` reports a record of one of
+  their types as an unknown type. `board init --personal` now enables six
+  plugins: tasks, runs, evals, rules, plans and workflow.
+- The web UI, `board top`, and the about, where, id, uri, upgrade, timing,
+  completion, `type add`, serve and ui commands are gone. Board no longer
+  guesses a mistyped command or flag: `cat` and underscore spellings of
+  global flags are refused as usage errors.
+
 ## 0.1.12 (2026-12-05)
 
 - Upgrading: this release needs no step by hand. The first `board upgrade

@@ -212,19 +212,6 @@ fn loose(arguments: &[OsString]) -> Option<ArgMatches> {
     root.try_get_matches_from(arguments).ok()
 }
 
-/// Where the first word of `arguments` sits when it is no built-in command,
-/// and the words after it.
-pub(crate) fn first_word(arguments: &[OsString]) -> Option<(usize, Vec<OsString>)> {
-    let matches = loose(arguments)?;
-    let (word, words) = matches.subcommand()?;
-    let built_in = commands().iter().any(|command| command == word);
-    if built_in {
-        None
-    } else {
-        placed(arguments, words)
-    }
-}
-
 /// Where the first word whose own words are `words` sits in `arguments`,
 /// and those words.
 fn placed(arguments: &[OsString], words: &ArgMatches) -> Option<(usize, Vec<OsString>)> {

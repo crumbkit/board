@@ -24,7 +24,7 @@ writes. The frontmatter says what the file is (`kind`), what it concerns
 (`subject`), whose it is (`role`), who wrote it and when (`by`, `written`),
 and whether it is still the one to read (`status`, `superseded_by`). One
 type covers the four kinds because they share every field and every reader:
-`board about`, the lead, and a session resuming work all ask "what is the
+The lead and a session resuming work both ask "what is the
 current record for this subject?".
 
 The type adds no shared shape. `by` is the `Actor` every record that names
@@ -177,14 +177,14 @@ that stopped part way can run again. Fields of the file's frontmatter that
 the type has no place for move into the body, as `write` moves them, so the
 old body follows them byte for byte.
 
-`--dry-run` reads the same files and prints the same plan, the frontmatter
+`--dry_run` reads the same files and prints the same plan, the frontmatter
 each file would gain and the records each commit would mark superseded,
 and writes nothing. Each file's `notes` name what the owner should check
 first: the fields that move into the body, a role that only `--role` gave
 to a file whose name names a topic, such as `crumbkit-testkit.md` in a lead's
 `handoffs/` folder, which would become the lead's handoff, and a file with
 no date, which the call dates. Migrating a board is a dry run shown to the owner, then
-the same call without `--dry-run`.
+the same call without `--dry_run`.
 
 ## What stays out
 
@@ -192,5 +192,3 @@ the same call without `--dry-run`.
   record.
 - A queue of work waiting for a role stays a plain file; it changes too
   often to be a record with a current one.
-- `board about` still finds handoff and research files by path. Reading
-  this type instead is a later change.

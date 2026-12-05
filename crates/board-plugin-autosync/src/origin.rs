@@ -1,6 +1,6 @@
 //! The checks before a board is fetched: that it is a checkout of its own,
 //! not inside another, and that every URL its branch's remote pushes to is
-//! one the owner signed. git runs only through the host.
+//! one the board's record names. git runs only through the host.
 
 use std::path::Path;
 use std::time::Duration;

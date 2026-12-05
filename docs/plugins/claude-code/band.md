@@ -1,11 +1,11 @@
 # The band above the prompt
 
 This file holds detail for docs/plugins/claude-code.md. It says what the
-band above the Claude Code prompt shows and how four mods draw it together.
+band above the Claude Code prompt shows and how two mods draw it together.
 
 The band is one row of badges, which wraps on a narrow terminal:
 
-`Home work Board personal | [Orders 4] [Rules 5] [Ready to land 3] [Waiting 8 · 5 blocking] [Effects 2]`
+`Home work Board personal | [Rules 5] [Ready to land 3] [Waiting 8 · 5 blocking]`
 
 A badge with nothing to show is left out. When every badge is left out, the
 band draws nothing. While a survey holds the band, no mod draws in it.
@@ -32,15 +32,6 @@ band draws nothing. While a survey holds the band, no mod draws in it.
   left out. A session in a repository the mod has checked before shows the
   name it remembered, and the configured badges and the Board badge are read
   again in the background.
-- **Orders button**, from `board-orders`, or `board-attention` until it is
-  uninstalled: `Orders <n>`, the number of
-  pinned orders that verified. It opens the pinned-orders pane, which lists
-  every order; pressing one opens its text, path, expiry and signer, and a
-  **Show context** button for its context. When orders are left out, the
-  button shows in red as `Orders <n>: <m> left out`, and the pane gives each
-  one's code and message. When the personal board cannot be read, the button
-  shows in red with Board's code, such as `Orders:
-  orders::signers::missing`, and the pane gives the message.
 - **Rules button**, from `board-rules`: `Rules <n>`, the number of
   rules `rules.check` returned. It opens a pane that lists them as
   standing rules, obligations owed and budgets, each with its path and
@@ -91,18 +82,13 @@ band draws nothing. While a survey holds the band, no mod draws in it.
   failed `plans.open`; a failed `plans.waiting` is in the debug log.
   The button leaves out the questions that block a change Ready to land
   counts, so a check is counted once; `plans.waiting` itself counts them.
-- **Effects button**, from `board-effects`: `Effects <n>`, with `+` when
-  Board listed only the first. It opens the pending effects pane. A failed
-  read shows it in red, as `Effects could not be read`, or `Effects <n>: the
-  last read failed` once a read has worked. Waiting counts only open
-  questions, so effects are counted only here.
 
 ## How the mods share the row
 
 The mods share nothing but the band. Claude Code asks each plugin that hooks
 `AbovePrompt` for a row of its own, names that plugin in `e.plugin`, and
 stacks the rows. Each mod's `ui.render` hook matches every plugin and draws
-its part into the row of each of the four mods, so every Board row holds the
+its part into the row of each of the two mods, so every Board row holds the
 whole band. Each mod also hooks `AbovePromptList`, the stacking step. Of the
 rows that hold a band, a Box keyed `board-band`, it keeps the one with the
 most parts; every other row passes unchanged. This needs Claude Code 2.1.325 or later, the first to name the
@@ -114,14 +100,13 @@ row is the Box keyed `board-band`, the first child of the band's column.
 Each mod adds its parts to that row, sorts the parts by key, puts a dim `|`
 between sections, and returns the whole band. The row is therefore the same
 whichever mod runs first, and a mod that is not installed adds nothing. A
-line that is not a badge, such as a request to sign an order, follows the
+line that is not a badge follows the
 row. A tree beneath that is not a band, such as another plugin's, is kept as
 a line after the row.
 
-The slots, in order, are `a1-state`, `b1-orders`, `b2-controls`,
-`b3-ready`, `b3-waiting` and `b4-effects`; the letter is the section. Each of the five
-mods, `board-attention`, `board-effects`, `board-orders`, `board-plans` and
-`board-rules`, keeps an identical copy of `hooks/band.ts`, which holds this logic,
-because a mod installs alone. The `mods` workflow fails when a copy differs
-from the attention mod's, and the attention mod's `tests/band.test.ts` tests
-the logic.
+The slots, in order, are `a1-state`, `b2-controls`, `b3-ready` and
+`b3-waiting`; the letter is the section. Each of the two mods, `board-plans`
+and `board-rules`, keeps an identical copy of `hooks/band.ts`, which holds
+this logic, because a mod installs alone. The `mods` workflow fails when a
+copy differs from the plans mod's, and the plans mod's `tests/band.test.ts`
+tests the logic.

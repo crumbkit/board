@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::{Expect, Failure, Mends, Prepared, PutError, PutReport, Refused, Schemas};
 use crate::board::Board;
-use crate::effects::{Change, Shape};
+use crate::guard::{Change, Shape};
 use crate::verdict::Admitted;
 
 impl Board {
@@ -166,7 +166,7 @@ impl Board {
                 admitted.references.extend(references(&landed, bytes));
             }
         }
-        let change = Change::Put(bytes, &admitted, Shape::File);
+        let change = Change::Put(&admitted, Shape::File);
         self.gate(&target, change)?;
         Ok(Prepared {
             path: path.clone(),

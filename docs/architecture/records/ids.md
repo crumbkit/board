@@ -49,13 +49,11 @@ those two codes, which `check` derives across entries.
 
 The index's `blobs` table holds each record blob's `id`, indexed by
 `blobs_id`, and a lookup joins it to `decided_blob`. A built-in
-plugin calls `Host::locate`, and `board id find <id>...` prints each id's
-paths in the working tree.
+plugin calls `Host::locate` to find each id's paths in the working tree.
 
 `board get --json` prints the `id` beside the `record`.
 
 ## What is not built yet
 
-`board id backfill`, which gives records ids and turns ids on, comes next.
 References, `changes attach`, pull-request matching, question
-dedup, share's earlier copy and `board log` still name records by path.
+dedup and `board log` still name records by path.

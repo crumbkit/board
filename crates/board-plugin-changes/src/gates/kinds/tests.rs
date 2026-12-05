@@ -218,8 +218,8 @@ fn records_whose_refs_must_name_an_attached_type_and_be_owner_signed() {
     uncovered.covered.clear();
     assert_eq!(
         run(&uncovered, list).remove(0).2,
-        "no plans/decision/v1 that a round the owner signed names whose refs name an attached \
-         evals/eval/v1 is attached"
+        "no plans/decision/v1 from the owner whose refs name an attached evals/eval/v1 is \
+         attached"
     );
 }
 
@@ -303,19 +303,19 @@ fn an_owners_answer_counts_only_where_refs_name_the_plan_or_the_change_and_no_he
     let refused = [
         (
             json!({"owner_signed": true, "refs": ["evals/eval/v1"]}),
-            "no plans/decision/v1 that a round the owner signed names whose refs name an \
-             attached evals/eval/v1 is attached"
+            "no plans/decision/v1 from the owner whose refs name an attached evals/eval/v1 \
+             is attached"
                 .to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": []}),
-            "no plans/decision/v1 that a round the owner signed names is attached".to_owned(),
+            "no plans/decision/v1 from the owner is attached".to_owned(),
         ),
         (
             json!({"owner_signed": true, "refs": ["plan", "change"], "at_head": "range"}),
             format!(
-                "no attached plans/decision/v1 that a round the owner signed names covers \
-                 {HEAD} whose refs name the plan or the change and the change"
+                "no attached plans/decision/v1 from the owner covers {HEAD} whose refs name the \
+                 plan or the change and the change"
             ),
         ),
     ];

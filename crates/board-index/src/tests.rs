@@ -1030,21 +1030,6 @@ fn a_validation_reads_back_with_none_one_or_many_references_in_order_and_only_it
 }
 
 #[test]
-fn a_statement_is_readable_only_by_its_owner_and_removed_when_dropped() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let cache = tempfile::tempdir().unwrap();
-    let statement =
-        crate::write_statement(cache.path(), Path::new("/boards/one"), b"approve").unwrap();
-    let file = statement.to_path_buf();
-    assert_eq!(std::fs::read(&file).unwrap(), b"approve");
-    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
-    let directory = file.parent().unwrap().metadata().unwrap();
-    assert_eq!(directory.permissions().mode() & 0o777, 0o700);
-    drop(statement);
-    assert!(!file.exists(), "the statement outlived its path");
-}
-
-#[test]
 fn an_index_keeps_temporary_tables_in_memory_when_created_reopened_or_held_in_memory() {
     let cache = tempfile::tempdir().unwrap();
     // `SQLite` reads 2 as MEMORY; the default, 0, keeps them in a file.

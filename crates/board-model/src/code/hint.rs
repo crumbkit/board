@@ -7,7 +7,6 @@ mod mounted;
 mod plugin;
 mod removing;
 mod starlark;
-mod upgrade;
 use mounted::mounted;
 use plugin::plugin;
 use removing::removing;
@@ -92,7 +91,7 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         ),
         Code::RecordInvalid => match fields.record_type.as_ref().filter(|kind| kind.is_known()) {
             Some(kind) => format!(
-                "fix the value the message names; {kind} is Board's own type, checked with no schema in `.board/types/`, and docs/architecture/writes/effects.md lists its fields"
+                "fix the value the message names; {kind} is Board's own type, checked with no schema in `.board/types/`, and docs/architecture.md lists its fields"
             ),
             None => format!(
                 "change the value at `{}` so the record satisfies its schema in `.board/types/`",
@@ -159,10 +158,6 @@ fn filled(code: Code, fields: &Fields) -> Option<String> {
         | Code::PluginNoCapability
         | Code::PluginBadInput => plugin(code, fields)?,
         Code::QueryInvalid => query(fields.known.as_ref()?),
-        Code::SettingsAsked | Code::SettingsRefused => {
-            return effect(code, fields.effect.as_ref()?);
-        }
-        Code::UiSlotInvalid | Code::UiSlotMismatch => return ui(code, fields, pointer),
         _ => return identified(code, fields).or_else(|| at_offset(code, fields)),
     })
 }
@@ -184,35 +179,6 @@ fn identified(code: Code, fields: &Fields) -> Option<String> {
         ),
         Code::IdTaken => format!(
             "leave `$id` out to give the record a new id, or remove {} in the same `board put --batch`, which moves the record. Until share finds an earlier copy by its id, a renamed record is shared again only after the earlier copy is removed",
-            fields.target.as_ref()?
-        ),
-        _ => return None,
-    })
-}
-
-/// The hint for a `settings` code that names the pending effect `id`.
-fn effect(code: Code, id: &String) -> Option<String> {
-    Some(match code {
-        Code::SettingsAsked => format!(
-            "the owner answers outside the plugin with `board answer {id} approve`, which asks for Touch ID, or `board answer {id} refuse`; then decide again"
-        ),
-        Code::SettingsRefused => format!(
-            "the owner refused pending effect {id}; outside the plugin, `board answer {id} approve` replaces that answer"
-        ),
-        _ => return None,
-    })
-}
-
-/// The hint for a `ui` code with the values in `fields`, when it names one
-/// and `fields` holds it; `pointer` is the slot's place in the binding.
-fn ui(code: Code, fields: &Fields, pointer: Option<&String>) -> Option<String> {
-    Some(match code {
-        Code::UiSlotInvalid => format!(
-            "change the binding at `{}` so the slot holds `ref` or `data` that satisfies its kind; `board ui kinds --long --json` shows each kind's schema",
-            pointer?
-        ),
-        Code::UiSlotMismatch => format!(
-            "fill exactly the slots the view `{0}` names, each with `ref` or `data`; `board get {0}` shows its slots",
             fields.target.as_ref()?
         ),
         _ => return None,
@@ -360,15 +326,14 @@ fn generic(code: Code) -> &'static str {
             "`.board/board.json` holds `$type` `board/config/v1`, and may hold `commit_on_put` (true or false), `min_board` (a version such as \"0.4.0\", a UTC timestamp such as \"2026-11-13T10:00:00Z\", or an object with one or more of `version`, `built` and `board_id`, the board's id of 26 lowercase Crockford base32 characters, and optionally `ids` (true or false)), `plugins` (distinct plugin names) and `store` (a `backend` and a `location`), nothing else"
         }
         Code::ConfigBoardTooOld => {
-            "reads still work; `board upgrade check` prints the install step for this machine; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
+            "reads still work; the message ends with the install step that satisfies the gate, for this build: a release of the version named, or a source checkout at the tag or commit date named, built with `cargo install --path crates/board-cli --locked`; or ask whoever set `min_board` in `.board/board.json` (the board's own, or for a write through a mount, the mounted board's) whether it can be lowered"
         }
         Code::ConfigMinBoardUnreadable => {
             "reads still work; this Board does not understand the `min_board` the message names, which a newer Board wrote; install a newer Board (a release, or a source checkout built with `cargo install --path crates/board-cli --locked`), or, for a value an edit broke, such as a malformed `board_id`, restore the earlier `.board/board.json`: `board log /.board/board` names its commits, and `git checkout <commit> -- .board/board.json` restores it; commit the restored file with git when the broken one was committed"
         }
         Code::ConfigBoardIdChanged => {
-            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board id show` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again; when the remote's file holds no id and its `min_board` is not an object, put the held `board_id` back into that `min_board` as an object before the commit"
+            "keep `min_board`'s `board_id` as `.board/board.json` holds it, which `board get /.board/board` prints; a board's id never changes; when a sync is refused because two clones each drew an id, the clone whose id should go takes the remote's .board/board.json with git checkout of the remote branch, commits it with git, and syncs again; when the remote's file holds no id and its `min_board` is not an object, put the held `board_id` back into that `min_board` as an object before the commit"
         }
-        Code::UpgradeReleaseUnreachable | Code::UpgradeMachineUnnamed => upgrade::generic(code),
         Code::ConfigAmbiguous => {
             "choose a board with `board -C <dir> check`, naming one of the boards listed, or leave one mount or repo record of this repository among the boards in `$XDG_CONFIG_HOME/board/config.json`"
         }
@@ -600,10 +565,10 @@ fn generic(code: Code) -> &'static str {
             "run `board plugin enable <name>`, which writes the schemas the plugin ships"
         }
         Code::PluginSchemaDiffers => {
-            "run `board upgrade apply`, which enables every plugin whose schemas the board holds older once each machine's Board allows it; `board plugin enable <name>` replaces one plugin's copy"
+            "run `board plugin enable <name>`, which replaces the board's copy of the plugin's schemas"
         }
         Code::PluginSchemaNewer => {
-            "a newer Board wrote the board's copy of the schema; run `board upgrade check`, which prints the step that installs it"
+            "a newer Board wrote the board's copy of the schema; install that Board or a later one"
         }
         Code::PluginAmbiguous => {
             "name the plugin as well, as in `board call <plugin>.<capability>`; `board plugin find --capability <name>` lists the plugins that offer it"
@@ -659,72 +624,14 @@ fn generic(code: Code) -> &'static str {
         Code::PluginTooDeep => {
             "plugins called each other too deeply; look for a plugin that calls itself"
         }
-        Code::SettingsAsked => {
-            "the owner answers outside the plugin with `board answer <id> approve`, naming the pending effect in the message; then decide again"
-        }
-        Code::SettingsRefused => {
-            "the owner refused the pending effect the message names; only the owner, outside the plugin, can change that answer"
-        }
         Code::SettingsFromPlugin => {
-            "only the owner, outside a plugin, writes `effects/` and `.board/` in any board, apart from a new schema in a `put --batch` line, links, mounts and effect and seen records in any board, runs init, type add and plugin enable, and answers pending effects; ask the owner"
-        }
-        Code::SettingsNotFound => {
-            "no pending effect with that id reads as the effect its id names: the owner already answered it, `/effects/seen/<id>` holds the answer and `/effects/answered/<id>` the effect, or it was never asked; `board --personal ls /effects/pending` lists the pending effects"
-        }
-        Code::SettingsNoPersonal => {
-            "the owner runs `board init --personal` in the personal board's directory, or names it in the known boards file, `~/.config/board/config.json`, as {\"personal\": \"<board directory>\"}; it holds the owner's pending effects and answers"
-        }
-        Code::SettingsUnsigned => {
-            "when an answer or an owner's put under `effects/` fails: install board-sign at ~/.local/bin/board-sign (Board runs ~/.local/bin/attention-sign while board-sign is missing), list the owner's key as `owner` in ~/.config/board/allowed_signers, both in the home your account's passwd entry names, and sign again; a refusal needs no signature. When a plugin's decide fails: delete the seen record from /effects/seen/ in the personal board, so the decide asks again"
-        }
-        Code::UiUnknownKind => {
-            "name a kind from the catalogue in each slot's `kind`; `board ui kinds` lists them"
-        }
-        Code::UiSlotMismatch => {
-            "fill exactly the slots the binding's view names, each with `ref` or `data`; `board get <view>` shows its slots"
-        }
-        Code::UiSlotInvalid => {
-            "make the slot's data, or the record it references, satisfy its kind's schema; `board ui kinds --long --json` shows each schema and `board ui template markdown` prints an example"
-        }
-        Code::UiNotABinding => {
-            "open a `ui/binding/v1` record under /bindings; `board ls /bindings` lists them"
-        }
-        Code::UiOpenFailed => {
-            "run `board serve` to see why the server does not start, or set `BROWSER` to the command that opens a URL"
-        }
-        Code::ServeHost => {
-            "open the server at 127.0.0.1 and its port, as `board ui open` does; any other host name is refused"
-        }
-        Code::ServeOrigin => {
-            "open the page with `board ui open`; the server takes launch codes only from its own page or a client that names no other site"
-        }
-        Code::ServeToken => {
-            "open the page with `board ui open`, which adds this server's token; a token from an earlier server is refused"
-        }
-        Code::ServeCodeUnknown => {
-            "open the page with `board ui open`, which makes a launch code this server knows; a code from an earlier server is unknown"
-        }
-        Code::ServeCodeUsed => {
-            "run `board ui open` again; a launch code opens one page once, so a reload or a second tab needs a new one"
-        }
-        Code::ServeCodeExpired => "run `board ui open` again; a launch code lasts 60 seconds",
-        Code::ServeUnknownRoute => {
-            "the server answers `GET /`, its assets, `GET /api/bindings/<name>`, `POST /api/codes` and `POST /api/session`; open a page with `board ui open`"
-        }
-        Code::ServeFailed => {
-            "check that the board's cache directory can be written and that 127.0.0.1 accepts a listener, then run `board serve` again"
+            "only the owner, outside a plugin, writes `.board/` in any board, apart from a new schema in a `put --batch` line, links and mounts in any board, and runs init and plugin enable; ask the owner"
         }
         Code::SkillsNotBoard => {
             "move each folder the message names out of the skills directory, or install again with `--force` to move them to backups in its .board-backups folder, which agents do not load"
         }
         Code::SkillsWriteFailed => {
             "check that the skills directory and the folder the message names can be written, or name another directory with `--dir`"
-        }
-        Code::UriNoRemote => {
-            "give the board's repository an origin with `git remote add origin <url>`; a URI names a board by its origin"
-        }
-        Code::UriNoBoardId => {
-            "run `board id show --apply` to give this board its id; without --by-id, board uri names the board by its origin"
         }
         Code::UriNotFound => {
             "if you have a clone of the board the URI names, run `board -C <dir> get` with the clone as <dir> and the record's path; otherwise clone that board and list the clone in `$XDG_CONFIG_HOME/board/config.json` as {\"boards\": [\"<board directory>\"]}"
@@ -733,7 +640,7 @@ fn generic(code: Code) -> &'static str {
             "leave one clone of the URI's remote among the boards in `$XDG_CONFIG_HOME/board/config.json`, or choose one with -C and the record's path"
         }
         Code::UriInvalid => {
-            "write a URI as board:// followed by the board's remote and the record's path, such as `board://acme/team-board/tasks/a`; board uri prints one in the record's board"
+            "write a URI as board:// followed by the board's remote and the record's path, such as `board://acme/team-board/tasks/a`"
         }
         Code::UriReadOnly => {
             "write in the clone of the board the URI names, with -C and the record's path; a URI is only read"

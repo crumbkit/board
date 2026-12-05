@@ -1,41 +1,18 @@
 //! `rules.migrate --rename true`: moves each rule and source from
 //! `/controls/` to `/rules/` under the new types, renames the fields
 //! boundaries and crossings held, rewrites every mention of an old path or
-//! capability in records and Markdown, and leaves signed records alone.
+//! capability in records and Markdown.
 
 use super::*;
 
-/// A signed order that names an old capability and path; its signature
-/// is not checked here.
-fn order() -> String {
-    json!({
-        "$type": board_model::ORDER_TYPE,
-        "order": "Run `board call controls.check` on /controls/x/a.",
-        "context": "/orders/o.md", "expires": "2099-01-01", "pinned": true, "signature": "AAAA",
-    })
-    .to_string()
-}
-
-/// A pending effect on the crossing, holding an old capability name; it is
-/// signed when answered, so the rename leaves it as it is.
-fn effect() -> String {
-    json!({
-        "$type": board_model::EFFECT_TYPE, "board": "/b", "plugin": "boundary",
-        "op": "controls.evaluate", "path": format!("/crossings/{}", "a".repeat(64)),
-    })
-    .to_string()
-}
-
-const ORDER_CONTEXT: &str = "# Why\n\nSee /controls/x/a.\n";
 const NOTE: &str = "# A note\n\nRun `board call controls.check`, then read /controls/x/a and /repos/board/controls/rules/agents.\n";
 
 /// A board enabling the rules plugin under its former name, holding a rule
 /// and a source under `/controls/`, a boundary and a crossing that name the
-/// rule under their old fields, a note, a signed order, and an effect on
-/// the crossing.
+/// rule under their old fields, and a note.
 fn old_board() -> Fixture {
-    let board = Fixture::enabling(&["controls", "boundary", "attention"]);
-    config_naming(&board, &["rules", "boundary", "attention"]);
+    let board = Fixture::enabling(&["controls", "boundary"]);
+    config_naming(&board, &["rules", "boundary"]);
     let rule = json!({
         "$type": "controls/control/v1",
         "requirement": "Name no one; see /controls/sources/s.",
@@ -67,10 +44,7 @@ fn old_board() -> Fixture {
             &format!("crossings/{}.json", "a".repeat(64)),
             &crossing.to_string(),
         )
-        .write("notes/n.md", NOTE)
-        .write("orders/o.json", &order())
-        .write("orders/o.md", ORDER_CONTEXT)
-        .write("effects/pending/e.json", &effect());
+        .write("notes/n.md", NOTE);
     board
 }
 
@@ -94,7 +68,7 @@ fn applied(board: &Fixture, digest: &str) -> Output {
 }
 
 #[test]
-fn renaming_moves_rules_renames_fields_rewrites_mentions_and_leaves_signed_records() {
+fn renaming_moves_rules_renames_fields_and_rewrites_mentions() {
     let board = old_board();
     assert_eq!(
         board.checked("/controls/"),
@@ -117,7 +91,6 @@ fn renaming_moves_rules_renames_fields_rewrites_mentions_and_leaves_signed_recor
             ("/controls/x/a", "/rules/x/a")
         ]
     );
-    assert_eq!(listed["signed"], json!(["/effects/pending/e", "/orders/o"]));
     assert_eq!(listed["kept"], json!([]));
     let ran = applied(&board, listed["digest"].as_str().unwrap());
     assert_eq!(ran.code, 0, "{}", text(&ran.stdout));
@@ -147,14 +120,9 @@ fn renaming_moves_rules_renames_fields_rewrites_mentions_and_leaves_signed_recor
         board.read("notes/n.md"),
         "# A note\n\nRun `board call rules.check`, then read /rules/x/a and /repos/board/rules/agents.\n"
     );
-    assert_eq!(board.read("orders/o.json"), order());
-    assert_eq!(board.read("orders/o.md"), ORDER_CONTEXT);
-    assert_eq!(board.read("effects/pending/e.json"), effect());
 
     let whole: BTreeMap<String, Option<String>> = (board.checked("/").into_iter())
-        .filter(|(path, code)| {
-            code.is_some() && !path.starts_with("/orders/") && !path.starts_with("/effects/")
-        })
+        .filter(|(_, code)| code.is_some())
         .collect();
     assert_eq!(whole, BTreeMap::new());
     let again = dry_run(&board);
@@ -397,7 +365,7 @@ fn config_naming(board: &Fixture, plugins: &[&str]) {
 #[test]
 fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
     let board = old_board();
-    config_naming(&board, &["controls", "boundary", "attention"]);
+    config_naming(&board, &["controls", "boundary"]);
     let before = board.read("controls/x/a.json");
     for flags in [
         &[][..],
@@ -408,7 +376,7 @@ fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
         assert_eq!(json(&ran)["code"], "rules::migrate::config_first");
     }
     assert_eq!(board.read("controls/x/a.json"), before);
-    config_naming(&board, &["rules", "boundary", "attention"]);
+    config_naming(&board, &["rules", "boundary"]);
     let listed = dry_run(&board);
     let ran = applied(&board, listed["digest"].as_str().unwrap());
     assert_eq!(ran.code, 0, "{}", text(&ran.stdout));
@@ -418,7 +386,7 @@ fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
 #[test]
 fn the_rename_is_refused_while_the_config_names_both_rules_and_controls() {
     let board = old_board();
-    config_naming(&board, &["rules", "controls", "boundary", "attention"]);
+    config_naming(&board, &["rules", "controls", "boundary"]);
     let before = board.read("controls/x/a.json");
     for flags in [
         &[][..],

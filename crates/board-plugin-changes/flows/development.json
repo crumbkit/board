@@ -42,7 +42,7 @@
         {"id": "loosening-decision", "kind": "records", "actor": "owner",
          "type": "plans/decision/v1", "where": {"owner_signed": true, "refs": ["change"]},
          "when": {"answers": {"gates": "loosens"}},
-         "remedy": "Only the owner can provide this: the plan loosens a gate, so ask the owner with `board changes ask --path {change}` and attach the question and the owner's answer, or ask for the Touch ID approval with `board call changes.approve --path {change}`. A decision an agent wrote does not count. Answer `gates` tightens or none only when that is true."},
+         "remedy": "Only the owner can provide this: the plan loosens a gate, so ask the owner with `board changes ask --path {change}` and attach the question and the owner's answer. A decision an agent wrote does not count. Answer `gates` tightens or none only when that is true."},
         {"id": "obligations", "kind": "obligations", "blocks": false}
       ]
     },
@@ -67,7 +67,7 @@
          "where": {"at_head": "range", "values": {"verdict": ["approve", "comment"]}, "no_findings": ["critical", "high"], "unchanged_by": ["/rules/{repo}/record-paths"]}},
         {"id": "design-conformance", "kind": "mockups", "part": "built", "actor": "reviewer", "waivable": true,
          "when": {"answers": {"ux": "mockups"}},
-         "remedy": "Only a reviewer can provide this: start a critic in a fresh agent, have it screenshot the built page at {head} with Playwright and compare it with each mockup version the plan names, write a changes/conformance/v1 at /changes/<name>/conformance/<n> listing each element that is missing or different, and attach it with `board changes attach --path {change} --ref <record>`. Fix each listed difference and review again; when an element cannot be built, give the difference an `id` and file a question in place of a substitute whose `blocks` is {change} and whose option with the id `accept` lists in `clears` the conformance record and that `id`; name it in the difference's `question`, attach the owner's answer, and ask the owner to sign it with `board --personal changes round --records <answer>`. Only an answer that chose `accept` clears the difference. A partial build, or a page Playwright cannot screenshot, such as an iOS or terminal screen, takes the owner's waiver."},
+         "remedy": "Only a reviewer can provide this: start a critic in a fresh agent, have it screenshot the built page at {head} with Playwright and compare it with each mockup version the plan names, write a changes/conformance/v1 at /changes/<name>/conformance/<n> listing each element that is missing or different, and attach it with `board changes attach --path {change} --ref <record>`. Fix each listed difference and review again; when an element cannot be built, give the difference an `id` and file a question in place of a substitute whose `blocks` is {change} and whose option with the id `accept` lists in `clears` the conformance record and that `id`; name it in the difference's `question`, and attach the owner's answer. Only an answer that chose `accept` clears the difference. A partial build, or a page Playwright cannot screenshot, such as an iOS or terminal screen, takes the owner's waiver."},
         {"id": "paths", "kind": "paths"},
         {"id": "ui-paths", "kind": "rule-paths", "rules": ["/rules/{repo}/ui-paths"],
          "when": {"answers": {"ux": "none"}}},

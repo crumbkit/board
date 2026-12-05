@@ -7,10 +7,9 @@ use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use board_model::{Code, RecordType, Refusal, RefusalCode};
-use board_ops::{BuiltIn, MountsAt, Trace};
+use board_ops::{BuiltIn, MountsAt};
 use clap::{Args, Subcommand};
 use crumbkit::commands::{self, COMMANDS_LIST, CommandsList};
 use crumbkit::schemas::{self, SCHEMAS_LIST, SchemasList};
@@ -78,7 +77,7 @@ Examples:
 /// with `call <plugin>.<capability>` for each capability of each plugin that
 /// the board at `start` enables, and a note for each enabled plugin it
 /// cannot read. Only `board commands` and `board schemas` read plugin
-/// manifests for it, and `trace` times the reading as `plugin.list`.
+/// manifests for it.
 /// Outside a board they describe no capability, and their view stays
 /// `view`; a board that does not open gets a note with the code why.
 pub(crate) fn grafted(
@@ -86,11 +85,8 @@ pub(crate) fn grafted(
     context: &Context,
     start: Result<PathBuf, Box<Refusal>>,
     view: crumbkit::Run,
-    trace: &mut Trace,
 ) -> (Tool, Vec<String>, crumbkit::Run) {
-    let opening = Instant::now();
     let opened = start.and_then(|start| context.open(&start, MountsAt::Pins));
-    trace.add("open", opening);
     let mut board = match opened {
         Ok((board, _)) => board,
         Err(refusal) if refusal.code == RefusalCode::Board(Code::ConfigNotFound) => {
@@ -106,10 +102,15 @@ pub(crate) fn grafted(
         }
     };
     board.build_in(context.built_in.0);
-    let listing = Instant::now();
+    #[cfg(test)]
+    let listing = std::time::Instant::now();
     let (grafted, notes) = graft::enabled(&board, context.plugins.as_deref());
-    trace.add("plugin.list", listing);
-    trace.count("capabilities", grafted.len());
+    // The tests read how long reading the manifests took and what it found.
+    #[cfg(test)]
+    crate::run::TRACE.with_borrow_mut(|traced| {
+        traced.trace.add("plugin.list", listing);
+        traced.trace.count("capabilities", grafted.len());
+    });
     let tool = graft::tool(&grafted);
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let sink = &mut Sink::new(&mut stdout, &mut stderr);

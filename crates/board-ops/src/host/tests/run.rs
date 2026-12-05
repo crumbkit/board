@@ -47,15 +47,6 @@ impl Host for Recording {
         unreachable!("this host runs processes only")
     }
 
-    fn decide(
-        &self,
-        _: &str,
-        _: &LogicalPath,
-        _: Option<&Shown>,
-    ) -> Result<DecideReport, Box<Refusal>> {
-        unreachable!("this host runs processes only")
-    }
-
     fn sync(&self, _: bool, _: std::time::Duration) -> Result<crate::Synced, crate::SyncError> {
         unreachable!("this host syncs nothing")
     }

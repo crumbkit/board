@@ -53,13 +53,10 @@ fn is_carried(observed: &Observed, each: &flow::Check) -> bool {
 /// or when Board refused to list the plan's revisions. After plan, any
 /// other lapse, such as an Outcome rewrite, is not judged.
 ///
-/// An approval counts only when the owner signed it, but the lapse is judged
-/// over every approving record, signed or not: a change past plan whose
-/// approval no round covers yet keeps its phase, and still waits on the
-/// owner once a later revision adds a path that lapses that approval. While
-/// `github push`, `pr-create` or `merge` runs and the owner's file lists
-/// any board ([`signed_only`]), only approvals the owner signed are judged,
-/// so a change advanced on an unsigned approval cannot be sent.
+/// An approval counts only when the owner gave it, but the lapse is judged
+/// over every approving record: a change past plan keeps its phase, and
+/// still waits on the owner once a later revision adds a path that lapses
+/// that approval.
 pub(crate) fn owners_judged(
     observed: &Observed,
     each: &flow::Check,
@@ -75,16 +72,14 @@ pub(crate) fn owners_judged(
     let rules = each.conditions.as_ref().unwrap_or(&revision::NONE);
     let judged = revision::approvals(observed, each, rules, None);
     let counts = judged.iter().any(|(_, standing)| standing.counts());
-    let every = if signed_only(observed) {
-        judged
-    } else {
-        let unsigned = Where {
+    let every = {
+        let any = Where {
             owner_signed: None,
             ..rules.clone()
         };
-        revision::approvals(observed, each, &unsigned, None)
+        revision::approvals(observed, each, &any, None)
     };
-    // With no approving record at all, signed or not, nothing can lapse, so
+    // With no approving record at all, the owner's or not, nothing can lapse, so
     // the change has no approval to carry: it waits on the owner as in plan.
     if every.is_empty() {
         return Some(Err(revision::unmet(observed)));
@@ -96,12 +91,4 @@ pub(crate) fn owners_judged(
         Some(lapsed) if !counts => Err(lapsed),
         _ => Ok(String::new()),
     })
-}
-
-/// Whether a carried check judges only approvals the owner signed: while
-/// the call runs in a sending effect, `github push`, `pr-create` or `merge`,
-/// and the board's signed rounds read on, which in such an effect they do
-/// whenever the owner's file lists any board or cannot be trusted.
-pub(crate) fn signed_only(observed: &Observed) -> bool {
-    (observed.signed_rounds.as_ref()).is_some_and(|reading| reading.on && reading.sending.is_some())
 }

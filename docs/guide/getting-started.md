@@ -5,15 +5,13 @@ project, a task, a question and an eval in your own board.
 
 ## Choose how to install
 
-- On an Apple silicon Mac, use the Board dmg. It installs `board`,
-  `attention-sign` for Touch ID signing, Board's skills and its Claude Code
-  mods.
+- On an Apple silicon Mac, use the Board dmg. It installs `board`, Board's
+  skills and its Claude Code mods.
 - On an Intel Mac or on Linux, run `brew install crumbkit/tap/board`.
 - The formula also works on an Apple silicon Mac when you want only the
   `board` command.
 - The formula installs only `board`. Run `board skills install` after it to
   write Board's skills.
-- Touch ID signing needs Board.app, so it needs the dmg.
 - Install one of the two, never both. Each puts a `board` on your PATH, the
   dmg's in `~/.local/bin` and the formula's in Homebrew's `bin`, and the
   first on PATH runs, possibly an older version.
@@ -38,7 +36,7 @@ project, a task, a question and an eval in your own board.
 - Get the dmg from the person who shared Board with you.
 - Open the dmg, run Board.app and let it finish.
 - Board.app runs Board's installer.
-- The installer writes `board` and `attention-sign` in `~/.local/bin`.
+- The installer writes `board` in `~/.local/bin`.
 - It keeps the release in `~/.local/share/board`.
 - It writes every skill Board ships in `~/.claude/skills`.
 - It installs Board's Claude Code mods when `claude` is on PATH.
@@ -58,8 +56,8 @@ project, a task, a question and an eval in your own board.
   always runs `install --hooks`.
 - `--hooks` installs Board's Claude Code mods, which changes Claude Code's
   settings.
-- `<release folder>/install` without `--hooks` writes `board`,
-  `attention-sign` and the skills, and no mods.
+- `<release folder>/install` without `--hooks` writes `board`
+  and the skills, and no mods.
 
 ## Make your board
 
@@ -77,7 +75,7 @@ git config --global user.email
 - Board refuses a write with `board::put::no_identity` when git has no name
   or email.
 
-Make the board in `~/board` and enable the seven plugins it needs:
+Make the board in `~/board` and enable the six plugins it needs:
 
 ```sh
 mkdir -p ~/board
@@ -89,7 +87,6 @@ board plugin enable runs
 board plugin enable evals
 board plugin enable rules
 board plugin enable plans
-board plugin enable share
 board plugin enable projects
 ```
 
@@ -98,7 +95,6 @@ board plugin enable projects
 - `plans` keeps decisions, questions and answers.
 - `runs` and `evals` keep tests and their results.
 - `rules` keeps requirements on files.
-- `share` copies records into another board.
 - Each enable is a commit.
 - Running the block again changes nothing.
 
@@ -220,7 +216,7 @@ board --personal evals about --subject /topics/wc
 ## What does not work yet
 
 - Running Board.app again after `config.json` names your board enables every
-  built-in plugin in it, not only the seven.
+  built-in plugin in it, not only the six.
 - Each of those enables is a commit that adds the plugin's schemas.
 - Nothing else needs doing about them.
 - The tasks commands do not push your board.

@@ -14,30 +14,18 @@ Board: a fast, validated view of a git tree.
 - [`board ls`](#board-ls): List the directory at each path
 - [`board log`](#board-log): List the commits that changed what a path names
 - [`board refs`](#board-refs): List each entry's references and what reaches it
-- [`board uri`](#board-uri): Print a record's board:// URI
 - [`board put`](#board-put): Write the record on stdin, or a file, at a path
 - [`board rm`](#board-rm): Remove the file at a path
 - [`board sync`](#board-sync): Merge the remote branch and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
-- [`board id`](#board-id): Record and board ids
 - [`board plugin`](#board-plugin): Work with plugins
-- [`board type`](#board-type): Add types
 - [`board call`](#board-call): Call a plugin's capability
-- [`board decide`](#board-decide): Ask the owner to admit a plugin's capability
-- [`board answer`](#board-answer): Answer a pending effect
 - [`board query`](#board-query): Run one read-only SQL statement over the index
 - [`board search`](#board-search): Find the records a query matches
-- [`board about`](#board-about): Print what is open on a subject
-- [`board where`](#board-where): Print where a kind of record goes and what writes it
-- [`board serve`](#board-serve): Serve this board's pages on 127.0.0.1
-- [`board ui`](#board-ui): List kinds, print a slot, or open a page
-- [`board upgrade`](#board-upgrade): Check and apply releases
 - [`board skills`](#board-skills): Install or list the skills Board ships
-- [`board completion`](#board-completion): Set up Board's completion in a shell
 - [`board commands`](#board-commands): Describe Board's commands
 - [`board schemas`](#board-schemas): Describe the JSON documents that Board prints
-- [`board timing`](#board-timing): Time hot commands against their budgets
 
 ### Arguments
 
@@ -47,10 +35,10 @@ Board: a fast, validated view of a git tree.
   `personal` in `$XDG_CONFIG_HOME/board/config.json` names the personal board's directory. The run starts at its root, and any -C is taken from there.
 - `--checkout`: Read the mount holding this directory at its checkout's HEAD commit, not the commit it pins.
 
-  Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init, answer, serve, ui and process plugins. Off by default.
+  Board then reads, for this run, the branch committed in the checkout of a repository a known board mounts, a linked worktree included, while the pointer keeps its pin. Uncommitted edits are not read. A board's own tree is read through the known board that mounts it. Refused from a board's own tree no known board mounts, from another clone, for any write, which compares against the pin, and for init and process plugins. Off by default.
 - `--board <DIR>`: Read through the board whose root is this directory, when more than one known board mounts the repository.
 
-  Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init and answer.
+  Board then reads only that board's mounts and repo records, so two known boards that mount one clone are no longer ambiguous, while the run keeps the directory it started in. The directory must be a board's root, the one that holds .board/board.json; a relative one is read from the directory Board started in. Works with and without --checkout; refused for init.
 - `--json`: Print the result as a JSON document. The default prints text. Works after every subcommand.
 - `--fields <FIELD>`: Print only these comma-separated fields, in this order. The default prints the compact columns. Takes more than one value. Works after every subcommand.
 - `--long`: Add the long columns after the compact ones. The default prints only the compact columns. Works after every subcommand.
@@ -63,7 +51,7 @@ Make this git repository a board
 
 ### Arguments
 
-- `--personal`: Also enable tasks, runs, evals, rules, plans, share and workflow, and name this board as your personal board.
+- `--personal`: Also enable tasks, runs, evals, rules, plans and workflow, and name this board as your personal board.
 
   It sets `personal` in `$XDG_CONFIG_HOME/board/config.json`, adds the board to `boards`, and refuses before writing anything when the file names another personal board. The global `board --personal`, given before the command, runs a command as the personal board instead.
 
@@ -161,17 +149,6 @@ List each entry's references and what reaches it
 Effects: read-only, closed-world.
 
 Output: each answer's bytes unchanged, under a ==> KEY <== header when there are several keys, and --json prints the bytes as text or base64.
-
-## `board uri`
-
-Print a record's board:// URI
-
-### Arguments
-
-- `<PATH>`: The record's logical path, such as /tasks/a, or a from /tasks. Required.
-- `--by-id`: Name the board by its id, as `board://~<id>/<path>`, in place of its origin
-
-Effects: read-only, closed-world.
 
 ## `board put`
 
@@ -288,35 +265,6 @@ Write a repository's record under /repositories, once
 
 Effects: additive, idempotent, closed-world.
 
-## `board id`
-
-Record and board ids
-
-### Commands
-
-- [`board id find`](#board-id-find): Print the path of each record that holds each id
-- [`board id show`](#board-id-show): Print this board's own id, or say it holds none
-
-## `board id find`
-
-Print the path of each record that holds each id
-
-### Arguments
-
-- `<IDS>`: Each id to find, such as 01h8xgjwbwbkphmq0aqfj1kzy6. Required. Takes more than one value.
-
-Effects: read-only, closed-world.
-
-## `board id show`
-
-Print this board's own id, or say it holds none
-
-### Arguments
-
-- `--apply`: Write a fresh id when the board holds none; a board that holds one keeps it
-
-Effects: additive, idempotent, closed-world.
-
 ## `board plugin`
 
 Work with plugins
@@ -429,24 +377,6 @@ Run a capability of a board's own plugin
 
 Effects: destructive, not idempotent, closed-world.
 
-## `board type`
-
-Add types
-
-### Commands
-
-- [`board type add`](#board-type-add): Add a type: compile the JSON Schema on stdin and write it to .board/types/
-
-## `board type add`
-
-Add a type: compile the JSON Schema on stdin and write it to .board/types/
-
-### Arguments
-
-- `<TYPE>`: The type, `<namespace>/<kind>/v<n>`, such as notes/note/v1; never in the `board` namespace. Required.
-
-Effects: additive, not idempotent, closed-world.
-
 ## `board call`
 
 Call a plugin's capability
@@ -457,32 +387,6 @@ Call a plugin's capability
 - `--capability <CAPABILITY>`: The capability of the one enabled plugin that offers it. Required, or give `<TARGET>` in its place.
 
 Effects: destructive, not idempotent, open-world.
-
-## `board decide`
-
-Ask the owner to admit a plugin's capability
-
-### Arguments
-
-- `--capability <NAME>`: A plugin's `<plugin>.<capability>`, such as review.comment. Required.
-- `--path <PATH>`: The logical path it acts on, such as /tasks/a. Required.
-- `--text <FILE>`: The UTF-8 text it writes: this file, or - for stdin
-- `--record <FILE>`: The JSON object it writes: this file, or - for stdin
-
-Effects: additive, idempotent, closed-world.
-
-## `board answer`
-
-Answer a pending effect
-
-### Arguments
-
-- `<ID>`: The pending effect's id, 64 hex digits. Required.
-- `<ANSWER>`: approve admits it, after the owner signs it with Touch ID; refuse refuses it. Required.
-- `--reason <REASON>`: Why, kept in the seen record
-- `--signature <FILE>`: A signature made elsewhere: this file, or - for stdin
-
-Effects: destructive, not idempotent, closed-world.
 
 ## `board query`
 
@@ -511,111 +415,6 @@ Find the records a query matches
 - `--all`: Print every row
 
 Effects: read-only, closed-world.
-
-## `board about`
-
-Print what is open on a subject
-
-### Arguments
-
-- `<SUBJECT>`: The subject: a path such as /projects/board, a mount name such as board, a pull request as owner/repo#12, a topic's title or alias, or words. Required. Takes more than one value.
-- `--limit <N>`: Print at most this many rows, up to 1000. Default: `5`.
-- `--all`: Print every row
-
-Effects: read-only, closed-world.
-
-## `board where`
-
-Print where a kind of record goes and what writes it
-
-### Arguments
-
-- `<KIND>`: The kind: a short type such as decision, question or task, a type such as plans/decision/v1, or another word such as handoff. Required.
-- `--project <NAME>`: The project that fills {project} in the folder, such as board
-
-Effects: read-only, closed-world.
-
-## `board serve`
-
-Serve this board's pages on 127.0.0.1
-
-### Arguments
-
-- `--idle <DURATION>`: How long to wait for a request before exiting, with a unit: 500ms, 30s, 2m or 1h. Default: `30m`.
-
-Effects: read-only, closed-world.
-
-## `board ui`
-
-List kinds, print a slot, or open a page
-
-### Commands
-
-- [`board ui kinds`](#board-ui-kinds): List the component kinds a view's slot can name, with each kind's schema
-- [`board ui template`](#board-ui-template): Print a slot's fill for a kind, to edit into a binding's `slots`
-- [`board ui open`](#board-ui-open): Open a binding's page in a browser, starting `board serve` if it is not running
-
-## `board ui kinds`
-
-List the component kinds a view's slot can name, with each kind's schema
-
-### Arguments
-
-- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
-- `--all`: Print every row
-
-### Columns
-
-- `name`: The name a view's slot gives as its `kind`.
-- `draws`: The record types a slot of this kind draws by `ref`; `*` is any.
-- `description`: What the kind draws.
-
-### Columns that `--long` adds
-
-- `schema`: The JSON Schema a slot's data or referenced record must satisfy.
-
-Effects: read-only, closed-world.
-
-## `board ui template`
-
-Print a slot's fill for a kind, to edit into a binding's `slots`
-
-### Arguments
-
-- `<KIND>`: The component kind, as `board ui kinds` lists it. Required.
-
-Effects: read-only, closed-world.
-
-## `board ui open`
-
-Open a binding's page in a browser, starting `board serve` if it is not running
-
-### Arguments
-
-- `<PATH>`: The binding's logical path, such as /bindings/review. Required.
-
-Effects: read-only, open-world.
-
-## `board upgrade`
-
-Check and apply releases
-
-### Commands
-
-- [`board upgrade check`](#board-upgrade-check): Print what this machine's Board and this board's plugin schemas need
-- [`board upgrade apply`](#board-upgrade-apply): Take the board-side steps of a release and leave this machine's note
-
-## `board upgrade check`
-
-Print what this machine's Board and this board's plugin schemas need
-
-Effects: read-only, open-world.
-
-## `board upgrade apply`
-
-Take the board-side steps of a release and leave this machine's note
-
-Effects: additive, idempotent, closed-world.
 
 ## `board skills`
 
@@ -662,91 +461,6 @@ List each skill this binary ships and each Board folder in a skills directory
 - `state`: The folder's state.
 - `name`: The skill's name, which names its folder, or a backup's path within the skills directory.
 - `path`: The folder, in the skills directory as given.
-
-Effects: read-only, closed-world.
-
-## `board completion`
-
-Set up Board's completion in a shell
-
-### Commands
-
-- [`board completion install`](#board-completion-install): Install Board's completion where the shell loads it
-- [`board completion check`](#board-completion-check): Check that the installed completion file matches this Board
-- [`board completion print`](#board-completion-print): Print Board's completion registration script for a shell
-
-## `board completion install`
-
-Install Board's completion where the shell loads it
-
-### Arguments
-
-- `--shell <SHELL>`: Install for this shell in place of the one that SHELL names. One of `bash`, `elvish`, `fish`, `powershell`, `zsh`.
-- `--force`: Replace a file or a link that install did not write; a link's target stays as it is
-
-### Examples
-
-Install Board's completion for fish.
-
-```sh
-board completion install --shell fish
-```
-
-Install it for zsh, replacing a file or a link that install did not write.
-
-```sh
-board completion install --shell zsh --force
-```
-
-### Columns
-
-- `state`: What install did: failed, skipped, written or unchanged.
-- `shell`: The shell: bash, elvish, fish, powershell or zsh.
-- `path`: The completion file that install wrote or left. When the file is a link to a file that install wrote, the path of that file.
-- `reason`: Why install skipped or failed, or what it replaced under --force, such as `linked to /path/to/target.fish`, or null.
-
-Effects: additive, idempotent, closed-world.
-
-## `board completion check`
-
-Check that the installed completion file matches this Board
-
-### Arguments
-
-- `--shell <SHELL>`: Check the file of this shell in place of the one that SHELL names. One of `bash`, `elvish`, `fish`, `powershell`, `zsh`.
-
-### Examples
-
-Report zsh's completion file when it is missing or differs.
-
-```sh
-board completion check --shell zsh
-```
-
-### Columns
-
-- `state`: Whether the file holds the script that install writes: missing, differs, unreadable, linked or current.
-- `shell`: The shell: bash, elvish, fish, powershell or zsh.
-- `path`: The completion file that was checked. When the file is a link to a file that install wrote, the path of that file.
-- `reason`: Why the file differs, cannot be read or is linked, such as `linked to /path/to/target.fish`, or null.
-
-Effects: read-only, closed-world.
-
-## `board completion print`
-
-Print Board's completion registration script for a shell
-
-### Arguments
-
-- `--shell <SHELL>`: Print the script of this shell in place of the one that SHELL names. One of `bash`, `elvish`, `fish`, `powershell`, `zsh`.
-
-### Examples
-
-Print the registration script for fish.
-
-```sh
-board completion print --shell fish
-```
 
 Effects: read-only, closed-world.
 
@@ -822,24 +536,3 @@ It also prints the schema of each record type a built-in plugin ships, as `board
 - `schema`: The document's 2020-12 JSON Schema.
 
 Effects: read-only, closed-world.
-
-## `board timing`
-
-Time hot commands against their budgets
-
-### Commands
-
-- [`board timing check`](#board-timing-check): Judge each hot command's p90 and median on the personal board against its budget
-
-## `board timing check`
-
-Judge each hot command's p90 and median on the personal board against its budget.
-
-A command is judged on its last 20 top-level runs on the personal board at a load no higher than the core count, and is unjudged with fewer than 5. The runs come from the timing log and its digest. A command is silent until it has enough steady results, then live: a live command over budget opens a task, and after the grace a question for the owner.
-
-### Arguments
-
-- `--record`: Also import the newest CI timing run and write a run of /suites/board-speed-local to the personal board, at most once an hour
-- `--session <SESSION>`: The Claude Code session that asks, by its local\_ id, so a question the check files names it; without it the check files none
-
-Effects: additive, not idempotent, open-world.

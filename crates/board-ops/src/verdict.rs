@@ -3,9 +3,9 @@
 //! (docs/architecture.md, Records).
 
 use board_model::{
-    ATTACHMENT_TYPE, Attachment, BINDING_TYPE, Binding, CONFIG_TYPE, CONFLICT_TYPE, Classified,
-    Code, Conflict, Content, Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType,
-    RepositoryError, RepositoryRecord, Role, UiError, effect_record, takes_id,
+    ATTACHMENT_TYPE, Attachment, CONFIG_TYPE, CONFLICT_TYPE, Classified, Code, Conflict, Content,
+    Fields, MANIFEST_TYPE, REPOSITORY_TYPE, RecordId, RecordType, RepositoryError,
+    RepositoryRecord, Role, takes_id,
 };
 use board_plugin::{Manifest, ManifestError};
 use board_tree::Refused;
@@ -25,15 +25,6 @@ pub enum Fault {
     Schema(#[from] SchemaError),
     #[error(transparent)]
     Record(#[from] RecordError),
-    /// A record of one of Board's effect types that does not read as its
-    /// Rust type, with the reason it gives.
-    #[error("it is not a valid {record_type}: {why}")]
-    Core {
-        record_type: RecordType,
-        why: String,
-    },
-    #[error(transparent)]
-    Ui(#[from] UiError),
     /// A repository record whose fields or `remote` are not as its type
     /// says, with the value that would be.
     #[error(transparent)]
@@ -58,8 +49,6 @@ impl Fault {
             Self::Manifest(error) => error.code(),
             Self::Schema(error) => error.code(),
             Self::Record(error) => error.code(),
-            Self::Core { .. } => Code::RecordInvalid,
-            Self::Ui(error) => error.code(),
             Self::Repository(error) => error.code(),
             Self::NoSchema { found, .. } => match found {
                 SchemaFound::Missing => Code::RecordUnknownType,
@@ -76,10 +65,6 @@ impl Fault {
     pub fn fields(&self) -> Fields {
         match self {
             Self::Record(error) => error.fields(),
-            Self::Ui(error) => Fields {
-                pointer: error.pointer(),
-                ..Fields::default()
-            },
             Self::NoSchema { record_type, found } => Fields {
                 pointer: (*found == SchemaFound::Unusable).then(|| "/$type".to_owned()),
                 schema: Some(record_type.schema_path()),
@@ -87,10 +72,6 @@ impl Fault {
                     SchemaFound::Symlink(refused) => Some(refused.target.clone()),
                     _ => None,
                 },
-                record_type: Some(record_type.clone()),
-                ..Fields::default()
-            },
-            Self::Core { record_type, .. } => Fields {
                 record_type: Some(record_type.clone()),
                 ..Fields::default()
             },
@@ -110,7 +91,7 @@ impl Fault {
     pub(crate) fn reason(&self, role: Role, bytes: Option<&[u8]>) -> Option<String> {
         match self {
             Self::Code(Code::SchemaInvalid) => Some(
-                "is in a namespace Board reserves, board or ui, so a board cannot define a schema in it"
+                "is in the namespace Board reserves, board, so a board cannot define a schema in it"
                     .to_owned(),
             ),
             Self::Code(_) => Some(format!("is invalid: {}", role.parse_error(bytes?)?.1)),
@@ -167,18 +148,6 @@ pub(crate) fn judge(classified: &Classified) -> Result<Option<Schema>, Fault> {
         } if record_type.as_str() == CONFLICT_TYPE => Conflict::from_value(value)
             .map(|_| None)
             .map_err(|_| Fault::Code(Code::RecordInvalid)),
-        Content::Record {
-            record_type, value, ..
-        } => {
-            if let Some(Err(why)) = effect_record(record_type.as_str(), value) {
-                return Err(Fault::Core {
-                    record_type: record_type.clone(),
-                    why,
-                });
-            }
-            board_model::check_ui(record_type.as_str(), value).transpose()?;
-            Ok(None)
-        }
         _ => Ok(None),
     }
 }
@@ -201,15 +170,6 @@ pub(crate) struct Admitted {
     pub(crate) takes_id: bool,
     pub(crate) pointer: bool,
     pub(crate) references: Vec<Reference>,
-}
-
-impl Admitted {
-    /// The binding this record is, when it is one.
-    pub(crate) fn binding(&self) -> Option<Binding> {
-        (self.value.get("$type").and_then(Value::as_str) == Some(BINDING_TYPE))
-            .then(|| Binding::from_value(&self.value).ok())
-            .flatten()
-    }
 }
 
 /// Judges a classified record by its bytes, then a record of a user's type

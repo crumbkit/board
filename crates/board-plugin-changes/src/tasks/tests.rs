@@ -173,15 +173,6 @@ impl Host for Tasks {
         unreachable!("closing opens no other board")
     }
 
-    fn decide(
-        &self,
-        _op: &str,
-        _path: &LogicalPath,
-        _shown: Option<&board_ops::Shown>,
-    ) -> Result<board_ops::DecideReport, Box<Refusal>> {
-        unreachable!("closing asks the owner nothing")
-    }
-
     fn sync(
         &self,
         _: bool,

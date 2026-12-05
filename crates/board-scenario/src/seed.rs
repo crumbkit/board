@@ -22,7 +22,12 @@ pub struct Exhibit {
 /// Codes the CLI's recovery and twin checks cannot provoke through the
 /// `board` command line, why, and where each is tested instead. The checks
 /// provoke every other code, from the seed board or another small fixture.
-pub const NOT_REPRODUCED: [(Code, &str); 41] = [
+pub const NOT_REPRODUCED: [(Code, &str); 31] = [
+    (
+        Code::SchemaDiffers,
+        "only a line of `put --batch` gives it, and the batch then refuses as a whole with \
+         board::put::invalid; board-ops/src/put/tests/batch.rs pairs the line's code",
+    ),
     (
         Code::IdExhausted,
         "every fresh id must already be held, and ids come from the system's random source; \
@@ -63,16 +68,6 @@ pub const NOT_REPRODUCED: [(Code, &str); 41] = [
         "the board's schema must be stamped with a release newer than the running Board, and the \
          fixture's Board runs as the release the seed was built at; board-ops/src/call/tests.rs and \
          board-ops/src/enable/tests.rs stamp a newer release",
-    ),
-    (
-        Code::UpgradeReleaseUnreachable,
-        "upgrade check must fail to reach github.com with no cache under 7 days old; \
-         board-ops/src/upgrade/tests.rs asks offline",
-    ),
-    (
-        Code::UpgradeMachineUnnamed,
-        "every source of the machine label must name nothing, and scutil and hostname answer on \
-         every Mac; board-ops/src/upgrade/tests.rs applies with no label",
     ),
     (
         Code::PutHeadMoved,
@@ -130,27 +125,10 @@ pub const NOT_REPRODUCED: [(Code, &str); 41] = [
         "the CLI's 30-second plugin limit is too slow for a test; \
          board-ops/src/call/tests.rs uses a 500 ms limit",
     ),
-    (
-        Code::UiOpenFailed,
-        "ui open must fail to start a server or a browser, and a test must not start one; \
-         board-serve/src/tests.rs pairs a binary that cannot start with a running server",
-    ),
     (Code::SyncOtherBranch, GUARDED),
     (Code::SyncStaged, GUARDED),
     (Code::SyncConflicted, GUARDED),
     (Code::SyncHeld, GUARDED),
-    (Code::ServeHost, SERVED),
-    (Code::ServeOrigin, SERVED),
-    (Code::ServeToken, SERVED),
-    (Code::ServeCodeUnknown, SERVED),
-    (Code::ServeCodeUsed, SERVED),
-    (Code::ServeCodeExpired, SERVED),
-    (Code::ServeUnknownRoute, SERVED),
-    (
-        Code::ServeFailed,
-        "serve fails only when the system refuses a port, a file or random bytes; \
-         board-serve/src/tests.rs runs the server",
-    ),
     (
         Code::PluginFormerName,
         "a call prints it as a warning beside its output and refuses nothing; \
@@ -192,25 +170,19 @@ pub const NOT_REPRODUCED: [(Code, &str); 41] = [
 const GUARDED: &str = "only a guarded sync, which the autosync plugin asks for, refuses with it; \
      board-tree/src/write/sync/guard/tests.rs pairs it with a sync that is admitted";
 
-const SERVED: &str = "the server gives it to an HTTP request, never to a command line; \
-     board-serve/src/tests.rs pairs each refused request with an admitted twin";
-
 const PUT: &str = "put refuses a write with it; check writes nothing";
 const PLUGIN: &str = "a plugin command gives it; check runs no plugin";
 const STARLARK: &str =
     "a `board plugin` command or a plugin's starlark code gives it; check runs no starlark code";
-const UPGRADE: &str = "upgrade check or apply gives it; check reads no release and writes no note";
 const QUERY: &str = "query gives it; check runs no query";
 const SKILLS: &str = "skills install and list give it; check reads no skills directory";
-const SETTINGS: &str =
-    "put, decide or answer gives it for a plugin's effect; check asks for no effect";
+const SETTINGS: &str = "put gives it for a plugin's write; check writes nothing";
 const SYNC: &str = "sync gives it; check reads no remote";
 const URI: &str = "a command given a board:// URI gives it; an entry is named by its path";
-const OPEN: &str = "ui open or the server gives it; check opens and serves nothing";
 
 /// Codes `check` never gives an entry, and why. The seed board has an
 /// exhibit for every other code, so a new code needs one or a line here.
-pub const NOT_CHECKED: [(Code, &str); 124] = [
+pub const NOT_CHECKED: [(Code, &str); 105] = [
     (Code::IdChanged, PUT),
     (Code::ConfigBoardIdChanged, PUT),
     (Code::IdTaken, PUT),
@@ -310,7 +282,7 @@ pub const NOT_CHECKED: [(Code, &str); 124] = [
     (Code::SyncHeld, SYNC),
     (
         Code::SchemaDiffers,
-        "type add refuses a schema with it; check compiles each schema alone",
+        "put --batch refuses a schema line with it; check compiles each schema alone",
     ),
     (Code::PutStale, PUT),
     (Code::PutCredential, PUT),
@@ -346,12 +318,7 @@ pub const NOT_CHECKED: [(Code, &str); 124] = [
         Code::RmChanged,
         "rm refuses with it when files keep changing while it searches for referrers; check removes nothing",
     ),
-    (Code::SettingsAsked, SETTINGS),
-    (Code::SettingsRefused, SETTINGS),
     (Code::SettingsFromPlugin, SETTINGS),
-    (Code::SettingsNotFound, SETTINGS),
-    (Code::SettingsNoPersonal, SETTINGS),
-    (Code::SettingsUnsigned, SETTINGS),
     (Code::PutHeadMoved, PUT),
     (Code::PutFailed, PUT),
     (Code::PluginNotInstalled, PLUGIN),
@@ -360,8 +327,6 @@ pub const NOT_CHECKED: [(Code, &str); 124] = [
     (Code::PluginSchemaMissing, PLUGIN),
     (Code::PluginSchemaDiffers, PLUGIN),
     (Code::PluginSchemaNewer, PLUGIN),
-    (Code::UpgradeReleaseUnreachable, UPGRADE),
-    (Code::UpgradeMachineUnnamed, UPGRADE),
     (Code::PluginAmbiguous, PLUGIN),
     (Code::PluginDuplicate, PLUGIN),
     (Code::PluginAliasConflict, PLUGIN),
@@ -392,23 +357,8 @@ pub const NOT_CHECKED: [(Code, &str); 124] = [
         Code::CliUsage,
         "the command line is refused before any board is read",
     ),
-    (Code::UiNotABinding, OPEN),
-    (Code::UiOpenFailed, OPEN),
-    (Code::ServeHost, OPEN),
-    (Code::ServeOrigin, OPEN),
-    (Code::ServeToken, OPEN),
-    (Code::ServeCodeUnknown, OPEN),
-    (Code::ServeCodeUsed, OPEN),
-    (Code::ServeCodeExpired, OPEN),
-    (Code::ServeUnknownRoute, OPEN),
-    (Code::ServeFailed, OPEN),
     (Code::SkillsNotBoard, SKILLS),
     (Code::SkillsWriteFailed, SKILLS),
-    (Code::UriNoRemote, URI),
-    (
-        Code::UriNoBoardId,
-        "only uri --by-id gives it, in a board that holds no id; check names no board by its id",
-    ),
     (Code::UriNotFound, URI),
     (Code::UriAmbiguous, URI),
     (Code::UriInvalid, URI),
@@ -461,7 +411,7 @@ const TASK_SCHEMA: &str = r#"{
 
 /// Exhibits in the root board that are text: path, text and code.
 #[rustfmt::skip]
-const TEXT: [(&str, &str, Option<Code>); 44] = [
+const TEXT: [(&str, &str, Option<Code>); 40] = [
     ("id/malformed.json", r#"{"$id": "x", "$type": "lr/project/v1"}"#, Some(Code::IdMalformed)),
     // Two paths that hold one id, as only a copy made outside Board can.
     ("id/one.json", r#"{"$id": "01h8xgjwbwbkphmq0aqfj1kzy6", "$type": "lr/project/v1"}"#, Some(Code::IdDuplicate)),
@@ -512,10 +462,6 @@ const TEXT: [(&str, &str, Option<Code>); 44] = [
     // Only `.board/board.json` configures the board, but any file of its type must read as one.
     ("config/stray.json", r#"{"$type": "board/config/v1", "colour": "red"}"#, Some(Code::ConfigInvalid)),
     ("plugins/broken/plugin.json", r#"{"$type": "board/plugin-manifest/v1"}"#, Some(Code::PluginBadManifest)),
-    ("ui/view.json", r#"{"$type": "ui/view/v1", "slots": [{"name": "s", "kind": "markdown"}]}"#, None),
-    ("ui/unknown.json", r#"{"$type": "ui/view/v1", "slots": [{"name": "s", "kind": "chart"}]}"#, Some(Code::UiUnknownKind)),
-    ("ui/mismatch.json", r#"{"$type": "ui/binding/v1", "view": "/ui/view", "slots": {}}"#, Some(Code::UiSlotMismatch)),
-    ("ui/invalid.json", r#"{"$type": "ui/binding/v1", "view": "/ui/view", "slots": {"s": {"data": {"text": "x"}}}}"#, Some(Code::UiSlotInvalid)),
 ];
 
 /// Exhibits in the root board that are symlinks: path, text and code. A

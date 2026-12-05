@@ -11,7 +11,7 @@ use board_tree::{Lock, Removes, Resolver, Target, WriteError};
 
 use super::{Expect, Failure, PutError, PutReport, Removal};
 use crate::board::Board;
-use crate::effects::Change;
+use crate::guard::Change;
 use crate::read::read_at;
 use crate::refs::RefsError;
 use crate::snapshot::Referenced;

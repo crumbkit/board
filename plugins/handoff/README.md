@@ -12,8 +12,7 @@ a session to hand off when its context or the account's usage nears a
 limit.
 
 `board skills install` refuses every skill while a folder or symlink named
-`handoff` that is not Board's is in the skills directory, and `board
-upgrade check` names it. Remove or rename such a folder, or move it aside
+`handoff` that is not Board's is in the skills directory. Remove or rename such a folder, or move it aside
 with `board skills install --force`. Install removes a `handoff-records`
 folder an earlier Board wrote.
 
@@ -75,7 +74,7 @@ names the task file when a file in `/tasks/fix/` has one beside its folder. The 
 | `write` | Writes a record as current, filling `$type`, `by`, `written` and `status`, and prints its path. A handoff or role state marks the current record with the same kind, subject and role superseded in the same commit; `--supersedes <path>` marks another. |
 | `show` | Prints the current record of a kind, `handoff` by default, for a subject and optionally a role, with its body. |
 | `list` | Lists the current records by subject, kind and role, newest first; `--all` adds the superseded ones. |
-| `adopt` | Gives plain Markdown files the frontmatter where they lie, one commit per file, keeping each body byte for byte below any fields it carries. `--dry-run` prints what it would write, with notes for the owner to check. |
+| `adopt` | Gives plain Markdown files the frontmatter where they lie, one commit per file, keeping each body byte for byte below any fields it carries. `--dry_run` prints what it would write, with notes for the owner to check. |
 
 `write` takes the body with `--body <text>` or `--body=<text>`, or as
 `{"body": "..."}` on stdin with `--stdin`. A body that starts with frontmatter gives

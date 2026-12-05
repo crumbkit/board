@@ -6,8 +6,7 @@ This file holds the index detail for docs/architecture.md.
 
 The index is SQLite under `$XDG_CACHE_HOME/board/<root-hash>/` (by default
 `~/.cache/board/<root-hash>/`), where `<root-hash>` is the SHA-256 of the board
-root's canonical path. Opening it marks `board/` as a cache
-(performance/timing.md). The file is `index-<format>.sqlite`, so each format
+root's canonical path. Opening it marks `board/` as a cache. The file is `index-<format>.sqlite`, so each format
 keeps its own file. A corrupt file, or one whose contents report another
 format, is deleted and rebuilt. A build creating an index file records the
 board root beside it in `root`. It deletes index files there more than one

@@ -12,10 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use board_model::{
-    CONFIG_TYPE, Digest, EFFECT_TYPES, LogicalPath, ORDER_TYPE, canonical_json, flow_version,
-    parse_json,
-};
+use board_model::{CONFIG_TYPE, Digest, LogicalPath, canonical_json, flow_version, parse_json};
 use board_ops::{Bulk, Host, PluginError};
 use regex::Regex;
 use schemars::JsonSchema;
@@ -134,15 +131,11 @@ pub(crate) fn rename(
     let mut held: BTreeSet<String> = (entries.iter())
         .map(|entry| entry.logical.clone())
         .collect();
-    let (mut signed, mut kept) = (Vec::new(), Vec::new());
-    let skipped = unsigned(&entries, &mut signed);
+    let mut kept = Vec::new();
     let flows = flows(&entries, &mut kept);
     let (mut writes, mut lines) = (Vec::new(), Vec::new());
     for entry in &entries {
-        if skipped.contains(&entry.logical)
-            || entry.logical.starts_with("/.board/types/")
-            || entry.kind == "schema"
-        {
+        if entry.logical.starts_with("/.board/types/") || entry.kind == "schema" {
             continue;
         }
         let flow = flows.get(&entry.logical);
@@ -212,7 +205,6 @@ pub(crate) fn rename(
     writes.truncate(LISTED);
     output.writes = Some(writes);
     output.digest = Some(current);
-    output.signed = Some(signed);
     output.kept = Some(kept);
     Ok(())
 }
@@ -358,31 +350,6 @@ fn entries(host: &dyn Host) -> Result<Vec<Entry>, PluginError> {
         entries[at].text = String::from_utf8(got.bytes).ok();
     }
     Ok(entries)
-}
-
-/// The paths the rename never rewrites: each signed record and each
-/// order's context. Each signed record that holds an old name goes in
-/// `listed`.
-fn unsigned(entries: &[Entry], listed: &mut Vec<String>) -> BTreeSet<String> {
-    let mut skipped = BTreeSet::new();
-    for entry in entries {
-        let record_type = entry.record_type.as_deref().unwrap_or_default();
-        if record_type != ORDER_TYPE && !EFFECT_TYPES.contains(&record_type) {
-            continue;
-        }
-        skipped.insert(entry.logical.clone());
-        let body = entry.text.as_deref().unwrap_or_default();
-        if text(body, &Flows::new()) != body {
-            listed.push(entry.logical.clone());
-        }
-        if let Ok(record) = parse_json(body.as_bytes())
-            && let Some(context) = record.get("context").and_then(Value::as_str)
-            && record_type == ORDER_TYPE
-        {
-            skipped.insert(context.to_owned());
-        }
-    }
-    skipped
 }
 
 /// Each flow version stored at the hash of its JSON whose rewritten JSON

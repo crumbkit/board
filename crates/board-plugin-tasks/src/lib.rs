@@ -287,7 +287,7 @@ fn manifest() -> Value {
                     "openWorldHint": false,
                 });
             }
-            // `add` is the capability `board where task` names.
+            // `add` is the capability that writes a task.
             if *name == "add" {
                 tool["_meta"][board_plugin::WRITES] = json!([TaskRecord::TYPE]);
             }

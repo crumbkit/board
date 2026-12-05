@@ -252,7 +252,7 @@ fn manifest() -> Value {
             "name": "migrate",
             "description": "owed_by sets each obligation's owed_by from what its text and sources \
                 name; rename moves rules to /rules/ and rewrites every old name in the board's own \
-                unsigned records. apply writes in one bulk commit, a rename only with its dry run's \
+                records. apply writes in one bulk commit, a rename only with its dry run's \
                 digest; without apply nothing is written.",
             "inputSchema": schema_of::<migrate::Input>(SchemaSettings::draft2020_12()),
             "outputSchema": schema_of::<migrate::Output>(settings()),

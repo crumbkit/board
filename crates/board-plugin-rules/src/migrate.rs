@@ -92,8 +92,7 @@ pub(crate) struct Input {
 ///
 /// With `rename`, `writes` lists each path rewritten, with `to` where it
 /// moves, at most 100, with `total` and `truncated`; `digest` is what
-/// `apply` takes; `signed` lists the signed records that hold an old name,
-/// left as they are; and `kept` lists each path left for a person to move.
+/// `apply` takes; and `kept` lists each path left for a person to move.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 #[schemars(rename = "ControlsMigrateOutput")]
 pub(crate) struct Output {
@@ -109,8 +108,6 @@ pub(crate) struct Output {
     pub(crate) writes: Option<Vec<rename::Write>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) digest: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) signed: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) kept: Option<Vec<rename::Kept>>,
 }

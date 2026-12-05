@@ -542,7 +542,7 @@ fn install_with_plugins_writes_only_their_skills_and_a_narrower_run_leaves_the_o
 #[test]
 fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_installs() {
     let home = Scenario::new();
-    let (code, installed) = skills(&home, "install", &["--plugins", "tasks,requests"]);
+    let (code, installed) = skills(&home, "install", &["--plugins", "tasks,workflow"]);
     assert_eq!(code, 0, "{installed}");
     assert_eq!(
         states(&installed),
@@ -550,8 +550,8 @@ fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_in
     );
     assert_eq!(folders(&home), ["tasks"]);
 
-    let six = "tasks,runs,evals,rules,plans,share";
-    let (code, installed) = skills(&home, "install", &["--plugins", six]);
+    let five = "tasks,runs,evals,rules,plans";
+    let (code, installed) = skills(&home, "install", &["--plugins", five]);
     assert_eq!(code, 0, "{installed}");
     assert_eq!(
         folders(&home),
@@ -560,7 +560,6 @@ fn a_built_in_plugin_that_ships_no_skill_selects_none_and_the_installers_list_in
             "evals",
             "plans",
             "rules",
-            "share",
             "suite-loop",
             "tasks"
         ]
@@ -617,24 +616,16 @@ fn evals_ships(arguments: &[&str], document: &str, shipped: &str) {
 }
 
 #[test]
-fn the_evals_skill_ships_the_topics_document_and_is_stale_without_it() {
-    evals_ships(&[], "docs/plugins/built-in/topics.md", "topics.md");
-}
-
-#[test]
 fn the_evals_skill_ships_the_runs_readme_as_runs_md_and_is_stale_without_it() {
     let only_evals = ["--plugins", "evals"];
     evals_ships(&only_evals, "plugins/runs/README.md", "runs.md");
 }
 
 #[test]
-fn every_file_the_evals_readme_or_skill_names_as_beside_it_is_installed_beside_it() {
+fn every_file_the_evals_skill_names_as_beside_it_is_installed_beside_it() {
     let home = Scenario::new();
     skills(&home, "install", &[]);
-    for (document, marker) in [
-        ("README.md", " beside this file)"),
-        ("SKILL.md", "` beside this file"),
-    ] {
+    for (document, marker) in [("SKILL.md", "` beside this file")] {
         let read = text(&path(&home, &format!("skills/evals/{document}")));
         let pieces: Vec<&str> = read.split(marker).collect();
         let before = &pieces[..pieces.len() - 1];

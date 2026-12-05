@@ -5,7 +5,6 @@ mod call;
 pub mod child;
 mod choose;
 #[cfg(unix)]
-pub mod descriptor;
 mod former;
 mod installed;
 mod manifest;
@@ -13,7 +12,6 @@ pub mod mounted;
 mod process;
 mod protocol;
 pub mod shape;
-mod sign;
 
 pub use crate::call::{
     CallError, CallReport, Context, Environment, Inherited, MAX_DEPTH, PLUGIN_VARIABLE, Target,
@@ -27,11 +25,7 @@ pub use crate::manifest::{
     Alias, AliasError, Annotations, Capability, MANIFEST_TYPE, Manifest, ManifestError, MetaFilter,
     MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };
-pub use crate::process::{Limits, Spawned};
 #[cfg(unix)]
-pub use crate::process::{clean_up_on_signals, stop_on_signals};
+pub use crate::process::clean_up_on_signals;
+pub use crate::process::{Limits, Spawned};
 pub use crate::protocol::{BadOutput, CALL_RESULT_TYPE, CALL_TYPE, ERROR_TYPE, PluginFailure};
-pub use crate::sign::{
-    CANCELLED, Changed, Duplicate, LeftOut, LeftOutReason, LineChange, PRINCIPAL, SignError,
-    Signers, Verb, sign, signers, verify,
-};

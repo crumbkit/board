@@ -6,7 +6,6 @@ board get            Print the file at each path, following pointers
 board ls             List the directory at each path
 board log            List the commits that changed what a path names
 board refs           List each entry's references and what reaches it
-board uri            Print a record's board:// URI
 board put            Write the record on stdin, or a file, at a path
 board rm             Remove the file at a path
 board sync           Merge the remote branch and push
@@ -15,12 +14,13 @@ board mount add      Mount a local clone at a path that holds nothing yet
 board mount update   Advance the mount at a path, which is not followed, to its `follow` ref
 board repo           Work with repository records
 board repo add       Write a repository's record under /repositories, once
-board id             Record and board ids
-board id find        Print the path of each record that holds each id
-board id show        Print this board's own id, or say it holds none
 board plugin         Work with plugins
 board plugin list    List the installed plugins, their capabilities and whether this board enables them
 board plugin find    List the installed plugins' capabilities, or those that match every filter
 board plugin enable  Enable an installed plugin: write the schemas it ships, then name it in .board/board.json
 board plugin copy    Copy a built-in plugin's starlark code into the board to customise it
 board plugin check   Check that a plugin's starlark code parses and defines each capability
+board plugin run     Run a capability of a board's own plugin
+board call           Call a plugin's capability
+board query          Run one read-only SQL statement over the index
+board search         Find the records a query matches

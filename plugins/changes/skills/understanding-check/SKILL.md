@@ -46,7 +46,7 @@ knows what the plan does, and records what he showed.
    whether they `matches`. Settle each mismatch in the plan or in his
    expectation before you write it. Attach it with
    `board changes attach --path /changes/<name> --ref <record>`.
-8. **Ask for the sign-off.** The owner signs a `plans/decision/v1` whose
+8. **Ask for the sign-off.** The owner gives a `plans/decision/v1` whose
    `refs` name the record. Attach that decision too. The plan gate refuses
    with `changes::data::not_signed` until both are attached.
 9. **Check again after the merge.** An answer given minutes after reading the
