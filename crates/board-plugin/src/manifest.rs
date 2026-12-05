@@ -1,6 +1,7 @@
 //! `plugin.json`, a `board/plugin-manifest/v1` document (docs/plugins.md, The
 //! manifest).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -11,6 +12,9 @@ use board_model::{CapabilityName, Code, JsonError, PluginName, RecordType, parse
 use board_validate::{Schema, SchemaError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+mod programs;
+pub use programs::{Declaration, Filled, InputError, Kind, ProgramName, Programs, Runs};
 
 /// The variables Board sets for every plugin. A capability's `env` may name
 /// none of them.
@@ -221,6 +225,10 @@ struct RawManifest {
     types: Vec<RecordType>,
     #[serde(default)]
     capabilities: Vec<RawCapability>,
+    #[serde(default)]
+    needs: Vec<PluginName>,
+    #[serde(default)]
+    programs: BTreeMap<CapabilityName, programs::RawDeclaration>,
 }
 
 /// An MCP Tool object (MCP 2025-11-25), with `description` and both schemas
@@ -279,6 +287,11 @@ pub struct Manifest {
     /// The types whose schemas the plugin ships, each in its own namespace.
     pub types: Vec<RecordType>,
     pub capabilities: Vec<Capability>,
+    /// The plugins it needs enabled beside it, which `plugin list` and
+    /// `plugin enable` warn about while the board enables none of them.
+    pub needs: Vec<PluginName>,
+    /// The programs its starlark code may run through `board.run`.
+    pub programs: Programs,
 }
 
 #[derive(Debug)]
@@ -449,6 +462,8 @@ impl Manifest {
             metadata: raw.metadata,
             types: raw.types,
             capabilities,
+            needs: raw.needs,
+            programs: programs::read(raw.programs)?,
         })
     }
 
@@ -555,6 +570,8 @@ pub enum ManifestError {
     DuplicateCapability { name: CapabilityName },
     #[error("the manifest lists its own name {name} among its former_names")]
     FormerName { name: PluginName },
+    #[error("the manifest declares the program {name}, which cannot run: {why}")]
+    Program { name: CapabilityName, why: String },
     #[error(
         "the manifest capability {capability} has a _meta.writes that is not a list of type names"
     )]
@@ -622,6 +639,7 @@ impl ManifestError {
             | Self::DuplicateType { .. }
             | Self::DuplicateCapability { .. }
             | Self::FormerName { .. }
+            | Self::Program { .. }
             | Self::WritesShape { .. }
             | Self::WritesType { .. }
             | Self::WritesUnshipped { .. }

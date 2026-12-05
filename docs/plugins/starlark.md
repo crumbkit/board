@@ -11,9 +11,9 @@ Code comes from one of three places, and every plugin runs the same way
 whichever it is.
 
 - **Shipped.** A built-in plugin can ship its code in the binary and run it
-  from its `call`, keeping its manifest, schemas and types in Rust. No
-  built-in plugin ships starlark code yet; plugin_starlark.rs in board-cli's
-  tests registers one.
+  from its `call`. A shipped folder (below) does this with no Rust of its
+  own; plugin_starlark.rs in board-cli's tests registers a Rust plugin that
+  ships code and two folders.
 - **A board's copy.** `board plugin copy --name <name>` writes
   `/plugins/<name>/plugin`, a `board/plugin/v1` record that `customises`
   the plugin, and `/plugins/<name>/main.star`. Calls of that plugin then
@@ -22,6 +22,85 @@ whichever it is.
 - **A board's own plugin.** A record that lists `capabilities` instead,
   each with its `input` and `output` schemas and `read_only`, runs through
   `board plugin run`.
+
+## Shipped folders
+
+A folder `plugins/<name>/` that holds `plugin.json` is a shipped plugin. It
+holds:
+
+- `plugin.json`, a `board/plugin-manifest/v1` that Board reads as a built-in
+  plugin's, so it has no `run`;
+- `types/<ns>/<kind>/v<n>.schema.json` for each type the manifest lists;
+- `main.star` when the manifest lists capabilities, one function each;
+- `SKILL.md` and `skills/`, which `board skills install` installs as it
+  installs a Rust plugin's.
+
+board-plugins' build script (`build/folders.rs`) embeds each folder whose
+Cargo feature is on and registers it in `BUILT_IN` as a `board_ops::Folder`,
+whose `call` runs `main.star` through `run_shipped`. A folder's feature is
+empty, `<name> = []`; a feature that builds a crate `board-plugin-<name>`
+beside a `plugin.json` fails the build, as do a listed type with no schema
+file, a schema file no listed type names, capabilities with no `main.star`,
+`main.star` with no capabilities, and a `plugin.json` with no feature. A
+folder with no capabilities ships only its schemas and skills.
+
+A manifest's `needs` lists the plugins it needs enabled beside it. `board
+plugin list` and `board plugin enable` warn with
+`board::plugin::needs_missing`, naming each needed plugin the board does not
+enable. Nothing is refused.
+
+## Programs
+
+A shipped plugin's manifest may declare `programs`, each an external program
+its code runs with `board.run`. Board freezes the declarations when it reads
+the manifest:
+
+```json
+"programs": {
+  "git-log": {
+    "program": "git",
+    "args": ["log", "--oneline", {"name": "range", "kind": "pattern", "pattern": "[0-9a-f]+\\.\\.[0-9a-f]+"}],
+    "directory": "repo",
+    "timeout": 20
+  },
+  "review": {"agent": "BOARD_REVIEW_AGENT", "timeout": 1740}
+}
+```
+
+The code names each as `programs.<name>`, with `_` for `-`, in
+`out, err = board.run(programs.git_log, repo = root, range = r, stdin = text)`.
+Board sets the frozen struct `programs` before it evaluates the module and
+typechecks the module's functions, so a misspelt name fails at load with
+`board::plugin::code_invalid` and its line. A board's copy of shipped code
+declares no programs.
+
+| Field | Says |
+| --- | --- |
+| `program` | a file name `PATH` finds, or an absolute path; `board` runs the running Board (`BOARD_BIN`), and `gitleaks` the trusted gitleaks, never one on `PATH` |
+| `agent` | in place of `program`: the variable holding an agent's argv as a JSON array, which `board_ops::agent` reads; the agent gets `stdin` as its prompt and takes no `args` or `directory` |
+| `args` | each a literal string, or a placeholder `{name, kind}`: `path` (absolute, with no `.` or `..` segment), `integer`, or `pattern` with a `pattern` the whole value must match; a `pattern` value never starts with `-`, so code cannot pass an option |
+| `directory` | the `path` placeholder naming the working directory; without it, `board` runs in the calling board's root, so it reads that board, and any other program runs in a new empty directory |
+| `timeout` | seconds, 1 to 3,600 |
+
+Board runs the program through `Host::run`, with no shell, in its own
+process group, and with only Board's passed variables and the capability's
+`env`, never `GITLEAKS_CONFIG` or `GITLEAKS_CONFIG_TOML`, even when `env`
+lists them. The capability must list an agent's variable in its `env`. `out` is
+`{exit, stdout, stderr}`, and a non-zero exit is still `out`. Code parses
+JSON output with `json.decode`.
+
+| What fails | Result |
+| --- | --- |
+| the value is no declared program | `board::plugin::undeclared_program`; the run ends before any process starts |
+| a placeholder is missing, unknown or not of its kind | `board::plugin::program_input`, naming it in `fields.placeholder`; the run ends before any process starts |
+| the program does not start, or writes over 16 MiB | `(None, err)` with `board::plugin::program_failed` |
+| an agent's variable is unset or no argv | `(None, err)` with `<plugin>::agent::not_set` or `invalid` |
+| the program passes its timeout | its group is killed; `(None, err)` with `board::plugin::program_timeout` |
+| the call passes its ceiling | the program's group is killed, and the call ends with `run_deadline`, writing nothing |
+
+A capability's `timeout` in its manifest is its call's ceiling, up to an
+hour; evaluation still stops at 30 s. A program stops at the earlier of its
+own `timeout` and the call's ceiling.
 
 ## Reach and review
 

@@ -5,6 +5,8 @@ use serde_json::json;
 
 use super::*;
 
+mod programs;
+
 /// A board of records by path that echoes each call's input. It records
 /// each ask.
 #[derive(Default)]
@@ -34,6 +36,20 @@ impl Serve for Memory {
             }),
             Ask::Call { input, .. } => Ok(json!({"echo": input})),
             Ask::Context => Ok(json!({"machine": "mac", "session": null, "remote": null})),
+            Ask::Run {
+                program, arguments, ..
+            } if arguments.contains_key("bad") => Err(Refusal {
+                code: "board::plugin::program_input".to_owned(),
+                message: format!("{program} has no placeholder bad"),
+                ..Refusal::default()
+            }),
+            Ask::Run { program, .. } if program == "slow" => Ok(json!([null, {
+                "code": "board::plugin::program_timeout", "message": "slow ran past 1 s", "hint": null
+            }])),
+            Ask::Run { program, .. } => Ok(json!([
+                {"exit": 0, "stdout": format!("ran {program}"), "stderr": ""},
+                null
+            ])),
         }
     }
 }

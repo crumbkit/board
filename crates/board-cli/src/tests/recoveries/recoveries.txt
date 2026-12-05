@@ -984,6 +984,11 @@ codes that no start provokes:
   board::plugin::run_host_data: a run must be handed more than 32 MiB of records, too large a board for these checks; board-plugin-runtime/src/serve/tests.rs lowers the limit and hands in data over it and within it
   board::plugin::customised: a call of a built-in plugin prints it as a warning and refuses nothing; board-cli/src/tests/plugin_starlark.rs ships a fixture's code and runs a remixed copy
   board::plugin::printed: a run prints it as a warning beside its output and refuses nothing; board-cli/src/tests/plugin_starlark.rs runs code that prints
+  board::plugin::undeclared_program: only a shipped plugin's starlark code calling board.run gives it, and the binary ships no plugin that declares programs; board-plugin-runtime/src/serve/tests/programs.rs passes a value that is no declared program beside one that is
+  board::plugin::program_input: only a shipped plugin's starlark code calling board.run gives it, and the binary ships no plugin that declares programs; board-cli/src/tests/plugin_starlark.rs fills a fixture folder's placeholder with a value its pattern refuses beside one it admits
+  board::plugin::program_failed: a shipped plugin's starlark code gets it as board.run's error, which refuses nothing, and the binary ships no plugin that declares programs; board-ops/src/starlark/programs.rs gives it
+  board::plugin::program_timeout: a shipped plugin's starlark code gets it as board.run's error, which refuses nothing; board-cli/src/tests/plugin_starlark.rs runs a fixture program past its timeout beside one within it
+  board::plugin::needs_missing: plugin list and plugin enable print it as a warning and refuse nothing, and no plugin the binary ships needs another; board-cli/src/tests/plugin_starlark.rs enables a fixture folder before and after the plugin it needs
   board::rm::changed: files must be added beneath an rm -r directory between each of its 3 searches and the lock; board-ops/src/put/tests/removing.rs adds one before every lock and one before the first
 
 codes whose recoveries the check did not follow, because no declared code spells them: 0

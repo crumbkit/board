@@ -77,8 +77,7 @@ impl CallFailed {
     }
 }
 
-/// Every built-in and installed plugin, and every enabled one that is
-/// neither, in name order.
+/// Every built-in, installed and enabled plugin, in name order.
 #[derive(Debug)]
 pub struct PluginListReport {
     pub plugins: Vec<PluginEntry>,
@@ -396,5 +395,6 @@ impl Board {
     }
 }
 
+mod needs;
 #[cfg(test)]
 mod tests;

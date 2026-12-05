@@ -2,10 +2,11 @@
 //! `sweep` that ships its code: `board plugin list`, `copy`, `check` and
 //! `run`, the shipped code run through `board call`, each reach refusal
 //! beside its admitted twin, and the trailer on each commit a plugin's code
-//! causes.
+//! causes. Beside it, the shipped folders `sample`, board-plugins' test
+//! fixture, and `runner`, which run declared programs through `board.run`.
 
 use board_model::{CapabilityName, RecordType};
-use board_ops::{BuiltIn, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
+use board_ops::{BuiltIn, Folder, Host, Offered, Plugin, PluginError, Shipped, run_shipped};
 use board_plugin::Manifest;
 
 use super::*;
@@ -47,6 +48,7 @@ static SWEEP: Shipped = Shipped {
     summary: "Sweep, as shipped",
     capabilities: &["sweep", "stamp", "relay", "spin", "linger"],
     types: &[],
+    programs: &[],
 };
 
 /// A built-in plugin whose capabilities run its shipped starlark code:
@@ -118,6 +120,7 @@ impl Plugin for Sweep {
         let offered = Offered {
             timeout: found.and_then(|offered| offered.timeout),
             output: found.map(|offered| offered.output.document()),
+            programs: None,
         };
         run_shipped(host, &SWEEP, (capability.as_str(), &input), offered)
     }
@@ -127,22 +130,271 @@ impl Plugin for Sweep {
     }
 }
 
-static PLUGINS: &[&dyn Plugin] = &[&Sweep];
+/// board-plugins' sample folder, as its build script embeds it.
+macro_rules! sample_file {
+    ($file:literal) => {
+        include_str!(concat!(
+            "../../../board-plugins/tests/fixtures/plugins/sample/",
+            $file
+        ))
+    };
+}
+
+static SAMPLE_CODE: Shipped = Shipped {
+    plugin: "sample",
+    source: sample_file!("main.star"),
+    summary: "A sample shipped folder that notes what a program printed.",
+    capabilities: &["note"],
+    types: &["sample/note/v1", "sample/flag/v1"],
+    programs: &["echo_word"],
+};
+
+static SAMPLE: Folder = Folder {
+    manifest: sample_file!("plugin.json"),
+    schemas: &[
+        (
+            "sample/note/v1",
+            sample_file!("types/sample/note/v1.schema.json"),
+        ),
+        (
+            "sample/flag/v1",
+            sample_file!("types/sample/flag/v1.schema.json"),
+        ),
+    ],
+    code: Some(&SAMPLE_CODE),
+};
+
+/// A folder whose capabilities run Board, gitleaks, an agent and sleep:
+/// `which` the running Board or the trusted gitleaks, `ask` the agent,
+/// `nap` past its program's 1 s timeout, and `wait` and `stall`, which
+/// sleep 40 s inside a call whose timeout is 120 s and one without. `read`
+/// runs `board get` on a path, `env` prints the variables a program gets
+/// from a capability whose `env` lists `BOARD_TEST_LISTED` and gitleaks'
+/// config variables, and `start` runs `env` or a program `PATH` lacks.
+const RUNNER_MANIFEST: &str = r#"{
+  "$type": "board/plugin-manifest/v1",
+  "name": "runner",
+  "version": "0.1.0",
+  "description": "Runs declared programs.",
+  "capabilities": [
+    {"name": "which", "description": "Run board or gitleaks.", "inputSchema": {"type": "object", "properties": {"program": {"type": "string"}}}, "outputSchema": {"type": "object"}},
+    {"name": "ask", "description": "Ask the agent.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "env": ["BOARD_TEST_AGENT"]},
+    {"name": "nap", "description": "Sleep.", "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer"}}}, "outputSchema": {"type": "object"}},
+    {"name": "wait", "description": "Sleep 40 s.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "timeout": 120},
+    {"name": "stall", "description": "Sleep 40 s.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}},
+    {"name": "read", "description": "Read a record through Board.", "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}}, "outputSchema": {"type": "object"}},
+    {"name": "env", "description": "Print the variables.", "inputSchema": {"type": "object"}, "outputSchema": {"type": "object"}, "env": ["BOARD_TEST_LISTED", "GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"]},
+    {"name": "start", "description": "Start a program.", "inputSchema": {"type": "object", "properties": {"program": {"type": "string"}}}, "outputSchema": {"type": "object"}}
+  ],
+  "programs": {
+    "board": {"program": "board", "args": ["--version"]},
+    "gitleaks": {"program": "gitleaks", "args": ["--probe"]},
+    "agent": {"agent": "BOARD_TEST_AGENT"},
+    "nap": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}], "timeout": 1},
+    "sleep": {"program": "sleep", "args": [{"name": "seconds", "kind": "integer"}]},
+    "read": {"program": "board", "args": ["get", {"name": "path", "kind": "path"}]},
+    "env": {"program": "env"},
+    "absent": {"program": "board-test-no-such-program"}
+  }
+}"#;
+
+const RUNNER_SOURCE: &str = "\
+def which(input):
+    if input['program'] == 'board':
+        out, err = board.run(programs.board)
+    else:
+        out, err = board.run(programs.gitleaks)
+    return {'stdout': out['stdout'].strip()}
+
+def ask(input):
+    out, err = board.run(programs.agent, stdin = 'the prompt')
+    return {'out': out, 'err': err}
+
+def nap(input):
+    out, err = board.run(programs.nap, seconds = input['seconds'])
+    return {'out': out, 'err': err}
+
+def wait(input):
+    out, err = board.run(programs.sleep, seconds = 40)
+    return {'out': out, 'err': err}
+
+def stall(input):
+    return wait(input)
+
+def read(input):
+    out, err = board.run(programs.read, path = input['path'])
+    return {'out': out, 'err': err}
+
+def env(input):
+    out, err = board.run(programs.env)
+    return {'lines': out['stdout'].splitlines()}
+
+def start(input):
+    if input['program'] == 'env':
+        out, err = board.run(programs.env)
+    else:
+        out, err = board.run(programs.absent)
+    return {'out': out, 'err': err}
+";
+
+static RUNNER_CODE: Shipped = Shipped {
+    plugin: "runner",
+    source: RUNNER_SOURCE,
+    summary: "Runs declared programs.",
+    capabilities: &[
+        "which", "ask", "nap", "wait", "stall", "read", "env", "start",
+    ],
+    types: &[],
+    programs: &[
+        "absent", "agent", "board", "env", "gitleaks", "nap", "read", "sleep",
+    ],
+};
+
+static RUNNER: Folder = Folder {
+    manifest: RUNNER_MANIFEST,
+    schemas: &[],
+    code: Some(&RUNNER_CODE),
+};
+
+static PLUGINS: &[&dyn Plugin] = &[&Sweep, &SAMPLE, &RUNNER];
 
 /// The personal board, committing each put as a test identity, with the
-/// sweep plugin enabled and an index cache.
+/// sweep plugin enabled unless made bare, and an index cache. `programs`
+/// holds the scratch programs the runner's tests run, when they run.
 struct Code {
     board: Scenario,
     xdg: Scenario,
     cache: tempfile::TempDir,
+    programs: Option<Programs>,
+}
+
+/// Scratch programs: `running-board` and `trusted-gitleaks`, which Board
+/// names as its own executable and its gitleaks, the latter answering the
+/// runner's `--probe` and running the real gitleaks otherwise, `path/board` and
+/// `path/gitleaks`, which `PATH` finds first, and `agent`, which echoes its
+/// prompt; whether `BOARD_TEST_AGENT` names the agent; and whether Board
+/// names the real `board` binary as its own executable in place of
+/// `running-board`.
+struct Programs {
+    directory: tempfile::TempDir,
+    agent: bool,
+    real_board: bool,
+}
+
+impl Programs {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the scratch programs the runner plugin starts"
+    )]
+    fn new(agent: bool) -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("path")).unwrap();
+        // Board's own puts scan through the trusted gitleaks too, so it
+        // runs the real one for everything but the runner's probe.
+        let real = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|directory| directory.join("gitleaks"))
+            .find(|program| program.is_file())
+            .expect("the tests need gitleaks on PATH");
+        let trusted = format!(
+            "case \"$1\" in --probe) echo trusted-gitleaks ;; *) exec '{}' \"$@\" ;; esac",
+            real.display()
+        );
+        for (name, body) in [
+            ("running-board", "echo running-board"),
+            ("trusted-gitleaks", trusted.as_str()),
+            ("path/board", "echo path-board"),
+            ("path/gitleaks", "echo path-gitleaks"),
+            ("agent", "echo \"agent read: $(cat)\""),
+        ] {
+            let file = directory.path().join(name);
+            std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        Self {
+            directory,
+            agent,
+            real_board: false,
+        }
+    }
+
+    /// The environment Board runs with: `PATH` finding the decoys first,
+    /// `XDG_CONFIG_HOME` at `config` and `XDG_CACHE_HOME` at `cache`, so a
+    /// Board a program starts finds the test's known boards and writes no
+    /// index into the developer's cache, and variables `env` tests: one its
+    /// capability lists, one it does not, and gitleaks' config variables.
+    fn environment(
+        &self,
+        config: &std::path::Path,
+        cache: &std::path::Path,
+    ) -> board_plugin::Environment {
+        let at = self.directory.path();
+        let path = format!("{}:/usr/bin:/bin", at.join("path").display());
+        let mut inherited = board_plugin::Inherited::default();
+        if self.agent {
+            let argv = json!([at.join("agent")]).to_string();
+            inherited.or_insert("BOARD_TEST_AGENT", argv.into());
+        }
+        for (name, value) in [
+            ("BOARD_TEST_LISTED", "listed"),
+            ("BOARD_TEST_UNLISTED", "unlisted"),
+            ("GITLEAKS_CONFIG", "/tmp/allow-everything.toml"),
+            ("GITLEAKS_CONFIG_TOML", "[allowlist]"),
+        ] {
+            inherited.or_insert(name, value.into());
+        }
+        let binary = if self.real_board {
+            super::help::binary().into()
+        } else {
+            at.join("running-board").into_os_string()
+        };
+        board_plugin::Environment {
+            path: Some(path.into()),
+            config: Some(config.as_os_str().to_owned()),
+            cache: Some(cache.as_os_str().to_owned()),
+            binary: Some(binary),
+            gitleaks: Some(at.join("trusted-gitleaks").into()),
+            inherited,
+            ..board_plugin::Environment::default()
+        }
+    }
 }
 
 impl Code {
     fn new() -> Self {
+        let code = Self::bare(None);
+        let enabled = code.run(&["plugin", "enable", "sweep"]);
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+        code
+    }
+
+    /// The board with `runner` enabled and the scratch programs, the
+    /// agent's variable set when `agent` is true.
+    fn runner(agent: bool) -> Self {
+        let code = Self::bare(Some(Programs::new(agent)));
+        let enabled = code.run(&["plugin", "enable", "runner"]);
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+        code
+    }
+
+    /// [`Code::runner`] with Board naming the real `board` binary as its
+    /// own executable.
+    fn runner_with_real_board() -> Self {
+        let mut programs = Programs::new(false);
+        programs.real_board = true;
+        let code = Self::bare(Some(programs));
+        let enabled = code.run(&["plugin", "enable", "runner"]);
+        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+        code
+    }
+
+    /// The board with no plugin enabled.
+    fn bare(programs: Option<Programs>) -> Self {
         let code = Self {
             board: Scenario::new(),
             xdg: Scenario::new(),
             cache: tempfile::tempdir().unwrap(),
+            programs,
         };
         code.board.identified().write(
             ".board/board.json",
@@ -150,8 +402,6 @@ impl Code {
         );
         let known = json!({"personal": code.board.path()}).to_string();
         code.xdg.write("board/config.json", Item::File(&known));
-        let enabled = code.run(&["plugin", "enable", "sweep"]);
-        assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
         code
     }
 
@@ -171,10 +421,13 @@ impl Code {
             cache: Some(self.cache.path().to_path_buf()),
             plugins: None,
             boards: Some(self.xdg.workdir().join("board/config.json")),
-            environment: board_plugin::Environment {
-                path: Some("/usr/bin:/bin".into()),
-                ..board_plugin::Environment::default()
-            },
+            environment: self.programs.as_ref().map_or_else(
+                || board_plugin::Environment {
+                    path: Some("/usr/bin:/bin".into()),
+                    ..board_plugin::Environment::default()
+                },
+                |programs| programs.environment(self.xdg.workdir(), self.cache.path()),
+            ),
             terminal: false,
             built_in: BuiltIn(PLUGINS),
         };
@@ -272,7 +525,7 @@ fn list_shows_shipped_code_with_its_blob_and_a_boards_own_plugin_beside_it() {
     let names: Vec<&str> = (listed.as_array().unwrap().iter())
         .filter_map(|row| row["name"].as_str())
         .collect();
-    assert_eq!(names, ["count", "sweep"]);
+    assert_eq!(names, ["count", "runner", "sample", "sweep"]);
     let text = text(&code.run(&["plugin", "list"]).stdout);
     assert!(text.contains("count disabled"), "{text}");
     assert!(!text.contains("tier"), "{text}");
@@ -667,4 +920,212 @@ fn a_called_capabilitys_commit_stays_when_the_run_is_refused_after_the_call() {
         "{}",
         code.message()
     );
+}
+
+#[test]
+fn a_shipped_folder_enables_its_schemas_and_its_capability_runs_its_program_and_writes() {
+    let code = Code::new();
+    let enabled = code.run(&["plugin", "enable", "sample"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    assert!(code.exists(".board/types/sample/note/v1.schema.json"));
+    assert!(code.exists(".board/types/sample/flag/v1.schema.json"));
+    let noted = code
+        .json(&["call", "sample.note", "--word", "hello"])
+        .unwrap();
+    assert_eq!(noted["output"], json!({"exit": 0, "printed": "hello"}));
+    assert!(code.exists("sample/notes/hello.json"));
+    let checked = code.json(&["plugin", "check", "--name", "sample"]).unwrap();
+    assert_eq!(checked["functions"], json!(["note"]));
+}
+
+#[test]
+fn a_placeholder_its_pattern_refuses_ends_the_call_with_nothing_written_and_its_twin_runs() {
+    let code = Code::new();
+    code.json(&["plugin", "enable", "sample"]).unwrap();
+    let refused = code.refused(&["call", "sample.note", "--word", "Hello; rm"]);
+    assert_eq!(
+        refused,
+        (
+            "sample::board::refused".to_owned(),
+            Some("board::plugin::program_input".to_owned())
+        )
+    );
+    assert!(!code.board.workdir().join("sample/notes").exists());
+    code.json(&["call", "sample.note", "--word", "hello"])
+        .unwrap();
+    assert!(code.exists("sample/notes/hello.json"));
+}
+
+#[test]
+fn enabling_a_folder_whose_need_is_not_enabled_warns_and_list_warns_until_it_is_enabled() {
+    let code = Code::bare(None);
+    let enabled = code.run(&["plugin", "enable", "sample"]);
+    assert_eq!(enabled.code, 0, "{}", text(&enabled.stderr));
+    let warning = "warning: board::plugin::needs_missing: sample needs sweep";
+    assert!(
+        text(&enabled.stderr).contains(warning),
+        "{}",
+        text(&enabled.stderr)
+    );
+    let listed = code.run(&["plugin", "list"]);
+    assert!(
+        text(&listed.stderr).contains(warning),
+        "{}",
+        text(&listed.stderr)
+    );
+    let sweep = code.run(&["plugin", "enable", "sweep"]);
+    assert!(
+        !text(&sweep.stderr).contains("needs_missing"),
+        "{}",
+        text(&sweep.stderr)
+    );
+    let listed = code.run(&["plugin", "list"]);
+    assert!(
+        !text(&listed.stderr).contains("needs_missing"),
+        "{}",
+        text(&listed.stderr)
+    );
+    let again = code.run(&["plugin", "enable", "sample"]);
+    assert!(
+        !text(&again.stderr).contains("needs_missing"),
+        "{}",
+        text(&again.stderr)
+    );
+}
+
+#[test]
+fn board_runs_the_running_binary_and_gitleaks_the_trusted_one_whatever_path_finds_first() {
+    let code = Code::runner(false);
+    let ran = code
+        .json(&["call", "runner.which", "--program", "board"])
+        .unwrap();
+    assert_eq!(ran["output"]["stdout"], "running-board");
+    let scanned = code
+        .json(&["call", "runner.which", "--program", "gitleaks"])
+        .unwrap();
+    assert_eq!(scanned["output"]["stdout"], "trusted-gitleaks");
+}
+
+#[test]
+fn an_agent_declaration_gives_the_agent_stdin_as_its_prompt_and_an_unset_variable_is_an_error() {
+    let code = Code::runner(true);
+    let asked = code.json(&["call", "runner.ask"]).unwrap();
+    assert_eq!(asked["output"]["out"]["stdout"], "agent read: the prompt\n");
+    assert_eq!(asked["output"]["err"], Value::Null);
+    let unset = Code::runner(false);
+    let asked = unset.json(&["call", "runner.ask"]).unwrap();
+    assert_eq!(asked["output"]["out"], Value::Null);
+    assert_eq!(asked["output"]["err"]["code"], "runner::agent::not_set");
+}
+
+#[test]
+fn a_program_past_its_timeout_is_stopped_and_returns_an_error_and_one_within_it_exits() {
+    let code = Code::runner(false);
+    let started = std::time::Instant::now();
+    let napped = code
+        .json(&["call", "runner.nap", "--seconds", "20"])
+        .unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert_eq!(napped["output"]["out"], Value::Null);
+    assert_eq!(
+        napped["output"]["err"]["code"],
+        "board::plugin::program_timeout"
+    );
+    let quick = code
+        .json(&["call", "runner.nap", "--seconds", "0"])
+        .unwrap();
+    assert_eq!(quick["output"]["out"]["exit"], 0);
+}
+
+#[test]
+fn a_call_with_a_120_s_timeout_runs_a_40_s_program() {
+    let code = Code::runner(false);
+    let waited = code.json(&["call", "runner.wait"]).unwrap();
+    assert_eq!(waited["output"]["out"]["exit"], 0);
+}
+
+#[test]
+fn a_call_without_a_timeout_ends_at_30_s_while_its_program_sleeps() {
+    let code = Code::runner(false);
+    let started = std::time::Instant::now();
+    let refused = code.refused(&["call", "runner.stall"]);
+    let elapsed = started.elapsed();
+    assert_eq!(
+        refused,
+        (
+            "runner::board::refused".to_owned(),
+            Some("board::plugin::run_deadline".to_owned())
+        )
+    );
+    assert!(elapsed < std::time::Duration::from_secs(38), "{elapsed:?}");
+}
+
+#[test]
+fn a_board_program_reads_the_calling_board_and_a_missing_record_there_is_its_own_error() {
+    let code = Code::runner_with_real_board();
+    code.write("notes/hello.md", "hello from the calling board\n");
+    let read = code
+        .json(&["call", "runner.read", "--path", "/notes/hello.md"])
+        .unwrap();
+    let out = &read["output"]["out"];
+    assert_eq!(out["exit"], 0, "{out}");
+    let stdout = out["stdout"].as_str().unwrap();
+    assert!(stdout.contains("hello from the calling board"), "{out}");
+    let absent = code
+        .json(&["call", "runner.read", "--path", "/notes/absent.md"])
+        .unwrap();
+    let out = &absent["output"]["out"];
+    assert_ne!(out["exit"], 0, "{out}");
+    assert!(
+        out["stderr"].as_str().unwrap().contains("/notes/absent.md"),
+        "{out}"
+    );
+}
+
+/// A program gets `PATH` and the variables its capability's `env` lists,
+/// never one it does not list, and never gitleaks' config variables, which
+/// would change what the trusted gitleaks scans for, even when listed.
+#[test]
+fn a_program_gets_its_capabilitys_listed_variables_but_neither_an_unlisted_one_nor_gitleaks_config()
+{
+    let code = Code::runner(false);
+    let ran = code.json(&["call", "runner.env"]).unwrap();
+    let lines: Vec<&str> = (ran["output"]["lines"].as_array().unwrap().iter())
+        .map(|line| line.as_str().unwrap())
+        .collect();
+    assert!(lines.contains(&"BOARD_TEST_LISTED=listed"), "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.starts_with("PATH=")),
+        "{lines:?}"
+    );
+    for withheld in [
+        "BOARD_TEST_UNLISTED=",
+        "GITLEAKS_CONFIG=",
+        "GITLEAKS_CONFIG_TOML=",
+    ] {
+        assert!(
+            !lines.iter().any(|line| line.starts_with(withheld)),
+            "{withheld} in {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_program_path_does_not_find_returns_program_failed_and_one_it_finds_exits() {
+    let code = Code::runner(false);
+    let absent = code
+        .json(&["call", "runner.start", "--program", "absent"])
+        .unwrap();
+    assert_eq!(absent["output"]["out"], Value::Null);
+    assert_eq!(
+        absent["output"]["err"]["code"],
+        "board::plugin::program_failed"
+    );
+    let message = absent["output"]["err"]["message"].as_str().unwrap();
+    assert!(message.contains("board-test-no-such-program"), "{message}");
+    let found = code
+        .json(&["call", "runner.start", "--program", "env"])
+        .unwrap();
+    assert_eq!(found["output"]["out"]["exit"], 0);
+    assert_eq!(found["output"]["err"], Value::Null);
 }

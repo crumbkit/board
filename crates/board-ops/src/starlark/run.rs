@@ -3,6 +3,7 @@
 //! and the refusal it ends with.
 
 use board_model::{Code, Fields, PluginCode, PluginName, Refusal, RefusalCode};
+use board_plugin::Programs;
 use board_plugin_runtime::{Ended, Limits, Program, Reach, Runtime, Setup};
 use serde_json::{Map, Value, json};
 
@@ -11,13 +12,16 @@ use super::served::Served;
 use crate::{Host, PluginError};
 
 /// What the caller of a run asks of it beside its input: the capability's
-/// `timeout` from its manifest, which raises the evaluation deadline as
-/// [`Limits::with_timeout`] does, and the output schema the returned value
-/// must pass before anything the run queued is committed.
+/// `timeout` from its manifest, which sets the evaluation deadline and the
+/// call's ceiling as [`Limits::with_timeout`] does, the output schema the
+/// returned value must pass before anything the run queued is committed,
+/// and the programs the plugin's manifest declares, which `board.run`
+/// starts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Offered<'a> {
     pub timeout: Option<std::time::Duration>,
     pub output: Option<&'a Value>,
+    pub programs: Option<&'a Programs>,
 }
 
 /// What a run returned.
@@ -161,8 +165,10 @@ pub fn run(
         Some(timeout) => Limits::default().with_timeout(timeout),
         None => Limits::default(),
     };
+    let attributes: Vec<&str> = code.programs.iter().map(String::as_str).collect();
     let program = Program::parse(&source_path(&code.name), &code.source, &limits)
-        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?;
+        .map_err(|error| Box::new(ended(code, &Ended::Run(error.into()))))?
+        .with_programs(&attributes);
     let setup = Setup {
         reach: Reach {
             name: code.name.clone(),
@@ -174,6 +180,8 @@ pub fn run(
     let mut served = Served {
         host,
         traced: (code.name.parse().ok()).map(|name| (name, code.source.as_bytes())),
+        plugin: &code.name,
+        programs: offered.programs,
     };
     let function = function.replace('-', "_");
     let finished =

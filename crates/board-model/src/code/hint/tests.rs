@@ -106,7 +106,7 @@ fn the_unreadable_reference_hint_says_to_check_again_then_repair_the_mount_and_n
 
 /// The codes Board gives a plugin's starlark code, its commands and their
 /// warnings (docs/plugins/starlark.md).
-const STARLARK: [&str; 15] = [
+const STARLARK: [&str; 20] = [
     "board::plugin::code_invalid",
     "board::plugin::code_missing",
     "board::plugin::code_exists",
@@ -122,6 +122,11 @@ const STARLARK: [&str; 15] = [
     "board::plugin::undeclared_write",
     "board::plugin::printed",
     "board::plugin::customised",
+    "board::plugin::undeclared_program",
+    "board::plugin::program_input",
+    "board::plugin::program_failed",
+    "board::plugin::program_timeout",
+    "board::plugin::needs_missing",
 ];
 
 #[test]

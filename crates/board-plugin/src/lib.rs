@@ -21,8 +21,9 @@ pub use crate::installed::{
     DiscoveryError, Installed, MANIFEST_FILE, Origin, built_in, installed, shipped_schema_path,
 };
 pub use crate::manifest::{
-    Alias, AliasError, Annotations, Capability, MANIFEST_TYPE, Manifest, ManifestError, MetaFilter,
-    MetaFilterError, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
+    Alias, AliasError, Annotations, Capability, Declaration, Filled, InputError, Kind,
+    MANIFEST_TYPE, Manifest, ManifestError, MetaFilter, MetaFilterError, ProgramName, Programs,
+    Runs, Side, VariableName, VariableNameError, Version, VersionError, WRITES,
 };
 #[cfg(unix)]
 pub use crate::process::clean_up_on_signals;

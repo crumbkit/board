@@ -1,11 +1,16 @@
 use std::time::Duration;
 
-/// The longest deadline a capability's `timeout` can ask for.
+/// The longest deadline a capability's `timeout` can ask for, and the
+/// ceiling of a call whose capability sets no `timeout`.
 pub const MAX_DEADLINE: Duration = Duration::from_secs(30);
 
+/// The longest ceiling a capability's `timeout` can ask for: an hour, the
+/// longest `timeout` a manifest admits.
+pub const MAX_CEILING: Duration = Duration::from_secs(3600);
+
 /// What one call of a plugin may use. [`Limits::default`] holds the
-/// plan's values; a capability's `timeout` raises the deadline through
-/// [`Limits::with_timeout`].
+/// plan's values; a capability's `timeout` sets the deadline and the
+/// ceiling through [`Limits::with_timeout`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Bytes the Starlark heap and the buffers the cap patch checks may hold.
@@ -44,12 +49,20 @@ impl Default for Limits {
 }
 
 impl Limits {
-    /// These limits with the deadline a capability's `timeout` asks for. A
-    /// timeout below the default deadline keeps the default, and one above
-    /// [`MAX_DEADLINE`] gets [`MAX_DEADLINE`].
+    /// These limits with the deadline and the ceiling a capability's
+    /// `timeout` asks for. The deadline is the timeout, at least the
+    /// default deadline and at most [`MAX_DEADLINE`]; the ceiling is the
+    /// timeout, at least that deadline and at most [`MAX_CEILING`], so a
+    /// call that waits on a long program, such as an agent, can outlast
+    /// evaluation's cap.
     #[must_use]
     pub fn with_timeout(self, timeout: Duration) -> Self {
         let deadline = timeout.clamp(Self::default().deadline, MAX_DEADLINE);
-        Self { deadline, ..self }
+        let wall = timeout.clamp(deadline, MAX_CEILING);
+        Self {
+            deadline,
+            wall,
+            ..self
+        }
     }
 }

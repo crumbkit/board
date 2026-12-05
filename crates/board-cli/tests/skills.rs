@@ -12,6 +12,33 @@ use std::process::Command;
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
+#[path = "../build/guide.rs"]
+mod guide;
+#[path = "../build/skills.rs"]
+mod skills;
+
+/// The sample shipped folder board-plugins' tests embed.
+const FOLDERS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../board-plugins/tests/fixtures/plugins"
+);
+
+#[test]
+fn a_shipped_folders_skills_are_embedded_when_its_feature_is_on_and_not_when_it_is_off() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let on = skills::found(Path::new(FOLDERS), &root, &|name| name == "sample").unwrap();
+    let names: Vec<(&str, &str)> = (on.iter())
+        .map(|(name, plugin, ..)| (name.as_str(), plugin.as_str()))
+        .collect();
+    assert_eq!(names, [("sample", "sample"), ("sample-guide", "sample")]);
+    let own: Vec<String> = (on[0].3.iter())
+        .map(|(within, _)| within.display().to_string())
+        .collect();
+    assert_eq!(own, ["SKILL.md"]);
+    let off = skills::found(Path::new(FOLDERS), &root, &|_| false).unwrap();
+    assert_eq!(off.len(), 0);
+}
+
 /// One run of `board` in `home`, its exit code and its JSON document.
 fn board(home: &Scenario, arguments: &[&str]) -> (i32, Value) {
     let output = Command::new(env!("CARGO_BIN_EXE_board"))
