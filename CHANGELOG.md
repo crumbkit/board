@@ -22,6 +22,9 @@
   and `evals` sections, a repository's `mounts`, a task's `summary`, or a
   Markdown file that is no record among `records`. A pointer at
   `/projects/<name>` no longer keeps `new` from taking the name.
+- `board tasks migrate --yes`'s refusal of project tasks says to migrate
+  them with Board 0.1.12 or older, whose `board projects migrate` turns
+  each into a project record, since this Board no longer offers it.
 - Each `board.records` row gives `board`, the mount of the board that
   holds the record, `/` for this board, and each reference in
   `board.refs`'s `from` gives `code`, Board's code for a broken reference.
