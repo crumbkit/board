@@ -480,3 +480,75 @@ fn a_put_through_a_mount_refreshes_the_mounted_board_in_its_commit_and_moves_the
     let pin: Value = serde_json::from_slice(&root.files["vendor.json"]).unwrap();
     assert_eq!(pin["commit"], json!(mounted.id.to_string()));
 }
+
+/// The board's copy of the note schema: `due`, when given, is an integer.
+const DUE_NUMBER: &str = r#"{"type": "object", "properties": {"due": {"type": "integer"}}}"#;
+/// A stale copy of the log schema, which the plugin ships as [`LOG_SCHEMA`].
+const OLD_LOG: &str = r#"{"type": "object", "properties": {}}"#;
+
+/// A batch of a log record and the note `/notes/a` due `due`, after the
+/// note schema the board holds when `schema` is true.
+fn with_schema_line(schema: bool, due: &str) -> String {
+    let line = |value: Value| format!("{value}\n");
+    let mut batch = String::new();
+    if schema {
+        batch += &line(json!({
+            "path": "/.board/types/notes/note/v1.schema",
+            "record": shipped(DUE_NUMBER),
+        }));
+    }
+    batch += &line(json!({"path": "/logs/a", "record": {"$type": "notes/log/v1"}}));
+    batch += &line(json!({
+        "path": "/notes/a",
+        "record": {"$type": "notes/note/v1", "due": shipped(due)},
+    }));
+    batch
+}
+
+#[test]
+fn a_batch_with_a_schema_line_of_a_shipped_type_refreshes_none_of_the_plugins_schemas_and_checks_records_against_the_boards_copies()
+ {
+    let scenario = enabling(&[(NOTE_COPY, DUE_NUMBER), (LOG_COPY, OLD_LOG)]);
+    let refused = (built(&scenario, &SHIPS_TWO))
+        .put_batch(&mut with_schema_line(true, r#""soon""#).as_bytes())
+        .unwrap_err();
+    let PutError::Batch { refusals, .. } = &refused else {
+        panic!("{refused}");
+    };
+    let lines: Vec<(usize, Code)> = (refusals.iter())
+        .map(|refusal| (refusal.line, refusal.code))
+        .collect();
+    assert_eq!(lines, [(3, Code::RecordInvalid)]);
+    assert!(scenario.head().is_none());
+    assert_eq!(read(&scenario, NOTE_COPY), shipped(DUE_NUMBER));
+    assert_eq!(read(&scenario, LOG_COPY), shipped(OLD_LOG));
+}
+
+#[test]
+fn a_batch_with_a_schema_line_of_a_shipped_type_writes_records_its_copies_admit_and_no_schema() {
+    let scenario = enabling(&[(NOTE_COPY, DUE_NUMBER), (LOG_COPY, OLD_LOG)]);
+    (built(&scenario, &SHIPS_TWO))
+        .put_batch(&mut with_schema_line(true, "5").as_bytes())
+        .unwrap();
+    let head = scenario.head().unwrap();
+    assert_eq!(
+        head.files.keys().collect::<Vec<_>>(),
+        ["logs/a.json", "notes/a.json"]
+    );
+    assert_eq!(read(&scenario, LOG_COPY), shipped(OLD_LOG));
+}
+
+#[test]
+fn a_batch_without_a_schema_line_refreshes_every_stale_schema_of_the_plugin_in_its_commit() {
+    let scenario = enabling(&[(NOTE_COPY, DUE_NUMBER), (LOG_COPY, OLD_LOG)]);
+    (built(&scenario, &SHIPS_TWO))
+        .put_batch(&mut with_schema_line(false, r#""soon""#).as_bytes())
+        .unwrap();
+    let head = scenario.head().unwrap();
+    assert_eq!(
+        head.files.keys().collect::<Vec<_>>(),
+        [LOG_COPY, NOTE_COPY, "logs/a.json", "notes/a.json"]
+    );
+    assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(ADDS_DUE));
+    assert_eq!(unstamped(read(&scenario, LOG_COPY)), shipped(LOG_SCHEMA));
+}
