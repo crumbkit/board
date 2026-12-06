@@ -2,13 +2,13 @@
 //! update`: advancing a mount to the commit its `follow` ref names
 //! (docs/architecture.md, Writes).
 
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use board_model::{
     BINARY_NAME, Code, Fields, Found, LogicalPath, Mount, ObjectId, Pointer, Refusal,
 };
-use board_tree::{LOCK_WAIT, Lock, Pin, PinError, Target, WriteError};
+use board_tree::{LOCK_WAIT, Lock, Pin, PinError, Target, WriteError, lexical};
 
 use crate::board::Board;
 use crate::put::{Expect, Failure, Prepared, PutError, PutReport, Schemas};
@@ -187,17 +187,7 @@ fn stored(repo: &str, start: &Path) -> String {
     if repo.starts_with("~/") {
         return repo.to_owned();
     }
-    let mut clean = PathBuf::new();
-    for component in start.join(repo).components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                clean.pop();
-            }
-            other => clean.push(other),
-        }
-    }
-    clean.to_string_lossy().into_owned()
+    lexical(&start.join(repo)).to_string_lossy().into_owned()
 }
 
 /// What holds a path `mount add` was given, for its refusal's message.
