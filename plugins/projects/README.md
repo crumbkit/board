@@ -58,21 +58,25 @@ nothing. Each path is a logical path in this board, such as
   questions), `repositories` (each with the `remote` its record holds, or
   null and the reference's `code`), `tasks`, `questions`, `decisions`,
   `answers`, `records`, `counts` and `last_activity`.
-  - `tasks` gives the tree of each listed root task, then of each task
+  - `tasks` gives the tree of each listed root task, then of each v3 task
     that belongs to the project and sits under no other, depth first,
-    children by title. A row has `path`, `title`, `status`, `depth`,
-    `parent`, `code`, `claimed_by` (the task's `owner`) and `due`. A root
-    whose reference is broken is one row with nulls and the reference's
-    `code`.
+    children by title. Below a root, a tree holds `tasks/task/v2` tasks
+    of either `kind` as well as v3 ones. It leaves out a v2 task that
+    fails its schema, that is not a Markdown file under a `tasks/` folder,
+    or whose `parent` is in another board. A row has `path`, `title`,
+    `status`, `depth`, `parent`, `code`, `claimed_by` (the task's `owner`)
+    and `due`. A root whose reference is broken is one row with nulls and
+    the reference's `code`.
   - `questions` gives each open question that belongs to the project and
     that no answer names, oldest first.
   - `decisions` and `answers` give those under the folder, newest first;
     an answer carries its question's text.
-  - `records` gives every other record that belongs to the project, with
-    its `type`, the `pointers` that name the project, and `code`, Board's
-    code for a record under the folder that it cannot read, else null.
-    Board indexes the references of a record that passes its schema only,
-    so a record outside the folder that it cannot read is not listed.
+  - `records` gives every other record that belongs to the project, such
+    as a v2 task that names it, with its `type`, the `pointers` that name
+    the project, and `code`, Board's code for a record under the folder
+    that it cannot read, else null. Board indexes the references of a
+    record that passes its schema only, so a record outside the folder
+    that it cannot read is not listed.
 - `counts` holds `children`, `tasks` (the root tasks listed),
   `tasks_open` and `tasks_done` over the task section, `questions`,
   `decisions`, `answers` and `records`. `last_activity` is the latest

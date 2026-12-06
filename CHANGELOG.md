@@ -54,14 +54,18 @@
   `plugins/projects/`. A record belongs to a project when it sits under
   `/projects/<name>/` or when any of its references names the project.
   `show` gives the project with its ancestors and brief, its sub-projects,
-  its repositories, the trees of its root tasks and then of every task
-  that belongs to it, its waiting questions (now also those that name it
+  its repositories, the trees of its root tasks and then of every v3 task
+  that belongs to it, each with the `tasks/task/v2` tasks below its root
+  as in Board 0.1.12, its waiting questions (now also those that name it
   from another folder), its decisions and answers, and in `records` every
   other record that belongs to it with the `pointers` that name the
   project. `list` gives each realm and then its sub-projects depth first,
   with each row's `depth`. Both read records directly, so they no longer
   need the tasks and plans plugins enabled, and no section is
-  `{unavailable: <code>}`; `counts` are numbers, never null. `new` writes
+  `{unavailable: <code>}`; `counts` are numbers, never null. Both also
+  read the tasks of a project in a mounted board that has no `daily/`
+  folder; 0.1.12 counted none there, and `show` gave each root task as
+  `tasks::task::not_found`. `new` writes
   the project record alone, with no placeholder files, and gives `path`.
   `edit` writes the frontmatter as Board renders a record, one
   `key: <JSON>` line per field, and keeps the body.
