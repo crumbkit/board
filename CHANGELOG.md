@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The evals plugin ships as the folder `plugins/evals/`, with its
+  capabilities in starlark, and its Rust crate is gone. `evals.about` and
+  `evals.open` answer as before, with the same input and output and the same
+  `evals/eval/v1` schema, so stored evals stay valid. A subject now matches
+  ignoring the case of every letter, so `/topics/äpfel` finds an eval
+  naming `/topics/Äpfel`; before, only ASCII letters folded. `evals.migrate`
+  is removed, since no board holds an eval left to migrate; a call of it is
+  refused with `board::plugin::no_capability`. The plugin's manifest names
+  `runs` in `needs`, so `board plugin list` warns when a board enables evals
+  without runs.
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.

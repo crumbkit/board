@@ -1,0 +1,249 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "evals",
+  "version": "0.2.0",
+  "description": "Records every test of a library, tool, model or agent as an eval with its runs. Use it before you start a test, to see what was already tested, and when you conclude a test.",
+  "metadata": {
+    "area": "testing"
+  },
+  "needs": [
+    "runs"
+  ],
+  "types": [
+    "evals/eval/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "about",
+      "description": "The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The evals that name this `subject` or this `mount`, at most `limit` of them.\n\nA subject matches ignoring case. A mount is a path such as `/repos/crumbkit`. It matches an eval whose `mounts` include that exact path, or whose own path lies under it.",
+        "oneOf": [
+          {
+            "required": [
+              "subject"
+            ]
+          },
+          {
+            "required": [
+              "mount"
+            ]
+          }
+        ],
+        "properties": {
+          "limit": {
+            "default": 100,
+            "description": "The most evals to list, 1 to 100; 100 when left out.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mount": {
+            "description": "A repository's mount, such as /repos/crumbkit, to list the evals that name it or live in it; give subject or mount, not both.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "subject": {
+            "description": "What is tested, as an eval's subjects name it, such as clap-rs/clap or clap alone, matched ignoring case; give subject or mount, not both.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "AboutInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Listed": {
+            "additionalProperties": false,
+            "description": "An eval, by its path in the board holding it, which may be a mounted one.",
+            "properties": {
+              "decision": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "informs": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "status": {
+                "description": "planned, running, concluded or abandoned, or a value this Board does not know, as written.",
+                "type": "string"
+              },
+              "subjects": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "verdict": {
+                "description": "supported, refuted or inconclusive, or a value this Board does not know, as written.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "question",
+              "subjects",
+              "status",
+              "verdict",
+              "decision",
+              "informs"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Evals by path. `total` counts every match, and `truncated` says whether the limit left some out.",
+        "properties": {
+          "evals": {
+            "items": {
+              "$ref": "#/$defs/Listed"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evals",
+          "total",
+          "truncated"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "open",
+      "description": "The evals not concluded or abandoned, here and in mounted boards.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The evals still to do or being done, at most `limit` of them.",
+        "properties": {
+          "limit": {
+            "default": 100,
+            "description": "The most evals to list, 1 to 100; 100 when left out.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "title": "OpenInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Listed": {
+            "additionalProperties": false,
+            "description": "An eval, by its path in the board holding it, which may be a mounted one.",
+            "properties": {
+              "decision": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "informs": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "type": "string"
+              },
+              "question": {
+                "type": "string"
+              },
+              "status": {
+                "description": "planned, running, concluded or abandoned, or a value this Board does not know, as written.",
+                "type": "string"
+              },
+              "subjects": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "verdict": {
+                "description": "supported, refuted or inconclusive, or a value this Board does not know, as written.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "question",
+              "subjects",
+              "status",
+              "verdict",
+              "decision",
+              "informs"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Evals by path. `total` counts every match, and `truncated` says whether the limit left some out.",
+        "properties": {
+          "evals": {
+            "items": {
+              "$ref": "#/$defs/Listed"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evals",
+          "total",
+          "truncated"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {}
+    }
+  ]
+}
