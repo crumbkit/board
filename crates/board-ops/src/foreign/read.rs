@@ -14,7 +14,8 @@ use super::Foreign;
 use crate::board::Board;
 use crate::known::KnownBoards;
 use crate::query::{INNER_QUERY_TIME, retried};
-use crate::read::ReadError;
+use crate::read::{ReadError, read_at};
+use crate::starlark::MOUNTS;
 
 /// A target now, against the blob its foreign ref keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,11 +61,6 @@ enum Place {
     Here(LogicalPath),
     There(PathBuf, LogicalPath),
 }
-
-/// The logical path of each mount of the board, as the index lists them.
-const MOUNTS: &str = "SELECT e.logical FROM mounts m \
-    JOIN entries e ON e.source = m.source AND e.path = m.path \
-    WHERE e.logical IS NOT NULL";
 
 impl Foreign<'_> {
     /// The state of `record`'s target, read where its URI points: through
@@ -125,14 +121,19 @@ impl Foreign<'_> {
     pub fn at_location(&mut self, location: &Location) -> Option<Reading> {
         let name = location.path.strip_prefix("foreign/")?;
         let candidate = matches!(location.object, Object::Blob(_))
-            && name.ends_with(".json")
+            && std::path::Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "json")
             && !name.contains('/');
         if !candidate {
             return None;
         }
-        let shown = location.display_path()?;
-        let value = self.board.get(&shown).ok()?.record.ok()?;
-        self.of_value(&value)
+        // A reference made in a mount resolves in that mount's board, so
+        // the location may name no path in this board: read it where it is.
+        let shown = (location.display_path()).unwrap_or_else(LogicalPath::root);
+        let mut view = self.board.working_view().ok()?;
+        let report = read_at(&mut view, location.clone(), &shown, true).ok()?;
+        self.of_value(&report.record.ok()?)
     }
 
     fn place(&mut self, uri: &BoardUri) -> Result<Place, Code> {
@@ -251,8 +252,8 @@ fn blob(found: Result<Location, ReadError>) -> Result<Option<ObjectId>, Code> {
             object: Object::Blob(blob),
             ..
         }) => Ok(Some(blob)),
-        Ok(_) => Ok(None),
-        Err(
+        Ok(_)
+        | Err(
             ReadError::Resolve {
                 source: ResolveError::NotFound { .. } | ResolveError::Dangling { .. },
             }

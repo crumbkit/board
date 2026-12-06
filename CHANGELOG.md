@@ -5,6 +5,18 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- A record in a mount can name a target outside the mount through a
+  foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
+  mount's tree that holds the target's board URI, its blob and when that
+  blob was seen. `board foreign add <target> --into <path>` prints the path
+  the record stores and writes the ref once; `board foreign list` gives
+  each ref's target as `same`, `changed`, `missing` or `unreachable`;
+  `board foreign seen` records the target's blob now. `board refs` adds
+  ` foreign=<state>` to a `from` line that reaches a ref. In Starlark,
+  `board.foreign(target, into)` queues the ref, and `board.get` and
+  `board.refs` give its state. A refused add is
+  `board::foreign::not_found`, `folder`, `unnamed_board` or `taken`.
+  Nothing needs running in a board to use them.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its

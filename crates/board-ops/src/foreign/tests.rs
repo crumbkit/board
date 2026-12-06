@@ -276,8 +276,8 @@ fn a_target_is_same_then_changed_after_a_rewrite_and_seen_makes_it_same_then_mis
     let seen = (opened.foreign(Some(&known), None))
         .seen(std::slice::from_ref(&at), LATER)
         .unwrap();
-    assert_eq!(seen.written, [at.clone()]);
-    assert!(seen.refused.is_empty());
+    assert_eq!(seen.written, std::slice::from_ref(&at));
+    assert_eq!(seen.refused, []);
     assert_eq!(state(&board, &at), (TargetState::Same, here.clone()));
     remove(&board, "/projects/p");
     assert_eq!(state(&board, &at), (TargetState::Missing, here));
@@ -310,7 +310,7 @@ fn seen_refuses_a_missing_target_and_writes_the_others() {
     let seen = (opened.foreign(Some(&known), None))
         .seen(&[at.clone(), other.clone()], LATER)
         .unwrap();
-    assert_eq!(seen.written, [other.clone()]);
+    assert_eq!(seen.written, std::slice::from_ref(&other));
     let refused: Vec<(&LogicalPath, Code)> = (seen.refused.iter())
         .map(|(path, refusal)| (path, refusal_code(refusal)))
         .collect();
@@ -389,13 +389,8 @@ fn list_gives_each_foreign_ref_under_a_folder_and_changed_only_those_that_change
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].path, at);
     assert_eq!(all[0].record.seen(), SEEN);
-    assert!(
-        foreign
-            .list(Some(&path("/projects")), false)
-            .unwrap()
-            .is_empty()
-    );
-    assert!(foreign.list(None, true).unwrap().is_empty());
+    assert_eq!(foreign.list(Some(&path("/projects")), false).unwrap(), []);
+    assert_eq!(foreign.list(None, true).unwrap(), []);
     let changed = r#"{"$type": "lr/project/v1", "title": "renamed"}"#;
     (open(&board).put(&path("/projects/p"), Expect::Any, changed.as_bytes())).unwrap();
     let opened = open(&board);

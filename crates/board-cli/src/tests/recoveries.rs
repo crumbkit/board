@@ -1052,6 +1052,7 @@ fn starts(twins: bool) -> Starts {
     syncing(&mut starts);
     installing_skills(&mut starts);
     adding_repositories(&mut starts);
+    foreign_refs(&mut starts);
     ids(&mut starts);
     board_ids(&mut starts);
     starlark::starlark_plugins(&mut starts);
@@ -1127,6 +1128,80 @@ fn adding_repositories(starts: &mut Starts) {
     // The board's own clone has no origin.
     starts.add(&place, Code::MountNoRemote, "repo add --from .");
     starts.untwinned(&place, Code::MountNoRemote, "repo add --from .", NO_ORIGIN);
+}
+
+/// `foreign add` from a mount of a target that is not there, of a folder,
+/// from a board no URI names, and to a slug that holds another target,
+/// each beside a twin one word apart that succeeds.
+fn foreign_refs(starts: &mut Starts) {
+    let named = format!(
+        r#"{{"$type": "board/config/v1", "min_board": {{"version": "0.0.0", "board_id": "{FOREIGN_ID}"}}}}"#
+    );
+    let add = "foreign add /projects/p --into /vendor/tasks/t";
+    let place = mounting(starts, &named, None);
+    for (code, refused) in [
+        (
+            Code::ForeignNotFound,
+            "foreign add /projects/zz --into /vendor/tasks/t",
+        ),
+        (
+            Code::ForeignFolder,
+            "foreign add /projects --into /vendor/tasks/t",
+        ),
+    ] {
+        starts.add(&place, code, refused);
+        starts.pair(&place, code, refused, add);
+    }
+    let own = "foreign add /projects/p --into /tasks/t";
+    let unnamed = mounting(starts, CONFIG, None);
+    starts.add(&unnamed, Code::ForeignUnnamedBoard, add);
+    starts.pair(&unnamed, Code::ForeignUnnamedBoard, add, own);
+    let other = r#"{"$type": "board/foreign/v1", "target": "board://acme/other/projects/p", "blob": "0123456789abcdef0123456789abcdef01234567", "seen": "2026-12-05T10:00:00Z"}"#;
+    let taken = mounting(starts, &named, Some(other));
+    starts.add(&taken, Code::ForeignTaken, add);
+    starts.pair(&taken, Code::ForeignTaken, add, own);
+}
+
+/// A board holding `config`, mounting at /vendor a library on its branch
+/// that holds `foreign` at the foreign ref's path of /projects/p, if given.
+fn mounting(starts: &mut Starts, config: &str, foreign: Option<&str>) -> RuntimePlace {
+    let library = Scenario::new();
+    let mut files = vec![
+        (".board/board.json", CONFIG),
+        (
+            ".board/types/lr/project/v1.schema.json",
+            r#"{"type": "object"}"#,
+        ),
+    ];
+    let (_, slug) = foreign_slug();
+    let taken = format!("foreign/{slug}.json");
+    if let Some(record) = foreign {
+        files.push((taken.as_str(), record));
+    }
+    for (at, text) in &files {
+        library.write(at, Item::File(text));
+    }
+    let commit = library.commit(&files);
+    identified(library.track(commit));
+    let root = board();
+    identified(&root)
+        .write(".board/board.json", Item::File(config))
+        .write(
+            "vendor.json",
+            Item::File(&mount_of(&library.path(), commit)),
+        );
+    starts.kept.push(Box::new(library));
+    starts.keep(root)
+}
+
+/// The board id the boards of [`foreign_refs`] hold.
+const FOREIGN_ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
+
+/// The URI of /projects/p in a board holding [`FOREIGN_ID`], and the slug
+/// of its foreign ref.
+fn foreign_slug() -> (String, String) {
+    let uri: board_model::BoardUri = format!("board://~{FOREIGN_ID}/projects/p").parse().unwrap();
+    (uri.to_string(), board_model::slug(&uri))
 }
 
 /// Why `mount::no_remote` has no twin here.

@@ -118,7 +118,7 @@ Built-in plugins generate schemas from structs with schemars, through
   `T`, to a marker that lists several types, or to any entry when `T` is left
   out. Both are always inlined.
 - `Prose`, `Date`, `Timestamp`, `Url`, `Digest`, `Glob`, `LogicalGlob`, `Summary`,
-  `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `Repository`, `Subject`, `TypeName`,
+  `SessionId`, `Slug`, `Person`, `ObjectId`, `CommitName`, `CodeName`, `DottedVersion`, `Remote`, `BoardUri`, `Repository`, `Subject`, `TypeName`,
   `PathKey`, `PathTemplate`, `Pattern`, `ProgramName` and `HostPath` are shared string
   shapes, and `Actor` and `Pinned` are shared object shapes. A `String` field takes one with
   `#[schemars(with = "Prose")]`, and a `urls` field with `#[schemars(with = "Vec<Url>")]`. `Digest` is `sha256:` and 64
@@ -143,7 +143,10 @@ Built-in plugins generate schemas from structs with schemars, through
   such as `git`, other than `.` and `..`, or an absolute path other than
   `/`; a manifest parses its `program` through the same type. `Remote` is a
   repository's identity form, as a `board/repo/v2` record holds it, such as
-  `crumbkit/board` or `gitlab.com/example-org/app`.
+  `crumbkit/board` or `gitlab.com/example-org/app`. `BoardUri` is a
+  `board://` URI that names a board by `~<id>` or by its origin's stored
+  form, then a path in it, such as a foreign ref's `target`
+  (architecture/records/foreign.md).
 - `Actor` is who wrote or acted: `{session, program, person, agent}`, each part
   optional and at least one present. `agent` is the name the agent was
   given, as free text. Every field that names who acted is an `Actor`. `Pinned` is `{record, blob}`, a reference and the `ObjectId`

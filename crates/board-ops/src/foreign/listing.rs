@@ -1,6 +1,8 @@
 //! Listing the foreign refs a board and its mounts hold, marking them
 //! seen, and marking the references that reach one.
 
+use std::fmt::Write as _;
+
 use board_model::{
     Code, FOREIGN_TYPE, Fields, ForeignRecord, LogicalPath, Object, ObjectId, Refusal, parse_json,
 };
@@ -50,7 +52,7 @@ impl Foreign<'_> {
         );
         if let Some(folder) = folder {
             let glob = format!("{}/*", folder.as_str().trim_end_matches('/'));
-            sql.push_str(&format!(" AND logical GLOB {}", literal(&glob)));
+            let _ = write!(sql, " AND logical GLOB {}", literal(&glob));
         }
         sql.push_str(" ORDER BY logical");
         let report = retried(|| {
@@ -86,6 +88,11 @@ impl Foreign<'_> {
     /// `paths` finds at its target now, in one commit that expects each
     /// ref as it was read. A path that is no foreign ref, or whose target
     /// is missing or unreachable, is refused and the others are written.
+    ///
+    /// # Panics
+    ///
+    /// Never: each batch line holds strings and a JSON value, which always
+    /// serialize.
     pub fn seen(&mut self, paths: &[LogicalPath], seen: &str) -> Result<Seen, ForeignError> {
         let mut report = Seen::default();
         let mut lines = Vec::new();

@@ -19,6 +19,7 @@ Board: a fast, validated view of a git tree.
 - [`board sync`](#board-sync): Merge the remote branch and push
 - [`board mount`](#board-mount): Work with mounts
 - [`board repo`](#board-repo): Work with repository records
+- [`board foreign`](#board-foreign): Work with foreign refs to targets outside a mount
 - [`board plugin`](#board-plugin): Work with plugins
 - [`board call`](#board-call): Call a plugin's capability
 - [`board query`](#board-query): Run one read-only SQL statement over the index
@@ -264,6 +265,75 @@ Write a repository's record under /repositories, once
 - `--from <DIR>`: A directory in a clone whose origin remote names the repository
 
 Effects: additive, idempotent, closed-world.
+
+## `board foreign`
+
+Work with foreign refs to targets outside a mount
+
+### Commands
+
+- [`board foreign add`](#board-foreign-add): Make a foreign ref to a target outside a record's tree
+- [`board foreign list`](#board-foreign-list): List foreign refs and the state of each target
+- [`board foreign seen`](#board-foreign-seen): Record each target's blob now
+
+## `board foreign add`
+
+Make a foreign ref to a target outside a record's tree
+
+### Arguments
+
+- `<TARGET>`: The record or file referred to, such as /projects/board. Required.
+- `--into <PATH>`: Where the referring record is, or will be, such as /notes/tasks/fix. Required.
+
+Effects: additive, idempotent, closed-world.
+
+## `board foreign list`
+
+List foreign refs and the state of each target
+
+### Arguments
+
+- `<FOLDER>`: List only the foreign refs under this folder, such as /notes
+- `--changed`: List only the foreign refs whose target changed
+- `--limit <N>`: Print at most this many rows, up to 10000. Default: `100`.
+- `--all`: Print every row
+
+### Columns
+
+- `state`: The target now against the blob the ref keeps: `same`, `changed`, `missing`, or `unreachable` when no board read is the target's.
+- `path`: Where the board names the foreign ref, such as /notes/foreign/board-1a2b3c4d.
+- `target`: The target's board URI.
+- `at`: The target's path as this board names it, or null when this board does not reach the target's board.
+- `seen`: When the ref's blob was recorded, in UTC.
+
+### Columns that `--long` adds
+
+- `blob`: The blob the ref keeps.
+- `now`: The target's blob now, or null when it has none.
+- `why`: Board's code for why the target is unreachable, or null.
+
+Effects: read-only, closed-world.
+
+Text: one line per row, `<STATE> <PATH> <TARGET> at <AT> seen <SEEN>`; --fields and --long print a table.
+
+## `board foreign seen`
+
+Record each target's blob now
+
+### Arguments
+
+- `<PATH>`: Each foreign ref's path, such as /notes/foreign/board-1a2b3c4d. Required. Takes more than one value.
+
+### Columns
+
+- `path`: The foreign ref's path.
+- `wrote`: Whether the ref was given its target's blob now; false when the target holds the blob it keeps already.
+
+Effects: destructive, not idempotent, closed-world.
+
+Writes: reports each item and exits 1 when any item fails.
+
+Text: one line per row, `wrote <PATH> | unchanged <PATH>: ...`; --fields prints a table.
 
 ## `board plugin`
 

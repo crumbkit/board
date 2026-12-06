@@ -296,6 +296,9 @@ impl ForeignError {
             Self::Taken { path, .. } => plain().with_hint(format!(
                 "look at the record with `board get {path}`; if it is not needed, remove it with `board rm {path}` and run foreign add again"
             )),
+            Self::Folder { target } => plain().with_hint(format!(
+                "name a record or a file inside the folder, whose blob a foreign ref keeps; `board ls {target}` lists it"
+            )),
             Self::NotForeign { path } => plain().with_hint(format!(
                 "name a foreign ref, such as one `board foreign list` lists; `board get {path}` shows what is there"
             )),

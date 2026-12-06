@@ -1,4 +1,4 @@
-board has 27 opt-outs from the conventions and sets 9 budgets.
+board has 29 opt-outs from the conventions and sets 9 budgets.
 
 effects/yes: board put
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
@@ -9,6 +9,10 @@ effects/yes: board rm
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
 effects/yes: board mount update
+  Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
+  Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
+
+effects/yes: board foreign seen
   Reason: the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes
   Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
 
@@ -67,6 +71,10 @@ documents/rows-whole: board plugin list
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
 documents/rows-whole: board plugin find
+  Reason: an agent that asks for --json gets every field without needing a second flag
+  Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
+
+documents/rows-whole: board foreign list
   Reason: an agent that asks for --json gets every field without needing a second flag
   Cost: --json prints every field of each row, so the document costs more tokens than the compact columns.
 
@@ -157,7 +165,7 @@ terminal-detection/off: every run of board
   Cost: Progress never prints, help prints without clap's colours at a terminal, and a table's cells print without their styles.
   Cost: A text table never fits the terminal's width, so the terminal wraps each line of a table that is wider than the terminal.
 
-board has 31 declarations.
+board has 36 declarations.
 
 refusal-alternatives: every run of board
   Declares: A refused command line for a command without its own function also offers the tool's own alternatives.
@@ -210,6 +218,21 @@ document-name: board mount update
 
 document-name: board repo add
   Declares: The command prints board/repo-add-report/v2, where its path gives the name repo-add.
+
+document-name: board foreign add
+  Declares: The command prints board/foreign-add-report/v2, where its path gives the name foreign-add.
+
+document-name: board foreign list
+  Declares: The command prints board/foreign-list-report/v2, where its path gives the name foreign-list.
+
+text-line: board foreign list
+  Declares: The text prints each row as the line <STATE> <PATH> <TARGET> at <AT> seen <SEEN> in place of a table row.
+
+document-name: board foreign seen
+  Declares: The command prints board/foreign-seen-report/v2, where its path gives the name foreign-seen.
+
+text-line: board foreign seen
+  Declares: The text prints each row as the line wrote <PATH> | unchanged <PATH>: ... in place of a table row.
 
 document-name: board plugin list
   Declares: The command prints board/plugin-list-report/v2, where its path gives the name plugin-list.
