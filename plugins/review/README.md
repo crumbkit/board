@@ -100,8 +100,10 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
   and its `source` is returned with `posted: false`.
 - Builds the comment from the verdict, `by`, the range or subject, each
   finding and the report it follows. Every `@` is followed by a zero-width
-  joiner, so text an agent wrote mentions no one. Nothing checks the text
-  before it is posted.
+  joiner, so text an agent wrote mentions no one.
+- Checks no boundary. A gh wrapper ahead of gh on `PATH`, such as the
+  boundary plugin's example (plugins/boundary/SKILL.md), checks the comment
+  before gh sends it.
 - Runs `gh pr comment <url> --body-file -` for up to 40 seconds, then sets
   the report's `source` to the URL gh printed, at the blob it read. gh
   reads its login from its own config, `GH_TOKEN`, `GITHUB_TOKEN` or

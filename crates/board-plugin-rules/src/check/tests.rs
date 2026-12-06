@@ -235,7 +235,6 @@ pub(crate) fn enabling_in(
     board.build_in(&[
         &Rules,
         &board_plugin_runs::Runs,
-        &board_plugin_boundary::Boundary,
         &board_plugin_github::Github,
         &board_plugin_plans::Plans,
         &REVIEW,

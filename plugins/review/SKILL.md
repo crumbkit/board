@@ -76,8 +76,8 @@ in.
 
 `board -C <board> review post --report /reviews/<id>/report --pr <url>`
 comments a report on a pull request with gh and sets the report's `source`
-to the comment's URL. It checks nothing before posting, so check the text
-against the destination's boundary first, as the boundary skill says.
+to the comment's URL. A gh wrapper the owner installed may refuse it; then
+nothing was posted, so change the text the refusal names and post again.
 `board -C <board> review covered --checkout "$PWD" --base <commit> [--head <commit>]`
 checks that readable reports in the board or its mounts cover every commit
 from the merge base to the head, read in the checkout. It is evidence for

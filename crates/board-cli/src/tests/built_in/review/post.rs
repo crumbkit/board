@@ -1,5 +1,5 @@
 //! `review.post` posts the whole comment with the stand-in gh and records
-//! where it went in the report's `source`.
+//! where it went in the report's `source`. It checks no boundary.
 
 use super::*;
 
@@ -172,6 +172,19 @@ fn a_pull_request_that_is_not_a_github_pull_request_url_is_refused_and_one_that_
         );
     }
     repo.posted();
+}
+
+#[test]
+fn a_post_checks_no_boundary_and_posts_with_a_personal_board_that_enables_none() {
+    let repo = Repo::new();
+    let named = json!({"findings": [{"severity": "low", "text": "Ask acme-123."}]});
+    repo.reported(&named);
+    let (code, posted) = repo.post();
+    assert_eq!(code, 0, "{posted}");
+    assert_eq!(posted, json!({"comment": COMMENT_URL, "posted": true}));
+    assert_eq!(repo.gh_calls(), 1);
+    assert!(repo.gh_file("gh-stdin.txt").contains("Ask acme-123."));
+    assert_eq!(repo.get("/reviews/r1/report")["source"], COMMENT_URL);
 }
 
 #[test]

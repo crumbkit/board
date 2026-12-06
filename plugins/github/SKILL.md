@@ -8,8 +8,8 @@ description: 'Records GitHub pull requests and issues, and sends pushes, pull re
 A pull request or issue that a record names should be a reference to its
 `github/pull/v2` or `github/issue/v2` record, so `board check` can follow it.
 That record names its repository's `board/repo/v2` record, which the plugin
-writes beside it. Content you send to GitHub should go through this
-plugin's actions, so the boundary checks it first.
+writes beside it. The plugin checks no boundary: the owner's pre-push hook
+and gh wrapper do, when installed (the boundary skill).
 
 Each action's flags are in `board github <action> --help`, and a refusal's
 message names its next step. This skill says which action to use and the
@@ -54,10 +54,6 @@ add `--personal` after `board`.
   run `board changes advance --path <change>` in the same board, then the
   `mount_warning` command, if any.
 
-On `github::boundary::refused`, nothing was sent. Change what the message
-names and run the action again. A boundary is a record the owner keeps, so
-ask before you change one.
-
 ## Record a passing CI run
 
 Once CI has passed on a change's head, run
@@ -67,22 +63,9 @@ check passes. It sends nothing to GitHub. While checks are pending, wait
 and run it again; after a failure, fix it, push and attach the new head
 first.
 
-## Raw git push and gh
-
-Do not send to GitHub with `git push` or `gh` directly. In Claude Code, the
-`board-github` mod refuses them when a boundary covers the repository and
-names the command to run instead. In a subagent's prompt, name the `board
-call github.<action>` in place of a raw push.
-
-To check pushes made outside Board too, `board github install-hook` prints
-a `pre-push` hook and the command that installs it. Show the owner the
-command and run it only with their approval.
-
 ## Refusals that need judgement
 
-- `github::gh::failed`: after a check passed, look on GitHub before you run
-  the action again, since the content may have been sent.
+- `github::gh::failed`: look on GitHub before you run the action again,
+  since the content may have been sent.
 - `github::merge::advance`: the pull request merged but the change did not
   move. Do not merge again.
-- `github::hook::exists`: ask the owner before you move the checkout's own
-  `pre-push` hook aside.

@@ -681,20 +681,14 @@ field.
     or contains rule finds none of its files there, and `over` holds each
     directory over a per-directory budget. Board 0.1.9 printed `rules/report/v2`,
     which gives a pattern rule `written` and has none of these lists;
-    Board still ships its schema. A rule also reaches the repository when a
-    `boundary/boundary/v1` in the rules board checks it and reaches the
-    repository: the boundary's `from` holds the repository's mount or a
-    path above it, or it has no `from` and its `to` matches
-    `github:<repository.name>`, without case. A rule only a boundary
-    reaches is `written`. Each row also gives:
+    Board still ships its schema. Each row also gives:
     - `pins`: every version a version rule found, with its `file`, `line`
       and `found`, behind or not; empty for any other rule.
     - `targets`: `file` when the rule reaches a file through `paths` or
-      `applies_to`, and `body` when a boundary that reaches the
-      repository checks it, so it applies to text such as a pull request
-      body. An unreadable rule and the repository's own rule have `file`
-      when they name any `paths` or `applies_to`. A reader treats a value
-      it does not know as unknown.
+      `applies_to`. An unreadable rule and the repository's own rule have
+      `file` when they name any `paths` or `applies_to`. A report written
+      while boundaries named rules may also hold `body`. A reader treats a
+      value it does not know as unknown.
     - `judged_by`: the suite the rule's `judged_by` names, or null.
     - `owed_by`: for an obligation, the record its `owed_by` names, with
       its `ref`, its `type` (null when Board finds no record there), and
@@ -767,11 +761,6 @@ field.
       with. The refusal names the rule, and its row carries the same code.
     - `rules::report::group_unreadable`: Board marks a group invalid, and
       the group has no `groups` row.
-    - `rules::report::boundary_unreadable`: Board marks a boundary invalid,
-      and the rules it checks gain no `body` target from it, so a rule only
-      it reaches has no row. It names the boundary. The report cannot tell
-      whether an invalid boundary reaches the repository, so the refusal
-      shows in the report of every repository.
     - `rules::report::suite_unreadable`: a suite's body does not parse, and
       the suite has no `suites` row. The report reads every suite in the
       board, in every mount, so such a suite shows in the report of every
