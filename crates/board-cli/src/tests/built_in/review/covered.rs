@@ -367,6 +367,78 @@ fn a_chain_whose_last_report_approves_the_head_covers_the_report_asking_for_chan
     assert_eq!(covered(&repo, &head)["reports"], json!([asked, fix]));
 }
 
+/// Two commits on a branch, `first` then `head`, after `base`.
+fn fixed(repo: &Repo) -> (String, String, String) {
+    let base = repo.git(&["rev-parse", "HEAD"]);
+    repo.git(&["checkout", "-q", "-b", "change"]);
+    let first = repo.commit("src/a.txt", "one\n");
+    let head = repo.commit("src/a.txt", "one, fixed\n");
+    (base, first, head)
+}
+
+/// Mounts at /shared a board holding each of `reports`, by its path under
+/// /reviews, with the report schema.
+fn mount_reports(repo: &Repo, reports: &[(&str, String)]) -> Scenario {
+    let mut files: Vec<(String, String)> = (reports.iter())
+        .map(|(name, text)| (format!("reviews/{name}/report.json"), text.clone()))
+        .collect();
+    files.push((
+        ".board/types/review/report/v1.schema.json".to_owned(),
+        REPORT_SCHEMA.to_owned(),
+    ));
+    let files: Vec<(&str, &str)> = (files.iter())
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    let (library, mount) = library(&files);
+    repo.commit("shared.json", &mount.to_string());
+    library
+}
+
+#[test]
+fn a_chain_in_a_mounted_board_covers_every_commit_in_it_and_a_comment_ending_it_does_not() {
+    let repo = Repo::new();
+    let (base, first, head) = fixed(&repo);
+    let asked = report_text(&base, &first, &json!({"verdict": "changes"}));
+    let commenting = report_text(
+        &first,
+        &head,
+        &json!({"verdict": "comment", "follows": "/reviews/asked/report"}),
+    );
+    let mounted = mount_reports(&repo, &[("asked", asked.clone()), ("fix", commenting)]);
+    assert_eq!(uncovered(&repo, &head)["uncovered"], json!([first]));
+    drop(mounted);
+    let approving = report_text(&first, &head, &json!({"follows": "/reviews/asked/report"}));
+    let _mounted = mount_reports(&repo, &[("asked", asked), ("fix", approving)]);
+    assert_eq!(
+        covered(&repo, &head)["reports"],
+        json!(["/shared/reviews/asked/report", "/shared/reviews/fix/report"])
+    );
+}
+
+#[test]
+fn a_mounted_reports_follows_never_reaches_the_boards_own_report_at_that_path_and_its_own_does() {
+    let repo = Repo::new();
+    let (base, first, head) = fixed(&repo);
+    // The board's own tree holds a report asking for changes at the path a
+    // mounted report's `follows` names inside its own board.
+    let own = report(
+        &repo,
+        "asked",
+        &base,
+        &first,
+        &json!({"verdict": "changes"}),
+    );
+    let approving = report_text(&first, &head, &json!({"follows": "/reviews/asked/report"}));
+    let _mounted = mount_reports(&repo, &[("fix", approving.clone())]);
+    assert_eq!(uncovered(&repo, &head)["uncovered"], json!([first]));
+    // The same chain in the board's own tree covers both commits.
+    let fix = report(&repo, "fix", &first, &head, &json!({"follows": own}));
+    assert_eq!(
+        covered(&repo, &head)["reports"],
+        json!([own, fix, "/shared/reviews/fix/report"])
+    );
+}
+
 #[test]
 fn a_branch_that_drops_a_reviewed_commit_is_refused_and_one_that_keeps_both_admitted() {
     let repo = Repo::new();

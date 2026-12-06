@@ -87,9 +87,19 @@ def _git(command, program, checkout, stdin = None, **placeholders):
     return out["stdout"]
 
 def _commit(checkout, revision):
-    """The full id of the commit `revision` names, or `review::range::unknown`."""
+    """The full id of the commit `revision` names, `review::git::failed` when
+    git cannot run in `checkout` or finds no repository there, else
+    `review::range::unknown`."""
     out, err = board.run(programs.git_commit, checkout = checkout, revision = revision + "^{commit}")
-    if err != None or out["exit"] != 0:
+    if err != None:
+        _git_failed("rev-parse", checkout, err["message"])
+
+    # A git that prints its messages in another language words this
+    # otherwise, and such a checkout gets `review::range::unknown`.
+    if out["exit"] != 0 and "not a git repository" in out["stderr"]:
+        stderr = _tail(out["stderr"].strip())
+        _git_failed("rev-parse", checkout, stderr, stderr)
+    if out["exit"] != 0:
         refuse(
             "review::range::unknown",
             "'%s' names no commit in %s; fetch it, or name a commit `git log` shows" % (revision, checkout),
@@ -481,8 +491,30 @@ def _reports():
             head = body["range"].split("..")[1],
             patch_ids = [each for each in body.get("patch_ids", []) if type(each) == "string"],
             follows = body.get("follows"),
+            own = row["repo"] == "worktree",
+            repo = row["repo"],
         ))
     return found
+
+def _followed(report, by_path):
+    """The report `report` follows, else None. A mounted report's `follows`
+    names a path in its own board, so the report it follows is the one from
+    the same board, whose `repo` is the same, at a prefix of `report`'s path
+    followed by that path. Code cannot ask Board where a mount is, so this
+    tries each prefix, shortest first; a board mounted at two prefixes is
+    told apart because the prefix must hold `report` too. A mounted
+    report's link into a board mounted inside its own is not followed. A
+    link that reaches no report in `by_path` ends the chain."""
+    if report.follows == None:
+        return None
+    if report.own:
+        return by_path.get(report.follows)
+    parts = report.path.split("/")
+    for at in range(2, len(parts)):
+        found = by_path.get("/".join(parts[:at]) + report.follows)
+        if found != None and found.repo == report.repo:
+            return found
+    return None
 
 def _chained(reports, head):
     """The paths of every report in a chain linked by `follows` whose last
@@ -498,7 +530,7 @@ def _chained(reports, head):
             if at == None or at.path in chained:
                 break
             chained[at.path] = True
-            at = by_path.get(at.follows) if at.follows != None else None
+            at = _followed(at, by_path)
     return chained
 
 def _cover(checkout, commits, ids, head, reports):

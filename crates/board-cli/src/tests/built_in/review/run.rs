@@ -234,6 +234,29 @@ fn a_range_brief_without_a_checkout_is_refused_before_the_agent_and_one_with_it_
 }
 
 #[test]
+fn a_checkout_that_is_no_git_repository_or_is_missing_is_refused_as_git_failing_and_a_repository_runs()
+ {
+    let repo = Repo::new();
+    let brief = fix_sync(&repo);
+    // A temporary directory outside any repository.
+    let plain = tempfile::tempdir().unwrap();
+    let missing = plain.path().join("missing");
+    for checkout in [plain.path(), missing.as_path()] {
+        let checkout = checkout.display().to_string();
+        let (code, refused) = repo.call("run", &["--brief", &brief, "--checkout", &checkout]);
+        assert_eq!(
+            (code, &refused["code"]),
+            (1, &json!("review::git::failed")),
+            "{refused}"
+        );
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains("--checkout"), "{message}");
+    }
+    assert!(!repo.agent.workdir().join("prompt.txt").exists());
+    assert_eq!(repo.review(&brief).0, 0);
+}
+
+#[test]
 fn a_range_in_a_mounted_repository_is_refused_in_the_boards_root_and_runs_in_its_checkout() {
     let repo = Repo::new();
     let (library, _) = library(&[("src/lib.rs", "fn one() {}\n")]);
@@ -269,7 +292,17 @@ fn a_report_another_writer_put_while_the_agent_ran_is_kept_and_an_unraced_run_wr
         Item::File(&format!("printf '%s' '{other}' > '{}'\n", report.display())),
     );
     let (code, refused) = repo.review(&brief);
-    assert_eq!(code, 1, "{refused}");
+    // Board refuses the put that expects no report there, and the plugin
+    // passes its code on.
+    assert_eq!(
+        (code, &refused["code"], &refused["fields"]["code"]),
+        (
+            1,
+            &json!("review::board::refused"),
+            &json!("board::put::stale")
+        ),
+        "{refused}"
+    );
     assert_eq!(repo.get("/reviews/fix-sync/report")["verdict"], "comment");
     repo.agent.write("before.sh", Item::Deleted);
     let raced = repo.brief("fix-sync-2", range.as_str().unwrap(), &json!({}));

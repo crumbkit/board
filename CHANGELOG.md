@@ -11,7 +11,10 @@
     refused with `review::range::too_large`. The report records `by` and
     `cost` only from Claude Code's JSON envelope, and a subject Board reads
     nothing at, such as a JSON file with no `$type`, is
-    `review::subject::not_found`.
+    `review::subject::not_found`. A JSON subject reaches the agent as its
+    body on one line, not the file's text, so finding line numbers no longer
+    name its lines. A `--checkout` that is missing or holds no repository
+    is `review::git::failed`.
   - `review.post` no longer asks the boundary plugin to check the comment.
     When setting `source` is refused after gh posted, a warning still names
     the comment.

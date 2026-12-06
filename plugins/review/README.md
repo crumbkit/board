@@ -77,7 +77,9 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
   `review::subject::moved` when it is off its pinned blob and
   `review::subject::not_found` when Board reads nothing there, such as a
   JSON file with no `$type`. A Markdown file is shown whole, with or without
-  a `$type`.
+  a `$type`. A JSON record is shown as its body encoded on one line, since
+  Board gives plugin code no JSON file's text, so a finding's line number
+  for it names no line of the file.
 - Starts the agent for up to 1,740 seconds, then writes the report once,
   with `expect: none`.
 - Fails before the agent with `review::brief::not_found`,
@@ -123,7 +125,9 @@ export BOARD_REVIEW_AGENT='["claude", "-p", "--output-format", "json", "--settin
 - A report asking for changes, or with a high finding, a finding with no
   severity or one Board does not know, covers nothing alone. A chain of
   reports linked by `follows` whose last report approves the head with no
-  such finding covers every range in the chain.
+  such finding covers every range in the chain. A mounted report's `follows`
+  names a report in its own board, so the chain goes on at that path under
+  the same mount, never at the root board's report of the same path.
 - Git reads a report's range only when it ends at a checked commit, its
   patch ids name one, or it is in such a chain.
 - Returns the head, the merge base, the number of commits and the reports
