@@ -222,15 +222,20 @@ def here(mount, stored):
 def scan():
     """Every handoff/doc/v2 record in the board and its mounts: `rows`, as
     `list` gives them, `broken`, the path of each row with a reference that
-    does not resolve, and `unreadable`, each record Board cannot read whole
-    with Board's code."""
+    does not resolve, `unreadable`, each record Board cannot read whole
+    with Board's code, and `claims`, what each unreadable record that does
+    not say it is superseded says it is about."""
     rows = []
     broken = {}
     unreadable = []
+    claims = []
     for held in board.records(type = TYPE):
         code = held["degraded"]
         if code != None and code not in TREE_CODES:
             unreadable.append({"path": held["path"], "code": code})
+            body = held["body"] or {}
+            if type(body.get("subject")) == "string" and body.get("status") != "superseded":
+                claims.append(struct(path = held["path"], code = code, kind = body.get("kind"), subject = here(held["board"], body["subject"])))
             continue
         if code != None:
             broken[held["path"]] = True
@@ -245,14 +250,28 @@ def scan():
             "status": body["status"],
             "superseded_by": [here(held["board"], path) for path in body.get("superseded_by", [])],
         })
-    return struct(rows = rows, broken = broken, unreadable = unreadable)
+    return struct(rows = rows, broken = broken, unreadable = unreadable, claims = claims)
+
+def unreachable(named, broken):
+    """Whether the subject that the rows `named` name is in a mount Board
+    cannot read, as when the clone is absent or lacks the pinned commit."""
+    asked = {row["subject"]: path for path, row in named.items() if path in broken}
+    for path in asked.values():
+        for out in board.refs(path)["from"]:
+            if out["pointer"] == "/subject" and out["code"] == "board::ref::unreadable":
+                return True
+    return False
 
 def about(scanned, subject):
     """The rows about `subject`: those that name it in either spelling, and
     those whose `subject` resolves to it another way, such as through
-    another mount of its board. A subject that is gone keeps its rows; one
-    that no row names and Board cannot resolve is Board's refusal."""
+    another mount of its board. A subject that is gone, or in a mount Board
+    cannot read, keeps the rows that name it; one that no row names and
+    Board cannot resolve is Board's refusal."""
     named = {row["path"]: row for row in scanned.rows if base(row["subject"]) == base(subject)}
+    if unreachable(named, scanned.broken):
+        return named.values()
+
     # `board.refs` refuses a path that names nothing, so it is asked only
     # for paths that resolve, unless no row names the subject.
     at = spelled(subject)
@@ -296,20 +315,26 @@ def show(input):
     found = [row for row in current if row["role"] == role]
     kind_flag = "" if kind == "handoff" else " --kind " + kind
     if not found:
+        invalid = [claim for claim in scanned.claims if base(claim.subject) == base(subject) and claim.kind in [None, kind]]
+        but = ""
+        check = ""
+        if invalid:
+            but = "; Board cannot read %s, which names it" % " or ".join(["%s (%s)" % (claim.path, claim.code) for claim in invalid])
+            check = "%s to see what to fix, or " % " and ".join(["`board check %s`" % claim.path for claim in invalid])
         roles = sorted({row["role"]: True for row in current if row["role"] != None}.keys())
         if role == None and roles:
             refuse(
                 "handoff::show::none",
-                "no current %s record for %s has no role; the roles %s hold one" % (kind, subject, ", ".join(roles)),
+                "no current %s record for %s has no role; the roles %s hold one%s" % (kind, subject, ", ".join(roles), but),
                 "run `board call handoff.show --subject %s%s` again with %s" % (subject, kind_flag, " or ".join(["--role " + r for r in roles])),
-                fields = {"subject": subject, "kind": kind, "roles": roles},
+                fields = {"subject": subject, "kind": kind, "roles": roles, "unreadable": scanned.unreadable},
             )
         role_flag = "" if role == None else " --role " + role
         refuse(
             "handoff::show::none",
-            "no current %s record has the subject %s%s" % (kind, subject, "" if role == None else " and the role " + role),
-            "run `board call handoff.list --subject %s%s%s --all` to see every record" % (subject, kind_flag, role_flag),
-            fields = {"subject": subject, "kind": kind},
+            "no current %s record has the subject %s%s%s" % (kind, subject, "" if role == None else " and the role " + role, but),
+            "run %s`board call handoff.list --subject %s%s%s --all` to see every record" % (check, subject, kind_flag, role_flag),
+            fields = {"subject": subject, "kind": kind, "unreadable": scanned.unreadable},
         )
     newest = found[0]
     held = board.get(newest["path"])

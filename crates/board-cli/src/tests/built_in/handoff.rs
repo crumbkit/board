@@ -396,6 +396,45 @@ fn a_write_names_its_subject_as_given_and_a_file_subject_is_stored_without_its_e
 }
 
 #[test]
+fn a_write_whose_path_is_taken_gets_the_next_free_suffix_and_one_whose_path_is_free_gets_none() {
+    let board = board();
+    // The name holds the second the write starts in, so the test takes the
+    // path of each second the writes could start in.
+    let now = std::time::SystemTime::now();
+    let mut taken = Vec::new();
+    for after in 0..120 {
+        let at = board_model::utc_seconds(now + std::time::Duration::from_secs(after));
+        let stem = format!(
+            "handoffs/projects/lead/{}-taken",
+            at.replace(['-', ':'], "")
+        );
+        board.write(&format!("{stem}.md"), "held\n");
+        taken.push(stem);
+    }
+    board.committing();
+    let write = |title: &str| {
+        let written = board.handoff(&flags(&lead(title, "t\n")));
+        written["path"].as_str().unwrap().to_owned()
+    };
+    let second = write("Taken");
+    let stem = second.trim_start_matches('/').strip_suffix("-2.md");
+    let stem = stem.unwrap_or_else(|| panic!("{second}"));
+    assert!(taken.iter().any(|each| each == stem), "{second}");
+    assert_eq!(board.read(&format!("{stem}.md")), "held\n");
+    for stem in &taken {
+        let two = format!("{stem}-2.md");
+        if !board.board.workdir().join(&two).exists() {
+            board.write(&two, "held\n");
+        }
+    }
+    let third = write("Taken");
+    assert!(third.ends_with("Z-taken-3.md"), "{third}");
+    let free = write("Free");
+    assert!(free.ends_with("Z-free.md"), "{free}");
+    assert_eq!(current(&board, "/projects/lead.md").len(), 3);
+}
+
+#[test]
 fn a_folder_and_the_boards_root_are_subjects_list_finds_their_handoffs_by() {
     let board = board();
     board.write("projects/garden/notes.md", "# Garden\n");
@@ -697,6 +736,44 @@ fn show_without_a_role_refuses_when_no_role_less_record_is_current_and_names_the
     assert!(hint.contains("--role lead"), "{hint}");
     assert!(hint.contains("--role worker"), "{hint}");
     assert_eq!(shown_role(&board, "lead")["title"], json!("Lead"));
+}
+
+#[test]
+fn show_refuses_when_no_handoff_matches_at_all_with_the_list_command_and_prints_one_once_written() {
+    let board = board();
+    let board_handoff = board.handoff(&flags(&about("/projects/board.md", "Other", "o\n")));
+    for (more, named, flag) in [
+        (vec![], "", ""),
+        (vec!["--role", "lead"], " and the role lead", " --role lead"),
+    ] {
+        let asked = [&["--subject", "/projects/lead.md"], more.as_slice()].concat();
+        let refused = board.refusal("handoff.show", &asked);
+        assert_eq!(
+            (&refused["code"], &refused["message"]),
+            (
+                &json!("handoff::show::none"),
+                &json!(format!(
+                    "no current handoff record has the subject /projects/lead.md{named}"
+                ))
+            )
+        );
+        assert_eq!(
+            (&refused["fields"]["subject"], &refused["fields"]["kind"]),
+            (&json!("/projects/lead.md"), &json!("handoff"))
+        );
+        assert_eq!(
+            refused["recovery"]["text"],
+            json!(format!(
+                "run `board call handoff.list --subject /projects/lead.md{flag} --all` to see \
+                 every record"
+            ))
+        );
+    }
+    let written = board.handoff(&flags(&superseding(
+        lead("Lead", "l\n"),
+        &[&board_handoff["path"]],
+    )));
+    assert_eq!(shown_role(&board, "lead")["path"], written["path"]);
 }
 
 #[test]

@@ -90,7 +90,8 @@ the subject `/repos/notes`. A `handoff/doc/v2` file that fails its schema,
 here or in a mounted board, is left out of the records and named in
 `unreadable` with Board's code, whatever subject, kind or role was asked
 for; `board check <path>` says what is wrong with it. A subject that was
-deleted still finds the handoffs that name it.
+deleted, or that is in a mount Board cannot read on this machine, still
+finds the handoffs that name it.
 
 `write` takes the body with `--body <text>` or `--body=<text>`, or as
 `{"body": "..."}` on stdin with `--stdin`. A body that opens with a `---`
@@ -132,5 +133,5 @@ with a write run in its own board.
 | `handoff::write::no_role` | Role state with no role. |
 | `handoff::write::body_frontmatter` | A body that opens with a `---` line. |
 | `handoff::supersedes::not_a_record` | `--supersedes` names no `handoff/doc/v2` record. |
-| `handoff::show::none` | No current record matches `show`; its hint names the `list` that shows every record, or the roles that hold one. |
-| `handoff::board::refused` | Board refused a read or the put; `fields.code` carries Board's code, such as `board::path::not_found` for a subject it cannot resolve, or `board::put::stale`, whose hint says to run the write again. |
+| `handoff::show::none` | No current record matches `show`; its hint names the `list` that shows every record, or the roles that hold one. Its message names each invalid file that says it is a current one about the subject, and `fields.unreadable` every invalid one. |
+| `handoff::board::refused` | Board refused a read or the put; `fields.code` carries Board's code, such as `board::path::not_found` for a subject it cannot resolve, `board::plugin::protected` for one in `.board/`, `/effects/` or `/orders/`, which plugin code may not read, or `board::put::stale`, whose hint says to run the write again. |

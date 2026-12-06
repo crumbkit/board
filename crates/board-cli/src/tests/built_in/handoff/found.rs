@@ -200,6 +200,70 @@ fn a_deleted_subject_still_lists_its_handoffs_and_one_no_handoff_names_is_refuse
 }
 
 #[test]
+fn a_subject_in_a_mount_board_cannot_read_still_finds_its_handoffs_and_one_no_handoff_names_is_refused()
+ {
+    let (code, notes) = (notes(), notes());
+    let board = board();
+    mounting(&board, &notes);
+    mount(&board, "repos/code.json", &code.board, code.head());
+    board.committing();
+    let subjects = [
+        ["/repos/code", "/repos/code/"],
+        ["/repos/code/projects/lead.md", "/repos/code/projects/lead"],
+    ]
+    .map(|spellings| {
+        let written = board.handoff(&flags(&about(spellings[0], "Read", "r\n")));
+        (spellings, written["path"].clone())
+    });
+    // Board's code for this record is that of its deleted successor, not
+    // that of the mount its subject is in.
+    let old = typed(
+        "/repos/code/tasks/fix.md",
+        "Old",
+        None,
+        "2026-11-01T00:00:00Z",
+    );
+    board.write("handoffs/old.md", &marked(&old, "/handoffs/deleted.md"));
+    let unfetched = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    let absent = format!("{}/absent", code.board.path());
+    for (pin, refusal) in [
+        (
+            mount_of(&code.board.path(), unfetched),
+            "board::mount::commit_missing",
+        ),
+        (mount_of(&absent, code.head()), "board::mount::repo_missing"),
+    ] {
+        board.write("repos/code.json", &pin);
+        board.committing();
+        for (spellings, path) in &subjects {
+            for subject in spellings {
+                let found = current(&board, subject);
+                assert_eq!(found, sorted(&[path]), "{refusal} {subject}");
+                let shown = shown(&board, &["--subject", subject, "--role", "lead"]);
+                assert_eq!((&shown["path"], &shown["body"]), (path, &json!("r\n")));
+            }
+        }
+        let old = listed(&board, &["--subject", "/repos/code/tasks/fix", "--all"]);
+        assert_eq!(paths(&old), ["/handoffs/old.md"], "{refusal}");
+        // A subject there that no handoff names is refused, and so is one
+        // that is wrong in the mount beside it, which reads as before.
+        for capability in ["handoff.list", "handoff.show"] {
+            for (subject, expected) in [
+                ("/repos/code/projects/board.md", refusal),
+                ("/repos/notes/never.md", "board::path::not_found"),
+            ] {
+                let refused = board.refusal(capability, &["--subject", subject]);
+                assert_eq!(refused["fields"]["code"], json!(expected), "{refused}");
+            }
+        }
+        assert_eq!(
+            current(&board, "/repos/notes/projects/lead.md"),
+            [format!("/repos/notes/{NOTES_LEAD}")]
+        );
+    }
+}
+
+#[test]
 fn a_handoff_that_names_the_subject_through_another_mount_is_found_too() {
     let notes = notes();
     let crew = board();
@@ -291,6 +355,88 @@ fn an_invalid_handoff_here_or_in_a_mounted_board_is_named_and_hides_no_good_one(
     assert_eq!(
         (&shown["path"], &shown["unreadable"]),
         (&own["path"], &json!(named))
+    );
+}
+
+#[test]
+fn show_names_the_invalid_current_handoff_when_no_good_one_matches_and_prints_the_good_one_beside_it()
+ {
+    let board = board();
+    let bad = |subject: &str, role: Option<&str>| {
+        typed(subject, "Bad", role, "2026-11-01T00:00:00Z")
+            .replace("title: \"Bad\"\n", "title: \"Bad\"\nextra: 1\n")
+    };
+    let about_lead = bad("/projects/lead.md", None);
+    for (name, text) in [
+        ("current", about_lead.clone()),
+        ("superseded", marked(&about_lead, "/handoffs/current.md")),
+        (
+            "research",
+            about_lead.replace("kind: \"handoff\"", "kind: \"research\""),
+        ),
+        ("other", bad("/projects/board.md", None)),
+        (
+            "unkind",
+            bad("/projects/board.md", None).replace("kind: \"handoff\"\n", ""),
+        ),
+    ] {
+        board.write(&format!("handoffs/{name}.md"), &text);
+    }
+    board.committing();
+    let every: Vec<Value> = ["current", "other", "research", "superseded", "unkind"]
+        .map(|name| json!({"path": format!("/handoffs/{name}.md"), "code": "board::record::invalid"}))
+        .to_vec();
+    let refused = |subject: &str| {
+        let refused = board.refusal("handoff.show", &["--subject", subject]);
+        assert_eq!(refused["code"], json!("handoff::show::none"), "{refused}");
+        assert_eq!(refused["fields"]["unreadable"], json!(every), "{refused}");
+        let of = |value: &Value| value.as_str().unwrap().to_owned();
+        (of(&refused["message"]), of(&refused["recovery"]["text"]))
+    };
+    let names = "; Board cannot read /handoffs/current.md (board::record::invalid), which names it";
+    for subject in ["/projects/lead.md", "/projects/lead"] {
+        let (message, hint) = refused(subject);
+        assert_eq!(
+            message,
+            format!("no current handoff record has the subject {subject}{names}")
+        );
+        assert_eq!(
+            hint,
+            format!(
+                "run `board check /handoffs/current.md` to see what to fix, or `board call \
+                 handoff.list --subject {subject} --all` to see every record"
+            )
+        );
+    }
+    let (message, hint) = refused("/projects/board.md");
+    assert!(
+        message.ends_with(
+            "/handoffs/other.md (board::record::invalid) or /handoffs/unkind.md \
+             (board::record::invalid), which names it"
+        ),
+        "{message}"
+    );
+    assert!(
+        hint.starts_with(
+            "run `board check /handoffs/other.md` and `board check /handoffs/unkind.md` to see"
+        ),
+        "{hint}"
+    );
+    // A subject that no invalid file names keeps the plain message.
+    let (message, _) = refused("/tasks/fix.md");
+    assert!(!message.contains("cannot read"), "{message}");
+    // A role holds a good one: the refusal names the role and the file.
+    board.handoff(&flags(&lead("Lead", "l\n")));
+    let (message, hint) = refused("/projects/lead.md");
+    assert!(
+        message.contains("the roles lead hold one") && message.ends_with(names),
+        "{message}"
+    );
+    assert!(hint.contains("--role lead"), "{hint}");
+    let good = shown_role(&board, "lead");
+    assert_eq!(
+        (&good["title"], &good["unreadable"]),
+        (&json!("Lead"), &json!(every))
     );
 }
 

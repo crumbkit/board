@@ -38,9 +38,12 @@ A record points at its subject and is stored in the writer's board, at
 `/handoffs<subject>/<UTC time>-<slug>.md`, where a subject that is a file
 gives its path without its extension. The two are separate choices: a
 handoff about a record in a mounted board, or about the mount itself, is
-stored in the writer's board, because a put through a mount is refused with
-`board::put::through_mount`. The subject is any record or folder Board can
-resolve, including `/` for the whole board. The file name is the UTC time
+stored in the writer's board by design. One put can then write it and
+supersede the writer's earlier handoffs whatever board holds its subject,
+because one put writes in one board, and the mounted board need not accept
+puts. A session that works in the mounted board does not see it there. The
+subject is any record or folder Board can resolve, including `/` for the
+whole board. The file name is the UTC time
 the write started and a slug of the title, so names sort by time.
 
 `list --subject` and `show` find records by what they point at: every
@@ -50,9 +53,10 @@ second mount of its board, as `board.refs` reports. A file and the folder
 beside it, such as `/projects/lead.md` and `/projects/lead`, are one
 subject, because a project's folder appears only once something is filed in
 it and a handoff must be found before and after. `write` stores the spelling
-that has a file, so the reference resolves. A subject that was deleted still
-finds the handoffs that name it, and one that names nothing and that no
-handoff names is Board's refusal. A mounted board
+that has a file, so the reference resolves. A subject that was deleted, or
+that is in a mount Board cannot read because the clone is absent or lacks the
+pinned commit, still finds the handoffs that name it. One that Board cannot
+resolve and that no handoff names is Board's refusal. A mounted board
 names its subjects from its own root, so its handoff about its
 `/projects/lead.md` is found by `list --subject
 /repos/notes/projects/lead.md` here, beside this board's own handoffs about
@@ -65,6 +69,8 @@ A file that claims the type and fails its schema, as after a hand edit or a
 merge, has no fields to rely on. `list` and `show` leave it out of the
 records and name it in `unreadable` with Board's code, so one bad file, in a
 mounted board the reader may not be able to change, hides no good handoff.
+When no good current record matches, `show`'s refusal names each such file
+that says it is about the subject.
 
 ## Which records are current
 
