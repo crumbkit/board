@@ -18,16 +18,12 @@ macro_rules! built_in {
             &board_plugin_boundary::Boundary,
             #[cfg(feature = "changes")]
             &board_plugin_changes::Changes,
-            #[cfg(feature = "evals")]
-            &board_plugin_evals::Evals,
             #[cfg(feature = "github")]
             &board_plugin_github::Github,
             #[cfg(feature = "handoff")]
             &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
-            #[cfg(feature = "prompts")]
-            &board_plugin_prompts::Prompts,
             #[cfg(feature = "review")]
             &board_plugin_review::Review,
             #[cfg(feature = "rules")]
