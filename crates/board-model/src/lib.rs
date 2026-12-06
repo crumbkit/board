@@ -5,7 +5,6 @@ mod attachment;
 mod code;
 mod conflict;
 mod fields;
-mod flow;
 mod foreign;
 mod frontmatter;
 mod glob;
@@ -20,7 +19,6 @@ mod pointer;
 mod record;
 mod refusal;
 mod repo;
-mod stage;
 mod stat;
 mod time;
 mod typing;
@@ -32,7 +30,6 @@ pub use crate::conflict::{
     CONFLICT_TYPE, CONFLICTS_DIRECTORY, Conflict, ConflictKind, Side, Version,
 };
 pub use crate::fields::{Fields, Found, Known, Lined};
-pub use crate::flow::flow_version;
 pub use crate::foreign::{
     BoardUri, FOREIGN, FOREIGN_TYPE, ForeignError, ForeignRecord, UriError, foreign_path,
     foreign_schema, slug,
@@ -69,7 +66,6 @@ pub use crate::repo::{
     Repo, RepositoryError, RepositoryRecord, URI_SCHEME, github_remote, origin_identity,
     record_uri, repo_identity, repository_schema, shown_remote,
 };
-pub use crate::stage::{AgentKind, Stage, UnknownName};
 pub use crate::stat::{Change, Stat};
 pub use crate::time::{Placed, Wall, Zone, moment, utc, utc_seconds};
 pub use crate::typing::{Glob, Reading, TypeName, Types, classify_in};
