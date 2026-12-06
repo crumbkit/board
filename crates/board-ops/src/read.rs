@@ -7,7 +7,7 @@ use std::path::Path;
 use board_index::Fallback;
 use board_model::{
     BINARY_NAME, Classified, Code, Content, Fields, Kind, Location, LogicalPath, Object, ObjectId,
-    RecordId, Refusal, Role, Source, classify,
+    RecordId, Refusal, Source, Types, classify_in,
 };
 use board_tree::{Contents, GitError, InCommit, Reader, ResolveError, Resolver, Status};
 use serde_json::Value;
@@ -68,7 +68,8 @@ impl Board {
     pub fn get(&self, path: &LogicalPath) -> Result<GetReport, ReadError> {
         let mut view = self.working_view()?;
         let location = self.locate_record_in(&mut view, path)?;
-        read_at(&mut view, location, path, true)
+        let types = self.types_of(&location.board);
+        read_at(&mut view, (location, &types), path, true)
     }
 
     /// Each of `paths` as [`Board::get`] gives it, in order, read as the
@@ -82,7 +83,8 @@ impl Board {
         let mut view = self.working_view()?;
         Ok(paths.iter().map(move |path| {
             let location = self.locate_record_in(&mut view, path)?;
-            read_at(&mut view, location, path, true)
+            let types = self.types_of(&location.board);
+            read_at(&mut view, (location, &types), path, true)
         }))
     }
 
@@ -148,6 +150,7 @@ impl Board {
         };
         let mut listed: BTreeMap<String, Listed> = BTreeMap::new();
         let reader = &mut repository.reader();
+        let types = self.types_of(&location.board);
         for entry in entries {
             let (name, below) = match location.object {
                 Object::Blob(_) if entry.path == location.path => {
@@ -175,7 +178,8 @@ impl Board {
                     .get(&(&location.board.source, entry.path.as_str()))
                     .copied()
                     .unwrap_or_else(|| {
-                        let classified = classify_entry(reader, &location.board.source, entry);
+                        let read = (&location.board.source, &*types);
+                        let classified = classify_entry(reader, read, entry);
                         let status = match (entry.status, classified.code) {
                             (Status::Ok, Some(code)) => Status::Degraded(code),
                             (status, _) => status,
@@ -340,11 +344,12 @@ impl Reads for InCommit<'_> {
 }
 
 /// The file at `location`, which `path` resolved to, with the blob of the
-/// bytes read. With `latest`, a file that changed since it was resolved is
-/// read as it is now; without, it is [`GitError::Changed`].
+/// bytes read, read as `types`, its board's, say. With `latest`, a file
+/// that changed since it was resolved is read as it is now; without, it is
+/// [`GitError::Changed`].
 pub(crate) fn read_at(
     view: &mut impl Reads,
-    mut location: Location,
+    (mut location, types): (Location, &Types),
     path: &LogicalPath,
     latest: bool,
 ) -> Result<GetReport, ReadError> {
@@ -372,7 +377,7 @@ pub(crate) fn read_at(
         let message = format_args!("{display} is not a record");
         Refusal::new(code.unwrap_or(Code::RecordNotARecord), message, &fields)
     };
-    let classified = classify(&location.path, Some(&bytes));
+    let classified = classify_in(types, &location.path, Some(&bytes));
     let id = classified.id().cloned();
     let record = match classified {
         // A pointer is read only when `get` stopped at a mount it cannot
@@ -387,7 +392,7 @@ pub(crate) fn read_at(
             content: Content::Unparsed(_),
             code,
         } => Err(
-            match Role::of(&location.path).and_then(|role| role.parse_error(&bytes)) {
+            match (types.reading(&location.path)).and_then(|reading| reading.parse_error(&bytes)) {
                 Some((code, error)) => {
                     let message = format_args!("{display} is not a record: {error}");
                     Refusal::new(code, message, &fields)
@@ -407,22 +412,22 @@ pub(crate) fn read_at(
 }
 
 /// An entry's kind and what parsing found, reading it only when it is a
-/// `.json` or Markdown file.
+/// `.json` or Markdown file, as its board's `types` say.
 pub(crate) fn classify_entry(
     reader: &mut Reader<'_>,
-    source: &Source,
+    (source, types): (&Source, &Types),
     entry: &board_tree::Entry,
 ) -> Classified {
-    if Role::of(&entry.path).is_none() {
-        return classify(&entry.path, None);
-    }
+    let Some(reading) = types.reading(&entry.path) else {
+        return classify_in(types, &entry.path, None);
+    };
     let read = entry.blob.ok_or(Code::RepoUnreadable).and_then(|blob| {
         reader
             .read(source, &entry.path, blob)
             .map_err(|error| error.code())
     });
     match read {
-        Ok(contents) => classify(&entry.path, contents.map(|read| read.bytes).as_deref()),
+        Ok(contents) => reading.classify(contents.map(|read| read.bytes).as_deref()),
         Err(code) => Classified {
             content: Content::Unparsed(Kind::Json),
             code: Some(code),

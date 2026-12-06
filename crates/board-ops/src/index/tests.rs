@@ -1,7 +1,7 @@
 //! Building the index from real repositories, counting the work done.
 
 use board_index::{BlobFact, Index, Storage};
-use board_model::{Code, Kind, Role, Source};
+use board_model::{Code, Kind, Reading, Role, Source, Types};
 use board_scenario::{Item, Scenario};
 use board_tree::Status;
 use serde_json::{Value, json};
@@ -516,19 +516,22 @@ fn retried(interfere: bool) -> (usize, bool, bool) {
         code: None,
         reason: None,
         links: Vec::new(),
+        mapped: false,
     };
     let index = Index::open(Some(cache.path()), root).unwrap();
     let mut runs = 0;
     let ((), wrote, decided) = transact(index, |writer| {
         runs += 1;
-        writer.blob(blob(1), Role::Json)?;
+        writer.blob(blob(1), &Reading::untyped(Role::Json))?;
         if interfere && runs == 1 {
             let other = Index::open(Some(cache.path()), root).unwrap();
             let other = other.write().unwrap();
-            other.put_blob(blob(2), Role::Json, &fact).unwrap();
+            other
+                .put_blob(blob(2), &Reading::untyped(Role::Json), &fact)
+                .unwrap();
             other.decide(Vec::new()).unwrap();
         }
-        writer.put_blob(blob(3), Role::Json, &fact)?;
+        writer.put_blob(blob(3), &Reading::untyped(Role::Json), &fact)?;
         Ok(((), Vec::new()))
     })
     .unwrap();
@@ -579,14 +582,13 @@ fn a_file_changed_after_the_walk_is_stored_under_its_new_blob_and_left_out_while
         let mut work = Refreshed::default();
         let facts = facts(
             writer,
-            board.repository(),
-            &Source::WorkingTree,
+            (board.repository(), &Source::WorkingTree, &Types::default()),
             &entries,
             &mut work,
             &mut Kept::default(),
         )?;
-        let under_new = writer.blob(scenario.blob(&new), Role::Json)?;
-        let under_old = writer.blob(scenario.blob(&old), Role::Json)?;
+        let under_new = writer.blob(scenario.blob(&new), &Reading::untyped(Role::Json))?;
+        let under_old = writer.blob(scenario.blob(&old), &Reading::untyped(Role::Json))?;
         Ok(((facts, under_new, under_old), Vec::new()))
     })
     .unwrap();
@@ -615,8 +617,7 @@ fn too_large_after(walked: usize, read: usize) -> Option<BlobFact> {
         }
         facts(
             writer,
-            board.repository(),
-            &Source::WorkingTree,
+            (board.repository(), &Source::WorkingTree, &Types::default()),
             &entries,
             &mut Refreshed::default(),
             &mut Kept::default(),

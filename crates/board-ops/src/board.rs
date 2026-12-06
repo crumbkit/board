@@ -1,11 +1,13 @@
 //! Finding and opening a board (docs/architecture.md, Boards and entries).
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use board_model::{
     CONFIG_TYPE, Classified, Code, Content, Fields, LogicalPath, Object, ObjectId, PluginName,
-    Source, classify,
+    Source, Types, classify,
 };
 use board_tree::{Checkout, GitError, Repositories, Repository, ResolveError, latest};
 use serde::Deserialize;
@@ -14,6 +16,7 @@ use serde_json::Value;
 
 use crate::guard::Asker;
 use crate::host::BuiltIn;
+use crate::id::CONFIG_FILE;
 use crate::trace::Trace;
 use crate::version::{MinBoard, Running};
 
@@ -34,6 +37,10 @@ pub struct Config {
     /// refuses to write or sync (docs/architecture/writes/minimum.md).
     #[serde(default)]
     pub min_board: Option<MinBoard>,
+    /// The path patterns that give this board's own Markdown and JSON files
+    /// a type (docs/architecture/records/typing.md).
+    #[serde(default)]
+    pub types: Types,
 }
 
 /// The object store a board uploads large and binary files to.
@@ -112,6 +119,9 @@ pub struct Board {
     /// How a write is scanned for credentials: see [`Board::scan_with`].
     /// None scans nothing.
     pub(crate) credentials: Option<crate::put::Credentials>,
+    /// The `types` of the working tree, under `None`, and of each commit a
+    /// run has read them in: see [`Board::types_of`].
+    types: RefCell<HashMap<Option<ObjectId>, Arc<Types>>>,
 }
 
 /// What a put runs, given the attempt number, after staging its commit and
@@ -197,6 +207,7 @@ impl Board {
             draw: crate::id::Draw::default(),
             cache: None,
             credentials: None,
+            types: RefCell::default(),
         };
         board.gate_writes();
         board.give_ids();
@@ -307,6 +318,79 @@ impl Board {
         &self.config
     }
 
+    /// The `types` that `board` gives its own files: this board's for its
+    /// working tree, and for a commit those its `.board/board.json` holds,
+    /// read once. A commit whose configuration does not read gives none
+    /// (docs/architecture/records/typing.md).
+    pub(crate) fn types_of(&self, board: &board_model::Board) -> Arc<Types> {
+        self.types_from(&board.source, |commit| self.read_types(board, commit))
+    }
+
+    /// The `$type` of the record `blob` holds at `location`, read with the
+    /// `types` of the board that holds it.
+    pub(crate) fn read_type(
+        &self,
+        root: &mut board_tree::Reader<'_>,
+        location: &board_model::Location,
+        blob: ObjectId,
+    ) -> Option<board_model::RecordType> {
+        let types = self.types_of(&location.board);
+        crate::snapshot::read_type(self.repositories(), root, (location, blob, &types))
+    }
+
+    /// [`Board::types_of`] for `source`, a source in `repository` whose
+    /// walk listed `entries`, reading its configuration's blob from them so
+    /// that no tree is read again.
+    pub(crate) fn types_listed(
+        &self,
+        repository: &Repository,
+        source: &Source,
+        entries: &[board_tree::Entry],
+    ) -> Arc<Types> {
+        self.types_from(source, |_| {
+            let entry = entries.iter().find(|entry| entry.path == CONFIG_FILE)?;
+            let contents = repository.reader().read(source, CONFIG_FILE, entry.blob?);
+            config_types(CONFIG_FILE, &contents.ok()??.bytes)
+        })
+    }
+
+    /// The `types` of `source`, from the cache, else this board's own for
+    /// its working tree and what `read` gives for a commit.
+    fn types_from(
+        &self,
+        source: &Source,
+        read: impl FnOnce(ObjectId) -> Option<Types>,
+    ) -> Arc<Types> {
+        let commit = match source {
+            Source::Commit(commit) => Some(*commit),
+            Source::WorkingTree => None,
+        };
+        if let Some(types) = self.types.borrow().get(&commit) {
+            return Arc::clone(types);
+        }
+        let types = Arc::new(match commit {
+            Some(commit) => read(commit).unwrap_or_default(),
+            None => self.config.types.clone(),
+        });
+        self.types.borrow_mut().insert(commit, Arc::clone(&types));
+        types
+    }
+
+    /// The `types` of the configuration `commit` holds in `board`'s
+    /// repository, or `None` when it holds none that reads.
+    fn read_types(&self, board: &board_model::Board, commit: ObjectId) -> Option<Types> {
+        let repositories = self.repositories();
+        let repository = repositories.repository(board).ok()?;
+        let path: LogicalPath = CONFIG_PATH.parse().ok()?;
+        let location = repositories.resolve_in(&repository, commit, &path).ok()?;
+        let Object::Blob(blob) = location.object else {
+            return None;
+        };
+        let root = &mut repositories.root().reader();
+        let contents = latest(repositories.read(root, &location, blob)).ok()??;
+        config_types(&location.path, &contents.bytes)
+    }
+
     /// Names the build deciding for this board, such as board-cli's
     /// version, so the index keeps no decision across builds.
     pub fn built_by(&mut self, build: &'static str) {
@@ -338,6 +422,20 @@ impl StartedIn {
 
 /// The logical path of the board's configuration.
 const CONFIG_PATH: &str = "/.board/board";
+
+/// The `types` of the configuration `bytes` hold at `path`, when they hold
+/// one that reads.
+fn config_types(path: &str, bytes: &[u8]) -> Option<Types> {
+    match classify(path, Some(bytes)) {
+        Classified {
+            content: Content::Record {
+                record_type, value, ..
+            },
+            code: None,
+        } if record_type.as_str() == CONFIG_TYPE => Some(Config::from_value(&value)?.types),
+        _ => None,
+    }
+}
 
 /// The configuration in the working tree's `.board/board.json`.
 pub(crate) fn read_config(repositories: &Repositories) -> Option<Config> {

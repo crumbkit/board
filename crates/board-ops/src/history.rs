@@ -46,7 +46,8 @@ impl Board {
                 let _timed = self.timed("resolve");
                 Self::located(path, |path| view.resolve_record(path))?
             };
-            read_at(&mut view, location, path, true)
+            let types = self.types_of(&location.board);
+            read_at(&mut view, (location, &types), path, true)
         }))
     }
 

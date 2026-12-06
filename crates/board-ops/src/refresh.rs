@@ -283,7 +283,7 @@ impl Board {
             .collect();
         let mut resolver = self.repositories().snapshot().map_err(WriteError::from)?;
         let mut following = Following {
-            repositories: self.repositories(),
+            board: self,
             resolve: &mut |path: &LogicalPath| resolver.resolve(path),
             root: &mut self.repositories().root().reader(),
         };

@@ -18,8 +18,8 @@ it can see is gone.
 | `sources` | the root working tree and each mounted commit: its root tree and the repository it was first read from | source: `worktree` or a commit id |
 | `trees` | every entry in a tree: name, mode, object, logical segment and path code; a name that is not UTF-8 is a blob of its bytes | tree, name |
 | `worktree` | each working-tree entry's logical path, path code, blob and stat (size, times, inode, mode) | path |
-| `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`): kind, type, `$id`, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role |
-| `bodies` | the canonical form of each record that parses; a Markdown record's is its frontmatter | blob |
+| `blobs` | parse result in the role the path gives (`json`, `schema`, `reserved_schema`, `markdown`) and the type, or empty, that its board's `types` give the path (`typed`, [records/typing.md](records/typing.md)): kind, type, `$id`, code, and the parser's or compiler's reason; a schema's code says whether it compiles | blob, role, typed |
+| `bodies` | the canonical form of each record that parses; a Markdown record's is its frontmatter; a record `types` typed is kept without the `$type` they gave it | blob |
 | `validations` | schema result: code, failing JSON pointer, reason, failure count | record blob, schema blob |
 | `refs` | references a valid record makes, ordered: JSON pointer, target path, accepted types, `x-board-local` | record blob, schema blob, ordinal |
 | `links` | a Markdown file's links to board paths outside its frontmatter, in order, as written | blob, ordinal |
@@ -39,7 +39,8 @@ entry: `source`, `path`, `logical` (the display path), `blob`, `size`, `kind`,
 record was checked against) and `id`. A pointer's `type` is `board/mount/v1` or
 `board/repo/v1`. The `records` view is its rows of kind `record`,
 with `source`, `path`, `logical`, `blob`, `type`, `status`, `code`, `body` and `id`;
-`body` is NULL when the record does not parse. A `code` of `board::ref::dangling`,
+`body` is NULL when the record does not parse, and holds the `$type` its board's
+`types` gave it, after its other fields. A `code` of `board::ref::dangling`,
 `board::ref::unreadable`, `board::ref::wrong_type` or `board::ref::through_mount` marks a broken reference
 ([records/references.md](records/references.md)) in a record its schema admits; only the first two mark other Markdown. Tables, views and columns are an
 interface for agents' SQL; changing one changes the index format. A
