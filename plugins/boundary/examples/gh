@@ -1,16 +1,16 @@
 #!/bin/sh
 # An example gh wrapper that has `boundary.check` read what a gh call
-# sends to GitHub (plugins/boundary/SKILL.md). Put it in a directory ahead
-# of gh on PATH. It guards against sending text to the wrong repository by
-# mistake through ordinary gh and git settings; it is no defence against
-# someone who sets out to get around it. A call on the short list of reads
-# below runs at once. Every other call counts as a write: the wrapper
-# checks its arguments, and each file or stdin they name as a body, against
-# every GitHub repository the call may reach, including the one gh itself
-# says the checkout's calls go to, then runs the next gh on PATH with the
-# same arguments. It refuses a write when it cannot tell where the write
-# goes or cannot read what it sends. Edit it to suit: Board enforces
-# nothing.
+# sends to GitHub (plugins/boundary/SKILL.md). Put it in a directory of
+# its own that comes first on PATH. It guards against sending text to the
+# wrong repository by mistake through ordinary gh and git settings; it is
+# no defence against someone who sets out to get around it. A call on the
+# short list of reads below runs at once. Every other call counts as a
+# write: the wrapper checks its arguments, and each file or stdin they
+# name as a body, against every GitHub repository the call may reach,
+# including the one gh itself says the checkout's calls go to, then runs
+# the next gh on PATH with the same arguments. It refuses a write when it
+# cannot tell where the write goes or cannot read what it sends. Edit it
+# to suit: Board enforces nothing.
 set -u
 set -f
 
