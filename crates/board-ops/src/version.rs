@@ -56,13 +56,6 @@ pub(crate) const STAMPS_FROM: Version = Version {
     release: true,
 };
 
-impl Version {
-    /// Whether this is a release, not a pre-release.
-    pub fn is_release(&self) -> bool {
-        self.release
-    }
-}
-
 fn not_a_version(text: &str) -> String {
     format!("{text:?} is not a version: a version is major.minor.patch, such as 0.4.0")
 }
