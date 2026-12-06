@@ -36,16 +36,10 @@ pub enum With {
     Now,
     /// This text.
     Text(&'static str),
-    /// What the function makes of the record and the put's settings: a
-    /// value, nothing to fill, or why it cannot.
-    Derived(Derive),
 }
 
-/// A fill computed from the record, such as a review's patch ids.
-pub type Derive = fn(&Map<String, Value>, &Settings) -> Result<Option<Value>, String>;
-
 /// What a command-line put knows that a record may leave out: its session,
-/// and the settings a derived fill reads, `now` and `caller` among them.
+/// and the settings whose `now` a time fill reads.
 #[derive(Clone, Debug)]
 pub struct Mending {
     pub session: Option<String>,
@@ -263,7 +257,6 @@ impl Mend {
                     }),
                 With::Now => Ok(Some(json!(utc_seconds(settings.now)))),
                 With::Text(text) => Ok(Some(json!(text))),
-                With::Derived(derive) => derive(record, settings),
             };
             let value = made.unwrap_or_else(|why| {
                 unfilled.push(format!("/{}: {why}", fill.field));

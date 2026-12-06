@@ -1,0 +1,417 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "review",
+  "version": "0.3.0",
+  "description": "Records a code review as a brief and a report in the board. Use it when you review a change, and when you ask for a review of your own.",
+  "metadata": {
+    "area": "review"
+  },
+  "types": [
+    "review/brief/v1",
+    "review/report/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "run",
+      "description": "Review the range or pinned record a brief names with the agent the BOARD_REVIEW_AGENT variable names, and write the report beside the brief. A range is read with git in --checkout.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Review the range or record a brief names with the agent\n`BOARD_REVIEW_AGENT` names.",
+        "properties": {
+          "brief": {
+            "description": "The brief to run, by its logical path, such as /reviews/fix-sync/brief.",
+            "format": "board-path",
+            "pattern": "^/reviews/[^/]+/brief$",
+            "type": "string"
+          },
+          "checkout": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The absolute path of a checkout of the repository that holds the brief's range, such as \"$PWD\"; a brief of a subject needs none."
+          }
+        },
+        "required": [
+          "brief"
+        ],
+        "title": "RunInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Pinned": {
+            "additionalProperties": false,
+            "description": "A reference to a record pinned to the git blob it was read at, such as\nthe brief a review read.",
+            "properties": {
+              "blob": {
+                "description": "The git blob id of the record as it was read.",
+                "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record.",
+                "format": "board-ref",
+                "type": "string"
+              }
+            },
+            "required": [
+              "record",
+              "blob"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The report written, the commits or record it covers, the verdict and\nhow many findings.",
+        "oneOf": [
+          {
+            "required": [
+              "range"
+            ]
+          },
+          {
+            "required": [
+              "subject"
+            ]
+          }
+        ],
+        "properties": {
+          "findings": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "range": {
+            "type": "string"
+          },
+          "report": {
+            "type": "string"
+          },
+          "subject": {
+            "$ref": "#/$defs/Pinned"
+          },
+          "verdict": {
+            "enum": [
+              "approve",
+              "changes",
+              "comment"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report",
+          "verdict",
+          "findings"
+        ],
+        "title": "RunOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "env": [
+        "BOARD_REVIEW_AGENT",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN"
+      ],
+      "timeout": 1800,
+      "_meta": {
+        "writes": [
+          "review/report/v1"
+        ]
+      }
+    },
+    {
+      "name": "post",
+      "description": "Comment a report on a GitHub pull request with gh and set the report's source to the comment's URL. A report whose source is set is skipped.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Post a report as a comment on a pull request.",
+        "properties": {
+          "pr": {
+            "description": "The pull request to comment on, by its URL, such as https://github.com/o/r/pull/7.",
+            "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$",
+            "type": "string"
+          },
+          "report": {
+            "description": "The report to post, by its logical path, such as /reviews/fix-sync/report.",
+            "format": "board-path",
+            "pattern": "^/reviews/[^/]+/report$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report",
+          "pr"
+        ],
+        "title": "PostInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The comment's URL, from the report's `source` when it was already\nposted, and whether this call posted it.",
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "posted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "comment",
+          "posted"
+        ],
+        "title": "PostOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "env": [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_CONFIG_DIR"
+      ],
+      "timeout": 60,
+      "_meta": {}
+    },
+    {
+      "name": "covered",
+      "description": "Whether readable review reports in the board or its mounts cover every commit from the merge base of a base and a head to the head, read with git in --checkout, each by a report's range, its patch ids, or a follows chain whose last report approves the head. Fails when a commit is uncovered.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Whether reports cover the commits a pull request adds to its base.",
+        "properties": {
+          "checkout": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "The absolute path of a checkout of the repository that holds the commits, such as \"$PWD\"."
+          },
+          "base": {
+            "type": "string",
+            "pattern": "^\\S+$",
+            "description": "The commit the pull request merges into, in any form git resolves, such as its base commit."
+          },
+          "head": {
+            "type": "string",
+            "pattern": "^\\S+$",
+            "description": "The commit to check, in any form git resolves, such as a pull request's head commit; HEAD when left out."
+          }
+        },
+        "required": [
+          "checkout",
+          "base"
+        ],
+        "title": "CoveredInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The commit checked, its merge base with the base, how many commits lie between, and the reports that cover at least one of them.",
+        "properties": {
+          "commits": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          },
+          "merge_base": {
+            "type": "string"
+          },
+          "reports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "head",
+          "merge_base",
+          "commits",
+          "reports"
+        ],
+        "title": "CoveredOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "timeout": 120,
+      "_meta": {}
+    }
+  ],
+  "programs": {
+    "agent": {
+      "agent": "BOARD_REVIEW_AGENT",
+      "timeout": 1740
+    },
+    "gh-comment": {
+      "program": "gh",
+      "args": [
+        "pr",
+        "comment",
+        {
+          "name": "pr",
+          "kind": "pattern",
+          "pattern": "https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+"
+        },
+        "--body-file",
+        "-"
+      ],
+      "timeout": 40
+    },
+    "git-commit": {
+      "program": "env",
+      "args": [
+        "-u",
+        "ANTHROPIC_API_KEY",
+        "-u",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_TERMINAL_PROMPT=0",
+        "git",
+        "-c",
+        "diff.algorithm=myers",
+        "-c",
+        "diff.noprefix=false",
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        {
+          "name": "revision",
+          "kind": "pattern",
+          "pattern": "\\S+\\^\\{commit\\}"
+        }
+      ],
+      "directory": "checkout",
+      "timeout": 60
+    },
+    "git-merge-base": {
+      "program": "env",
+      "args": [
+        "-u",
+        "ANTHROPIC_API_KEY",
+        "-u",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_TERMINAL_PROMPT=0",
+        "git",
+        "-c",
+        "diff.algorithm=myers",
+        "-c",
+        "diff.noprefix=false",
+        "merge-base",
+        "--end-of-options",
+        {
+          "name": "base",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40,64}"
+        },
+        {
+          "name": "head",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40,64}"
+        }
+      ],
+      "directory": "checkout",
+      "timeout": 60
+    },
+    "git-rev-list": {
+      "program": "env",
+      "args": [
+        "-u",
+        "ANTHROPIC_API_KEY",
+        "-u",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_TERMINAL_PROMPT=0",
+        "git",
+        "-c",
+        "diff.algorithm=myers",
+        "-c",
+        "diff.noprefix=false",
+        "rev-list",
+        "--reverse",
+        "--end-of-options",
+        {
+          "name": "range",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40,64}\\.\\.[0-9a-f]{40,64}"
+        }
+      ],
+      "directory": "checkout",
+      "timeout": 60
+    },
+    "git-diff": {
+      "program": "env",
+      "args": [
+        "-u",
+        "ANTHROPIC_API_KEY",
+        "-u",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_TERMINAL_PROMPT=0",
+        "git",
+        "-c",
+        "diff.algorithm=myers",
+        "-c",
+        "diff.noprefix=false",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--text",
+        "-U3",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--end-of-options",
+        {
+          "name": "base",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40,64}"
+        },
+        {
+          "name": "head",
+          "kind": "pattern",
+          "pattern": "[0-9a-f]{40,64}"
+        }
+      ],
+      "directory": "checkout",
+      "timeout": 60
+    },
+    "git-patch-ids": {
+      "program": "env",
+      "args": [
+        "-u",
+        "ANTHROPIC_API_KEY",
+        "-u",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GIT_CONFIG_GLOBAL=/dev/null",
+        "GIT_CONFIG_NOSYSTEM=1",
+        "GIT_TERMINAL_PROMPT=0",
+        "sh",
+        "-c",
+        "exec 3>&1\nstatus=$( { { git -c diff.algorithm=myers -c diff.noprefix=false diff-tree --stdin -p --full-index --no-renames --no-ext-diff --no-textconv --no-color -U3 --src-prefix=a/ --dst-prefix=b/; echo $? >&4; } | git -c diff.algorithm=myers -c diff.noprefix=false patch-id --verbatim >&3; } 4>&1 ) || exit 3\n[ \"$status\" = 0 ] || exit 2\n"
+      ],
+      "directory": "checkout",
+      "timeout": 120
+    }
+  }
+}

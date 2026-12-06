@@ -329,6 +329,12 @@ pub trait Host {
     fn known_boards(&self) -> Vec<PathBuf> {
         Vec::new()
     }
+    /// Foreign refs made and read through the board this host acts on, as
+    /// `board foreign` makes and reads them. A host with no board of its
+    /// own, such as a test's, gives none.
+    fn foreign(&self) -> Option<crate::foreign::Foreign<'_>> {
+        None
+    }
 }
 
 /// Another board a built-in plugin acts on, as its own `board` opens it.
@@ -515,6 +521,10 @@ impl Host for Hosted<'_> {
     ) -> Result<MountUpdateReport, MountError> {
         self.memo.forget();
         self.board.mount_update(path, deadline)
+    }
+
+    fn foreign(&self) -> Option<crate::foreign::Foreign<'_>> {
+        Some(self.board.foreign(self.plugins.known, self.plugins.cache))
     }
 
     fn settings(&self) -> &Settings {

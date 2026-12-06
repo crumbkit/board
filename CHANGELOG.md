@@ -28,6 +28,30 @@
 - Each `board.records` row gives `board`, the mount of the board that
   holds the record, `/` for this board, and each reference in
   `board.refs`'s `from` gives `code`, Board's code for a broken reference.
+- The review plugin is a shipped folder whose Starlark code keeps
+  `review.run`, `review.post` and `review.covered`, and its briefs and
+  reports keep their types.
+  - `review.run` reads a range's commits with git in `--checkout <dir>`, so
+    a change to a mounted repository can be reviewed; a range brief without
+    it is refused with `review::checkout::missing`. A diff over 16 MiB is
+    refused with `review::range::too_large`. The report records `by` and
+    `cost` only from Claude Code's JSON envelope, and a subject Board reads
+    nothing at, such as a JSON file with no `$type`, is
+    `review::subject::not_found`. A JSON subject reaches the agent as its
+    body on one line, not the file's text, so finding line numbers no longer
+    name its lines. A `--checkout` that is missing or holds no repository
+    is `review::git::failed`.
+  - `review.post` no longer asks the boundary plugin to check the comment.
+    When setting `source` is refused after gh posted, a warning still names
+    the comment.
+  - `review.covered` takes `--checkout <dir> --base <commit> [--head
+    <commit>]` in place of `--change`, and counts every readable report in
+    the board or its mounts. A report asking for changes or with a high
+    finding covers only in a `follows` chain whose last report approves the
+    head. Commits that only add review records are no longer skipped, and
+    the output has no `skipped` or `allowed`.
+  - `board put` no longer fills a report's `patch_ids`; the review skill
+    gives the `git log` line that prints them.
 - The prompts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/prompts/`, and reads prompts only from the board's own tree.
   `prompts.get` refuses a prompt in a mount, or reached through one, with
@@ -52,6 +76,20 @@
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
+- A record in a mount can name a target outside the mount through a
+  foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
+  mount's tree that holds the target's board URI, its blob and when that
+  blob was seen. `board foreign add <target> --into <path>` prints the path
+  the record stores and writes the ref once. `board foreign list` gives
+  each ref's target as `same`, `changed`, `missing` or `unreachable`; a
+  missing or unreachable target lists first and the command exits 1.
+  `board foreign seen` records each target's blob now and prints the
+  commit; one path it cannot mark refuses the whole command. `board refs`
+  adds ` foreign=<state>` to a `from` line that reaches a ref. In
+  Starlark, `board.foreign(target, into)` queues the ref, and `board.get`
+  and `board.refs` give its state. A refused add is
+  `board::foreign::not_found`, `folder`, `unnamed_board` or `taken`.
+  Nothing needs running in a board to use them.
 - Board refreshes a built-in plugin's schemas in a board when a release
   changes or adds them: a call of the plugin, or a put of a record of one of
   its types, writes each absent or stale copy, stamped with the running
@@ -64,7 +102,8 @@
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`.
+  capabilities from `main.star`. The prompts, projects and review plugins
+  ship this way.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

@@ -390,20 +390,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-review"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-plugin-changes",
- "board-scenario",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-rules"
 version = "0.0.0"
 dependencies = [
@@ -413,7 +399,6 @@ dependencies = [
  "board-plugin-boundary",
  "board-plugin-github",
  "board-plugin-plans",
- "board-plugin-review",
  "board-plugin-runs",
  "board-scenario",
  "board-validate",
@@ -495,7 +480,6 @@ dependencies = [
  "board-plugin-github",
  "board-plugin-handoff",
  "board-plugin-plans",
- "board-plugin-review",
  "board-plugin-rules",
  "board-plugin-runs",
  "board-plugin-tasks",

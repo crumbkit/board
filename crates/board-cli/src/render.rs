@@ -24,6 +24,7 @@ pub(crate) use kit::Note;
 use kit::{Flagged, Refused, Said, Whole};
 pub(crate) use kit::{Printer, TOOL};
 
+mod foreign;
 mod get;
 mod kit;
 mod log;
@@ -33,6 +34,7 @@ mod put;
 mod refs;
 mod starlark;
 
+pub(crate) use foreign::{foreign_add, foreign_list, foreign_seen};
 pub(crate) use get::{GET_HELP, get};
 pub(crate) use log::{LOG_HELP, log};
 use page::Shown;
@@ -64,6 +66,9 @@ pub(crate) const LEAVES: &[Leaf] = &[
     Leaf::new(&["mount", "add"]).document(PUT).effects(ADDS),
     (Leaf::new(&["mount", "update"]).document(MOUNT_UPDATE)).effects(CHANGES.idempotent()),
     (Leaf::new(&["repo", "add"]).document(REPO_ADD)).effects(ADDS.idempotent()),
+    foreign::ADD_LEAF.effects(ADDS.idempotent()),
+    foreign::LIST_LEAF.effects(READS),
+    foreign::SEEN_LEAF.effects(CHANGES.all_or_none().idempotent()),
     plugins::LIST.effects(READS),
     plugins::FIND.effects(READS),
     (Leaf::new(&["plugin", "enable"]).document(ENABLE)).effects(ADDS.idempotent()),
@@ -127,7 +132,7 @@ pub(crate) const GOALS: Group = Group::new(
         ),
         Goal::new(
             "These commands follow remotes and mounts",
-            &["sync", "mount", "repo"],
+            &["sync", "mount", "repo", "foreign"],
         ),
         Goal::new(
             "These commands find and run plugins and install skills",

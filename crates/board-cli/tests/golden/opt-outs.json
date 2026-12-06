@@ -30,6 +30,15 @@
     },
     {
       "rule": "effects/yes",
+      "applies_to": "board foreign seen",
+      "reason": "the command asks no question, so it has no confirmation to skip, and git keeps each commit it makes, which a revert undoes",
+      "costs": [
+        "An agent without a terminal cannot run the command, or the command runs without asking anyone."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "effects/yes",
       "applies_to": "board call",
       "reason": "the capability decides what it writes and asks any question it needs itself",
       "costs": [
@@ -150,6 +159,15 @@
     {
       "rule": "documents/rows-whole",
       "applies_to": "board plugin find",
+      "reason": "an agent that asks for --json gets every field without needing a second flag",
+      "costs": [
+        "--json prints every field of each row, so the document costs more tokens than the compact columns."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "documents/rows-whole",
+      "applies_to": "board foreign list",
       "reason": "an agent that asks for --json gets every field without needing a second flag",
       "costs": [
         "--json prints every field of each row, so the document costs more tokens than the compact columns."
@@ -461,6 +479,26 @@
       "declaration": "document-name",
       "applies_to": "board repo add",
       "declares": "The command prints board/repo-add-report/v2, where its path gives the name repo-add."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board foreign add",
+      "declares": "The command prints board/foreign-add-report/v2, where its path gives the name foreign-add."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board foreign list",
+      "declares": "The command prints board/foreign-list-report/v2, where its path gives the name foreign-list."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "board foreign list",
+      "declares": "The text prints each row as the line <STATE> <PATH> <TARGET> at <AT> seen <SEEN> in place of a table row."
+    },
+    {
+      "declaration": "document-name",
+      "applies_to": "board foreign seen",
+      "declares": "The command prints board/foreign-seen-report/v2, where its path gives the name foreign-seen."
     },
     {
       "declaration": "document-name",

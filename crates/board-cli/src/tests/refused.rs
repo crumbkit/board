@@ -215,7 +215,7 @@ fn a_put_that_could_not_make_a_fill_warns_why_and_one_that_made_every_fill_does_
         absent: Vec::new(),
         commit: None,
         mended: vec![board_ops::Mended {
-            path: "/reviews/r/report".parse().unwrap(),
+            path: "/projects/p/decisions/d".parse().unwrap(),
             mends: board_ops::Mends {
                 line: Some(2),
                 filled: Vec::new(),
@@ -225,7 +225,9 @@ fn a_put_that_could_not_make_a_fill_warns_why_and_one_that_made_every_fill_does_
         }],
         referenced_softly: Vec::new(),
     };
-    let why = "/patch_ids: 'c' names no commit in /checkout".to_owned();
+    let why =
+        "/by: the put has no session; set BOARD_SESSION to your local_ session id, or give by"
+            .to_owned();
     let output = render::put(
         Printer::of(false, 1 << 20, &["put"]),
         &mended(vec![why]),
@@ -233,7 +235,7 @@ fn a_put_that_could_not_make_a_fill_warns_why_and_one_that_made_every_fill_does_
     );
     assert!(
         text(&output.stderr).contains(
-            "warning: line 2, /reviews/r/report: could not fill /patch_ids: 'c' names no commit in /checkout"
+            "warning: line 2, /projects/p/decisions/d: could not fill /by: the put has no session"
         ),
         "{}",
         text(&output.stderr)
