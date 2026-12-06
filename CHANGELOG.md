@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A Starlark plugin's refusal names in `fields.blob` the code blob that
+  the `Board-Plugin:` trailer, the `board::plugin::customised` warning and
+  `board plugin list` name, which covers `main.star` and every module it
+  loads. Before, it named `main.star`'s own blob, and only for a board's
+  copy, so an edit to a loaded module left it unchanged. Shipped code's
+  refusals now carry the blob too. A refusal because the code does not
+  parse names no blob, as `board plugin list` lists such a copy.
 - The prompts plugin, at 0.2.0, ships as the Starlark folder
   `plugins/prompts/`, and reads prompts only from the board's own tree.
   `prompts.get` refuses a prompt in a mount, or reached through one, with

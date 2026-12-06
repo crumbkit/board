@@ -2,8 +2,10 @@
 //! sibling runs, `board plugin copy` writes every module and the copy runs
 //! from the board, a module already in the board refuses the copy beside
 //! its admitted twin, a board's own plugin loads its siblings and is
-//! refused when one is missing, and a board's plugin whose `main.star` does
-//! not parse lists its problem and no blob until the syntax is fixed.
+//! refused when one is missing, a refusal after a sibling-only edit names
+//! the code blob a successful call then traces, and a board's plugin whose
+//! `main.star` does not parse lists its problem and no blob until the
+//! syntax is fixed.
 
 use super::*;
 
@@ -109,6 +111,19 @@ fn editing_only_a_sibling_changes_the_traced_blob_and_an_unchanged_copy_keeps_th
     assert_eq!(traced(&code), edited);
     assert!(warned.contains(&format!("(blob {edited})")), "{warned}");
     assert_eq!(code.listed("sweep"), json!(edited));
+}
+
+#[test]
+fn a_refusal_after_editing_only_a_sibling_names_the_code_blob_and_a_call_that_succeeds_traces_it() {
+    let code = Code::new();
+    code.json(&["plugin", "copy", "--name", "sweep"]).unwrap();
+    let tally = "def tally(rows):\n    fail('tally broke')\n";
+    code.write("plugins/sweep/tally.star", tally);
+    let edited = code.code_blob(&[("main.star", SWEEP_SOURCE), ("tally.star", tally)]);
+    let refused = code.json(&["call", "sweep.sweep"]).unwrap_err();
+    assert_eq!(refused["fields"]["blob"], json!(edited), "{refused}");
+    stamp(&code);
+    assert_eq!(traced(&code), edited);
 }
 
 #[test]
