@@ -7,12 +7,30 @@ use super::*;
 
 const NOTE: &str = "# A note\n\nRun `board call controls.check`, then read /controls/x/a and /repos/board/controls/rules/agents.\n";
 
+/// The schemas of `boundary/boundary/v1` and `boundary/crossing/v1`, which
+/// Board shipped until the boundary plugin stopped naming rules. A board
+/// that holds such records keeps these copies until step 3 of the cut-down
+/// removes the rename.
+const OLD_TYPES: [(&str, &str); 2] = [
+    (
+        ".board/types/boundary/boundary/v1.schema.json",
+        include_str!("old_types/boundary-v1.schema.json"),
+    ),
+    (
+        ".board/types/boundary/crossing/v1.schema.json",
+        include_str!("old_types/crossing-v1.schema.json"),
+    ),
+];
+
 /// A board enabling the rules plugin under its former name, holding a rule
 /// and a source under `/controls/`, a boundary and a crossing that name the
 /// rule under their old fields, and a note.
 fn old_board() -> Fixture {
-    let board = Fixture::enabling(&["controls", "boundary"]);
-    config_naming(&board, &["rules", "boundary"]);
+    let board = Fixture::enabling(&["controls"]);
+    config_naming(&board, &["rules"]);
+    for (path, schema) in OLD_TYPES {
+        board.write(path, schema);
+    }
     let rule = json!({
         "$type": "controls/control/v1",
         "requirement": "Name no one; see /controls/sources/s.",
@@ -365,7 +383,7 @@ fn config_naming(board: &Fixture, plugins: &[&str]) {
 #[test]
 fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
     let board = old_board();
-    config_naming(&board, &["controls", "boundary"]);
+    config_naming(&board, &["controls"]);
     let before = board.read("controls/x/a.json");
     for flags in [
         &[][..],
@@ -376,7 +394,7 @@ fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
         assert_eq!(json(&ran)["code"], "rules::migrate::config_first");
     }
     assert_eq!(board.read("controls/x/a.json"), before);
-    config_naming(&board, &["rules", "boundary"]);
+    config_naming(&board, &["rules"]);
     let listed = dry_run(&board);
     let ran = applied(&board, listed["digest"].as_str().unwrap());
     assert_eq!(ran.code, 0, "{}", text(&ran.stdout));
@@ -386,7 +404,7 @@ fn the_rename_is_refused_until_the_config_names_rules_and_then_applies() {
 #[test]
 fn the_rename_is_refused_while_the_config_names_both_rules_and_controls() {
     let board = old_board();
-    config_naming(&board, &["rules", "controls", "boundary"]);
+    config_naming(&board, &["rules", "controls"]);
     let before = board.read("controls/x/a.json");
     for flags in [
         &[][..],

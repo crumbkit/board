@@ -20,9 +20,6 @@ A change to a mod raises the `version` in its `plugin.json`, because
 pull request that changes a mod without raising it.
 Five mods share one row of badges above the prompt;
 [claude-code/band.md](claude-code/band.md) says what each shows.
-The github plugin's mod, `board-github`, refuses raw `git push` and `gh`
-writes to a destination a boundary covers; plugins/github/README.md says
-when.
 
 Claude Code loads a mod with `claude --plugin-dir plugins/<name>/claude-code`,
 or from the folders `CLAUDE_CODE_PLUGIN_DIRS` names. `claude plugin validate`

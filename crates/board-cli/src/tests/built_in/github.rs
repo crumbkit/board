@@ -482,10 +482,7 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
                 "release-create",
                 "merge",
                 "ci",
-                "install-hook",
-                "pre-push",
-                "migrate",
-                "covers"
+                "migrate"
             ])
         )
     );
@@ -530,7 +527,6 @@ fn ref_answers_from_a_warm_index_as_from_a_cold_one_after_the_record_changes() {
 mod aimed;
 mod ci;
 mod desk;
-mod hook;
 mod merge;
 mod migrate;
 mod push;

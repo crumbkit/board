@@ -254,6 +254,17 @@ fn a_record_whose_text_the_shipped_schema_makes_a_reference_to_the_wrong_type_bl
 }
 
 #[test]
+fn a_reference_to_a_file_the_boards_types_make_a_log_does_not_block_the_refresh() {
+    let scenario = parented(PARENT_TEXT, "/logs/l.md");
+    let config = r#"{"$type": "board/config/v1", "plugins": ["notes"],
+        "types": [{"paths": ["logs/*.md"], "type": "notes/log/v1"}]}"#;
+    scenario.write(".board/board.json", Item::File(config));
+    scenario.write("logs/l.md", Item::File("---\ntitle: A log\n---\n"));
+    call(&scenario, &SHIPS_PARENT_LOG).unwrap();
+    assert_eq!(unstamped(read(&scenario, NOTE_COPY)), shipped(PARENT_LOG));
+}
+
+#[test]
 fn a_record_both_schemas_admit_does_not_block_the_refresh() {
     let scenario = enabling(&[
         (NOTE_COPY, OLD),

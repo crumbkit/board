@@ -1,6 +1,6 @@
 //! `merge`: squash-merges a pull request with gh, only once the change it
-//! lands is in its land phase with every blocking check passing and the
-//! boundary passes the commit's subject and body. The change then moves to
+//! lands is in its land phase with every blocking check passing. The change
+//! then moves to
 //! its next phase, and the repository's mount moves to the merged commit.
 
 use std::path::PathBuf;
@@ -15,10 +15,9 @@ use serde_json::{Map, Value, json};
 
 use crate::aimed::{self, Aim};
 use crate::gh;
-use crate::parts::Parts;
 use crate::records::Named;
 use crate::repin::{Mount, Moved, Warning, repin};
-use crate::send::{Delivered, Origin, after_sent, origin, output};
+use crate::send::{Origin, after_sent, origin, output};
 
 /// The phase a change must be in before its pull request merges.
 const LAND: &str = "land";
@@ -28,8 +27,7 @@ const CHANGES: &str = "/changes/";
 const SAME_BOARD: &str = "in the board this merge ran in, with the same `-C` or `--personal`";
 
 /// Squash-merge a pull request in the checkout's repository, once the
-/// change it lands passes its land gate and the boundary passes the
-/// commit's subject and body.
+/// change it lands passes its land gate.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "MergeInput")]
@@ -62,8 +60,7 @@ pub(crate) struct MergeInput {
     head: Option<String>,
 }
 
-/// The crossing the boundary passed, the pull request's URL in `sent`, the
-/// head commit merged, whether GitHub only queued the merge, and the phase
+/// The pull request's URL in `sent`, the head commit merged, whether GitHub only queued the merge, and the phase
 /// the change moved to, left out when no change was named or the merge was
 /// queued. Then either the mount the merge moved to the merged commit, or
 /// why it left the mount at its pin and the command that moves it.
@@ -71,9 +68,6 @@ pub(crate) struct MergeInput {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "MergeOutput")]
 pub(crate) struct MergeOutput {
-    digest: String,
-    crossing: String,
-    note: Option<String>,
     sent: String,
     head: String,
     queued: bool,
@@ -104,7 +98,7 @@ struct Gated {
 }
 
 /// Squash-merges a pull request at its head commit, once the change's land
-/// gate and the boundary pass, then advances the change.
+/// gate passes, then advances the change.
 pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError> {
     let MergeInput {
         number,
@@ -147,11 +141,6 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     let board = changed.as_ref().map_or(host, |(_, board)| &**board);
     let number = chosen_pull(board, pulls.as_deref(), number, &place)?;
     let (subject, body) = commit_text(host, &repository, number, subject, body)?;
-    let parts = Parts::from([
-        ("pr.merge.subject".to_owned(), subject.clone()),
-        ("pr.merge.body".to_owned(), body.clone()),
-    ]);
-    let passed = place.check("merge", &parts)?;
     let number_text = number.to_string();
     let arguments: Vec<String> = [
         "pr",
@@ -171,13 +160,7 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     .into();
     // In the checkout, so gh reads no other repository's state.
     gh::send(host, &arguments, &body, "gh pr merge", Some(&place.top))?;
-    let url = format!("https://github.com/{repository}/pull/{number}");
-    let Delivered {
-        digest,
-        crossing,
-        note,
-        sent,
-    } = place.sent(passed, url)?;
+    let sent = format!("https://github.com/{repository}/pull/{number}");
     let queued = !merged(host, &repository, number, &sent)?;
     let phase = match &changed {
         Some((change, board)) if !queued => Some(advance(&**board, change, &sent)?),
@@ -189,9 +172,6 @@ pub(crate) fn merge(host: &dyn Host, input: &Value) -> Result<Value, PluginError
     };
     let (mount, mount_warning) = repin(host, board, &mounted, queued);
     Ok(output(&MergeOutput {
-        digest,
-        crossing,
-        note,
         sent,
         head,
         queued,

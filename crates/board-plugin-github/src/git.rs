@@ -11,27 +11,15 @@ use board_plugin::child::ProcessError;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::hook::{Handed, PASSED};
-
 /// How long one git command may run. A push or ls-remote reaches the
 /// network.
 const TIMEOUT: Duration = Duration::from_mins(5);
 /// How much of git's stderr a failure's message carries, in characters.
 pub(crate) const TAIL: usize = 2000;
-/// Variables only the boundary's judged rules need, kept from git, its
-/// hooks, ssh and gh.
-pub(crate) const MODEL_VARIABLES: [&str; 2] = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
-/// The tokens only gh is given.
-pub(crate) const GH_TOKENS: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
-/// What git, its hooks and ssh never see: the model credentials and gh's
-/// tokens. `GH_CONFIG_DIR` stays, so `gh auth git-credential` still finds
-/// gh's stored sign-in for an HTTPS push.
-pub(crate) const HIDDEN_FROM_GIT: [&str; 4] = [
-    MODEL_VARIABLES[0],
-    MODEL_VARIABLES[1],
-    GH_TOKENS[0],
-    GH_TOKENS[1],
-];
+/// What git, its hooks and ssh never see: gh's tokens. `GH_CONFIG_DIR`
+/// stays, so `gh auth git-credential` still finds gh's stored sign-in for
+/// an HTTPS push.
+pub(crate) const HIDDEN_FROM_GIT: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
 /// What git prints when a push cannot sign in, over HTTPS or ssh.
 const UNSIGNED: [&str; 4] = [
     "Authentication failed",
@@ -61,8 +49,6 @@ pub(crate) struct Ran {
     pub(crate) code: i32,
     /// What it printed, each byte that is not UTF-8 replaced by U+FFFD.
     pub(crate) stdout: String,
-    /// Whether stdout was UTF-8, so nothing was replaced.
-    pub(crate) utf8: bool,
     pub(crate) stderr: String,
     /// The most stdout Board reads, when git printed more and was stopped.
     pub(crate) over: Option<usize>,
@@ -71,17 +57,6 @@ pub(crate) struct Ran {
 /// The finished `git -C <at> <arguments>`, reading `stdin`; one that did not
 /// finish exits 1 saying why.
 pub(crate) fn run(host: &dyn Host, at: &Path, arguments: &[&str], stdin: &str) -> Ran {
-    run_adding(host, at, arguments, stdin, &[])
-}
-
-/// [`run`] with the variables `added` set for git and the hooks it runs.
-fn run_adding(
-    host: &dyn Host,
-    at: &Path,
-    arguments: &[&str],
-    stdin: &str,
-    added: &[(&str, &str)],
-) -> Ran {
     let at = at.to_string_lossy();
     let arguments: Vec<String> = ["-C", &at]
         .into_iter()
@@ -95,7 +70,7 @@ fn run_adding(
             directory: None,
             input: stdin.as_bytes(),
             deadline: TIMEOUT,
-            added,
+            added: &[],
         },
         &HIDDEN_FROM_GIT,
     );
@@ -103,14 +78,12 @@ fn run_adding(
         Ok(exited) => Ran {
             code: exited.code.unwrap_or(1),
             stdout: String::from_utf8_lossy(&exited.stdout).into_owned(),
-            utf8: std::str::from_utf8(&exited.stdout).is_ok(),
             stderr: String::from_utf8_lossy(&exited.stderr).into_owned(),
             over: None,
         },
         Err(error) => Ran {
             code: 1,
             stdout: String::new(),
-            utf8: true,
             stderr: format!("it {}", unfinished(&error, TIMEOUT)),
             over: match error {
                 ProcessError::TooLarge { limit, .. } => Some(limit),
@@ -134,65 +107,19 @@ pub(crate) fn unfinished(error: &ProcessError, deadline: Duration) -> String {
     }
 }
 
-/// What `git <arguments>` prints in `at`, or `github::git::failed` naming
-/// the command and git's error. Output that is not UTF-8 is
-/// `github::git::not_utf8`, since it could not be checked as git gives it.
+/// What `git <arguments>` prints in `at`, each byte that is not UTF-8
+/// replaced by U+FFFD; or `github::git::failed` naming the command and
+/// git's error, with the stdout limit in `limit` when git printed more than
+/// Board reads.
 pub(crate) fn git(
     host: &dyn Host,
     at: &Path,
     arguments: &[&str],
     stdin: &str,
 ) -> Result<String, PluginError> {
-    git_adding(host, at, arguments, stdin, &[])
-}
-
-/// [`git`] with the variables `added` set for git and the hooks it runs.
-pub(crate) fn git_adding(
-    host: &dyn Host,
-    at: &Path,
-    arguments: &[&str],
-    stdin: &str,
-    added: &[(&str, &str)],
-) -> Result<String, PluginError> {
-    let (printed, utf8) = lossy_adding(host, at, arguments, stdin, added)?;
-    if utf8 {
-        return Ok(printed);
-    }
-    let command = named(arguments);
-    Err(error(
-        "github::git::not_utf8",
-        format!(
-            "`{command}` printed bytes that are not UTF-8, so the boundary cannot check them as \
-             git would send them; save the commit message, tag or file it shows as UTF-8"
-        ),
-        json!({"command": command}),
-    ))
-}
-
-/// What `git <arguments>` prints in `at`, each byte that is not UTF-8
-/// replaced by U+FFFD, and whether none was; or `github::git::failed`
-/// naming the command and git's error, with the stdout limit in `limit`
-/// when git printed more than Board reads.
-pub(crate) fn lossy(
-    host: &dyn Host,
-    at: &Path,
-    arguments: &[&str],
-    stdin: &str,
-) -> Result<(String, bool), PluginError> {
-    lossy_adding(host, at, arguments, stdin, &[])
-}
-
-/// [`lossy`] with the variables `added` set for git and the hooks it runs.
-fn lossy_adding(
-    host: &dyn Host,
-    at: &Path,
-    arguments: &[&str],
-    stdin: &str,
-    added: &[(&str, &str)],
-) -> Result<(String, bool), PluginError> {
-    let ran = run_adding(host, at, arguments, stdin, added);
+    let ran = run(host, at, arguments, stdin);
     if ran.code == 0 {
-        return Ok((ran.stdout, ran.utf8));
+        return Ok(ran.stdout);
     }
     let command = named(arguments);
     let mut failed = error(
@@ -215,8 +142,8 @@ fn lossy_adding(
 /// token variable is set: git never sees the token, so it needs gh's
 /// stored sign-in or SSH.
 fn sign_in(host: &dyn Host, printed: &str) -> Option<String> {
-    let token =
-        (GH_TOKENS.iter()).any(|name| variable(host, name).is_some_and(|value| !value.is_empty()));
+    let token = (HIDDEN_FROM_GIT.iter())
+        .any(|name| variable(host, name).is_some_and(|value| !value.is_empty()));
     (token && unsigned(printed)).then(|| SIGN_IN.to_owned())
 }
 
@@ -228,16 +155,6 @@ const SIGN_IN: &str = "git is not given GH_TOKEN or GITHUB_TOKEN, which only gh 
 /// Whether `printed` holds git's words for a failed sign-in.
 fn unsigned(printed: &str) -> bool {
     UNSIGNED.iter().any(|words| printed.contains(words))
-}
-
-/// `error` with the sign-in hint when its message quotes git failing to
-/// sign in. The pre-push hook is given no gh token, so it cannot tell
-/// whether one is set, and adds the hint on git's words alone.
-pub(crate) fn hinted(mut error: PluginError) -> PluginError {
-    if error.hint.is_none() && unsigned(&error.message) {
-        error.hint = Some(SIGN_IN.to_owned());
-    }
-    error
 }
 
 /// `git` and its first two arguments after any `-c <name>=<value>`, which
@@ -346,18 +263,13 @@ pub(crate) fn outgoing(
 
 /// Pushes `head` to the branch `name` on origin: git's porcelain line for
 /// it, or `github::push::failed`. Only the checked commit goes: no tags, no
-/// submodule commits and no push options, whatever git's config says. The
-/// pre-push hook is handed the check that passed, in `BOARD_GITHUB_PASSED`,
-/// so it reuses that check in place of judging the same parts again.
+/// submodule commits and no push options, whatever git's config says.
 pub(crate) fn push(
     host: &dyn Host,
     at: &Path,
     name: &str,
     head: &str,
-    handed: &Handed,
 ) -> Result<String, PluginError> {
-    let digest = handed.digest.as_str();
-    let handed = serde_json::to_string(handed).expect("a check handed on is strings");
     let refspec = format!("{head}:refs/heads/{name}");
     let arguments = [
         "-c",
@@ -369,7 +281,7 @@ pub(crate) fn push(
         "origin",
         &refspec,
     ];
-    let ran = run_adding(host, at, &arguments, "", &[(PASSED, &handed)]);
+    let ran = run(host, at, &arguments, "");
     let marker = format!("\t{refspec}\t");
     let line = (ran.stdout.lines()).find(|line| line.contains(&marker));
     match line {
@@ -387,7 +299,7 @@ pub(crate) fn push(
                      {}; fix what git says, such as pulling first, and run it again",
                     shown(&tail(printed))
                 ),
-                json!({"branch": name, "digest": digest}),
+                json!({"branch": name}),
             );
             failed.hint = sign_in(host, printed);
             Err(failed)

@@ -26,10 +26,10 @@ fn with_git(mut host: Recording, variables: &[(&str, &str)]) -> Recording {
 /// The type `report` prints.
 const REPORT: &str = "rules/report/v3";
 
-/// A board that enables rules, runs, boundary, github, plans and review, holding
+/// A board that enables rules, runs, github, plans and review, holding
 /// `files`, with git on the host's `PATH` and `variables` set.
 fn board(files: &[(&str, &str)], variables: &[(&str, &str)]) -> (Scenario, Recording) {
-    let plugins = ["rules", "runs", "boundary", "github", "plans", "review"];
+    let plugins = ["rules", "runs", "github", "plans", "review"];
     let (scenario, host) = enabling(&plugins, files);
     (scenario, with_git(host, variables))
 }
@@ -784,22 +784,14 @@ fn a_version_rule_lists_every_pin_it_found_passing_or_not_and_counts_those_past_
     shipped(REPORT).validate(&report).unwrap();
 }
 
-/// A `boundary/boundary/v1` record checking `rules` on the way to `to`,
-/// with `fields` added.
-fn boundary(to: &str, rules: &[&str], fields: &Value) -> String {
+/// A record under /boundaries/ naming `rules` for `to`, as a
+/// `boundary/boundary/v1` named them before boundaries stopped naming rules.
+fn boundary(to: &str, rules: &[&str]) -> String {
     let checks: Vec<Value> = (rules.iter())
         .map(|rule| json!({"rule": rule, "parts": ["pr.*"]}))
         .collect();
-    let mut record = json!({
-        "$type": "boundary/boundary/v1",
-        "to": to,
-        "actions": ["github.*"],
-        "checks": checks,
-    });
-    for (name, value) in fields.as_object().unwrap() {
-        record[name] = value.clone();
-    }
-    record.to_string()
+    json!({"$type": "boundary/boundary/v1", "to": to, "actions": ["github.*"], "checks": checks})
+        .to_string()
 }
 
 /// Each row's id and targets.
@@ -815,83 +807,19 @@ fn targets(report: &Value) -> Vec<(String, Value)> {
 }
 
 #[test]
-fn a_rule_a_boundary_to_the_repository_names_targets_a_body_and_a_rule_with_paths_a_file() {
+fn a_rule_only_a_boundary_names_reaches_nothing_and_a_rule_with_paths_targets_a_file() {
     let file = rule(&["docs/*"], &json!({}));
-    let both = rule(&["docs/*"], &words(9));
     let body = json!({"$type": "rules/rule/v1", "requirement": "R.", "purpose": "P."});
     let body = body.to_string();
     let (_scenario, host) = board(
         &[
             ("docs/a.md", "one two three"),
             ("rules/file.json", &file),
-            ("rules/both.json", &both),
             ("rules/body.json", &body),
-            ("rules/other-to.json", &body),
-            ("rules/other-from.json", &body),
-            ("rules/own-from.json", &body),
             (
                 "boundaries/app.json",
-                &boundary(
-                    "github:Owner/*",
-                    &["/rules/both", "/rules/body"],
-                    &json!({}),
-                ),
+                &boundary("github:owner/*", &["/rules/body", "/rules/file"]),
             ),
-            (
-                "boundaries/other-to.json",
-                &boundary("github:owner/other", &["/rules/other-to"], &json!({})),
-            ),
-            (
-                "boundaries/other-from.json",
-                &boundary(
-                    "github:owner/*",
-                    &["/rules/other-from"],
-                    &json!({"from": ["/repos/other"]}),
-                ),
-            ),
-            (
-                "boundaries/own-from.json",
-                &boundary("slack:*", &["/rules/own-from"], &json!({"from": ["/"]})),
-            ),
-        ],
-        &[],
-    );
-    let report = report_of(&host);
-    assert_eq!(
-        targets(&report),
-        [
-            ("/rules/body".to_owned(), json!(["body"])),
-            ("/rules/both".to_owned(), json!(["file", "body"])),
-            ("/rules/file".to_owned(), json!(["file"])),
-            ("/rules/own-from".to_owned(), json!(["body"])),
-        ],
-        "a boundary whose from or to misses the repository adds no target: {report}"
-    );
-    assert_eq!(row(&report, "/rules/body")["result"], "written");
-    assert_eq!(
-        report["drift"]["not_reached"],
-        json!(["/rules/other-from", "/rules/other-to"])
-    );
-    assert_eq!(refusals(&report), [], "{report}");
-    shipped(REPORT).validate(&report).unwrap();
-}
-
-#[test]
-fn a_boundary_board_marks_degraded_gives_its_rules_no_body_and_is_a_refusal() {
-    let body = json!({"$type": "rules/rule/v1", "requirement": "R.", "purpose": "P."});
-    let body = body.to_string();
-    let file = rule(&["docs/*"], &json!({}));
-    let broken = boundary(
-        "github:owner/*",
-        &["/rules/body", "/rules/file"],
-        &json!({"actions": []}),
-    );
-    let (_scenario, host) = board(
-        &[
-            ("docs/a.md", "one"),
-            ("rules/body.json", &body),
-            ("rules/file.json", &file),
-            ("boundaries/broken.json", &broken),
         ],
         &[],
     );
@@ -899,15 +827,16 @@ fn a_boundary_board_marks_degraded_gives_its_rules_no_body_and_is_a_refusal() {
     assert_eq!(
         targets(&report),
         [("/rules/file".to_owned(), json!(["file"]))],
-        "{report}"
+        "the report reads no boundary, so it gives no rule a body target: {report}"
     );
     assert_eq!(report["drift"]["not_reached"], json!(["/rules/body"]));
-    let [refusal] = report["refused"].as_array().unwrap().as_slice() else {
-        panic!("one refusal: {report}")
-    };
-    assert_eq!(refusal["code"], "rules::report::boundary_unreadable");
-    assert_eq!(refusal["rules"], json!(["/boundaries/broken"]));
-    assert_eq!(refusal["severity"], "refusal");
+    let codes: Vec<&Value> = (report["refused"].as_array().unwrap().iter())
+        .map(|refusal| &refusal["code"])
+        .collect();
+    assert!(
+        !codes.contains(&&json!("rules::report::boundary_unreadable")),
+        "{report}"
+    );
     shipped(REPORT).validate(&report).unwrap();
 }
 
@@ -1097,7 +1026,6 @@ fn each_refused_entry_says_whether_it_is_a_warning_or_a_refusal() {
     let zero = json!({"checker": {"check": "zero", "suite": "/suites/gone", "measures": ["left"]}});
     let invalid_group =
         json!({"$type": "rules/group/v1", "purpose": "P.", "members": ["/rules/*"]});
-    let invalid_boundary = boundary("github:owner/*", &["/rules/plain"], &json!({"actions": []}));
     let (_scenario, host) = board(
         &[
             ("docs/a.md", "one"),
@@ -1114,7 +1042,6 @@ fn each_refused_entry_says_whether_it_is_a_warning_or_a_refusal() {
                 &group("None", &["/rules/python/*"]),
             ),
             ("rules/groups/untitled.json", &invalid_group.to_string()),
-            ("boundaries/broken.json", &invalid_boundary),
         ],
         &[("GITHUB_RUN_ID", "1")],
     );
@@ -1140,7 +1067,6 @@ fn each_refused_entry_says_whether_it_is_a_warning_or_a_refusal() {
             ("board::record::invalid", "refusal"),
             ("board::ref::dangling", "refusal"),
             ("rules::capture::invalid", "refusal"),
-            ("rules::report::boundary_unreadable", "refusal"),
             ("rules::report::ci_env_invalid", "warning"),
             ("rules::report::group_unreadable", "refusal"),
             ("rules::report::judged_by_unreadable", "warning"),
