@@ -1,8 +1,9 @@
 //! A plugin's sibling modules through the binary: shipped code that loads a
 //! sibling runs, `board plugin copy` writes every module and the copy runs
 //! from the board, a module already in the board refuses the copy beside
-//! its admitted twin, and a board's own plugin loads its siblings and is
-//! refused when one is missing.
+//! its admitted twin, a board's own plugin loads its siblings and is
+//! refused when one is missing, and a board's plugin whose `main.star` does
+//! not parse lists its problem and no blob until the syntax is fixed.
 
 use super::*;
 
@@ -127,5 +128,20 @@ fn a_boards_plugin_whose_load_is_missing_lists_its_problem_without_a_blob_and_wi
     let helpers = "ONE = 1\n";
     code.write("plugins/count/helpers.star", helpers);
     let blob = code.code_blob(&[("main.star", main), ("helpers.star", helpers)]);
+    assert_eq!(code.listed("count"), json!(blob));
+}
+
+#[test]
+fn a_boards_plugin_whose_main_does_not_parse_lists_code_invalid_without_a_blob_and_exits_1() {
+    let code = Code::new();
+    code.count("count", &[], "def count(input)\n    return {'count': 1}\n");
+    let listed = code.json(&["plugin", "list"]).unwrap_err();
+    let rows = listed["data"].as_array().unwrap();
+    let broken = (rows.iter()).find(|row| row["name"] == "count").unwrap();
+    assert_eq!(broken["code"], "board::plugin::code_invalid", "{broken}");
+    assert_eq!(broken.get("blob"), None, "{broken}");
+    let main = "def count(input):\n    return {'count': 1}\n";
+    code.write("plugins/count/main.star", main);
+    let blob = code.code_blob(&[("main.star", main)]);
     assert_eq!(code.listed("count"), json!(blob));
 }

@@ -233,6 +233,8 @@ impl Case {
     /// Makes this call with the plugins built in or installed.
     fn call(self, source: Source) -> Result<CallReport, CallFailed> {
         let scenario = board(self.plugins, self.enabled, self.holds);
+        // A built-in plugin's call commits its schema refresh.
+        scenario.identified();
         let data = Scenario::new();
         let mut fixtures = Vec::new();
         for &(name, ships) in self.plugins {
@@ -402,6 +404,19 @@ const CASES: [(&str, Case, Case); 15] = [
 fn every_refusal_without_a_process_has_the_same_code_built_in_or_installed() {
     for source in [Source::BuiltIn, Source::Process] {
         for (code, refused, admitted) in CASES {
+            // Board refreshes a built-in plugin's own schemas, so its call
+            // runs where an installed plugin's is refused.
+            let refreshed = [
+                "board::plugin::schema_missing",
+                "board::plugin::schema_differs",
+            ];
+            if matches!(source, Source::BuiltIn) && refreshed.contains(&code) {
+                let report = refused.call(source).unwrap_or_else(|error| {
+                    panic!("{source:?} {refused:?}: {}", error.refusal().message)
+                });
+                assert_eq!(report.output, json!({"count": 2}), "{refused:?}");
+                continue;
+            }
             let refusal = refused.call(source).unwrap_err().refusal();
             assert_eq!(refusal.code.as_str(), code, "{source:?} {refused:?}");
             let report = admitted.call(source).unwrap_or_else(|error| {

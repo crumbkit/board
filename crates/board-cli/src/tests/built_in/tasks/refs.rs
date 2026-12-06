@@ -171,7 +171,8 @@ fn check_degrades_a_v3_ref_through_a_mount_and_still_lists_the_task_while_a_v2_b
 }
 
 #[test]
-fn add_writes_v2_into_a_notes_repo_that_holds_only_the_v2_schema_and_refuses_refs_there() {
+fn add_refuses_refs_in_a_notes_repo_that_holds_only_the_v2_schema_and_its_first_write_there_adds_the_v3_schema()
+ {
     let tasks = Tasks::new();
     tasks.configure(true);
     let personal = tasks.notes_repo(
@@ -189,6 +190,12 @@ fn add_writes_v2_into_a_notes_repo_that_holds_only_the_v2_schema_and_refuses_ref
     tasks.mount("personal", &personal);
     git(tasks.board.workdir(), &["add", "."]);
     git(tasks.board.workdir(), &["commit", "-qm", "mount"]);
+    let before = git(&personal, &["rev-parse", "HEAD"]);
+    let stdin = json!({"title": "Wait", "refs": ["/repos/personal/repo.txt"]}).to_string();
+    let refused = tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin);
+    let refused = refused.unwrap_err();
+    assert_eq!(refused["code"], "tasks::add::no_v3_schema", "{refused}");
+    assert_eq!(git(&personal, &["rev-parse", "HEAD"]), before);
     let output = tasks.call("add", &["--title", "Buy milk"]).unwrap();
     assert_eq!(output["path"], "/repos/personal/tasks/buy-milk.md");
     let written = std::fs::read_to_string(personal.join("tasks/buy-milk.md")).unwrap();
@@ -196,12 +203,22 @@ fn add_writes_v2_into_a_notes_repo_that_holds_only_the_v2_schema_and_refuses_ref
         written.starts_with("---\n$type: \"tasks/task/v2\"\n"),
         "{written}"
     );
-    let before = git(&personal, &["rev-parse", "HEAD"]);
-    let stdin = json!({"title": "Wait", "refs": ["/repos/personal/repo.txt"]}).to_string();
-    let refused = tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin);
-    let refused = refused.unwrap_err();
-    assert_eq!(refused["code"], "tasks::add::no_v3_schema", "{refused}");
-    assert_eq!(git(&personal, &["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&personal, &["rev-parse", "HEAD~1"]), before);
+    let changed = git(&personal, &["show", "--format=", "--name-only", "HEAD"]);
+    assert_eq!(
+        changed.lines().collect::<Vec<_>>(),
+        [
+            ".board/types/tasks/task/v3.schema.json",
+            "tasks/buy-milk.md"
+        ]
+    );
+    let output = tasks.call_with("add", &[], 0, tasks.outside.path(), &stdin);
+    assert_eq!(output.unwrap()["path"], "/repos/personal/tasks/wait.md");
+    let written = std::fs::read_to_string(personal.join("tasks/wait.md")).unwrap();
+    assert!(
+        written.starts_with("---\n$type: \"tasks/task/v3\"\n"),
+        "{written}"
+    );
 }
 
 #[test]

@@ -18,7 +18,7 @@ use board_tree::{
 use board_validate::Schema;
 
 use crate::board::{Board, OpenError};
-use crate::check::{Detail, Failed, Tally, follow, unresolved};
+use crate::check::{CheckError, Detail, Failed, Tally, follow, unresolved};
 use crate::guard::{Change, EffectError, Shape};
 use crate::refs::RefsError;
 use crate::snapshot::read_type;
@@ -30,12 +30,14 @@ mod commit;
 mod credential;
 mod echo;
 pub(crate) mod fill;
+mod refreshing;
 mod report;
 mod trailer;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
 pub use echo::Redacted;
 pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
+pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub use trailer::PluginTrailer;
 
@@ -121,6 +123,9 @@ pub(crate) struct Schemas<'r> {
     /// The working tree's reader, made by the first read, so the schemas
     /// a command reads through symlinks share one snapshot.
     reader: Option<Reader<'r>>,
+    /// The refresh of a built-in plugin's schemas that a put makes, when
+    /// its records have a type the plugin ships.
+    refresh: Option<Refreshing>,
 }
 
 impl<'r> Schemas<'r> {
@@ -131,16 +136,19 @@ impl<'r> Schemas<'r> {
     }
 
     /// The schema of `record_type` in `board`'s working tree, read and
-    /// compiled the first time, or what is there instead.
+    /// compiled the first time, or what is there instead, or the shipped
+    /// schema a refreshing put replaces a stale copy with.
     pub(crate) fn schema(
         &mut self,
         board: &'r Board,
         record_type: &RecordType,
     ) -> Result<&Schema, SchemaFound> {
+        self.refresh_for(board, record_type);
         let Self {
             held,
             compiled,
             reader,
+            ..
         } = self;
         let schema = match held.entry(record_type.clone()) {
             Entry::Occupied(held) => held.into_mut(),
@@ -189,14 +197,8 @@ impl Board {
     ) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
-        let prepared = self.prepare(
-            &lock,
-            &mut view,
-            &mut Schemas::default(),
-            path,
-            expect,
-            bytes,
-        );
+        let mut schemas = Schemas::refreshing();
+        let prepared = self.prepare(&lock, &mut view, &mut schemas, path, expect, bytes);
         let prepared = match prepared {
             // `inside` is only set for one mount, so this is `Through::Mounted`.
             Err(PutError::Write(WriteError::ThroughMount {
@@ -215,7 +217,8 @@ impl Board {
             prepared => prepared?,
         };
         let message = format!("{BINARY_NAME} put {path}");
-        self.write_all(lock, &[prepared], &[], &message)
+        let prepared = schemas.beside(&lock, &mut view, vec![prepared])?;
+        self.write_all(lock, &prepared, &[], &message)
             .map_err(Failure::one)
     }
 
@@ -594,6 +597,10 @@ pub enum PutError {
     /// not JSON or does not compile, or one that differs from the board's.
     #[error(transparent)]
     Type(Box<TypeError>),
+    /// The index that a refresh of a built-in plugin's schemas reads to
+    /// find the records that need the board's copies could not be read.
+    #[error(transparent)]
+    Records(Box<CheckError>),
     #[error(transparent)]
     Effect(Box<EffectError>),
     /// A record's id refused: changed, held elsewhere, or none could be
@@ -657,6 +664,7 @@ impl PutError {
             Self::Write(error) => error.code(),
             Self::Mount(error) => error.code(),
             Self::Type(error) => error.code(),
+            Self::Records(error) => error.code(),
             Self::Effect(error) => error.code(),
             Self::Id(error) => error.code(),
             Self::Open(error) => error.code(),
@@ -735,6 +743,7 @@ impl PutError {
             | Self::BadPlugin { .. }
             | Self::BulkReason { .. }
             | Self::Refs(_)
+            | Self::Records(_)
             | Self::Input { .. } => Fields::default(),
         }
     }

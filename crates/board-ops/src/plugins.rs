@@ -2,15 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
-use board_model::{CapabilityName, Code, Fields, PluginName, RecordType, Refusal};
+use board_model::{CapabilityName, Code, PluginName, RecordType};
 use board_plugin::{
-    CallError, DiscoveryError, Environment, Installed, Limits, Manifest, ManifestError, MetaFilter,
-    Origin, installed,
+    DiscoveryError, Environment, Installed, Limits, Manifest, ManifestError, MetaFilter, Origin,
+    installed,
 };
 use board_tree::Reader;
 use serde_json::Value;
 
 use crate::types::Held;
+
+pub use crate::call::CallFailed;
 use crate::{Board, BuiltIn, KnownBoards};
 
 /// Where plugins are installed, what they inherit and what a run may take.
@@ -27,54 +29,6 @@ pub struct Plugins<'a> {
     /// Whether a process plugin a nested call starts leads its own process
     /// group, as `board_plugin::Context::leads` says.
     pub leads: bool,
-}
-
-/// A call that failed: the plugin's or Board's refusal.
-#[derive(Debug, thiserror::Error)]
-pub enum CallFailed {
-    #[error(
-        "the {plugin} plugin ships {} {}, and the board does not hold the same schema at {}",
-        problem.record_type,
-        shipped.as_ref().map_or_else(|| "built into Board".to_owned(), |shipped| format!("at {}", shipped.display())),
-        problem.path
-    )]
-    Schema {
-        plugin: PluginName,
-        shipped: Option<PathBuf>,
-        problem: Box<SchemaProblem>,
-    },
-    #[error("{}", crate::checkout::Refused::ProcessPlugin(.plugin).refusal().message)]
-    AtCheckout { plugin: PluginName },
-    #[error(transparent)]
-    Call {
-        #[from]
-        source: CallError,
-    },
-}
-
-impl CallFailed {
-    /// This failure as Board reports it: Board's code or the
-    /// plugin's own, with the end of the plugin's stderr when it ran.
-    pub fn refusal(&self) -> Refusal {
-        match self {
-            Self::Schema {
-                plugin, problem, ..
-            } => Refusal::new(
-                problem.code,
-                self,
-                &Fields {
-                    plugin: Some(plugin.clone()),
-                    record_type: Some(problem.record_type.clone()),
-                    schema: Some(problem.path.clone()),
-                    ..Fields::default()
-                },
-            ),
-            Self::AtCheckout { plugin } => {
-                *crate::checkout::Refused::ProcessPlugin(plugin).refusal()
-            }
-            Self::Call { source } => source.refusal(),
-        }
-    }
 }
 
 /// Every built-in, installed and enabled plugin, in name order.
