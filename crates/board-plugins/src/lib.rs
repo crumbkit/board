@@ -26,8 +26,6 @@ macro_rules! built_in {
             &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
-            #[cfg(feature = "projects")]
-            &board_plugin_projects::Projects,
             #[cfg(feature = "prompts")]
             &board_plugin_prompts::Prompts,
             #[cfg(feature = "review")]

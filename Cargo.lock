@@ -404,21 +404,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-projects"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-repos",
- "board-tree",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-prompts"
 version = "0.0.0"
 dependencies = [
@@ -540,7 +525,6 @@ dependencies = [
  "board-plugin-github",
  "board-plugin-handoff",
  "board-plugin-plans",
- "board-plugin-projects",
  "board-plugin-prompts",
  "board-plugin-review",
  "board-plugin-rules",

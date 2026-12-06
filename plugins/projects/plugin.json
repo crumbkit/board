@@ -1,0 +1,1028 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "projects",
+  "version": "0.2.0",
+  "description": "Projects at /projects/<name>.md that name their parent, repositories and root tasks, with every record that sits under their folder or names them. Use it to list, show, add, edit or check projects.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "projects/project/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "list",
+      "description": "Each project in this board and the boards it mounts, each realm then its sub-projects depth first, with its board, depth, status and reason, parent, realm, repositories, counts and last activity.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "No input.",
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "projects",
+          "unreadable"
+        ],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Row"
+            },
+            "description": "Each realm, then its sub-projects depth first."
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "code"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each record of the project type that cannot be listed, with Board's code for it, or projects::project::misplaced or projects::project::unreadable."
+          }
+        },
+        "$defs": {
+          "Counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "children",
+              "tasks",
+              "tasks_open",
+              "tasks_done",
+              "questions",
+              "decisions",
+              "answers",
+              "records"
+            ],
+            "properties": {
+              "children": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks_open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks_done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "questions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "answers": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "What belongs to a project, counted: its sub-projects, the root tasks it lists, the open and done tasks in its task section, its waiting questions, its decisions, its answers and its other records."
+          },
+          "Row": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "name",
+              "board",
+              "depth",
+              "title",
+              "status",
+              "reason",
+              "parent",
+              "realm",
+              "repositories",
+              "counts",
+              "last_activity"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "name": {
+                "type": "string"
+              },
+              "board": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "depth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "done",
+                  "dropped"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "realm": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                }
+              },
+              "counts": {
+                "$ref": "#/$defs/Counts"
+              },
+              "last_activity": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "pattern": "Z$"
+              }
+            },
+            "description": "One project: `board` is the mount of the board that holds it, `/` for this board; `depth` is 0 for a realm; `parent`, `realm` and `repositories` are logical paths in this board; `last_activity` is the latest time a plans record in its folder states, in UTC, or null."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "show",
+      "description": "One project with its ancestors and brief, its sub-projects, its repositories, the trees of its root tasks and of every task under its folder or naming it, then its waiting questions, decisions, answers and every other record under its folder or naming it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The project to show.",
+        "properties": {
+          "path": {
+            "description": "The project's record, such as /projects/board.md; `.md` may be left\nout.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "children",
+          "repositories",
+          "tasks",
+          "questions",
+          "decisions",
+          "answers",
+          "records",
+          "counts",
+          "last_activity"
+        ],
+        "properties": {
+          "project": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "name",
+              "board",
+              "realm",
+              "ancestors",
+              "title",
+              "status",
+              "reason",
+              "parent",
+              "repositories",
+              "tasks",
+              "body"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "name": {
+                "type": "string"
+              },
+              "board": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "realm": {
+                "type": "string",
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path",
+                    "name",
+                    "title"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "format": "board-path",
+                      "pattern": "^/"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused",
+                  "done",
+                  "dropped"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "board-path",
+                "pattern": "^/"
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                }
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                }
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "description": "The project's stored fields, each path a logical path in this board, with its name, board, realm, ancestors realm first, and brief."
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "name",
+                "title",
+                "status",
+                "tasks_open",
+                "questions"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "paused",
+                    "done",
+                    "dropped"
+                  ]
+                },
+                "tasks_open": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "questions": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "description": "Each project whose parent is this one, with its open tasks and waiting questions."
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "remote",
+                "code"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "remote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Each repository the project names, with the remote its record holds, or null and the reference's code."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "title",
+                "status",
+                "depth",
+                "parent",
+                "code",
+                "claimed_by",
+                "due"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "depth": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "parent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "claimed_by": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "due": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "description": "A task in the project's task section: `claimed_by` is its `owner`, `parent` the task above it, null at depth 0, and `code` Board's code when it cannot be read."
+            },
+            "description": "The tree of each root task the project lists, then of each task under its folder or naming it, depth first."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "question",
+                "asked"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "question": {
+                  "type": "string"
+                },
+                "asked": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "session": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "person": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "options": {
+                  "type": "array"
+                },
+                "recommendation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "why": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "blocks": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Each open, unanswered question under its folder or naming it, oldest first."
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "decision",
+                "decided",
+                "by"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "decision": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "decided": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "by": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "Each decision under its folder, newest first."
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "question",
+                "option",
+                "text",
+                "answered"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "question": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "option": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "answered": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each answer under its folder, newest first, with the text of its question."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "type",
+                "pointers"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "type": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pointers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "Every other record under its folder or naming it, with the pointers that name it."
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "children",
+              "tasks",
+              "tasks_open",
+              "tasks_done",
+              "questions",
+              "decisions",
+              "answers",
+              "records"
+            ],
+            "properties": {
+              "children": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks_open": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tasks_done": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "questions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "decisions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "answers": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "records": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "What belongs to a project, counted: its sub-projects, the root tasks it lists, the open and done tasks in its task section, its waiting questions, its decisions, its answers and its other records."
+          },
+          "last_activity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    },
+    {
+      "name": "new",
+      "description": "Write a project at /projects/<name>.md with its brief as the body.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The project to write.",
+        "properties": {
+          "brief": {
+            "description": "The project's brief, the record's Markdown body.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "name": {
+            "description": "The project's name, the slug of `/projects/<name>.md`, such as `board-app`.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "type": "string"
+          },
+          "parent": {
+            "description": "The project this one is part of, by its name or record path, such as `home`.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "repositories": {
+            "default": [],
+            "description": "The repository records the project changes, such as /repositories/crumbkit/board.",
+            "items": {
+              "format": "board-path",
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tasks": {
+            "default": [],
+            "description": "The roots of its task trees, each a tasks/task/v3 task in this board's own tree with no parent.",
+            "items": {
+              "format": "board-path",
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "What the project is for, in one line.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          }
+        },
+        "required": [
+          "name",
+          "title"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          }
+        },
+        "description": "The project written."
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "writes": [
+          "projects/project/v1"
+        ]
+      }
+    },
+    {
+      "name": "edit",
+      "description": "Set a project's title, status and reason, parent, repositories or root tasks, keeping its body as it is.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The project and the fields to set; a field left out keeps its value,\nand `reason` goes when the status leaves paused or dropped.",
+        "properties": {
+          "parent": {
+            "description": "The project it is part of, by its name or record path.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "path": {
+            "description": "The project's record in this board's own tree, such as /projects/board.md.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is paused or dropped, which those statuses require.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          },
+          "repositories": {
+            "description": "Every repository record it changes, replacing those it names.",
+            "items": {
+              "format": "board-path",
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "description": "The owner's intent: active, paused, done or dropped.",
+            "enum": [
+              "active",
+              "paused",
+              "done",
+              "dropped"
+            ],
+            "type": "string"
+          },
+          "tasks": {
+            "description": "Every root task, replacing those it lists.",
+            "items": {
+              "format": "board-path",
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "What the project is for, in one line.",
+            "minLength": 1,
+            "type": "string",
+            "x-board-prose": true
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "changed"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "format": "board-path",
+            "pattern": "^/"
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        },
+        "description": "The project and whether the call changed it."
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "writes": [
+          "projects/project/v1"
+        ]
+      }
+    },
+    {
+      "name": "check",
+      "description": "List folders under /projects/ with no project record, v2 project tasks, listed tasks that have a parent, tasks two projects list and parent cycles; exits 1 when it lists any.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "No input.",
+        "type": "object"
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clean",
+          "folders",
+          "project_tasks",
+          "parented",
+          "shared",
+          "cycles"
+        ],
+        "properties": {
+          "clean": {
+            "type": "boolean"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            }
+          },
+          "project_tasks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            }
+          },
+          "parented": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "project",
+                "task"
+              ],
+              "properties": {
+                "project": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "task": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                }
+              }
+            }
+          },
+          "shared": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "task",
+                "projects"
+              ],
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "format": "board-path",
+                  "pattern": "^/"
+                },
+                "projects": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "board-path",
+                    "pattern": "^/"
+                  }
+                }
+              }
+            }
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "board-path",
+              "pattern": "^/"
+            }
+          }
+        },
+        "description": "A clean board: `clean` is true and every list is empty. A board with a problem is refused with projects::check::found, whose fields hold these lists."
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {},
+      "timeout": 30
+    }
+  ]
+}
