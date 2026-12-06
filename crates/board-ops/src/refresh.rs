@@ -85,7 +85,7 @@ impl Needed {
         refusal.fields.insert("needed_by".to_owned(), paths.into());
         refusal.fields.insert("needed".to_owned(), (*needed).into());
         refusal.with_hint(format!(
-            "edit each record in `fields.needed_by` ({needed} in all) until the {plugin} plugin's shipped schema admits it, then run the call again, which replaces the board's copies; `board plugin enable {plugin}` replaces them now and leaves those records degraded"
+            "edit each record in `fields.needed_by` ({needed} in all) until the {plugin} plugin's shipped schema admits it, then run the call again, which replaces the board's copies; when no value satisfies both the board's copy and the shipped schema, such as a field the shipped schema requires and the copy does not name, run `board plugin enable {plugin}` first, which replaces the copies and leaves those records degraded, then edit them"
         ))
     }
 }

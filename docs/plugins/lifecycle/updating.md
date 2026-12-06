@@ -34,10 +34,25 @@ valid record invalid:
   until the shipped schema admits them, and the next call refreshes;
 - a put goes on against the board's copy.
 
+A put checks a record against the board's copy and drops each field the
+copy does not name, so editing through `board put` cannot help when no
+value satisfies both schemas, such as a field the shipped schema requires
+in an object the copy closes. Then run `board plugin enable <plugin>`
+first, which replaces the copies and leaves those records degraded, and
+edit them after.
+
+A `board put --batch` that holds a schema line for any type a plugin ships
+refreshes none of that plugin's schemas. Its records are checked against
+the board's copies and the batch's schema lines.
+
 When the refresh cannot finish, because the index cannot be read or a
 schema's path cannot be written here, the call or put that started it is
 refused with that error and writes nothing; `board check`, then running
-the command again, recovers.
+the command again, recovers. A stale copy reached through a symlink is the
+exception: Board never writes through a symlink, so every refresh of that
+plugin fails again, and every call of the plugin and every put of a type it
+ships is refused, as `board plugin enable` is. Replace the symlink with a
+regular file holding the copy; the next call or put then refreshes it.
 
 The refresh holds the board's put lock and reads the copies again under it,
 so of two calls only one writes. On a call it commits alone as
