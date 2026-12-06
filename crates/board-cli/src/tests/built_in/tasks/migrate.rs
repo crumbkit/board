@@ -105,7 +105,8 @@ fn migrate_yes_refuses_while_a_project_task_remains_and_writes_nothing() {
     let refused = tasks.refused("migrate", &["--yes"]);
     assert_eq!(refused["code"], "tasks::migrate::project_task", "{refused}");
     let hint = refused["recovery"]["text"].as_str().unwrap();
-    assert!(hint.contains("board projects migrate"), "{hint}");
+    assert!(hint.contains("with Board 0.1.12 or older"), "{hint}");
+    assert!(hint.contains("`board projects migrate"), "{hint}");
     assert_eq!(commits(&tasks), before);
     assert_eq!(tasks.read("tasks/part.md"), child);
 }

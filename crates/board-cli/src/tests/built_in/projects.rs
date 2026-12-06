@@ -1,9 +1,9 @@
 //! The projects plugin through the binary, in a personal board that does
 //! not commit and mounts a second board at /repos/notes, whose clone's
 //! origin names its repository: `list` gives the projects of both boards
-//! with each one's realm, `show` gives one project with everything that
-//! belongs to it, with record ids off and on, and `board check` holds a
-//! project's references to its own board.
+//! as a tree with each one's realm, `show` gives one project with every
+//! record that belongs to it, with record ids off and on, and `board
+//! check` holds a project's references to its own board.
 
 use super::*;
 
@@ -298,20 +298,39 @@ impl Boards {
 }
 
 #[test]
-fn list_gives_the_projects_of_this_board_and_of_a_mounted_board_each_with_its_board_and_realm() {
+fn list_gives_each_realm_then_its_sub_projects_depth_first_in_this_board_and_a_mounted_one() {
     let boards = Boards::new();
+    boards
+        .personal
+        .write("projects/abc.md", &project("Abc", "active", &json!({})))
+        .write(
+            "projects/board-tools.md",
+            &project(
+                "Board tools",
+                "active",
+                &json!({"parent": "/projects/home.md"}),
+            ),
+        );
     let output = boards.call("list", &json!({}));
-    let paths: Vec<&str> = (output["projects"].as_array().unwrap().iter())
-        .map(|row| row["path"].as_str().unwrap())
+    let rows: Vec<(&str, u64)> = (output["projects"].as_array().unwrap().iter())
+        .map(|row| {
+            (
+                row["path"].as_str().unwrap(),
+                row["depth"].as_u64().unwrap(),
+            )
+        })
         .collect();
     assert_eq!(
-        paths,
+        rows,
         [
-            "/projects/board-app.md",
-            "/projects/board.md",
-            "/projects/home.md",
-            "/repos/notes/projects/team.md",
-        ]
+            ("/projects/abc.md", 0),
+            ("/projects/home.md", 0),
+            ("/projects/board-tools.md", 1),
+            ("/projects/board.md", 1),
+            ("/projects/board-app.md", 2),
+            ("/repos/notes/projects/team.md", 0),
+        ],
+        "{output}"
     );
     let team = boards.listed("/repos/notes/projects/team.md");
     assert_eq!(
@@ -357,7 +376,7 @@ fn list_counts_each_projects_children_root_tasks_waiting_questions_decisions_and
     assert_eq!(
         board["counts"],
         json!({"children": 1, "tasks": 2, "tasks_open": 3, "tasks_done": 1, "questions": 1,
-            "decisions": 1, "answers": 1, "records": 2})
+            "decisions": 1, "answers": 1, "records": 1})
     );
     assert_eq!(board["last_activity"], "2026-10-04T09:00:00Z");
     let home = boards.listed("/projects/home.md");
@@ -431,9 +450,7 @@ fn show_of_a_mounted_boards_project_reads_its_tasks_and_repositories_in_that_boa
     assert_eq!(
         team["repositories"],
         json!([{"path": "/repos/notes/repositories/octo/notes", "remote": "octo/notes",
-            "code": null, "mounts": [{"path": "/repos/notes",
-                "checkout": std::fs::canonicalize(boards.far.workdir()).unwrap(),
-                "follow": "main"}]}])
+            "code": null}])
     );
     let row = &team["tasks"][0];
     assert_eq!(
@@ -460,12 +477,12 @@ fn list_and_show_both_count_a_waiting_question_in_a_nested_questions_folder() {
     let shown = boards.board();
     assert_eq!(
         (&listed["counts"]["questions"], &listed["counts"]["records"]),
-        (&json!(2), &json!(2)),
+        (&json!(2), &json!(1)),
         "{listed}"
     );
     assert_eq!(
         (&shown["counts"]["questions"], &shown["counts"]["records"]),
-        (&json!(2), &json!(2))
+        (&json!(2), &json!(1))
     );
     let home = boards.listed("/projects/home.md");
     assert_eq!(home["counts"]["questions"], 0);
@@ -629,7 +646,7 @@ fn show_gives_the_project_with_its_ancestors_brief_children_and_repositories() {
     assert_eq!(
         output["repositories"],
         json!([{"path": "/repositories/crumbkit/board", "remote": "crumbkit/board",
-            "code": null, "mounts": []}])
+            "code": null}])
     );
     let app = boards.call("show", &json!({"path": "/projects/board-app.md"}));
     let ancestors: Vec<&str> = (app["project"]["ancestors"].as_array().unwrap().iter())
@@ -666,7 +683,7 @@ fn show_gives_each_root_tasks_tree_in_order_with_its_depth() {
 }
 
 #[test]
-fn show_gives_waiting_questions_without_answered_ones_decisions_other_records_and_unavailable_changes_and_evals()
+fn show_gives_waiting_questions_without_answered_ones_decisions_and_the_other_records_of_its_folder()
  {
     let boards = Boards::new();
     let output = boards.board();
@@ -682,16 +699,9 @@ fn show_gives_waiting_questions_without_answered_ones_decisions_other_records_an
     assert_eq!(
         output["records"],
         json!([
-            {"path": "/projects/board/questions/answered", "type": "plans/question/v1"},
-            {"path": "/projects/board/research/notes.md", "type": null},
+            {"path": "/projects/board/questions/answered", "type": "plans/question/v1",
+                "pointers": [], "code": null},
         ])
-    );
-    assert_eq!(
-        (&output["changes"], &output["evals"]),
-        (
-            &json!({"unavailable": "projects::changes::unlinked"}),
-            &json!({"unavailable": "projects::evals::unlinked"})
-        )
     );
     assert_eq!(output["last_activity"], "2026-10-04T09:00:00Z");
 }
@@ -825,37 +835,6 @@ fn check_reports_a_tasks_ref_through_a_mount_or_to_a_v2_task_and_admits_a_local_
 }
 
 #[test]
-fn show_marks_the_tasks_section_unavailable_when_tasks_is_not_enabled_and_fills_it_when_it_is() {
-    let boards = Boards::enabling(&["plans", "projects"]);
-    let output = boards.board();
-    assert_eq!(
-        output["tasks"],
-        json!({"unavailable": "board::plugin::not_enabled"})
-    );
-    assert_eq!(output["counts"]["tasks_open"], Value::Null);
-    assert_eq!(output["decisions"].as_array().unwrap().len(), 1);
-    assert_eq!(output["questions"].as_array().unwrap().len(), 1);
-    let enabled = Boards::new();
-    assert_eq!(enabled.tasks().len(), 4);
-}
-
-#[test]
-fn show_marks_the_questions_section_unavailable_when_plans_is_not_enabled_and_fills_it_when_it_is()
-{
-    let boards = Boards::enabling(&["tasks", "projects"]);
-    let output = boards.board();
-    assert_eq!(
-        output["questions"],
-        json!({"unavailable": "board::plugin::not_enabled"})
-    );
-    assert_eq!(output["counts"]["questions"], Value::Null);
-    let listed = boards.listed("/projects/board.md");
-    assert_eq!(listed["counts"]["questions"], Value::Null);
-    let enabled = Boards::new();
-    assert_eq!(enabled.board()["counts"]["questions"], 1);
-}
-
-#[test]
 fn both_calls_answer_the_same_from_a_warm_index_as_from_a_cold_one_and_one_built_in_memory() {
     let boards = Boards::new();
     let cache = tempfile::tempdir().unwrap();
@@ -882,6 +861,7 @@ fn both_calls_answer_the_same_from_a_warm_index_as_from_a_cold_one_and_one_built
     assert_eq!(answer(None), cold);
     assert_eq!(cold.1["tasks"].as_array().unwrap().len(), 4, "{}", cold.1);
 }
+mod belongs;
+mod contract;
 mod fields;
-mod migrate;
 mod write;

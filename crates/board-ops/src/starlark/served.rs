@@ -59,7 +59,7 @@ pub(crate) fn records_sql(
     glob: Option<&str>,
 ) -> String {
     let mut sql =
-        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL"
+        "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL"
             .to_owned();
     if let Some(record_type) = record_type {
         let _ = write!(sql, " AND type = {}", literal(record_type));
@@ -76,10 +76,11 @@ pub(crate) fn records_sql(
 }
 
 /// One `records` row as the code sees it.
-fn row(row: &[Value]) -> Value {
+pub(crate) fn row(row: &[Value]) -> Value {
     let body = (row.get(4).and_then(Value::as_str))
         .and_then(|text| parse_json(text.as_bytes()).ok())
         .unwrap_or(Value::Null);
+    let text = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or_default();
     json!({
         "path": row.first().cloned().unwrap_or(Value::Null),
         "type": row.get(1).cloned().unwrap_or(Value::Null),
@@ -87,6 +88,23 @@ fn row(row: &[Value]) -> Value {
         "degraded": row.get(3).cloned().unwrap_or(Value::Null),
         "body": body,
         "blob": row.get(5).cloned().unwrap_or(Value::Null),
+        "board": mount(text(0), text(6)),
+    })
+}
+
+/// The mount of the board whose file at `path` has the logical path
+/// `logical`, `/` for this board: what is left of `logical` once the file's
+/// path, or that path without `.json` as a JSON record's logical path
+/// drops it, is taken off its end. None when `logical` ends in neither, as
+/// it does for a file reached through a link.
+fn mount(logical: &str, path: &str) -> Option<String> {
+    let shown = [Some(path), path.strip_suffix(".json")];
+    let head = (shown.into_iter().flatten())
+        .find_map(|path| logical.strip_suffix(path)?.strip_suffix('/'))?;
+    Some(if head.is_empty() {
+        "/".to_owned()
+    } else {
+        head.to_owned()
     })
 }
 
@@ -164,6 +182,10 @@ impl Served<'_> {
                     "link": out.link,
                     "target": out.target.to_string(),
                     "resolves": out.location.is_some(),
+                    "code": match &out.status {
+                        board_tree::Status::Ok => Value::Null,
+                        board_tree::Status::Degraded(code) => json!(code.as_str()),
+                    },
                     "foreign": reading.as_ref().map(reading_value),
                 })
             })

@@ -13,7 +13,6 @@ members = [
     "crates/board-plugin-github",
     "crates/board-plugin-handoff",
     "crates/board-plugin-plans",
-    "crates/board-plugin-projects",
     "crates/board-plugin-rules",
     "crates/board-plugin-runs",
     "crates/board-plugin-tasks",
@@ -57,7 +56,6 @@ board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0"
 board-plugin-github = { path = "crates/board-plugin-github", version = "0.0.0" }
 board-plugin-handoff = { path = "crates/board-plugin-handoff", version = "0.0.0" }
 board-plugin-plans = { path = "crates/board-plugin-plans", version = "0.0.0" }
-board-plugin-projects = { path = "crates/board-plugin-projects", version = "0.0.0" }
 board-plugin-rules = { path = "crates/board-plugin-rules", version = "0.0.0" }
 board-plugin-runs = { path = "crates/board-plugin-runs", version = "0.0.0" }
 board-plugin-tasks = { path = "crates/board-plugin-tasks", version = "0.0.0" }
