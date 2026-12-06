@@ -1,24 +1,32 @@
 //! A brief and a report can name a `subject`, a record pinned by its blob,
-//! in place of a commit range.
+//! in place of a commit range. `review.run` reads the subject through
+//! Board, so it needs no checkout.
 
 use super::*;
 
 const INVALID: &str = "board::record::invalid";
-const PLAN: &str = "notes/plan.md";
+const PLAN: &str = "notes/plan.json";
 const FOCUS: &str = "Check the plan states only what is new.";
+
+/// A record to review: a brief of its own, which Board reads as a record.
+fn plan_text(focus: &str) -> String {
+    json!({"$type": "review/brief/v1", "range": commits(), "focus": focus}).to_string()
+}
 
 fn commits() -> String {
     format!("{}..{}", "a".repeat(40), "b".repeat(40))
 }
 
-/// Commits `text` at `path` and returns a subject pinning it at its blob.
+/// Commits `text` at `path` and returns a subject pinning it at its blob,
+/// naming a JSON record by its logical path, without `.json`.
 fn pinned(repo: &Repo, path: &str, text: &str) -> Value {
     repo.commit(path, text);
-    json!({"record": format!("/{path}"), "blob": repo.git(&["hash-object", path])})
+    let record = path.strip_suffix(".json").unwrap_or(path);
+    json!({"record": format!("/{record}"), "blob": repo.git(&["hash-object", path])})
 }
 
 fn plan(repo: &Repo) -> Value {
-    pinned(repo, PLAN, "# Plan\n\nShip it.\n")
+    pinned(repo, PLAN, &plan_text("Ship it."))
 }
 
 /// Commits a brief at /reviews/<name>/brief holding a focus and `fields`,
@@ -151,7 +159,7 @@ fn a_run_gives_the_agent_the_pinned_record_and_its_references_and_the_report_nam
     let subject =
         json!({"record": first, "blob": repo.git(&["hash-object", "reviews/first/report.json"])});
     let path = brief(&repo, "plan", &json!({"subject": subject}));
-    let (code, output) = repo.call("run", &["--brief", &path]);
+    let (code, output) = repo.review(&path);
     assert_eq!(code, 0, "{output}");
     assert_eq!(
         output,
@@ -167,11 +175,10 @@ fn a_run_gives_the_agent_the_pinned_record_and_its_references_and_the_report_nam
         (None, None)
     );
     let prompt = repo.prompt();
-    let held = std::fs::read_to_string(repo.root().join("reviews/first/report.json")).unwrap();
     for expected in [
         format!("Record: {first} at {}", subject["blob"].as_str().unwrap()),
         "- /brief: /reviews/plan/brief".to_owned(),
-        held,
+        r#""brief":"/reviews/plan/brief""#.to_owned(),
     ] {
         assert!(prompt.contains(&expected), "{expected}: {prompt}");
     }
@@ -184,8 +191,8 @@ fn a_subject_that_moved_after_its_brief_is_refused_and_one_at_its_pinned_blob_ru
     let repo = Repo::new();
     let subject = plan(&repo);
     let path = brief(&repo, "plan", &json!({"subject": subject}));
-    repo.commit(PLAN, "# Plan\n\nShip it later.\n");
-    let (code, refused) = repo.call("run", &["--brief", &path]);
+    repo.commit(PLAN, &plan_text("Ship it later."));
+    let (code, refused) = repo.review(&path);
     assert_eq!(
         (code, &refused["code"]),
         (1, &json!("review::subject::moved")),
@@ -202,7 +209,7 @@ fn a_subject_that_moved_after_its_brief_is_refused_and_one_at_its_pinned_blob_ru
         "plan-2",
         &json!({"subject": {"record": subject["record"], "blob": current}}),
     );
-    let (code, output) = repo.call("run", &["--brief", &repinned]);
+    let (code, output) = repo.review(&repinned);
     assert_eq!(code, 0, "{output}");
     assert!(repo.prompt().contains("Ship it later."));
 }
@@ -216,14 +223,29 @@ fn a_subject_with_nothing_there_is_refused_and_one_that_is_there_runs() {
         "gone",
         &json!({"subject": {"record": "/notes/missing.md", "blob": subject["blob"]}}),
     );
-    let (code, refused) = repo.call("run", &["--brief", &gone]);
+    let (code, refused) = repo.review(&gone);
     assert_eq!(
         (code, &refused["code"]),
         (1, &json!("review::subject::not_found")),
         "{refused}"
     );
     let there = brief(&repo, "there", &json!({"subject": subject}));
-    assert_eq!(repo.call("run", &["--brief", &there]).0, 0);
+    assert_eq!(repo.review(&there).0, 0);
+}
+
+#[test]
+fn a_subject_board_does_not_read_as_a_record_is_refused_and_a_record_runs() {
+    let repo = Repo::new();
+    let notes = pinned(&repo, "notes/plan.md", "# Plan\n\nShip it.\n");
+    let untyped = brief(&repo, "notes", &json!({"subject": notes}));
+    let (code, refused) = repo.call("run", &["--brief", &untyped]);
+    assert_eq!(
+        (code, &refused["code"]),
+        (1, &json!("review::subject::not_found")),
+        "{refused}"
+    );
+    let record = brief(&repo, "record", &json!({"subject": plan(&repo)}));
+    assert_eq!(repo.call("run", &["--brief", &record]).0, 0);
 }
 
 #[test]
@@ -234,7 +256,7 @@ fn a_subject_report_never_covers_a_commit_and_a_range_report_of_the_same_commit_
     let subject = plan(&repo);
     let head = repo.git(&["rev-parse", "HEAD"]);
     report(&repo, "plan", &json!({"subject": subject}));
-    let (code, refused) = repo.call("covered", &["--base", "main"]);
+    let (code, refused) = repo.covers(&["--base", "main", "--head", &head]);
     assert_eq!(
         (code, &refused["code"]),
         (1, &json!("review::head::uncovered")),
@@ -252,6 +274,6 @@ fn a_subject_report_never_covers_a_commit_and_a_range_report_of_the_same_commit_
         "code",
         &json!({"range": format!("{base}..{head}"), "patch_ids": []}),
     );
-    let (code, output) = repo.call("covered", &["--base", "main"]);
+    let (code, output) = repo.covers(&["--base", "main", "--head", &head]);
     assert_eq!((code, &output["reports"]), (0, &json!([path])), "{output}");
 }
