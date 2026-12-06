@@ -16,7 +16,7 @@ evals = []
 github = ["dep:board-plugin-github"]
 handoff = ["dep:board-plugin-handoff"]
 plans = ["dep:board-plugin-plans"]
-projects = ["dep:board-plugin-projects"]
+projects = []
 prompts = []
 review = []
 rules = ["dep:board-plugin-rules"]
@@ -32,7 +32,6 @@ board-plugin-changes = { workspace = true, optional = true }
 board-plugin-github = { workspace = true, optional = true }
 board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
-board-plugin-projects = { workspace = true, optional = true }
 board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }

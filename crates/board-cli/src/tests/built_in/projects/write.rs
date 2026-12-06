@@ -1,7 +1,6 @@
 //! `new`, `edit` and `check` through the binary, in the personal board of
-//! [`Boards`] made to commit each put: `new` writes a project and its
-//! placeholder files in one commit and each refusal writes nothing beside
-//! an admitted twin, `edit` sets fields and keeps the body's bytes, and
+//! [`Boards`] made to commit each put: `new` writes a project in one
+//! commit and each refusal writes nothing beside an admitted twin, `edit` sets fields and keeps the body's bytes, and
 //! `check` lists each kind of problem and exits 0 on a clean board.
 
 use super::*;
@@ -63,16 +62,8 @@ fn web(fields: &Value) -> Value {
     input
 }
 
-/// The placeholder files `new` writes for the project `name`.
-fn placeholders(name: &str) -> Vec<String> {
-    ["tasks", "decisions", "questions", "evals", "skills"]
-        .iter()
-        .map(|folder| format!("projects/{name}/{folder}/README.md"))
-        .collect()
-}
-
 #[test]
-fn new_writes_the_project_and_a_placeholder_in_each_folder_in_one_commit() {
+fn new_writes_the_project_alone_with_its_brief_as_the_body_in_one_commit() {
     let boards = committing();
     boards
         .personal
@@ -92,14 +83,11 @@ fn new_writes_the_project_and_a_placeholder_in_each_folder_in_one_commit() {
     let record = file(&boards, "projects/web.md").unwrap();
     assert_eq!(
         record,
-        "---\n$type: \"projects/project/v1\"\ntitle: \"Web\"\nstatus: \"active\"\n\
-         parent: \"/projects/home.md\"\nrepositories: [\"/repositories/crumbkit/board\"]\n\
-         tasks: [\"/tasks/web-root.md\"]\n---\n\nThe web site.\n"
+        "---\n$type: \"projects/project/v1\"\nparent: \"/projects/home.md\"\n\
+         repositories: [\"/repositories/crumbkit/board\"]\nstatus: \"active\"\n\
+         tasks: [\"/tasks/web-root.md\"]\ntitle: \"Web\"\n---\n\nThe web site.\n"
     );
-    for placeholder in placeholders("web") {
-        let text = file(&boards, &placeholder).unwrap_or_else(|| panic!("{placeholder}"));
-        assert_eq!(text.lines().count(), 1, "{placeholder}: {text}");
-    }
+    assert_eq!(file(&boards, "projects/web/tasks/README.md"), None);
     let shown = boards.call("show", &json!({"path": "/projects/web.md"}));
     assert_eq!(shown["project"]["realm"], "/projects/home.md");
     let checked = boards.checked("/projects/web");
@@ -125,7 +113,9 @@ fn each_refusal_of_new_writes_nothing_and_its_admitted_twin_is_written() {
         .write("tasks/free.md", &task("Free", "open", &json!({})))
         .write(
             "projects/crew.json",
-            &json!({"$type": "board/mount/v1", "path": "/repos/notes/projects/team"}).to_string(),
+            &json!({"$type": "plans/decision/v1", "decision": "Crew it", "why": "A name",
+                "by": {"session": "local_0a1b"}, "decided": "2026-10-05T09:00:00Z"})
+            .to_string(),
         );
     board_git(&boards, &["add", "-A"]);
     board_git(&boards, &["commit", "-qm", "more"]);
@@ -190,6 +180,23 @@ fn each_refusal_of_new_writes_nothing_and_its_admitted_twin_is_written() {
         assert_eq!(output["path"], format!("/projects/{name}.md"), "{twin}");
         assert_eq!(commits(&boards), before + 1, "{twin}");
     }
+}
+
+#[test]
+fn new_takes_a_name_whose_folder_holds_only_this_boards_own_records() {
+    let boards = committing();
+    boards.personal.write(
+        "projects/lead/decisions/kept.json",
+        &json!({"$type": "plans/decision/v1", "decision": "Keep it", "why": "It works",
+            "by": {"session": "local_0a1b"}, "decided": "2026-10-05T09:00:00Z"})
+        .to_string(),
+    );
+    board_git(&boards, &["add", "-A"]);
+    board_git(&boards, &["commit", "-qm", "folder"]);
+    let before = commits(&boards);
+    let output = boards.call("new", &json!({"name": "lead", "title": "Lead"}));
+    assert_eq!(output["path"], "/projects/lead.md", "{output}");
+    assert_eq!(commits(&boards), before + 1);
 }
 
 #[test]

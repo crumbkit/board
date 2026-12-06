@@ -4,9 +4,10 @@
 //!
 //! The rewrite sets `$type` and removes `kind`, which a v2 task that is not
 //! a project holds only as `task`, and keeps every other byte. A project
-//! task stays v2 until `board projects migrate` moves it, so while one
-//! remains `--yes` refuses, names `board projects migrate`, which turns
-//! each into a project record, and writes nothing. `plans/question/v1` and
+//! task stays v2 until Board 0.1.12 or older's `board projects migrate`
+//! moves it, so while one remains `--yes` refuses, names that release and
+//! its `board projects migrate`, which turns each into a project record,
+//! and writes nothing. `plans/question/v1` and
 //! `artifacts/artifact/v1` accept only a v2 task, so the listing names each
 //! question and artifact that names a task it rewrites.
 
@@ -151,7 +152,8 @@ pub(crate) fn migrate(host: &dyn Host, input: &Value) -> Result<Value, PluginErr
                 ("projects", json!(shown)),
                 ("projects_total", json!(projects.len())),
             ],
-            "run `board projects migrate --out <path>`, edit the proposal and apply it with \
+            "this Board cannot migrate a project task; migrate them with Board 0.1.12 or older: \
+             run its `board projects migrate --out <path>`, edit the proposal and apply it with \
              `board projects migrate --plan <path> --yes`, which turns each project task into a \
              project record; then run this again",
         ));
