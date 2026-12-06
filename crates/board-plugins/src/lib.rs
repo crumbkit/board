@@ -14,8 +14,6 @@ macro_rules! built_in {
             &board_plugin_artifacts::Artifacts,
             #[cfg(feature = "autosync")]
             &board_plugin_autosync::Autosync,
-            #[cfg(feature = "handoff")]
-            &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
             #[cfg(feature = "runs")]

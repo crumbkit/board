@@ -12,7 +12,7 @@ artifacts = ["dep:board-plugin-artifacts"]
 autosync = ["dep:board-plugin-autosync"]
 boundary = []
 evals = []
-handoff = ["dep:board-plugin-handoff"]
+handoff = []
 lint = []
 plans = ["dep:board-plugin-plans"]
 projects = []
@@ -27,7 +27,6 @@ workflow = []
 board-ops.workspace = true
 board-plugin-artifacts = { workspace = true, optional = true }
 board-plugin-autosync = { workspace = true, optional = true }
-board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }

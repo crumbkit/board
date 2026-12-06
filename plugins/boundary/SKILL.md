@@ -79,16 +79,52 @@ cannot resolve or whose path is not `owner/repo`.
   call off the list that names no repository, such as `gh auth login`, is
   refused; run it with gh's full path.
 
-Install both, once per machine:
+Install both, once per machine, with the wrapper in a directory of its
+own:
 
-    mkdir -p ~/.config/board/hooks ~/.local/bin
+    mkdir -p ~/.config/board/hooks ~/.config/board/bin
     cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
-    cp plugins/boundary/examples/gh ~/.local/bin/gh
-    chmod +x ~/.config/board/hooks/pre-push ~/.local/bin/gh
+    cp plugins/boundary/examples/gh ~/.config/board/bin/gh
+    chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh
     git config --global core.hooksPath ~/.config/board/hooks
 
-`~/.local/bin` must come before gh's own directory on `PATH`. With
-`core.hooksPath` set, git runs no other hook from a checkout's
+Board runs the first gh on the `PATH` it was started with, so
+`~/.config/board/bin` must come first there. When another gh comes first,
+Board's posts go out unchecked, with no message. Make this the last line
+of every startup file your shell reads, such as `~/.zprofile` and
+`~/.zshrc`, or `~/.bashrc` and bash's login file. It works in bash, zsh
+and fish:
+
+    export PATH="$HOME/.config/board/bin:$PATH"
+
+A version manager such as mise can still put its own gh first, because it
+changes `PATH` again at a prompt or a `cd`. With mise, also put these keys
+in its global config, `~/.config/mise/config.toml`, with the directory
+first in `_.path`, and run `mise install gh`:
+
+    [env]
+    _.path = ["~/.config/board/bin"]
+
+    [tools]
+    gh = "latest"  # or the version you already set
+
+Then check it in a new shell. Run this, `cd` into a project, one with its
+own mise config if you have one, and run it again:
+
+    type -a gh; gh --version
+
+Both times the first line must name `~/.config/board/bin/gh`, and gh must
+print its version. Have an agent do the same in a new session. With mise,
+do the same in the shell this starts, which has the wrapper's directory on
+`PATH` but none of mise's variables, as an app's terminal can:
+
+    env -i HOME="$HOME" TERM="$TERM" PATH="$HOME/.config/board/bin:$__MISE_ORIG_PATH" "$SHELL" -i
+
+A shell, app or agent session started before the install keeps its old
+`PATH` until you restart it. A job that sets its own `PATH` needs the
+directory first there too.
+
+With `core.hooksPath` set, git runs no other hook from a checkout's
 `.git/hooks/`; copy a pass-through like the end of `pre-push` for each
 other hook a checkout needs.
 
@@ -131,6 +167,14 @@ The scripts do not catch these:
   pattern that spans them may miss.
 - The repository gh picks when it prompts: the wrapper asks gh with
   prompts off.
+- A gh in a directory that a project's own mise config adds to `PATH`, and
+  sometimes mise's gh in a command that `mise exec` starts. Either can come
+  ahead of the wrapper.
+
+The wrapper takes the next other gh on `PATH` as the real gh. When that is
+a mise shim and mise has no gh version set, the shim finds the wrapper
+again, and mise stops the call with nothing sent. Keep one copy of the
+wrapper on `PATH`: two copies run each other without end.
 
 The wrapper's list of gh's own commands is gh 2.103's, so it refuses a
 command a later gh adds until the list names it.

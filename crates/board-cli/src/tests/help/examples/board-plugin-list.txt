@@ -3,7 +3,7 @@ ok autosync 0.1.0 disabled offers add, run, status, install, uninstall
 ok boundary 0.2.0 disabled offers check
 ok count disabled
 ok evals 0.2.0 disabled offers about, open
-ok handoff 0.1.0 disabled offers write, show, list, adopt
+ok handoff 0.2.0 disabled offers write, show, list
 ok lint 0.1.0 disabled offers run, handoffs
 ok plans 0.1.0 disabled offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide
 ok projects 0.2.0 disabled offers list, show, new, edit, check

@@ -11,10 +11,9 @@ autosync.uninstall disabled Unload the launchd agent and delete its plist.
 boundary.check disabled Check text against the pattern file of every boundary under /boundaries/ that covers the destination. Refuses naming each boundary, line and match; writes nothing.
 evals.about disabled The evals that name a subject, or that name a repository's mount or live in it, whatever their status, here and in mounted boards.
 evals.open disabled The evals not concluded or abandoned, here and in mounted boards.
-handoff.write disabled Write a handoff, research report, retro or role state beside its subject as the current record, and mark the record it replaces superseded in the same commit.
-handoff.show disabled Print the current record of a kind for a subject, and a role when given, with its body.
-handoff.list disabled List the current records, by subject, kind and role; --all adds the superseded ones.
-handoff.adopt disabled Give existing Markdown files the handoff frontmatter where they lie, keeping each body byte for byte; the newest handoff per subject and role becomes current. --dry_run only prints.
+handoff.write disabled Write a handoff, research report, retro or role state about any record as a current record under /handoffs, and mark each record --supersedes names superseded in the same commit.
+handoff.show disabled Print the newest current record of a kind for a subject, and a role when given, with its body, and list every other current one.
+handoff.list disabled List the current records, by subject, kind and role, in this board and its mounts; --all adds the superseded ones.
 lint.run disabled Call each lint a record under /lints/ names, or only the one `lint` names, and list each with its findings, or with why it could not run. A record whose capability Board does not list as read-only, or that names lint.run, is reported as invalid and not called, so nothing is written. Failed lints come first, then lints with findings, then clean ones. Nothing is refused because of a finding.
 lint.handoffs disabled Find each handoff the glob matches that holds more than max_bytes bytes, or at least dated_headings headings that carry a date, which is how a handoff written as dated history reads.
 plans.open disabled The questions under a path whose status is open and that no answer names, grouped by project: a project holding a question that blocks active work comes first, and within a project those questions come first, each oldest first.

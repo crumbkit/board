@@ -11,7 +11,7 @@ these.
 | Builtin | Gives |
 | --- | --- |
 | `board.records(type = None, under = None, glob = None)` | each record of `type`, under the folder `under`, whose path matches the SQLite GLOB `glob`, in path order, with `path`, `type`, `repo`, `board` (the mount of the board that holds it, `/` for this board, or None for a record reached another way, such as through a link), `degraded` (Board's code for a degraded record, else None), a frozen `body` and its `blob` |
-| `board.get(path)` | one record as `records` gives it, with `text`, a Markdown record's whole file, and `prose`, the text after the frontmatter that claims its `$type`, both None for a JSON record; or None when no record is there, such as at a folder or a Markdown file that claims no `$type`. `records` leaves out `text` and `prose`, so a scan stays within the host-data limit. A foreign ref adds `foreign`, its target's `state`, `at` and `now` |
+| `board.get(path)` | one record as `records` gives it, with `text`, a Markdown record's whole file, and `prose`, the text after the frontmatter that claims its `$type`, both None for a JSON record; or None when no file is there, such as at a folder. A file that is no record, such as Markdown that claims no `$type`, has None as its `type` and `body` and `board::record::not_a_record` as its `degraded`, with its `text` and `blob`. `records` leaves out `text` and `prose`, so a scan stays within the host-data limit. A foreign ref adds `foreign`, its target's `state`, `at` and `now` |
 | `board.refs(path)` | the record's references, resolved with Board's mount rules, as `board refs` reports them: `from`, each reference it makes with its `pointer`, `link`, `target` as written, `resolves`, `code` (Board's code for a broken reference, else None) and `foreign` (as `get` gives it, or None), and `to`, each record that names it with its `path` and `pointers`; it also takes a record from `get` |
 | `board.foreign(target, into)` | `{path, foreign, written}`: the path a record at `into` stores for `target`, whether it is a foreign ref's, and whether the ref is queued; the queued write needs no declared type (docs/architecture/records/foreign.md) |
 | `board.put(path, record = None, text = None, expect = None)` | queues a write: `record` alone as a JSON record, `text` alone as the whole Markdown file, or `record` as the file's frontmatter with `text` after it (below); `text` is named, and a path given it ends `.md`; `expect` is a blob, `none` or `any`, as `board put --expect` takes it |
@@ -27,10 +27,7 @@ these.
 `text` form writes every byte as given, so a comment or a key order in the
 frontmatter survives; the reach check reads the text's `$type`, and text
 that claims none may be written only under the plugin's own
-`/plugins/<name>/data/`. Code cannot read such text back: `board.get`
-gives None for Markdown that claims no `$type`, so the code gets no blob
-for it, and a later write of the same file can only pass `expect` as
-`none` or `any`. The `record` with `text` form writes `$id` and
+`/plugins/<name>/data/`. The `record` with `text` form writes `$id` and
 `$type` first and every other key in key order, one per line as
 `key: <compact JSON>`, quoting a key that is not a plain name; YAML 1.2
 reads each line back as the same value, and comments and block scalars are

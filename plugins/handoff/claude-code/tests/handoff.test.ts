@@ -66,17 +66,18 @@ async function start($: any, cwd = '/work/a') {
   await $.session.start({ cwd, surface: 'terminal', isInteractive: true })
 }
 
-test('crossing names the context limit first, then the first usage window at or over its share', () => {
+test('crossing names the context limit first, then the seven_day window at or over its share, and never the five_hour window', () => {
   const limits = { contextTokens: 280_000, usage: 85 }
   expect(crossing(usage(279_999), limits)).toBeUndefined()
   expect(crossing(usage(280_000), limits)).toEqual({ key: 'context-tokens', why: 'its context holds 280,000 tokens, at or over its limit of 280,000' })
-  expect(crossing(usage(10_000, 85), limits)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 85% used', window: { kind: 'five_hour', resetsAt: RESET } })
-  expect(crossing(usage(10_000, 84.9, 90), limits)?.key).toBe('seven_day@2026-11-24T00:00:00Z')
+  expect(crossing(usage(10_000, 99), limits)).toBeUndefined()
+  expect(crossing(usage(10_000, 99, 85), limits)).toEqual({ key: 'seven_day@2026-11-24T00:00:00Z', why: 'the seven_day usage limit is 85% used', window: { kind: 'seven_day', resetsAt: '2026-11-24T00:00:00Z' } })
+  expect(crossing(usage(10_000, 10, 84.9), limits)).toBeUndefined()
 })
 
 test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count and the limit, and tell no other session', async ($, on) => {
   mock.clock(on, { now: NOW })
-  const { disk, submitted } = host(on, 's1', 'refused')
+  const { disk, submitted, calls } = host(on, 's1', 'refused')
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
@@ -89,9 +90,12 @@ test('279,999 tokens do not prompt; 280,000 tokens prompt once, name the count a
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/its context holds 280,000 tokens, at or over its limit of 280,000/)
   expect(submitted[0]).toMatch(/Load the handoff skill and follow its steps now/)
+  expect(submitted[0]).not.toMatch(/board workflow for-skill/)
   // A board that has not enabled the handoff plugin refuses the command, so the prompt names it only for one that has.
-  expect(submitted[0]).toMatch(/record state in the board as the skill says \(with `board handoff write` only where `board plugin list` shows the handoff plugin enabled\)/)
+  expect(submitted[0]).toMatch(/record state in the board as the skill says \(with `board call handoff.write` only where `board plugin list` shows the handoff plugin enabled\)/)
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
+  // The limits are fixed in the mod, so it runs no `board params` to read them.
+  expect(calls).toEqual([])
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!)).toMatchObject({ cwd: '/work/a', asked: ['context-tokens'], status: 'asked' })
 })
 
@@ -124,23 +128,37 @@ test('the share is 97%: a usage window at 96.9% does not prompt, and one at 97% 
   expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe('seven_day@2026-11-24T00:00:00Z')
 })
 
-test('a usage window at its share makes the session hand off once and leaves a trigger for the other sessions', async ($, on) => {
+test('the seven_day window at its share makes the session hand off once and leaves a trigger for the other sessions', async ($, on) => {
+  mock.clock(on, { now: NOW })
+  const { disk, submitted, calls } = host(on, 's1')
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await start($)
+
+  await $.session.measure(usage(10_000, 10, 97))
+  await $.session.measure(usage(10_000, 10, 98))
+
+  expect(submitted).toHaveLength(1)
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z' })
+  expect(calls).toEqual([])
+})
+
+test('the five_hour window at 99% prompts no handoff and leaves no trigger', async ($, on) => {
   mock.clock(on, { now: NOW })
   const { disk, submitted } = host(on, 's1')
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
   await start($)
 
-  await $.session.measure(usage(10_000, 97))
-  await $.session.measure(usage(10_000, 98))
+  await $.session.measure(usage(10_000, 99, 10))
 
-  expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!)).toEqual({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })
+  expect(submitted).toEqual([])
+  expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
 })
 
 test('every other running session on the account is told within one poll of the trigger', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${SEVEN}`, why: 'the seven_day usage limit is 97% used', resetsAt: SEVEN, at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($, '/work/b')
@@ -148,15 +166,25 @@ test('every other running session on the account is told within one poll of the 
   await clock.advance(30_000)
 
   expect(submitted).toHaveLength(1)
-  expect(submitted[0]).toMatch(/five_hour usage limit is 97% used/)
+  expect(submitted[0]).toMatch(/seven_day usage limit is 97% used/)
   await clock.advance(30_000)
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/sessions/s2.json`)!)).toMatchObject({ cwd: '/work/b', asked: [`five_hour@${RESET}`] })
+  expect(JSON.parse(disk.get(`${STATE}/sessions/s2.json`)!)).toMatchObject({ cwd: '/work/b', asked: [`seven_day@${SEVEN}`] })
+})
+
+test('a five_hour trigger an earlier version left tells no session', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'the five_hour usage limit is 97% used', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
+  const { submitted } = host(on, 's2', undefined, disk)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await start($, '/work/b')
+  await clock.advance(30_000)
+  expect(submitted).toEqual([])
 })
 
 test('a trigger whose window has reset tells nobody', async ($, on) => {
   const clock = mock.clock(on, { now: Date.UTC(2026, 10, 19, 12, 0, 1) })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `five_hour@${RESET}`, why: 'x', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: `seven_day@${RESET}`, why: 'x', resetsAt: RESET, at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -216,10 +244,10 @@ test('a usage window that crosses after the context limit did still leaves its t
   await $.session.measure(usage(300_000))
   expect(disk.has(`${STATE}/trigger.json`)).toBe(false)
 
-  await $.session.measure(usage(300_000, 98))
+  await $.session.measure(usage(300_000, 10, 98))
 
   expect(submitted).toHaveLength(1)
-  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe(`five_hour@${RESET}`)
+  expect(JSON.parse(disk.get(`${STATE}/trigger.json`)!).key).toBe(`seven_day@${SEVEN}`)
 })
 
 test('a turn that ends with no handoff line, or was aborted, is not recorded as handed off', async ($, on) => {
@@ -240,7 +268,7 @@ test('a turn that ends with no handoff line, or was aborted, is not recorded as 
 
 test('a trigger with no reset time stops telling sessions five hours after it was written', async ($, on) => {
   const clock = mock.clock(on, { now: NOW + 5 * 3_600_000 + 1 })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'five_hour@undefined', why: 'x', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -262,7 +290,7 @@ test('a session is told again for a later window after it handed off, and its ne
   await start($)
   await $.session.measure(usage(300_000))
   await $.turn.complete({ answer: 'handoff: /a', durationMs: 1, isAborted: false, turnId: 't' } as never)
-  await $.session.measure(usage(300_000, 98))
+  await $.session.measure(usage(300_000, 10, 98))
   expect(submitted).toHaveLength(2)
   await $.turn.complete({ answer: 'handoff: /b', durationMs: 1, isAborted: false, turnId: 't' } as never)
   expect(JSON.parse(disk.get(`${STATE}/sessions/s1.json`)!).line).toContain('# handoff: /b')
@@ -284,7 +312,7 @@ test('after /clear the new session id starts with no state of the old one', asyn
 
 test('a trigger whose reset time cannot be read tells nobody', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'k', why: 'x', resetsAt: 'soon', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@soon', why: 'x', resetsAt: 'soon', at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
@@ -294,7 +322,7 @@ test('a trigger whose reset time cannot be read tells nobody', async ($, on) => 
 
 test('a trigger with no reset time still tells sessions while it is under five hours old', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'k', why: 'x', at: '2026-11-19T09:00:00Z' })]])
+  const disk = new Map([[`${STATE}/trigger.json`, JSON.stringify({ key: 'seven_day@undefined', why: 'x', at: '2026-11-19T09:00:00Z' })]])
   const { submitted } = host(on, 's2', undefined, disk)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await start($)
