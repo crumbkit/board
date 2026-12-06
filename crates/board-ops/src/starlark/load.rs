@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, Fields, LogicalPath, Object, ObjectId, PluginName, Refusal};
+use board_model::{Code, Fields, LogicalPath, ObjectId, PluginName, Refusal};
 use board_plugin_runtime::{CodeError, Limits, Program};
 use serde_json::{Value, json};
 
@@ -43,8 +43,6 @@ pub struct Loaded {
     pub origin: Origin,
     pub record: PluginRecord,
     pub source: String,
-    /// The blob of the board's copy of the source; none for shipped code.
-    pub blob: Option<String>,
     /// The attribute of each program the code may run: those its shipped
     /// plugin declares, and none for a board's copy, since a board's record
     /// declares no programs.
@@ -227,10 +225,6 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
     let Some(Ok(source)) = source else {
         return Err(invalid(format!("has no source at {}", source_path(name))));
     };
-    let blob = match &source.location.object {
-        Object::Blob(blob) => Some(blob.to_string()),
-        Object::Directory => None,
-    };
     let source = String::from_utf8(source.bytes).map_err(|_| {
         invalid(format!(
             "has a source at {} that is not UTF-8",
@@ -242,7 +236,6 @@ pub fn in_board(host: &dyn Host, name: &str) -> Result<Option<Loaded>, Box<Refus
         origin: Origin::Board,
         record: read,
         source,
-        blob,
         programs: Vec::new(),
         modules: Vec::new(),
     }))
@@ -256,7 +249,6 @@ pub fn shipped_code(shipped: &Shipped) -> Loaded {
         origin: Origin::Shipped,
         record: PluginRecord::read(&raw).unwrap_or_default(),
         source: shipped.source.to_owned(),
-        blob: None,
         programs: (shipped.programs.iter())
             .map(|attribute| (*attribute).to_owned())
             .collect(),
