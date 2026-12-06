@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The prompts plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/prompts/`, and reads prompts only from the board's own tree.
+  `prompts.get` refuses a prompt in a mount, or reached through one, with
+  `prompts::prompt::outside_scope`, and no longer returns `repo` or
+  `source`. `prompts.list` takes no `--repo` or `--remote`, lists the
+  board's prompts by title, and no longer returns `repos`,
+  `origin_unread` or each prompt's `repo`. The `prompts/repos/v1` type,
+  which let a board admit a mount's prompts, is gone; no board held one.
+  A message shows a value as JSON where it showed it as Python would.
+  `list` no longer counts a file under `prompts/` whose frontmatter does
+  not parse, since it is no record; `board check` still reports it.
 - The evals plugin ships as the folder `plugins/evals/`, with its
   capabilities in starlark, and its Rust crate is gone. `evals.about` and
   `evals.open` answer as before, with the same input and output and the same

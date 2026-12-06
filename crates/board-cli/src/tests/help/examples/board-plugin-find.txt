@@ -71,8 +71,8 @@ projects.new disabled Write a project at /projects/<name>.md with a one-line REA
 projects.edit disabled Set a project's title, status and reason, parent, repositories or root tasks, keeping its body as it is.
 projects.check disabled List folders under /projects/ with no project record, v2 project tasks, listed tasks that have a parent, tasks two projects list and parent cycles; exits 1 when it lists any.
 projects.migrate disabled Propose a project record for each v2 project task and pointer under /projects/, store the proposal with --out, and apply an edited one with --plan <path> --yes, one bulk commit per repository.
-prompts.get disabled Read one prompt at its pin and render its body and runs_in with the input values given on stdin.
-prompts.list disabled List the prompts in the board's own tree and the marked repos the caller's remote chooses, at their pins, by repo then title.
+prompts.get disabled Read one prompt in the board's own tree and render its body and runs_in with the input values given on stdin.
+prompts.list disabled List the prompts in the board's own tree by title.
 review.run disabled Review the range or pinned record a brief names with the agent the BOARD_REVIEW_AGENT variable names, and write the report beside the brief.
 review.post disabled Comment a report on a GitHub pull request with gh once the personal board's boundary passes the comment, and set the report's source to the comment's URL. A report whose source is set is skipped.
 review.covered disabled The reports in the board's own tree that cover every commit from the merge base of a base and a head to the head, each by a report's range or patch ids, after skipping commits that only add review records. With --change, the reports the change attaches, the commits of the clone its mount reads from the branch it follows when --base is left out, and the commits the review gate accepts without a report, as the land gate counts them. A report asking for changes covers only in a chain whose last report approves the head. Fails when a commit is uncovered.
