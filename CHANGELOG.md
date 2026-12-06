@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- The handoff plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/handoff/` and writes `handoff/doc/v2`, which replaces
+  `handoff/doc/v1`.
+  - `write` marks superseded only the records `--supersedes` names, which
+    may be given several times and may name a record that is already
+    superseded. Each named record gains the new record's path in
+    `superseded_by`, now a list, in the same put. Nothing is superseded
+    unless it is named, so two sessions that hand off at once leave two
+    current records for the next reader, and the write no longer settles
+    the group or retries. When another session changed a named record
+    first, the write is refused with `handoff::board::refused` carrying
+    `board::put::stale`, writes nothing, and its hint says to run the same
+    command again.
+  - `--subject` takes any record or folder Board can resolve, such as a
+    mount point, a record in a mounted board or `/`. A record is stored in
+    the writer's board at `/handoffs<subject>/<UTC time>-<slug>.md`, never
+    beside its subject or inside a mount.
+  - `list --subject` finds every handoff whose `subject` resolves to the
+    record, in the board and its mounts, and no longer a mounted board's
+    handoffs about its own record at the same path. `show` prints the
+    newest current record and lists the others in `also_current` without a
+    warning. Both give a mounted record's `subject` as a path that works in
+    the calling board, and refuse a subject that names nothing unless a
+    handoff names it.
+  - `list` and `show` name each handoff file that fails its schema in
+    `unreadable`, with Board's code, and no longer list it as a record.
+  - A body that opens with a `---` line is refused with
+    `handoff::write::body_frontmatter`; its frontmatter no longer fills
+    flags. `write`'s output no longer holds `commit`, and its `warnings`
+    start with their code.
+  - The `adopt` capability is gone, and so are the codes it and settling
+    used.
+- When another writer changes a record that a Starlark plugin's call read
+  before its writes commit, the refusal's hint says to run the same command
+  again, which reads the board afresh.
+- The board-handoff mod, at 0.1.7, tells a session to hand off when its
+  context reaches 280,000 tokens or the account's seven-day usage window
+  reaches 97%, both fixed in the mod. Since the params plugin went, it had
+  asked for a handoff at 85% of any usage window. The five-hour window no
+  longer asks for one. The prompt names `board call handoff.write` and the
+  handoff skill's steps.
 - A Starlark plugin's refusal names in `fields.blob` the code blob that
   the `Board-Plugin:` trailer, the `board::plugin::customised` warning and
   `board plugin list` name, which covers `main.star` and every module it
@@ -89,9 +130,6 @@
   reports dangling references.
 - A record field can name a capability as `<plugin>.<capability>` with the
   shared `CapabilityTarget` shape.
-- The board-handoff mod, at 0.1.6, tells a session to hand off when an
-  account usage window reaches 97%, as the removed params value did. Since
-  the params plugin went it had used its built-in 85%.
 - A record in a mount can name a target outside the mount through a
   foreign ref: a `board/foreign/v1` record at `/foreign/<slug>` in the
   mount's tree that holds the target's board URI, its blob and when that
