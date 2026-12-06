@@ -31,6 +31,10 @@ pub struct BlobFact {
     /// For a Markdown file, the destination of each link that names a board
     /// path, as written and in order.
     pub links: Vec<String>,
+    /// Whether the board's `types` gave the record its `$type`, so it takes
+    /// no `$id` unless it holds one (docs/architecture/records/typing.md).
+    /// False for a file that names its own `$type`.
+    pub mapped: bool,
 }
 
 /// What checking one record blob against one schema blob found.
@@ -187,7 +191,7 @@ impl Writer {
         let mut fact = self
             .connection()
             .prepare_cached(
-                "SELECT kind, type, code, reason, id FROM main.blobs
+                "SELECT kind, type, code, reason, id, mapped FROM main.blobs
                  WHERE blob = ?1 AND role = ?2 AND typed = ?3",
             )?
             .query_row(
@@ -218,8 +222,9 @@ impl Writer {
     ) -> Result<(), IndexError> {
         self.connection()
             .prepare_cached(
-                "INSERT OR REPLACE INTO main.blobs (blob, role, typed, kind, type, code, reason, id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT OR REPLACE INTO main.blobs
+                 (blob, role, typed, kind, type, code, reason, id, mapped)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )?
             .execute(params![
                 blob.to_string(),
@@ -230,6 +235,7 @@ impl Writer {
                 fact.code.map(Code::as_str),
                 fact.reason,
                 fact.id.as_ref().map(RecordId::as_str),
+                fact.mapped,
             ])?;
         for (ordinal, link) in (0_i64..).zip(&fact.links) {
             self.connection()
@@ -656,6 +662,7 @@ pub(crate) fn fact(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Optio
         code,
         reason: row.get(at + 3)?,
         links: Vec::new(),
+        mapped: row.get(at + 5)?,
     }))
 }
 

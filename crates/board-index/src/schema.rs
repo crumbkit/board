@@ -9,8 +9,8 @@ pub const INDEX_VERSION: u32 = 35;
 /// and codes are their spelling, so a reader needs no Board types. A blob's
 /// `typed` is the type its board's `types` give the path it was read at, or
 /// empty, so the same bytes at a typed and an untyped path read differently
-/// (docs/architecture/records/typing.md). A
-/// record's references are numbered in the order the schema finds them, and
+/// (docs/architecture/records/typing.md); its `mapped` is 1 when that type
+/// gave the record its `$type`, and 0 otherwise. A record's references are numbered in the order the schema finds them, and
 /// a Markdown file's links in document order. A kept decision's `detail`
 /// is what check reports beyond the row, as JSON, or null, and its `change`
 /// is null for a mounted entry, which is committed.
@@ -76,6 +76,7 @@ CREATE TABLE blobs (
     code TEXT,
     reason TEXT,
     id TEXT,
+    mapped INTEGER NOT NULL,
     PRIMARY KEY (blob, role, typed)
 ) WITHOUT ROWID;
 -- A rowid table: SQLite writes rows of a few KiB faster to one than WITHOUT

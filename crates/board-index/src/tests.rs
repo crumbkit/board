@@ -33,6 +33,7 @@ fn record() -> BlobFact {
         code: None,
         reason: None,
         links: Vec::new(),
+        mapped: false,
     }
 }
 
@@ -45,6 +46,7 @@ fn markdown() -> BlobFact {
         code: None,
         reason: None,
         links: vec!["b.md#intro".to_owned(), "/tasks/a.json".to_owned()],
+        mapped: false,
     }
 }
 
@@ -57,6 +59,7 @@ fn unparsed() -> BlobFact {
         code: Some(Code::JsonParse),
         reason: Some("json does not parse: EOF at line 1 column 1".to_owned()),
         links: Vec::new(),
+        mapped: false,
     }
 }
 

@@ -372,11 +372,13 @@ pub struct Located {
 
 /// The statement that finds each of `ids` in `source`: two index probes
 /// each, the blob that holds the id and then the entries that hold the blob.
+/// Bytes read at a typed and an untyped path have a `blobs` row for each
+/// reading, so each path is listed once.
 fn locating(ids: &[RecordId], source: &Source) -> String {
     let ids: Vec<String> = ids.iter().map(|id| literal(id.as_str())).collect();
     let source = literal(&board_index::source_name(source));
     format!(
-        "SELECT b.id, coalesce(e.logical, e.path) AS path FROM main.blobs AS b \
+        "SELECT DISTINCT b.id, coalesce(e.logical, e.path) AS path FROM main.blobs AS b \
          JOIN entries AS e ON e.blob = b.blob AND e.role = b.role AND e.id = b.id \
          WHERE b.id IN ({}) AND e.source = {source} ORDER BY b.id, path",
         ids.join(", ")
@@ -463,11 +465,11 @@ impl Board {
             if !ok || entry.source != Source::WorkingTree {
                 continue;
             }
-            // A file this board's `types` type takes no id unless it holds
-            // one (docs/architecture/records/typing.md).
-            let typed =
-                (facts.get(&entry.path)).is_some_and(|indexed| indexed.reading.typed.is_some());
-            let takes = !typed && fact.record_type.as_ref().is_some_and(board_model::takes_id);
+            // A record whose `$type` this board's `types` gave it takes no id
+            // unless it holds one; a file that names its own `$type` does
+            // (docs/architecture/records/typing.md).
+            let takes =
+                !fact.mapped && fact.record_type.as_ref().is_some_and(board_model::takes_id);
             let (code, reason, at) = match &fact.id {
                 None if on && takes => (
                     Code::IdMissing,

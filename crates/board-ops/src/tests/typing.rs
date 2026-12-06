@@ -261,6 +261,50 @@ fn a_board_with_ids_on_leaves_a_matched_file_without_an_id_ok_and_a_json_record_
     );
 }
 
+/// The test board with ids on and `docs/*` typed as projects.
+fn ids_on_and_typed() -> Scenario {
+    let scenario = board();
+    let config = json!({
+        "$type": "board/config/v1",
+        "min_board": {"built": IDS_SINCE, "ids": true},
+        "types": [{"paths": ["docs/*"], "type": "lr/project/v1"}],
+    });
+    scenario.write(".board/board.json", Item::File(&config.to_string()));
+    scenario
+}
+
+#[test]
+fn a_record_that_names_its_own_type_at_a_typed_path_is_missing_an_id_in_an_id_board() {
+    let scenario = ids_on_and_typed();
+    scenario
+        .write("docs/r.json", Item::File(r#"{"$type": "lr/project/v1"}"#))
+        .write(
+            "docs/r.md",
+            Item::File("---\n$type: lr/project/v1\ntitle: t\n---\n"),
+        );
+    assert_eq!(
+        checked(&open(&scenario), &["docs/r.json", "docs/r.md"]),
+        [
+            (Kind::Record, Status::Degraded(Code::IdMissing)),
+            (Kind::Record, Status::Degraded(Code::IdMissing))
+        ]
+    );
+}
+
+#[test]
+fn a_record_that_names_its_own_type_and_an_id_at_a_typed_path_is_ok_beside_a_typed_file() {
+    let scenario = ids_on_and_typed();
+    let id = "01h8xgjwbwbkphmq0aqfj1kzy6";
+    let named = json!({"$type": "lr/project/v1", "$id": id});
+    scenario
+        .write("docs/r.json", Item::File(&named.to_string()))
+        .write("docs/s.json", Item::File(r#"{"title": "t"}"#));
+    assert_eq!(
+        checked(&open(&scenario), &["docs/r.json", "docs/s.json"]),
+        [(Kind::Record, Status::Ok), (Kind::Record, Status::Ok)]
+    );
+}
+
 /// A library board whose own `types` give `notes/*.md` the project type,
 /// mounted at `/vendor` in a board whose `types` give `docs/*` the project
 /// type, and the library. Each holds `docs/a.md` and `notes/a.md`.
@@ -397,6 +441,30 @@ fn a_put_of_types_with_an_empty_pattern_or_a_board_type_is_refused_and_its_twin_
         Ok(())
     );
     assert!(!open(&scenario).config().types.is_empty());
+}
+
+/// What a put of a task whose project is `project` gives, in the typed test
+/// board holding `docs/p.json` as a project and `docs/adr/1.json` as a
+/// decision, neither naming its own type.
+fn put_task_naming(project: &str) -> Result<(), Code> {
+    let scenario = typed(&items());
+    scenario.identified();
+    scenario
+        .write("docs/p.json", Item::File(r#"{"title": "p"}"#))
+        .write("docs/adr/1.json", Item::File(r#"{"title": "Use SQLite"}"#));
+    let record = task(&format!(r#", "project": "{project}""#));
+    let put = open(&scenario).put(&path("/tasks/a"), crate::Expect::Any, record.as_bytes());
+    put.map(|_| ()).map_err(|error| error.code())
+}
+
+#[test]
+fn a_put_that_names_a_file_its_types_make_a_project_where_a_project_is_wanted_is_admitted() {
+    assert_eq!(put_task_naming("/docs/p"), Ok(()));
+}
+
+#[test]
+fn a_put_that_names_a_file_its_types_make_a_decision_where_a_project_is_wanted_is_refused() {
+    assert_eq!(put_task_naming("/docs/adr/1"), Err(Code::RefWrongType));
 }
 
 #[test]

@@ -24,8 +24,8 @@ a record type outside the reserved `board` namespace:
 The first item with a pattern that matches a path decides its type, so
 `docs/adr/1.md` above is an `lr/adr/v1` and `docs/a.md` an `lr/doc/v1`. A
 GLOB's `*` matches `/` too, and case counts, as in SQL; board-model's
-`glob.rs` matches it in Rust and its tests compare each answer with
-SQLite's. An empty pattern, a malformed type, a `board/*` type or an unknown
+`glob.rs` matches it in Rust, and board-index's `tests/glob.rs` compares
+each answer with SQLite's. An empty pattern, a malformed type, a `board/*` type or an unknown
 key is `board::config::invalid`: `put` refuses it before anything is
 written, and a board whose file a hand edit left so does not open, with a
 message that names the value. `board plugin enable` rewrites the
@@ -71,12 +71,34 @@ nothing, and its own entry is degraded as before.
 
 The index keys each blob's parse result by blob, role and the type its
 board gives the path, the `typed` column of `blobs`, empty when none does.
+Its `mapped` column says whether that type gave the record its `$type`,
+which is what exempts the record from `id::missing`.
 The same bytes at a typed and an untyped path therefore read two ways, and
 bytes typed two ways read as each type. A typed record's body is kept
 without the `$type` its board gave it, and the `records` view puts it back,
 so those bytes keep one body. A change to `.board/board.json` decides the
 working tree again in full, because it may type any entry anew; a mounted
 commit's decision stays keyed by the commit, which holds its configuration.
+
+## A put that names a typed file
+
+`put`, `board check` and a schema refresh's needs check read the type of a
+file a reference names with the `types` of the board that holds it, through
+`Board::read_type`. A put whose record names a typed file where its schema
+accepts that type is admitted, and one that names a file typed otherwise is
+`ref::wrong_type`. The read happens while the put checks its record:
+
+| State | Owner | Entered when | Leaves to |
+| --- | --- | --- | --- |
+| checked | `Board::check_record` | each reference's target is resolved and its type read with its board's `types` | written, or refused |
+| refused | `Board::check_record` | a target's type is not one the reference accepts | done, `ref::wrong_type` |
+| written | `Board::write_all` | the put wrote and committed, as before | done |
+
+A kill before `written` leaves the board as it was, because nothing is
+written until the check passes. The check reads the target's board
+configuration from the tree the put resolved against; a configuration
+changed after that read and before the commit is not seen, as for any other
+record the put reads but does not write.
 
 ## Metadata a file cannot hold
 

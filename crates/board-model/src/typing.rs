@@ -117,8 +117,15 @@ impl Reading {
 
     /// Classifies `bytes`, or a file over the size limit when `None`.
     pub fn classify(&self, bytes: Option<&[u8]>) -> Classified {
+        self.classify_mapped(bytes).0
+    }
+
+    /// Classifies `bytes` as [`Self::classify`] does, and says whether this
+    /// reading's type gave the record its `$type`: false for a file that
+    /// names its own `$type`, and for anything that is not a record.
+    pub fn classify_mapped(&self, bytes: Option<&[u8]>) -> (Classified, bool) {
         match &self.typed {
-            None => self.role.classify(bytes),
+            None => (self.role.classify(bytes), false),
             Some(record_type) => self.role.classify_typed(bytes, record_type),
         }
     }

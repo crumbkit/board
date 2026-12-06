@@ -590,6 +590,7 @@ fn only_a_pointer_without_a_code_is_followed_as_a_mount() {
             code,
             reason: None,
             links: Vec::new(),
+            mapped: false,
         },
         validation: None,
     };
@@ -685,6 +686,7 @@ fn a_record_whose_validation_the_index_lacks_cannot_be_checked_and_one_it_holds_
             code: None,
             reason: None,
             links: Vec::new(),
+            mapped: false,
         },
         validation,
     };

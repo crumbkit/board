@@ -363,9 +363,13 @@ impl Role {
     /// file's frontmatter is read whether or not a line claims a `$type`,
     /// and is an empty mapping when the file has none; a JSON file may hold
     /// comments and trailing commas. A value that names its own `$type`
-    /// keeps it, and any other mapping takes `typed` as its `$type`. A
-    /// schema is read as its role reads it.
-    pub(crate) fn classify_typed(self, bytes: Option<&[u8]>, typed: &RecordType) -> Classified {
+    /// keeps it, and any other mapping takes `typed` as its `$type`, which
+    /// the second value says. A schema is read as its role reads it.
+    pub(crate) fn classify_typed(
+        self,
+        bytes: Option<&[u8]>,
+        typed: &RecordType,
+    ) -> (Classified, bool) {
         let read = match self {
             Self::Markdown => bytes.map(|bytes| {
                 crate::frontmatter::any_frontmatter(bytes)
@@ -376,22 +380,31 @@ impl Role {
                 parse_json(bytes)
                     .or_else(|error| self.commented(bytes, &error).ok_or_else(|| error.code()))
             }),
-            Self::Schema | Self::ReservedSchema => return self.classify(bytes),
+            Self::Schema | Self::ReservedSchema => return (self.classify(bytes), false),
         };
         let mut value = match read {
-            None => return Classified::unparsed(Kind::Record, Code::JsonTooLarge),
-            Some(Err(code)) => return Classified::unparsed(Kind::Record, code),
+            None => {
+                return (
+                    Classified::unparsed(Kind::Record, Code::JsonTooLarge),
+                    false,
+                );
+            }
+            Some(Err(code)) => return (Classified::unparsed(Kind::Record, code), false),
             Some(Ok(Value::Null)) if self == Self::Markdown => Value::Object(Map::new()),
             Some(Ok(value)) => value,
         };
         if value.get("$type").is_some() {
-            return match self {
+            let classified = match self {
                 Self::Markdown => Classified::frontmatter(value),
                 _ => self.classify(bytes),
             };
+            return (classified, false);
         }
         let Some(object) = value.as_object_mut() else {
-            return Classified::unparsed(Kind::Record, Code::RecordBadType);
+            return (
+                Classified::unparsed(Kind::Record, Code::RecordBadType),
+                false,
+            );
         };
         object.insert("$type".to_owned(), Value::String(typed.to_string()));
         let id = take_id(&mut value);
@@ -400,7 +413,7 @@ impl Role {
             id: None,
             value,
         });
-        classified.identified(id)
+        (classified.identified(id), true)
     }
 }
 

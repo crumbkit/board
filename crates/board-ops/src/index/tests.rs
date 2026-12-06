@@ -516,6 +516,7 @@ fn retried(interfere: bool) -> (usize, bool, bool) {
         code: None,
         reason: None,
         links: Vec::new(),
+        mapped: false,
     };
     let index = Index::open(Some(cache.path()), root).unwrap();
     let mut runs = 0;

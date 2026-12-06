@@ -33,6 +33,7 @@ fn facts_are_complete_when_they_hold_every_entry_with_a_blob_and_a_role_and_not_
             code: None,
             reason: None,
             links: Vec::new(),
+            mapped: false,
         },
         validation: None,
     };
