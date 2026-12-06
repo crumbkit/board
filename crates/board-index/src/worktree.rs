@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::ops::Range;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use board_model::{Code, LogicalPath, ObjectId, Role, Stat};
+use board_model::{Code, LogicalPath, ObjectId, Reading, RecordType, Role, Stat};
 use board_tree::{Entry, Status};
 use rusqlite::{OptionalExtension, params};
 
@@ -54,7 +54,8 @@ pub struct Worktree {
     /// last one found, since a walk asks in nearly path order.
     next: usize,
     /// The fact of each stored row's blob in the role its path gives it,
-    /// until [`Worktree::take_facts`] takes them.
+    /// under each type the index read it as, until
+    /// [`Worktree::take_facts`] takes them.
     facts: StoredFacts,
     refreshed_ns: Option<i64>,
     started_ns: i64,
@@ -62,10 +63,11 @@ pub struct Worktree {
 }
 
 /// The fact the index holds for each blob of the working tree's stored
-/// rows in the role its path gives it, in the order the index keeps blobs.
+/// rows in the role its path gives it, under each type the index read it
+/// as, in the order the index keeps blobs.
 #[derive(Default)]
 pub struct StoredFacts {
-    facts: Vec<((ObjectId, Role), BlobFact)>,
+    facts: Vec<((ObjectId, Reading), BlobFact)>,
     /// For each value of a blob's first two bytes, where the facts whose
     /// blobs begin with it start, then where the last ends. Blobs are
     /// hashes, so each such run holds about one fact, and finding one reads
@@ -80,7 +82,7 @@ fn bucket(blob: &ObjectId) -> usize {
 
 impl StoredFacts {
     /// `facts`, in the index's order.
-    fn new(facts: Vec<((ObjectId, Role), BlobFact)>) -> Self {
+    fn new(facts: Vec<((ObjectId, Reading), BlobFact)>) -> Self {
         let mut starts = Vec::with_capacity(usize::from(u16::MAX) + 2);
         let mut at = 0;
         for value in 0..=usize::from(u16::MAX) + 1 {
@@ -95,23 +97,41 @@ impl StoredFacts {
         Self { facts, starts }
     }
 
-    /// The fact held for `blob` in `role`, if the index holds one.
-    pub fn get(&self, blob: ObjectId, role: Role) -> Option<&BlobFact> {
-        Some(&self.facts[self.find(blob, role)?].1)
+    /// The fact held for `blob` in `reading`, if the index holds one.
+    pub fn get(&self, blob: ObjectId, reading: &Reading) -> Option<&BlobFact> {
+        Some(&self.facts[self.find(blob, reading)?].1)
     }
 
-    /// Where the fact for `blob` in `role` is.
-    fn find(&self, blob: ObjectId, role: Role) -> Option<usize> {
+    /// Where the fact for `blob` in `reading` is.
+    fn find(&self, blob: ObjectId, reading: &Reading) -> Option<usize> {
         let at = bucket(&blob);
         let (&start, &end) = (self.starts.get(at)?, self.starts.get(at + 1)?);
         let found = self.facts[start..end]
-            .binary_search_by(|((held, as_role), _)| order((held, *as_role), (&blob, role)))
+            .binary_search_by(|((held, as_read), _)| order((held, as_read), (&blob, reading)))
             .ok()?;
         Some(start + found)
     }
 
-    /// Each blob and role with its fact, in blob order.
-    pub fn iter(&self) -> impl Iterator<Item = (&(ObjectId, Role), &BlobFact)> {
+    /// Where the facts for `blob` read as Markdown are, under each type.
+    fn markdown(&self, blob: ObjectId) -> Range<usize> {
+        let at = bucket(&blob);
+        let (Some(&start), Some(&end)) = (self.starts.get(at), self.starts.get(at + 1)) else {
+            return 0..0;
+        };
+        let held = |((held, reading), _): &((ObjectId, Reading), BlobFact)| {
+            *held == blob && reading.role == Role::Markdown
+        };
+        let first = (start..end).find(|&at| held(&self.facts[at]));
+        first.map_or(0..0, |first| {
+            first
+                ..(first..end)
+                    .find(|&at| !held(&self.facts[at]))
+                    .unwrap_or(end)
+        })
+    }
+
+    /// Each blob and reading with its fact, in blob order.
+    pub fn iter(&self) -> impl Iterator<Item = (&(ObjectId, Reading), &BlobFact)> {
         self.facts.iter().map(|(key, fact)| (key, fact))
     }
 
@@ -130,10 +150,21 @@ impl std::fmt::Debug for StoredFacts {
     }
 }
 
+/// How the index orders a blob and reading: by the blob's bytes, as its
+/// hex orders, then by the role's spelling, then by the type, the untyped
+/// first. The first eight bytes decide nearly every comparison, so they are
+/// compared as one number.
+fn order(
+    (blob, reading): (&ObjectId, &Reading),
+    (other, other_read): (&ObjectId, &Reading),
+) -> Ordering {
+    order_role((blob, reading.role), (other, other_read.role))
+        .then_with(|| reading.typed_str().cmp(other_read.typed_str()))
+}
+
 /// How the index orders a blob and role: by the blob's bytes, as its hex
-/// orders, then by the role's spelling. The first eight bytes decide
-/// nearly every comparison, so they are compared as one number.
-fn order((blob, role): (&ObjectId, Role), (other, other_role): (&ObjectId, Role)) -> Ordering {
+/// orders, then by the role's spelling.
+fn order_role((blob, role): (&ObjectId, Role), (other, other_role): (&ObjectId, Role)) -> Ordering {
     let lead = |blob: &ObjectId| {
         (blob.as_bytes().first_chunk::<8>()).map_or(0, |lead| u64::from_be_bytes(*lead))
     };
@@ -242,7 +273,7 @@ impl Writer {
         }
         drop(query);
         wanted.sort_unstable_by(|(blob, role), (other, other_role)| {
-            order((blob, *role), (other, *other_role))
+            order_role((blob, *role), (other, *other_role))
         });
         wanted.dedup();
         let mut facts = self.facts_of(&wanted)?;
@@ -263,12 +294,14 @@ impl Writer {
     }
 
     /// The fact of each blob and role in `wanted`, which is in the index's
-    /// order, that the index holds, read in one scan of the blobs table in
-    /// that order. Only a row whose blob is wanted has its other columns
-    /// read, and the scan stops after the last wanted blob.
+    /// order, that the index holds, under each type it holds, read in one
+    /// scan of the blobs table in that order. Only a row whose blob is
+    /// wanted has its other columns read, and the scan stops after the last
+    /// wanted blob.
     fn facts_of(&self, wanted: &[(ObjectId, Role)]) -> Result<StoredFacts, IndexError> {
         let mut statement = self.connection().prepare_cached(
-            "SELECT blob, role, kind, type, code, reason, id FROM main.blobs ORDER BY blob, role",
+            "SELECT blob, role, typed, kind, type, code, reason, id, mapped FROM main.blobs
+             ORDER BY blob, role, typed",
         )?;
         let mut facts = Vec::with_capacity(wanted.len());
         let mut wanted = wanted.iter().peekable();
@@ -289,14 +322,21 @@ impl Writer {
                 continue;
             };
             while wanted
-                .next_if(|(next, as_role)| order((next, *as_role), (&blob, role)).is_lt())
+                .next_if(|(next, as_role)| order_role((next, *as_role), (&blob, role)).is_lt())
                 .is_some()
             {}
-            if wanted.next_if_eq(&&(blob, role)).is_none() {
+            if wanted.peek() != Some(&&(blob, role)) {
                 continue;
             }
-            if let Some(fact) = fact(row, 2)? {
-                facts.push(((blob, role), fact));
+            let typed = match text(2)? {
+                "" => None,
+                typed => match RecordType::try_from(typed.to_owned()) {
+                    Ok(typed) => Some(typed),
+                    Err(_) => continue,
+                },
+            };
+            if let Some(fact) = fact(row, 3)? {
+                facts.push(((blob, Reading { role, typed }), fact));
             }
         }
         Ok(StoredFacts::new(facts))
@@ -310,20 +350,22 @@ impl Writer {
             .connection()
             .prepare_cached("SELECT blob, destination FROM main.links ORDER BY blob, ordinal")?;
         let mut query = statement.query([])?;
-        let mut current: Option<(String, Option<usize>)> = None;
+        let mut current: Option<(String, Range<usize>)> = None;
         while let Some(row) = query.next()? {
             let text = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
             let at = match &current {
-                Some((last, at)) if last == text => *at,
+                Some((last, at)) if last == text => at.clone(),
                 _ => {
-                    let at =
-                        ObjectId::from_hex(text).and_then(|blob| facts.find(blob, Role::Markdown));
-                    current = Some((text.to_owned(), at));
+                    let at = ObjectId::from_hex(text).map_or(0..0, |blob| facts.markdown(blob));
+                    current = Some((text.to_owned(), at.clone()));
                     at
                 }
             };
-            if let Some(at) = at {
-                facts.facts[at].1.links.push(row.get(1)?);
+            if !at.is_empty() {
+                let link: String = row.get(1)?;
+                for at in at {
+                    facts.facts[at].1.links.push(link.clone());
+                }
             }
         }
         Ok(())

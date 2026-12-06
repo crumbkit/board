@@ -1,33 +1,35 @@
 ---
 name: projects
-description: 'Projects at /projects/<name>.md that name their parent, repositories and root tasks. Use it to list, show, add, edit or check projects, or to migrate project tasks and folders into project records.'
+description: 'Projects at /projects/<name>.md that name their parent, repositories and root tasks, with every record that sits under their folder or names them. Use it to list, show, add, edit or check projects.'
 ---
 
 # projects
 
 A project is a Markdown record at `/projects/<name>.md` whose frontmatter
-is a `projects/project/v1` record and whose body is the brief. Its
-questions, answers, decisions and research live under
-`/projects/<name>/`. Read one project with one call instead of searching
-its folder, its tasks and its questions apart.
+is a `projects/project/v1` record and whose body is the brief. A record
+belongs to the project when it sits under `/projects/<name>/` or when any
+of its references names the project. Read one project with one call
+instead of searching its folder, its tasks and its questions apart.
 
 ## Read
 
 - `board projects list` lists every project in this board and the boards
-  it mounts, with its board, status and reason, parent, realm,
-  repositories, task and answer counts and last activity.
-- `board projects show --path /projects/<name>.md` gives the project,
-  its ancestors, children, repositories and the mounts that read them,
-  task trees with each task's holder, due day and summary, waiting
-  questions, answers, decisions and other records. A section whose plugin
-  cannot answer is `{unavailable: <code>}`; enable `tasks` and `plans` to
-  fill the task and question sections.
+  it mounts, each realm and then its sub-projects depth first, with its
+  board, depth, status and reason, parent, realm, repositories, counts
+  and last activity.
+- `board projects show --path /projects/<name>.md` gives the project with
+  its ancestors and brief, its sub-projects, its repositories, the trees
+  of its root tasks and of every task that belongs to it, its waiting
+  questions, decisions and answers, and every other record that belongs
+  to it with the pointers that name the project.
+- To make a task, a decision or any other record belong to a project
+  without moving it, name the project in one of its references, such as a
+  task's `refs`.
 
 ## Write
 
 - `board projects new --name <slug> --title '<one line>'` writes the
-  project and a placeholder README in each of its folders, in one commit.
-  Add `--parent /projects/<enclosing>.md`, `--repositories
+  project. Add `--parent /projects/<enclosing>.md`, `--repositories
   /repositories/<owner>/<repo>`, `--tasks /tasks/<root-task>.md` (repeat
   the flag for more) and `--brief '<the brief>'`.
 - `board projects edit --path /projects/<name>.md` with any of `--title`,
@@ -38,17 +40,12 @@ its folder, its tasks and its questions apart.
 - Every path names a record in the project's own board.
 - `board tasks add --kind project` is refused; use `projects new`.
 
-## Check and migrate
+## Check
 
 - `board projects check` lists folders with no project record, v2 project
   tasks, root tasks with a parent, tasks two projects list and parent
-  cycles, and exits 1 when it finds any.
-- `board projects migrate --out /proposals/projects.md` writes a proposal.
-  Read each entry's `folder`, `candidates` and `evidence`, edit names,
-  titles and statuses, set `skip: true` to leave one out, then run
-  `board projects migrate --plan /proposals/projects.md --yes`.
-- A pointer row in state `rewritten` names a `board rm` in `remove`; only
-  the owner runs it, so tell the owner.
+  cycles, and exits 1 when it finds any. Write a project for a folder
+  with `projects new`.
 
 ## Codes
 
@@ -61,8 +58,3 @@ its folder, its tasks and its questions apart.
 - `projects::status::reason`: give `--reason` with `paused` or `dropped`.
 - `projects::task::unfit`: `fields.why` says why the root task cannot be
   listed; list a v3 task in this board with no parent.
-- `projects::task::changed`: the task changed since the proposal; run
-  `migrate --out` again.
-- `projects::project::collides`: a notes task shares its file name or
-  title with a project migrate did not write for it. Ask the owner whether
-  to skip the entry or rename one of them.

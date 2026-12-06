@@ -9,6 +9,32 @@
   copy, so an edit to a loaded module left it unchanged. Shipped code's
   refusals now carry the blob too. A refusal because the code does not
   parse names no blob, as `board plugin list` lists such a copy.
+- The projects plugin is written in Starlark and ships as the folder
+  `plugins/projects/`. A record belongs to a project when it sits under
+  `/projects/<name>/` or when any of its references names the project.
+  `show` gives the project with its ancestors and brief, its sub-projects,
+  its repositories, the trees of its root tasks and then of every task
+  that belongs to it, its waiting questions (now also those that name it
+  from another folder), its decisions and answers, and in `records` every
+  other record that belongs to it with the `pointers` that name the
+  project. `list` gives each realm and then its sub-projects depth first,
+  with each row's `depth`. Both read records directly, so they no longer
+  need the tasks and plans plugins enabled, and no section is
+  `{unavailable: <code>}`; `counts` are numbers, never null. `new` writes
+  the project record alone, with no placeholder files, and gives `path`.
+  `edit` writes the frontmatter as Board renders a record, one
+  `key: <JSON>` line per field, and keeps the body.
+- The projects plugin no longer offers `migrate` or the
+  `projects/proposal/v1` type, and `show` no longer gives the `changes`
+  and `evals` sections, a repository's `mounts`, a task's `summary`, or a
+  Markdown file that is no record among `records`. A pointer at
+  `/projects/<name>` no longer keeps `new` from taking the name.
+- `board tasks migrate --yes`'s refusal of project tasks says to migrate
+  them with Board 0.1.12 or older, whose `board projects migrate` turns
+  each into a project record, since this Board no longer offers it.
+- Each `board.records` row gives `board`, the mount of the board that
+  holds the record, `/` for this board, and each reference in
+  `board.refs`'s `from` gives `code`, Board's code for a broken reference.
 - The review plugin is a shipped folder whose Starlark code keeps
   `review.run`, `review.post` and `review.covered`, and its briefs and
   reports keep their types.
@@ -80,10 +106,20 @@
   refuses `board::plugin::schema_differs` naming those records in
   `fields.needed_by` and their count in `fields.needed`; editing them lets
   the next call refresh. A copy a newer Board stamped is left.
+- `.board/board.json` can list `types`: path patterns, each a SQLite GLOB
+  from the board's root, with the record type the files they match get.
+  A matched Markdown file is a record of its frontmatter, read whether or
+  not it names a `$type`, and a matched JSON object is a record of its
+  fields; a file that names its own `$type` keeps it. `get`, `query` and
+  starlark's `board.records` see the type in `$type`. A mounted board types
+  its own files, and the root's patterns do not reach into mounts. A typed
+  file takes no `$id` unless it holds one. The index format changes, so the
+  first run after the upgrade rebuilds it.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`. The review plugin ships this way.
+  capabilities from `main.star`. The prompts, projects and review plugins
+  ship this way.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

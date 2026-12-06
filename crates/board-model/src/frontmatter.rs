@@ -105,6 +105,17 @@ pub fn frontmatter(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
     value(yaml).map(Some)
 }
 
+/// The frontmatter of the Markdown file holding `bytes`, read as
+/// [`frontmatter`] reads it whether or not a line claims a `$type`, as a
+/// board's `types` read a file they match. `None` when the file is not
+/// UTF-8 or opens no block.
+pub(crate) fn any_frontmatter(bytes: &[u8]) -> Result<Option<Value>, FrontmatterError> {
+    let Some((yaml, _)) = std::str::from_utf8(bytes).ok().and_then(split) else {
+        return Ok(None);
+    };
+    value(yaml).map(Some)
+}
+
 /// The Markdown file `bytes` with `$id: "<id>"` as the first line of its
 /// frontmatter, or `None` when it has no frontmatter that claims a `$type`.
 /// The id is quoted, so YAML never reads one that spells a number, such as

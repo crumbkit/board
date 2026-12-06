@@ -12,6 +12,7 @@ fn row(path: &str, code: Option<Code>) -> Resolved {
         blob: Some(blob(1)),
         size: Some(2),
         role: Some(Role::Json),
+        typed: None,
         schema: None,
         kind: Kind::Record,
         code,

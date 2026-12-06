@@ -6,7 +6,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::attachment::ATTACHMENT_TYPE;
 use crate::code::Code;
@@ -356,6 +356,66 @@ impl Role {
             },
         };
         classified.identified(id)
+    }
+}
+
+impl Role {
+    /// Classifies `bytes` read in this role at a path a board's `types`
+    /// give `typed`, or `None` when they are over the size limit. A Markdown
+    /// file's frontmatter is read whether or not a line claims a `$type`,
+    /// and is an empty mapping when the file has none; a JSON file may hold
+    /// comments and trailing commas. A value that names its own `$type`
+    /// keeps it, and any other mapping takes `typed` as its `$type`, which
+    /// the second value says. A schema is read as its role reads it.
+    pub(crate) fn classify_typed(
+        self,
+        bytes: Option<&[u8]>,
+        typed: &RecordType,
+    ) -> (Classified, bool) {
+        let read = match self {
+            Self::Markdown => bytes.map(|bytes| {
+                crate::frontmatter::any_frontmatter(bytes)
+                    .map(|value| value.unwrap_or(Value::Null))
+                    .map_err(|error| error.code())
+            }),
+            Self::Json => bytes.map(|bytes| {
+                parse_json(bytes)
+                    .or_else(|error| self.commented(bytes, &error).ok_or_else(|| error.code()))
+            }),
+            Self::Schema | Self::ReservedSchema => return (self.classify(bytes), false),
+        };
+        let mut value = match read {
+            None => {
+                return (
+                    Classified::unparsed(Kind::Record, Code::JsonTooLarge),
+                    false,
+                );
+            }
+            Some(Err(code)) => return (Classified::unparsed(Kind::Record, code), false),
+            Some(Ok(Value::Null)) if self == Self::Markdown => Value::Object(Map::new()),
+            Some(Ok(value)) => value,
+        };
+        if value.get("$type").is_some() {
+            let classified = match self {
+                Self::Markdown => Classified::frontmatter(value),
+                _ => self.classify(bytes),
+            };
+            return (classified, false);
+        }
+        let Some(object) = value.as_object_mut() else {
+            return (
+                Classified::unparsed(Kind::Record, Code::RecordBadType),
+                false,
+            );
+        };
+        object.insert("$type".to_owned(), Value::String(typed.to_string()));
+        let id = take_id(&mut value);
+        let classified = Classified::ok(Content::Record {
+            record_type: typed.clone(),
+            id: None,
+            value,
+        });
+        (classified.identified(id), true)
     }
 }
 
