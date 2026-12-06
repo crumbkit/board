@@ -1,0 +1,430 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "workflow",
+  "former_names": [
+    "changes",
+    "github"
+  ],
+  "version": "0.2.0",
+  "description": "Workflows written as records at /workflows/<name>, each a list of steps with the brief an agent gets, and changes that move through them. Use it to start a change on a task, to get the brief for a change's step, to move a change to its next step, or to list open changes and workflows.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "workflow/workflow/v1",
+    "changes/change/v3",
+    "changes/amendment/v1",
+    "changes/attempt/v1",
+    "changes/change/v1",
+    "changes/change/v2",
+    "changes/conformance/v1",
+    "changes/fix/v1",
+    "changes/flow/v1",
+    "changes/lifecycle/v1",
+    "changes/plan/v1",
+    "changes/prototype/v1",
+    "changes/reopen/v1",
+    "changes/settings/v1",
+    "changes/stop/v1",
+    "changes/understanding/v1",
+    "github/issue/v1",
+    "github/issue/v2",
+    "github/pull/v1",
+    "github/pull/v2"
+  ],
+  "capabilities": [
+    {
+      "name": "start",
+      "description": "Start a change at /changes/<name> on a task, following a workflow, at its first step. Refused, writing nothing, when the task or the workflow is missing, the workflow has no steps or repeats a step name, or a change is already at that path.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "task",
+          "workflow"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "task": {
+            "type": "string",
+            "format": "board-path",
+            "description": "The task the change does, by its board path."
+          },
+          "workflow": {
+            "type": "string",
+            "format": "board-path",
+            "description": "The workflow the change follows, such as /workflows/development."
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The change's name under /changes/; the task's title as a slug when left out."
+          },
+          "link": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A link to record, as `<key>=<value>` with a key such as `branch` or `pr`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "step",
+          "actor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "description": "The change's path."
+          },
+          "step": {
+            "type": "string",
+            "description": "The step it is at."
+          },
+          "actor": {
+            "type": "string",
+            "description": "Who acts on that step."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "writes": [
+          "changes/change/v3"
+        ]
+      }
+    },
+    {
+      "name": "brief",
+      "description": "The brief for one step of a change, the current one when --step is left out: a first line `board-brief: /changes/<name>`, the step's text with {task}, {change}, {step} and each {<link key>} filled in, then the task, the links, the notes made at the step and the workflow.next command that ends it. Refused when the change is done or dropped, or its workflow no longer has the step.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "step": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The step whose brief to give; the change's current step when left out."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "brief_line",
+          "change",
+          "step",
+          "actor",
+          "brief"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "brief_line": {
+            "type": "string",
+            "description": "`board-brief: /changes/<name>`, the brief's first line."
+          },
+          "change": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "brief": {
+            "type": "string",
+            "description": "The whole brief, which starts with brief_line."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "next",
+      "description": "Move a change to its workflow's next step, or past the last one to done, adding a note made at the step it leaves and any links. --to moves it to a named step, done or dropped; --stay adds the note or links and leaves the step as it is. Refused when --to names no step, when the change is done or dropped, or when another move wrote the change first.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "change"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string",
+            "format": "board-path",
+            "description": "The change, such as /changes/fix-sync."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The step to move to, or done or dropped; the next step when left out."
+          },
+          "stay": {
+            "type": "boolean",
+            "default": false,
+            "description": "Add the note and links and stay at the current step."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A note made at the current step, such as what was done or who holds it."
+          },
+          "link": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A link to record, as `<key>=<value>` with a key such as `branch` or `pr`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "change",
+          "from",
+          "step",
+          "actor"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "The step the change was at."
+          },
+          "step": {
+            "type": "string",
+            "description": "The step it is at now, done or dropped."
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who acts on the step it is at now; null when done or dropped."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "env": [
+        "BOARD_SESSION",
+        "CLAUDE_CODE_HOST_SESSION_ID"
+      ],
+      "_meta": {
+        "writes": [
+          "changes/change/v3"
+        ]
+      }
+    },
+    {
+      "name": "list",
+      "description": "The open changes, each with its step, who acts on it and the latest note at that step; with --context, only those whose task sits under the context or references it. With --workflows, the workflows instead, with --context only those whose applies_to names the context or that are stored under it, the execute one marked: the board's own first, then a mounted board's, then the repository's own. A change or workflow that its schema refuses is left out and named in warnings.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "type": "string",
+            "format": "board-path",
+            "description": "A project, repository mount or other record to list for."
+          },
+          "workflows": {
+            "type": "boolean",
+            "default": false,
+            "description": "List workflows in place of changes."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "changes",
+          "workflows",
+          "warnings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "The open changes; null with --workflows.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "title",
+                "workflow",
+                "task",
+                "step",
+                "actor",
+                "holder"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "workflow": {
+                  "type": "string"
+                },
+                "task": {
+                  "type": "string"
+                },
+                "step": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Who acts on the step; null when the workflow no longer has it."
+                },
+                "holder": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "The latest note at the current step, which names who holds it; null when none.",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "by",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "workflows": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "The workflows; null without --workflows.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "title",
+                "steps",
+                "execute"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "execute": {
+                  "type": "boolean",
+                  "description": "Whether it is the execute workflow: with --context the first by precedence that sets execute, else its own execute."
+                }
+              }
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "description": "Each change or workflow left out because its schema refuses it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "message"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "programs": {
+    "refs": {
+      "program": "board",
+      "args": [
+        "refs",
+        "--missing",
+        "--json",
+        "--limit",
+        "1",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    }
+  }
+}

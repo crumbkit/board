@@ -4,12 +4,15 @@
 //! `/suites/board-speed-ci` (docs/architecture/performance/budgets.md,
 //! Command budgets). It only reports.
 
+use std::fs::Permissions;
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use board_model::{LogicalPath, PluginName};
 use board_ops::{Board, Expect, Plugins};
-use board_plugin::Target;
+use board_plugin::{Environment, Target};
 use serde_json::{Value, json};
 
 use super::{BenchError, failed, sample};
@@ -21,7 +24,7 @@ const RUNS: usize = 10;
 /// The open changes the generated board holds.
 pub(crate) const CHANGES: usize = 100;
 /// The plugins the hot rows call, which bench enables on the generated board.
-const PLUGINS: [&str; 5] = ["tasks", "plans", "rules", "changes", "runs"];
+const PLUGINS: [&str; 5] = ["tasks", "plans", "rules", "workflow", "runs"];
 /// The header of budgets.md's Command budgets table.
 const HEADER: &str = "| Command | Budget (p90) | Budget (median) | Session start |";
 
@@ -127,20 +130,26 @@ pub(crate) fn budgets(docs: &str) -> Result<Vec<Budget>, BenchError> {
         .collect()
 }
 
-/// The shipped development flow, which each generated change follows.
-const FLOW: &str = include_str!("../../../crates/board-plugin-changes/flows/development.json");
-
-/// The open changes a generated board holds, in the development flow's
-/// plan phase, and the flow, as files beside its records.
+/// The open changes a generated board holds, each at the first step of
+/// one workflow, and the workflow, as files beside its records.
 pub(crate) fn changes() -> Vec<(String, String)> {
-    let flow = ("flows/development.json".to_owned(), FLOW.to_owned());
+    let workflow = json!({"$type": "workflow/workflow/v1", "title": "Development",
+    "steps": [
+        {"name": "plan", "actor": "agent", "brief": "Plan {task}."},
+        {"name": "build", "actor": "agent", "brief": "Build {change}."},
+    ]});
+    let workflow = (
+        "workflows/development.json".to_owned(),
+        workflow.to_string(),
+    );
     (0..CHANGES)
         .map(|change| {
-            let record = json!({"$type": "changes/change/v2", "title": format!("Change {change}"),
-                "phase": "plan", "flow": "/flows/development"});
+            let record = json!({"$type": "changes/change/v3", "title": format!("Change {change}"),
+                "workflow": "/workflows/development", "task": TASK,
+                "step": "plan", "started": "2026-12-05T00:00:00Z"});
             (format!("changes/c{change}.json"), record.to_string())
         })
-        .chain([flow])
+        .chain([workflow])
         .collect()
 }
 
@@ -165,26 +174,32 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
     Ok(())
 }
 
-/// What each capability row calls with. `changes.attach` attaches a task
-/// to `/changes/c1`, not `/changes/c0`, which the next, brief and advance
-/// rows read, and [`timing_order`] times it after every other row, so
-/// attaching never changes what another row times.
-fn input(command: &str) -> &'static str {
+/// What each capability row calls with. Every row reads, so the board each
+/// row times is the one the bench generated.
+fn input(command: &str) -> Value {
     match command {
-        "changes.attach" => r#"{"path": "/changes/c1", "task": "/todo/tasks/t0.md"}"#,
-        "rules.check" => r#"{"path": "/"}"#,
-        "rules.for-path" => r#"{"path": "/todo/tasks/t0.md"}"#,
-        "tasks.available" => r#"{"repo": "/"}"#,
-        "changes.next" | "changes.brief" | "changes.advance" => r#"{"path": "/changes/c0"}"#,
-        _ => "{}",
+        "rules.for-path" => json!({"path": TASK}),
+        "tasks.available" => json!({"repo": "/"}),
+        "workflow.brief" => json!({"change": "/changes/c0"}),
+        _ => json!({}),
     }
 }
 
-/// The refusal a row's run ends with once its work is done: an advance
-/// whose gate is unmet has read the change and checked every gate, as
-/// most advances in use do, and writes nothing, so every run is the same.
-fn finished(command: &str, code: &str) -> bool {
-    command == "changes.advance" && code == "changes::gate::unmet"
+/// The task whose rules `rules.for-path` is asked for.
+const TASK: &str = "/todo/tasks/t0.md";
+
+/// An executable that stands in for the `board` that `rules.for-path` runs,
+/// since the bench builds none. It answers `board get --json --fields
+/// location` of [`TASK`], so that row's times hold the start of a process
+/// and leave out what Board's own `get` takes, which the `get` row times.
+fn stand_in() -> std::io::Result<tempfile::TempPath> {
+    let location = json!({"display": TASK, "path": TASK.trim_start_matches('/')});
+    let report = json!({"data": [{"location": location}], "failures": []});
+    let mut file = tempfile::Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempfile()?;
+    write!(file, "#!/bin/sh\necho '{report}'\n")?;
+    Ok(file.into_temp_path())
 }
 
 /// Times each of `budgets` on the board at `root`, with its index in a new
@@ -196,8 +211,13 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
         .check(None, Some(warm.path()))
         .map_err(|error| failed(&error))?;
     let (sample, _) = sample(&checked)?;
+    let stand_in = stand_in().map_err(|error| failed(&error))?;
     let plugins = Plugins {
         cache: Some(warm.path()),
+        environment: Environment {
+            binary: Some(stand_in.as_os_str().to_owned()),
+            ..Environment::default()
+        },
         ..Plugins::default()
     };
     let mut puts = 0_usize;
@@ -227,23 +247,14 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             }
             capability => {
                 let target: Target = capability.parse().map_err(|e| format!("{e}"))?;
-                match board.call(&target, input(capability).as_bytes(), &plugins) {
-                    Ok(_) => Ok(()),
-                    Err(error) => {
-                        let code = error.refusal().code.as_str().to_owned();
-                        if finished(capability, &code) {
-                            Ok(())
-                        } else {
-                            Err(code)
-                        }
-                    }
-                }
+                (board.call(&target, input(capability).to_string().as_bytes(), &plugins))
+                    .map(drop)
+                    .map_err(|error| error.refusal().code.as_str().to_owned())
             }
         }
     };
-    let mut rows: Vec<Option<Row>> = budgets.iter().map(|_| None).collect();
-    for index in timing_order(budgets) {
-        let budget = &budgets[index];
+    let mut rows = Vec::with_capacity(budgets.len());
+    for budget in budgets {
         let timed = once(&budget.command).and_then(|()| {
             let mut times = Vec::with_capacity(RUNS);
             for _ in 0..RUNS {
@@ -254,24 +265,12 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             times.sort();
             Ok((percentile(&times, 50), percentile(&times, 90)))
         });
-        rows[index] = Some(Row {
+        rows.push(Row {
             budget: budget.clone(),
             timed,
         });
     }
-    Ok(rows.into_iter().flatten().collect())
-}
-
-/// The rows that write to the generated board.
-const WRITES: [&str; 1] = ["changes.attach"];
-
-/// The indexes of `budgets` in the order [`run`] times them: the table's
-/// order, with each row in [`WRITES`] moved after every other row, so no
-/// row reads a board that a writing row has changed.
-pub(crate) fn timing_order(budgets: &[Budget]) -> Vec<usize> {
-    let writes = |index: &usize| WRITES.contains(&budgets[*index].command.as_str());
-    let (written, read): (Vec<usize>, Vec<usize>) = (0..budgets.len()).partition(writes);
-    read.into_iter().chain(written).collect()
+    Ok(rows)
 }
 
 /// The `percent`th percentile of sorted `times` by nearest rank.

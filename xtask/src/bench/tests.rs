@@ -301,7 +301,7 @@ const COMMANDS: &str = "## Command budgets
 | Command | Budget (p90) | Budget (median) | Session start |
 | --- | --- | --- | --- |
 | `get` | 25 ms | - | no |
-| `changes.next` | 10,000 ms | 2,000 ms | no |
+| `workflow.brief` | 10,000 ms | 2,000 ms | no |
 
 A session-start command whose run is killed counts as far too slow.
 ";
@@ -317,7 +317,7 @@ fn the_command_budgets_are_read_from_the_docs_table_with_their_medians() {
                 median: None,
             },
             hot::Budget {
-                command: "changes.next".to_owned(),
+                command: "workflow.brief".to_owned(),
                 p90: Duration::from_secs(10),
                 median: Some(Duration::from_secs(2)),
             },
@@ -333,7 +333,7 @@ fn the_command_budgets_are_read_from_the_docs_table_with_their_medians() {
 #[test]
 fn a_hot_row_passes_when_its_p90_and_median_are_within_their_budgets() {
     let budget = hot::Budget {
-        command: "changes.next".to_owned(),
+        command: "workflow.brief".to_owned(),
         p90: Duration::from_secs(10),
         median: Some(Duration::from_secs(2)),
     };
@@ -347,44 +347,24 @@ fn a_hot_row_passes_when_its_p90_and_median_are_within_their_budgets() {
     assert_eq!(row(1_000, 10_001).outcome(), "fail");
     let refused = hot::Row {
         budget,
-        timed: Err("changes::path::missing".to_owned()),
+        timed: Err("workflow::brief::no_change".to_owned()),
     };
     assert_eq!(refused.outcome(), "error");
 }
 
-/// The `changes.attach` row, once budgets.md gives it a budget, attaches an
-/// open task to a generated change on every run and reports its p50 and p90.
+/// The `workflow.brief` row reads a generated change's brief on every run
+/// and reports its p50 and p90.
 #[test]
-fn the_attach_row_attaches_a_task_to_a_generated_change_and_reports_its_times() {
+fn the_brief_row_reads_a_generated_changes_brief_and_reports_its_times() {
     let root = tempfile::tempdir().unwrap();
     generate(root.path(), 0, &hot::changes(), 0).unwrap();
     hot::enable(root.path()).unwrap();
     let budget = hot::Budget {
-        command: "changes.attach".to_owned(),
+        command: "workflow.brief".to_owned(),
         p90: Duration::from_secs(5),
         median: Some(Duration::from_millis(1_500)),
     };
     let rows = hot::run(root.path(), &[budget]).unwrap();
     let (p50, p90) = rows[0].timed.clone().unwrap();
     assert!(p50 <= p90 && p90 > Duration::ZERO, "{p50:?} {p90:?}");
-    let change = std::fs::read_to_string(root.path().join("changes/c1.json")).unwrap();
-    let change: serde_json::Value = serde_json::from_str(&change).unwrap();
-    assert_eq!(change["task"], "/todo/tasks/t0.md");
-}
-
-/// The rows that write, such as `changes.attach`, are timed after every
-/// other row, so a row's place in budgets.md never changes the board the
-/// rows after it read, and the rows still come back in the table's order.
-#[test]
-fn a_writing_row_is_timed_last_and_reported_in_the_table_s_order() {
-    let budget = |command: &str| hot::Budget {
-        command: command.to_owned(),
-        p90: Duration::from_secs(5),
-        median: None,
-    };
-    let budgets = [budget("changes.attach"), budget("get"), budget("query")];
-    let order: Vec<&str> = (hot::timing_order(&budgets).into_iter())
-        .map(|index| budgets[index].command.as_str())
-        .collect();
-    assert_eq!(order, ["get", "query", "changes.attach"]);
 }

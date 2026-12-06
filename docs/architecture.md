@@ -26,7 +26,8 @@ Board reads the known boards in `$XDG_CONFIG_HOME/board/config.json`
 file's directory. A missing or empty file lists none, and any other file
 that is not this shape is `board::config::invalid`. So is a `day_start`
 that is not `HH:MM`, or an `agent` that is not a list of strings. `agent`
-is the argv `changes.run` starts, which a plugin receives as
+is the argv of the model agent a plugin starts, such as `review.run`'s
+reviewer, which a plugin receives as
 `BOARD_AGENT` unless that variable is already set. Board refreshes each
 known board's index and reads the mounts in its working tree. A board
 listed under several spellings counts once. A mount

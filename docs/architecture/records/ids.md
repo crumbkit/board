@@ -55,5 +55,4 @@ plugin calls `Host::locate` to find each id's paths in the working tree.
 
 ## What is not built yet
 
-References, `changes attach`, pull-request matching, question
-dedup and `board log` still name records by path.
+References, question dedup and `board log` still name records by path.

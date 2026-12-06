@@ -29,7 +29,7 @@ pub(super) fn plugin(code: Code, fields: &Fields) -> Option<String> {
             if plugin.as_str() == "runs"
                 && matches!(capability()?.as_str(), "run" | "record") =>
         {
-            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then attach it to its change with `board changes attach --path /changes/<name> --ref <path>`".to_owned()
+            "the runs plugin reads suite runs and does not write them. Write the run as a `runs/run/v1` on stdin to `board put --new --var suite=<name>`, which prints its path, then link it from its change with `board workflow next --change /changes/<name> --stay --link run=<path>`".to_owned()
         }
         Code::PluginBadInput => format!(
             "give the input as the flags that `board call {plugin}.{0} -h` lists, or as JSON on stdin that matches the capability's `inputSchema`; `board plugin find --capability {0} --json` shows the schema",

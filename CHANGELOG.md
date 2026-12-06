@@ -172,16 +172,12 @@
   cannot tell where the call goes. Both scripts guard against sending to
   the wrong repository by mistake, not against someone who sets out to
   get around them, and the skill lists what they do not catch.
-- Board no longer enforces boundaries. The github plugin's sends, merge,
-  tag and release check no boundary and record no crossing, and their
-  outputs drop `digest`, `crossing` and the push's `binary_skipped`.
-  `github.install-hook`, `github.pre-push` and `github.covers` are gone, and
-  so is the `board-github` Claude Code mod that refused raw `git push` and
-  `gh`. `review.post` posts without a check. The rules report no longer
-  reads boundaries, so no rule gets a `body` target. The
-  `boundary/boundary/v1` and `boundary/crossing/v1` schemas are gone, along
-  with `boundary.covers`, `boundary.verify` and `boundary.record`; a board
-  that still holds such records sees them as `board::record::unknown_type`.
+- Board no longer enforces boundaries. `review.post` posts without a check,
+  and the example pre-push hook and gh wrapper replace the github plugin's
+  checks. The `boundary/boundary/v1` and `boundary/crossing/v1` schemas are
+  gone, along with `boundary.covers`, `boundary.verify` and
+  `boundary.record`; a board that still holds such records sees them as
+  `board::record::unknown_type`.
 - `.board/board.json` can list `types`: path patterns, each a SQLite GLOB
   from the board's root, with the record type the files they match get.
   A matched Markdown file is a record of its frontmatter, read whether or
@@ -194,8 +190,39 @@
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
-  capabilities from `main.star`. The boundary, prompts, projects and review
-  plugins ship this way.
+  capabilities from `main.star`. The boundary, evals, handoff, lint,
+  projects, prompts, review, rules and workflow plugins ship this way.
+- The `workflow` plugin now keeps workflows as `workflow/workflow/v1`
+  records, each a list of steps with an actor and a brief, and changes as
+  `changes/change/v3` records that move through them. `workflow.start`,
+  `workflow.brief`, `workflow.next` and `workflow.list` replace the changes
+  plugin's capabilities; there are no flows, phases, gates, land checks,
+  runs or mods. The plugin answers to its former names `changes` and
+  `github` and ships every `changes/*` and `github/*` schema unchanged, so
+  existing records still validate.
+- The `rules` plugin keeps only `rules.for-path`, which lists the
+  `rules/rule/v1` and `v2` records whose `applies_to` names a path or whose
+  GLOB `paths` match it, and names a rule with a malformed pattern in
+  `warnings`. It matches the file a path leads to through a link, and a
+  JSON file with and without `.json`. An `applies_to` that names a file
+  through a link lists the rule only when the file is asked through that
+  link. A board's rule at `/rules/<mount name>/<rest>` no longer hides the
+  mounted repository's `/rules/<rest>`, and `checker`, `show` and `shadows`
+  are gone from the output. `controls/control/v1` records apply to no path.
+  `rules.check`, `evaluate`, `for-paths`, `for-stage`, `owed`, `report` and
+  `migrate` are gone, with the rules mod.
+- The changes, github, rules and workflow Rust crates, the github plugin's
+  push, pull request, merge and CI capabilities, the board-changes,
+  board-github, board-rules and board-workflow mods, the changes skills
+  (among them `understanding-check`) and the skill workflows are removed.
+  `plans answer` no longer attaches an answer to the change its question
+  blocks. Nothing writes or refreshes `github/pull` and `github/issue`
+  records, and stored ones stay readable. Nothing moves a mount to the merged
+  commit after a merge; run `board mount update`.
+- A question that blocks a `changes/change/v3` is critical in `plans.open`
+  while the change is at a step of its workflow, and `plans.sweep` withdraws
+  it once the change is `done` or `dropped`. `plans.stale` never raises such
+  a change.
 - A shipped plugin's `plugin.json` can declare `programs`, and its starlark
   code runs each with `board.run(programs.<name>, ...)`. The code fills only
   the typed placeholders a declaration gives, no shell runs, and a misspelt

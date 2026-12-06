@@ -1,0 +1,162 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "rules",
+  "former_names": [
+    "controls"
+  ],
+  "version": "0.2.0",
+  "description": "Requirements on files kept as records in the board, and a lookup of the rules that apply to a path. Use it before you edit a file a rule may govern.",
+  "metadata": {
+    "area": "governance"
+  },
+  "types": [
+    "rules/rule/v2",
+    "rules/rule/v1",
+    "rules/source/v1",
+    "rules/group/v1",
+    "rules/report/v3",
+    "rules/report/v2",
+    "rules/report/v1",
+    "controls/control/v1",
+    "controls/source/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "for-path",
+      "description": "Every rules/rule/v1 or v2 whose applies_to names the path or one of whose paths, SQLite GLOB patterns from the root of the board that holds the rule, matches it. A path through a link is matched as the file it leads to, and a JSON file with and without its .json. A rule whose pattern is malformed is left out and named in warnings.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^/",
+            "format": "board-path",
+            "description": "The file to list the rules of, by its logical path, such as /docs/README.md; ask about a new file by the path it will have."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "rules",
+          "warnings"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "rule",
+                "requirement",
+                "purpose",
+                "summary",
+                "kind",
+                "owed_by",
+                "close"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rule": {
+                  "type": "string",
+                  "description": "The rule's path."
+                },
+                "requirement": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The rule's one-line summary; null when it has none."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "standing or obligation."
+                },
+                "owed_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The record of what left an obligation owed, by its path; null when it names none and for a standing rule."
+                },
+                "close": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "How to close an obligation; null for a standing rule."
+                }
+              }
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "rule",
+                "message"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rule": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Each rule left out because a pattern of it is malformed."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "programs": {
+    "get": {
+      "program": "board",
+      "args": [
+        "get",
+        "--json",
+        "--fields",
+        "location",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    },
+    "refs": {
+      "program": "board",
+      "args": [
+        "refs",
+        "--missing",
+        "--json",
+        "--limit",
+        "1",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    }
+  }
+}

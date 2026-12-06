@@ -44,6 +44,3 @@ mounts of one repository, and the run is refused with
 
 A repo record matches only when no mount holds the directory
 (architecture/paths/repos.md).
-
-The write guard of the changes plugin chooses no mount. It takes the mount
-the brief's change names (plugins/changes/README.md, "The write guard").
