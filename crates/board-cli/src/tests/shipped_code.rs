@@ -30,18 +30,20 @@ def race(input):
     programs: &[],
 };
 
-/// The rules plugin's code, with `table`, which gives each pattern and
-/// text pair its matcher matches.
+/// `table`, which gives each pattern and text pair that the rules plugin's
+/// matcher matches.
 static GLOBBER_CODE: Shipped = Shipped {
     plugin: "globber",
-    source: concat!(
-        include_str!("../../../../plugins/rules/main.star"),
-        "
+    source: "\
+load('glob.star', 'glob')
+
 def table(input):
-    return {'matched': [pair for pair in input['pairs'] if _glob(pair[0], pair[1])]}
-"
-    ),
-    modules: &[],
+    return {'matched': [pair for pair in input['pairs'] if glob(pair[0], pair[1])]}
+",
+    modules: &[(
+        "glob.star",
+        include_str!("../../../../plugins/rules/glob.star"),
+    )],
     summary: "The rules plugin's matcher.",
     capabilities: &["table"],
     types: &[],

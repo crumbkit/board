@@ -16,7 +16,7 @@ pub(super) enum Kind {
 use Kind::{Local, UntilAdopted};
 
 #[rustfmt::skip]
-pub(super) const UNSHARED: [(&str, &str, Kind, &str); 136] = [
+pub(super) const UNSHARED: [(&str, &str, Kind, &str); 137] = [
     // This repository's board's copies of the rules plugin's schemas.
     (".board/controls/control/v1", "/rule/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version rule compiles"),
     (".board/rules/report/v1", "/rules/-/checker/capture", Local, "a regular expression in the syntax of Rust's regex crate, which only a version checker compiles"),

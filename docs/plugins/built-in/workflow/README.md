@@ -26,7 +26,7 @@ what each records and offers.
 ## Rules
 
 - `for-path` reads every `rules/rule/v2` and `v1` with `board.records` and
-  matches each rule's `paths` with a port of SQLite's GLOB in `main.star`.
+  matches each rule's `paths` with a port of SQLite's GLOB in `glob.star`.
   `crates/board-cli/src/tests/shipped_code.rs` compares it with SQLite on
   every pattern of up to three characters over the GLOB metacharacters, and
   on curated patterns, against short texts.

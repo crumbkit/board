@@ -4,6 +4,9 @@
 //! `/suites/board-speed-ci` (docs/architecture/performance/budgets.md,
 //! Command budgets). It only reports.
 
+use std::fs::Permissions;
+use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -12,7 +15,7 @@ use board_ops::{Board, Expect, Plugins};
 use board_plugin::{Environment, Target};
 use serde_json::{Value, json};
 
-use super::{BenchError, against, failed, sample};
+use super::{BenchError, failed, sample};
 
 /// The suite each run is a run of.
 pub(crate) const SUITE: &str = "/suites/board-speed-ci";
@@ -142,7 +145,7 @@ pub(crate) fn changes() -> Vec<(String, String)> {
     (0..CHANGES)
         .map(|change| {
             let record = json!({"$type": "changes/change/v3", "title": format!("Change {change}"),
-                "workflow": "/workflows/development", "task": "/todo/tasks/t0.md",
+                "workflow": "/workflows/development", "task": TASK,
                 "step": "plan", "started": "2026-12-05T00:00:00Z"});
             (format!("changes/c{change}.json"), record.to_string())
         })
@@ -173,33 +176,30 @@ pub(crate) fn enable(root: &Path) -> Result<(), BenchError> {
 
 /// What each capability row calls with. Every row reads, so the board each
 /// row times is the one the bench generated.
-fn input(command: &str) -> &'static str {
+fn input(command: &str) -> Value {
     match command {
-        FOR_PATH => r#"{"path": "/todo/tasks/t0.md"}"#,
-        "tasks.available" => r#"{"repo": "/"}"#,
-        "workflow.brief" => r#"{"change": "/changes/c0"}"#,
-        _ => "{}",
+        "rules.for-path" => json!({"path": TASK}),
+        "tasks.available" => json!({"repo": "/"}),
+        "workflow.brief" => json!({"change": "/changes/c0"}),
+        _ => json!({}),
     }
 }
 
-/// The capability that runs the running Board's `get` and `refs`.
-const FOR_PATH: &str = "rules.for-path";
+/// The task whose rules `rules.for-path` is asked for.
+const TASK: &str = "/todo/tasks/t0.md";
 
-/// What the plugins run with: for [`FOR_PATH`], a release `board` it builds
-/// from this workspace, keeping its index under `cache`, and nothing when
-/// no row needs one.
-fn environment(budgets: &[Budget], cache: &Path) -> Result<Environment, BenchError> {
-    if !budgets.iter().any(|budget| budget.command == FOR_PATH) {
-        return Ok(Environment::default());
-    }
-    let binary = against::build(Path::new(crate::ROOT))?;
-    let binary = std::path::absolute(binary).map_err(|error| failed(&error))?;
-    Ok(Environment {
-        binary: Some(binary.into()),
-        cache: Some(cache.into()),
-        config: Some(cache.into()),
-        ..Environment::default()
-    })
+/// An executable that stands in for the `board` that `rules.for-path` runs,
+/// since the bench builds none. It answers `board get --json --fields
+/// location` of [`TASK`], so that row's times hold the start of a process
+/// and leave out what Board's own `get` takes, which the `get` row times.
+fn stand_in() -> std::io::Result<tempfile::TempPath> {
+    let location = json!({"display": TASK, "path": TASK.trim_start_matches('/')});
+    let report = json!({"data": [{"location": location}], "failures": []});
+    let mut file = tempfile::Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempfile()?;
+    write!(file, "#!/bin/sh\necho '{report}'\n")?;
+    Ok(file.into_temp_path())
 }
 
 /// Times each of `budgets` on the board at `root`, with its index in a new
@@ -211,9 +211,13 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
         .check(None, Some(warm.path()))
         .map_err(|error| failed(&error))?;
     let (sample, _) = sample(&checked)?;
+    let stand_in = stand_in().map_err(|error| failed(&error))?;
     let plugins = Plugins {
         cache: Some(warm.path()),
-        environment: environment(budgets, warm.path())?,
+        environment: Environment {
+            binary: Some(stand_in.as_os_str().to_owned()),
+            ..Environment::default()
+        },
         ..Plugins::default()
     };
     let mut puts = 0_usize;
@@ -243,7 +247,7 @@ pub(crate) fn run(root: &Path, budgets: &[Budget]) -> Result<Vec<Row>, BenchErro
             }
             capability => {
                 let target: Target = capability.parse().map_err(|e| format!("{e}"))?;
-                (board.call(&target, input(capability).as_bytes(), &plugins))
+                (board.call(&target, input(capability).to_string().as_bytes(), &plugins))
                     .map(drop)
                     .map_err(|error| error.refusal().code.as_str().to_owned())
             }
