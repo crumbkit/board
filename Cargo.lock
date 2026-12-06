@@ -208,6 +208,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-general-category",
 ]
 
 [[package]]
@@ -419,21 +420,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-prompts"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-repos",
- "regex",
- "schemars",
- "serde",
- "serde_json",
- "unicode-general-category",
-]
-
-[[package]]
 name = "board-plugin-review"
 version = "0.0.0"
 dependencies = [
@@ -541,7 +527,6 @@ dependencies = [
  "board-plugin-handoff",
  "board-plugin-plans",
  "board-plugin-projects",
- "board-plugin-prompts",
  "board-plugin-review",
  "board-plugin-rules",
  "board-plugin-runs",
