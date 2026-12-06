@@ -2,7 +2,7 @@
 # record under its folder, and every record anywhere whose references name
 # it. `list` counts these and `show` lists them.
 
-load("read.star", "TASK", "TREE_CODES", "logical", "walk")
+load("read.star", "TASK", "TASK_V2", "TREE_CODES", "logical", "walk")
 
 QUESTIONS = ["plans/question/v1", "plans/question/v2"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
@@ -21,13 +21,15 @@ def utc(value):
     return time.utc(at) if at != None else None
 
 def scan():
-    """What every project's sections read once: each v3 task with its
-    children by title, and each question that an answer names."""
+    """What every project's sections read once: each task of either format
+    with its children by title, and each question that an answer names."""
     tasks = {}
-    for row in board.records(type = TASK):
+    for row in board.records(type = TASK) + [row for row in board.records(type = TASK_V2) if reads_v2(row)]:
         body = row["body"] if type(row["body"]) == "dict" else {}
         parent = text(body, "parent")
         tasks[row["path"]] = {
+            "type": row["type"],
+            "board": row["board"],
             "title": text(body, "title"),
             "status": text(body, "status"),
             "owner": body.get("owner") if type(body.get("owner")) == "dict" else None,
@@ -35,6 +37,11 @@ def scan():
             "parent": logical(row["board"], parent) if parent != None else None,
             "code": unread(row),
         }
+    # A v2 task's parent in another board is not followed.
+    for task in tasks.values():
+        above = tasks.get(task["parent"])
+        if task["type"] == TASK_V2 and above != None and above["board"] != task["board"]:
+            task["parent"] = None
     children = {}
     for path in sorted(tasks, key = lambda each: (tasks[each]["title"] or "", each)):
         parent = tasks[path]["parent"]
@@ -47,6 +54,11 @@ def scan():
             if question != None:
                 answered[logical(row["board"], question)] = True
     return {"tasks": tasks, "children": children, "answered": answered}
+
+def reads_v2(row):
+    """Whether the trees hold the v2 task `row`, as the tasks plugin reads
+    one: a Markdown file under a `tasks/` folder that Board reads whole."""
+    return row["path"].endswith(".md") and "/tasks/" in row["path"] and unread(row) == None
 
 def task_row(tasks, path, depth, parent):
     task = tasks[path]
@@ -137,7 +149,7 @@ def gather(scanned, held):
             found[path]["pointers"] = incoming["pointers"]
             continue
         if path in scanned["tasks"]:
-            found[path] = {"type": TASK, "body": None, "pointers": incoming["pointers"], "member": False, "code": None}
+            found[path] = {"type": scanned["tasks"][path]["type"], "body": None, "pointers": incoming["pointers"], "member": False, "code": None}
             continue
         record = board.get(path)
         found[path] = {

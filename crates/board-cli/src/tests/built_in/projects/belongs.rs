@@ -1,7 +1,8 @@
 //! What belongs to a project beyond the root tasks it lists: a record under
 //! its folder, and a record anywhere whose references name it. `show` puts
 //! such a task in `tasks` with its subtree, and any other such record in
-//! `records` with the pointers that name the project.
+//! `records` with the pointers that name the project. The trees hold v2
+//! tasks as well as v3 ones.
 
 use super::*;
 
@@ -204,6 +205,163 @@ fn a_record_under_the_folder_that_board_cannot_read_carries_its_code_a_sound_one
     );
     assert!(
         rows.contains(&("/projects/home/decisions/sound", false)),
+        "{output}"
+    );
+}
+
+/// A `tasks/task/v2` task titled `title` with `status` and `fields`.
+fn v2_task(title: &str, status: &str, fields: &Value) -> String {
+    task(title, status, fields).replacen("tasks/task/v3", "tasks/task/v2", 1)
+}
+
+#[test]
+fn v2_tasks_below_a_v3_root_are_shown_and_counted_by_their_status_whatever_their_kind() {
+    let boards = Boards::new();
+    let under = |parent: &str| json!({ "parent": parent });
+    let ship = under("/tasks/ship.md");
+    boards
+        .personal
+        .write("tasks/a.md", &v2_task("A open", "open", &ship))
+        .write("tasks/b.md", &v2_task("B done", "done", &ship))
+        .write("tasks/c.md", &v2_task("C dropped", "dropped", &ship))
+        .write("tasks/c1.md", &task("New", "done", &under("/tasks/c.md")))
+        .write(
+            "tasks/d.md",
+            &v2_task(
+                "D project",
+                "open",
+                &json!({"parent": "/tasks/ship.md", "kind": "project", "due": "2026-10-09",
+                    "owner": {"person": "ana"}}),
+            ),
+        )
+        .write(
+            "tasks/d1.md",
+            &v2_task("Old", "open", &under("/tasks/d.md")),
+        );
+    let row = |path: &str, depth: u64, status: &str| (path.to_owned(), depth, status.to_owned());
+    assert_eq!(
+        boards.tasks(),
+        [
+            row("/tasks/ship.md", 0, "open"),
+            row("/tasks/a.md", 1, "open"),
+            row("/tasks/b.md", 1, "done"),
+            row("/tasks/c.md", 1, "dropped"),
+            row("/tasks/c1.md", 2, "done"),
+            row("/tasks/d.md", 1, "open"),
+            row("/tasks/d1.md", 2, "open"),
+            row("/tasks/ship-list.md", 1, "open"),
+            row("/tasks/ship-show.md", 1, "done"),
+            row("/tasks/track.md", 0, "open"),
+        ]
+    );
+    let shown = boards.board();
+    // A v2 task's schema refuses a v3 parent, which leaves the task whole.
+    assert_eq!(
+        boards.checked("/tasks/d.md")["/tasks/d.md"].as_deref(),
+        Some("board::ref::wrong_type")
+    );
+    assert_eq!(
+        shown["tasks"][5],
+        json!({"path": "/tasks/d.md", "title": "D project", "status": "open", "depth": 1,
+            "parent": "/tasks/ship.md", "code": null, "claimed_by": {"person": "ana"},
+            "due": "2026-10-09"})
+    );
+    let listed = boards.listed("/projects/board.md");
+    for counts in [&shown["counts"], &listed["counts"]] {
+        assert_eq!(
+            (
+                &counts["tasks"],
+                &counts["tasks_open"],
+                &counts["tasks_done"]
+            ),
+            (&json!(2), &json!(6), &json!(3)),
+            "{counts}"
+        );
+    }
+    let home = boards.call("show", &json!({"path": "/projects/home.md"}));
+    assert_eq!(home["children"][0]["path"], "/projects/board.md");
+    assert_eq!(home["children"][0]["tasks_open"], 6, "{home}");
+}
+
+#[test]
+fn a_v2_task_that_fails_its_schema_or_is_a_json_record_is_left_out_and_its_sound_twin_is_counted() {
+    let boards = Boards::new();
+    let ship = json!({"parent": "/tasks/ship.md"});
+    let json_task = json!({"$type": "tasks/task/v2", "title": "JSON", "status": "open",
+        "parent": "/tasks/ship.md"});
+    boards
+        .personal
+        .write(
+            "tasks/broken.md",
+            &v2_task(
+                "Broken",
+                "open",
+                &json!({"parent": "/tasks/ship.md", "due": "soon"}),
+            ),
+        )
+        .write("tasks/json.json", &json_task.to_string())
+        .write("tasks/sound.md", &v2_task("Sound", "open", &ship));
+    let paths: Vec<String> = task_rows(&boards).into_iter().map(|row| row.0).collect();
+    assert_eq!(
+        paths,
+        [
+            "/tasks/ship.md",
+            "/tasks/ship-list.md",
+            "/tasks/ship-show.md",
+            "/tasks/sound.md",
+            "/tasks/track.md",
+        ]
+    );
+    assert_eq!(
+        boards.listed("/projects/board.md")["counts"]["tasks_open"],
+        4
+    );
+}
+
+#[test]
+fn a_v2_task_is_placed_below_a_parent_in_its_own_board_and_not_below_one_in_another() {
+    let boards = Boards::new();
+    boards.far_at(&[
+        ("tasks/release.md", task("Release", "open", &json!({}))),
+        (
+            "tasks/near.md",
+            v2_task("Near", "open", &json!({"parent": "/tasks/release.md"})),
+        ),
+        (
+            "projects/team.md",
+            project("Team", "active", &json!({"tasks": ["/tasks/release.md"]})),
+        ),
+    ]);
+    boards.personal.write(
+        "tasks/across.md",
+        &v2_task("Across", "open", &json!({ "parent": FAR })),
+    );
+    let team = boards.call("show", &json!({"path": "/repos/notes/projects/team.md"}));
+    let paths: Vec<&Value> = (team["tasks"].as_array().unwrap().iter())
+        .map(|row| &row["path"])
+        .collect();
+    assert_eq!(paths, [FAR, "/repos/notes/tasks/near.md"], "{team}");
+}
+
+#[test]
+fn a_v2_task_that_names_the_project_stays_among_its_records_and_its_v3_twin_starts_a_tree() {
+    let boards = Boards::new();
+    let brief = json!({"brief": "/projects/board.md"});
+    boards
+        .personal
+        .write("tasks/old.md", &v2_task("Old", "open", &brief))
+        .write("tasks/new.md", &task("New", "open", &brief));
+    let rows = task_rows(&boards);
+    assert!(rows.contains(&("/tasks/new.md".to_owned(), 0)), "{rows:?}");
+    assert!(!rows.iter().any(|row| row.0 == "/tasks/old.md"), "{rows:?}");
+    let output = boards.board();
+    let records: Vec<&Value> = (output["records"].as_array().unwrap().iter())
+        .filter(|row| row["path"].as_str().unwrap().starts_with("/tasks/"))
+        .collect();
+    assert_eq!(
+        records,
+        [&json!({"path": "/tasks/old.md", "type": "tasks/task/v2",
+            "pointers": ["/brief"], "code": null})],
         "{output}"
     );
 }

@@ -24,11 +24,12 @@ holds no path into another board. A repository is named by its
 ## Reading through records
 
 The plugin reads only through the Starlark builtins. `list` and `show`
-read every project with one `board.records`, every `tasks/task/v3` task
-with another, and every answer with one per answer type, and build the
-task trees from each task's `parent`, children by title. For each project
-they read its folder with `board.records(under = ...)` and the records
-that name it with `board.refs`. A records row's `board` turns the paths a
+read every project with one `board.records`, every task with one for each
+of `tasks/task/v3` and `tasks/task/v2`, and every answer with one per
+answer type, and build the task trees from each task's `parent`, children
+by title. For each project they read its folder with
+`board.records(under = ...)` and the records that name it with
+`board.refs`. A records row's `board` turns the paths a
 mounted board's record stores into logical paths in this board, and a
 reference's `code` marks a root task whose reference is broken.
 
