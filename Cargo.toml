@@ -10,12 +10,10 @@ members = [
     "crates/board-plugin-boundary",
     "crates/board-plugin-changes",
     "crates/board-plugin-runtime",
-    "crates/board-plugin-evals",
     "crates/board-plugin-github",
     "crates/board-plugin-handoff",
     "crates/board-plugin-plans",
     "crates/board-plugin-projects",
-    "crates/board-plugin-prompts",
     "crates/board-plugin-review",
     "crates/board-plugin-rules",
     "crates/board-plugin-runs",
@@ -57,12 +55,10 @@ board-plugin-autosync = { path = "crates/board-plugin-autosync", version = "0.0.
 board-plugin-boundary = { path = "crates/board-plugin-boundary", version = "0.0.0" }
 board-plugin-changes = { path = "crates/board-plugin-changes", version = "0.0.0" }
 board-plugin-runtime = { path = "crates/board-plugin-runtime", version = "0.0.0" }
-board-plugin-evals = { path = "crates/board-plugin-evals", version = "0.0.0" }
 board-plugin-github = { path = "crates/board-plugin-github", version = "0.0.0" }
 board-plugin-handoff = { path = "crates/board-plugin-handoff", version = "0.0.0" }
 board-plugin-plans = { path = "crates/board-plugin-plans", version = "0.0.0" }
 board-plugin-projects = { path = "crates/board-plugin-projects", version = "0.0.0" }
-board-plugin-prompts = { path = "crates/board-plugin-prompts", version = "0.0.0" }
 board-plugin-review = { path = "crates/board-plugin-review", version = "0.0.0" }
 board-plugin-rules = { path = "crates/board-plugin-rules", version = "0.0.0" }
 board-plugin-runs = { path = "crates/board-plugin-runs", version = "0.0.0" }

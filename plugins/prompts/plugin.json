@@ -1,0 +1,221 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "prompts",
+  "version": "0.2.0",
+  "description": "Renders a stored prompt, a Markdown record that starts one piece of work, with its input values. Use it when the person names a prompt to start or asks which prompts there are.",
+  "metadata": {
+    "area": "planning"
+  },
+  "types": [
+    "prompts/prompt/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "get",
+      "description": "Read one prompt in the board's own tree and render its body and runs_in with the input values given on stdin.",
+      "inputSchema": {
+        "$defs": {
+          "InClone": {
+            "additionalProperties": false,
+            "description": "Work that starts in a clone of the GitHub repository whose remote is `remote`.",
+            "properties": {
+              "remote": {
+                "description": "owner/name, or an input such as {repo}.",
+                "pattern": "^(\\{[a-z][a-z0-9_]{0,31}\\}|[^/\\s]+/[^/\\s]+)$",
+                "title": "Remote",
+                "type": "string"
+              }
+            },
+            "required": [
+              "remote"
+            ],
+            "title": "InClone",
+            "type": "object"
+          },
+          "InDirectory": {
+            "additionalProperties": false,
+            "description": "Work that starts in a directory that is not one repository.",
+            "properties": {
+              "directory": {
+                "description": "An absolute path, a path starting ~/, or an input alone or followed by /.",
+                "pattern": "^((/|~/).*|\\{[a-z][a-z0-9_]{0,31}\\}(/.*)?)$",
+                "title": "Directory",
+                "type": "string"
+              }
+            },
+            "required": [
+              "directory"
+            ],
+            "title": "InDirectory",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The prompt to render, and its input values.",
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The value of each input by its name. Board reads stdin only when no flag is given, so give the whole input as JSON on stdin: {\"path\": \"/prompts/review-pr.md\", \"inputs\": {\"pr\": \"2140\"}}.",
+            "type": "object"
+          },
+          "path": {
+            "description": "The prompt's path in the board, such as /prompts/review-pr.md.",
+            "pattern": "^/.*\\.md$",
+            "type": "string"
+          },
+          "runs_in": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/InClone"
+              },
+              {
+                "$ref": "#/$defs/InDirectory"
+              }
+            ],
+            "description": "Where the work starts, in place of the prompt's own runs_in; rendered with the inputs and checked the same way."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "GetInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The rendered prompt.\n\n`blob` is the git blob id of its file. `unused_inputs` lists the declared\ninputs its body never names.",
+        "properties": {
+          "blob": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "runs_in": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unused_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "purpose",
+          "runs_in",
+          "text",
+          "blob",
+          "unused_inputs"
+        ],
+        "title": "GetOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
+    },
+    {
+      "name": "list",
+      "description": "List the prompts in the board's own tree by title.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "Nothing: list takes no input.",
+        "properties": {},
+        "title": "ListInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ListedPrompt": {
+            "additionalProperties": false,
+            "description": "A prompt as written: where it is, what it is for, where it runs and the inputs it takes.",
+            "properties": {
+              "inputs": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "path": {
+                "type": "string"
+              },
+              "purpose": {
+                "type": "string"
+              },
+              "runs_in": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "title",
+              "purpose",
+              "runs_in",
+              "inputs"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "At most 100 prompts in the board's own tree, by title, and how many there are.\n\n`degraded` counts the records under a `prompts/` directory that `board check`\nmarks degraded for any code but a broken link (`board::ref::dangling`,\n`board::ref::unreadable`, `board::ref::wrong_type` or\n`board::ref::through_mount`): an invalid prompt, or a record that names an\nunknown type. Plain Markdown, such as an eval's evidence, is not counted.",
+        "properties": {
+          "degraded": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/$defs/ListedPrompt"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompts",
+          "total",
+          "degraded"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
+    }
+  ]
+}

@@ -1,6 +1,5 @@
-//! The schemas prompts ships, as `board plugin enable` writes them and
-//! `board check` reads prompts with them. These were `test_schema.py` and
-//! the enabling test of `test_manifest.py`.
+//! The schema prompts ships, as `board plugin enable` writes it and
+//! `board check` reads prompts with it.
 
 use super::*;
 
@@ -16,8 +15,11 @@ fn board_lists_the_plugin_as_enabled_and_enabling_wrote_the_schemas_it_ships() {
         (&listed["status"], &listed["enabled"], &listed["offers"]),
         (&json!("ok"), &json!(true), &json!(["get", "list"]))
     );
-    for (path, text) in shipped("prompts") {
-        assert_eq!(unstamped(&board.read(&path)), text, "{path}");
+    let schemas = shipped("prompts");
+    let paths: Vec<&str> = schemas.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, [".board/types/prompts/prompt/v1.schema.json"]);
+    for (path, text) in &schemas {
+        assert_eq!(&unstamped(&board.read(path)), text, "{path}");
     }
 }
 
@@ -193,34 +195,5 @@ fn a_directory_starting_with_an_input_is_the_input_alone_or_followed_by_a_slash(
             ("/prompts/glued.md", Some("board::record::invalid")),
             ("/prompts/under.md", None),
         ])
-    );
-}
-
-/// `board check`'s code for a list of marked repos holding `at` under
-/// `field`; none when it is valid.
-fn marks_code(board: &Board, field: &str, at: &str) -> Option<String> {
-    let marks = json!({"$type": "prompts/repos/v1", field: [at]});
-    board.write("prompts/repos.json", &marks.to_string());
-    board.checked("/prompts/")["/prompts/repos"].clone()
-}
-
-#[test]
-fn the_list_of_marked_repos_references_mounts_and_refuses_a_path_that_is_not_a_reference() {
-    let board = board();
-    mounted(
-        &board,
-        "notes",
-        &[("prompts/a.md", prompt("Notes", "", &json!({})))],
-        false,
-        true,
-    );
-    assert_eq!(marks_code(&board, "mounts", "/repos/notes"), None);
-    assert_eq!(
-        marks_code(&board, "mounts", "repos/notes").as_deref(),
-        Some("board::ref::malformed")
-    );
-    assert_eq!(
-        marks_code(&board, "repos", "/repos/notes").as_deref(),
-        Some("board::record::invalid")
     );
 }

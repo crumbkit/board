@@ -288,7 +288,7 @@ mod tests {
             known: Some(Known::Columns(BTreeMap::new())),
             ..tables.clone()
         };
-        let call = ["offered", "plugins", "stderr"].map(str::to_owned);
+        let call = ["needed", "needed_by", "offered", "plugins", "stderr"].map(str::to_owned);
         let keys = |fields: &Fields| fields.json().into_iter().map(|(key, _)| key);
         keys(&tables).chain(keys(&columns)).chain(call).collect()
     }

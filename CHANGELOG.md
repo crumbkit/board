@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- The prompts plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/prompts/`, and reads prompts only from the board's own tree.
+  `prompts.get` refuses a prompt in a mount, or reached through one, with
+  `prompts::prompt::outside_scope`, and no longer returns `repo` or
+  `source`. `prompts.list` takes no `--repo` or `--remote`, lists the
+  board's prompts by title, and no longer returns `repos`,
+  `origin_unread` or each prompt's `repo`. The `prompts/repos/v1` type,
+  which let a board admit a mount's prompts, is gone; no board held one.
+  A message shows a value as JSON where it showed it as Python would.
+  `list` no longer counts a file under `prompts/` whose frontmatter does
+  not parse, since it is no record; `board check` still reports it.
+- The evals plugin ships as the folder `plugins/evals/`, with its
+  capabilities in starlark, and its Rust crate is gone. `evals.about` and
+  `evals.open` answer as before, with the same input and output and the same
+  `evals/eval/v1` schema, so stored evals stay valid. A subject now matches
+  ignoring the case of every letter, so `/topics/äpfel` finds an eval
+  naming `/topics/Äpfel`; before, only ASCII letters folded. `evals.migrate`
+  is removed, since no board holds an eval left to migrate; a call of it is
+  refused with `board::plugin::no_capability`. The plugin's manifest names
+  `runs` in `needs`, so `board plugin list` warns when a board enables evals
+  without runs.
 - The board-handoff mod, at 0.1.6, tells a session to hand off when an
   account usage window reaches 97%, as the removed params value did. Since
   the params plugin went it had used its built-in 85%.
@@ -19,6 +40,15 @@
   and `board.refs` give its state. A refused add is
   `board::foreign::not_found`, `folder`, `unnamed_board` or `taken`.
   Nothing needs running in a board to use them.
+- Board refreshes a built-in plugin's schemas in a board when a release
+  changes or adds them: a call of the plugin, or a put of a record of one of
+  its types, writes each absent or stale copy, stamped with the running
+  release. A call commits the refresh alone as `Refresh the <plugin>
+  plugin's schemas`; a put adds it to its own commit. While a record in the
+  board admits only the older copy, nothing is replaced and the call
+  refuses `board::plugin::schema_differs` naming those records in
+  `fields.needed_by` and their count in `fields.needed`; editing them lets
+  the next call refresh. A copy a newer Board stamped is left.
 - A plugin can ship as a folder, `plugins/<name>/`, holding `plugin.json`,
   a schema for each type it lists, `main.star` for its capabilities, and its
   skills. Board builds in each folder whose feature is on and runs its
