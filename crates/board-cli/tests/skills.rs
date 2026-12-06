@@ -12,8 +12,6 @@ use std::process::Command;
 use board_scenario::{Item, Scenario};
 use serde_json::Value;
 
-#[path = "../build/guide.rs"]
-mod guide;
 #[path = "../build/skills.rs"]
 mod skills;
 
