@@ -10,9 +10,9 @@ use serde_json::Value;
 
 use crate::host::{Host, PluginError, Run};
 
-/// The variable that holds the argv of the agent that runs a change, as a
-/// JSON array of strings. `agent` in the known boards file gives it a
-/// default, which the variable overrides.
+/// The variable that holds the argv of a model agent for a plugin to start,
+/// as a JSON array of strings. `agent` in the known boards file gives it a
+/// default, which the variable overrides. No shipped plugin reads it.
 pub const AGENT_VARIABLE: &str = "BOARD_AGENT";
 
 /// The agent a variable names, as its argv.

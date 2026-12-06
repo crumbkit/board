@@ -77,9 +77,11 @@ plugins. [`autosync`](built-in/autosync.md), `artifacts`, `boundary`, `plans`, `
     `cache` keep a small value by content hash
     ([built-in/running.md](built-in/running.md)).
 - `board_ops::agent` starts a clean-context model agent, the argv a person
-  names in a variable, through `Host::run` in an empty directory, and
-  refuses each way it fails in the plugin's namespace, such as
-  `rules::agent::timeout`.
+  names in a variable, through `Host::run_hiding` in an empty directory. An
+  unset variable is `<plugin>::agent::not_set`, and one that holds no argv
+  is `<plugin>::agent::invalid`. `board.run` starts an agent through it and
+  reports one that fails as it reports any program
+  ([starlark.md](starlark.md), Programs).
 
 ## Registration
 
