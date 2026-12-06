@@ -1,11 +1,15 @@
 #!/bin/sh
-# An example gh wrapper that has `boundary.check` read what a gh write to
-# GitHub sends (plugins/boundary/SKILL.md). Put it in a directory ahead of
-# gh on PATH. It checks every argument, and each file or stdin a write
-# reads its text from, of `pr`, `issue`, `release` and `api` writes, then
-# runs the next gh on PATH with the same arguments. Edit it to suit: Board
-# enforces nothing.
+# An example gh wrapper that has `boundary.check` read what a gh call
+# sends to GitHub (plugins/boundary/SKILL.md). Put it in a directory ahead
+# of gh on PATH. A call on the short list of reads below runs at once.
+# Every other call counts as a write: the wrapper checks its arguments,
+# and each file or stdin they name as a body, against every GitHub
+# repository the call may reach, then runs the next gh on PATH with the
+# same arguments. It refuses a write when it cannot tell where the write
+# goes or cannot read what it sends. Edit it to suit: Board enforces
+# nothing.
 set -u
+set -f
 
 # The next gh on PATH that is not this script.
 next=
@@ -23,32 +27,61 @@ if [ -z "$next" ]; then
   exit 127
 fi
 
-# Whether this call writes: the commands below, and `api` with a method
-# other than GET or with fields or input, which make gh POST.
-command=${1:-}
-verb=${2:-}
-writes=
-case "$command $verb" in
-  "pr create" | "pr edit" | "pr comment" | "pr review" | "pr merge" | "pr close" | "pr reopen") writes=1 ;;
-  "issue create" | "issue edit" | "issue comment" | "issue close" | "issue reopen") writes=1 ;;
-  "release create" | "release edit") writes=1 ;;
-  api*)
-    previous=
-    for argument in "$@"; do
-      case $previous in
-        -X | --method) case $argument in GET | get) ;; *) writes=1 ;; esac ;;
-      esac
-      case $argument in
-        --method=GET | --method=get | -XGET | -Xget) ;;
-        --method=?* | -X?*) writes=1 ;;
-        -f | -F | -f?* | -F?* | --field | --field=* | --raw-field | --raw-field=* | --input | --input=*) writes=1 ;;
-      esac
-      previous=$argument
-    done
-    ;;
-esac
+# Whether the call is a read: the command and subcommand are the first
+# two arguments and on the list below, or the call is `api` with no
+# field or input and no method but GET. Flags before the subcommand, an
+# alias such as `pr new` and anything not listed count as writes.
+reads() {
+  case $# in 0) return 0 ;; esac
+  case $1 in help | --help) return 0 ;; esac
+  case "$1 ${2:-}" in
+    "--version " | "version ") return 0 ;;
+    "pr view" | "pr list" | "pr diff" | "pr checks" | "pr status") return 0 ;;
+    "issue view" | "issue list" | "issue status") return 0 ;;
+    "repo view" | "run view" | "run list" | "run watch" | "auth status") return 0 ;;
+    "api "*) ;;
+    *) return 1 ;;
+  esac
+  method=
+  for argument in "$@"; do
+    if [ "$method" = next ]; then
+      method=$argument
+      case $method in GET | get) ;; *) return 1 ;; esac
+    fi
+    case $argument in
+      --field* | --raw-field* | --input*) return 1 ;;
+      --method) method=next ;;
+      --method=*) case ${argument#*=} in GET | get) ;; *) return 1 ;; esac ;;
+      --*) ;;
+      -?*)
+        # A cluster of short flags, such as -iXPOST: -f and -F send a
+        # field, and -X takes the rest, or the next argument, as the
+        # method. A value attached to another letter is read as more
+        # flags, which can only make the call a write.
+        rest=${argument#-}
+        while [ -n "$rest" ]; do
+          letter=${rest%"${rest#?}"}
+          rest=${rest#?}
+          case $letter in
+            f | F) return 1 ;;
+            X)
+              if [ -z "$rest" ]; then
+                method=next
+              else
+                case ${rest#=} in GET | get) ;; *) return 1 ;; esac
+              fi
+              break
+              ;;
+          esac
+        done
+        ;;
+    esac
+  done
+  [ "$method" != next ]
+}
+
 config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
-if [ -z "$writes" ] || ! [ -f "$config" ]; then
+if reads "$@" || ! [ -f "$config" ]; then
   exec "$next" "$@"
 fi
 for program in board jq git; do
@@ -61,13 +94,19 @@ done
 text=$(mktemp) || exit 1
 stdin=$(mktemp) || exit 1
 destinations=$(mktemp) || exit 1
-trap 'rm -f "$text" "$stdin" "$destinations"' EXIT
+urls=$(mktemp) || exit 1
+trap 'rm -f "$text" "$stdin" "$destinations" "$urls"' EXIT
 read_stdin=
+
+cannot_tell() {
+  echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; $1" >&2
+  exit 1
+}
 
 # The owner/repo, in lower case, that a GitHub URL names, with anything
 # after the repository dropped when `rest` is given; empty when the URL is
 # not GitHub's, and `?` when it mentions GitHub in a form this script
-# cannot read, such as an ssh host alias.
+# cannot read, such as an ssh host alias or a {owner} placeholder.
 repository() {
   case $1 in
     https://github.com/* | http://github.com/*) path=${1#*://github.com/} ;;
@@ -78,102 +117,208 @@ repository() {
     *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?'; return ;;
     *) return ;;
   esac
+  path=${path%%\?*}
+  path=${path%%#*}
   if [ -n "${2:-}" ]; then
     path=$(printf '%s' "$path" | cut -d/ -f1-2)
   fi
   path=${path%/}
   path=${path%.git}
   case $path in
-    */*/* | /* | */ | *:* | *@*) echo '?' ;;
+    */*/* | /* | */ | *:* | *@* | *[{}]*) echo '?' ;;
     ?*/?*) printf '%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
     *) echo '?' ;;
   esac
 }
 
-# Every argument, then the text of each file a flag names; `-` and `@-`
-# are stdin, which is kept to hand on to gh. An argument that is a pull
-# request or issue URL names the repository gh writes to.
-repo=${GH_REPO:-}
-endpoint=
-previous=
-for argument in "$@"; do
-  printf '%s\n' "$argument" >> "$text"
-  file=
-  case "$previous" in
-    -R | --repo) repo=$argument ;;
-    --body-file | --notes-file | --input) file=$argument ;;
-    -F)
-      case $command in
-        api) case $argument in *=@*) file=${argument#*=@} ;; esac ;;
-        *) file=$argument ;;
-      esac
-      ;;
-    --field) case $argument in *=@*) file=${argument#*=@} ;; esac ;;
+# A --repo, -R or GH_REPO value, as owner/repo, a URL or host/owner/repo.
+named() {
+  case $1 in
+    *://* | *@* | github.com/*) repository "$1" ;;
+    *) repository "https://github.com/$1" ;;
   esac
-  case $argument in
-    --repo=*) repo=${argument#--repo=} ;;
-    --body-file=* | --notes-file=* | --input=*) file=${argument#*=} ;;
-    --field=*=@*) file=${argument#*=@} ;;
-    http://github.com/*/*/pull/* | http://github.com/*/*/issues/* | https://github.com/*/*/pull/* | https://github.com/*/*/issues/*)
-      repository "$argument" rest >> "$destinations"
-      ;;
-  esac
-  if [ "$command" = api ] && [ -z "$endpoint" ] && [ "$argument" != api ]; then
-    case $argument in -*) ;; *) case $previous in -*) ;; *) endpoint=$argument ;; esac ;; esac
-  fi
-  if [ "$file" = - ]; then
-    cat > "$stdin"
-    cat "$stdin" >> "$text"
-    read_stdin=1
-  elif [ -n "$file" ]; then
-    cat "$file" >> "$text" || exit 1
-  fi
-  previous=$argument
-done
-
-cannot_tell() {
-  echo "gh: cannot tell which GitHub repository this write goes to, so it is refused; $1" >&2
-  exit 1
 }
 
-# Where the write goes: each pull request or issue URL among the
-# arguments, and --repo, GH_REPO or an api endpoint under repos/. With
-# none of the last three, every GitHub remote of the checkout, because gh
-# may pick an upstream remote or `gh repo set-default` over origin.
-case $endpoint in
-  graphql | /graphql)
-    [ -n "$repo" ] || cannot_tell "a GraphQL write names its target by ID; set GH_REPO=<owner>/<repo>"
-    ;;
-  repos/\{owner\}/* | /repos/\{owner\}/*) ;;
-  repos/*/*) [ -n "$repo" ] || repo=$(printf '%s' "$endpoint" | cut -d/ -f2-3) ;;
-  /repos/*/*) [ -n "$repo" ] || repo=$(printf '%s' "$endpoint" | cut -d/ -f3-4) ;;
-esac
+# The text of a file the call sends; `-` is stdin, which is kept to hand
+# on to gh.
+body_file() {
+  if [ "$1" = - ]; then
+    if [ -z "$read_stdin" ]; then
+      cat > "$stdin"
+      read_stdin=1
+    fi
+    cat "$stdin" >> "$text"
+  elif ! cat -- "$1" >> "$text" 2> /dev/null; then
+    echo "gh: cannot read $1, which this write sends, so it is refused" >&2
+    exit 1
+  fi
+}
+
+# A field such as `body=@file` reads its value from a file.
+field() {
+  case $1 in *=@*) body_file "${1#*=@}" ;; esac
+}
+
+# The command: the first argument that is not a flag. For `api` and
+# `workflow`, -F is a field; elsewhere it names a body or notes file.
+command=
+for argument in "$@"; do
+  case $argument in -*) ;; *) command=$argument; break ;; esac
+done
+case $command in api | workflow) fields=field ;; *) fields=body_file ;; esac
+
+# Every argument, the text of each file a flag names, and each
+# repository the arguments name: --repo and -R in every spelling, any
+# GitHub URL, an api endpoint under repos/, and any argument shaped like
+# owner/repo, such as `gh repo create octo/widgets`. Reading too many
+# repositories only adds checks.
+repo=${GH_REPO:-}
 if [ -n "$repo" ]; then
-  case $repo in
-    *://* | *@* | github.com/*) named=$(repository "$repo") ;;
-    *) named=$(repository "https://github.com/$repo") ;;
+  named "$repo" >> "$destinations"
+fi
+pending=
+for argument in "$@"; do
+  printf '%s\n' "$argument" >> "$text"
+  case $pending in
+    repo) named "$argument" >> "$destinations"; repo=$argument ;;
+    body) body_file "$argument" ;;
+    field) field "$argument" ;;
+    fields) "$fields" "$argument" ;;
   esac
-  case $named in '' | '?') cannot_tell "pass --repo <owner>/<repo>" ;; esac
+  pending=
+  case $argument in
+    --repo) pending=repo ;;
+    --repo=*) named "${argument#*=}" >> "$destinations"; repo=${argument#*=} ;;
+    --body-file | --notes-file | --input | --recover) pending=body ;;
+    --body-file=* | --notes-file=* | --input=* | --recover=*) body_file "${argument#*=}" ;;
+    --field) pending=field ;;
+    --field=*) field "${argument#*=}" ;;
+    --*) ;;
+    -?*)
+      # A cluster of short flags, such as -cR octo/widgets: -R and -F take
+      # the rest of the cluster, or the next argument, as their value.
+      # Every other letter is read as a flag that takes none, so a value
+      # attached to one is read as more flags, which can only add checks.
+      rest=${argument#-}
+      while [ -n "$rest" ]; do
+        letter=${rest%"${rest#?}"}
+        rest=${rest#?}
+        case $letter in
+          R)
+            if [ -z "$rest" ]; then pending=repo; else
+              named "${rest#=}" >> "$destinations"
+              repo=${rest#=}
+            fi
+            break
+            ;;
+          F)
+            if [ -z "$rest" ]; then pending=fields; else "$fields" "${rest#=}"; fi
+            break
+            ;;
+        esac
+      done
+      ;;
+    *)
+      endpoint=${argument#http*://api.github.com}
+      endpoint=${endpoint#/}
+      case $endpoint in
+        repos/\{owner\}/\{repo\} | repos/\{owner\}/\{repo\}/* | repos/:owner/:repo | repos/:owner/:repo/*) ;;
+        repos/*/*) repository "https://github.com/${endpoint#repos/}" rest >> "$destinations" ;;
+      esac
+      case $argument in
+        http://github.com/* | https://github.com/* | https://*@github.com/*)
+          repository "$argument" rest >> "$destinations"
+          ;;
+      esac
+      case $argument in
+        http://github.com/*/*/pull/* | http://github.com/*/*/issues/* | https://github.com/*/*/pull/* | https://github.com/*/*/issues/*)
+          repository "$argument" rest >> "$urls"
+          ;;
+      esac
+      if printf '%s\n' "$argument" | grep -Eqx '[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+'; then
+        named "$argument" >> "$destinations"
+      fi
+      ;;
+  esac
+done
+
+# A pull request or issue URL and the repository --repo or GH_REPO names
+# must agree.
+if [ -n "$repo" ]; then
+  mine=$(named "$repo")
   while read -r url; do
-    if [ "$url" != "$named" ]; then
-      echo "gh: the URL names $url and --repo or GH_REPO names $named; they disagree, so this write is refused" >&2
+    if [ "$url" != "$mine" ]; then
+      echo "gh: the URL names $url and --repo or GH_REPO names $mine; they disagree, so this write is refused" >&2
       exit 1
     fi
-  done < "$destinations"
-  printf '%s\n' "$named" >> "$destinations"
-else
-  for remote in $(git remote 2> /dev/null); do
-    repository "$(git remote get-url "$remote")" >> "$destinations"
+  done < "$urls"
+fi
+
+# An api write must name its repository: an endpoint under
+# repos/<owner>/<repo>, the {owner}/{repo} placeholders gh fills from the
+# checkout, or graphql with GH_REPO set, because a GraphQL write names its
+# target by ID.
+if [ "$command" = api ]; then
+  endpoint=
+  skip=
+  seen=
+  for argument in "$@"; do
+    if [ -n "$skip" ]; then
+      skip=
+      continue
+    fi
+    case $argument in
+      --method | --header | --field | --raw-field | --input | --jq | --template | --preview | --hostname | --cache) skip=1 ;;
+      --*) ;;
+      -?*)
+        rest=${argument#-}
+        while [ -n "$rest" ]; do
+          letter=${rest%"${rest#?}"}
+          rest=${rest#?}
+          case $letter in
+            X | H | f | F | q | t | p)
+              [ -n "$rest" ] || skip=1
+              break
+              ;;
+          esac
+        done
+        ;;
+      *)
+        if [ -z "$seen" ]; then seen=1; else
+          endpoint=$argument
+          break
+        fi
+        ;;
+    esac
+  done
+  path=${endpoint#http*://api.github.com}
+  path=${path#/}
+  case $path in
+    graphql)
+      [ -n "${GH_REPO:-}" ] || cannot_tell "a GraphQL write names its target by ID; set GH_REPO=<owner>/<repo>"
+      ;;
+    repos/?*/?*) ;;
+    *) cannot_tell "the api endpoint '$endpoint' names no repository; write to repos/<owner>/<repo>/..." ;;
+  esac
+fi
+
+# Every GitHub remote of the checkout, because gh may pick an upstream
+# remote or `gh repo set-default` over origin, or fill {owner}/{repo}.
+if git rev-parse --git-dir > /dev/null 2>&1; then
+  remotes=$(git remote) || cannot_tell "git cannot list this checkout's remotes"
+  for remote in $remotes; do
+    url=$(git remote get-url "$remote") || cannot_tell "git cannot read the URL of remote $remote"
+    repository "$url" >> "$destinations"
   done
 fi
 if grep -qx '?' "$destinations"; then
-  cannot_tell "a URL or remote mentions GitHub in a form this wrapper cannot read; pass --repo <owner>/<repo>"
+  cannot_tell "an argument or remote names GitHub in a form this wrapper cannot read; pass --repo <owner>/<repo>"
 fi
-if ! [ -s "$destinations" ]; then
+if ! grep -q . "$destinations"; then
   cannot_tell "pass --repo <owner>/<repo>"
 fi
 
-for repo in $(sort -u "$destinations"); do
+for repo in $(grep . "$destinations" | sort -u); do
   to=github:$repo
   jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |
     board --personal call boundary.check --stdin > /dev/null || {

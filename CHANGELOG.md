@@ -48,7 +48,10 @@
   not a valid v2 refuses with `boundary::boundary::invalid`, so a check
   that cannot run never passes. It writes nothing. The plugin ships an
   example git pre-push hook and gh wrapper that call it, in
-  `plugins/boundary/examples/`; its skill says how to install them.
+  `plugins/boundary/examples/`; its skill says how to install them. The
+  wrapper checks every gh call that is not on its short list of reads
+  against every repository the call may reach, and refuses one when it
+  cannot tell where the call goes.
 - Board no longer enforces boundaries. The github plugin's sends, merge,
   tag and release check no boundary and record no crossing, and their
   outputs drop `digest`, `crossing` and the push's `binary_skipped`.

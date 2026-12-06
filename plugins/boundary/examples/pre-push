@@ -7,6 +7,7 @@
 # git runs it as `pre-push <remote> <url>`, with one line per ref on stdin:
 # `<local ref> <local sha> <remote ref> <remote sha>`.
 set -u
+set -f
 
 remote=$1
 url=$2
@@ -17,44 +18,51 @@ trap 'rm -f "$refs" "$text" "$text.diff"' EXIT
 cat > "$refs"
 
 # The repository a GitHub URL names, as github:<owner>/<repo> in lower
-# case. A URL that mentions GitHub in a form not read here, such as an ssh
-# host alias, leaves `to` empty and sets `unread`.
-case $url in
-  https://github.com/*) path=${url#https://github.com/} ;;
-  https://*@github.com/*) path=${url#https://*@github.com/} ;;
-  git@github.com:*) path=${url#git@github.com:} ;;
-  ssh://git@github.com/*) path=${url#ssh://git@github.com/} ;;
-  *[Gg][Ii][Tt][Hh][Uu][Bb]*) path='?' ;;
-  *) path= ;;
-esac
-path=${path%/}
-path=${path%.git}
-to=
+# case; `?` for a URL that mentions GitHub in a form not read here, such
+# as an ssh host alias; empty for a URL of another host.
+destination() {
+  case $1 in
+    https://github.com/*) path=${1#https://github.com/} ;;
+    https://*@github.com/*) path=${1#https://*@github.com/} ;;
+    git@github.com:*) path=${1#git@github.com:} ;;
+    ssh://git@github.com/*) path=${1#ssh://git@github.com/} ;;
+    *[Gg][Ii][Tt][Hh][Uu][Bb]*) echo '?'; return ;;
+    *) return ;;
+  esac
+  path=${path%/}
+  path=${path%.git}
+  case $path in
+    */*/* | /* | */ | *:* | *@*) echo '?' ;;
+    ?*/?*) printf 'github:%s\n' "$path" | tr '[:upper:]' '[:lower:]' ;;
+    *) echo '?' ;;
+  esac
+}
+to=$(destination "$url")
 unread=
-case $path in
-  "") ;;
-  */*/* | /* | */ | *:* | *@* | "?") unread=1 ;;
-  ?*/?*) to=github:$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]') ;;
-  *) unread=1 ;;
-esac
+if [ "$to" = '?' ]; then
+  to=
+  unread=1
+fi
 
 config=${XDG_CONFIG_HOME:-$HOME/.config}/board/config.json
 if [ -n "$unread" ] && [ -f "$config" ]; then
   echo "pre-push: cannot tell which GitHub repository $url is, so the push is refused; push to https://github.com/<owner>/<repo> or edit this hook" >&2
   exit 1
 fi
-# The remote-tracking refs that hold what the remote already has: the
-# remote's own, or every remote's when git pushes to a URL, not a remote.
-if git remote get-url "$remote" > /dev/null 2>&1; then
-  known=--remotes=$remote
-else
-  known=--remotes
-fi
 if [ -n "$to" ] && [ -f "$config" ]; then
   for program in board jq git; do
     if ! command -v "$program" > /dev/null 2>&1; then
       echo "pre-push: $program is not on PATH, so the push to $to was not checked and is refused" >&2
       exit 1
+    fi
+  done
+  # The remotes whose refs hold what the push target already has: each
+  # remote whose URL names the same repository, whether git pushes to a
+  # remote or to a URL. Another repository's refs are not the target's.
+  known=
+  for name in $(git remote); do
+    if [ "$(destination "$(git remote get-url "$name")")" = "$to" ]; then
+      known="$known --remotes=$name"
     fi
   done
   while read -r local_ref local_sha remote_ref remote_sha; do
@@ -65,15 +73,22 @@ if [ -n "$to" ] && [ -f "$config" ]; then
       git cat-file tag "$local_sha" >> "$text" || exit 1
     fi
     # A new branch, or a remote commit this checkout lacks, sends what no
-    # remote-tracking ref of the remote has.
+    # ref of a remote of the same repository has, and with no such remote
+    # its whole history.
     if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2> /dev/null; then
-      set -- "$local_sha^{commit}" --not "$known"
+      set -- "$local_sha^{commit}"
+      if [ -n "$known" ]; then
+        # shellcheck disable=SC2086 # one argument per remote
+        set -- "$@" --not $known
+      fi
     else
       set -- "$remote_sha..$local_sha^{commit}"
     fi
     git log --format='email: %ae%nemail: %ce%n%B' "$@" >> "$text" || exit 1
-    git log -p --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
-    grep '^+' "$text.diff" >> "$text"
+    # --cc shows the lines a merge adds that neither parent has; a line of
+    # a merge's combined diff carries one column of + or space per parent.
+    git log -p --cc --format= --no-color --no-ext-diff --no-textconv "$@" > "$text.diff" || exit 1
+    grep -E '^[ +]*[+]' "$text.diff" >> "$text"
   done < "$refs"
   if [ -s "$text" ]; then
     jq -Rs --arg to "$to" '{to: $to, text: .}' < "$text" |

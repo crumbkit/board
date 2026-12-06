@@ -118,12 +118,31 @@ impl Machine {
     }
 
     /// [`Self::run`] with the variables `with` set as well.
+    fn run_with(
+        &self,
+        program: &str,
+        arguments: &[&str],
+        stdin: &str,
+        with: &[(&str, &str)],
+    ) -> Ran {
+        self.run_in(self.checkout.workdir(), program, arguments, stdin, with)
+    }
+
+    /// [`Self::run`] in the home, which is in no git checkout.
+    fn run_outside(&self, program: &str, arguments: &[&str]) -> Ran {
+        let ceiling = self.home.path().parent().unwrap().display().to_string();
+        let with = [("GIT_CEILING_DIRECTORIES", ceiling.as_str())];
+        self.run_in(self.home.path(), program, arguments, "", &with)
+    }
+
+    /// [`Self::run_with`] in `directory`.
     #[expect(
         clippy::disallowed_methods,
         reason = "git and a shell run the example scripts as child processes"
     )]
-    fn run_with(
+    fn run_in(
         &self,
+        directory: &std::path::Path,
         program: &str,
         arguments: &[&str],
         stdin: &str,
@@ -132,7 +151,7 @@ impl Machine {
         use std::io::Write as _;
         let mut child = Command::new(program)
             .args(arguments)
-            .current_dir(self.checkout.workdir())
+            .current_dir(directory)
             .env_clear()
             .env("PATH", self.path())
             .env("HOME", self.home.path())
@@ -585,4 +604,351 @@ fn a_graphql_write_without_gh_repo_is_refused_and_one_with_gh_repo_is_checked_ag
     let passed = machine.run_with(GH, &arguments, "", &[("GH_REPO", "octo/widgets")]);
     assert_eq!(passed.status.code(), Some(0), "{passed:?}");
     assert_eq!(machine.gh_argv().unwrap(), arguments);
+}
+
+/// Runs each of `refused` through the wrapper, which must refuse it for
+/// `github:octo/widgets` before gh runs, then `passed`, which must reach
+/// gh unchanged.
+fn refuses_each_for_octo_and_passes(machine: &Machine, refused: &[&[&str]], passed: &[&str]) {
+    for arguments in refused {
+        let ran = machine.run(GH, arguments, "");
+        assert_eq!(ran.status.code(), Some(1), "{arguments:?}: {ran:?}");
+        let said = text(&ran.stderr);
+        assert!(
+            said.contains("github:octo/widgets"),
+            "{arguments:?}: {said}"
+        );
+        assert_eq!(machine.gh_argv(), None, "{arguments:?}");
+    }
+    let ran = machine.run(GH, passed, "");
+    assert_eq!(ran.status.code(), Some(0), "{passed:?}: {ran:?}");
+    assert_eq!(machine.gh_argv().unwrap(), passed);
+}
+
+#[test]
+fn a_flag_before_the_subcommand_or_a_new_alias_is_a_checked_write_and_a_clean_one_passes() {
+    let machine = Machine::new();
+    machine.git(&["remote", "set-url", "origin", PERSONAL]);
+    refuses_each_for_octo_and_passes(
+        &machine,
+        &[
+            &[
+                "pr",
+                "-R",
+                "octo/widgets",
+                "comment",
+                "7",
+                "--body",
+                "acme-123",
+            ],
+            &[
+                "pr",
+                "new",
+                "--repo",
+                "octo/widgets",
+                "-t",
+                "t",
+                "--body",
+                "acme-123",
+            ],
+            &[
+                "issue",
+                "new",
+                "-Rocto/widgets",
+                "-t",
+                "t",
+                "-b",
+                "acme-123",
+            ],
+            &["release", "new", "v1", "-R=octo/widgets", "-n", "acme-123"],
+            &["pr", "review", "7", "-cR", "octo/widgets", "-b", "acme-123"],
+        ],
+        &["pr", "-R", "octo/widgets", "comment", "7", "--body", "fine"],
+    );
+}
+
+#[test]
+fn a_command_off_the_read_list_is_a_checked_write_and_a_listed_read_runs_unchecked() {
+    let machine = Machine::new();
+    machine.git(&["remote", "set-url", "origin", PERSONAL]);
+    refuses_each_for_octo_and_passes(
+        &machine,
+        &[
+            &[
+                "repo",
+                "create",
+                "octo/widgets",
+                "--description",
+                "acme-123",
+            ],
+            &[
+                "label",
+                "create",
+                "x",
+                "-R",
+                "octo/widgets",
+                "-d",
+                "acme-123",
+            ],
+            &["pr", "frobnicate", "--repo", "octo/widgets", "acme-123"],
+        ],
+        &["repo", "create", "octo/widgets", "--description", "fine"],
+    );
+    let read = [
+        "pr",
+        "list",
+        "--repo",
+        "octo/widgets",
+        "--search",
+        "acme-123",
+    ];
+    let ran = machine.run(GH, &read, "");
+    assert_eq!(ran.status.code(), Some(0), "{ran:?}");
+    assert_eq!(machine.gh_argv().unwrap(), read);
+}
+
+#[test]
+fn outside_a_checkout_a_write_naming_no_repository_is_refused_and_one_naming_one_runs() {
+    let machine = Machine::new();
+    let refused = machine.run_outside(GH, &["label", "create", "x"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("cannot tell which GitHub repository"),
+        "{refused:?}"
+    );
+    assert_eq!(machine.gh_argv(), None);
+    for arguments in [
+        &["pr", "list"][..],
+        &["label", "create", "x", "--repo", "octo/widgets"],
+    ] {
+        let ran = machine.run_outside(GH, arguments);
+        assert_eq!(ran.status.code(), Some(0), "{arguments:?}: {ran:?}");
+        assert_eq!(machine.gh_argv().unwrap(), arguments);
+    }
+}
+
+#[test]
+fn an_api_write_is_checked_against_its_endpoint_after_any_flag_and_as_an_absolute_url() {
+    let machine = Machine::new();
+    machine.git(&["remote", "set-url", "origin", PERSONAL]);
+    let comments = "repos/octo/widgets/issues/7/comments";
+    let absolute = "https://api.github.com/repos/Octo/Widgets/issues/7/comments";
+    refuses_each_for_octo_and_passes(
+        &machine,
+        &[
+            &["api", "--method=POST", comments, "-f", "body=acme-123"],
+            &["api", "--paginate", comments, "-f", "body=acme-123"],
+            &["api", "-i", comments, "-f", "body=acme-123"],
+            &[
+                "api",
+                "-H",
+                "Accept: x",
+                "--silent",
+                comments,
+                "-fbody=acme-123",
+            ],
+            &["api", absolute, "-f", "body=acme-123"],
+        ],
+        &["api", "--method=POST", comments, "-f", "body=fine"],
+    );
+}
+
+#[test]
+fn an_api_write_to_an_endpoint_naming_no_repository_is_refused_and_a_graphql_one_needs_gh_repo() {
+    let machine = Machine::new();
+    for arguments in [
+        &["api", "-X", "POST", "user/repos", "-f", "name=x"][..],
+        &["api", "repos/{owner}/widgets/labels", "-f", "name=x"],
+    ] {
+        let refused = machine.run(GH, arguments, "");
+        assert_eq!(refused.status.code(), Some(1), "{arguments:?}: {refused:?}");
+        assert!(
+            text(&refused.stderr).contains("cannot tell which GitHub repository"),
+            "{arguments:?}: {refused:?}"
+        );
+        assert_eq!(machine.gh_argv(), None, "{arguments:?}");
+    }
+    let graphql = [
+        "api",
+        "--silent",
+        "graphql",
+        "-f",
+        "query=mutation { note }",
+    ];
+    let refused = machine.run(GH, &graphql, "");
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("GH_REPO"), "{refused:?}");
+    assert_eq!(machine.gh_argv(), None);
+    for arguments in [
+        &[
+            "api",
+            "-X",
+            "POST",
+            "repos/octo/widgets/labels",
+            "-f",
+            "name=x",
+        ][..],
+        &["api", "repos/{owner}/{repo}/labels", "-f", "name=x"],
+    ] {
+        let passed = machine.run(GH, arguments, "");
+        assert_eq!(passed.status.code(), Some(0), "{arguments:?}: {passed:?}");
+        assert_eq!(machine.gh_argv().unwrap(), arguments);
+    }
+    let passed = machine.run_with(GH, &graphql, "", &[("GH_REPO", "octo/widgets")]);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(machine.gh_argv().unwrap(), graphql);
+}
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes the body files a gh call names, outside the board"
+)]
+fn a_body_file_attached_to_its_flag_is_read_and_checked_and_a_clean_one_passes() {
+    let machine = Machine::new();
+    let matching = machine.home.path().join("matching.md");
+    std::fs::write(&matching, "about acme-123\n").unwrap();
+    let clean = machine.home.path().join("clean.md");
+    std::fs::write(&clean, "about the team\n").unwrap();
+    let (matching, clean) = (matching.display(), clean.display());
+    for arguments in [
+        vec![
+            "pr".to_owned(),
+            "comment".into(),
+            "7".into(),
+            format!("-F{matching}"),
+        ],
+        vec![
+            "pr".into(),
+            "comment".into(),
+            "7".into(),
+            format!("-F={matching}"),
+        ],
+        vec![
+            "pr".into(),
+            "review".into(),
+            "7".into(),
+            "-cF".into(),
+            matching.to_string(),
+        ],
+        vec![
+            "api".into(),
+            "repos/octo/widgets/issues/7/comments".into(),
+            format!("-Fbody=@{matching}"),
+        ],
+    ] {
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let refused = machine.run(GH, &arguments, "");
+        assert_eq!(refused.status.code(), Some(1), "{arguments:?}: {refused:?}");
+        assert!(
+            text(&refused.stderr).contains("acme-123"),
+            "{arguments:?}: {refused:?}"
+        );
+        assert_eq!(machine.gh_argv(), None, "{arguments:?}");
+    }
+    let missing = machine.run(GH, &["pr", "comment", "7", "-F/no/such/file"], "");
+    assert_eq!(missing.status.code(), Some(1), "{missing:?}");
+    assert!(text(&missing.stderr).contains("cannot read"), "{missing:?}");
+    assert_eq!(machine.gh_argv(), None);
+    let attached = format!("-F{clean}");
+    let passed_arguments = ["pr", "comment", "7", attached.as_str()];
+    let passed = machine.run(GH, &passed_arguments, "");
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(machine.gh_argv().unwrap(), passed_arguments);
+}
+
+#[test]
+fn a_write_naming_another_repository_is_also_checked_for_the_checkouts_remotes() {
+    let machine = Machine::new();
+    let arguments = [
+        "pr",
+        "comment",
+        "7",
+        "--repo",
+        "someone/personal",
+        "--body",
+        "acme-123",
+    ];
+    let refused = machine.run(GH, &arguments, "");
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(
+        text(&refused.stderr).contains("github:octo/widgets"),
+        "{refused:?}"
+    );
+    assert_eq!(machine.gh_argv(), None);
+    machine.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "git@github-work:octo/widgets.git",
+    ]);
+    let clean = [
+        "pr",
+        "comment",
+        "7",
+        "--repo",
+        "someone/personal",
+        "--body",
+        "fine",
+    ];
+    let unread = machine.run(GH, &clean, "");
+    assert_eq!(unread.status.code(), Some(1), "{unread:?}");
+    assert!(
+        text(&unread.stderr).contains("cannot tell which GitHub repository"),
+        "{unread:?}"
+    );
+    assert_eq!(machine.gh_argv(), None);
+    machine.git(&["remote", "set-url", "origin", PERSONAL]);
+    let passed = machine.run(GH, &clean, "");
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+    assert_eq!(machine.gh_argv().unwrap(), clean);
+}
+
+#[test]
+fn a_push_to_a_url_checks_what_only_another_repositorys_remote_holds_and_skips_the_targets_own() {
+    let machine = Machine::new();
+    machine.git(&["remote", "set-url", "origin", PERSONAL]);
+    let known = machine.commit("a.txt", "fine\n", "Mention acme-555", "a@example.com");
+    machine.git(&["update-ref", "refs/remotes/origin/main", &known]);
+    let clean = machine.commit("b.txt", "fine\n", "Fix the bug", "a@example.com");
+    let refused = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert!(text(&refused.stderr).contains("acme-555"), "{refused:?}");
+    machine.git(&[
+        "remote",
+        "add",
+        "widgets",
+        "git@github.com:Octo/Widgets.git",
+    ]);
+    machine.git(&["update-ref", "refs/remotes/widgets/main", &known]);
+    let passed = machine.push_as(GITHUB, GITHUB, &clean, ZERO);
+    assert_eq!(passed.status.code(), Some(0), "{passed:?}");
+}
+
+#[test]
+fn a_line_a_merge_adds_is_checked_and_a_clean_merge_passes() {
+    for (added, refuses) in [("see acme-777\n", true), ("see nothing\n", false)] {
+        let machine = Machine::new();
+        let base = machine.base();
+        let main = machine.git(&["rev-parse", "--abbrev-ref", "HEAD"]);
+        machine.git(&["checkout", "-qb", "side"]);
+        machine.commit("side.txt", "side\n", "Add a side file", "a@example.com");
+        machine.git(&["checkout", "-q", &main]);
+        machine.commit("main.txt", "main\n", "Add a main file", "a@example.com");
+        let who = ["-c", "user.name=T", "-c", "user.email=a@example.com"];
+        machine.git(&[&who[..], &["merge", "-q", "--no-ff", "--no-commit", "side"]].concat());
+        machine.checkout.write("merged.txt", Item::File(added));
+        machine.git(&["add", "merged.txt"]);
+        machine.git(&[&who[..], &["commit", "-qm", "Merge side"]].concat());
+        let head = machine.git(&["rev-parse", "HEAD"]);
+        let ran = machine.push(GITHUB, &head, &base);
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(refuses)),
+            "{added}: {ran:?}"
+        );
+        if refuses {
+            assert!(text(&ran.stderr).contains("acme-777"), "{ran:?}");
+        }
+    }
 }
