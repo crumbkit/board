@@ -18,6 +18,17 @@ what each records and offers.
   `board.refs`. A record in a mounted board names targets, and a change its
   workflow and task, from that board's root, so the plugin puts the record's
   `board` before each.
+- `list --context` compares real paths, in which each link is replaced by
+  what it leads to. `board.refs` gives the real path of a target that
+  resolves, but it ends the call for a path that does not. For the context,
+  and for a target that does not resolve, the plugin runs the program
+  `board refs --missing`, which also says where a path with nothing at it
+  would be. It compares a path that Board cannot follow, such as one in a
+  mount whose commit is missing, as written, and refuses
+  `workflow::list::not_resolved` when `board` cannot run. A board's own copy
+  of the plugin declares no programs, so it compares the context as written.
+  On a board with about 1,600 changes, following the context adds
+  about 0.6 s to a call, and each different target about 0.05 s.
 - The plugin declares the former names `changes` and `github` and ships
   their schemas byte for byte, which
   `crates/board-cli/src/tests/built_in/workflow.rs` checks against digests

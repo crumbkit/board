@@ -410,5 +410,21 @@
         "openWorldHint": false
       }
     }
-  ]
+  ],
+  "programs": {
+    "refs": {
+      "program": "board",
+      "args": [
+        "refs",
+        "--missing",
+        "--json",
+        "--limit",
+        "1",
+        {
+          "name": "path",
+          "kind": "path"
+        }
+      ]
+    }
+  }
 }

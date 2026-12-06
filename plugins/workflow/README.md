@@ -69,6 +69,8 @@ each step, and when it `started`.
   a mounted board's, then one stored under the context. When the context is
   a mounted board, that board's own workflow comes before one in a
   repository mounted inside it.
+- A context and a reference match when they lead to the same place,
+  whichever of them runs through a link.
 - Either `list` leaves out a change or a workflow that its schema refuses
   and names it in `warnings`. A record whose only fault is a reference that
   does not resolve is still listed.

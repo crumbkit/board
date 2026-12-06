@@ -21,10 +21,12 @@ fn task(title: &str, fields: &str) -> String {
     )
 }
 
-/// A board with the tasks and workflow plugins, the workflow at
+/// A board with the tasks and workflow plugins, which run the built `board`
+/// to follow a context's links, the workflow at
 /// /workflows/development and the task /tasks/fix-the-sync.md.
 fn board() -> Fixture {
-    let board = Fixture::enabling(&["tasks", "workflow"]);
+    let mut board = Fixture::enabling(&["tasks", "workflow"]);
+    board.runs_board = true;
     board
         .write("workflows/development.json", WORKFLOW)
         .write("tasks/fix-the-sync.md", &task("Fix the sync", ""));
@@ -564,10 +566,263 @@ fn a_mounted_workflow_applies_below_its_own_mount_alone() {
     }
 }
 
+/// A link within a board to the path `to`.
+fn link(to: &str) -> String {
+    json!({"$type": "board/mount/v1", "path": to}).to_string()
+}
+
+/// The paths of the changes `workflow.list --context <context>` gives.
+fn changes_of(board: &Fixture, context: &str) -> Vec<String> {
+    let output = board.call("workflow.list", &["--context", context]);
+    (output["changes"].as_array().unwrap().iter())
+        .map(|row| row["path"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The paths of the workflows `workflow.list --workflows --context
+/// <context>` gives.
+fn workflows_of(board: &Fixture, context: &str) -> Vec<String> {
+    (workflows(board, &["--context", context]).into_iter())
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// A context and the target of a reference are the same when they lead to
+/// the same place, whichever of them runs through a link.
+#[test]
+fn list_matches_a_context_and_a_target_that_lead_to_one_place_through_links_and_not_one_elsewhere()
+{
+    let board = board();
+    board
+        .write("projects/x/tasks/under.md", &task("Under", ""))
+        .write("projects/x/notes.md", "# Notes\n")
+        .write("projects/y/notes.md", "# Notes\n")
+        .write("alias.json", &link("/projects/x"))
+        .write("other.json", &link("/alias"))
+        .write("note.json", &link("/projects/x/notes.md"))
+        .write("workflows/real.json", &executing("Real", &["/projects/x"]))
+        .write("workflows/linked.json", &executing("Linked", &["/alias"]))
+        .write(
+            "workflows/real-note.json",
+            &executing("Note", &["/projects/x/notes.md"]),
+        )
+        .write("workflows/linked-note.json", &executing("Note", &["/note"]))
+        .write(
+            "projects/x/workflows/stored.json",
+            &executing("Stored", &[]),
+        );
+    for (name, target) in [
+        ("real", "/projects/x"),
+        ("linked", "/alias"),
+        ("below", "/alias/notes.md"),
+        ("gone", "/alias/gone.md"),
+        ("note", "/note"),
+        ("elsewhere", "/projects/y/notes.md"),
+    ] {
+        board.write(
+            &format!("tasks/{name}.md"),
+            &task(name, &format!("refs: [{target:?}]\n")),
+        );
+    }
+    for path in [
+        "/alias/tasks/under.md",
+        "/tasks/real.md",
+        "/tasks/linked.md",
+        "/tasks/below.md",
+        "/tasks/gone.md",
+        "/tasks/note.md",
+        "/tasks/elsewhere.md",
+    ] {
+        board.call(
+            "workflow.start",
+            &["--task", path, "--workflow", "/workflows/development"],
+        );
+    }
+    board.write(
+        "changes/lost.json",
+        &json!({"$type": "changes/change/v3", "title": "Lost",
+            "workflow": "/workflows/development", "task": "/alias/tasks/lost.md",
+            "step": "plan", "started": "2026-12-05T00:00:00Z"})
+        .to_string(),
+    );
+    for context in ["/projects/x", "/alias", "/other", "/alias/"] {
+        assert_eq!(
+            changes_of(&board, context),
+            [
+                "/changes/below",
+                "/changes/gone",
+                "/changes/linked",
+                "/changes/lost",
+                "/changes/note",
+                "/changes/real",
+                "/changes/under"
+            ],
+            "{context}"
+        );
+        assert_eq!(
+            workflows_of(&board, context),
+            [
+                "/projects/x/workflows/stored",
+                "/workflows/linked",
+                "/workflows/real"
+            ],
+            "{context}"
+        );
+    }
+    for context in ["/projects/x/notes.md", "/alias/notes.md", "/note"] {
+        assert_eq!(
+            changes_of(&board, context),
+            ["/changes/below", "/changes/note"],
+            "{context}"
+        );
+        assert_eq!(
+            workflows_of(&board, context),
+            ["/workflows/linked-note", "/workflows/real-note"],
+            "{context}"
+        );
+    }
+    assert_eq!(changes_of(&board, "/projects/y"), ["/changes/elsewhere"]);
+    for context in ["/workflows", "/projects/gone", "/alias/none"] {
+        assert_eq!(changes_of(&board, context), Vec::<String>::new());
+    }
+    for context in ["/projects/y", "/projects/gone", "/alias/none"] {
+        assert_eq!(workflows_of(&board, context), Vec::<String>::new());
+    }
+}
+
+/// A link here that leads into a mounted board, and a link inside the
+/// mounted board, whose path starts at that board's root, reach the mounted
+/// board's project, its workflows and its changes.
+#[test]
+fn list_follows_links_into_and_inside_a_mounted_board_and_lists_nothing_for_its_other_project() {
+    let board = board();
+    let workflow = |title: &str, to: &str| executing(title, &[to]);
+    let change = |title: &str, task: &str| {
+        json!({"$type": "changes/change/v3", "title": title,
+            "workflow": "/workflows/real", "task": task,
+            "step": "do", "started": "2026-12-05T00:00:00Z"})
+        .to_string()
+    };
+    let (repository, commit) = repository(
+        &["tasks", "workflow"],
+        &[
+            ("projects/x/notes.md", "# X\n".to_owned()),
+            ("projects/y/notes.md", "# Y\n".to_owned()),
+            ("alias.json", link("/projects/x")),
+            ("workflows/real.json", workflow("Real", "/projects/x")),
+            ("workflows/linked.json", workflow("Linked", "/alias")),
+            ("projects/x/workflows/stored.json", executing("Stored", &[])),
+            ("tasks/real.md", task("Real", "refs: [\"/projects/x\"]\n")),
+            ("tasks/linked.md", task("Linked", "refs: [\"/alias\"]\n")),
+            ("changes/real.json", change("Real", "/tasks/real.md")),
+            ("changes/linked.json", change("Linked", "/tasks/linked.md")),
+        ],
+    );
+    mount(&board, "boards/team.json", &repository, commit);
+    board
+        .write("projects/x.json", &link("/boards/team/projects/x"))
+        .write("projects/y.json", &link("/boards/team/projects/y"))
+        .write("workflows/own.json", &executing("Own", &["/projects/x"]))
+        .write("tasks/own.md", &task("Own", "refs: [\"/projects/x\"]\n"));
+    board.call(
+        "workflow.start",
+        &["--task", "/tasks/own.md", "--workflow", "/workflows/own"],
+    );
+    for context in [
+        "/projects/x",
+        "/boards/team/projects/x",
+        "/boards/team/alias",
+    ] {
+        let listed = workflows(&board, &["--context", context]);
+        assert_eq!(
+            listed,
+            [
+                ("/workflows/own".to_owned(), true),
+                ("/boards/team/workflows/linked".to_owned(), false),
+                ("/boards/team/workflows/real".to_owned(), false),
+                ("/boards/team/projects/x/workflows/stored".to_owned(), false),
+            ],
+            "{context}"
+        );
+        assert_eq!(
+            changes_of(&board, context),
+            [
+                "/boards/team/changes/linked",
+                "/boards/team/changes/real",
+                "/changes/own"
+            ],
+            "{context}"
+        );
+    }
+    for context in ["/projects/y", "/boards/team/projects/y"] {
+        assert_eq!(workflows_of(&board, context), Vec::<String>::new());
+        assert_eq!(changes_of(&board, context), Vec::<String>::new());
+    }
+}
+
+/// A board's copy of the plugin declares no programs, so it compares a
+/// folder as it is written and still answers.
+#[test]
+fn a_boards_copy_of_the_plugin_lists_for_a_real_path() {
+    let board = board();
+    board
+        .write("projects/x/notes.md", "# X\n")
+        .write("workflows/real.json", &executing("Real", &["/projects/x"]));
+    let copied = board.run(&["plugin", "copy", "--name", "workflow"]);
+    assert_eq!(copied.code, 0, "{}", text(&copied.stderr));
+    assert_eq!(workflows_of(&board, "/projects/x"), ["/workflows/real"]);
+}
+
+#[test]
+fn a_context_is_refused_when_the_board_that_follows_its_links_cannot_run_and_admitted_when_it_can()
+{
+    let mut board = board();
+    board.runs_board = false;
+    let refused = board.refusal("workflow.list", &["--context", "/projects/x"]);
+    assert_eq!(refused["code"], "workflow::list::not_resolved", "{refused}");
+    assert_eq!(refused["fields"]["path"], "/projects/x");
+    board.runs_board = true;
+    assert_eq!(changes_of(&board, "/projects/x"), Vec::<String>::new());
+}
+
+/// A context or a target in a mount Board cannot read is compared as it is
+/// written, so the list still answers.
+#[test]
+fn list_compares_a_path_in_a_mount_board_cannot_read_as_written_and_lists_the_others() {
+    let board = board();
+    let (repository, _) = repository(&["workflow"], &[]);
+    let gone = ObjectId::from_hex(&"1".repeat(40)).unwrap();
+    mount(&board, "boards/team.json", &repository, gone);
+    board
+        .write("projects/x/notes.md", "# X\n")
+        .write(
+            "workflows/both.json",
+            &executing("Both", &["/boards/team/projects/x", "/projects/x"]),
+        )
+        .write("workflows/here.json", &executing("Here", &["/projects/x"]));
+    assert_eq!(
+        workflows_of(&board, "/projects/x"),
+        ["/workflows/both", "/workflows/here"]
+    );
+    assert_eq!(
+        workflows_of(&board, "/boards/team/projects/x"),
+        ["/workflows/both"]
+    );
+}
+
 /// A mounted board names a record outside it through a foreign ref, which
-/// reaches the context its target is at.
+/// reaches the context its target is at, also when the target runs through a
+/// link.
 #[test]
 fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_foreign_ref() {
+    for named in ["/projects/x.md", "/alias"] {
+        reaches_through_a_foreign_ref(named);
+    }
+}
+
+/// Checks that a foreign ref whose target is `named`, a path of this board
+/// that leads to /projects/x.md, reaches that context and no other.
+fn reaches_through_a_foreign_ref(named: &str) {
     const ID: &str = "05h8xgjwbwbkphmq0aqfj1kzy6";
     let board = board();
     board
@@ -582,8 +837,9 @@ fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_forei
             .to_string(),
         )
         .write("projects/x.md", "# X\n")
+        .write("alias.json", &link("/projects/x.md"))
         .write("projects/y.md", "# Y\n");
-    let target: board_model::BoardUri = format!("board://~{ID}/projects/x.md").parse().unwrap();
+    let target: board_model::BoardUri = format!("board://~{ID}{named}").parse().unwrap();
     let stored = format!("/foreign/{}", board_model::slug(&target));
     let foreign = json!({
         "$type": "board/foreign/v1",
@@ -614,11 +870,12 @@ fn a_mounted_workflow_and_task_reach_a_context_outside_the_mount_through_a_forei
     );
     for (context, workflow, changes) in [
         ("/projects/x.md", vec!["/boards/team/workflows/team"], 1),
+        ("/alias", vec!["/boards/team/workflows/team"], 1),
         ("/projects/y.md", vec![], 0),
     ] {
         let listed = workflows(&board, &["--context", context]);
         let paths: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
-        assert_eq!(paths, workflow, "{context}");
+        assert_eq!(paths, workflow, "{named} {context}");
         let output = board.call("workflow.list", &["--context", context]);
         assert_eq!(
             output["changes"].as_array().unwrap().len(),

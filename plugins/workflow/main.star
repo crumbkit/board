@@ -204,18 +204,41 @@ def _move(found, input):
 def next(input):
     return _move(_read_change(input["change"], "next"), input)
 
-def _referenced(record, context, under, pointer = ""):
+def _located(path):
+    """The real path of `path`, which replaces each link by what it leads
+    to, also when nothing is there yet; `path` itself when Board cannot
+    follow it, such as into a mount whose commit is missing, and in a
+    board's copy of this plugin, which declares no programs."""
+    program = getattr(programs, "refs", None)
+    if program == None:
+        return path
+    out, err = board.run(program, path = path)
+    if err != None:
+        _refuse("list", "not_resolved", "Board cannot find where %s leads: %s" % (path, err["message"]), err["hint"], fields = {"path": path})
+    for found in json.decode(out["stdout"] or "{}").get("data", []):
+        return (found["missing"] or found["location"])["display"]
+    return path
+
+def _real(path, resolves, known):
+    """The real path of `path`, kept in `known`. `board.refs` gives it for a
+    path that `resolves` and ends the call for any other."""
+    if path not in known:
+        known[path] = board.refs(path)["path"] if resolves else _located(path)
+    return known[path]
+
+def _referenced(record, context, known, under, pointer = ""):
     """Whether a reference `record` holds at a pointer that starts with
-    `pointer` names `context`, or with `under` sits under it. A record names
-    paths from the root of the board that holds it, and a target outside
-    that board through a foreign ref, whose `at` is the target's path here."""
+    `pointer` leads to `context`, a real path, or with `under` to a path
+    under it. A record names paths from the root of the board that holds it,
+    and a target outside that board through a foreign ref, whose `at` is the
+    target's path here."""
     root = "" if record["board"] in ("/", None) else record["board"]
     for out in board.refs(record["path"])["from"]:
         if not out["pointer"].startswith(pointer):
             continue
-        places = [root + out["target"]]
+        places = [_real(root + out["target"], out["resolves"] and record["board"] != None, known)]
         if out["foreign"] != None and out["foreign"]["at"] != None:
-            places.append(out["foreign"]["at"])
+            places.append(_real(out["foreign"]["at"], False, known))
         for place in places:
             if place == context or (under and place.startswith(context + "/")):
                 return True
@@ -246,6 +269,7 @@ def _changes(context):
     each workflow of an open one, that its schema refuses."""
     rows = []
     workflows = {}
+    known = {}
     refused = []
     for found in board.records(type = CHANGE):
         if _refused(found):
@@ -255,10 +279,12 @@ def _changes(context):
         if change["step"] in FINISHED:
             continue
         task = _here(found, change["task"])
-        if context != None and task != context and not task.startswith(context + "/"):
+        if context != None:
             row = _row(task)
-            if row == None or not _referenced(row, context, True):
-                continue
+            at = row["path"] if row != None else _real(task, False, known)
+            if at != context and not at.startswith(context + "/"):
+                if row == None or not _referenced(row, context, known, True):
+                    continue
         path = _here(found, change["workflow"])
         if path not in workflows:
             workflow = _row(path)
@@ -303,8 +329,9 @@ def _workflows(context):
             "execute": each["body"].get("execute", False),
         } for each in found], warnings
     kept = []
+    known = {}
     for each in found:
-        if each["path"].startswith(context + "/") or _referenced(each, context, False, "/applies_to/"):
+        if each["path"].startswith(context + "/") or _referenced(each, context, known, False, "/applies_to/"):
             kept.append((_rank(each, context), each["path"], each))
     kept = sorted(kept, key = lambda row: (row[0], row[1]))
     marked = None
@@ -324,7 +351,7 @@ def _workflows(context):
 def list(input):
     context = input.get("context")
     if context != None:
-        context = context.rstrip("/") or "/"
+        context = _located(context.rstrip("/") or "/")
     if input.get("workflows", False):
         workflows, warnings = _workflows(context)
         return {"changes": None, "workflows": workflows, "warnings": warnings}
