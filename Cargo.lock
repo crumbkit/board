@@ -346,21 +346,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-evals"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-scenario",
- "board-validate",
- "proptest",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-github"
 version = "0.0.0"
 dependencies = [
@@ -522,7 +507,6 @@ dependencies = [
  "board-plugin-autosync",
  "board-plugin-boundary",
  "board-plugin-changes",
- "board-plugin-evals",
  "board-plugin-github",
  "board-plugin-handoff",
  "board-plugin-plans",
