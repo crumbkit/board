@@ -126,6 +126,3 @@ fn in_set(pattern: &mut &str, t: char) -> bool {
     }
     c.is_some() && seen != invert
 }
-
-#[cfg(test)]
-mod tests;

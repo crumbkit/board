@@ -1,11 +1,11 @@
-//! The Rust GLOB gives `SQLite`'s answer for each pattern and path, which
-//! `SQLite` itself reports.
+//! board-model's GLOB gives `SQLite`'s answer for each pattern and path,
+//! which `SQLite` itself reports. The tests live here because only
+//! board-index may depend on rusqlite.
 
 use std::collections::BTreeSet;
 
+use board_model::glob;
 use rusqlite::Connection;
-
-use super::*;
 
 /// `text` as an SQL string literal.
 fn literal(text: &str) -> String {

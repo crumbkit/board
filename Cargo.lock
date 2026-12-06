@@ -237,7 +237,6 @@ dependencies = [
  "percent-encoding",
  "proptest",
  "pulldown-cmark",
- "rusqlite",
  "saphyr-parser",
  "schemars",
  "serde",

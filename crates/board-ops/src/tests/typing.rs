@@ -378,6 +378,7 @@ fn a_warm_index_retypes_an_untouched_file_when_an_item_is_added_and_again_when_i
 #[test]
 fn a_put_of_types_with_an_empty_pattern_or_a_board_type_is_refused_and_its_twin_is_written() {
     let scenario = board();
+    scenario.identified();
     let put = |types: Value| {
         let config = json!({"$type": "board/config/v1", "types": types});
         let at = path("/.board/board");
