@@ -2,10 +2,11 @@
 
 This file holds detail for docs/plugins.md. A plugin's capabilities can be
 starlark code that Board runs in its own process, with no files, environment,
-processes, network or `load`. The code is one file whose top-level functions
-are the capabilities: a function takes the input the capability's schema
+processes or network. The code is `main.star`, whose top-level functions are
+the capabilities: a function takes the input the capability's schema
 admitted and returns a dict its output schema must admit, with `_` for `-`
-in its name.
+in its name. `main.star` may load the other `.star` files of its plugin
+(Modules, below).
 
 Code comes from one of three places, and every plugin runs the same way
 whichever it is.
@@ -16,8 +17,10 @@ whichever it is.
   ships code and two folders.
 - **A board's copy.** `board plugin copy --name <name>` writes
   `/plugins/<name>/plugin`, a `board/plugin/v1` record that `customises`
-  the plugin, and `/plugins/<name>/main.star`. Calls of that plugin then
-  run the copy, warning with `board::plugin::customised` and its blob.
+  the plugin, `/plugins/<name>/main.star` and each module beside it. Calls
+  of that plugin then
+  run the copy, warning with `board::plugin::customised` and its code
+  blob (Writes, below).
   Removing `/plugins/<name>/` restores the shipped code.
 - **A board's own plugin.** A record that lists `capabilities` instead,
   each with its `input` and `output` schemas and `read_only`, runs through
@@ -31,7 +34,8 @@ holds:
 - `plugin.json`, a `board/plugin-manifest/v1` that Board reads as a built-in
   plugin's, so it has no `run`;
 - `types/<ns>/<kind>/v<n>.schema.json` for each type the manifest lists;
-- `main.star` when the manifest lists capabilities, one function each;
+- `main.star` when the manifest lists capabilities, one function each, and
+  any other `.star` file it loads;
 - `SKILL.md` and `skills/`, which `board skills install` installs as it
   installs a Rust plugin's.
 
@@ -41,7 +45,7 @@ whose `call` runs `main.star` through `run_shipped`. A folder's feature is
 empty, `<name> = []`; a feature that builds a crate `board-plugin-<name>`
 beside a `plugin.json` fails the build, as do a listed type with no schema
 file, a schema file no listed type names, capabilities with no `main.star`,
-`main.star` with no capabilities, and a `plugin.json` with no feature. A
+a `.star` file with no capabilities, and a `plugin.json` with no feature. A
 folder with no capabilities ships only its schemas and skills.
 
 A manifest's `needs` lists the plugins it needs enabled beside it. `board
@@ -102,6 +106,22 @@ A capability's `timeout` in its manifest is its call's ceiling, up to an
 hour; evaluation still stops at 30 s. A program stops at the earlier of its
 own `timeout` and the call's ceiling.
 
+## Modules
+
+A module may `load("<file>.star", ...)` another `.star` file of its own
+plugin by its bare name, such as `helpers.star`, to keep each source file
+short. A loaded module sees the same builtins and `programs`, is
+typechecked, and may load other modules. Board reads every module before
+the code runs: a name that is no bare `.star` file, such as `../x.star`, a
+file the folder does not hold, and a load that closes a cycle each fail
+with `board::plugin::code_invalid` at the line of the `load`. The source
+limit of 256 KiB counts every module together.
+
+Shipped code's modules are every `.star` file of its folder, which the
+build script embeds beside `main.star`. A board's copy loads its modules
+from its own `/plugins/<name>/`. A plugin never loads another plugin's
+modules.
+
 ## Reach and review
 
 A plugin never signs, sees no credential, never reaches a protected
@@ -116,10 +136,24 @@ which types a plugin may write, and how the review runs.
 The queued writes commit once the function returns, as one `board put
 --batch` through `Host::put_traced`: the same checks, expects and refusals,
 one commit or nothing. The commit message ends with the trailer
-`Board-Plugin: <name>@<blob>`, the blob of the source that made the writes,
-so every write traces to the plugin version that made it. The output schema
-is checked before this commit. A run that ends any other way writes nothing
-it queued.
+`Board-Plugin: <name>@<blob>`, the code blob of the code that made the
+writes, so every write traces to the plugin version that made it. The output
+schema is checked before this commit. A run that ends any other way writes
+nothing it queued.
+
+The code blob is the git blob of a manifest that lists `main.star` and
+every module it loads, directly or through another. The manifest has one
+line `<blob> <file>` for each file, the file's own git blob and its name,
+in file-name order, each line ending in a newline. A module in the folder
+that nothing loads is left out, since it cannot change what runs. Editing
+any loaded module therefore changes the code blob, and an unchanged copy
+of shipped code has the shipped code's blob. `board plugin list` and the
+`board::plugin::customised` warning name the same value. In a folder that
+holds `main.star` and the one module `helpers.star`, this gives it:
+
+```sh
+for f in helpers.star main.star; do echo "$(git hash-object "$f") $f"; done | git hash-object --stdin
+```
 
 A capability the code calls with `board.call` is not part of that commit.
 It runs and commits at once, and its commits carry the calling plugin's
@@ -131,9 +165,9 @@ refused after the call, the called capability's commit stays.
 
 | Command | Does |
 | --- | --- |
-| `board plugin list` | gives each plugin with starlark code the blob of its source |
-| `board plugin copy --name <name>` | copies a built-in plugin's shipped code into the board; refused with `code_exists` when the board holds one, `code_missing` when no built-in plugin ships it |
-| `board plugin check --name <name>` | parses the code and checks it defines a function for each capability, naming the line of a syntax error |
+| `board plugin list` | gives each plugin with starlark code its code blob (Writes); a board's copy that does not parse lists its problem and no blob, since the modules it loads are unknown |
+| `board plugin copy --name <name>` | copies a built-in plugin's shipped code and every module into the board in one batch; refused with `code_exists`, writing nothing, when the board holds any file the copy writes, and `code_missing` when no built-in plugin ships it |
+| `board plugin check --name <name>` | parses the code and every module it loads and checks it defines a function for each capability, naming the line of a syntax error or a failed `load` |
 | `board plugin run --name <name> --capability <c> [--input '<json>']` | runs a board's own plugin, with the input `{}` when left out; a copy that customises a plugin shipping no starlark code is `code_invalid`, as `plugin check` refuses it, and a copy of shipped code is `run_customised`, since `board call` runs it |
 
 [starlark/builtins.md](starlark/builtins.md) lists the builtins and the

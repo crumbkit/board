@@ -356,3 +356,39 @@ fn an_input_over_the_heap_cap_is_refused_for_memory_and_one_within_it_runs() {
     let within = runtime.run(&program, "f", &small, &HostState(()), &limits);
     assert_eq!(within.map(|r| r.output), Ok(json!({"n": 100})));
 }
+
+/// `main` with the one sibling `deep.star` holding `sibling`, run with
+/// `f` within the default limits.
+fn run_with_sibling(main: &str, sibling: &str) -> Result<Value, RunError> {
+    let limits = Limits::default();
+    let mut fetch = |file: &str| Ok((file == "deep.star").then(|| sibling.to_owned()));
+    let program = Program::parse_with("/plugins/deep/main.star", main, &limits, &mut fetch)
+        .map_err(RunError::Code)?;
+    Runtime::new()
+        .run(&program, "f", &json!({}), &HostState(()), &limits)
+        .map(|returned| returned.output)
+}
+
+/// Top-level code that recurses `depth` frames deep and keeps the depth
+/// as `DEPTH`.
+fn deep_top_level(depth: usize) -> String {
+    format!(
+        "def down(n):\n    if n == 0:\n        return 0\n    return 1 + down(n - 1)\n\nDEPTH = down({depth})\n"
+    )
+}
+
+#[test]
+fn a_siblings_top_level_gets_the_same_200_frames_as_main_stars_and_past_them_is_refused() {
+    let in_main = format!(
+        "{}\ndef f(input):\n    return {{'depth': DEPTH}}\n",
+        deep_top_level(150)
+    );
+    let main = "load('deep.star', 'DEPTH')\n\ndef f(input):\n    return {'depth': DEPTH}\n";
+    assert_eq!(run_with_sibling(&in_main, ""), Ok(json!({"depth": 150})));
+    assert_eq!(
+        run_with_sibling(main, &deep_top_level(150)),
+        Ok(json!({"depth": 150}))
+    );
+    let error = run_with_sibling(main, &deep_top_level(500)).expect_err("500 frames is too deep");
+    assert!(error.to_string().contains("stack"), "{error}");
+}

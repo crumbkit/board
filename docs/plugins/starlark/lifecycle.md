@@ -18,7 +18,7 @@ One run is one capability call that a plugin's starlark code serves.
 | evaluating | The function runs; builtins read through the call's snapshot and queue writes after the reach check (protected paths, declared writes); the 2 s deadline clock pauses while the host answers, and the 30 s ceiling counts the whole call; `budget::measure` counts a value's levels as Board converts it | board-plugin-runtime | evaluation starts | return, error, memory refusal, deadline, ceiling or a value deeper than 128 levels |
 | refused | A Starlark error, a cap (the ceiling as `run_deadline`, a deep value as `run_depth`), a reach refusal or the code's own `refuse` | board-plugin-runtime | any failure while evaluating | the queued writes and the heap are dropped and the call reports the code |
 | returned | The function returned; its JSON is within the 16 MiB output limit | board-plugin-runtime | return | the output schema check |
-| committing | The queued writes go to `Host::put_traced` as one batch whose commit ends `Board-Plugin: <name>@<blob>` | board-ops put | the output schema admits the output and a write is queued | commit or put refusal |
+| committing | The queued writes go to `Host::put_traced` as one batch whose commit ends `Board-Plugin: <name>@<blob>`, the code blob over `main.star` and every module it loads | board-ops put | the output schema admits the output and a write is queued | commit or put refusal |
 | committed | One commit holds every queued write | board-tree | the commit succeeds | final |
 | nothing written | The output schema or put refused, such as for a stale expect | board-ops | a refusal | final; the call reports the code |
 
@@ -53,5 +53,5 @@ Board's own plugins skip this machine: their source is reviewed in their pull re
 
 - No path with a `.board` segment, under `/effects/` or `/orders/`, or under a mount's own `effects/` or `orders/` is read or written by any plugin's code.
 - A plugin's code writes only its plugin's own types, the types its record lists in `writes`, and `/plugins/<name>/data/`.
-- Each commit a plugin's code causes carries one `Board-Plugin:` trailer naming the blob that ran: the commit of its queued writes, and each commit of a built-in capability it calls, unless the called plugin's own starlark code traces that commit. A process plugin that the code calls and that writes with its own `board put` commits without the trailer.
+- Each commit a plugin's code causes carries one `Board-Plugin:` trailer naming the code blob that ran, over `main.star` and every module it loads: the commit of its queued writes, and each commit of a built-in capability it calls, unless the called plugin's own starlark code traces that commit. A process plugin that the code calls and that writes with its own `board put` commits without the trailer.
 - No run writes an effect or asks the owner anything.

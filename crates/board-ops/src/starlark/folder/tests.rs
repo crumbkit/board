@@ -15,6 +15,7 @@ const MANIFEST: &str = r#"{
 static CODE: Shipped = Shipped {
     plugin: "sample",
     source: "def go(input):\n    return {}\n",
+    modules: &[],
     summary: "A sample folder.",
     capabilities: &[],
     types: &["sample/note/v1"],

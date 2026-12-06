@@ -337,3 +337,63 @@ fn a_file_without_its_id_is_the_file_before_the_id_was_added() {
     );
     assert_eq!(frontmatter_without_id(b"# A\n"), None);
 }
+
+#[test]
+fn a_rendered_record_puts_its_id_and_type_first_then_each_key_in_order_one_per_line() {
+    let record = json!({
+        "title": "Plan",
+        "$type": "tasks/task/v3",
+        "a key": 1,
+        "$id": "abc",
+        "done": false,
+    });
+    let rendered = render_frontmatter(record.as_object().unwrap(), "# Prose\n");
+    assert_eq!(
+        rendered,
+        "---\n$id: \"abc\"\n$type: \"tasks/task/v3\"\n\"a key\": 1\ndone: false\ntitle: \"Plan\"\n---\n# Prose\n"
+    );
+    assert_eq!(frontmatter_prose(&rendered), Some("# Prose\n"));
+}
+
+#[test]
+fn a_rendered_record_reads_back_as_the_same_json_for_every_kind_of_value() {
+    let record = json!({
+        "$type": "lr/t/v1",
+        "quotes": "she said \"no\" and 'yes'",
+        "lines": "one\ntwo\r\nthree\ttab",
+        "unicode": "café — 日本 🎉",
+        "controls": "\u{1}\u{7f}\u{85}\u{9f}\u{feff}\u{fffe}\u{ffff}",
+        "backslash": "a\\b",
+        "nested": {"list": [1, [2, {"deep": null}]], "empty": {}, "none": []},
+        "numbers": [0, -7, 18_446_744_073_709_551_615_u64, -9_223_372_036_854_775_808_i64, 1.5, -0.25, 1e300, 1e-7],
+        "booleans": [true, false],
+        "nothing": null,
+        "true": "a key YAML would read as a boolean",
+        "null": "a key YAML would read as null",
+        "1x": "a key that starts with a digit",
+        "": "an empty key",
+        "colon: key": "a key holding a colon",
+        "#hash": "a key that opens a comment",
+        "-dash": "a key that opens a sequence",
+        "plain_name-1.2": "a plain key",
+    });
+    let rendered = render_frontmatter(record.as_object().unwrap(), "");
+    assert_eq!(
+        frontmatter(rendered.as_bytes()).unwrap(),
+        Some(record),
+        "{rendered}"
+    );
+    assert!(rendered.contains("\nplain_name-1.2: "), "{rendered}");
+    assert!(rendered.contains("\n\"true\": "), "{rendered}");
+    assert!(rendered.contains("\n\"1x\": "), "{rendered}");
+}
+
+#[test]
+fn prose_is_the_text_after_a_block_that_claims_a_type_and_none_without_one() {
+    assert_eq!(
+        frontmatter_prose("---\n$type: lr/t/v1\n---\n# Body\n"),
+        Some("# Body\n")
+    );
+    assert_eq!(frontmatter_prose("---\ntitle: notes\n---\n# Body\n"), None);
+    assert_eq!(frontmatter_prose("# Body\n"), None);
+}

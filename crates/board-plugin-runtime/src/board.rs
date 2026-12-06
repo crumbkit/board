@@ -33,14 +33,14 @@ fn frozen<'v>(eval: &Evaluator<'v, '_, '_>, value: &Json) -> Value<'v> {
 #[error("{0}")]
 struct Misused(String);
 
-fn misused(text: String) -> starlark::Error {
+pub(crate) fn misused(text: String) -> starlark::Error {
     starlark::Error::new_other(Misused(text))
 }
 
 /// A Starlark value as JSON, or the run's failure saying what `what` held.
 /// Its depth is measured first, so a value nested too deep ends the run
 /// before Board converts it.
-fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
+pub(crate) fn json_of(value: Value, what: &str) -> starlark::Result<Json> {
     crate::budget::json_value(value)?
         .map_err(|error| misused(format!("{what} cannot be JSON: {error}")))
 }
@@ -135,24 +135,20 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(frozen(eval, &refs))
     }
 
-    /// Queues a write of `record` at `path`, committed with every other once
-    /// the function returns. `expect` is a blob, `none` or `any`, as `board
-    /// put --expect` takes it.
+    /// Queues a write at `path`, committed with every other once the
+    /// function returns: `record` alone as a JSON record, `text` alone as
+    /// the whole Markdown file, or `record` as the file's frontmatter with
+    /// `text` after it. A path given `text` ends `.md`. `expect` is a blob,
+    /// `none` or `any`, as `board put --expect` takes it.
     fn put<'v>(
         #[starlark(require = pos)] path: &str,
-        #[starlark(require = pos)] record: Value<'v>,
+        #[starlark(default = NoneOr::None)] record: NoneOr<Value<'v>>,
+        #[starlark(require = named, default = NoneOr::None)] text: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] expect: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         let bridge = host::<Bridge>(eval)?;
-        let record = json_of(record, "the record to put")?;
-        let Some(record_type) = record.get("$type").and_then(Json::as_str) else {
-            return Err(misused(
-                "board.put takes a record dict with a \"$type\" string".to_owned(),
-            ));
-        };
-        (bridge.setup.reach.write(path, record_type)).map_err(|error| bridge.reach(&error))?;
-        let mut line = json!({"path": path, "record": record});
+        let mut line = crate::put::line(bridge, path, record.into_option(), text.into_option())?;
         if let Some(expect) = expect.into_option() {
             line["expect"] = json!(expect);
         }

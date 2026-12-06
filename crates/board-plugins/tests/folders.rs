@@ -40,6 +40,7 @@ fn an_enabled_folder_embeds_its_manifest_each_schema_and_its_code() {
         "types/sample/note/v1.schema.json",
         "types/sample/flag/v1.schema.json",
         "main.star",
+        "words.star",
     ] {
         let included = format!("include_str!({:?})", root.join(file).display().to_string());
         assert!(source.contains(&included), "{file}: {source}");
@@ -50,6 +51,7 @@ fn an_enabled_folder_embeds_its_manifest_each_schema_and_its_code() {
         "capabilities: &[\"note\"]",
         "types: &[\"sample/note/v1\", \"sample/flag/v1\"]",
         "programs: &[\"echo_word\"]",
+        "modules: &[(\"words.star\", include_str!",
         "(\"sample/flag/v1\", include_str!",
     ] {
         assert!(source.contains(part), "{part}: {source}");
@@ -136,9 +138,33 @@ fn a_folder_with_capabilities_and_no_main_star_fails_the_build() {
 }
 
 #[test]
+fn a_star_file_beside_no_capability_fails_the_build_and_the_folder_without_it_ships_no_code() {
+    let skills_only = |root: &Path| {
+        std::fs::remove_file(root.join("main.star")).unwrap();
+        let manifest = r#"{"$type": "board/plugin-manifest/v1", "name": "sample", "version": "0.1.0", "description": "Skills only."}"#;
+        std::fs::write(root.join("plugin.json"), manifest).unwrap();
+        std::fs::remove_dir_all(root.join("types")).unwrap();
+    };
+    let (_kept, plugins) = scratch(skills_only);
+    let error = generate(&plugins, &folder_only(), &every).unwrap_err();
+    assert!(error.contains("words.star"), "{error}");
+    let (_kept, plugins) = scratch(|root| {
+        skills_only(root);
+        std::fs::remove_file(root.join("words.star")).unwrap();
+    });
+    let generated = generate(&plugins, &folder_only(), &every).unwrap();
+    assert!(
+        generated.source.contains("code: None"),
+        "{}",
+        generated.source
+    );
+}
+
+#[test]
 fn a_folder_of_skills_alone_ships_no_code() {
     let (_kept, plugins) = scratch(|root| {
         std::fs::remove_file(root.join("main.star")).unwrap();
+        std::fs::remove_file(root.join("words.star")).unwrap();
         std::fs::remove_dir_all(root.join("types")).unwrap();
         let manifest = r#"{"$type": "board/plugin-manifest/v1", "name": "sample", "version": "0.1.0", "description": "Skills only."}"#;
         std::fs::write(root.join("plugin.json"), manifest).unwrap();

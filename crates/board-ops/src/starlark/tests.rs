@@ -58,6 +58,7 @@ fn a_plugins_record_and_source_sit_side_by_side_under_its_folder() {
 static SWEEP: Shipped = Shipped {
     plugin: "sweep",
     source: "def sweep(input):\n    return {}\n",
+    modules: &[],
     summary: "Sweep, as shipped",
     capabilities: &["sweep"],
     types: &["sweep/note/v1"],

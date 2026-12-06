@@ -5,6 +5,8 @@ use serde_json::json;
 
 use super::*;
 
+mod loads;
+mod markdown;
 mod programs;
 
 /// A board of records by path that echoes each call's input. It records

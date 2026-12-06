@@ -4,7 +4,9 @@
 
 use std::fmt::Write as _;
 
-use board_model::{Code, LogicalPath, Object, PluginName, Refusal as BoardRefusal, parse_json};
+use board_model::{
+    Code, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal, parse_json,
+};
 use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
@@ -12,11 +14,12 @@ use serde_json::{Value, json};
 use crate::{Absent, Host, Limit, literal};
 
 /// Answers a plugin's asks through `host`. A call the code makes is
-/// traced as `traced`'s plugin and source, when its name is a plugin name,
-/// so each commit the call causes carries the code's trailer.
+/// traced as `traced`'s plugin and the blob of its code manifest, when its
+/// name is a plugin name, so each commit the call causes carries the code's
+/// trailer.
 pub(crate) struct Served<'a> {
     pub(crate) host: &'a dyn Host,
-    pub(crate) traced: Option<(PluginName, &'a [u8])>,
+    pub(crate) traced: Option<(PluginName, ObjectId)>,
     /// The plugin the code runs as, which names an agent's refusals.
     pub(crate) plugin: &'a str,
     /// The programs its manifest declares, which `board.run` starts.
@@ -85,6 +88,18 @@ fn row(row: &[Value]) -> Value {
     })
 }
 
+/// A Markdown record's whole text and the prose after the frontmatter
+/// that claims its `$type`, or none for a JSON record or text that is not
+/// UTF-8.
+fn markdown(path: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let markdown = std::path::Path::new(path)
+        .extension()
+        .is_some_and(|extension| extension == "md");
+    let text = markdown.then(|| std::str::from_utf8(bytes).ok()).flatten();
+    let prose = text.and_then(board_model::frontmatter_prose);
+    (text.map(str::to_owned), prose.map(str::to_owned))
+}
+
 impl Served<'_> {
     fn get(&self, path: &str) -> Result<Value, Refusal> {
         let at = logical(path)?;
@@ -100,6 +115,7 @@ impl Served<'_> {
                     Object::Blob(blob) => Some(blob.to_string()),
                     Object::Directory => None,
                 };
+                let (text, prose) = markdown(&report.display.to_string(), &report.bytes);
                 Ok(json!({
                     "path": report.display.to_string(),
                     "type": body.get("$type").cloned().unwrap_or(Value::Null),
@@ -107,6 +123,8 @@ impl Served<'_> {
                     "degraded": degraded,
                     "body": body,
                     "blob": blob,
+                    "text": text,
+                    "prose": prose,
                 }))
             }
             // Nothing is there, or a folder is, which holds no record, such
@@ -150,7 +168,8 @@ impl Served<'_> {
 
 /// Who runs the code: the machine, as `ran` records it (its variable, else
 /// the machine's own name), the session the environment names by a valid
-/// `local_` id, and the caller's remote.
+/// `local_` id, the caller's remote, and the board's root as `board -C`
+/// takes it.
 fn context(host: &dyn Host) -> Value {
     let settings = host.settings();
     let variable = |name: &str| {
@@ -170,6 +189,7 @@ fn context(host: &dyn Host) -> Value {
         "machine": crate::machine(&variable, &printed),
         "session": session,
         "remote": remote,
+        "root": host.board_root().map(|root| root.to_string_lossy().into_owned()),
     })
 }
 
@@ -200,7 +220,7 @@ impl Serve for Served<'_> {
                     ..Refusal::default()
                 })?;
                 let called = match &self.traced {
-                    Some((name, source)) => self.host.call_traced(&target, &input, name, source),
+                    Some((name, code)) => self.host.call_traced(&target, &input, name, code),
                     None => self.host.call(&target, &input),
                 };
                 called

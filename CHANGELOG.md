@@ -30,6 +30,24 @@
 - `plugin.json` can list `needs`, the plugins a plugin needs enabled.
   `board plugin list` and `board plugin enable` warn with
   `board::plugin::needs_missing` while the board enables none of them.
+- Starlark code reads and writes Markdown records. `board.get` gives a
+  Markdown record's whole `text` and its `prose` after the frontmatter, and
+  `board.put(path, record = None, text = None, expect = None)` writes a
+  JSON record, a whole Markdown file as given, or a record as a Markdown
+  file's frontmatter with text after it. Text that claims no `$type` may be
+  written only under the plugin's own `/plugins/<name>/data/`.
+- `board.context()` gives `root`, the board's path as `board -C` takes it.
+- A starlark module can `load` another `.star` file of its own plugin by
+  its bare name. A shipped folder ships every `.star` file in it, and
+  `board plugin copy` and `board plugin check` handle each one. A `load` of
+  a missing file, a cycle, or a name with a `/` is
+  `board::plugin::code_invalid` at its line. The `Board-Plugin:` trailer,
+  the `board::plugin::customised` warning and `board plugin list` name one
+  code blob over `main.star` and every module it loads, so editing only a
+  module changes it. A board's copy that does not parse lists its problem
+  in `board plugin list` in place of a blob.
+- `json.decode(text, default = ...)` returns `default` for text that is not
+  JSON instead of failing the run.
 
 - Board no longer signs anything. The changes gates count the owner's
   answer to a change's approval question, and a decision that names the

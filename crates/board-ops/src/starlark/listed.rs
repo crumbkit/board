@@ -10,7 +10,8 @@ use crate::plugins::{PluginEntry, PluginListReport, PluginState};
 /// A plugin's starlark code as `plugin list` shows it.
 #[derive(Debug)]
 pub struct Starlark {
-    /// The blob of its source: the board's copy, else the shipped source.
+    /// The blob of its code manifest: the board's copy's, else the shipped
+    /// code's (docs/plugins/starlark.md, Writes).
     pub blob: Option<String>,
     /// Why it cannot be read.
     pub problem: Option<Code>,
@@ -23,7 +24,8 @@ pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<StarlarkPlugin> {
         .map(|shipped| StarlarkPlugin {
             name: shipped.plugin.to_owned(),
             origin: Origin::Shipped,
-            blob: Some(board_tree::default_blob_id(shipped.source.as_bytes()).to_string()),
+            blob: super::load::shipped_blob(shipped, &board_tree::default_blob_id)
+                .map(|blob| blob.to_string()),
             customises: Some(shipped.plugin.to_owned()),
             problem: None,
         })
@@ -31,9 +33,10 @@ pub(crate) fn shipped_codes(built_in: BuiltIn) -> Vec<StarlarkPlugin> {
 }
 
 impl PluginListReport {
-    /// Adds what `starlark_plugins` says of each plugin's starlark source:
-    /// its blob on the plugin it belongs to, and an entry for each plugin the
-    /// board holds that Board does not ship, in name order.
+    /// Adds what `starlark_plugins` says of each plugin's starlark code:
+    /// the blob of its code manifest on the plugin it belongs to, and an
+    /// entry for each plugin the board holds that Board does not ship, in
+    /// name order.
     pub fn coded(&mut self, starlark_plugins: Vec<StarlarkPlugin>) {
         for coded in starlark_plugins {
             let problem = (coded.problem.as_ref()).and_then(|refusal| match refusal.code {
