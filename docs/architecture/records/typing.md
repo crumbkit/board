@@ -84,21 +84,19 @@ commit's decision stays keyed by the commit, which holds its configuration.
 
 `put`, `board check` and a schema refresh's needs check read the type of a
 file a reference names with the `types` of the board that holds it, through
-`Board::read_type`. A put whose record names a typed file where its schema
-accepts that type is admitted, and one that names a file typed otherwise is
-`ref::wrong_type`. The read happens while the put checks its record:
+`Board::read_type`. A put writes a record whatever its references name, and
+then reports what `check` would find wrong with it. A record that names a
+typed file whose type the reference accepts is reported clean, and one that
+names a file typed otherwise is reported `ref::wrong_type`:
 
 | State | Owner | Entered when | Leaves to |
 | --- | --- | --- | --- |
-| checked | `Board::check_record` | each reference's target is resolved and its type read with its board's `types` | written, or refused |
-| refused | `Board::check_record` | a target's type is not one the reference accepts | done, `ref::wrong_type` |
-| written | `Board::write_all` | the put wrote and committed, as before | done |
+| written | `Board::write_all` | the put wrote and committed the record and released its lock | reported |
+| reported | `Board::degraded` | each reference's target is resolved in the tree as written and its type read with its board's `types` | done |
 
-A kill before `written` leaves the board as it was, because nothing is
-written until the check passes. The check reads the target's board
-configuration from the tree the put resolved against; a configuration
-changed after that read and before the commit is not seen, as for any other
-record the put reads but does not write.
+A kill during `reported` leaves the record written with no report, and
+`board check` gives the answer the report would have given. The type is
+read after the commit, so it never decides whether the record is written.
 
 ## Metadata a file cannot hold
 

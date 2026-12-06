@@ -443,10 +443,11 @@ fn a_put_of_types_with_an_empty_pattern_or_a_board_type_is_refused_and_its_twin_
     assert!(!open(&scenario).config().types.is_empty());
 }
 
-/// What a put of a task whose project is `project` gives, in the typed test
-/// board holding `docs/p.json` as a project and `docs/adr/1.json` as a
-/// decision, neither naming its own type.
-fn put_task_naming(project: &str) -> Result<(), Code> {
+/// The code a put reports its write degraded with, as `check` would, when
+/// it writes a task whose project is `project` in the typed test board
+/// holding `docs/p.json` as a project and `docs/adr/1.json` as a decision,
+/// neither naming its own type.
+fn put_task_naming(project: &str) -> Option<Code> {
     let scenario = typed(&items());
     scenario.identified();
     scenario
@@ -454,17 +455,18 @@ fn put_task_naming(project: &str) -> Result<(), Code> {
         .write("docs/adr/1.json", Item::File(r#"{"title": "Use SQLite"}"#));
     let record = task(&format!(r#", "project": "{project}""#));
     let put = open(&scenario).put(&path("/tasks/a"), crate::Expect::Any, record.as_bytes());
-    put.map(|_| ()).map_err(|error| error.code())
+    let written = put.unwrap().writes.remove(0);
+    written.degraded.map(|(code, _)| code)
 }
 
 #[test]
-fn a_put_that_names_a_file_its_types_make_a_project_where_a_project_is_wanted_is_admitted() {
-    assert_eq!(put_task_naming("/docs/p"), Ok(()));
+fn a_put_that_names_a_file_its_types_make_a_project_where_a_project_is_wanted_writes_it_clean() {
+    assert_eq!(put_task_naming("/docs/p"), None);
 }
 
 #[test]
-fn a_put_that_names_a_file_its_types_make_a_decision_where_a_project_is_wanted_is_refused() {
-    assert_eq!(put_task_naming("/docs/adr/1"), Err(Code::RefWrongType));
+fn a_put_that_names_a_file_its_types_make_a_decision_where_a_project_is_wanted_is_a_wrong_type() {
+    assert_eq!(put_task_naming("/docs/adr/1"), Some(Code::RefWrongType));
 }
 
 #[test]
