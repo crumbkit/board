@@ -10,13 +10,3 @@ patterned! {
     /// trailing `/`, so two spellings of one path never both pass.
     HostPath = "^(/|(/([^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+))+)$";
 }
-
-/// Whether `text` is a [`HostPath`], as its pattern says.
-#[must_use]
-pub fn host_path(text: &str) -> bool {
-    text == "/"
-        || text.strip_prefix('/').is_some_and(|rest| {
-            rest.split('/')
-                .all(|segment| !matches!(segment, "" | "." | ".."))
-        })
-}

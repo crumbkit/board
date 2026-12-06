@@ -835,47 +835,6 @@ fn a_commit_name_of_7_to_40_hex_digits_is_admitted_and_a_shorter_or_upper_case_o
     }
 }
 
-/// A shape whose required field was renamed: `task` was `job`.
-#[derive(JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(transform = renamed)]
-struct Renamed {
-    /// The task.
-    task: Ref<Task>,
-    /// A note.
-    note: Option<String>,
-}
-
-fn renamed(schema: &mut Schema) {
-    or_former_names(schema, &[("task", "job")]);
-}
-
-#[test]
-fn a_shape_with_a_former_name_admits_the_field_under_either_name_and_not_both() {
-    let schema = schema_of::<Renamed>(SchemaSettings::draft2020_12());
-    assert_eq!(schema["properties"]["job"], schema["properties"]["task"]);
-    let schema = board_validate::Schema::compile(schema).unwrap();
-    for admitted in [
-        json!({"task": "/tasks/a", "note": "n"}),
-        json!({"job": "/tasks/a", "note": "n"}),
-        json!({"task": "/tasks/a"}),
-    ] {
-        schema
-            .validate(&admitted)
-            .unwrap_or_else(|_| panic!("{admitted}"));
-    }
-    for refused in [
-        json!({"task": "/tasks/a", "job": "/tasks/a"}),
-        json!({"note": "n"}),
-    ] {
-        assert_eq!(
-            schema.validate(&refused).unwrap_err().code(),
-            board_model::Code::RecordInvalid,
-            "{refused}"
-        );
-    }
-}
-
 #[test]
 fn a_code_name_of_three_snake_case_parts_is_admitted_and_one_of_two_parts_or_upper_case_is_refused()
 {
@@ -1006,7 +965,5 @@ fn a_host_path_that_is_relative_or_not_normalised_is_refused_and_its_twin_is_adm
     ] {
         assert_eq!((refused, code(json!(refused))), (refused, invalid));
         assert_eq!((admitted, code(json!(admitted))), (admitted, None));
-        assert!(!host_path(refused), "{refused}");
-        assert!(host_path(admitted), "{admitted}");
     }
 }

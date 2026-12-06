@@ -55,19 +55,7 @@ and `board check` see it.
   shared shape `Remote`.
 
 A reference is read in the referring record's board, so a record in a
-mounted board names that board's own copy, never the parent's. Each writer
-that names a repository adds the line `board_ops::repo::ensure` gives to
-the batch that writes its own record, naming the board that batch writes
-in: `/`, or the path of a mount, so the line goes under that mount. The
-line is a put with `"expect": "none"` when the record is missing, and
-there is no line when the record is there. Anything else at the path, such
-as a hand-edited record that is invalid or names another repository, is
-refused with `board::repo::invalid` or `board::repo::path_mismatch`. Two writers
-that race leave one record, and the second batch is `board::put::stale`.
-A built-in plugin reads the board
-through its host, so it adds the line `board_ops::repo::ensure_through`
-gives, which reads the path with `Host::get_each` and is otherwise
-`ensure`.
+mounted board names that board's own copy, never the parent's.
 
 `github/pull/v2` and `github/issue/v2` name their repository this way, in
 `repository`. The workflow plugin ships their schemas so stored records
@@ -76,8 +64,10 @@ stay valid, and no capability writes them.
 `board repo add <remote>` writes the record from any remote form, and
 `board repo add --from <dir>` reads the origin of the clone that holds the
 directory. Each prints the path. When the record exists it writes nothing
-and says `unchanged`; when anything else is at the path it is refused as
-`ensure` refuses it. A clone with no origin is `board::mount::no_remote`.
+and says `unchanged`. Anything else at the path, such as a hand-edited
+record that is invalid or names another repository, is refused with
+`board::repo::invalid` or `board::repo::path_mismatch`. A clone with no
+origin is `board::mount::no_remote`.
 
 ## board/repo/v1
 
