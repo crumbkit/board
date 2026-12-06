@@ -28,8 +28,12 @@ A lint is any capability that takes an object and returns
 | `says` | what the lint looks for and why, shown beside its findings | `Prose` |
 
 A plugin contributes a lint by shipping such a capability and saying in its
-skill which record to write. Lints run through `board.records` and
-`board.call`, so the host needs nothing new.
+skill which record to write. A lint must write nothing: lint.run calls a
+capability only when `board plugin find` lists it with `readOnlyHint` true,
+and never calls lint.run itself. It reads those hints through a second
+declared program, `board plugin find --json --all --fields
+plugin,capability,annotations`, once per run. Lints run through
+`board.records` and `board.call`, so the host needs nothing new.
 
 ## Capabilities
 
@@ -68,6 +72,8 @@ a file, so a dated heading past that is not counted.
 | Step | What fails | Result |
 | --- | --- | --- |
 | read | a record under `/lints/` is not a whole `lint/lint/v1` | its entry's failure is `lint::lint::invalid`; the other lints run |
+| read | a record's `call` is lint.run, a capability `board plugin find` does not list, or one without `readOnlyHint` true | its entry's failure is `lint::lint::invalid`, and the capability is not called |
+| read | `board plugin find` fails or does not start | lint.run refuses with `lint::query::failed`, before any lint runs |
 | call | the capability is not enabled, or refuses | its entry carries the refusal's code and message; the run goes on |
 | call | a lint returns no `findings` list of `{path, says}` | its entry's failure is `lint::run::bad_findings` |
 | program | `board query` refuses lint.handoffs' SQL, or does not start | lint.handoffs refuses with `lint::query::failed` and the query's failure; lint.run reports it in that lint's entry |

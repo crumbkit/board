@@ -1,6 +1,7 @@
 # The lint plugin (README.md): lint.run calls each lint a lint/lint/v1
 # record under /lints/ names and lists its findings, and lint.handoffs is
-# the first lint. Nothing here writes, and no finding refuses anything.
+# the first lint. Nothing here writes, and no finding refuses anything:
+# lint.run calls only a capability Board lists with readOnlyHint true.
 
 LINT_TYPE = "lint/lint/v1"
 
@@ -19,7 +20,8 @@ def run(input):
                 "no lint record is at %s" % wanted,
                 "name a lint/lint/v1 record under /lints/, or leave out --lint to run them all",
             )
-    entries = [_entry(record) for record in records]
+    read_only = _read_only() if records else {}
+    entries = [_entry(record, read_only) for record in records]
     failed = [entry for entry in entries if "failure" in entry]
     found = [entry for entry in entries if "failure" not in entry and entry["findings"]]
     clean = [entry for entry in entries if "failure" not in entry and not entry["findings"]]
@@ -31,7 +33,22 @@ def run(input):
         output["note"] = NO_LINTS
     return output
 
-def _entry(record):
+def _read_only():
+    """Each installed capability as `<plugin>.<capability>`, mapped to
+    whether its manifest sets readOnlyHint true, as `board plugin find`
+    lists them."""
+    out, error = board.run(programs.capabilities)
+    if error != None:
+        refuse("lint::query::failed", "board plugin find could not run: " + error["message"])
+    if out["exit"] != 0:
+        refuse("lint::query::failed", "board plugin find failed: " + _failure(out))
+    hints = {}
+    for row in json.decode(out["stdout"])["data"]:
+        annotations = row.get("annotations") or {}
+        hints["%s.%s" % (row["plugin"], row["capability"])] = annotations.get("readOnlyHint") == True
+    return hints
+
+def _entry(record, read_only):
     """One lint's entry: its findings, or why it could not run."""
     path = record["path"]
     body = record["body"]
@@ -39,6 +56,10 @@ def _entry(record):
     if why != None:
         return {"lint": path, "findings": [], "failure": {"code": "lint::lint::invalid", "message": why}}
     entry = {"lint": path, "call": body["call"], "says": body["says"], "findings": []}
+    why = _uncallable(body["call"], read_only)
+    if why != None:
+        entry["failure"] = {"code": "lint::lint::invalid", "message": "%s: %s" % (path, why)}
+        return entry
     output, error = board.call(body["call"], body.get("input", {}))
     if error != None:
         entry["failure"] = {"code": error["code"], "message": error["message"]}
@@ -61,6 +82,18 @@ def _unreadable(record):
         return "%s is a %s, not a %s" % (record["path"], record["type"], LINT_TYPE)
     if type(record["body"]) != "dict":
         return "Board cannot read %s's body" % record["path"]
+    return None
+
+def _uncallable(target, read_only):
+    """Why lint.run does not call `target`, or None: a lint must write
+    nothing, so a capability Board does not list as read-only is not
+    called, and lint.run is not called from itself."""
+    if target == "lint.run":
+        return "it names lint.run itself, which would run every lint again; name a lint's capability"
+    if target not in read_only:
+        return "Board lists no capability %s, so lint.run cannot tell that it writes nothing" % target
+    if not read_only[target]:
+        return "%s does not set readOnlyHint true, so it may write and lint.run does not call it" % target
     return None
 
 def _well_formed(findings):

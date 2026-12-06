@@ -300,6 +300,58 @@ fn a_run_that_finds_something_writes_no_commit() {
     assert_eq!(board.head(), before);
 }
 
+/// A record whose `call` names a capability not declared read-only, one
+/// Board lists nowhere, or lint.run itself is reported as invalid and never
+/// called, so the run writes nothing; the read-only twin beside them runs.
+#[test]
+fn run_calls_no_capability_that_may_write_nor_itself_and_runs_its_read_only_twin() {
+    let board = board();
+    let suite =
+        json!({"$type": "runs/suite/v1", "subjects": ["crumbkit/board"], "method": "Run it."});
+    board
+        .write("projects/big/handoff.md", &handoff(&["# Big"], 8_001))
+        .write("suites/core-tests.json", &suite.to_string())
+        .write("lints/handoffs.json", &lint("lint.handoffs", &json!({})))
+        .write("lints/itself.json", &lint("lint.run", &json!({})))
+        .write("lints/nowhere.json", &lint("nowhere.lints", &json!({})))
+        .write(
+            "lints/writes.json",
+            &lint("runs.migrate", &json!({"apply": true})),
+        );
+    board.committing();
+    let before = board.head();
+    let output = board.linted("lint.run", &[]);
+    assert_eq!(board.head(), before);
+    let stored: Value = serde_json::from_str(&board.read("suites/core-tests.json")).unwrap();
+    assert_eq!(stored.get("kind"), None, "{stored}");
+    let lints = output["lints"].as_array().unwrap();
+    let rows: Vec<(&str, &Value)> = (lints.iter())
+        .map(|entry| (entry["lint"].as_str().unwrap(), &entry["failure"]["code"]))
+        .collect();
+    let invalid = json!("lint::lint::invalid");
+    assert_eq!(
+        rows,
+        [
+            ("/lints/itself", &invalid),
+            ("/lints/nowhere", &invalid),
+            ("/lints/writes", &invalid),
+            ("/lints/handoffs", &Value::Null),
+        ],
+        "{output}"
+    );
+    let message = |at: usize| lints[at]["failure"]["message"].as_str().unwrap();
+    assert!(message(0).contains("lint.run itself"), "{output}");
+    assert!(
+        message(1).contains("lists no capability nowhere.lints"),
+        "{output}"
+    );
+    assert!(message(2).contains("readOnlyHint"), "{output}");
+    assert_eq!(
+        (&output["total"], &output["failed"]),
+        (&json!(1), &json!(3))
+    );
+}
+
 /// `board query` takes one SELECT with no `;` as its SQL: a statement that
 /// holds `;`, starts with another word or starts with `-` fills no
 /// argument, so no process starts, beside a twin that does.

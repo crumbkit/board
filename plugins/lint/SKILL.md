@@ -36,7 +36,9 @@ A lint is a capability that takes an object and returns
     echo '{"$type": "lint/lint/v1", "call": "lint.handoffs", "input": {"max_bytes": 8000}, "says": "A handoff over 8,000 bytes or written as dated history is hard to pick up."}' \
       | board -C <board> put /lints/handoffs
 
-- `call` names the capability as `<plugin>.<capability>`.
+- `call` names the capability as `<plugin>.<capability>`. It must be a
+  capability whose manifest sets `readOnlyHint` true, and not `lint.run`;
+  `lint.run` reports any other as `lint::lint::invalid` and does not call it.
 - `input` is the object it is called with; leave it out for `{}`.
 - `says` is what the lint looks for and why. `lint.run` shows it beside the
   findings.
@@ -47,7 +49,7 @@ A plugin that ships a lint says in its own skill which record to write.
 
 | Code | Means | Fix |
 | --- | --- | --- |
-| `lint::lint::invalid` | Board cannot read the record under `/lints/` as a `lint/lint/v1` | Fix the record |
+| `lint::lint::invalid` | Board cannot read the record under `/lints/` as a `lint/lint/v1`, or its `call` may write or is `lint.run` | Fix the record, or name a read-only lint |
 | `lint::run::bad_findings` | The capability returned no `findings` list of `{path, says}` | Name a lint's capability, or fix the lint |
 | `board::plugin::not_enabled` | The board does not enable the plugin `call` names | Enable that plugin, or remove the record |
 | any other code | The capability refused, as its message says | Fix the record's `input`, or the lint |

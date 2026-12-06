@@ -8,7 +8,7 @@
   "capabilities": [
     {
       "name": "run",
-      "description": "Call each lint a record under /lints/ names, or only the one `lint` names, and list each with its findings, or with why it could not run. Failed lints come first, then lints with findings, then clean ones. Nothing is written or refused because of a finding.",
+      "description": "Call each lint a record under /lints/ names, or only the one `lint` names, and list each with its findings, or with why it could not run. A record whose capability Board does not list as read-only, or that names lint.run, is reported as invalid and not called, so nothing is written. Failed lints come first, then lints with findings, then clean ones. Nothing is refused because of a finding.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -49,7 +49,7 @@
                   }
                 },
                 "failure": {
-                  "description": "Why the lint could not run: lint::lint::invalid for a record Board cannot read as a lint, lint::run::bad_findings for a lint that returned no findings list, or the code its capability refused with.",
+                  "description": "Why the lint could not run: lint::lint::invalid for a record Board cannot read as a lint or whose capability may write, lint::run::bad_findings for a lint that returned no findings list, or the code its capability refused with.",
                   "type": "object",
                   "required": ["code", "message"],
                   "properties": {
@@ -131,6 +131,10 @@
     }
   ],
   "programs": {
+    "capabilities": {
+      "program": "board",
+      "args": ["plugin", "find", "--json", "--all", "--fields", "plugin,capability,annotations"]
+    },
     "query": {
       "program": "board",
       "args": ["query", "--json", "--all", {"name": "sql", "kind": "pattern", "pattern": "SELECT\\s[^;]*"}]
