@@ -7,6 +7,7 @@ missing  changes              skills/changes
 missing  evals                skills/evals
 missing  github               skills/github
 missing  handoff              skills/handoff
+missing  lint                 skills/lint
 missing  plans                skills/plans
 missing  projects             skills/projects
 missing  prompts              skills/prompts

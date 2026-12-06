@@ -35,6 +35,10 @@
     "pattern": "^board://",
     "type": "string"
   },
+  "CapabilityTarget": {
+    "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$",
+    "type": "string"
+  },
   "CodeName": {
     "pattern": "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$",
     "type": "string"
