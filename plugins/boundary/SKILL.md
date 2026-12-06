@@ -79,16 +79,35 @@ cannot resolve or whose path is not `owner/repo`.
   call off the list that names no repository, such as `gh auth login`, is
   refused; run it with gh's full path.
 
-Install both, once per machine:
+Install both, once per machine, with the wrapper in a directory of its
+own:
 
-    mkdir -p ~/.config/board/hooks ~/.local/bin
+    mkdir -p ~/.config/board/hooks ~/.config/board/bin
     cp plugins/boundary/examples/pre-push ~/.config/board/hooks/pre-push
-    cp plugins/boundary/examples/gh ~/.local/bin/gh
-    chmod +x ~/.config/board/hooks/pre-push ~/.local/bin/gh
+    cp plugins/boundary/examples/gh ~/.config/board/bin/gh
+    chmod +x ~/.config/board/hooks/pre-push ~/.config/board/bin/gh
     git config --global core.hooksPath ~/.config/board/hooks
 
-`~/.local/bin` must come before gh's own directory on `PATH`. With
-`core.hooksPath` set, git runs no other hook from a checkout's
+Board runs the first gh on the `PATH` it was started with, so
+`~/.config/board/bin` must come first there. When another gh comes first,
+Board's posts go out unchecked, with no message. A version manager such as
+mise can put its gh ahead of a directory such as `~/.local/bin`. Make this
+the last line of your shell's startup file, after the version manager's;
+it works in bash, zsh and fish:
+
+    export PATH="$HOME/.config/board/bin:$PATH"
+
+Then run this in a new shell, and have an agent run it in a new session:
+
+    type -a gh
+
+The first line must name `~/.config/board/bin/gh`, and the next other gh
+must be the real one, not a mise shim (see Known limits). A shell, app or
+agent session started before the install keeps its old `PATH` until you
+restart it. A job that sets its own `PATH` needs the directory first there
+too.
+
+With `core.hooksPath` set, git runs no other hook from a checkout's
 `.git/hooks/`; copy a pass-through like the end of `pre-push` for each
 other hook a checkout needs.
 
@@ -131,6 +150,13 @@ The scripts do not catch these:
   pattern that spans them may miss.
 - The repository gh picks when it prompts: the wrapper asks gh with
   prompts off.
+
+The wrapper takes the next other gh on `PATH` as the real gh. When that is
+a mise shim and mise has no gh version set, the shim finds the wrapper
+again, and mise stops the call with nothing sent. Put the real gh's install
+directory on `PATH` after the wrapper and before mise's shims directory.
+Keep one copy of the wrapper on `PATH`: two copies run each other without
+end.
 
 The wrapper's list of gh's own commands is gh 2.103's, so it refuses a
 command a later gh adds until the list names it.
