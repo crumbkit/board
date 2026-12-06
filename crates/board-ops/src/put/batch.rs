@@ -241,8 +241,9 @@ impl Board {
     fn write_lines(&self, lines: Vec<ReadLine>, wait: Duration) -> Result<PutReport, PutError> {
         let lock = self.repositories().lock(wait)?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
-        let (prepared, removals, absent, numbers) =
-            match self.check_lines(&lock, &mut view, lines, &mut Schemas::default())? {
+        let mut schemas = Schemas::refreshing();
+        let (prepared, removals, absent, mut numbers) =
+            match self.check_lines(&lock, &mut view, lines, &mut schemas)? {
                 Checked::Here(prepared, removals, absent, numbers) => {
                     (prepared, removals, absent, numbers)
                 }
@@ -251,6 +252,14 @@ impl Board {
                 }
             };
         let message = message(&prepared, removals.len());
+        // The refreshed schemas follow the batch's writes, numbered 0, which
+        // no failure names, so a removal keeps its line number.
+        let written = prepared.len();
+        let prepared = schemas.beside(&lock, &mut view, prepared)?;
+        numbers.splice(
+            written..written,
+            std::iter::repeat_n(0, prepared.len() - written),
+        );
         let report = self.write_all(lock, &prepared, &removals, &message);
         report
             .map(|report| PutReport { absent, ..report })

@@ -90,6 +90,9 @@ impl Board {
         mounted.bulk.clone_from(&self.bulk);
         mounted.traced.clone_from(&self.traced);
         mounted.mend.clone_from(&self.mend);
+        // The mounted board refreshes the schemas of the built-in plugins
+        // it enables, as a put made in it would.
+        mounted.built_in = self.built_in;
         // Refuses a `follow` that names nothing, as `mount update` does.
         let pin = self.repositories().pin(mount)?;
         let root = match sent {
@@ -175,11 +178,18 @@ impl Board {
             .map_err(|why| refuse(&first.path, why))?;
         let mut view = self.repositories().snapshot().map_err(WriteError::from)?;
         let batch = matches!(sent, Sent::Batch(_));
+        let mut schemas = Schemas::refreshing();
         let (message, mut prepared, crossed) = match sent {
             Sent::Record(expect, bytes) => {
-                let schemas = &mut Schemas::default();
                 let item = self
-                    .prepare(&lock, &mut view, schemas, &first.inside.path, expect, bytes)
+                    .prepare(
+                        &lock,
+                        &mut view,
+                        &mut schemas,
+                        &first.inside.path,
+                        expect,
+                        bytes,
+                    )
                     .map_err(|error| match error {
                         PutError::Write(WriteError::ThroughMount { .. }) => {
                             refuse(&first.path, Through::Nested)
@@ -190,7 +200,7 @@ impl Board {
                 (message, vec![item], vec![first])
             }
             Sent::Batch(lines) => {
-                match self.check_lines(&lock, &mut view, lines, &mut Schemas::default())? {
+                match self.check_lines(&lock, &mut view, lines, &mut schemas)? {
                     // A removal is refused through a mount, so no removal and
                     // no absent path is here.
                     Checked::Here(prepared, _, _, numbers) => {
@@ -248,6 +258,9 @@ impl Board {
         let commit = if committed {
             head
         } else {
+            // The refreshed schemas follow the items that cross, which
+            // `crossed` pairs with by position, so the report leaves them out.
+            prepared = schemas.beside(&lock, &mut view, prepared)?;
             self.write_all(lock, &prepared, &[], &message)
                 .map_err(Failure::one)?
                 .commit

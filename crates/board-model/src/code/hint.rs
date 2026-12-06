@@ -562,10 +562,10 @@ fn generic(code: Code) -> &'static str {
         }
         Code::PluginNotEnabled => "run `board plugin enable <name>`",
         Code::PluginSchemaMissing => {
-            "run `board plugin enable <name>`, which writes the schemas the plugin ships"
+            "Board writes a built-in plugin's schemas itself on the plugin's next call; for a plugin installed in a plugins directory, run `board plugin enable <name>`, which writes the schemas it ships"
         }
         Code::PluginSchemaDiffers => {
-            "run `board plugin enable <name>`, which replaces the board's copy of the plugin's schemas"
+            "Board replaces a built-in plugin's schemas itself on the plugin's next call unless a record needs the board's copy; for a plugin installed in a plugins directory, run `board plugin enable <name>`, which replaces the board's copy"
         }
         Code::PluginSchemaNewer => {
             "a newer Board wrote the board's copy of the schema; install that Board or a later one"
