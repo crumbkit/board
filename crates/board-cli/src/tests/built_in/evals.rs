@@ -187,7 +187,7 @@ fn a_record_of_another_type_or_one_the_schema_refuses_is_not_an_eval() {
 }
 
 #[test]
-fn board_refuses_the_call_when_its_eval_schema_is_looser_and_answers_with_the_shipped_one() {
+fn board_replaces_a_looser_eval_schema_that_no_eval_needs_and_answers_with_the_shipped_one() {
     let board = board();
     let ruled = json!({"status": "concluded", "verdict": "refuted"});
     board.write("evals/ruled.json", &eval("Ruled?", &ruled));
@@ -195,18 +195,44 @@ fn board_refuses_the_call_when_its_eval_schema_is_looser_and_answers_with_the_sh
         paths(&board, "about", &["--subject", "o/gix"]),
         ["/evals/ruled"]
     );
-    let path = ".board/types/evals/eval/v1.schema.json";
-    let mut loosened: Value = serde_json::from_str(&board.read(path)).unwrap();
-    let schema = loosened.as_object_mut().unwrap();
-    schema.remove("if");
-    schema.remove("then");
-    board.write(path, &loosened.to_string());
+    let (shipped, _) = board.unstamped(LOOSENED);
+    loosen(&board);
+    assert_eq!(
+        paths(&board, "about", &["--subject", "o/gix"]),
+        ["/evals/ruled"]
+    );
+    assert_eq!(board.unstamped(LOOSENED), (shipped, true));
+}
+
+#[test]
+fn board_refuses_the_call_naming_a_concluded_eval_with_no_verdict_that_only_the_looser_schema_admits()
+ {
+    let board = board();
+    loosen(&board);
+    let open = json!({"status": "concluded"});
+    board.write("evals/open.json", &eval("Open?", &open));
     let refused = board.refusal("evals.about", &["--subject", "o/gix"]);
     assert_eq!(
         refused["code"], "board::plugin::schema_differs",
         "{refused}"
     );
-    assert_eq!(refused["fields"]["schema"], path);
+    assert_eq!(refused["fields"]["schema"], LOOSENED);
+    assert_eq!(refused["fields"]["needed_by"], json!(["/evals/open"]));
+    assert_eq!(refused["fields"]["needed"], 1);
+    assert!(board.unstamped(LOOSENED).0.get("if").is_none());
+}
+
+/// The board's copy of the eval schema.
+const LOOSENED: &str = ".board/types/evals/eval/v1.schema.json";
+
+/// Loosens the board's copy of the eval schema so that a concluded eval
+/// needs no verdict.
+fn loosen(board: &Fixture) {
+    let (mut loosened, _) = board.unstamped(LOOSENED);
+    let schema = loosened.as_object_mut().unwrap();
+    schema.remove("if");
+    schema.remove("then");
+    board.write(LOOSENED, &loosened.to_string());
 }
 
 #[test]

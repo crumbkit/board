@@ -12,7 +12,10 @@ use serde_json::Value;
 
 use crate::Board;
 use crate::host::{HostBoard, Hosted, Memo, PluginError, Reshaped, Settings, Variables};
-use crate::plugins::{CallFailed, Plugins, SchemaProblem};
+use crate::plugins::{Plugins, SchemaProblem};
+use crate::refresh::Refreshed;
+
+pub use failed::CallFailed;
 
 impl Board {
     /// Runs the capability `target` names with `input`, in a plugin built
@@ -75,6 +78,17 @@ impl Board {
                 directory: directory.to_path_buf(),
             }
             .into());
+        }
+        // A built-in plugin's stale schemas are replaced before the board's
+        // copies are checked; a commit moves HEAD past the snapshots.
+        if let Origin::BuiltIn { .. } = chosen.origin {
+            let refreshed =
+                self.refresh_schemas(&chosen.manifest.name, &chosen.origin, &chosen.schemas);
+            match refreshed.map_err(|failed| CallFailed::Refresh(Box::new(failed)))? {
+                Refreshed::Current => {}
+                Refreshed::Wrote => memo.forget(),
+                Refreshed::Needed(needed) => return Err(CallFailed::Needed(Box::new(needed))),
+            }
         }
         let newer = self.schemas_held(&chosen)?;
         let _timed = self.timed("plugin.call");
@@ -243,5 +257,6 @@ impl Board {
     }
 }
 
+mod failed;
 #[cfg(test)]
 mod tests;
