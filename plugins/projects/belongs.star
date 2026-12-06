@@ -8,6 +8,15 @@ QUESTIONS = ["plans/question/v1", "plans/question/v2"]
 ANSWERS = ["plans/answer/v1", "plans/answer/v2"]
 DECISION = "plans/decision/v1"
 
+# The folder that the plans plugin files a record of each type in.
+FILED = {
+    "plans/question/v1": "/questions/",
+    "plans/question/v2": "/questions/",
+    "plans/answer/v1": "/answers/",
+    "plans/answer/v2": "/answers/",
+    "plans/decision/v1": "/decisions/",
+}
+
 def text(body, key):
     value = body.get(key) if type(body) == "dict" else None
     return value if type(value) == "string" else None
@@ -22,7 +31,8 @@ def utc(value):
 
 def scan():
     """What every project's sections read once: each task of either format
-    with its children by title, and each question that an answer names."""
+    with its children by title, and each question that an answer names, with
+    those answers."""
     tasks = {}
     for row in board.records(type = TASK) + [row for row in board.records(type = TASK_V2) if reads_v2(row)]:
         body = row["body"] if type(row["body"]) == "dict" else {}
@@ -52,7 +62,7 @@ def scan():
         for row in board.records(type = kind):
             question = text(row["body"], "question")
             if question != None:
-                answered[logical(row["board"], question)] = True
+                answered.setdefault(logical(row["board"], question), []).append(row)
     return {"tasks": tasks, "children": children, "answered": answered}
 
 def reads_v2(row):
@@ -140,7 +150,7 @@ def gather(scanned, held):
         listed.append((logical(held["board"], stored), out["code"] if out != None else None))
     found = {}
     for row in board.records(under = folder):
-        found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True, "code": unread(row)}
+        found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True, "board": held["board"], "code": unread(row)}
     for incoming in refs["to"]:
         path = incoming["path"]
         if path == None or path == held["path"]:
@@ -149,19 +159,35 @@ def gather(scanned, held):
             found[path]["pointers"] = incoming["pointers"]
             continue
         if path in scanned["tasks"]:
-            found[path] = {"type": scanned["tasks"][path]["type"], "body": None, "pointers": incoming["pointers"], "member": False, "code": None}
+            found[path] = {"type": scanned["tasks"][path]["type"], "body": None, "pointers": incoming["pointers"], "member": False, "board": None, "code": None}
             continue
         record = board.get(path)
         found[path] = {
             "type": record["type"] if record != None else None,
             "body": record["body"] if record != None else None,
             "pointers": incoming["pointers"],
-            "member": False,
+            "member": record != None and filed(held, path, record["type"]),
+            "board": None,
             "code": unread(record) if record != None else None,
         }
+
+    # An answer names its question alone, so one the plans plugin filed is
+    # found through the question.
+    for path in [path for path, each in found.items() if each["type"] in QUESTIONS]:
+        for row in scanned["answered"].get(path, []):
+            if row["path"] not in found and filed(held, row["path"], row["type"]):
+                found[row["path"]] = {"type": row["type"], "body": row["body"], "pointers": [], "member": True, "board": row["board"], "code": unread(row)}
     gathered = sections(scanned, held, listed, found)
     gathered["outgoing"] = outgoing
     return gathered
+
+def filed(held, path, kind):
+    """Whether the plans plugin filed the record of type `kind` at `path`: in
+    its type's own folder at the root of this board or of the board that
+    holds the project `held`. Such a record belongs to a project it names as
+    one under the project's folder does."""
+    folder = FILED.get(kind)
+    return folder != None and (path.startswith(folder) or path.startswith(logical(held["board"], folder)))
 
 def sections(scanned, held, listed, found):
     tasks = {}
@@ -199,12 +225,14 @@ def sections(scanned, held, listed, found):
                 "option": text(body, "choice"),
                 "text": text(body, "words"),
                 "answered": utc(body.get("answered")),
+                "board": each["board"],
             })
         else:
             records.append({"path": path, "type": kind, "pointers": each["pointers"], "code": each["code"]})
     for answer in answers:
         asked = answer["question"]
-        record = board.get(logical(held["board"], asked)) if asked != None and asked.startswith("/") else None
+        mount = answer.pop("board")
+        record = board.get(logical(mount, asked)) if asked != None and asked.startswith("/") else None
         answer["question"] = text(record["body"], "question") if record != None and record["type"] in QUESTIONS else None
     decisions = sorted(decisions, key = lambda each: each["utc"] or "", reverse = True)
     for decision in decisions:

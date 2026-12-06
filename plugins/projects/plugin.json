@@ -594,7 +594,7 @@
                 }
               }
             },
-            "description": "Each decision under its folder, newest first."
+            "description": "Each decision under its folder, and each in /decisions/ that names it, newest first."
           },
           "answers": {
             "type": "array",
@@ -634,7 +634,7 @@
                 }
               }
             },
-            "description": "Each answer under its folder, newest first, with the text of its question."
+            "description": "Each answer under its folder, and each in /answers/ to a question that belongs to it, newest first, with the text of its question."
           },
           "records": {
             "type": "array",

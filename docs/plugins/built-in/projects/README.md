@@ -10,8 +10,7 @@ plugins/projects/README.md lists its fields, capabilities and codes.
 
 A project is one typed record that names its parent, its repositories and
 the roots of its task trees. A record belongs to it when it sits under
-`/projects/<name>/`, the folder the plans records name in
-`x-board-folder`, or when any of its references names the project. Where
+`/projects/<name>/`, or when any of its references names the project. Where
 a record is stored and what it points to are separate choices, so a task
 in a notes repository belongs to a project by naming it in `refs`.
 
@@ -37,6 +36,13 @@ The rules for which question waits are the plans plugin's: a question
 waits while its `status` is `open` and no answer in its board names it.
 The plugin applies the same rule to the records it read, so it needs
 neither `tasks` nor `plans` enabled.
+
+The plans plugin files questions, answers and decisions in `/questions/`,
+`/answers/` and `/decisions/`. `show` and `list` treat such a decision as
+one under the folder of each project it names. An answer names its question
+alone, so the plugin finds a filed answer through the question. A decision
+stored anywhere else, such as under another project's folder, stays in
+`records` of a project it names.
 
 ## Writing
 
