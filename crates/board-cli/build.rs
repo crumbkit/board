@@ -24,8 +24,6 @@ use std::path::{Path, PathBuf};
 mod built;
 #[path = "build/commit.rs"]
 mod commit;
-#[path = "build/guide.rs"]
-mod guide;
 #[path = "build/skills.rs"]
 mod skills;
 
