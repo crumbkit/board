@@ -242,6 +242,7 @@ fn the_registry_holds_each_shared_shape_by_name_as_a_field_using_it_sees_it() {
         [
             "Actor",
             "BoardId",
+            "BoardUri",
             "CodeName",
             "CommitName",
             "Date",

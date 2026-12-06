@@ -131,8 +131,8 @@ fn ended(code: &Loaded, ended: &Ended) -> Refusal {
 
 /// The logical path of each mount in the board, as the rules plugin reads
 /// them, so the reach check keeps a mounted board's `effects` and `orders`
-/// out of reach.
-const MOUNTS: &str = "SELECT e.logical FROM mounts m \
+/// out of reach, and foreign refs name a target in a mount.
+pub(crate) const MOUNTS: &str = "SELECT e.logical FROM mounts m \
     JOIN entries e ON e.source = m.source AND e.path = m.path \
     WHERE e.logical IS NOT NULL";
 

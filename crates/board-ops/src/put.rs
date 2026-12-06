@@ -35,7 +35,7 @@ mod trailer;
 pub use bulk::Bulk;
 pub use credential::{Credential, Credentials, shown_output};
 pub use echo::Redacted;
-pub use fill::{Derive, Dropped, Fill, Mended, Mending, Mends, With};
+pub use fill::{Dropped, Fill, Mended, Mending, Mends, With};
 pub(crate) use refreshing::Refreshing;
 pub use report::{PutReport, Removed, Written};
 pub use trailer::PluginTrailer;

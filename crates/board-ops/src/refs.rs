@@ -35,6 +35,9 @@ pub struct Outgoing {
     /// the run asked for none, when the reference resolves to nothing, and
     /// past the run's limit.
     pub fields: Option<Fielded>,
+    /// The state of the target's own target, when the target is a foreign
+    /// ref and the run asked for it ([`crate::foreign::Foreign::mark`]).
+    pub foreign: Option<crate::foreign::Reading>,
 }
 
 /// One record or Markdown file that makes references to the object,
@@ -367,6 +370,7 @@ fn answer(
             location: referenced.reached.location.clone(),
             status: referenced.reached.code.map_or(Status::Ok, Status::Degraded),
             fields: None,
+            foreign: None,
         })
         .collect();
     let mut to: BTreeMap<(String, String), Incoming> = BTreeMap::new();

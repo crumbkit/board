@@ -18,7 +18,7 @@ handoff = ["dep:board-plugin-handoff"]
 plans = ["dep:board-plugin-plans"]
 projects = ["dep:board-plugin-projects"]
 prompts = []
-review = ["dep:board-plugin-review"]
+review = []
 rules = ["dep:board-plugin-rules"]
 runs = ["dep:board-plugin-runs"]
 tasks = ["dep:board-plugin-tasks"]
@@ -34,7 +34,6 @@ board-plugin-github = { workspace = true, optional = true }
 board-plugin-handoff = { workspace = true, optional = true }
 board-plugin-plans = { workspace = true, optional = true }
 board-plugin-projects = { workspace = true, optional = true }
-board-plugin-review = { workspace = true, optional = true }
 board-plugin-rules = { workspace = true, optional = true }
 board-plugin-runs = { workspace = true, optional = true }
 board-plugin-tasks = { workspace = true, optional = true }

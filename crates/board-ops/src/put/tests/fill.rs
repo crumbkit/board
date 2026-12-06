@@ -6,7 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use board_model::{Code, Lined};
 use board_scenario::{Item, Scenario};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::{board, file, path};
 use crate::put::{Dropped, Expect, Fill, Mending, Mends, PutError, PutReport, With};
@@ -53,11 +53,6 @@ const SESSION: &str = "local_84ccdcef-4c52-487a-9ac6-ebf2f157e440";
 /// 2026-11-25T01:04:06Z.
 const NOW: u64 = 1_795_568_646;
 
-/// Fails as a fill that cannot reach its commits does.
-fn unreachable(_: &Map<String, Value>, _: &Settings) -> Result<Option<Value>, String> {
-    Err("abc names no commit in /checkout".to_owned())
-}
-
 static FILLS: [Fill; 4] = [
     Fill {
         record_type: "lr/question/v1",
@@ -77,7 +72,7 @@ static FILLS: [Fill; 4] = [
     Fill {
         record_type: "lr/decision/v1",
         field: "why",
-        with: With::Derived(unreachable),
+        with: With::Session,
     },
 ];
 
@@ -307,18 +302,19 @@ fn a_record_still_refused_after_a_drop_names_the_fields_dropped() {
 fn a_fill_that_cannot_be_made_leaves_the_field_out_and_the_refusal_says_why() {
     let scenario = questions();
     let decision = json!({"$type": "lr/decision/v1", "decision": 5});
-    let error = put(&mended(&scenario, Some(SESSION)), "/d/a", &decision).unwrap_err();
+    let error = put(&mended(&scenario, None), "/d/a", &decision).unwrap_err();
     assert_eq!(error.code(), Code::RecordInvalid);
     let message = error.to_string();
+    let why = "the put has no session; set BOARD_SESSION to your local_ session id, or give why";
     assert!(
-        message.contains("could not fill /why: abc names no commit in /checkout"),
+        message.contains(&format!("could not fill /why: {why}")),
         "{message}"
     );
     let admitted = json!({"$type": "lr/decision/v1", "decision": "d"});
-    let report = put(&mended(&scenario, Some(SESSION)), "/d/a", &admitted).unwrap();
+    let report = put(&mended(&scenario, None), "/d/a", &admitted).unwrap();
     assert_eq!(
         report.mended[0].mends,
-        mends(&[], &[], &["/why: abc names no commit in /checkout"])
+        mends(&[], &[], &[&format!("/why: {why}")])
     );
 }
 
