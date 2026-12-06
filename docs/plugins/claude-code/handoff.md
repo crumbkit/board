@@ -4,12 +4,12 @@ This file holds detail for docs/plugins/claude-code.md. It says when
 `board-handoff` tells a session to hand off and what it writes.
 
 `board-handoff`, in `plugins/handoff/claude-code/`, tells a session to hand
-off before it runs out of context or account usage. The mod adds no
-capability. Its prompt tells the session to load the handoff skill and
-follow its workflow, and to use `board handoff write`, which the
-built-in handoff plugin offers (docs/plugins/built-in/handoff.md), only
-where `board plugin list` shows that plugin enabled. A board that has not
-enabled it refuses the command with `board::plugin::not_enabled`.
+off before it runs out of context or seven-day account usage. The mod adds
+no capability. Its prompt tells the session to load the handoff skill and
+follow its steps, and to use `board call handoff.write`, which the built-in
+handoff plugin offers (docs/plugins/built-in/handoff.md), only where `board
+plugin list` shows that plugin enabled. A board that has not enabled it
+refuses the command with `board::plugin::not_enabled`.
 
 ## The context limit
 
@@ -21,22 +21,24 @@ as just after `/clear`. The mod reads such a payload as no reading: it makes no
 context check that turn, re-arms nothing, and still checks usage.
 
 When the count reaches 280,000 tokens, the mod submits one prompt that
-names the count and the limit and tells the session to follow the handoff
-workflow now. The session gets this prompt even when it was told about
+names the count and the limit and tells the session to hand off now. The session gets this prompt even when it was told about
 account usage earlier. A count back under the limit, as after `/compact`,
 re-arms the prompt.
 
 The limit is a token count, so it does not depend on the size of the window
-the model reports. Both limits, 280,000 tokens and 97% usage, are fixed in
-the mod's `DEFAULTS`; version 0.1.5 stopped reading them from the board.
+the model reports. Both limits, 280,000 tokens and 97% of the seven-day
+window, are fixed in the mod's `DEFAULTS`, and the mod reads no setting from
+the board.
 
 ## Account usage
 
-When a rate-limit window reaches 97% usage, the mod submits the
+When the account's seven-day window reaches 97% usage, the mod submits the
 same kind of prompt, once, and writes `trigger.json` in `board-handoff/` under
-the account's Claude config directory. Every session on that account checks
-the file every 30 seconds. A session whose own latest reading of that window
-is under 97% and newer than the trigger is not told, because
+the account's Claude config directory. The five-hour window prompts no
+handoff, because it resets within hours, and a five-hour trigger that an
+earlier version of the mod left tells no session. Every session on that
+account checks the file every 30 seconds. A session whose own latest reading
+of that window is under 97% and newer than the trigger is not told, because
 the trigger is stale for it. Its next reading at or over the share tells it
 and writes a fresh trigger. A session whose reading is older than the trigger,
 such as an idle one, or that has no reading of that window yet, is told, once,

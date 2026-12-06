@@ -70,10 +70,10 @@
       ]
     }
   ],
-  "description": "`handoff/doc/v1`: the frontmatter of a Markdown handoff, research\nreport, retro or role state, whose body is what a session wrote.\n\nIt lives beside its subject, in `handoffs/`, `research/`, `retros/` or\n`roles/<role>/`, named `<UTC time>-<slug>.md`. `status` says whether it\nis the record to read: a later handoff or role state for the same kind,\nsubject and role marks it `superseded` and names itself in\n`superseded_by`. Never put a credential in one.",
+  "description": "`handoff/doc/v2`: the frontmatter of a Markdown handoff, research\nreport, retro or role state, whose body is what a session wrote.\n\nIt lives in the writer's board at `/handoffs<subject>/<UTC time>-<slug>.md`,\nwhatever board holds its subject. `status` says whether it is still a\nrecord to read: a later write that names it with `--supersedes` marks it\n`superseded` and adds its own path to `superseded_by`. Several records for\none subject, kind and role may be current at once. Never put a credential\nin one.",
   "properties": {
     "$type": {
-      "const": "handoff/doc/v1",
+      "const": "handoff/doc/v2",
       "description": "The record's type.",
       "type": "string"
     },
@@ -103,7 +103,7 @@
       "type": "string"
     },
     "status": {
-      "description": "`current` while it is the record to read, and `superseded` once a\nlater one replaced it.",
+      "description": "`current` until a later write names it with `--supersedes`, and\n`superseded` after.",
       "enum": [
         "current",
         "superseded"
@@ -111,15 +111,19 @@
       "type": "string"
     },
     "subject": {
-      "description": "The project, change or task it concerns, such as /projects/lead.",
+      "description": "The record it concerns, from the root of the board that holds this\nrecord, such as /projects/lead or /repos/notes.",
       "format": "board-ref",
       "type": "string"
     },
     "superseded_by": {
-      "description": "The record that replaced it; required when it is superseded.",
-      "format": "board-ref",
-      "type": "string",
-      "x-board-type": "handoff/doc/v1"
+      "description": "Every record that superseded it, in the order they were written;\nrequired when it is superseded.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "format": "board-ref",
+        "x-board-type": "handoff/doc/v2"
+      }
     },
     "title": {
       "description": "What the record is about.",

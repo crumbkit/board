@@ -233,11 +233,27 @@ fn run_parsed(
             ))
         })?;
         (host.put_traced(&finished.writes, &name, &parsed.blob))
-            .map_err(|error| Box::new(error.refusal()))?;
+            .map_err(|error| Box::new(writes_refused(error.refusal())))?;
     }
     Ok(Ran {
         output: finished.output,
     })
+}
+
+/// Board's `refusal` of a call's queued writes. A stale put means another
+/// writer changed a record the code read after it read it, and the code
+/// read the board before it queued its writes, so the hint says to run the
+/// command again, which reads the board afresh, in place of Board's hint to
+/// put one record again.
+pub(super) fn writes_refused(mut refusal: Refusal) -> Refusal {
+    if refusal.code.as_str() == Code::PutStale.as_str() {
+        refusal.hint = Some(
+            "another writer changed a record this call read before its writes committed, so \
+             nothing was written; run the same command again, which reads the board afresh"
+                .to_owned(),
+        );
+    }
+    refusal
 }
 
 /// `refusal` as the built-in plugin `plugin` gives it: its own code as it

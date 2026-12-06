@@ -20,8 +20,6 @@ macro_rules! built_in {
             &board_plugin_changes::Changes,
             #[cfg(feature = "github")]
             &board_plugin_github::Github,
-            #[cfg(feature = "handoff")]
-            &board_plugin_handoff::Handoff,
             #[cfg(feature = "plans")]
             &board_plugin_plans::Plans,
             #[cfg(feature = "rules")]

@@ -6,17 +6,19 @@ import type { EngineInterface, Register } from 'claude-code'
 // too. The files sit in the account's Claude config directory, which every
 // session on that account shares and no other account does.
 
-/** The context limit in tokens, and the share of a usage window, in percent, at which a session is told to hand off. */
+/** The context limit in tokens, and the share of the seven-day usage window, in percent, at which a session is told to hand off. */
 type Limits = { contextTokens: number; usage: number }
 export type Crossing = { key: string; why: string; window?: { kind: string; resetsAt: string | undefined } }
 type Reading = { context: { tokens?: number }; rateLimits: readonly { kind: string; percentUsed: number; resetsAt?: string }[] }
 type Trigger = { key: string; why: string; resetsAt?: string | undefined; at: string }
 type Session = { cwd: string; asked: string[]; status: 'asked' | 'handed-off'; line?: string }
 
-// The limits every session uses.
+// The limits every session uses, fixed here; the mod reads no setting from the board.
 export const DEFAULTS: Limits = { contextTokens: 280_000, usage: 97 }
 // The key a context crossing is asked under. 0.1.1 and earlier used `context` for a share of the window, which load() drops.
 const CONTEXT = 'context-tokens'
+// The one usage window whose crossing asks for a handoff. The five-hour window resets too soon to hand off for.
+const USAGE_WINDOW = 'seven_day'
 const POLL_MS = 30_000
 // A trigger whose window gave no reset time stops telling sessions after the longest window.
 const NO_RESET_MS = 5 * 3_600_000
@@ -29,7 +31,7 @@ const SESSION_ID = /^[A-Za-z0-9_-]+$/
 /** A whole number with a comma every three digits: 280,000. */
 const count = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 
-/** Everything a measurement crosses: the context limit, then each usage window at or over its share. */
+/** Everything a measurement crosses: the context limit, then the seven-day usage window at or over its share. */
 export function crossings(reading: Reading, limits: Limits): Crossing[] {
   const found: Crossing[] = []
   const tokens = reading.context.tokens
@@ -37,7 +39,7 @@ export function crossings(reading: Reading, limits: Limits): Crossing[] {
     found.push({ key: CONTEXT, why: `its context holds ${count(tokens)} tokens, at or over its limit of ${count(limits.contextTokens)}` })
   }
   for (const w of reading.rateLimits) {
-    if (w.percentUsed >= limits.usage) found.push({ key: `${w.kind}@${w.resetsAt}`, why: `the ${w.kind} usage limit is ${w.percentUsed}% used`, window: { kind: w.kind, resetsAt: w.resetsAt } })
+    if (w.kind === USAGE_WINDOW && w.percentUsed >= limits.usage) found.push({ key: `${w.kind}@${w.resetsAt}`, why: `the ${w.kind} usage limit is ${w.percentUsed}% used`, window: { kind: w.kind, resetsAt: w.resetsAt } })
   }
   return found
 }
@@ -55,10 +57,9 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 const handoffLine = (answer: string) => answer.split('\n').map(l => l.trim()).filter(l => l.startsWith('handoff:')).at(-1)
 
 const message = (why: string) =>
-  `Account usage or your context is near its limit: ${why}. Load the handoff skill and follow its workflow now, before anything else; ` +
-  '`board workflow for-skill --skill handoff` prints the workflow when the skill shows none. ' +
-  'Commit and push every branch in each checkout you used, record state in the board as the workflow says ' +
-  '(with `board handoff write` only where `board plugin list` shows the handoff plugin enabled), and end your reply with the one-line handoff ' +
+  `Account usage or your context is near its limit: ${why}. Load the handoff skill and follow its steps now, before anything else. ` +
+  'Commit and push every branch in each checkout you used, record state in the board as the skill says ' +
+  '(with `board call handoff.write` only where `board plugin list` shows the handoff plugin enabled), and end your reply with the one-line handoff ' +
   '(`handoff: <board path> — resume: <command>`) and then READY TO ARCHIVE.'
 
 type Mem = {
@@ -182,7 +183,8 @@ export const register: Register = (on) => {
     $.clock.every(POLL_MS, async () => {
       await sync($, mem)
       const trigger = await readJson<Trigger>($, `${await dir($)}/trigger.json`)
-      if (trigger === undefined) return
+      // A session running an earlier version may leave a trigger for the five-hour window, which asks for no handoff.
+      if (typeof trigger?.key !== 'string' || kindOf(trigger.key) !== USAGE_WINDOW) return
       if (!(expiry(trigger) > (await $.clock.now()))) {
         // An expired trigger re-arms its key, so an idle session is told again if the window crosses again.
         if (mem.asked.delete(trigger.key)) await save($, mem)

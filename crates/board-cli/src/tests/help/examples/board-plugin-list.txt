@@ -5,7 +5,8 @@ ok changes 0.1.0 disabled offers start, next, attach, advance, open, owed, ready
 ok count disabled
 ok evals 0.2.0 disabled offers about, open
 ok github 0.1.0 disabled offers ref, push, pr-create, pr-edit, comment, issue-create, tag, release-create, merge, ci, install-hook, pre-push, migrate, covers
-ok handoff 0.1.0 disabled offers write, show, list, adopt
+ok handoff 0.2.0 disabled offers write, show, list
+ok lead 0.1.0 disabled
 ok plans 0.1.0 disabled offers open, answer, withdraw, migrate, waiting, sweep, ask, stale, decide
 ok projects 0.2.0 disabled offers list, show, new, edit, check
 ok prompts 0.2.0 disabled offers get, list
