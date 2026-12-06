@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The artifacts plugin, at 0.2.0, ships as the Starlark folder
+  `plugins/artifacts/`. `list`, `import`, `record`, `set` and `agree` keep
+  their inputs and outputs, and the stored records keep their types.
+  - An artifact's `subject` takes a reference to any record, Markdown file
+    or folder, such as a project or a research note. Before, only a change
+    or a task was valid there, and any other artifact was degraded with
+    `board::ref::wrong_type`. Board refreshes the schema in each board.
+  - `list --subject` with a link to a folder no longer finds the artifacts
+    that name the folder by its own path. A link to a record still finds
+    the record's artifacts.
+  - A `--path`, `--subject`, `--decision` or `--supersedes` that the plugin
+    must read under `/orders/`, `/effects/` or `.board/` is refused with
+    `artifacts::board::refused` carrying `board::plugin::protected`.
 - A Starlark plugin can offer a capability whose name Starlark reserves,
   such as `import`. The function that runs it has one more `_`, as in
   `import_`.

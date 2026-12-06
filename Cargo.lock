@@ -287,19 +287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "board-plugin-artifacts"
-version = "0.0.0"
-dependencies = [
- "board-model",
- "board-ops",
- "board-plugin",
- "board-validate",
- "schemars",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "board-plugin-autosync"
 version = "0.0.0"
 dependencies = [
@@ -377,7 +364,6 @@ name = "board-plugins"
 version = "0.0.0"
 dependencies = [
  "board-ops",
- "board-plugin-artifacts",
  "board-plugin-autosync",
  "board-plugin-plans",
  "board-plugin-runs",

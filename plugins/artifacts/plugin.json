@@ -1,0 +1,652 @@
+{
+  "$type": "board/plugin-manifest/v1",
+  "name": "artifacts",
+  "version": "0.2.0",
+  "description": "The claude.ai artifacts the owner reviews, each with the work it belongs to and every version. Use it to find an artifact, to file one, or to sync artifacts published outside Claude Code.",
+  "metadata": {
+    "area": "publishing"
+  },
+  "types": [
+    "artifacts/artifact/v1",
+    "artifacts/version/v1"
+  ],
+  "capabilities": [
+    {
+      "name": "list",
+      "description": "The artifacts in the board with every version, newest first, by account, subject, state, area, or with no subject or shows.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The artifacts in the board, newest first.",
+        "properties": {
+          "account": {
+            "default": null,
+            "description": "Only the artifacts of this account, by its email address.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "area": {
+            "default": null,
+            "description": "Only the artifacts with this area tag, such as dashboard/flows.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "description": "The most artifacts to return, 1 to 200; 50 when left out.",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "state": {
+            "default": null,
+            "description": "Only the artifacts in this state.",
+            "enum": [
+              "draft",
+              "shown",
+              "agreed",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "default": null,
+            "description": "Only the artifacts whose subject names this record or folder, such as /changes/flows-editor.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "unfiled": {
+            "default": false,
+            "description": "true for only the artifacts with no subject or no shows.",
+            "type": "boolean"
+          }
+        },
+        "title": "ListInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Actor": {
+            "additionalProperties": false,
+            "description": "Who wrote a record or acted: the session, the program, the person and\nthe agent's name, each when known, and at least one. Every record type that names who\nacted holds one.",
+            "minProperties": 1,
+            "properties": {
+              "agent": {
+                "description": "The name the agent was given, such as `nightly scheduler`, as\nfree text.",
+                "type": "string",
+                "x-board-prose": true
+              },
+              "person": {
+                "description": "The person who acted, such as `ana`, or their email address.",
+                "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+                "type": "string"
+              },
+              "program": {
+                "description": "The program that acted, such as `claude-code` or `codex`.",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "type": "string"
+              },
+              "session": {
+                "description": "The Claude Code session's `local_` id.",
+                "pattern": "^local_[0-9a-f-]+$",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "Kept": {
+            "additionalProperties": false,
+            "description": "One version, by its record's path. `version` is null for a version keyed\nby its page's hash.",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "version",
+              "title",
+              "at"
+            ],
+            "type": "object"
+          },
+          "Listed": {
+            "additionalProperties": false,
+            "description": "One artifact, by its record's path, with its fields and every version\nthe board holds, newest first.",
+            "properties": {
+              "account": {
+                "$ref": "#/$defs/Actor"
+              },
+              "agreed_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "area": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "first_seen": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "shows": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "description": "draft, shown, agreed or superseded, or a value this Board does not\nknow, as written.",
+                "type": "string"
+              },
+              "subject": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "superseded_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "type": "string"
+              },
+              "versions": {
+                "items": {
+                  "$ref": "#/$defs/Kept"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "url",
+              "account",
+              "first_seen",
+              "subject",
+              "shows",
+              "state",
+              "agreed_by",
+              "superseded_by",
+              "area",
+              "versions"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Artifacts, newest first by their newest version, or by `first_seen` for\none with no version.\n\n`total` counts every artifact that matched and `truncated` says whether\nthe limit left some out. `unreadable` counts the artifact and version\nrecords Board marks degraded or this plugin cannot read, which were left\nout.",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/$defs/Listed"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unreadable": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifacts",
+          "total",
+          "truncated",
+          "unreadable"
+        ],
+        "title": "ListOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "_meta": {}
+    },
+    {
+      "name": "import",
+      "description": "Write an artifact record, without a version, for each artifact of an Artifact tool listing that the board does not have.",
+      "inputSchema": {
+        "$defs": {
+          "Listing": {
+            "description": "The Artifact tool's `list` result, unchanged: `{artifacts, truncated?,\ntotal?}` and the tool's other fields.\n\nOnly a listing of the account's own artifacts is admitted, so a `scope`\nof `shared` or `all` is refused.",
+            "properties": {
+              "artifacts": {
+                "description": "The listed artifacts, at most 200, most recently updated first.",
+                "items": {
+                  "$ref": "#/$defs/Row"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              "scope": {
+                "$ref": "#/$defs/Mine",
+                "description": "Absent in a listing of the account's own artifacts; mine is the same."
+              },
+              "total": {
+                "description": "How many artifacts the account has.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "truncated": {
+                "description": "Whether the account has more artifacts than the listing holds.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "artifacts"
+            ],
+            "type": "object"
+          },
+          "Mine": {
+            "description": "The one scope a listing may name.",
+            "enum": [
+              "mine"
+            ],
+            "type": "string"
+          },
+          "Row": {
+            "description": "One artifact of the Artifact tool's list result. The tool's other fields\nare kept out of the record.",
+            "properties": {
+              "title": {
+                "description": "The artifact's title in the listing.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "description": "When the artifact was last updated, with a time zone.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "The artifact's claude.ai link, such as https://claude.ai/artifact/AbCdEf0123456789xyzQ.",
+                "pattern": "^https://claude\\.ai/(code/)?artifact/[A-Za-z0-9_-]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Record each artifact of an Artifact tool listing that the board does not have.",
+        "properties": {
+          "account": {
+            "description": "The email address of the claude.ai account that published the artifacts.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "listing": {
+            "$ref": "#/$defs/Listing",
+            "description": "The Artifact tool's list result, unchanged. Board reads stdin only\nwhen no flag is given, so give the whole input as JSON on stdin:\n{\"account\": \"owner@example.com\", \"listing\": {...}}."
+          }
+        },
+        "required": [
+          "account",
+          "listing"
+        ],
+        "title": "ImportInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "Truncated": {
+            "additionalProperties": false,
+            "description": "A listing that left artifacts out: how many it listed, how many the\naccount has, and what that means.",
+            "properties": {
+              "listed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "total": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "listed",
+              "total",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The artifact records written, by path, how many the board already had,\nand whether the listing was cut short.",
+        "properties": {
+          "known": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Truncated"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "written": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "written",
+          "known",
+          "truncated"
+        ],
+        "title": "ImportOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "record",
+      "description": "Write the artifact record a session published or read when it is missing, with the session's subject, and name the shown or agreed artifacts it may replace.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact a session published or read, and the work the session\nbelongs to.",
+        "properties": {
+          "account": {
+            "description": "The email address of the claude.ai account the session is signed in to.",
+            "pattern": "^([a-z0-9]+(-[a-z0-9]+)*|[^@\\s]+@[^@\\s]+)$",
+            "type": "string"
+          },
+          "subject": {
+            "default": [],
+            "description": "The work the publishing session belongs to, such as /changes/flows-editor; left out for a read or when the session names none.",
+            "items": {
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "url": {
+            "description": "The artifact's claude.ai link, such as https://claude.ai/artifact/AbCdEf0123456789xyzQ.",
+            "pattern": "^https://claude\\.ai/(code/)?artifact/[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "account"
+        ],
+        "title": "RecordInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact's record after the call, whether the call wrote it, and\nthe artifacts in `shown` or `agreed` that share its subject, which a new\nartifact may replace.",
+        "properties": {
+          "created": {
+            "type": "boolean"
+          },
+          "may_replace": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "shows": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "draft, shown, agreed or superseded, or a value this Board does not\nknow, as written.",
+            "type": "string"
+          },
+          "subject": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "created",
+          "subject",
+          "shows",
+          "state",
+          "may_replace"
+        ],
+        "title": "RecordOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "set",
+      "description": "Add a subject or area to an artifact, set what it shows or whether it was shown, and mark the artifact it replaces superseded.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact and the fields to fill. `subject` and `area` add to what\nthe record holds; `shows` replaces it.",
+        "properties": {
+          "area": {
+            "description": "An area tag, such as dashboard/flows.",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$",
+            "type": "string"
+          },
+          "path": {
+            "description": "The artifact's record, such as /artifacts/AbCdEf0123456789xyzQ.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "shows": {
+            "description": "One sentence saying what the page is for.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "state": {
+            "description": "shown once the owner has seen the artifact, or draft. Only\nartifacts.agree moves an artifact to agreed.",
+            "enum": [
+              "draft",
+              "shown"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "A record or folder the artifact belongs to, such as /changes/flows-editor.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "supersedes": {
+            "description": "The artifact this one replaces, which becomes superseded.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "SetInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact's fields after the call, and the artifact it superseded.",
+        "properties": {
+          "area": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "shows": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "draft, shown, agreed or superseded, or a value this Board does not\nknow, as written.",
+            "type": "string"
+          },
+          "subject": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "superseded": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "subject",
+          "shows",
+          "state",
+          "area",
+          "superseded"
+        ],
+        "title": "SetOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    },
+    {
+      "name": "agree",
+      "description": "Move an artifact to agreed once the owner approves it, naming the decision that accepts it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact and the decision that accepts it.",
+        "properties": {
+          "decision": {
+            "description": "The plans/decision/v1 that accepts the artifact.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          },
+          "path": {
+            "description": "The artifact's record, such as /artifacts/AbCdEf0123456789xyzQ.",
+            "format": "board-path",
+            "pattern": "^/",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "decision"
+        ],
+        "title": "AgreeInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": false,
+        "description": "The artifact, now agreed, and the decision that agreed it.",
+        "properties": {
+          "agreed_by": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "state": {
+            "description": "Where the owner's review of an artifact stands.",
+            "enum": [
+              "draft",
+              "shown",
+              "agreed",
+              "superseded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "state",
+          "agreed_by"
+        ],
+        "title": "AgreeOutput",
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "_meta": {}
+    }
+  ]
+}
