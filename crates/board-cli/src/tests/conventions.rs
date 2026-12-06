@@ -22,6 +22,7 @@ const ALLOW: &[Allow] = &[
     Allow::new(Rule::Yes, "put", COMMITTED),
     Allow::new(Rule::Yes, "rm", COMMITTED),
     Allow::new(Rule::Yes, "mount update", COMMITTED),
+    Allow::new(Rule::Yes, "foreign seen", COMMITTED),
     Allow::new(
         Rule::Yes,
         "call",
@@ -49,6 +50,7 @@ const ALLOW: &[Allow] = &[
     Allow::new(Rule::RowsWhole, "query", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin list", WHOLE),
     Allow::new(Rule::RowsWhole, "plugin find", WHOLE),
+    Allow::new(Rule::RowsWhole, "foreign list", WHOLE),
 ];
 
 /// Why a root command is one word.
@@ -61,7 +63,7 @@ const ROOT_VERBS: &[&str] = &[
 
 /// The verbs below a resource that crumbkit's own list does not hold.
 const VERBS: &[&str] = &[
-    "update", "find", "enable", "add", "install", "check", "copy", "run",
+    "update", "find", "enable", "add", "install", "check", "copy", "run", "seen",
 ];
 
 /// Why an option takes repeats but not commas.

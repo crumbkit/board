@@ -156,6 +156,38 @@ fn board(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    /// What a record at `into` stores to name `target`, a record or file:
+    /// `{path, foreign, written}`. When `path` is a foreign ref the record's
+    /// tree lacks, the ref is queued as a write, which any plugin may make,
+    /// and committed with every other once the function returns.
+    fn foreign<'v>(
+        #[starlark(require = pos)] target: &str,
+        #[starlark(require = pos)] into: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let bridge = host::<Bridge>(eval)?;
+        for path in [target, into] {
+            (bridge.setup.reach.read(path)).map_err(|error| bridge.reach(&error))?;
+        }
+        let ask = Ask::Foreign {
+            target: target.to_owned(),
+            into: into.to_owned(),
+        };
+        let planned = answered(bridge, bridge.ask(ask)?)?;
+        let mut written = planned["written"].as_bool().unwrap_or(false);
+        if let Some(line) = planned.get("line").filter(|line| !line.is_null()) {
+            let queued = (bridge.writes.borrow().iter()).any(|held| held["path"] == line["path"]);
+            if queued {
+                written = false;
+            } else {
+                bridge.queue(line.clone())?;
+            }
+        }
+        let shown =
+            json!({"path": planned["path"], "foreign": planned["foreign"], "written": written});
+        Ok(frozen(eval, &shown))
+    }
+
     /// Calls the capability `target`, `<plugin>.<capability>`, with `input`,
     /// and returns `(output, None)`, or `(None, error)` with the refusal's
     /// `code`, `message` and `hint`.

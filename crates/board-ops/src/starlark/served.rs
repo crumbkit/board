@@ -5,12 +5,14 @@
 use std::fmt::Write as _;
 
 use board_model::{
-    Code, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal, parse_json,
+    Code, FOREIGN_TYPE, LogicalPath, Object, ObjectId, PluginName, Refusal as BoardRefusal,
+    parse_json,
 };
 use board_plugin::{Programs, Target};
 use board_plugin_runtime::{Ask, Refusal, Serve};
 use serde_json::{Value, json};
 
+use crate::foreign::Reading;
 use crate::{Absent, Host, Limit, literal};
 
 /// Answers a plugin's asks through `host`. A call the code makes is
@@ -57,7 +59,7 @@ pub(crate) fn records_sql(
     glob: Option<&str>,
 ) -> String {
     let mut sql =
-        "SELECT logical, type, source, code, body, blob FROM records WHERE logical IS NOT NULL"
+        "SELECT logical, type, source, code, body, blob, path FROM records WHERE logical IS NOT NULL"
             .to_owned();
     if let Some(record_type) = record_type {
         let _ = write!(sql, " AND type = {}", literal(record_type));
@@ -74,10 +76,11 @@ pub(crate) fn records_sql(
 }
 
 /// One `records` row as the code sees it.
-fn row(row: &[Value]) -> Value {
+pub(crate) fn row(row: &[Value]) -> Value {
     let body = (row.get(4).and_then(Value::as_str))
         .and_then(|text| parse_json(text.as_bytes()).ok())
         .unwrap_or(Value::Null);
+    let text = |at: usize| row.get(at).and_then(Value::as_str).unwrap_or_default();
     json!({
         "path": row.first().cloned().unwrap_or(Value::Null),
         "type": row.get(1).cloned().unwrap_or(Value::Null),
@@ -85,6 +88,23 @@ fn row(row: &[Value]) -> Value {
         "degraded": row.get(3).cloned().unwrap_or(Value::Null),
         "body": body,
         "blob": row.get(5).cloned().unwrap_or(Value::Null),
+        "board": mount(text(0), text(6)),
+    })
+}
+
+/// The mount of the board whose file at `path` has the logical path
+/// `logical`, `/` for this board: what is left of `logical` once the file's
+/// path, or that path without `.json` as a JSON record's logical path
+/// drops it, is taken off its end. None when `logical` ends in neither, as
+/// it does for a file reached through a link.
+fn mount(logical: &str, path: &str) -> Option<String> {
+    let shown = [Some(path), path.strip_suffix(".json")];
+    let head = (shown.into_iter().flatten())
+        .find_map(|path| logical.strip_suffix(path)?.strip_suffix('/'))?;
+    Some(if head.is_empty() {
+        "/".to_owned()
+    } else {
+        head.to_owned()
     })
 }
 
@@ -116,7 +136,7 @@ impl Served<'_> {
                     Object::Directory => None,
                 };
                 let (text, prose) = markdown(&report.display.to_string(), &report.bytes);
-                Ok(json!({
+                let mut record = json!({
                     "path": report.display.to_string(),
                     "type": body.get("$type").cloned().unwrap_or(Value::Null),
                     "repo": null,
@@ -125,7 +145,14 @@ impl Served<'_> {
                     "blob": blob,
                     "text": text,
                     "prose": prose,
-                }))
+                });
+                if record["type"] == FOREIGN_TYPE
+                    && let Some(reading) =
+                        (self.host.foreign()).and_then(|mut foreign| foreign.of_value(&body))
+                {
+                    record["foreign"] = reading_value(&reading);
+                }
+                Ok(record)
             }
             // Nothing is there, or a folder is, which holds no record, such
             // as a schedule whose record is gone but whose runs remain.
@@ -144,13 +171,22 @@ impl Served<'_> {
             Some(Err(error)) => return Err(refusal(&error.refusal())),
             None => return Ok(Value::Null),
         };
+        let mut foreign = self.host.foreign();
         let from: Vec<Value> = (report.from.iter())
             .map(|out| {
+                let reading = (out.location.as_ref())
+                    .zip(foreign.as_mut())
+                    .and_then(|(location, foreign)| foreign.at_location(location));
                 json!({
                     "pointer": out.pointer,
                     "link": out.link,
                     "target": out.target.to_string(),
                     "resolves": out.location.is_some(),
+                    "code": match &out.status {
+                        board_tree::Status::Ok => Value::Null,
+                        board_tree::Status::Degraded(code) => json!(code.as_str()),
+                    },
+                    "foreign": reading.as_ref().map(reading_value),
                 })
             })
             .collect();
@@ -164,6 +200,39 @@ impl Served<'_> {
             .collect();
         Ok(json!({"path": report.display.to_string(), "from": from, "to": to}))
     }
+}
+
+impl Served<'_> {
+    /// What a record at `into` stores to name `target`, and the line of the
+    /// foreign ref to write, recorded at the host's clock.
+    fn foreign(&self, target: &str, into: &str) -> Result<Value, Refusal> {
+        let (target, into) = (logical(target)?, logical(into)?);
+        let Some(mut foreign) = self.host.foreign() else {
+            return Err(Refusal {
+                code: Code::PluginRunFailed.as_str().to_owned(),
+                message: "this host reads no board, so it makes no foreign refs".to_owned(),
+                ..Refusal::default()
+            });
+        };
+        let seen = self.host.settings().now;
+        let planned =
+            (foreign.plan(&target, &into, seen)).map_err(|error| refusal(&error.refusal()))?;
+        Ok(json!({
+            "path": planned.path.to_string(),
+            "foreign": planned.foreign,
+            "written": planned.written(),
+            "line": planned.line(),
+        }))
+    }
+}
+
+/// A foreign ref's target as the code sees it: `state`, `at` and `now`.
+fn reading_value(reading: &Reading) -> Value {
+    json!({
+        "state": reading.state.as_str(),
+        "at": reading.at.as_ref().map(ToString::to_string),
+        "now": reading.now.map(|blob| blob.to_string()),
+    })
 }
 
 /// Who runs the code: the machine, as `ran` records it (its variable, else
@@ -212,6 +281,7 @@ impl Serve for Served<'_> {
             Ask::Get { path } => self.get(&path),
             Ask::Context => Ok(context(self.host)),
             Ask::Refs { path } => self.refs(&path),
+            Ask::Foreign { target, into } => self.foreign(&target, &into),
             Ask::Call { target, input } => {
                 let target: Target = target.parse().map_err(|error| Refusal {
                     code: Code::CliUsage.as_str().to_owned(),

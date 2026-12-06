@@ -176,6 +176,10 @@ codes! {
     UriAmbiguous => "board::uri::ambiguous",
     UriInvalid => "board::uri::invalid",
     UriReadOnly => "board::uri::read_only",
+    ForeignNotFound => "board::foreign::not_found",
+    ForeignFolder => "board::foreign::folder",
+    ForeignUnnamedBoard => "board::foreign::unnamed_board",
+    ForeignTaken => "board::foreign::taken",
     CliUsage => "board::cli::usage",
 }
 

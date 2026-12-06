@@ -18,6 +18,7 @@ The codes, which change as STANDARDS.md 3 and 4 say:
 | `path` | `malformed`, `shadowed`, `case_collision`, `not_found` |
 | `repo` | `unreadable`, `submodule`, `duplicate_remote`, `local_remote`, `invalid`, `path_mismatch`, `too_long` |
 | `symlink` | `outside`, `loop`, `dangling`; see docs/architecture/paths/symlinks.md |
+| `foreign` | `not_found`, `folder`, `unnamed_board`, `taken`; `foreign add` and `board.foreign` refuse before writing (cannot write); see docs/architecture/records/foreign.md |
 | `mount` | `invalid`, `repo_missing`, `commit_missing`, `remote_unsupported`, `follow_missing`, `not_ancestor`, `stale`, `cycle`, `no_remote` |
 | `resolve` | `cycle`, `too_many_hops` |
 | `index` | `failed`: the disposable index could not be used, even in memory |

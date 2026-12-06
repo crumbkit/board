@@ -468,15 +468,9 @@ patterned! {
     /// `board::ref::dangling` or `rules::rule::degraded`. The owner is
     /// `board` or a plugin's name; the area and reason are snake case.
     CodeName = "^[a-z0-9-]+::[a-z0-9_]+::[a-z0-9_]+$";
-}
-
-patterned! {
     /// A version as numbers separated by dots, such as `1.99.1` or
     /// `0.1`, with no prefix or suffix.
     DottedVersion = "^[0-9]+(\\.[0-9]+)*$";
-}
-
-patterned! {
     /// A repository as GitHub names it, `owner/name`, such as
     /// `crumbkit/board`.
     Repository = "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$";
@@ -486,6 +480,12 @@ patterned! {
 /// `gitlab.com/example-org/app`, as a `board/repo/v2` record holds it. A
 /// `String` field takes it with `#[schemars(with = "Remote")]`.
 pub use board_model::Remote;
+
+/// A record's URI: `board://`, a board named by `~<id>` or by its origin,
+/// and a path in it, such as
+/// `board://~05h8xgjwbwbkphmq0aqfj1kzy6/projects/board`, as a
+/// `board/foreign/v1` record holds it.
+pub use board_model::BoardUri;
 
 patterned! {
     /// What an eval or a suite tests: a repository as `owner/name`, such as
@@ -670,6 +670,7 @@ pub fn registry() -> Map<String, Value> {
         entry::<HostPath>(&mut generator),
         entry::<LogicalGlob>(&mut generator),
         entry::<BoardId>(&mut generator),
+        entry::<BoardUri>(&mut generator),
         entry::<ObjectId>(&mut generator),
         entry::<PathKey>(&mut generator),
         entry::<PathTemplate>(&mut generator),

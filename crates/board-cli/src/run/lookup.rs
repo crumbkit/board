@@ -169,7 +169,8 @@ pub(super) fn ls(
     whole
 }
 
-/// `refs` of `paths`, read from the paths asked, with `--missing` or without.
+/// `refs` of `paths`, read from the paths asked, with `--missing` or without,
+/// giving each reference that reaches a foreign ref its target's state.
 pub(super) fn refs(
     printer: Printer,
     board: &Board,
@@ -185,8 +186,20 @@ pub(super) fn refs(
     };
     let limit = asked.page.limit();
     let cache = context.cache.as_deref();
+    // A known boards file that does not read leaves refs to the boards
+    // this board reaches; only a foreign ref's state depends on it.
+    let known = context.known().unwrap_or_default();
+    let mut foreign = board.foreign(Some(&known), cache);
     match board.refs(paths, absent, &asked.fields, limit, cache) {
         Err(error) => render::refused(printer, error.refusal()),
-        Ok(answers) => render::refs(printer, paths, answers, limit, behind),
+        Ok(answers) => {
+            let marked = answers.map(|answer| {
+                answer.map(|mut report| {
+                    foreign.mark(&mut report.from);
+                    report
+                })
+            });
+            render::refs(printer, paths, marked, limit, behind)
+        }
     }
 }
